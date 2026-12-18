@@ -1,11 +1,40 @@
 import SwiftUI
 
+/// In-memory cache of extracted dominant artwork hexes used to tint feature cards across Home and Search.
+@MainActor
+enum OpenfyArtworkTintCache {
+    private static var cache: [String: String] = [:]
+
+    static func cachedHex(for artwork: String?) -> String? {
+        guard let key = normalizedKey(artwork) else { return nil }
+        return cache[key]
+    }
+
+    static func resolveHex(for artwork: String?) async -> String? {
+        guard let key = normalizedKey(artwork) else { return nil }
+        if let existing = cache[key] {
+            return existing
+        }
+        guard let extracted = await ClayTint.extractHex(fromArtwork: key) else {
+            return nil
+        }
+        cache[key] = extracted
+        return extracted
+    }
+
+    private static func normalizedKey(_ artwork: String?) -> String? {
+        guard let trimmed = artwork?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+}
+
 /// Favorites cover tile matching Openfy's themed heart emblem.
 struct HomeFavoritesArtwork: View {
     let cornerRadius: CGFloat
     let iconFont: Font
-
-    @Environment(\.openfyColors) private var colors
 
     init(cornerRadius: CGFloat, iconFont: Font = .title3) {
         self.cornerRadius = cornerRadius
@@ -13,215 +42,69 @@ struct HomeFavoritesArtwork: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let iconColor: Color = (colors.style == .classic && colors.isDark)
-            ? colors.accent
-            : colors.onAccent
-
-        ZStack {
-            shape
-                .fill(colors.favoritesTint)
-            Image(systemName: "heart.fill")
-                .font(iconFont)
-                .foregroundStyle(iconColor)
-        }
-        .overlay(
-            shape
-                .strokeBorder(colors.cardBorder, lineWidth: colors.style == .classic ? 0 : 0.75)
+        OpenfyArtwork(
+            kind: .favorites,
+            resolutionSize: 156,
+            cornerRadius: cornerRadius,
+            isCircular: false
         )
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
     }
 }
 
-/// Compact quick-access tile used in the top 2-column grid (1-column at accessibility Dynamic Type).
+/// Compact quick-access tile built on `OpenfyTile` with uniform height across the 2-column grid
+/// (and single-column expansion at accessibility Dynamic Type sizes).
 struct HomeQuickAccessTile: View {
     let context: RecentContext
     let subtitle: String?
+    let artworkKind: OpenfyArtworkKind?
 
-    @Environment(\.openfyColors) private var colors
-    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 76
-
-    init(context: RecentContext, subtitle: String? = nil) {
+    init(
+        context: RecentContext,
+        subtitle: String? = nil,
+        artworkKind: OpenfyArtworkKind? = nil
+    ) {
         self.context = context
         self.subtitle = subtitle
+        self.artworkKind = artworkKind
     }
 
-    private var tileRadius: CGFloat {
-        switch colors.style {
-        case .minimal: return 8
-        case .clay: return colors.radii.card
-        case .classic, .glass: return 14
+    private var resolvedArtwork: OpenfyArtworkKind {
+        if let artworkKind {
+            return artworkKind
         }
-    }
-
-    private var tileShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
-    }
-
-    private var surfaceFill: Color {
-        switch colors.style {
-        case .classic:
-            return colors.surface
-        case .glass:
-            return colors.surface
-        case .clay:
-            return colors.clay?.raised ?? colors.raised
-        case .minimal:
-            return colors.surface
+        if context.kind == .favorites {
+            return .favorites
         }
-    }
-
-    private var borderColor: Color {
-        switch colors.style {
-        case .classic:
-            return colors.line
-        case .glass:
-            return colors.cardBorder
-        case .clay:
-            return colors.clay?.boundary ?? colors.cardBorder
-        case .minimal:
-            return colors.line
+        if context.kind == .playlist, (context.artwork ?? "").isEmpty {
+            return .symbol("music.note.list")
         }
-    }
-
-    private var resolvedSubtitle: String? {
-        let value = (subtitle ?? context.subtitle).trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
+        return .remote(context.artwork)
     }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            tileArtwork
-                .frame(width: 44, height: 44)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(context.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(colors.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let resolvedSubtitle {
-                    Text(resolvedSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, Theme.Spacing.xs)
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(height: max(60, tileHeight))
-        .background(tileShape.fill(surfaceFill))
-        .clipShape(tileShape)
-        .overlay(
-            tileShape.strokeBorder(borderColor, lineWidth: colors.style == .classic ? 0.5 : 1)
+        // Keep quick-access tiles title-only visually (matching Android) so every 2x2 tile shares
+        // an identical height while callers pass the subtitle into the combined VoiceOver label.
+        OpenfyTile(
+            artwork: resolvedArtwork,
+            title: context.title,
+            subtitle: nil
         )
-        .contentShape(tileShape)
-    }
-
-    @ViewBuilder
-    private var tileArtwork: some View {
-        if context.kind == .favorites {
-            HomeFavoritesArtwork(cornerRadius: colors.style == .minimal ? 4 : 8, iconFont: .body)
-        } else {
-            ArtworkView(
-                source: context.artwork,
-                resolution: .sized(44),
-                cornerRadius: colors.style == .minimal ? 4 : 8,
-                isCircular: false
-            )
-        }
     }
 }
 
-/// Dedicated quick-access tile for the most played tracks.
+/// Dedicated quick-access tile for the user's most played tracks, matching `HomeQuickAccessTile` height.
 struct HomeMostPlayedTile: View {
-    @Environment(\.openfyColors) private var colors
-    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 76
-
-    private var tileRadius: CGFloat {
-        switch colors.style {
-        case .minimal: return 8
-        case .clay: return colors.radii.card
-        case .classic, .glass: return 14
-        }
-    }
-
-    private var tileShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
-    }
-
-    private var artworkShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: colors.style == .minimal ? 4 : 8, style: .continuous)
-    }
-
-    private var surfaceFill: Color {
-        switch colors.style {
-        case .classic, .glass, .minimal:
-            return colors.surface
-        case .clay:
-            return colors.clay?.raised ?? colors.raised
-        }
-    }
-
-    private var borderColor: Color {
-        switch colors.style {
-        case .classic, .minimal:
-            return colors.line
-        case .glass:
-            return colors.cardBorder
-        case .clay:
-            return colors.clay?.boundary ?? colors.cardBorder
-        }
-    }
-
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            ZStack {
-                artworkShape
-                    .fill(colors.raised)
-                Image(systemName: "waveform")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(colors.accent)
-            }
-            .overlay(
-                artworkShape.strokeBorder(colors.line, lineWidth: 0.5)
-            )
-            .frame(width: 44, height: 44)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Más reproducidas")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(colors.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("Tu resumen")
-                    .font(.caption)
-                    .foregroundStyle(colors.secondaryForeground)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, Theme.Spacing.xs)
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(height: max(60, tileHeight))
-        .background(tileShape.fill(surfaceFill))
-        .clipShape(tileShape)
-        .overlay(
-            tileShape.strokeBorder(borderColor, lineWidth: colors.style == .classic ? 0.5 : 1)
+        OpenfyTile(
+            artwork: .symbol("waveform"),
+            title: "Más reproducidas",
+            subtitle: nil
         )
-        .contentShape(tileShape)
     }
 }
 
 /// Large featured suggestion card (260 pt wide): full square artwork on top plus bottom metadata band.
+/// Classic and Glass use a dark cover-tinted bottom band; Clay uses molded inset framing; Minimal is frameless.
 struct HomeSuggestionCard: View {
     let song: YouTubeSong
     let isCurrent: Bool
@@ -231,8 +114,11 @@ struct HomeSuggestionCard: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let cardWidth: CGFloat = 260
+    @State private var extractedTintHex: String?
+
+    static let cardWidth: CGFloat = 260
 
     private var artistLine: String {
         song.artists.joined(separator: ", ")
@@ -242,25 +128,24 @@ struct HomeSuggestionCard: View {
         .youtube(song)
     }
 
+    private var usesTintedBand: Bool {
+        colors.style == .classic || colors.style == .glass
+    }
+
+    private var resolvedTintHex: String? {
+        extractedTintHex ?? OpenfyArtworkTintCache.cachedHex(for: song.artwork)
+    }
+
+    private var tintedColors: OpenfyColors {
+        colors.resolvedTintedDark(tintHex: resolvedTintHex)
+    }
+
     private var cardRadius: CGFloat {
-        colors.radii.card
+        usesTintedBand ? colors.radii.player : colors.radii.card
     }
 
     private var cardShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-    }
-
-    private var bandFill: Color {
-        switch colors.style {
-        case .classic:
-            return colors.raised
-        case .glass:
-            return colors.glassSolid
-        case .clay:
-            return colors.clay?.raised ?? colors.raised
-        case .minimal:
-            return colors.surface
-        }
     }
 
     private var accessibilityTitle: String {
@@ -275,6 +160,8 @@ struct HomeSuggestionCard: View {
     }
 
     var body: some View {
+        let moreColors = usesTintedBand ? tintedColors : colors
+
         ZStack(alignment: .bottomTrailing) {
             Button(action: onPlay) {
                 cardContent
@@ -292,8 +179,9 @@ struct HomeSuggestionCard: View {
                 onAddToPlaylist: onAddToPlaylist,
                 onError: onError
             )
+            .environment(\.openfyColors, moreColors)
             .padding(.trailing, Theme.Spacing.xxs)
-            .padding(.bottom, Theme.Spacing.xxs)
+            .padding(.bottom, Theme.Spacing.xs)
         }
         .frame(width: Self.cardWidth)
         .contextMenu {
@@ -303,89 +191,204 @@ struct HomeSuggestionCard: View {
                 onError: onError
             )
         }
+        .task(id: "\(colors.style.rawValue):\(song.artwork ?? "")") {
+            extractedTintHex = nil
+            guard usesTintedBand else { return }
+            if let cached = OpenfyArtworkTintCache.cachedHex(for: song.artwork) {
+                extractedTintHex = cached
+                return
+            }
+            let hex = await OpenfyArtworkTintCache.resolveHex(for: song.artwork)
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
+                extractedTintHex = hex
+            } else {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    extractedTintHex = hex
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var cardContent: some View {
-        let isMinimal = colors.style == .minimal
-        let isClay = colors.style == .clay
-        let artPadding: CGFloat = isClay ? 10 : 0
-        let artSize = Self.cardWidth - (artPadding * 2)
+        switch colors.style {
+        case .minimal:
+            minimalContent
+        case .clay:
+            clayContent
+        case .classic, .glass:
+            tintedBandContent
+        }
+    }
 
-        VStack(alignment: .leading, spacing: 0) {
+    private var minimalContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
-                ArtworkView(
-                    source: song.artwork,
-                    resolution: .large,
-                    cornerRadius: isClay ? colors.radii.art : (isMinimal ? colors.radii.art : 0),
+                OpenfyArtwork(
+                    kind: .remote(song.artwork),
+                    resolutionSize: Self.cardWidth,
+                    cornerRadius: colors.radii.card,
                     isCircular: false
                 )
-                .frame(width: artSize, height: artSize)
-                .padding(.top, artPadding)
-                .padding(.horizontal, artPadding)
+                .frame(width: Self.cardWidth, height: Self.cardWidth)
 
                 if isCurrent {
-                    nowPlayingBadge
-                        .padding(Theme.Spacing.xs + artPadding)
+                    nowPlayingBadge(accent: colors.accent, onAccent: colors.onAccent)
+                        .padding(Theme.Spacing.xs)
                 }
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isCurrent && isMinimal ? colors.accentText : colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .openfyFont(.titleSmall)
+                    .foregroundStyle(isCurrent ? colors.accentText : colors.text)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
                     .multilineTextAlignment(.leading)
 
                 if !artistLine.isEmpty {
                     Text(artistLine)
-                        .font(.caption)
+                        .openfyFont(.bodySmall)
                         .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            .padding(.trailing, OpenfyLayout.minTouchTarget)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var clayContent: some View {
+        let insetPadding: CGFloat = 10
+        let artSize = Self.cardWidth - (insetPadding * 2)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                OpenfyArtwork(
+                    kind: .remote(song.artwork),
+                    resolutionSize: artSize,
+                    cornerRadius: colors.radii.art,
+                    isCircular: false
+                )
+                .frame(width: artSize, height: artSize)
+
+                if isCurrent {
+                    nowPlayingBadge(accent: colors.accent, onAccent: colors.onAccent)
+                        .padding(Theme.Spacing.xs)
+                }
+            }
+            .padding(.top, insetPadding)
+            .padding(.horizontal, insetPadding)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title)
+                    .openfyFont(.titleSmall)
+                    .foregroundStyle(colors.text)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
+                    .multilineTextAlignment(.leading)
+
+                if !artistLine.isEmpty {
+                    Text(artistLine)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
                         .multilineTextAlignment(.leading)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
-            .padding(.leading, isMinimal ? 0 : Theme.Spacing.sm)
-            .padding(.trailing, Theme.Size.minTouchTarget)
+            .padding(.leading, Theme.Spacing.sm)
+            .padding(.trailing, OpenfyLayout.minTouchTarget)
             .padding(.vertical, Theme.Spacing.xs)
-            .background(isMinimal ? Color.clear : bandFill)
         }
-        .background(isMinimal ? Color.clear : bandFill)
+        .openfySurface(.surface, cornerRadius: colors.radii.card)
+        .contentShape(cardShape)
+    }
+
+    private var tintedBandContent: some View {
+        let active = tintedColors
+        let isGlass = colors.style == .glass
+        let shadowColor: Color = (isGlass && !colors.isDark)
+            ? colors.glassShadow.opacity(0.16)
+            : .clear
+
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                OpenfyArtwork(
+                    kind: .remote(song.artwork),
+                    resolutionSize: Self.cardWidth,
+                    cornerRadius: 0,
+                    isCircular: false
+                )
+                .frame(width: Self.cardWidth, height: Self.cardWidth)
+
+                if isCurrent {
+                    nowPlayingBadge(accent: active.accent, onAccent: active.onAccent)
+                        .padding(Theme.Spacing.xs)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title)
+                    .openfyFont(.titleSmall)
+                    .foregroundStyle(active.text)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
+                    .multilineTextAlignment(.leading)
+
+                if !artistLine.isEmpty {
+                    Text(artistLine)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(active.textMuted)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: !dynamicTypeSize.isAccessibilitySize)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
+            .padding(.leading, Theme.Spacing.sm)
+            .padding(.trailing, OpenfyLayout.minTouchTarget)
+            .padding(.vertical, Theme.Spacing.xs)
+            .background(
+                LinearGradient(
+                    colors: [active.surface, active.bg],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+        .background(active.bg)
         .clipShape(cardShape)
         .overlay(
             cardShape.strokeBorder(
-                isMinimal ? Color.clear : colors.cardBorder,
-                lineWidth: colors.style == .classic || isMinimal ? 0 : 1
+                isGlass ? colors.cardBorder : .clear,
+                lineWidth: isGlass ? 1 : 0
             )
         )
+        .shadow(color: shadowColor, radius: 6, x: 0, y: 3)
+        .contentShape(cardShape)
     }
 
-    private var nowPlayingBadge: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "waveform")
-                .font(.caption2.weight(.bold))
-        }
-        .foregroundStyle(colors.onAccent)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(colors.accent))
-        .accessibilityHidden(true)
+    private func nowPlayingBadge(accent: Color, onAccent: Color) -> some View {
+        let badgeShape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+        return Image(systemName: "waveform")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(onAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(badgeShape.fill(accent))
+            .accessibilityHidden(true)
     }
 }
 
-/// Square/circular 156 pt card used in horizontal shelves (releases, recents, collections).
+/// Square/circular 156 pt card built on `OpenfyCard` for Home horizontal shelves
+/// (releases, recents, and collections).
 struct HomeCollectionCard: View {
     let title: String
     let subtitle: String
-    let artwork: String?
-    let isFavorite: Bool
+    let artworkKind: OpenfyArtworkKind
     let isArtist: Bool
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private static let cardWidth: CGFloat = 156
+    static let cardWidth: CGFloat = 156
 
     init(
         title: String,
@@ -396,96 +399,49 @@ struct HomeCollectionCard: View {
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.artwork = artwork
-        self.isFavorite = isFavorite
+        self.artworkKind = isFavorite ? .favorites : .remote(artwork)
         self.isArtist = isArtist
     }
 
-    private var cardPadding: CGFloat {
-        switch colors.style {
-        case .glass, .clay:
-            return 8
-        case .classic, .minimal:
-            return 0
-        }
-    }
-
-    private var artworkSize: CGFloat {
-        Self.cardWidth - (cardPadding * 2)
-    }
-
-    private var containerFill: Color {
-        switch colors.style {
-        case .glass:
-            return colors.glass
-        case .clay:
-            return colors.clay?.raised ?? colors.raised
-        case .classic, .minimal:
-            return .clear
-        }
-    }
-
-    private var containerShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
+    init(
+        title: String,
+        subtitle: String,
+        artworkKind: OpenfyArtworkKind,
+        isArtist: Bool = false
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.artworkKind = artworkKind
+        self.isArtist = isArtist
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            coverView
-                .frame(width: artworkSize, height: artworkSize)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                    .multilineTextAlignment(.leading)
-
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(cardPadding)
-        .frame(width: Self.cardWidth, alignment: .topLeading)
-        .background(containerShape.fill(containerFill))
-        .overlay(
-            containerShape.strokeBorder(
-                (colors.style == .glass || colors.style == .clay) ? colors.cardBorder : .clear,
-                lineWidth: 1
-            )
+        OpenfyCard(
+            artwork: artworkKind,
+            title: title,
+            subtitle: subtitle,
+            isCircular: isArtist,
+            width: Self.cardWidth
         )
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var coverView: some View {
-        if isFavorite {
-            HomeFavoritesArtwork(cornerRadius: colors.radii.card, iconFont: .largeTitle)
-        } else {
-            ArtworkView(
-                source: artwork,
-                resolution: .sized(artworkSize),
-                cornerRadius: isArtist ? 0 : colors.radii.card,
-                isCircular: isArtist
-            )
-        }
     }
 }
 
-/// Subtle tactile press response that respects Reduce Motion.
+/// Subtle tactile press response aligned with `OpenfyPressButtonStyle` and Reduce Motion.
 struct HomeCardButtonStyle: ButtonStyle {
+    @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.88 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+        let isMinimal = colors.style == .minimal
+        let scale: CGFloat = {
+            guard configuration.isPressed && !reduceMotion && !isMinimal else { return 1 }
+            return colors.style == .clay ? 0.97 : 0.98
+        }()
+        let opacity: Double = configuration.isPressed ? (isMinimal ? 0.82 : 0.9) : 1
+
+        return configuration.label
+            .opacity(opacity)
+            .scaleEffect(scale)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

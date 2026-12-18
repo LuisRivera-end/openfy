@@ -242,12 +242,35 @@ final class ScreenshotFixtures {
         do {
             var tracks: [Track] = []
             var ids: [String] = []
+            let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
             for (index, item) in catalog.enumerated() {
-                let song = YouTubeSong(videoId: item.2, title: item.0, artists: [item.1], album: "Favoritas", artwork: "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg", duration: 210 + Double(index))
+                let artwork = collections
+                    ? (index.isMultiple(of: 2) ? Self.wideAlbumCoverURL : Self.wideAvatarURL)
+                    : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
+                let song = YouTubeSong(
+                    videoId: item.2, title: item.0, artists: [item.1],
+                    album: collections ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
+                )
                 let record = try library.saveRemote(song)
                 if index % 3 == 0 { try library.toggleFavorite(id: record.id) }
                 ids.append(record.id)
                 tracks.append(Track(song: song))
+            }
+            if collections {
+                // Seed the in-memory snapshot after reconciliation without starting any transfers.
+                let downloads = [
+                    DownloadRecord(id: ids[0], state: DownloadState.downloading.rawValue, bytes: 420_000, total: 1_000_000),
+                    DownloadRecord(id: ids[1], state: DownloadState.queued.rawValue),
+                    DownloadRecord(id: ids[2], state: DownloadState.paused.rawValue, bytes: 730_000, total: 1_000_000),
+                    DownloadRecord(id: ids[3], state: DownloadState.error.rawValue, error: "Sin conexión"),
+                    DownloadRecord(id: ids[4], state: DownloadState.ready.rawValue, bytes: 1_000_000, total: 1_000_000),
+                ]
+                try library.setDownloads(downloads)
+                // Storage usage reads file sizes. Keep synthetic bytes separate from playable audio.
+                let storage = filesRoot.appendingPathComponent("downloads", isDirectory: true)
+                try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+                let bytes = downloads.reduce(0) { $0 + Int($1.bytes) }
+                try Data(count: bytes).write(to: storage.appendingPathComponent("fixture.storage"))
             }
             _ = try library.createPlaylist(id: "screenshot-gym", name: "GYM", songIds: Array(ids.prefix(12)))
             _ = try library.createPlaylist(id: "screenshot-manejar", name: "Para manejar", songIds: Array(ids.suffix(12)))

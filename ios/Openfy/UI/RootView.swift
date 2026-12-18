@@ -181,6 +181,7 @@ struct RootView: View {
                 }
             }
         }
+        .environment(\.openfyOpenSongDetail, { target in path.wrappedValue.append(target) })
     }
 
     @ViewBuilder

@@ -36,7 +36,7 @@ Todos leen `@Environment(\.openfyColors)` y los radios de `Theme/ThemeTokens.swi
 
 ## 3b · Pantallas de contenido
 
-> **Agentes (por archivos disjuntos):** Gemini Neon medium → Inicio y Buscar · Muse Ember 1.1 MAX → Ajustes y Descargas · GPT Astra medium → Biblioteca y menú de canción | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-3b/openfy` | **Rama:** `codex/ios-paridad-f3b`
+> **Agentes (por archivos disjuntos):** Gemini Neon medium → Inicio y Buscar · GPT `gpt-6.1-terra` high → Ajustes y Descargas · GPT Astra medium → Biblioteca y menú de canción | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-3b/openfy` | **Rama:** `codex/ios-paridad-f3b`
 
 ### Dependencias
 La 3b abre la ola 2, en paralelo con las fases 4 y 5, sin esperar a ninguna de las dos. Su arranque exige la ola 1 ya integrada (fases 0, 1, 2 y 3a combinadas, entre ellas los componentes de la 3a, la cáscara de la 2 y lo que la 1 dejó en `DownloadsView.swift` y `LibraryView.swift`) y la **Puerta 1 aprobada** en la fase 2; sin ambas no se empieza.
@@ -45,7 +45,7 @@ La 3b abre la ola 2, en paralelo con las fases 4 y 5, sin esperar a ninguna de l
 | Agente | Archivos |
 |---|---|
 | Gemini Neon | `ios/Openfy/Home/HomeView.swift`, `ios/Openfy/Home/HomeCards.swift`, `ios/Openfy/UI/SearchView.swift` |
-| Muse Ember 1.1 MAX | `ios/Openfy/UI/SettingsView.swift`, `ios/Openfy/UI/DownloadsView.swift`, `ios/Openfy/UI/PersonalizationView.swift`, nuevo `ios/Openfy/UI/PlaybackAppearanceView.swift` |
+| GPT `gpt-6.1-terra` high | `ios/Openfy/UI/SettingsView.swift`, `ios/Openfy/UI/DownloadsView.swift`, `ios/Openfy/UI/PersonalizationView.swift`, nuevo `ios/Openfy/UI/PlaybackAppearanceView.swift` |
 | GPT Astra | `ios/Openfy/UI/LibraryView.swift` (`FavoritesView` y `LocalCollectionView` viven en archivos propios desde la fase 1, integrada en la ola 1, y son de la fase 4 en esta ola), `ios/Openfy/UI/LibraryFilterSheet.swift`, `ios/Openfy/UI/SongActionsMenu.swift`, `ios/Openfy/UI/SongRowView.swift` (menú e indicador de descarga) |
 
 ### Requisitos

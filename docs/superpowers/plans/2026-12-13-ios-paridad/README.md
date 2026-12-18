@@ -1,22 +1,24 @@
 # Fases de la paridad iOS · encargos por fase
 
-> **Plan:** [`../2026-12-13-ios-paridad-openfy.md`](../2026-12-13-ios-paridad-openfy.md) | **Orquestación:** skill `orquestacion-agentes-general`, sin Claude | **Actualizado:** 16/12/2026
+> **Plan:** [`../2026-12-13-ios-paridad-openfy.md`](../2026-12-13-ios-paridad-openfy.md) | **Orquestación:** skill `orquestacion-agentes-general`, sin Claude | **Actualizado:** 17/12/2026
 
 Cada archivo es un encargo autosuficiente: se entrega tal cual al agente indicado, junto con las reglas comunes de abajo. El orquestador es GPT Astra medium en Codex, con la skill `orquestacion-agentes-general`: crea el worktree, revisa el diff, lanza la CI de iOS y hace el commit en la rama de la fase. Las ramas se combinan en el orden de integración al cerrar cada ola; ninguna fase espera a que el dueño fusione un PR por fase para arrancar dentro de su ola.
 
 | Fase | Archivo | Agente | Depende de | Estado |
 |---|---|---|---|---|
-| 0 · Fallos del vídeo | [fase-0-fallos.md](fase-0-fallos.md) | GPT Astra medium | — (ola 1, en paralelo) | Lista |
-| 1 · Descargas completas | [fase-1-descargas.md](fase-1-descargas.md) | GPT Astra medium | — (ola 1, en paralelo) | Lista |
-| 2 · Cáscara de Openfy | [fase-2-cascara.md](fase-2-cascara.md) | Gemini Neon medium | — (ola 1, en paralelo; galería de la 3a y capturas tras combinar la ola) | Lista |
-| 3 · Componentes y pantallas | [fase-3-componentes-y-pantallas.md](fase-3-componentes-y-pantallas.md) | 3a Neon · 3b reparto | 3a: — (ola 1, en paralelo); 3b: ola 2, tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 5 | 3a lista |
-| 4 · Álbum, artista y colecciones | [fase-4-detalle.md](fase-4-detalle.md) | Gemini Neon medium | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 5 y 3b | Bloqueada |
-| 5 · Reproductor de Openfy | [fase-5-reproductor.md](fase-5-reproductor.md) | GPT Astra + Neon | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 3b | Bloqueada |
+| 0 · Fallos del vídeo | [fase-0-fallos.md](fase-0-fallos.md) | GPT Astra medium | — (ola 1, en paralelo) | Integrada en `dev` |
+| 1 · Descargas completas | [fase-1-descargas.md](fase-1-descargas.md) | GPT Astra medium | — (ola 1, en paralelo) | Integrada en `dev` |
+| 2 · Cáscara de Openfy | [fase-2-cascara.md](fase-2-cascara.md) | Gemini Neon medium | — (ola 1, en paralelo; galería de la 3a y capturas tras combinar la ola) | Integrada en `dev` |
+| 3 · Componentes y pantallas | [fase-3-componentes-y-pantallas.md](fase-3-componentes-y-pantallas.md) | 3a Neon · 3b reparto | 3a: — (ola 1, en paralelo); 3b: ola 2, tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 5 | 3a integrada en `dev`; 3b en curso |
+| 4 · Álbum, artista y colecciones | [fase-4-detalle.md](fase-4-detalle.md) | Gemini Neon medium | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 5 y 3b | En curso |
+| 5 · Reproductor de Openfy | [fase-5-reproductor.md](fase-5-reproductor.md) | GPT Astra + Neon | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 3b | En curso |
 | 6 · Big Picture, Escenas y motion art | [fase-6-big-picture.md](fase-6-big-picture.md) | GPT Astra + Neon | Ola 3: en paralelo con 7 y 8; en integración, compartidos 6 primero y 7 después | Bloqueada |
 | 7 · Vídeos musicales | [fase-7-videos.md](fase-7-videos.md) | GPT Astra medium | Ola 3: en paralelo con 6 y 8; en integración, compartidos después de los de la 6 | Bloqueada |
 | 8 · Recap y Más reproducidas | [fase-8-recap.md](fase-8-recap.md) | Neon + GPT Astra | Ola 3: en paralelo con 6 y 7 (la ola 2 integrada aporta 4 y 3b para `HomeView`) | Bloqueada |
 | 9 · Integración, QA y versión | [fase-9-integracion.md](fase-9-integracion.md) | Orquestador + GPT terra | Ola 4: tras integrar y verificar las olas 1-3; publica solo tras la Puerta 2 y las pruebas del dueño en el iPhone | Al final |
 | A · Android y Windows reciben lo de iOS | [fase-A-android-windows.md](fase-A-android-windows.md) | Sesión aparte | — | En curso |
+
+**Estado:** la ola 1 está integrada en `dev` mediante el PR #15 (`097d62b`), la Puerta 1 está aprobada y la ola 2 está en curso. La Puerta 2 y la comprobación en iPhone físico siguen pendientes.
 
 **Olas de desarrollo (en paralelo dentro de cada ola):** ola 1 = (0, 1, 2, 3a) independientes, sin esperar a ninguna otra fase de la ola; la galería de la 3a y las capturas de la fase 2 se conectan y verifican tras combinar la ola 1. Ola 2 = (4, 5, 3b) en paralelo, una vez integrada la ola 1 y aprobada la **Puerta 1** del dueño. Ola 3 = (6, 7, 8) en paralelo; solo la integración en archivos compartidos de 6 y 7 es secuencial, **6 primero y 7 después**. Ola 4 = (9). El orden **0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9** rige únicamente la integración al combinar ramas, no el arranque del desarrollo, y no exige fusionar un PR por fase para empezar la siguiente.
 

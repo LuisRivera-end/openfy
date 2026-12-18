@@ -218,7 +218,7 @@ struct PlayerView: View {
 
             Menu {
                 SongActionsMenuContent(target: target, onAddToPlaylist: { playlistTarget = target },
-                                       onError: { actionError = $0 }, canNavigate: makeDetail != nil)
+                                       onError: { actionError = $0 }, canNavigate: makeDetail != nil, showsEqualizer: false)
                 Divider()
                 timerMenu
                 Button("Abrir ecualizador", systemImage: "slider.horizontal.3") { showEqualizer = true }

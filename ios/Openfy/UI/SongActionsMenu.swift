@@ -1,4 +1,30 @@
 import SwiftUI
+import UIKit
+
+private struct SongDetailKey: EnvironmentKey {
+    static let defaultValue: (DetailModel.Target) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var openfyOpenSongDetail: (DetailModel.Target) -> Void {
+        get { self[SongDetailKey.self] }
+        set { self[SongDetailKey.self] = newValue }
+    }
+}
+
+enum SongDownloadAction: Equatable {
+    case enqueue, pause, resume, retry, remove
+
+    static func available(for state: DownloadState?) -> [Self] {
+        switch state {
+        case nil, .removed, .removing: return [.enqueue]
+        case .queued, .downloading: return [.pause, .remove]
+        case .paused: return [.resume, .remove]
+        case .verifying, .ready: return [.remove]
+        case .error: return [.retry, .remove]
+        }
+    }
+}
 
 /// Formats a Spanish song count ("1 canción" / "N canciones").
 func songCountText(_ count: Int) -> String {
@@ -91,6 +117,13 @@ enum SongActionTarget: Hashable, Identifiable {
         !isLocal && videoId != nil
     }
 
+    func resolvedDownloadState(_ current: DownloadState?) -> DownloadState? {
+        guard canDownload else { return nil }
+        if let current { return current }
+        if case let .record(record) = self, record.offlineReady { return .ready }
+        return nil
+    }
+
     var artistTarget: DetailModel.Target? {
         switch self {
         case let .youtube(song):
@@ -152,6 +185,11 @@ struct SongActionsMenuContent: View {
     let onError: (String) -> Void
     var playlist: PlaylistActionContext? = nil
     var canNavigate = true
+    var showsEqualizer = true
+    var present: ((OpenfySheetMenuItem) -> Void)? = nil
+    var onEqualizer: () -> Void = {}
+    var onShare: (URL) -> Void = { _ in }
+    @Environment(\.openfyOpenSongDetail) private var openDetail
     @EnvironmentObject private var playback: PlaybackController
 
     @EnvironmentObject private var library: LibraryRepository
@@ -162,49 +200,121 @@ struct SongActionsMenuContent: View {
     }
 
     private var downloadState: DownloadState? {
-        library.downloads[target.songId]?.downloadState
+        target.resolvedDownloadState(library.downloads[target.songId]?.downloadState)
+    }
+
+    private var shareURL: URL? {
+        guard !target.isLocal, let id = target.videoId, ListeningEntryCodec.isValidYouTubeVideoId(id) else {
+            return nil
+        }
+        return URL(string: "https://music.youtube.com/watch?v=\(id)")
     }
 
     var body: some View {
-        Button {
-            toggleFavorite()
-        } label: {
-            Label(
-                isFavorite ? "Quitar de favoritas" : "Añadir a favoritas",
-                systemImage: isFavorite ? "heart.slash" : "heart"
+        if let present {
+            OpenfySheetMenu(
+                header: OpenfySheetMenuHeader(
+                    title: target.title, subtitle: target.artistLine, artwork: .remote(target.artwork)
+                ),
+                items: items.map { item in
+                    OpenfySheetMenuItem(
+                        id: item.id, title: item.title, systemImage: item.systemImage,
+                        role: item.role, hasSubmenu: item.hasSubmenu
+                    ) {
+                        present(item)
+                    }
+                }
             )
+        } else {
+            ForEach(items) { item in
+                if item.id == "share", let url = shareURL {
+                    ShareLink(item: url) { Label(item.title, systemImage: item.systemImage) }
+                } else if item.id == "equalizer" {
+                    NavigationLink { EqualizerView() } label: { Label(item.title, systemImage: item.systemImage) }
+                } else if item.id == "album", let album = target.albumTarget {
+                    NavigationLink(value: album) { Label(item.title, systemImage: item.systemImage) }
+                } else if item.id == "artist", let artist = target.artistTarget {
+                    NavigationLink(value: artist) { Label(item.title, systemImage: item.systemImage) }
+                } else {
+                    Button(role: item.role == .destructive ? .destructive : nil, action: item.action) {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                }
+            }
         }
+    }
 
+    private var items: [OpenfySheetMenuItem] {
+        var result = [OpenfySheetMenuItem(
+            id: "favorite", title: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas",
+            systemImage: isFavorite ? "heart.slash" : "heart",
+            role: isFavorite ? .accent : .standard, action: toggleFavorite
+        )]
         if let track = playableTrack {
-            Button("Reproducir a continuación", systemImage: "text.insert") {
+            result.append(.init(title: "Reproducir a continuación", systemImage: "text.insert") {
                 playback.playNext([track])
-            }
-            Button("Añadir a la cola", systemImage: "text.append") {
+            })
+            result.append(.init(title: "Añadir a la cola", systemImage: "text.append") {
                 playback.addToQueue([track])
+            })
+        }
+        if target.canDownload {
+            for action in SongDownloadAction.available(for: downloadState) {
+                result.append(downloadItem(action))
             }
         }
-        if target.canDownload { downloadButtons }
         if canNavigate, let album = target.albumTarget {
-            NavigationLink(value: album) { Label("Ir al álbum", systemImage: "opticaldisc") }
+            result.append(.init(id: "album", title: "Ir al álbum", systemImage: "opticaldisc") {
+                openDetail(album)
+            })
         }
         if canNavigate, let artist = target.artistTarget {
-            NavigationLink(value: artist) { Label("Ir al artista", systemImage: "person.circle") }
+            result.append(.init(id: "artist", title: "Ir al artista", systemImage: "person.circle") {
+                openDetail(artist)
+            })
         }
-        Button("Añadir a playlist", systemImage: "text.badge.plus", action: onAddToPlaylist)
-        if !target.isLocal, let id = target.videoId, ListeningEntryCodec.isValidYouTubeVideoId(id),
-           let url = URL(string: "https://music.youtube.com/watch?v=\(id)") {
-            ShareLink(item: url) { Label("Compartir", systemImage: "square.and.arrow.up") }
+        result.append(.init(title: "Añadir a playlist", systemImage: "text.badge.plus",
+                            hasSubmenu: true, action: onAddToPlaylist))
+        if showsEqualizer {
+            result.append(.init(id: "equalizer", title: "Ecualizador", systemImage: "slider.horizontal.3",
+                                hasSubmenu: true, action: onEqualizer))
+        }
+        if let url = shareURL {
+            result.append(.init(id: "share", title: "Compartir", systemImage: "square.and.arrow.up") {
+                onShare(url)
+            })
         }
         if let context = playlist {
-            Divider()
-            Button("Quitar de esta playlist", systemImage: "minus.circle", role: .destructive) {
+            result.append(.init(title: "Quitar de esta playlist", systemImage: "minus.circle", role: .destructive) {
                 changePlaylist(context, delta: nil)
-            }
+            })
             if context.index > 0 {
-                Button("Subir en la playlist", systemImage: "arrow.up") { changePlaylist(context, delta: -1) }
+                result.append(.init(title: "Subir en la playlist", systemImage: "arrow.up") {
+                    changePlaylist(context, delta: -1)
+                })
             }
             if context.index + 1 < context.count {
-                Button("Bajar en la playlist", systemImage: "arrow.down") { changePlaylist(context, delta: 1) }
+                result.append(.init(title: "Bajar en la playlist", systemImage: "arrow.down") {
+                    changePlaylist(context, delta: 1)
+                })
+            }
+        }
+        return result
+    }
+
+    private func downloadItem(_ action: SongDownloadAction) -> OpenfySheetMenuItem {
+        switch action {
+        case .enqueue:
+            return .init(title: "Descargar", systemImage: "arrow.down.circle", action: enqueueDownload)
+        case .pause:
+            return .init(title: "Pausar descarga", systemImage: "pause.circle") { downloads.pause(target.songId) }
+        case .resume:
+            return .init(title: "Reanudar descarga", systemImage: "play.circle") { downloads.resume(target.songId) }
+        case .retry:
+            return .init(title: "Reintentar descarga", systemImage: "arrow.clockwise") { downloads.retry(target.songId) }
+        case .remove:
+            return .init(title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
+                downloads.remove(target.songId)
             }
         }
     }
@@ -230,71 +340,6 @@ struct SongActionsMenuContent: View {
                 try library.removeFromPlaylist(id: context.id, at: context.index)
             }
         } catch { onError(libraryErrorMessage(error)) }
-    }
-
-    @ViewBuilder
-    private var downloadButtons: some View {
-        switch downloadState {
-        case nil, .removed, .removing:
-            Button {
-                enqueueDownload()
-            } label: {
-                Label("Descargar", systemImage: "arrow.down.circle")
-            }
-
-        case .queued, .downloading:
-            Button {
-                downloads.pause(target.songId)
-            } label: {
-                Label("Pausar descarga", systemImage: "pause.circle")
-            }
-
-            Button(role: .destructive) {
-                downloads.remove(target.songId)
-            } label: {
-                Label("Eliminar descarga", systemImage: "trash")
-            }
-
-        case .paused:
-            Button {
-                downloads.resume(target.songId)
-            } label: {
-                Label("Reanudar descarga", systemImage: "play.circle")
-            }
-
-            Button(role: .destructive) {
-                downloads.remove(target.songId)
-            } label: {
-                Label("Eliminar descarga", systemImage: "trash")
-            }
-
-        case .verifying:
-            Button(role: .destructive) {
-                downloads.remove(target.songId)
-            } label: {
-                Label("Eliminar descarga", systemImage: "trash")
-            }
-
-        case .error:
-            Button {
-                downloads.retry(target.songId)
-            } label: {
-                Label("Reintentar descarga", systemImage: "arrow.clockwise")
-            }
-
-            Button(role: .destructive) {
-                downloads.remove(target.songId)
-            } label: {
-                Label("Eliminar descarga", systemImage: "trash")
-            }
-
-        case .ready:
-            Button(role: .destructive) {
-                downloads.remove(target.songId)
-            } label: {
-                Label("Eliminar descarga", systemImage: "trash")
-            }
-        }
     }
 
     private func toggleFavorite() {
@@ -329,15 +374,13 @@ struct SongMoreButton: View {
 
     @Environment(\.openfyColors) private var colors
 
+    @State private var showActions = false
+    @State private var pendingAction: OpenfySheetMenuItem?
+    @State private var showEqualizer = false
+    @State private var sharedSong: SharedSong?
+
     var body: some View {
-        Menu {
-            SongActionsMenuContent(
-                target: target,
-                onAddToPlaylist: onAddToPlaylist,
-                onError: onError,
-                playlist: playlist
-            )
-        } label: {
+        Button { showActions = true } label: {
             Image(systemName: "ellipsis")
                 .font(.body)
                 .foregroundStyle(colors.textMuted)
@@ -346,7 +389,44 @@ struct SongMoreButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Más opciones de \(target.title)")
+        .sheet(isPresented: $showActions, onDismiss: performSelection) {
+            SongActionsMenuContent(
+                target: target,
+                onAddToPlaylist: onAddToPlaylist,
+                onError: onError,
+                playlist: playlist,
+                present: { pendingAction = $0 },
+                onEqualizer: { showEqualizer = true },
+                onShare: { sharedSong = SharedSong(url: $0) }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
+        }
+        .sheet(isPresented: $showEqualizer) { EqualizerView(standalone: true) }
+        .sheet(item: $sharedSong) { song in SongShareView(url: song.url) }
     }
+
+    // Avoid pushing a destination or presenting a second sheet during the dismissal animation.
+    private func performSelection() {
+        let selected = pendingAction
+        pendingAction = nil
+        selected?.action()
+    }
+
+    private struct SharedSong: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+}
+
+private struct SongShareView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// Status badges shown on song rows for favorite and download state, with VoiceOver labels.
@@ -458,7 +538,7 @@ struct AddToPlaylistSheet: View {
                         newPlaylistName = ""
                         showNewPlaylistAlert = true
                     } label: {
-                        Label("Nueva lista", systemImage: "plus.circle.fill")
+                        Label("Nueva playlist", systemImage: "plus.circle.fill")
                             .font(Theme.Typography.rowTitle)
                             .foregroundStyle(colors.accentText)
                     }
@@ -466,7 +546,7 @@ struct AddToPlaylistSheet: View {
                 }
 
                 if !library.playlists.isEmpty {
-                    Section("Tus listas") {
+                    Section("Tus playlists") {
                         ForEach(library.playlists) { playlist in
                             Button {
                                 add(to: playlist.id)
@@ -499,14 +579,14 @@ struct AddToPlaylistSheet: View {
                             .buttonStyle(.plain)
                             .listRowBackground(colors.surface)
                             .accessibilityElement(children: .combine)
-                            .accessibilityHint("Añade \(target.title) a esta lista")
+                            .accessibilityHint("Añade \(target.title) a esta playlist")
                         }
                     }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(colors.bg.ignoresSafeArea())
-            .navigationTitle("Añadir a una lista")
+            .navigationTitle("Añadir a una playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -515,14 +595,14 @@ struct AddToPlaylistSheet: View {
                     }
                 }
             }
-            .alert("Nueva lista", isPresented: $showNewPlaylistAlert) {
+            .alert("Nueva playlist", isPresented: $showNewPlaylistAlert) {
                 TextField("Por ejemplo, Gym", text: $newPlaylistName)
                 Button("Crear") {
                     createAndAdd()
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Escribe un nombre para tu nueva lista.")
+                Text("Escribe un nombre para tu nueva playlist.")
             }
             .alert(
                 "No se pudo guardar",
@@ -566,7 +646,7 @@ struct AddToPlaylistSheet: View {
     private func createAndAdd() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la lista."
+            errorMessage = "Escribe un nombre para la playlist."
             return
         }
         do {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Native modal sheet for filtering and sorting the Library songs list.
+/// Native modal sheet for filtering and sorting the active Library section.
 struct LibraryFilterSheet: View {
     @Binding var filters: LibraryFilters
 
@@ -10,7 +10,12 @@ struct LibraryFilterSheet: View {
 
     @State private var draft: LibraryFilters
 
-    init(filters: Binding<LibraryFilters>) {
+    private let collectionSort: Binding<CollectionSortOrder>?
+    @State private var draftCollectionSort: CollectionSortOrder
+
+    init(filters: Binding<LibraryFilters>, collectionSort: Binding<CollectionSortOrder>? = nil) {
+        self.collectionSort = collectionSort
+        self._draftCollectionSort = State(initialValue: collectionSort?.wrappedValue ?? .alphabetical)
         self._filters = filters
         self._draft = State(initialValue: filters.wrappedValue)
     }
@@ -62,7 +67,7 @@ struct LibraryFilterSheet: View {
                 Section("Origen") {
                     Picker("Origen", selection: $draft.source) {
                         ForEach(LibrarySourceFilter.allCases) { option in
-                            Text(option.title).tag(option)
+                            Text(LocalizedStringKey(option.title)).tag(option)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -80,16 +85,25 @@ struct LibraryFilterSheet: View {
                 }
 
                 Section("Orden") {
-                    Picker("Orden", selection: $draft.sortOrder) {
-                        ForEach(LibrarySortOrder.allCases) { order in
-                            Text(order.title).tag(order)
+                    if collectionSort != nil {
+                        Picker("Orden", selection: $draftCollectionSort) {
+                            ForEach(CollectionSortOrder.allCases) { order in
+                                Text(LocalizedStringKey(order.title)).tag(order)
+                            }
                         }
-                    }
-                    .listRowBackground(colors.surface)
-
-                    Toggle("Orden descendente", isOn: $draft.descending)
-                        .tint(colors.accent)
                         .listRowBackground(colors.surface)
+                    } else {
+                        Picker("Orden", selection: $draft.sortOrder) {
+                            ForEach(LibrarySortOrder.allCases) { order in
+                                Text(LocalizedStringKey(order.title)).tag(order)
+                            }
+                        }
+                        .listRowBackground(colors.surface)
+
+                        Toggle("Orden descendente", isOn: $draft.descending)
+                            .tint(colors.accent)
+                            .listRowBackground(colors.surface)
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -103,6 +117,7 @@ struct LibraryFilterSheet: View {
                     Button("Restablecer") {
                         let reset = LibraryFilters.default
                         draft = reset
+                        collectionSort?.wrappedValue = .alphabetical
                         filters = reset
                         reset.save()
                         dismiss()
@@ -111,6 +126,7 @@ struct LibraryFilterSheet: View {
 
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Aplicar") {
+                        collectionSort?.wrappedValue = draftCollectionSort
                         filters = draft
                         draft.save()
                         dismiss()

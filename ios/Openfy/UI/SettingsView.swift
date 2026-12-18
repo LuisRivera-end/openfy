@@ -59,223 +59,111 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        List {
-            Section("Personalización") {
-                NavigationLink {
-                    PersonalizationView()
-                        .toolbar(.visible, for: .navigationBar)
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "paintpalette.fill")
-                            .font(.body)
-                            .foregroundStyle(colors.accent)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Tema y colores")
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(colors.text)
-
-                            Text("\(themeStore.style.displayName) · \(themeStore.mode.displayName)")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.secondaryForeground)
-                        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                settingsSection("Personalización") {
+                    NavigationLink {
+                        PersonalizationView()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Tema y colores", description: "\(themeStore.style.displayName) · \(themeStore.mode.displayName)", icon: "paintpalette.fill")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                }
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityIdentifier("openfy.settings.personalization")
-                .accessibilityLabel("Tema y colores, \(themeStore.style.displayName), \(themeStore.mode.displayName)")
-            }
+                    .accessibilityIdentifier("openfy.settings.personalization")
+                    .accessibilityLabel("Tema y colores, \(themeStore.style.displayName), \(themeStore.mode.displayName)")
 
-            Section("Reproducción") {
-                NavigationLink {
-                    EqualizerView()
-                        .toolbar(.visible, for: .navigationBar)
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "slider.vertical.3")
-                            .font(.body)
-                            .foregroundStyle(colors.accent)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Ecualizador")
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(colors.text)
-
-                            Text(equalizerSummary)
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.secondaryForeground)
-                        }
+                    NavigationLink {
+                        PlaybackAppearanceView()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Reproducción y apariencia", description: "Cola, movimiento y animaciones", icon: "play.rectangle")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                }
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityIdentifier("openfy.settings.equalizer")
-                .accessibilityLabel("Ecualizador, \(equalizerSummary)")
+                    .accessibilityIdentifier("openfy.settings.playbackAppearance")
 
-                NavigationLink {
-                    TransitionsSettingsView()
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "waveform.path")
-                            .font(.body)
-                            .foregroundStyle(colors.accent)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Transiciones")
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(colors.text)
-
-                            Text(mixSettings.summaryText)
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.secondaryForeground)
-                        }
+                    NavigationLink {
+                        EqualizerView()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Ecualizador", description: equalizerSummary, icon: "slider.vertical.3")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                }
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityLabel("Transiciones, \(mixSettings.summaryText)")
-            }
+                    .accessibilityIdentifier("openfy.settings.equalizer")
+                    .accessibilityLabel("Ecualizador, \(equalizerSummary)")
 
-            Section("Sincronización") {
-                NavigationLink {
-                    SyncSettingsView()
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "desktopcomputer")
-                            .font(.body)
-                            .foregroundStyle(colors.accent)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Openfy en tu PC")
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(colors.text)
-
-                            Text(syncSummary)
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.textMuted)
-                        }
+                    NavigationLink {
+                        TransitionsSettingsView()
+                    } label: {
+                        settingsRow("Transiciones", description: mixSettings.summaryText, icon: "waveform.path")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .accessibilityLabel("Transiciones, \(mixSettings.summaryText)")
                 }
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityLabel("Openfy en tu PC, \(syncSummary)")
-            }
 
-            Section("Tu música") {
-                NavigationLink {
-                    SpotifyImportView(onOpenSearch: onOpenSearch)
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "arrow.down.doc")
-                            .font(.body)
-                            .foregroundStyle(colors.accent)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Importar desde Spotify")
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(colors.text)
-
-                            Text("Trae tus canciones guardadas y playlists")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.textMuted)
-                        }
+                settingsSection("Tu música") {
+                    NavigationLink {
+                        SpotifyImportView(onOpenSearch: onOpenSearch)
+                    } label: {
+                        settingsRow("Importar desde Spotify", description: "Trae tus canciones guardadas y playlists", icon: "arrow.down.doc")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .accessibilityLabel("Importar desde Spotify, trae tus canciones guardadas y playlists")
                 }
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityLabel("Importar desde Spotify, trae tus canciones guardadas y playlists")
-            }
 
-            Section("Almacenamiento") {
-                HStack {
-                    Text("Descargas")
-                        .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(colors.text)
-
-                    Spacer(minLength: Theme.Spacing.xs)
-
-                    Text(formattedSize)
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
-                }
-                .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Descargas: \(formattedSize)")
-
-                Button(role: .destructive) {
-                    showClearConfirmation = true
-                } label: {
-                    HStack {
-                        Text(isClearing ? "Borrando descargas…" : "Borrar todas las descargas")
-                            .font(Theme.Typography.rowTitle)
-                        Spacer()
-                        if isClearing {
-                            ProgressView()
-                                .tint(colors.danger)
-                        }
+                settingsSection("Sincronización") {
+                    NavigationLink {
+                        SyncSettingsView()
+                    } label: {
+                        settingsRow("Openfy en tu PC", description: syncSummary, icon: "desktopcomputer")
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                    .contentShape(Rectangle())
+                    .accessibilityLabel("Openfy en tu PC, \(syncSummary)")
                 }
-                .disabled(isClearing || (activeOrReadyCount == 0 && usedBytes == 0))
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
+
+                settingsSection("Almacenamiento") {
+                    settingsRow("Descargas", description: formattedSize, icon: "arrow.down.circle", showsChevron: false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Descargas: \(formattedSize)")
+
+                    Button(role: .destructive) {
+                        showClearConfirmation = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "trash")
+                                .frame(width: 28)
+                                .accessibilityHidden(true)
+                            Text(LocalizedStringKey(isClearing ? "Borrando descargas…" : "Borrar todas las descargas"))
+                                .openfyFont(.titleSmall)
+                            Spacer(minLength: Theme.Spacing.xs)
+                            if isClearing {
+                                ProgressView()
+                                    .tint(colors.danger)
+                            }
+                        }
+                        .foregroundStyle(colors.danger)
+                        .padding(.horizontal, Theme.Spacing.sm)
+                        .padding(.vertical, Theme.Spacing.xs)
+                        .frame(minHeight: Theme.Size.minTouchTarget)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isClearing || (activeOrReadyCount == 0 && usedBytes == 0))
+                }
+
+                settingsSection("Descubre") {
+                    NavigationLink {
+                        whatsNew
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Novedades", description: "Descubre lo que puedes hacer en Openfy", icon: "sparkles")
+                    }
+                }
+
+                settingsSection("Acerca de") {
+                    settingsRow("Versión", description: appVersion, icon: "info.circle", showsChevron: false)
+                        .accessibilityElement(children: .combine)
+                    settingsRow("Compilación", description: buildNumber, icon: "number", showsChevron: false)
+                        .accessibilityElement(children: .combine)
+                }
             }
-
-            Section("Acerca de") {
-                HStack {
-                    Text("Versión")
-                        .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(colors.text)
-
-                    Spacer(minLength: Theme.Spacing.xs)
-
-                    Text(appVersion)
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
-                }
-                .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityElement(children: .combine)
-
-                HStack {
-                    Text("Compilación")
-                        .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(colors.text)
-
-                    Spacer(minLength: Theme.Spacing.xs)
-
-                    Text(buildNumber)
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
-                }
-                .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(colors.surface)
-                .listRowSeparatorTint(colors.line)
-                .accessibilityElement(children: .combine)
-            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.xs)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Ajustes")
@@ -304,6 +192,79 @@ struct SettingsView: View {
         } message: {
             Text(clearConfirmationMessage)
         }
+    }
+
+    private func settingsSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(LocalizedStringKey(title))
+                .openfyFont(.bodySmall)
+                .foregroundStyle(colors.secondaryForeground)
+                .padding(.horizontal, Theme.Spacing.xs)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 0) {
+                content()
+            }
+            .openfySurface(.surface)
+        }
+    }
+
+    private func settingsRow(
+        _ title: String,
+        description: String,
+        icon: String,
+        showsChevron: Bool = true
+    ) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: icon)
+                .font(.body)
+                .foregroundStyle(colors.accent)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LocalizedStringKey(title))
+                    .openfyFont(.titleSmall)
+                    .foregroundStyle(colors.text)
+                Text(LocalizedStringKey(description))
+                    .openfyFont(.bodySmall)
+                    .foregroundStyle(colors.secondaryForeground)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(colors.secondaryForeground)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: Theme.Size.minTouchTarget)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var whatsNew: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                settingsSection("Novedades") {
+                    settingsRow("Cuatro pestañas", description: "Navega entre Inicio, Buscar, Biblioteca y Descargas.", icon: "square.grid.2x2", showsChevron: false)
+                    settingsRow("Gestión de descargas", description: "Consulta y administra tu música descargada.", icon: "arrow.down.circle", showsChevron: false)
+                    settingsRow("Temas", description: "Personaliza los colores y la apariencia de Openfy.", icon: "paintpalette.fill", showsChevron: false)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.md)
+        }
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
+        .background(OpenfyScreenBackground())
+        .navigationTitle("Novedades")
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }
 
     private func refreshStorage() {

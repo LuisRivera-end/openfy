@@ -22,6 +22,7 @@ struct DownloadsView: View {
     @State private var usedBytes: Int64 = 0
 
     @State private var updateError: String?
+    @State private var menuEntry: Entry?
 
     private var maintainedPlaylists: [PlaylistRecord] {
         library.playlists.filter(\.keepDownloaded)
@@ -104,6 +105,14 @@ struct DownloadsView: View {
         } message: {
             Text(updateError ?? "")
         }
+        .sheet(item: $menuEntry) { entry in
+            OpenfySheetMenu(
+                header: OpenfySheetMenuHeader(title: entry.song.title),
+                items: downloadMenuItems(for: entry.record)
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
+        }
         .onAppear {
             refreshStorage()
         }
@@ -178,8 +187,21 @@ struct DownloadsView: View {
                             playReady(startingAt: entry)
                         }
 
-                        if entry.record.downloadState != .ready {
-                            downloadStatusBanner(for: entry.record)
+                        HStack {
+                            if entry.record.downloadState != .ready {
+                                downloadStatusBanner(for: entry.record)
+                            }
+                            Spacer(minLength: 0)
+                            Button {
+                                menuEntry = entry
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(colors.text)
+                            .accessibilityLabel("Opciones de descarga de \(entry.song.title)")
                         }
                     }
                     .listRowInsets(EdgeInsets())
@@ -278,6 +300,33 @@ struct DownloadsView: View {
         }
         .buttonStyle(AccentPillButtonStyle())
         .accessibilityLabel("Reproducir descargas")
+    }
+
+    private func downloadMenuItems(for record: DownloadRecord) -> [OpenfySheetMenuItem] {
+        var items: [OpenfySheetMenuItem] = []
+        switch record.downloadState {
+        case .queued, .downloading:
+            items.append(OpenfySheetMenuItem(title: "Pausar", systemImage: "pause.circle") {
+                downloads.pause(record.id)
+            })
+        case .paused:
+            items.append(OpenfySheetMenuItem(title: "Reanudar", systemImage: "play.circle") {
+                downloads.resume(record.id)
+            })
+        case .error:
+            items.append(OpenfySheetMenuItem(title: "Reintentar", systemImage: "arrow.clockwise") {
+                downloads.retry(record.id)
+            })
+        case .ready, .verifying, .removing, .removed:
+            break
+        }
+        items.append(OpenfySheetMenuItem(
+            title: "Quitar descarga", systemImage: "trash", role: .destructive,
+            isDisabled: record.downloadState == .removing || record.downloadState == .removed
+        ) {
+            downloads.remove(record.id)
+        })
+        return items
     }
 
     private func refreshStorage() {
@@ -385,7 +434,14 @@ struct DownloadsView: View {
     }
 
     private func playReady(startingAt entry: Entry) {
-        guard entry.record.downloadState == .ready else { return }
+        guard entry.record.downloadState == .ready else {
+            if let track = entry.song.track {
+                playback.play([track], startAt: 0)
+            } else {
+                menuEntry = entry
+            }
+            return
+        }
         let tracks = readySongs.compactMap(\.track)
         guard let index = tracks.firstIndex(where: { $0.songId == entry.song.id }) else { return }
         playback.play(tracks, startAt: index)

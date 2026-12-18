@@ -309,12 +309,14 @@ private struct OpenfyTextRoleModifier: ViewModifier {
     let monospacedDigits: Bool
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyFontChoice) private var fontChoice
 
     func body(content: Content) -> some View {
         let style = styleOverride ?? colors.style
-        let baseFont = monospacedDigits
-            ? OpenfyType.monospacedDigit(role, style: style)
-            : OpenfyType.font(role, style: style)
+        let font = fontChoice == .openfy
+            ? OpenfyType.font(role, style: style)
+            : AppearancePreferences.font(fontChoice, role: role, style: style)
+        let baseFont = monospacedDigits ? font.monospacedDigit() : font
         if role.tracking != 0 {
             content
                 .font(baseFont)

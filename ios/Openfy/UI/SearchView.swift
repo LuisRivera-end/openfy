@@ -1,31 +1,41 @@
 import SwiftUI
 
-/// Primary catalog search screen: native `.searchable`, live suggestions, recent history,
-/// "Todo" overview ("Resultado más relevante" + previews), and paginated category tabs.
+/// Primary catalog search screen: native `.searchable` (preserving `RootView`'s injected settings
+/// gear), themed filter pills, recent history, live suggestions, a large tinted "Resultado más
+/// relevante" hero card, "Todo" overview shelves, and paginated category grids.
 struct SearchView: View {
     @EnvironmentObject private var search: SearchModel
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
 
+    private var horizontalPadding: CGFloat {
+        Theme.Spacing.md
+    }
+
+    private var gridSpacing: CGFloat {
+        (colors.style == .glass || colors.style == .clay) ? Theme.Spacing.sm : Theme.Spacing.md
+    }
+
     private var gridColumns: [GridItem] {
         if dynamicTypeSize.isAccessibilitySize {
-            return [GridItem(.flexible())]
+            return [GridItem(.flexible(), alignment: .top)]
         }
         return [
-            GridItem(.flexible(), spacing: Theme.Spacing.sm),
-            GridItem(.flexible(), spacing: Theme.Spacing.sm),
+            GridItem(.flexible(), spacing: gridSpacing, alignment: .top),
+            GridItem(.flexible(), spacing: gridSpacing, alignment: .top),
         ]
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            categoryPicker
+            categoryChipsBar
 
             if !colors.usesSystemGlass {
                 OpenfyDivider()
@@ -51,17 +61,33 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Category Picker
+    // MARK: - Category Chips Bar
 
-    private var categoryPicker: some View {
-        Picker("Tipo de resultado", selection: $search.kind) {
-            ForEach(SearchModel.Kind.allCases) { kind in
-                Text(kind.title).tag(kind)
+    /// Filter chips mirroring Android's search categories ("Todo", "Canciones", "Artistas", "Álbumes").
+    /// "Vídeos" remains hidden until Phase 7 introduces `.videos` to `SearchModel.Kind`.
+    private var categoryChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.xs) {
+                ForEach(SearchModel.Kind.allCases) { kind in
+                    OpenfyPill(
+                        kind.title,
+                        variant: .filter(isSelected: search.kind == kind)
+                    ) {
+                        if search.kind != kind {
+                            if reduceMotion {
+                                search.kind = kind
+                            } else {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    search.kind = kind
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
         .background(colors.usesSystemGlass ? Color.clear : colors.bg)
     }
 
@@ -76,7 +102,7 @@ struct SearchView: View {
             shortQueryState
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
                     if !search.visibleSuggestions.isEmpty {
                         suggestionsSection
                     }
@@ -93,6 +119,7 @@ struct SearchView: View {
                     }
                 }
                 .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xl)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -103,48 +130,41 @@ struct SearchView: View {
     @ViewBuilder
     private var emptyQueryView: some View {
         if search.recentSearches.items.isEmpty {
-            VStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "magnifyingglass")
-                    .font(.largeTitle)
-                    .foregroundStyle(colors.textMuted)
-                    .accessibilityHidden(true)
-
-                Text("Escribe el nombre de una canción, artista o álbum.")
-                    .font(Theme.Typography.rowSubtitle)
-                    .foregroundStyle(colors.textMuted)
-                    .multilineTextAlignment(.center)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text("Escribe el nombre de una canción, artista o álbum.")
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, Theme.Spacing.md)
             }
-            .padding(Theme.Spacing.xl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack {
-                        Text("Búsquedas recientes")
-                            .font(Theme.Typography.sectionTitle)
-                            .foregroundStyle(colors.text)
-                            .accessibilityAddTraits(.isHeader)
-
-                        Spacer()
-
-                        Button("Borrar") {
+                    OpenfySectionHeader(
+                        "Búsquedas recientes",
+                        action: .custom(title: "Borrar") {
                             search.recentSearches.clear()
                         }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(colors.accentText)
-                        .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-                        .accessibilityLabel("Borrar búsquedas recientes")
-                    }
-                    .padding(.horizontal, Theme.Spacing.md)
+                    )
+                    .padding(.horizontal, horizontalPadding)
 
                     LazyVStack(spacing: 0) {
-                        ForEach(search.recentSearches.items, id: \.self) { term in
+                        ForEach(Array(search.recentSearches.items.enumerated()), id: \.element) { index, term in
                             recentSearchRow(term)
-                            OpenfyDivider(leadingInset: Theme.Spacing.md + 32)
+                            if index < search.recentSearches.items.count - 1 {
+                                OpenfyDivider(leadingInset: horizontalPadding + 32)
+                            }
                         }
                     }
                 }
                 .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xl)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -158,21 +178,21 @@ struct SearchView: View {
                 HStack(spacing: Theme.Spacing.sm) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.subheadline)
-                        .foregroundStyle(colors.textMuted)
+                        .foregroundStyle(colors.secondaryForeground)
                         .frame(width: 20)
                         .accessibilityHidden(true)
 
                     Text(term)
-                        .font(Theme.Typography.rowTitle)
+                        .openfyFont(.bodyLarge)
                         .foregroundStyle(colors.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
 
                     Spacer(minLength: Theme.Spacing.xs)
                 }
-                .padding(.leading, Theme.Spacing.md)
+                .padding(.leading, horizontalPadding)
                 .padding(.vertical, Theme.Spacing.xs)
-                .frame(minHeight: Theme.Size.minTouchTarget)
+                .frame(minHeight: OpenfyLayout.minTouchTarget)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -183,8 +203,8 @@ struct SearchView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(colors.textMuted)
-                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .foregroundStyle(colors.secondaryForeground)
+                    .frame(width: OpenfyLayout.minTouchTarget, height: OpenfyLayout.minTouchTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -194,62 +214,75 @@ struct SearchView: View {
     }
 
     private var shortQueryState: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "magnifyingglass")
-                .font(.largeTitle)
-                .foregroundStyle(colors.textMuted)
-                .accessibilityHidden(true)
-
-            Text("Escribe al menos dos caracteres.")
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
-                .multilineTextAlignment(.center)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text("Escribe al menos dos caracteres.")
+                    .openfyFont(.bodyMedium)
+                    .foregroundStyle(colors.secondaryForeground)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, Theme.Spacing.md)
         }
-        .padding(Theme.Spacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // MARK: - Live Suggestions
 
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text("Sugerencias")
-                .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(colors.text)
-                .padding(.horizontal, Theme.Spacing.md)
-                .accessibilityAddTraits(.isHeader)
+        let items = Array(search.visibleSuggestions.prefix(4))
+        let usesFramedContainer = colors.style == .glass || colors.style == .clay
 
-            VStack(spacing: 0) {
-                ForEach(Array(search.visibleSuggestions.prefix(4).enumerated()), id: \.element) { index, suggestion in
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            OpenfySectionHeader("Sugerencias")
+                .padding(.horizontal, horizontalPadding)
+
+            let list = VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element) { index, suggestion in
                     Button {
                         search.applyTerm(suggestion)
                     } label: {
                         HStack(spacing: Theme.Spacing.sm) {
                             Image(systemName: "magnifyingglass")
                                 .font(.subheadline)
-                                .foregroundStyle(colors.textMuted)
+                                .foregroundStyle(colors.secondaryForeground)
                                 .frame(width: 20)
                                 .accessibilityHidden(true)
 
                             Text(suggestion)
-                                .font(Theme.Typography.rowTitle)
+                                .openfyFont(.bodyLarge)
                                 .foregroundStyle(colors.text)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
 
                             Spacer(minLength: Theme.Spacing.xs)
+
+                            Image(systemName: "arrow.up.left")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(colors.secondaryForeground)
+                                .accessibilityHidden(true)
                         }
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: Theme.Size.minTouchTarget)
+                        .padding(.horizontal, usesFramedContainer ? Theme.Spacing.sm : horizontalPadding)
+                        .frame(minHeight: OpenfyLayout.minTouchTarget)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Buscar \(suggestion)")
 
-                    if index < min(search.visibleSuggestions.count, 4) - 1 {
-                        OpenfyDivider(leadingInset: Theme.Spacing.md + 32)
+                    if index < items.count - 1 {
+                        OpenfyDivider(leadingInset: (usesFramedContainer ? Theme.Spacing.sm : horizontalPadding) + 32)
                     }
                 }
+            }
+
+            if usesFramedContainer {
+                list
+                    .openfySurface(.surface, cornerRadius: colors.radii.card)
+                    .padding(.horizontal, horizontalPadding)
+            } else {
+                list
             }
         }
     }
@@ -273,24 +306,34 @@ struct SearchView: View {
     private var topResultSection: some View {
         if search.topResult != nil || (search.isAnySectionLoading && !search.isRefreshingPreview)
             || search.allSectionsEmpty || search.submittedQuery.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Resultado más relevante")
-                    .font(Theme.Typography.sectionTitle)
-                    .foregroundStyle(colors.text)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                OpenfySectionHeader("Resultado más relevante")
+                    .padding(.horizontal, horizontalPadding)
 
                 if let top = search.topResult {
-                    topResultCard(top)
-                        .padding(.horizontal, Theme.Spacing.md)
+                    SearchTopResultCard(
+                        top: top,
+                        isPlayingTopResult: isPlayingTopResult,
+                        playError: topResultPlayError,
+                        onOpenSong: { song in
+                            playSongTopResult(song)
+                        },
+                        onRecordSearch: {
+                            search.recordCurrentSearchIfNeeded()
+                        },
+                        onPlay: {
+                            playTopResult(top)
+                        }
+                    )
+                    .padding(.horizontal, horizontalPadding)
                 } else if search.isAnySectionLoading || search.submittedQuery.isEmpty {
                     topResultPlaceholder
-                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.horizontal, horizontalPadding)
                 } else if search.allSectionsEmpty {
                     Text("No hay coincidencias disponibles. Prueba con otra búsqueda.")
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
-                        .padding(.horizontal, Theme.Spacing.md)
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .padding(.horizontal, horizontalPadding)
                 }
             }
         }
@@ -301,139 +344,27 @@ struct SearchView: View {
             ProgressView()
                 .tint(colors.accent)
             Text("Buscando coincidencias…")
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
             Spacer()
         }
         .padding(Theme.Spacing.md)
-        .frame(minHeight: 84)
-        .openfySurface(.surface, cornerRadius: 14)
+        .frame(minHeight: 88)
+        .openfySurface(.surface, cornerRadius: colors.radii.card)
     }
 
-    @ViewBuilder
-    private func topResultCard(_ top: TopSearchResult) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.sm) {
-                topResultNavigationArea(top)
-
-                Button {
-                    playTopResult(top)
-                } label: {
-                    ZStack {
-                        if isPlayingTopResult {
-                            ProgressView()
-                                .tint(colors.onAccent)
-                        } else {
-                            Image(systemName: "play.fill")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(colors.onAccent)
-                        }
-                    }
-                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                    .background(Circle().fill(colors.accent))
-                    .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isPlayingTopResult)
-                .accessibilityLabel("Reproducir \(top.title)")
-            }
-
-            if let playError = topResultPlayError {
-                OpenfyDivider()
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(playError)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(colors.danger)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Button("Reintentar") {
-                        playTopResult(top)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(colors.accentText)
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                    .disabled(isPlayingTopResult)
-                }
-            }
-        }
-        .padding(Theme.Spacing.sm)
-        .openfySurface(.surface, cornerRadius: 14)
-    }
-
-    @ViewBuilder
-    private func topResultNavigationArea(_ top: TopSearchResult) -> some View {
-        switch top {
-        case let .artist(artist):
-            NavigationLink(value: DetailModel.Target.artist(id: artist.id, name: artist.name)) {
-                topResultCardBody(top)
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded {
-                search.recordCurrentSearchIfNeeded()
-            })
-            .accessibilityLabel("\(artist.name), Artista")
-            .accessibilityHint("Abre el perfil del artista")
-
-        case let .album(album):
-            NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
-                topResultCardBody(top)
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded {
-                search.recordCurrentSearchIfNeeded()
-            })
-            .accessibilityLabel("\(album.title), \(top.subtitle)")
-            .accessibilityHint("Abre el álbum")
-
-        case let .song(song):
-            Button {
-                search.recordCurrentSearchIfNeeded()
-                recents.record(RecentContext(
-                    kind: .song,
-                    id: SongRecord.youtubeId(song.videoId),
-                    title: song.title,
-                    subtitle: song.artists.joined(separator: ", "),
-                    artwork: song.artwork
-                ))
-                let index = search.songs.firstIndex(where: { $0.videoId == song.videoId }) ?? 0
-                let list = search.songs.isEmpty ? [song] : search.songs
-                playback.play(list.map(Track.init(song:)), startAt: index)
-            } label: {
-                topResultCardBody(top)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(song.title), \(top.subtitle)")
-            .accessibilityHint("Reproduce la canción")
-        }
-    }
-
-    private func topResultCardBody(_ top: TopSearchResult) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            ArtworkView(
-                source: top.artwork,
-                resolution: .sized(60),
-                cornerRadius: top.isCircularArtwork ? 0 : 12,
-                isCircular: top.isCircularArtwork
-            )
-            .frame(width: 60, height: 60)
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(top.title)
-                    .font(.headline)
-                    .foregroundStyle(colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                    .multilineTextAlignment(.leading)
-
-                Text(top.subtitle)
-                    .font(Theme.Typography.rowSubtitle)
-                    .foregroundStyle(colors.textMuted)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .multilineTextAlignment(.leading)
-            }
-
-            Spacer(minLength: Theme.Spacing.xs)
-        }
-        .contentShape(Rectangle())
+    private func playSongTopResult(_ song: YouTubeSong) {
+        search.recordCurrentSearchIfNeeded()
+        recents.record(RecentContext(
+            kind: .song,
+            id: SongRecord.youtubeId(song.videoId),
+            title: song.title,
+            subtitle: song.artists.joined(separator: ", "),
+            artwork: song.artwork
+        ))
+        let index = search.songs.firstIndex(where: { $0.videoId == song.videoId })
+        let list = index == nil ? [song] : search.songs
+        playback.play(list.map(Track.init(song:)), startAt: index ?? 0)
     }
 
     private func playTopResult(_ top: TopSearchResult) {
@@ -493,16 +424,18 @@ struct SearchView: View {
 
     private var songsPreviewSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            sectionHeader(
-                title: "Canciones",
-                actionTitle: search.songs.isEmpty ? nil : "Ver todas",
-                action: { search.openCategory(.songs) }
+            OpenfySectionHeader(
+                "Canciones",
+                action: search.songs.isEmpty ? nil : .seeAll(title: "Ver todas") {
+                    search.openCategory(.songs)
+                }
             )
+            .padding(.horizontal, horizontalPadding)
 
             switch search.previewState(search.songsState) {
             case .idle, .loading:
                 sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .frame(minHeight: OpenfyLayout.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.songs) }
             case .loaded:
@@ -538,17 +471,19 @@ struct SearchView: View {
     }
 
     private var artistsPreviewSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            sectionHeader(
-                title: "Artistas",
-                actionTitle: search.artists.isEmpty ? nil : "Ver todos",
-                action: { search.openCategory(.artists) }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            OpenfySectionHeader(
+                "Artistas",
+                action: search.artists.isEmpty ? nil : .seeAll(title: "Ver todos") {
+                    search.openCategory(.artists)
+                }
             )
+            .padding(.horizontal, horizontalPadding)
 
             switch search.previewState(search.artistsState) {
             case .idle, .loading:
                 sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .frame(minHeight: OpenfyLayout.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.artists) }
             case .loaded:
@@ -558,10 +493,11 @@ struct SearchView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
                             ForEach(Array(search.artists.prefix(6))) { artist in
-                                artistCard(artist, width: 112)
+                                artistCard(artist, width: 128, showRoleSubtitle: true)
                             }
                         }
-                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 2)
                         .scrollTargetLayout()
                     }
                     .scrollTargetBehavior(.viewAligned)
@@ -571,17 +507,19 @@ struct SearchView: View {
     }
 
     private var albumsPreviewSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            sectionHeader(
-                title: "Álbumes",
-                actionTitle: search.albums.isEmpty ? nil : "Ver todos",
-                action: { search.openCategory(.albums) }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            OpenfySectionHeader(
+                "Álbumes",
+                action: search.albums.isEmpty ? nil : .seeAll(title: "Ver todos") {
+                    search.openCategory(.albums)
+                }
             )
+            .padding(.horizontal, horizontalPadding)
 
             switch search.previewState(search.albumsState) {
             case .idle, .loading:
                 sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .frame(minHeight: OpenfyLayout.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.albums) }
             case .loaded:
@@ -591,10 +529,11 @@ struct SearchView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
                             ForEach(Array(search.albums.prefix(6))) { album in
-                                albumCard(album, width: 140)
+                                albumCard(album, width: 152)
                             }
                         }
-                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 2)
                         .scrollTargetLayout()
                     }
                     .scrollTargetBehavior(.viewAligned)
@@ -654,9 +593,9 @@ struct SearchView: View {
         } else if search.isEmptyResult {
             noResultsState
         } else {
-            LazyVGrid(columns: gridColumns, spacing: Theme.Spacing.md) {
+            LazyVGrid(columns: gridColumns, spacing: gridSpacing) {
                 ForEach(Array(search.artists.enumerated()), id: \.element.id) { index, artist in
-                    artistCard(artist, width: nil)
+                    artistCard(artist, width: nil, showRoleSubtitle: false)
                         .onAppear {
                             if index == search.artists.count - 1 && search.canLoadMore {
                                 search.loadMore()
@@ -664,7 +603,7 @@ struct SearchView: View {
                         }
                 }
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.horizontal, horizontalPadding)
 
             paginationFooter(endMessage: "No hay más artistas para esta búsqueda.")
         }
@@ -679,7 +618,7 @@ struct SearchView: View {
         } else if search.isEmptyResult {
             noResultsState
         } else {
-            LazyVGrid(columns: gridColumns, spacing: Theme.Spacing.md) {
+            LazyVGrid(columns: gridColumns, spacing: gridSpacing) {
                 ForEach(Array(search.albums.enumerated()), id: \.element.id) { index, album in
                     albumCard(album, width: nil)
                         .onAppear {
@@ -689,7 +628,7 @@ struct SearchView: View {
                         }
                 }
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.horizontal, horizontalPadding)
 
             paginationFooter(endMessage: "No hay más álbumes para esta búsqueda.")
         }
@@ -697,32 +636,17 @@ struct SearchView: View {
 
     // MARK: - Cards
 
-    private func artistCard(_ artist: YouTubeArtist, width: CGFloat?) -> some View {
+    private func artistCard(_ artist: YouTubeArtist, width: CGFloat?, showRoleSubtitle: Bool) -> some View {
         NavigationLink(value: DetailModel.Target.artist(id: artist.id, name: artist.name)) {
-            VStack(spacing: Theme.Spacing.xs) {
-                ArtworkView(
-                    source: artist.artwork,
-                    resolution: .sized(width ?? 140),
-                    isCircular: true
-                )
-                .frame(maxWidth: width ?? .infinity)
-
-                Text(artist.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                    .multilineTextAlignment(.center)
-
-                Text("Artista")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(colors.textMuted)
-                    .lineLimit(1)
-            }
-            .frame(width: width)
-            .frame(maxWidth: width == nil ? .infinity : nil)
-            .contentShape(Rectangle())
+            OpenfyCard(
+                artwork: .remote(artist.artwork),
+                title: artist.name,
+                subtitle: showRoleSubtitle ? "Artista" : nil,
+                isCircular: true,
+                width: width
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OpenfyPressButtonStyle())
         .simultaneousGesture(TapGesture().onEnded {
             search.recordCurrentSearchIfNeeded()
         })
@@ -734,33 +658,15 @@ struct SearchView: View {
     private func albumCard(_ album: YouTubeAlbum, width: CGFloat?) -> some View {
         let metadata = SearchCatalogLogic.albumSubtitle(album)
         return NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                ArtworkView(
-                    source: album.artwork,
-                    resolution: .sized(width ?? 160),
-                    cornerRadius: 12
-                )
-                .frame(maxWidth: width ?? .infinity)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(album.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(colors.text)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                        .multilineTextAlignment(.leading)
-
-                    Text(metadata)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(colors.textMuted)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .frame(width: width, alignment: .leading)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
-            .contentShape(Rectangle())
+            OpenfyCard(
+                artwork: .remote(album.artwork),
+                title: album.title,
+                subtitle: metadata,
+                isCircular: false,
+                width: width
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OpenfyPressButtonStyle())
         .simultaneousGesture(TapGesture().onEnded {
             search.recordCurrentSearchIfNeeded()
         })
@@ -771,59 +677,40 @@ struct SearchView: View {
 
     // MARK: - Section & Footer Helpers
 
-    private func sectionHeader(title: String, actionTitle: String?, action: @escaping () -> Void) -> some View {
-        HStack {
-            Text(title)
-                .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(colors.text)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer()
-
-            if let actionTitle {
-                Button(actionTitle, action: action)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(colors.accentText)
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-    }
-
     private func sectionLoadingRow(_ text: String) -> some View {
         HStack(spacing: Theme.Spacing.xs) {
             ProgressView()
                 .tint(colors.accent)
             Text(text)
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, horizontalPadding)
         .padding(.vertical, Theme.Spacing.sm)
     }
 
     private func sectionEmptyRow(_ text: String) -> some View {
         Text(text)
-            .font(Theme.Typography.rowSubtitle)
-            .foregroundStyle(colors.textMuted)
-            .padding(.horizontal, Theme.Spacing.md)
+            .openfyFont(.bodyMedium)
+            .foregroundStyle(colors.secondaryForeground)
+            .padding(.horizontal, horizontalPadding)
             .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func sectionErrorRow(message: String, retry: @escaping () -> Void) -> some View {
         HStack(spacing: Theme.Spacing.sm) {
             Text(message)
-                .font(Theme.Typography.caption)
+                .openfyFont(.bodySmall)
                 .foregroundStyle(colors.danger)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Reintentar", action: retry)
                 .disabled(search.isAnySectionLoading)
-                .font(.subheadline.weight(.semibold))
+                .openfyFont(.labelLarge)
                 .foregroundStyle(colors.accentText)
-                .frame(minHeight: Theme.Size.minTouchTarget)
+                .frame(minHeight: OpenfyLayout.minTouchTarget)
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, horizontalPadding)
         .padding(.vertical, Theme.Spacing.xs)
     }
 
@@ -831,25 +718,24 @@ struct SearchView: View {
         VStack(spacing: Theme.Spacing.md) {
             Image(systemName: isOffline ? "wifi.slash" : "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(isOffline ? colors.textMuted : colors.danger)
+                .foregroundStyle(isOffline ? colors.secondaryForeground : colors.danger)
                 .accessibilityHidden(true)
 
             if isOffline {
                 Text("Sin conexión")
-                    .font(Theme.Typography.sectionTitle)
+                    .openfyFont(.titleLarge)
                     .foregroundStyle(colors.text)
                     .multilineTextAlignment(.center)
             }
 
             Text(message)
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(isOffline ? colors.textMuted : colors.text)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(isOffline ? colors.secondaryForeground : colors.text)
                 .multilineTextAlignment(.center)
 
-            Button("Reintentar") {
+            OpenfyPill("Reintentar", systemImage: "arrow.clockwise", variant: .primary) {
                 search.retry()
             }
-            .buttonStyle(AccentPillButtonStyle())
         }
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity)
@@ -859,17 +745,17 @@ struct SearchView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "music.note.list")
                 .font(.largeTitle)
-                .foregroundStyle(colors.textMuted)
+                .foregroundStyle(colors.secondaryForeground)
                 .accessibilityHidden(true)
 
             Text("Sin resultados")
-                .font(Theme.Typography.sectionTitle)
+                .openfyFont(.titleLarge)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Prueba con otro título o nombre.")
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
         }
         .padding(Theme.Spacing.xl)
@@ -883,29 +769,28 @@ struct SearchView: View {
                 ProgressView()
                     .tint(colors.accent)
                 Text("Cargando más resultados")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(colors.textMuted)
+                    .openfyFont(.bodySmall)
+                    .foregroundStyle(colors.secondaryForeground)
             }
             .frame(maxWidth: .infinity)
             .padding(Theme.Spacing.md)
         } else if let error = search.paginationError {
             VStack(spacing: Theme.Spacing.sm) {
                 Text(error)
-                    .font(Theme.Typography.caption)
+                    .openfyFont(.bodySmall)
                     .foregroundStyle(colors.danger)
                     .multilineTextAlignment(.center)
 
-                Button("Reintentar") {
+                OpenfyPill("Reintentar", systemImage: "arrow.clockwise", variant: .primary) {
                     search.retry()
                 }
-                .buttonStyle(AccentPillButtonStyle())
             }
             .frame(maxWidth: .infinity)
             .padding(Theme.Spacing.md)
         } else if search.hasReachedEnd {
             Text(endMessage)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(colors.textMuted)
+                .openfyFont(.bodySmall)
+                .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(Theme.Spacing.md)
@@ -913,7 +798,326 @@ struct SearchView: View {
     }
 
     private var rowDivider: some View {
-        OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+        OpenfyDivider(leadingInset: horizontalPadding + Theme.Size.rowArtwork + Theme.Spacing.sm)
+    }
+}
+
+/// Large featured card for "Resultado más relevante" matching Android's `FeaturedCard`:
+/// always-dark artwork-tinted hero card with 120 pt artwork and 56 pt Play circle in Classic, Glass,
+/// and Clay; flat editorial row with hairline divider and 48 pt accent Play button in Minimal.
+private struct SearchTopResultCard: View {
+    let top: TopSearchResult
+    let isPlayingTopResult: Bool
+    let playError: String?
+    let onOpenSong: (YouTubeSong) -> Void
+    let onRecordSearch: () -> Void
+    let onPlay: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var extractedTintHex: String?
+
+    private var resolvedTintHex: String? {
+        extractedTintHex ?? OpenfyArtworkTintCache.cachedHex(for: top.artwork)
+    }
+
+    private var tintedColors: OpenfyColors {
+        colors.resolvedTintedDark(tintHex: resolvedTintHex)
+    }
+
+    private var cardRadius: CGFloat {
+        colors.style == .clay ? colors.radii.card : colors.radii.player
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+    }
+
+    var body: some View {
+        Group {
+            if colors.style == .minimal {
+                minimalFeaturedRow
+            } else {
+                tintedFeaturedCard
+            }
+        }
+        .task(id: "\(colors.style.rawValue):\(top.artwork ?? "")") {
+            extractedTintHex = nil
+            guard colors.style != .minimal else { return }
+            if let cached = OpenfyArtworkTintCache.cachedHex(for: top.artwork) {
+                extractedTintHex = cached
+                return
+            }
+            let hex = await OpenfyArtworkTintCache.resolveHex(for: top.artwork)
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
+                extractedTintHex = hex
+            } else {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    extractedTintHex = hex
+                }
+            }
+        }
+    }
+
+    // MARK: - Minimal Variant
+
+    private var minimalFeaturedRow: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(alignment: .center, spacing: Theme.Spacing.md) {
+                navigationWrapper {
+                    HStack(alignment: .center, spacing: Theme.Spacing.md) {
+                        OpenfyArtwork(
+                            kind: .remote(top.artwork),
+                            resolutionSize: 88,
+                            cornerRadius: top.isCircularArtwork ? 0 : colors.radii.card,
+                            isCircular: top.isCircularArtwork
+                        )
+                        .frame(width: 88, height: 88)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(top.title)
+                                .openfyFont(.titleMedium)
+                                .foregroundStyle(colors.text)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                                .multilineTextAlignment(.leading)
+
+                            Text(top.subtitle)
+                                .openfyFont(.bodyMedium)
+                                .foregroundStyle(colors.secondaryForeground)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+
+                minimalPlayButton
+            }
+            .padding(.vertical, Theme.Spacing.sm)
+
+            if let playError {
+                errorRow(message: playError, dangerColor: colors.danger, actionColor: colors.accentText)
+                    .padding(.bottom, Theme.Spacing.xs)
+            }
+
+            OpenfyDivider()
+        }
+    }
+
+    private var minimalPlayButton: some View {
+        let shape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+        return Button(action: onPlay) {
+            ZStack {
+                if isPlayingTopResult {
+                    ProgressView()
+                        .tint(colors.onAccent)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(colors.onAccent)
+                        .offset(x: 1)
+                }
+            }
+            .frame(width: 48, height: 48)
+            .background(shape.fill(colors.accent))
+            .clipShape(shape)
+        }
+        .buttonStyle(OpenfyPressButtonStyle())
+        .disabled(isPlayingTopResult)
+        .accessibilityLabel("Reproducir \(top.title)")
+    }
+
+    // MARK: - Tinted Hero Card (Classic, Glass, Clay)
+
+    private var tintedFeaturedCard: some View {
+        let active = tintedColors
+        let isClay = colors.style == .clay
+        let isGlass = colors.style == .glass
+        let artworkCornerRadius: CGFloat = top.isCircularArtwork
+            ? 0
+            : (isClay ? colors.radii.art : colors.radii.card)
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            ZStack(alignment: .bottomTrailing) {
+                navigationWrapper {
+                    VStack(alignment: .leading, spacing: OpenfyLayout.itemGap) {
+                        OpenfyArtwork(
+                            kind: .remote(top.artwork),
+                            resolutionSize: 120,
+                            cornerRadius: artworkCornerRadius,
+                            isCircular: top.isCircularArtwork
+                        )
+                        .frame(width: 120, height: 120)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(top.title)
+                                .openfyFont(.headlineMedium)
+                                .foregroundStyle(active.text)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                                .multilineTextAlignment(.leading)
+
+                            Text(top.subtitle)
+                                .openfyFont(.bodyMedium)
+                                .foregroundStyle(active.textMuted)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 68)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+
+                if !dynamicTypeSize.isAccessibilitySize {
+                    tintedPlayButton(active: active, isClay: isClay)
+                }
+            }
+
+            if dynamicTypeSize.isAccessibilitySize {
+                HStack {
+                    Spacer()
+                    tintedPlayButton(active: active, isClay: isClay)
+                }
+            }
+
+            if let playError {
+                OpenfyDivider()
+                    .environment(\.openfyColors, active)
+                errorRow(message: playError, dangerColor: active.danger, actionColor: active.text)
+            }
+        }
+        .padding(OpenfyLayout.gutter)
+        .background(
+            LinearGradient(
+                colors: [active.raised, active.bg],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+        .clipShape(cardShape)
+        .overlay {
+            if isClay, let clay = active.clay {
+                cardShape.strokeBorder(
+                    LinearGradient(
+                        colors: [clay.highlight, .clear, clay.shade],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.25
+                )
+            } else if isGlass {
+                cardShape.strokeBorder(colors.cardBorder, lineWidth: 1)
+            }
+        }
+        .shadow(
+            color: isClay
+                ? (active.clay?.dropContact ?? .clear)
+                : (isGlass && !colors.isDark ? colors.glassShadow.opacity(0.16) : .clear),
+            radius: isClay ? 3 : 6,
+            x: 0,
+            y: isClay ? 2 : 3
+        )
+        .shadow(
+            color: isClay ? (active.clay?.dropAmbient ?? .clear) : .clear,
+            radius: isClay ? 10 : 0,
+            x: 0,
+            y: isClay ? 5 : 0
+        )
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder
+    private func tintedPlayButton(active: OpenfyColors, isClay: Bool) -> some View {
+        if isPlayingTopResult {
+            let circleFill = isClay ? active.accent : active.text
+            let spinnerTint = isClay ? active.onAccent : active.bg
+            ZStack {
+                Circle().fill(circleFill)
+                ProgressView()
+                    .tint(spinnerTint)
+            }
+            .frame(width: 56, height: 56)
+            .accessibilityLabel("Cargando \(top.title)")
+        } else if isClay {
+            // Page-level primary Play on tinted Clay card: accent-filled molded circle without gloss.
+            PlayCircleButton(
+                isPlaying: false,
+                size: 56,
+                useClayPebble: false,
+                accessibilityLabel: "Reproducir \(top.title)",
+                action: onPlay
+            )
+            .environment(\.openfyColors, active)
+        } else {
+            Button(action: onPlay) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(active.bg)
+                    .offset(x: 1.5)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(active.text))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .accessibilityLabel("Reproducir \(top.title)")
+        }
+    }
+
+    private func errorRow(message: String, dangerColor: Color, actionColor: Color) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Text(message)
+                .openfyFont(.bodySmall)
+                .foregroundStyle(dangerColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("Reintentar", action: onPlay)
+                .openfyFont(.labelLarge)
+                .foregroundStyle(actionColor)
+                .frame(minHeight: OpenfyLayout.minTouchTarget)
+                .disabled(isPlayingTopResult)
+        }
+    }
+
+    @ViewBuilder
+    private func navigationWrapper<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        switch top {
+        case let .artist(artist):
+            NavigationLink(value: DetailModel.Target.artist(id: artist.id, name: artist.name)) {
+                label()
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .simultaneousGesture(TapGesture().onEnded {
+                onRecordSearch()
+            })
+            .accessibilityLabel("\(artist.name), Artista")
+            .accessibilityHint("Abre el perfil del artista")
+
+        case let .album(album):
+            NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
+                label()
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .simultaneousGesture(TapGesture().onEnded {
+                onRecordSearch()
+            })
+            .accessibilityLabel("\(album.title), \(top.subtitle)")
+            .accessibilityHint("Abre el álbum")
+
+        case let .song(song):
+            Button {
+                onOpenSong(song)
+            } label: {
+                label()
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .accessibilityLabel("\(song.title), \(top.subtitle)")
+            .accessibilityHint("Reproduce la canción")
+        }
     }
 }
 

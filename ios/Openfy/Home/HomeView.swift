@@ -1,8 +1,23 @@
 import SwiftUI
 
-/// Home screen: quick access, personalized suggestions, current-year releases,
-/// recently played contexts/songs, user collections, and empty-state onboarding.
+/// Home screen: equal-height quick access grid, personalized suggestions (with a stable Phase 8
+/// Recap insertion slot), current-year releases, recently played contexts/songs, user collections,
+/// and empty-state onboarding. The top `OpenfyPageHeader` with settings gear is injected by `RootView`.
 struct HomeView: View {
+    private enum QuickAccessEntry: Identifiable {
+        case context(RecentContext)
+        case mostPlayed
+
+        var id: String {
+            switch self {
+            case let .context(context):
+                return context.homeKey
+            case .mostPlayed:
+                return "system:most-played"
+            }
+        }
+    }
+
     let onOpenSearch: () -> Void
     let onOpenSettings: () -> Void
 
@@ -12,7 +27,6 @@ struct HomeView: View {
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var playlistTarget: SongActionTarget?
     @State private var actionErrorMessage: String?
@@ -25,18 +39,23 @@ struct HomeView: View {
         self.onOpenSettings = onOpenSettings
     }
 
-    private var quickAccessColumns: [GridItem] {
-        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        return Array(
-            repeating: GridItem(.flexible(), spacing: Theme.Spacing.xs, alignment: .top),
-            count: count
-        )
+    private var horizontalPadding: CGFloat {
+        OpenfyShellMetrics.headerHorizontalPadding
     }
 
-    private var shouldShowSuggestionsSection: Bool {
-        !home.suggestions.isEmpty
-            || home.discoveryState == .loading
-            || isDiscoveryFailed
+    private var quickAccessSpacing: CGFloat {
+        switch colors.style {
+        case .minimal:
+            return Theme.Spacing.sm
+        case .clay:
+            return 10
+        case .classic, .glass:
+            return Theme.Spacing.xs
+        }
+    }
+
+    private var quickAccessRowSpacing: CGFloat {
+        (colors.style == .minimal || colors.style == .clay) ? 10 : Theme.Spacing.xs
     }
 
     private var isDiscoveryFailed: Bool {
@@ -49,8 +68,35 @@ struct HomeView: View {
         return nil
     }
 
+    /// Reserved hook for Phase 8 (Recap): set to `true` when an unseen Recap card is present.
+    private var hasRecapCard: Bool {
+        false
+    }
+
+    /// Single stable insertion point for Phase 8's Recap card at the leading edge of
+    /// "Sugerencias para ti". Phase 8 replaces this `EmptyView` with the Recap home card.
+    @ViewBuilder
+    private var recapLeadingCard: some View {
+        EmptyView()
+    }
+
+    private var shouldShowSuggestionsSection: Bool {
+        !home.suggestions.isEmpty
+            || hasRecapCard
+            || home.discoveryState == .loading
+            || isDiscoveryFailed
+    }
+
     private var shouldShowQuickAccess: Bool {
         !home.quickAccess.isEmpty || !library.songsById.isEmpty
+    }
+
+    private var displayedQuickAccessContexts: [RecentContext] {
+        Array(home.quickAccess.prefix(3))
+    }
+
+    private var quickAccessEntries: [QuickAccessEntry] {
+        displayedQuickAccessContexts.map(QuickAccessEntry.context) + [.mostPlayed]
     }
 
     /// Prevents "Tus favoritas" from repeating in both "Escuchado recientemente" and "Tus favoritas y playlists".
@@ -62,9 +108,67 @@ struct HomeView: View {
         return home.recentContexts
     }
 
+    /// Current-year releases deduplicated internally and against adjacent sections
+    /// ("Escuchado recientemente" below, and quick access above when suggestions are hidden)
+    /// so the same release never appears in two consecutive blocks.
+    private var displayedReleases: [YouTubeAlbum] {
+        var adjacentAlbumIds = Set<String>()
+        var adjacentAlbumSignatures = Set<String>()
+
+        func markAdjacent(albumId: String?, title: String?, artist: String?) {
+            if let id = albumId?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
+                adjacentAlbumIds.insert(id)
+            }
+            if let title, let artist {
+                let normalizedTitle = Discovery.discoveryTitle(title)
+                let normalizedArtist = Discovery.discoveryArtist(artist)
+                if !normalizedTitle.isEmpty && !normalizedArtist.isEmpty {
+                    adjacentAlbumSignatures.insert("\(normalizedArtist)\u{001F}\(normalizedTitle)")
+                }
+            }
+        }
+
+        if !displayedRecentContexts.isEmpty {
+            for context in displayedRecentContexts where context.kind == .album {
+                markAdjacent(albumId: context.id, title: context.title, artist: context.subtitle)
+            }
+        } else {
+            for song in home.recentSongs {
+                markAdjacent(albumId: song.albumId, title: song.album, artist: song.artist)
+            }
+        }
+
+        if shouldShowQuickAccess && !shouldShowSuggestionsSection {
+            for context in displayedQuickAccessContexts where context.kind == .album {
+                markAdjacent(albumId: context.id, title: context.title, artist: context.subtitle)
+            }
+        }
+
+        var seenIds = Set<String>()
+        var seenSignatures = Set<String>()
+        var filtered: [YouTubeAlbum] = []
+        filtered.reserveCapacity(home.releases.count)
+
+        for album in home.releases {
+            let trimmedId = album.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedId.isEmpty else { continue }
+            let normalizedTitle = Discovery.discoveryTitle(album.title)
+            let normalizedArtist = Discovery.discoveryArtist(album.artistLine)
+            let signature = "\(normalizedArtist)\u{001F}\(normalizedTitle)"
+
+            if adjacentAlbumIds.contains(trimmedId) { continue }
+            if !normalizedArtist.isEmpty && !normalizedTitle.isEmpty && adjacentAlbumSignatures.contains(signature) { continue }
+            if !seenIds.insert(trimmedId).inserted { continue }
+            if !normalizedArtist.isEmpty && !normalizedTitle.isEmpty && !seenSignatures.insert(signature).inserted { continue }
+
+            filtered.append(album)
+        }
+        return filtered
+    }
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
                 if shouldShowQuickAccess {
                     quickAccessSection
                 }
@@ -73,11 +177,11 @@ struct HomeView: View {
                     suggestionsSection
                 }
 
-                if home.isEmpty {
+                if home.isEmpty && !hasRecapCard {
                     emptyStateSection
                 }
 
-                if !home.releases.isEmpty {
+                if !displayedReleases.isEmpty {
                     releasesSection
                 }
 
@@ -89,15 +193,12 @@ struct HomeView: View {
                     collectionsSection
                 }
             }
+            .padding(.top, Theme.Spacing.xs)
             .padding(.bottom, Theme.Spacing.xl)
         }
-        .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
-        .contentMargins(.bottom, Theme.Spacing.lg, for: .scrollContent)
         .openfyTopScrollEdgeEffect()
         .background(OpenfyScreenBackground())
         .navigationTitle("Inicio")
-        .navigationBarTitleDisplayMode(.large)
-        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .task {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
@@ -124,13 +225,48 @@ struct HomeView: View {
     // MARK: - Sections
 
     private var quickAccessSection: some View {
-        let displayedQuickAccess = Array(home.quickAccess.prefix(max(0, Discovery.maxQuickAccess - 1)))
+        let entries = quickAccessEntries
 
-        return LazyVGrid(columns: quickAccessColumns, spacing: Theme.Spacing.xs) {
-            ForEach(displayedQuickAccess, id: \.homeKey) { item in
-                quickAccessLink(for: item)
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: quickAccessRowSpacing) {
+                    ForEach(entries) { entry in
+                        quickAccessCell(for: entry)
+                    }
+                }
+            } else {
+                let rowIndices = stride(from: 0, to: entries.count, by: 2).map { $0 }
+                VStack(spacing: quickAccessRowSpacing) {
+                    ForEach(rowIndices, id: \.self) { startIndex in
+                        let first = entries[startIndex]
+                        let second = startIndex + 1 < entries.count ? entries[startIndex + 1] : nil
+                        HStack(spacing: quickAccessSpacing) {
+                            quickAccessCell(for: first)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            if let second {
+                                quickAccessCell(for: second)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
+        }
+        .padding(.horizontal, horizontalPadding)
+    }
 
+    @ViewBuilder
+    private func quickAccessCell(for entry: QuickAccessEntry) -> some View {
+        switch entry {
+        case let .context(item):
+            quickAccessLink(for: item)
+        case .mostPlayed:
             NavigationLink {
                 MostPlayedView()
             } label: {
@@ -141,21 +277,43 @@ struct HomeView: View {
             .accessibilityLabel("Más reproducidas, Tu resumen")
             .accessibilityHint("Abre tus canciones más escuchadas")
         }
-        .padding(.horizontal, Theme.Spacing.md)
+    }
+
+    private var suggestionsHeaderAction: OpenfySectionAction? {
+        let hasContent = !home.suggestions.isEmpty || hasRecapCard
+        if home.discoveryState == .loading && !hasContent {
+            return nil
+        }
+        if home.discoveryState == .loading {
+            return .reload(
+                accessibilityLabel: "Actualizando sugerencias",
+                isLoading: true,
+                action: {}
+            )
+        }
+        if isDiscoveryFailed && hasContent {
+            return .custom(title: "Reintentar") {
+                Task { await home.discover(force: true) }
+            }
+        }
+        return .reload(
+            accessibilityLabel: "Actualizar sugerencias",
+            isLoading: false,
+            action: {
+                Task { await home.discover(force: true) }
+            }
+        )
     }
 
     private var suggestionsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .center, spacing: Theme.Spacing.xs) {
-                sectionHeading("Sugerencias para ti")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            OpenfySectionHeader("Sugerencias para ti", action: suggestionsHeaderAction)
+                .padding(.horizontal, horizontalPadding)
 
-                suggestionsActionControl
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-
-            if !home.suggestions.isEmpty {
+            if !home.suggestions.isEmpty || hasRecapCard {
                 horizontalRail {
+                    recapLeadingCard
+
                     ForEach(Array(home.suggestions.enumerated()), id: \.element.videoId) { index, song in
                         HomeSuggestionCard(
                             song: song,
@@ -177,69 +335,35 @@ struct HomeView: View {
                     ProgressView()
                         .tint(colors.accent)
                     Text("Buscando sugerencias…")
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
                 }
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.horizontal, horizontalPadding)
                 .accessibilityElement(children: .combine)
             } else if let errorMessage = discoveryErrorMessage {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text(errorMessage)
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Button("Reintentar") {
+                    OpenfyPill("Reintentar", systemImage: "arrow.clockwise", variant: .primary) {
                         Task { await home.discover(force: true) }
                     }
-                    .font(Theme.Typography.buttonLabel)
-                    .foregroundStyle(colors.onAccent)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                    .background(Capsule().fill(colors.accent))
                 }
-                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.horizontal, horizontalPadding)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var suggestionsActionControl: some View {
-        if home.discoveryState == .loading && !home.suggestions.isEmpty {
-            ProgressView()
-                .tint(colors.accent)
-                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                .accessibilityLabel("Actualizando sugerencias")
-        } else if isDiscoveryFailed && !home.suggestions.isEmpty {
-            Button("Reintentar") {
-                Task { await home.discover(force: true) }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(colors.accentText)
-            .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-        } else if home.discoveryState != .loading {
-            Button {
-                Task { await home.discover(force: true) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(colors.text)
-                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Actualizar sugerencias")
         }
     }
 
     private var releasesSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionHeading("Lanzamientos de \(home.currentYear)")
-                .padding(.horizontal, Theme.Spacing.md)
+            OpenfySectionHeader("Lanzamientos de \(home.currentYear)")
+                .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
-                ForEach(home.releases) { album in
+                ForEach(displayedReleases) { album in
                     NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
                         HomeCollectionCard(
                             title: album.title,
@@ -258,8 +382,8 @@ struct HomeView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionHeading("Escuchado recientemente")
-                .padding(.horizontal, Theme.Spacing.md)
+            OpenfySectionHeader("Escuchado recientemente")
+                .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
                 if !displayedRecentContexts.isEmpty {
@@ -299,8 +423,8 @@ struct HomeView: View {
 
     private var collectionsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionHeading("Tus favoritas y playlists")
-                .padding(.horizontal, Theme.Spacing.md)
+            OpenfySectionHeader("Tus favoritas y playlists")
+                .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
                 ForEach(home.collections, id: \.homeKey) { collection in
@@ -312,40 +436,23 @@ struct HomeView: View {
 
     private var emptyStateSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionHeading("Empieza con tu música")
+            OpenfySectionHeader("Empieza con tu música")
 
             Text("Busca canciones o añade música a tu biblioteca para ver sugerencias y accesos rápidos aquí.")
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button {
+            OpenfyPill("Buscar música", systemImage: "magnifyingglass", variant: .primary) {
                 onOpenSearch()
-            } label: {
-                Label("Buscar música", systemImage: "magnifyingglass")
-                    .font(Theme.Typography.buttonLabel)
-                    .foregroundStyle(colors.onAccent)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                    .background(Capsule().fill(colors.accent))
             }
-            .buttonStyle(HomeCardButtonStyle())
             .padding(.top, Theme.Spacing.xxs)
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, horizontalPadding)
         .padding(.top, Theme.Spacing.sm)
     }
 
     // MARK: - Navigation & card helpers
-
-    private func sectionHeading(_ title: String) -> some View {
-        Text(title)
-            .font(Theme.Typography.sectionTitle)
-            .foregroundStyle(colors.text)
-            .lineLimit(2)
-            .multilineTextAlignment(.leading)
-            .accessibilityAddTraits(.isHeader)
-    }
 
     private func horizontalRail<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -353,15 +460,51 @@ struct HomeView: View {
                 content()
             }
             .scrollTargetLayout()
-            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.horizontal, horizontalPadding)
+            // Keep vertical headroom so Clay and Glass card shadows never clip inside horizontal scrolls.
+            .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 2)
         }
         .scrollTargetBehavior(.viewAligned)
+    }
+
+    private func artworkKind(for context: RecentContext) -> OpenfyArtworkKind {
+        switch context.kind {
+        case .favorites:
+            return .favorites
+        case .playlist:
+            if let playlist = library.playlists.first(where: { $0.id == context.id }) {
+                var seen = Set<String>()
+                var covers: [String] = []
+                for entryId in playlist.entryIds {
+                    guard let artwork = library.songsById[entryId]?.artwork,
+                          !artwork.isEmpty,
+                          seen.insert(artwork).inserted else {
+                        continue
+                    }
+                    covers.append(artwork)
+                    if covers.count == 4 { break }
+                }
+                if !covers.isEmpty {
+                    return .mosaic(covers)
+                }
+            }
+            if let artwork = context.artwork, !artwork.isEmpty {
+                return .remote(artwork)
+            }
+            return .symbol("music.note.list")
+        case .album, .artist, .song:
+            return .remote(context.artwork)
+        }
     }
 
     @ViewBuilder
     private func quickAccessLink(for context: RecentContext) -> some View {
         let subtitle = contextSubtitle(context)
-        let tile = HomeQuickAccessTile(context: context, subtitle: subtitle)
+        let tile = HomeQuickAccessTile(
+            context: context,
+            subtitle: subtitle,
+            artworkKind: artworkKind(for: context)
+        )
         let spokenLabel = subtitle.isEmpty ? context.title : "\(context.title), \(subtitle)"
 
         switch context.kind {
@@ -427,8 +570,7 @@ struct HomeView: View {
         let card = HomeCollectionCard(
             title: context.title,
             subtitle: subtitle,
-            artwork: context.artwork,
-            isFavorite: context.kind == .favorites,
+            artworkKind: artworkKind(for: context),
             isArtist: context.kind == .artist
         )
         let spokenLabel = subtitle.isEmpty ? context.title : "\(context.title), \(subtitle)"
