@@ -408,6 +408,17 @@ final class ScreenshotTests: XCTestCase {
             if !waitUntil({ rowMenu.exists && rowMenu.isHittable && progress.exists }) {
                 failRequired("Faltan la descarga en curso, su progreso o su menú")
             }
+            let playDownloads = app.buttons["Reproducir descargas"]
+            if waitUntil({ playDownloads.exists && playDownloads.isHittable }) {
+                let frame = playDownloads.frame
+                let window = app.windows.firstMatch
+                if !window.exists || frame.isEmpty || frame.height < 44 || frame.height > 72
+                    || frame.width <= 95 || !window.frame.contains(frame) {
+                    failRequired("Marco no válido para Reproducir descargas: \(frame)")
+                }
+            } else {
+                failRequired("El botón Reproducir descargas no está visible")
+            }
             shot("09-descargas", anchor: pageTitle("Descargas", route: "downloads.root"))
             if tap(byIdentifier(ShellID.downloadsSettings), named: "Ajustes desde Descargas") {
                 shot("10-ajustes", anchor: pageTitle("Ajustes", route: "downloads.settings"))
