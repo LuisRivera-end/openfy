@@ -261,7 +261,8 @@ final class ScreenshotFixtures {
             var tracks: [Track] = []
             var ids: [String] = []
             let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
-            let localCovers = collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            let recap = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotRecap")
+            let localCovers = recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
                 let artwork = localCovers
@@ -269,7 +270,7 @@ final class ScreenshotFixtures {
                     : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
                 let song = YouTubeSong(
                     videoId: item.2, title: item.0, artists: [item.1],
-                    album: collections ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
+                    album: (collections || recap) ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
                 )
                 let record = try library.saveRemote(song)
                 if index % 3 == 0 { try library.toggleFavorite(id: record.id) }
@@ -299,6 +300,32 @@ final class ScreenshotFixtures {
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyy-MM-dd"
             try database.writer.write { db in
+                if recap {
+                    // Seed the last closed annual season in Mexico City, plus one older
+                    // listen so discoveries are eligible even on a fresh simulator.
+                    let calendar = Recap.calendar
+                    let now = Date()
+                    let year = calendar.component(.year, from: now) - (calendar.component(.month, from: now) == 12 ? 0 : 1)
+                    let genres = ["Pop", "Electrónica", "Reguetón", "Bachata", "Rock"]
+                    for index in 0...12 {
+                        let songID = ids[index]
+                        let date = calendar.date(from: DateComponents(
+                            year: index == 12 ? year - 1 : year, month: 11, day: index + 1, hour: 9 + index % 5
+                        ))!
+                        let day = ListeningClock.dayString(for: date)
+                        let plays = 14 - index
+                        let row = ListeningRecord(id: "recap-\(index)", songId: songID, day: day,
+                                                  listenedMs: Int64(plays * 204_000), plays: plays,
+                                                  lastPlayedAt: Int64(date.timeIntervalSince1970 * 1000))
+                        try row.insert(db)
+                        // YouTubeSong has no genres field, so attach fixture genres to
+                        // the persisted metadata without changing the transport type.
+                        try db.execute(sql: """
+                            UPDATE songs SET metadata = json_set(metadata, '$.genres', json_array(?))
+                            WHERE id = ?
+                            """, arguments: [genres[index % genres.count], songID])
+                    }
+                }
                 for day in 0..<30 {
                     let date = Date().addingTimeInterval(Double(-day * 86400))
                     let songId = ids[day % ids.count]

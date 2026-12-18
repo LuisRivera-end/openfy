@@ -455,3 +455,38 @@ enum LibraryQuery {
         }
     }
 }
+
+extension LibraryQuery {
+    /// Pages are cut by the caller only after sorting all songs and grouping their albums.
+    static func recapRanking(_ snapshot: MostPlayedSnapshot, byMinutes: Bool) -> RecapRanking {
+        func precedes(_ lhs: (Int64, Int, String), _ rhs: (Int64, Int, String)) -> Bool {
+            if byMinutes && lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
+            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+            if lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
+            return lhs.2 < rhs.2
+        }
+        let songs = snapshot.songs.sorted {
+            precedes(($0.listenedMs, $0.plays, $0.id), ($1.listenedMs, $1.plays, $1.id))
+        }
+        let artists = snapshot.artists.sorted {
+            precedes(($0.listenedMs, $0.plays, $0.id), ($1.listenedMs, $1.plays, $1.id))
+        }
+        var groups: [String: MostPlayedAlbum] = [:]
+        for row in songs {
+            let song = row.song
+            guard let title = song.album?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { continue }
+            let artist = song.artists.first ?? song.artist
+            let key = song.albumId.flatMap { $0.isEmpty ? nil : $0 } ?? "\(title)|\(artist)".lowercased()
+            let previous = groups[key]
+            groups[key] = MostPlayedAlbum(
+                id: key, title: previous?.title ?? title, artist: previous?.artist ?? artist,
+                albumId: song.albumId, artwork: previous?.artwork ?? song.artwork,
+                plays: (previous?.plays ?? 0) + row.plays, listenedMs: (previous?.listenedMs ?? 0) + row.listenedMs
+            )
+        }
+        let albums = groups.values.sorted {
+            precedes(($0.listenedMs, $0.plays, $0.id), ($1.listenedMs, $1.plays, $1.id))
+        }
+        return RecapRanking(totals: snapshot.totals, songs: songs, artists: artists, albums: albums)
+    }
+}
