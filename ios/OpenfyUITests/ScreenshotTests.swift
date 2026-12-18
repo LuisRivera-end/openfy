@@ -482,6 +482,24 @@ final class ScreenshotTests: XCTestCase {
         for action in ["Reproducir", "Aleatorio"] {
             requireWithinWidth(app.buttons[action].firstMatch, named: "\(action) en artista")
         }
+        let artistClip = app.buttons["openfy.artist.video.fixtureW001"]
+        let viewport = app.windows.firstMatch.frame
+        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.72))
+        let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.40))
+        func visibleArtistClip() -> Bool {
+            guard artistClip.exists, artistClip.isHittable else { return false }
+            let frame = artistClip.frame
+            return !frame.isEmpty && frame.minY > viewport.minY + 60 && frame.maxY < viewport.maxY - 140
+        }
+        for _ in 0..<12 {
+            if visibleArtistClip() { break }
+            dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.12)
+        }
+        if visibleArtistClip() {
+            shot("39-artista-videos", anchor: artistClip)
+        } else {
+            failRequired("El carrusel de vídeos no quedó visible en la página de artista")
+        }
 
         launch(extraArguments: ["-openfyComponentGallery"])
         shot("27-componentes", anchor: app.staticTexts["Galería de componentes"])
@@ -498,6 +516,36 @@ final class ScreenshotTests: XCTestCase {
            tap(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca") {
             shot("29-favoritas", anchor: app.navigationBars["Tus favoritas"])
             requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
+        }
+
+        // 11. Exercise the real search-to-player route, using the bundled simulator clip.
+        launch(extraArguments: ["-openfyScreenshotVideos"])
+        if tapTab(ShellID.tabSearch, named: "Buscar") {
+            let videos = app.buttons["openfy.search.videos"]
+            let categories = app.descendants(matching: .any).matching(identifier: "openfy.search.categories").firstMatch
+            for _ in 0..<3 {
+                if videos.exists && videos.isHittable { break }
+                guard categories.exists else { break }
+                categories.swipeLeft()
+            }
+            if tap(videos, named: "Vídeos en Buscar"),
+               tapLabel("Buscar The Weeknd") {
+                let clip = app.buttons["openfy.search.video.4NRXx6U8ABQ"]
+                if waitUntil({ videos.exists && videos.isSelected && clip.exists && clip.isHittable }) {
+                    shot("38-buscar-videos", anchor: clip)
+                    if tap(clip, named: "Blinding Lights en Vídeos") {
+                        let frame = app.descendants(matching: .any).matching(identifier: "openfy.video.playing").firstMatch
+                        if waitUntil(timeout: 20, { frame.exists && !frame.frame.isEmpty }) {
+                            shot("40-reproductor-video", anchor: frame)
+                            requireWithinWidth(frame, named: "Fotograma del vídeo")
+                        } else {
+                            failRequired("El vídeo elegido no mostró su primer fotograma")
+                        }
+                    }
+                } else {
+                    failRequired("Faltan la categoría Vídeos seleccionada o su primer resultado")
+                }
+            }
         }
     }
 }

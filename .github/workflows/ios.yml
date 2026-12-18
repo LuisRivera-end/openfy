@@ -115,7 +115,7 @@ jobs:
     name: Capturas iOS
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,6 +133,7 @@ jobs:
         run: |
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          cp ios/UITestAssets/ScreenshotVideo.mp4 ios/Openfy/Resources/
           cd ios && xcodegen generate
       - name: Elegir iPhone con iOS 26
         id: simulator
@@ -152,14 +153,14 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Capturar pantallas
-        timeout-minutes: 90
+        timeout-minutes: 145
         run: |
           set -euo pipefail
           xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 1200 \
+            -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1800 \
             CODE_SIGNING_ALLOWED=NO -quiet
       - name: Resumen de las capturas
         if: always() && hashFiles('ios/build/Capturas.xcresult/Info.plist') != ''
@@ -204,7 +205,7 @@ jobs:
               if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
             }
             const missing = [];
-            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), 25, 26, 27, 28, 29, 30, 31, 32, 33]) {
+            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), 25, 26, 27, 28, 29, 30, 31, 32, 33, 38, 39, 40]) {
               const number = String(n).padStart(2, "0");
               for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
                 if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);

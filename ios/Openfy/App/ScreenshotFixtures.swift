@@ -162,11 +162,22 @@ final class ScreenshotFixtures {
         )
     }
 
-    private static func fixtureCatalog() -> Catalog {
+    static func fixtureCatalog() -> Catalog {
         if let cachedFixtureCatalog {
             return cachedFixtureCatalog
         }
         let profile = makeWideArtistProfile()
+        let searchVideos = [
+            YouTubeSong(videoId: "4NRXx6U8ABQ", title: "Blinding Lights", artists: ["The Weeknd"],
+                        artwork: wideBannerURL, duration: 210, videoType: "OMV"),
+            YouTubeSong(videoId: "34Na4j8AVgA", title: "Starboy", artists: ["The Weeknd", "Daft Punk"],
+                        artwork: wideAlbumCoverURL, duration: 230, videoType: "OMV"),
+            YouTubeSong(videoId: "XXYlFuWEuKI", title: "Save Your Tears", artists: ["The Weeknd"],
+                        artwork: wideAvatarURL, duration: 215, videoType: "OMV"),
+            YouTubeSong(videoId: "fixtureV004", title: "Out of Time", artists: ["The Weeknd"],
+                        artwork: wideBannerURL, duration: 214, videoType: "OMV"),
+        ]
+        let searchJSON = String(decoding: (try? JSONEncoder().encode(searchVideos)) ?? Data("[]".utf8), as: UTF8.self)
         let credits = [
             YouTubeArtistRef(id: wideArtistId, name: wideArtistName),
             YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
@@ -187,9 +198,25 @@ final class ScreenshotFixtures {
                     polyfills: "",
                     iosPolyfills: "",
                     bundle: """
+                    const clips = \(searchJSON);
+                    const profile = \(profileJSON);
                     var openfy = {
+                      searchSuggestions: async function() { return []; },
+                      search: async function(p) {
+                        return { songs: clips, artists: [], albums: [], nextCursor: null };
+                      },
+                      searchVideos: async function(p) {
+                        if (p.query !== "The Weeknd") return { videos: [], nextCursor: null };
+                        return p.cursor === "more"
+                          ? { videos: clips.slice(3), nextCursor: null }
+                          : { videos: clips.slice(0, 3), nextCursor: "more" };
+                      },
+                      artistVideos: async function(p) {
+                        const videos = p.id === profile.id ? profile.topSongs.map(song => ({ ...song, videoType: "OMV" })) : [];
+                        return { videos, nextCursor: null };
+                      },
                       album: async function() { return \(albumJSON); },
-                      artist: async function() { return \(profileJSON); },
+                      artist: async function() { return profile; },
                       artistSongs: async function() { return { songs: [], nextCursor: null }; },
                       artistReleases: async function() { return { albums: [], nextCursor: null }; }
                     };

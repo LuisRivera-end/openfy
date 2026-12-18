@@ -13,6 +13,7 @@ struct RootView: View {
     let libraryWarning: String?
 
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,6 +91,7 @@ struct RootView: View {
         .sheet(isPresented: $isPlayerPresented) {
             playerSheetContent
         }
+        .onChange(of: musicVideo.presentationID) { _, _ in isPlayerPresented = true }
         .onChange(of: selectedTab) { _, _ in
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }

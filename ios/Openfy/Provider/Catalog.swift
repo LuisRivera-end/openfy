@@ -24,6 +24,31 @@ struct Catalog: Sendable {
         try await runtime.call("searchSuggestions", params: ["query": query], as: [String].self)
     }
 
+    func searchVideos(_ query: String, cursor: String? = nil) async throws -> VideoPage {
+        try await runtime.call("searchVideos", params: params(["query": query, "cursor": cursor]), as: VideoPage.self)
+    }
+
+    func artistVideos(_ id: String, cursor: String? = nil) async throws -> VideoPage {
+        try await runtime.call("artistVideos", params: params(["id": id, "cursor": cursor]), as: VideoPage.self)
+    }
+
+    func resolveMusicVideo(_ song: YouTubeSong) async throws -> MusicVideoMatch {
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(song))
+        return try await runtime.call("resolveMusicVideo", params: ["song": payload],
+                                      timeout: Self.resolveTimeout, as: MusicVideoMatch.self)
+    }
+
+    /// The provider returns the same signed byte-range descriptor as audio plus a height.
+    func resolveVideo(_ id: String, cellular: Bool, renew: Bool) async throws -> ResolvedAudio {
+        let stream = try await runtime.call("resolveVideo", params: [
+            "id": id, "quality": cellular ? 360 : 1080, "renew": renew,
+        ], timeout: Self.resolveTimeout, as: ResolvedAudio.self)
+        guard stream.mime.lowercased().hasPrefix("video/mp4"), ProviderHTTP.isAllowed(URL(string: stream.url)) else {
+            throw ProviderError.invalidResponse
+        }
+        return stream
+    }
+
     func album(_ id: String) async throws -> YouTubeAlbumDetail {
         try await runtime.call("album", params: ["id": id], as: YouTubeAlbumDetail.self)
     }
@@ -80,6 +105,17 @@ struct Catalog: Sendable {
     private func params(_ values: [String: Any?]) -> [String: Any] {
         values.compactMapValues { $0 }
     }
+}
+
+struct VideoPage: Codable, Sendable {
+    let videos: [YouTubeSong]
+    let nextCursor: String?
+}
+
+struct MusicVideoMatch: Codable, Equatable, Sendable {
+    let videoId: String?
+    let duration: Double?
+    let kind: String?
 }
 
 /// `openfy.recommendations` result: candidate songs and albums for one seed artist.
