@@ -18,6 +18,7 @@ import androidx.media3.common.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
+import app.openfy.android.themePreferences
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.WallpaperFps
 import app.openfy.android.data.*
@@ -30,6 +31,9 @@ import app.openfy.android.playback.PlaybackService
 import app.openfy.android.playback.QueuePosition
 import app.openfy.android.playback.queueInsertIndex
 import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.SleepTimer
+import app.openfy.android.playback.SleepTimerState
+import app.openfy.android.playback.SleepTimerStore
 import app.openfy.android.playback.TransitionMode
 import app.openfy.android.playback.VideoModeStore
 import app.openfy.android.provider.YouTubeVideoItem
@@ -907,19 +911,81 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun repeat() { controller?.let { it.repeatMode = nextRepeatMode(it.repeatMode) } }
-    fun queue(song: Song) = run {
-        if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
-        val c = controller
-        if (c != null) {
-            val position = QueuePosition.from(app.preferences.data.first()[QueuePositionPref])
+    val sleepTimer: StateFlow<SleepTimerState> = SleepTimerStore.state
+
+    fun setSleepTimer(minutes: Int) {
+        require(minutes in SleepTimer.options)
+        SleepTimerStore.set(SleepTimerState.At(System.currentTimeMillis() + minutes * 60_000L, minutes))
+        run {
+            val strings = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
+            notice.value = strings.t("player.sleepTimerSet", "minutes" to minutes)
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        SleepTimerStore.set(SleepTimerState.EndOfTrack)
+        run {
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
+                .t("player.sleepTimerSetEndOfTrack")
+        }
+    }
+
+    fun cancelSleepTimer() {
+        SleepTimerStore.set(SleepTimerState.Off)
+        run {
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
+                .t("player.sleepTimerOff")
+        }
+    }
+
+    fun queue(song: Song) = enqueue(listOf(song), next = false)
+
+    fun queue(songs: List<Song>) {
+        enqueue(songs, next = false)
+    }
+
+    fun playNext(songs: List<Song>) {
+        enqueue(songs, next = true)
+    }
+
+    private fun enqueue(songs: List<Song>, next: Boolean) = run {
+        if (songs.isEmpty()) return@run
+        for (song in songs) {
+            if (song.source == "youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
+        }
+        val prefs = app.preferences.data.first()
+        val position = if (next) QueuePosition.Next else QueuePosition.from(prefs[QueuePositionPref])
+        controller?.let { c ->
             val at = queueInsertIndex(position, c.currentMediaItemIndex, c.mediaItemCount) { index ->
                 c.getMediaItemAt(index).mediaMetadata.extras?.getBoolean(ManualQueueExtra) == true
             }
-            val item = PlaybackService.mediaItem(song)
-            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply { putBoolean(ManualQueueExtra, position == QueuePosition.Next) }
-            c.addMediaItem(at, item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build())
+            val items = songs.map { song ->
+                val item = PlaybackService.mediaItem(song)
+                val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+                    putBoolean(ManualQueueExtra, position == QueuePosition.Next)
+                }
+                item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+            }
+            c.addMediaItems(at, items)
         }
-        notice.value="Añadida a la cola"
+        val strings = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
+        notice.value = if (songs.size == 1) {
+            strings.t(if (next) "player.addedNext" else "player.addedToQueue")
+        } else {
+            strings.t(if (next) "collection.addedNext" else "collection.addedToQueue", "count" to songs.size)
+        }
+    }
+
+    fun removeFromPlaylist(playlist: PlaylistRow, song: Song) {
+        run {
+            val current = dao.playlist(playlist.id) ?: return@run
+            val ids = CollectionRules.entries(current.entries)
+            if (song.id !in ids) return@run
+            val entries = CollectionRules.encode(ids.filterNot { it == song.id })
+            app.repository.savePlaylist(current.copy(entries = entries))
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
+                .t("player.removedFromPlaylist")
+        }
     }
     fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }
@@ -1047,6 +1113,48 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val suggestionItems = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = suggestionItems.asStateFlow()
+    private var suggestionDebounce: Job? = null
+    private var suggestionGeneration = 0L
+    private var lastSubmittedQuery = ""
+
+    internal fun clearSuggestions() {
+        suggestionGeneration++
+        suggestionDebounce?.cancel()
+        suggestionDebounce = null
+        suggestionItems.value = emptyList()
+    }
+
+    private fun requestSuggestions(query: String) {
+        clearSuggestions()
+        val trimmed = SearchSuggestions.trimQuery(query)
+        if (trimmed.length < SearchSuggestions.minChars || trimmed == lastSubmittedQuery || !networkAvailable) return
+        val generation = suggestionGeneration
+        suggestionDebounce = viewModelScope.launch {
+            delay(SearchSuggestions.debounceMs)
+            suggestionDebounce = null
+            if (!networkAvailable || search.value.query != query || player.value.buffering ||
+                searchBucketJobs.values.any { it.isActive }
+            ) return@launch
+            val terms = try {
+                // Cancelling an evaluation tears down the shared QuickJS session.
+                val suggestions = withContext(NonCancellable) { app.provider.searchSuggestions(trimmed) }
+                SearchSuggestions.visible(trimmed, suggestions)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (isActive && generation == suggestionGeneration && networkAvailable && search.value.query == query) {
+                suggestionItems.value = terms
+            }
+        }
+    }
+
+    fun pickSuggestion(term: String) {
+        query(term)
+        submitSearch()
+    }
+
     fun query(value: String, kind: String = search.value.kind) {
         val nextQuery = value.take(200)
         val before = search.value
@@ -1057,6 +1165,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
         cancelSearchJobs()
         cancelFeaturedPlayback()
+        requestSuggestions(nextQuery)
         val nextKind = if (nextQuery.trim().isEmpty()) "all" else kind
         if (nextQuery.trim().length < 2) {
             search.value = SearchState(query = nextQuery, kind = nextKind)
@@ -1071,7 +1180,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun submitSearch() {
+        clearSuggestions()
         val current = search.value
+        lastSubmittedQuery = SearchSuggestions.trimQuery(current.query)
         if (!current.pending || current.query.trim().length < 2) return
         searchDebounceJob?.cancel()
         searchDebounceJob = null

@@ -64,6 +64,34 @@ export async function searchYouTubeMusic(query: string, cursor?: string) {
   }
 }
 
+const MAX_SUGGESTIONS = 6
+export async function getYouTubeMusicSuggestions(query: string): Promise<string[]> {
+  const trimmed = query.trim()
+  if (!trimmed) return []
+  try {
+    const sections = await (await youtubeSession()).music.getSearchSuggestions(trimmed)
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const section of sections || []) {
+      const contents = (section as { contents?: Iterable<unknown> } | null)?.contents
+      if (!contents) continue
+      for (const item of contents) {
+        const suggestion = (item as { suggestion?: { toString?: () => string } } | null)?.suggestion
+        const text = typeof suggestion?.toString === 'function' ? suggestion.toString().trim() : ''
+        if (!text) continue
+        const key = text.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(text)
+        if (out.length >= MAX_SUGGESTIONS) return out
+      }
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
 export interface ResolvedAudio { url: string; mime: string; bytes: number | null; expires: number; loudnessDb?: number }
 /** YouTube's own normalisation value: the chosen format's `loudness_db`, else `player_config.audio_config.loudness_db`. Optional so older consumers keep working. */
 export function loudnessField(...candidates: unknown[]): { loudnessDb?: number } {

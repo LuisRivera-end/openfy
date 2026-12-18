@@ -4,6 +4,22 @@
 )
 package app.openfy.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.window.Popup
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -45,6 +61,94 @@ import kotlinx.serialization.json.*
 private fun searchText(strings: OpenfyStrings, key: String, fallback: String): String =
     strings.t(key).takeUnless { it == key } ?: fallback
 
+@Composable
+private fun SearchField(vm: OpenfyViewModel, query: String) {
+    val strings = LocalStrings.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val suggestions by vm.searchSuggestions.collectAsState()
+    var focused by remember { mutableStateOf(false) }
+    // The arrow only edits the field. Keep the current results until typing resumes or IME search.
+    var draft by remember(query) { mutableStateOf<String?>(null) }
+    DisposableEffect(vm) { onDispose { vm.clearSuggestions() } }
+    SearchPill(
+        draft ?: query,
+        { draft = null; vm.query(it) },
+        searchText(strings, "search.youtubePlaceholder", "¿Qué quieres escuchar?"),
+        Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        height = 52.dp,
+        clearLabel = "Borrar búsqueda",
+        onSubmit = {
+            draft?.let(vm::pickSuggestion) ?: vm.submitSearch()
+            draft = null
+        }
+    )
+    val terms = if (focused && draft == null) suggestions else emptyList()
+    val visibility = remember { MutableTransitionState(false) }
+    visibility.targetState = terms.isNotEmpty()
+    if (visibility.currentState || visibility.targetState || !visibility.isIdle) {
+        val reduced = LocalReducedMotion.current
+        // Anchor to the bottom edge of the field without measuring the popup as header content.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = maxWidth
+            Popup(onDismissRequest = vm::clearSuggestions) {
+                AnimatedVisibility(
+                    visibleState = visibility,
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(140)) + expandVertically(tween(140), Alignment.Top),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(100)) + shrinkVertically(tween(100), Alignment.Top)
+                ) {
+                    // Retain the rows during the exit transition.
+                    val rows = remember { mutableStateOf(terms) }
+                    if (terms.isNotEmpty()) rows.value = terms
+                    SuggestionCard(rows.value, Modifier.width(width), onPick = {
+                        vm.pickSuggestion(it)
+                        keyboard?.hide()
+                        focus.clearFocus()
+                    }, onFill = {
+                        draft = it.take(200)
+                        vm.clearSuggestions()
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionCard(terms: List<String>, modifier: Modifier, onPick: (String) -> Unit, onFill: (String) -> Unit) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val shape = when {
+        OpenfyTheme.isMinimal -> RoundedCornerShape(MinimalPanelRadius)
+        OpenfyTheme.style == OpenfyThemeStyle.Clay -> clayCardShape(OpenfyTheme.clay)
+        else -> RoundedCornerShape(Radii.feature)
+    }
+    Surface(
+        modifier = modifier.semantics { contentDescription = strings.t("search.suggestions") },
+        shape = shape,
+        color = if (OpenfyTheme.isGlass) colors.glassSolid else colors.raised,
+        border = BorderStroke(androidx.compose.ui.unit.Dp.Hairline, colors.line)
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            terms.forEach { term ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = strings.t("search.suggestionItem", "term" to term), role = Role.Button) { onPick(term) }
+                        .padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = colors.textMuted)
+                    Text(term, Modifier.weight(1f).padding(start = 12.dp), color = colors.text,
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { onFill(term) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.NorthWest, "${strings.t("common.edit")} «$term»", tint = colors.textMuted)
+                    }
+                }
+            }
+        }
+    }
+}
+
 internal fun LazyListScope.searchItems(
     vm: OpenfyViewModel,
     search: SearchState,
@@ -75,15 +179,7 @@ internal fun LazyListScope.searchItems(
             "videos" to searchText(strings, "search.videos", "Vídeos"),
         )
         Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
-            SearchPill(
-                search.query,
-                { vm.query(it) },
-                searchText(strings, "search.youtubePlaceholder", "¿Qué quieres escuchar?"),
-                Modifier.fillMaxWidth(),
-                height=52.dp,
-                clearLabel="Borrar búsqueda",
-                onSubmit = vm::submitSearch
-            )
+            SearchField(vm, search.query)
             if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
                 FlowRow(
                     Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).selectableGroup(),
@@ -153,7 +249,11 @@ internal fun LazyListScope.searchItems(
 
     when {
         isSongSearch -> {
-            songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song", onFavorite = vm::favorite)
+            songItems(
+                tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+                keyPrefix = "search:song", onFavorite = vm::favorite,
+                swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
+            )
         }
         isVideoSearch -> {
             videoSearchItems(search.videos, currentId) { vm.playVideos(search.videos, it) }
@@ -251,7 +351,11 @@ private fun LazyListScope.searchOverviewItems(
     }
     val previewSongs = tracks.take(4)
     if (previewSongs.isNotEmpty()) {
-        songItems(previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:all:song", onFavorite = vm::favorite)
+        songItems(
+            previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+            keyPrefix = "search:all:song", onFavorite = vm::favorite,
+            swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
+        )
     }
     searchOverviewStatus("songs", search.songBucket, "canciones", previewSongs.isEmpty()) { vm.retrySearch("songs") }
 

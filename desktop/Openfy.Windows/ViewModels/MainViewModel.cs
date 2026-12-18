@@ -223,7 +223,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public event Action<MixStart>? MixStarting;
     /// <summary>True when the next song arrives through a crossfade/AutoMix instead of a cut.
     /// Video mode keeps clean cuts for YouTube clips; repeat-one never advances.</summary>
-    public bool MixesTransitions => AudioEffects.TransitionMode != "off" && RepeatMode != "one"
+    public bool MixesTransitions => !SuppressSleepTransitions && AudioEffects.TransitionMode != "off" && RepeatMode != "one"
         && !(VideoMode && Current?.Entry.Source == "youtube");
     public event Action? LyricsChanged;
     public event Action? SettingsChanged;
@@ -566,7 +566,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         ResetSearchLoads();
         UseRemoteSongs();
         ContentLoading = false; PageLoadError = ""; SearchSongsLoading = SearchArtistsLoading = SearchAlbumsLoading = false;
-        contentGeneration++; searchCancellation?.Cancel(); Busy = false; page = "search"; Heading = "Encuentra tu próxima canción"; Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = "";
+        contentGeneration++; searchCancellation?.Cancel(); searchCancellation?.Dispose(); searchCancellation = null; Busy = false; page = "search"; Heading = "Encuentra tu próxima canción"; Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = "";
         Songs.Clear(); Artists.Clear(); Albums.Clear(); Singles.Clear(); SimilarArtists.Clear(); nextCursor = artistCursor = albumCursor = null; ContentChanged?.Invoke();
     }
     public ListeningContext? PageContext => page switch {
@@ -613,21 +613,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public void Enqueue(SongRow song) => Enqueue(song, ItemContext);
     private readonly HashSet<string> manualQueueIds = [];
-    public void Enqueue(SongRow song, ListeningContext? context)
-    {
-        var row = song with { Entry = song.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } };
-        var at = QueueInsertion.Index(Settings.QueuePosition, index, Queue.Count, i => manualQueueIds.Contains(Queue[i].Entry.QueueId!));
-        if (at >= Queue.Count) { Queue.Add(row); originalQueue.Add(row.Entry); }
-        else
-        {
-            failedPreload = null; InvalidatePreparedNext();
-            Queue.Insert(at, row); manualQueueIds.Add(row.Entry.QueueId!);
-            var previous = Queue[at - 1].Entry.QueueId;
-            var originalAt = originalQueue.FindIndex(entry => entry.QueueId == previous);
-            originalQueue.Insert(originalAt < 0 ? originalQueue.Count : originalAt + 1, row.Entry);
-        }
-        RefreshQueue(); _ = PersistAsync();
-    }
+    public void Enqueue(SongRow song, ListeningContext? context) => EnqueueAll([song], context);
     public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
     public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); if (value == index) return; originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()
@@ -833,17 +819,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public async Task AdvanceAsync(int direction, bool automatic = false, long? expectedGeneration = null)
     {
+        // Manual skips interrupt a fade but keep an end-of-track request armed.
+        if (!automatic && fadeStarted.HasValue) CancelSleepTimer();
+        // A drained deck can stop the fade while the listening checkpoint is pending.
+        bool endedDuringFade = automatic && fadeStarted.HasValue;
         SampleListening(); await Listening.CheckpointAsync();
         if (expectedGeneration.HasValue && expectedGeneration.Value != selectionGeneration) return;
+        bool sleep = endedDuringFade || automatic && SleepDue;
+        if (automatic && SleepDue) CancelSleepTimer();
         if (direction < 0 && Position > 3) { await SeekAsync(0); return; }
         Engine.CancelTransition();
         failedPreload = null;
         InvalidatePreparedNext();
-        int next = automatic ? Immersive.NextIndex(Queue.Count, index, repeat) ?? Queue.Count : index + direction;
+        // Sleep selects the next entry even under repeat-one, without changing the preference.
+        int next = automatic && !sleep ? Immersive.NextIndex(Queue.Count, index, repeat) ?? Queue.Count : index + direction;
+        if (sleep && next >= Queue.Count && repeat != "all") return; // Already paused by the natural end.
         if (next >= Queue.Count) { if (repeat == "all") next = 0; else { Engine.Pause(); return; } }
         if (Queue.Count == 0) return;
         if ((automatic || direction > 0) && StartsNewShuffleRound(next)) Replace(Queue, NextShuffleRound());
-        index = Math.Max(0, next); Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0);
+        index = Math.Max(0, next); Listening.Select(Current!.Entry); await LoadCurrentAsync(!sleep, 0);
     }
     private bool StartsNewShuffleRound(int next) => ShuffleEnabled && repeat == "all" && Queue.Count > 1 && index == Queue.Count - 1 && next == 0;
     private SongRow[] NextShuffleRound()
@@ -990,7 +984,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         if (disposed || !initialized || !Playing) return;
         // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
-        if (RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
+        if (SuppressSleepTransitions || RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;

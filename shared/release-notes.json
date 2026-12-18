@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.18.0",
+      "date": "2026-12-14",
+      "summary": "Android y Windows reciben funciones que ya tenía el iPhone: temporizador de apagado, sugerencias al buscar, compartir canciones y nuevos menús.",
+      "items": [
+        { "type": "new", "text": "Temporizador de apagado en Android y Windows: elige 5, 15, 30, 45 o 60 minutos, o «Al terminar la canción»; al llegar a cero baja el volumen en tres segundos y pausa." },
+        { "type": "new", "text": "Opción «Reproducir a continuación» en el menú de cualquier canción en Android y Windows, compatible con el ajuste «Añadir a la cola»." },
+        { "type": "new", "text": "Compartir canciones de YouTube Music: Android abre la hoja de compartir del sistema y Windows añade «Copiar enlace» con un aviso temporal." },
+        { "type": "new", "text": "Gestos de deslizar en filas en Android: desliza a la derecha para añadir a la cola o a la izquierda para marcar como favorita (o quitar de la playlist actual), con respuesta háptica y acciones para TalkBack." },
+        { "type": "new", "text": "Sugerencias mientras escribes en Buscar para Android y Windows: muestra hasta cuatro opciones sin mover los resultados." },
+        { "type": "new", "text": "Menú ⋯ en páginas de álbum para Android y Windows con Reproducir, Aleatorio, Reproducir a continuación, Añadir a la cola, Descargar o Mantener descargado y Acerca de este álbum." }
+      ]
+    },
+    {
       "version": "0.17.0",
       "date": "2026-12-13",
       "summary": "Elige entre tres diseños para la mezcla de portadas «Cruce» —Par, Diagonal o Apilado— en todos tus dispositivos, ahora también en iPhone.",

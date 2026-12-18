@@ -1,3 +1,6 @@
+using Microsoft.UI.Xaml.Automation.Peers;
+using global::Windows.ApplicationModel.DataTransfer;
+using VirtualKey = global::Windows.System.VirtualKey;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -368,17 +371,54 @@ public sealed partial class MainWindow
                 updateClayNavigationTint?.Invoke(tinted);
             };
         }
+        notice.Child = noticeText;
+        AutomationProperties.SetLiveSetting(noticeText, AutomationLiveSetting.Polite);
+        Canvas.SetZIndex(notice, 40);
+        root.Children.Add(notice);
+        noticeTimer.Tick += HideNotice;
+        detach.Add(() => { noticeTimer.Stop(); noticeTimer.Tick -= HideNotice; });
         Canvas.SetZIndex(flightOverlay, 50); root.Children.Add(flightOverlay);
         ObserveTransparency();
         SizeChangedEventHandler rootSized = (_, _) => { bool compact = root.ActualWidth < 1100; body.ColumnDefinitions[0].Width = new(compact ? 210 : 244); double inset = compact ? (Ui.IsMinimal ? 32 : 24) : root.ActualWidth >= 1400 ? 48 : 36; topbar.Padding = new(inset, 0, inset, 0); LayoutPageInsets(); shellNotices.Padding = new(inset, 0, inset, 0); searchSurface.Padding = new(inset, 0, inset, 0); avatar.Visibility = root.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; LayoutTopBarShortcut(); LayoutSidePanel(); ResizeTracks(); };
         SizeChangedEventHandler pageScrollSized = (_, _) => { if (AlbumSurfacePage) ApplyPageTrackStyle(); if (Ui.IsMinimal) LayoutTopBarShortcut(); ResizeTracks(); };
-        KeyEventHandler searchKeyDown = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Enter) { args.Handled = true; debounce?.Cancel(); Search(); } };
+        AttachSuggestions(shortcut);
+        KeyEventHandler searchKeyDown = (_, args) => {
+            if (args.Key == VirtualKey.Enter) { args.Handled = true; Search(); }
+            else if (suggestionPopup.IsOpen && args.Key == VirtualKey.Down)
+            {
+                args.Handled = true;
+                ((ListViewItem)suggestionList.Items[0]).Focus(FocusState.Keyboard);
+            }
+            else if (args.Key == VirtualKey.Escape)
+            {
+                if (suggestionPopup.IsOpen) args.Handled = true;
+                CloseSuggestions();
+            }
+        };
         TextChangedEventHandler searchTextChanged = async (_, _) => {
-            debounce?.Cancel(); if (restoringSearch || search.Text == model.Query) return;
-            model.Query = search.Text; model.EmptySearch();
-            if (search.Text.Trim().Length < 2) return;
+            if (restoringSearch)
+            {
+                debounce?.Cancel();
+                CloseSuggestions();
+                return;
+            }
+            // WinUI raises TextChanged asynchronously: while typing fast, an earlier event may already have
+            // copied the final text into Query. Later events must not cancel the debounce or suggestions it started.
+            if (search.Text == model.Query) return;
+            string previousTrimmed = model.Query.Trim();
+            string nextTrimmed = search.Text.Trim();
+            bool sameTrimmedOnSearch = model.Page == "search" && nextTrimmed == previousTrimmed && nextTrimmed.Length >= SearchSuggestions.MinChars;
+            model.Query = search.Text;
+            if (nextTrimmed != submittedQuery.Trim()) submittedQuery = "";
+            if (sameTrimmedOnSearch) return;
+            debounce?.Cancel();
+            CloseSuggestions();
+            model.EmptySearch();
+            if (nextTrimmed.Length < SearchSuggestions.MinChars) return;
+            if (nextTrimmed != submittedQuery.Trim() && search.FocusState != FocusState.Unfocused)
+                _ = LoadSuggestionsAsync(nextTrimmed);
             var token = (debounce = new()).Token;
-            try { await Task.Delay(350, token); Search(); } catch (OperationCanceledException) { }
+            try { await Task.Delay(350, token); Search(submit: false); } catch (OperationCanceledException) { }
         };
         KeyEventHandler rootKeyDown = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); } };
         KeyEventHandler navKeyDown = (_, args) => {
@@ -396,7 +436,7 @@ public sealed partial class MainWindow
         Subscribe(() => MotionUi.Changed += motionChanged, () => MotionUi.Changed -= motionChanged);
         root.SizeChanged += rootSized;
         pageScroll.SizeChanged += pageScrollSized;
-        search.KeyDown += searchKeyDown;
+        search.PreviewKeyDown += searchKeyDown;
         search.TextChanged += searchTextChanged;
         root.KeyDown += rootKeyDown;
         AttachShortcuts();
@@ -409,7 +449,7 @@ public sealed partial class MainWindow
             frameSelection.UnregisterPropertyChangedCallback(SolidColorBrush.ColorProperty, selectionColorToken);
             root.SizeChanged -= rootSized;
             pageScroll.SizeChanged -= pageScrollSized;
-            search.KeyDown -= searchKeyDown;
+            search.PreviewKeyDown -= searchKeyDown;
             search.TextChanged -= searchTextChanged;
             root.KeyDown -= rootKeyDown;
             Closed -= onClosed;
@@ -554,7 +594,142 @@ public sealed partial class MainWindow
         root.Children.Clear();
     }
 
-    private void Search() { model.Query = search.Text; if (search.Text.Trim().Length < 2) model.EmptySearch(); else _ = model.RunAsync(() => model.SearchAsync()); }
+    private readonly Popup suggestionPopup = new();
+    private readonly ListView suggestionList = new()
+    {
+        SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = Ui.Brush(Ui.P.Raised),
+        BorderBrush = Ui.Brush(Ui.P.Line), BorderThickness = new(1), CornerRadius = new(12)
+    };
+    private CancellationTokenSource? suggestionRequest;
+    private string submittedQuery = "";
+
+    private void AttachSuggestions(Grid anchor)
+    {
+        AutomationProperties.SetName(suggestionList, I18n.T("search.suggestions"));
+        suggestionPopup.HorizontalAlignment = HorizontalAlignment.Left;
+        suggestionPopup.VerticalAlignment = VerticalAlignment.Top;
+        suggestionPopup.Child = suggestionList;
+        anchor.Children.Add(suggestionPopup);
+        SizeChangedEventHandler resize = (_, _) => {
+            suggestionList.Width = search.ActualWidth;
+            suggestionPopup.VerticalOffset = search.ActualHeight + 4;
+        };
+        // Dismiss outside the search group without a modal overlay intercepting edits in the box.
+        PointerEventHandler outside = (_, args) => {
+            if (!suggestionPopup.IsOpen && suggestionRequest == null) return;
+            for (var node = args.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node))
+                if (node == anchor || node == suggestionList) return;
+            CloseSuggestions();
+        };
+        RoutedEventHandler lostFocus = (_, _) => DispatcherQueue.TryEnqueue(() => {
+            if (released || root.XamlRoot == null || search.FocusState != FocusState.Unfocused) return;
+            for (var node = FocusManager.GetFocusedElement(root.XamlRoot) as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node))
+                if (node == suggestionList) return;
+            CloseSuggestions();
+        });
+        ItemClickEventHandler click = (_, args) => {
+            if (args.ClickedItem is FrameworkElement { Tag: string term }) ChooseSuggestion(term);
+        };
+        KeyEventHandler key = (_, args) => {
+            if (args.Key == VirtualKey.Escape)
+            {
+                args.Handled = true;
+                search.Focus(FocusState.Keyboard);
+                CloseSuggestions();
+            }
+            else if (args.Key == VirtualKey.Enter && FocusManager.GetFocusedElement(root.XamlRoot) is ListViewItem { Tag: string term })
+            {
+                args.Handled = true;
+                ChooseSuggestion(term);
+            }
+        };
+        global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs> activated = (_, args) => {
+            if (args.WindowActivationState == WindowActivationState.Deactivated) CloseSuggestions();
+        };
+        Activated += activated;
+        search.SizeChanged += resize;
+        search.LostFocus += lostFocus;
+        suggestionList.LostFocus += lostFocus;
+        suggestionList.ItemClick += click;
+        suggestionList.PreviewKeyDown += key;
+        root.AddHandler(UIElement.PointerPressedEvent, outside, true);
+        detach.Add(() => {
+            CloseSuggestions();
+            Activated -= activated;
+            search.SizeChanged -= resize;
+            search.LostFocus -= lostFocus;
+            suggestionList.LostFocus -= lostFocus;
+            suggestionList.ItemClick -= click;
+            suggestionList.PreviewKeyDown -= key;
+            root.RemoveHandler(UIElement.PointerPressedEvent, outside);
+            suggestionPopup.Child = null;
+        });
+    }
+
+    private void CloseSuggestions()
+    {
+        suggestionRequest?.Cancel();
+        suggestionRequest = null;
+        suggestionPopup.IsOpen = false;
+    }
+
+    private async Task LoadSuggestionsAsync(string query)
+    {
+        using var request = suggestionRequest = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(SearchSuggestions.DebounceMs, request.Token);
+            var terms = await model.SearchSuggestionsAsync(query, request.Token);
+            if (request.IsCancellationRequested || released) return;
+            // Record why a completed request stays hidden (never the query text), to diagnose a list that does not open.
+            string? skip = search.Text.Trim() != query ? "text-changed" : search.FocusState == FocusState.Unfocused ? "unfocused" : terms.Count == 0 ? "empty" : null;
+            if (skip != null) { SessionLog.Write("search.suggestions", "skipped", skip); return; }
+            suggestionList.Items.Clear();
+            foreach (var term in terms)
+            {
+                var label = Ui.Text(term);
+                label.TextWrapping = TextWrapping.NoWrap;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.VerticalAlignment = VerticalAlignment.Center;
+                var row = new Grid { Tag = term, ColumnSpacing = 10 };
+                row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new());
+                row.Children.Add(Ui.Icon("search", 18));
+                Grid.SetColumn(label, 1);
+                row.Children.Add(label);
+                var item = new ListViewItem { Content = row, Tag = term, MinHeight = 48, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                AutomationProperties.SetName(item, I18n.T("search.suggestionItem", ("term", term)));
+                suggestionList.Items.Add(item);
+            }
+            if (search.ActualWidth > 0) suggestionList.Width = search.ActualWidth;
+            if (search.ActualHeight > 0) suggestionPopup.VerticalOffset = search.ActualHeight + 4;
+            suggestionPopup.IsOpen = true;
+        }
+        catch (OperationCanceledException) { }
+        finally { if (suggestionRequest == request) suggestionRequest = null; }
+    }
+
+    private void ChooseSuggestion(string term)
+    {
+        submittedQuery = term;
+        search.Text = term;
+        Search();
+        searchTabs[searchCategory].Focus(FocusState.Programmatic);
+    }
+
+    private void Search(bool submit = true)
+    {
+        if (submit)
+        {
+            debounce?.Cancel();
+            CloseSuggestions();
+            submittedQuery = search.Text;
+        }
+        model.Query = search.Text;
+        if (search.Text.Trim().Length < SearchSuggestions.MinChars) model.EmptySearch();
+        else _ = model.RunAsync(() => model.SearchAsync());
+    }
     private void LayoutPageInsets()
     {
         if (pagePanel == null) return;
@@ -911,19 +1086,63 @@ public sealed partial class MainWindow
         ClayVisuals.StyleDialog(dialog);
         content.Children.Add(Ui.Button("Seleccionar archivos", () => { dialog.Hide(); _ = model.RunAsync(ImportAsync); })); content.Children.Add(Ui.Button("Seleccionar una carpeta", () => { dialog.Hide(); _ = model.RunAsync(ImportFolderAsync); })); content.Children.Add(Ui.Muted("MP3, AAC, M4A y FLAC\nLas versiones para el iPhone se preparan en tu PC.", 12)); await dialog.ShowAsync();
     }
+    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
+    private readonly TextBlock noticeText = Ui.Text("", 14, bold: true);
+    private readonly Border notice = new()
+    {
+        Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(Ui.P.Line), BorderThickness = new(1),
+        Padding = new(18, 10, 18, 10), CornerRadius = new(24), Visibility = Visibility.Collapsed,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new(12, 0, 12, Ui.IsMinimal ? 12 : ActivePlayerInset)
+    };
+
+    private void ShowNotice(string text)
+    {
+        noticeTimer.Stop();
+        noticeText.Text = text;
+        AutomationProperties.SetName(noticeText, text);
+        MotionUi.SetVisible(notice, true, durationMs: 140);
+        FrameworkElementAutomationPeer.CreatePeerForElement(noticeText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        noticeTimer.Start();
+    }
+
+    private void HideNotice(object? sender, object args)
+    {
+        noticeTimer.Stop();
+        MotionUi.SetVisible(notice, false, durationMs: 140);
+    }
+
     private MenuFlyout SongMenu(SongRow song) => SongMenu(song, model.ItemContext);
     private MenuFlyout SongMenu(SongRow song, ListeningContext? context)
     {
         var menu = new MenuFlyout(); void Item(string text, Func<Task> action) { var item = new MenuFlyoutItem { Text = text }; item.Click += (_, _) => _ = model.RunAsync(action); menu.Items.Add(item); }
         if (CompactAlbum) menu.Items.Add(new MenuFlyoutItem { Text = $"{song.Plays} reproducciones · {song.Minutes} min", IsEnabled = false });
-        Item("Añadir a la cola", () => { model.Enqueue(song, context); return Task.CompletedTask; });
-        Item(model.Library.IsFavorite(song.Entry) ? "Quitar de favoritos" : "Añadir a favoritos", () => model.FavoriteAsync(song));
+        Item(I18n.T("player.addToQueue"), () => {
+            model.Enqueue(song, context);
+            ShowNotice(I18n.T("player.addedToQueue"));
+            return Task.CompletedTask;
+        });
+        Item(I18n.T("player.playNext"), () => {
+            model.PlayNext([song], context);
+            ShowNotice(I18n.T("player.addedNext"));
+            return Task.CompletedTask;
+        });
+        Item(I18n.T(model.Library.IsFavorite(song.Entry) ? "player.unfavorite" : "player.favorite"), () => model.FavoriteAsync(song));
+        if (ShareLink.YouTubeMusicUrl(song.Key, song.Entry.Source) is { } url)
+            Item(I18n.T("player.copyLink"), () => {
+                var data = new DataPackage();
+                data.SetText(url);
+                Clipboard.SetContent(data);
+                Clipboard.Flush();
+                ShowNotice(I18n.T("player.linkCopied"));
+                return Task.CompletedTask;
+            });
         if (song.Entry.Song != null) {
             if (model.Library.AudioFor(song.Entry) != null) Item("Eliminar descarga de este PC", () => model.RemoveDownloadAsync(song.Entry.Song.VideoId));
             else Item("Descargar en este PC", () => model.DownloadSongAsync(song));
         }
         foreach (var list in model.Library.Playlists) if (!list.TrackIds.Contains(song.Key)) Item("Añadir a " + list.Name, () => model.AddToPlaylistAsync(song, list));
-        if (model.CurrentPlaylist is { } current) Item("Quitar de esta playlist", () => model.EditPlaylistAsync(current, remove: song.Key));
+        if (model.CurrentPlaylist is { } current) Item(I18n.T("player.removeFromPlaylist"), () => model.EditPlaylistAsync(current, remove: song.Key));
         if (song.Entry.Source == "local") { var track = model.Library.Tracks.Find(t => t.Id == song.Entry.TrackId); if (track != null) { Item("Abrir álbum", () => { LocalAlbum(track.AlbumId); return Task.CompletedTask; }); if (ArtistTarget(song) is { } artist) Item("Abrir artista", artist); } }
         else { foreach (var artist in song.Entry.Song?.ArtistRefs ?? []) if (artist.Id != null) Item("Abrir " + artist.Name, () => model.ArtistAsync(artist.Id)); if (song.Entry.Song?.AlbumId is { } id) Item("Abrir álbum", () => model.AlbumAsync(id)); } return menu;
     }
