@@ -62,6 +62,7 @@ struct MostPlayedView: View {
     @State private var selectedFacet: RankingFacet = .songs
     @State private var sortMetric: RankingSort = .plays
     @State private var visibleLimit: Int = MostPlayedView.pageSize
+    @State private var loadedPeriod: ListeningPeriod?
     @State private var ranking: RecapRanking = .empty
     @State private var annualRecap: RecapAnnual?
     @State private var presentedRecap: RecapSummary?
@@ -201,6 +202,8 @@ struct MostPlayedView: View {
                 recapBannerSection
 
                 summaryCard
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("openfy.ranking.loaded.\(loadedPeriod?.rawValue ?? "pending")")
 
                 facetAndSortControls
 
@@ -1219,13 +1222,15 @@ struct MostPlayedView: View {
     // MARK: - Data & Playback Actions
 
     private func reloadRanking() async {
+        let period = selectedPeriod
         let result = await RecapRepository.ranking(
             library: library,
-            period: selectedPeriod,
+            period: period,
             byMinutes: sortMetric == .minutes
         )
         guard !Task.isCancelled else { return }
         ranking = result
+        loadedPeriod = period
     }
 
     private func playVisible(startingAt index: Int) {

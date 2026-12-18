@@ -491,6 +491,7 @@ struct RecapStoryView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -677,7 +678,7 @@ struct RecapStoryView: View {
         .task(id: summary.periodId) {
             await loadTrackGradientColors()
         }
-        .task(id: "\(currentIndex):\(effectiveReducedMotion):\(slides.count)") {
+        .task(id: "\(currentIndex):\(effectiveReducedMotion):\(voiceOverEnabled):\(slides.count)") {
             onSlideChanged()
             await runSlideTimer()
         }
@@ -738,7 +739,7 @@ struct RecapStoryView: View {
 
                     StoryCircleButton(
                         systemImage: "square.and.arrow.up",
-                        accessibilityLabel: "Compartir esta tarjeta",
+                        accessibilityLabel: "Compartir resumen",
                         identifier: "openfy.recap.share",
                         enabled: !sharing
                     ) {
@@ -862,15 +863,12 @@ struct RecapStoryView: View {
         spotlightSettled = effectiveReducedMotion
 
         if !isScreenshotMode && audioPlayer == nil {
-            let mainPlayback = playback
             let player = RecapAudioPlayer(
                 library: library,
                 downloads: downloads,
                 initialMuted: isMuted,
                 disabled: false,
-                isMainPlaying: { [weak mainPlayback] in mainPlayback?.isPlaying ?? false },
-                pauseMain: { [weak mainPlayback] in mainPlayback?.pause() },
-                resumeMain: { [weak mainPlayback] in mainPlayback?.play() }
+                mainPlayback: playback
             )
             audioPlayer = player
             playCurrentSlideAudio(using: player)
@@ -991,7 +989,7 @@ struct RecapStoryView: View {
 
     @MainActor
     private func runSlideTimer() async {
-        guard !isScreenshotMode, !effectiveReducedMotion, let dwell = currentSlide.dwellSeconds, dwell > 0 else {
+        guard !isScreenshotMode, !voiceOverEnabled, !effectiveReducedMotion, let dwell = currentSlide.dwellSeconds, dwell > 0 else {
             progressFill = 1
             return
         }
@@ -1609,6 +1607,7 @@ private struct SlideMinutesView: View {
 }
 
 private struct SlideTopTrackView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let summary: RecapSummary
     let palette: RecapStoryPalette
 
@@ -1621,8 +1620,8 @@ private struct SlideTopTrackView: View {
             let artShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
             let cardShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            VStack(alignment: .leading, spacing: 16) {
-                StoryHead(title: "La que más repetiste", subtitle: subtitle, palette: palette)
+            let content = VStack(alignment: .leading, spacing: 16) {
+                StoryHead(title: "La que más tiempo escuchaste", subtitle: subtitle, palette: palette)
 
                 GeometryReader { proxy in
                     let side = min(proxy.size.width * 0.72, proxy.size.height * 0.88, 248)
@@ -1639,18 +1638,18 @@ private struct SlideTopTrackView: View {
                     .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minHeight: typeSize.isAccessibilitySize ? 175 : 0, maxHeight: .infinity)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(track.title)
                         .font(OpenfyType.font(size: 24, weight: .bold, relativeTo: .title2))
                         .foregroundStyle(Color.white)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
                     Text(track.artist)
                         .font(OpenfyType.font(size: 16.5, weight: .bold, relativeTo: .headline))
                         .foregroundStyle(palette.accent)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
 
                     Rectangle()
                         .fill(palette.hairline)
@@ -1658,11 +1657,12 @@ private struct SlideTopTrackView: View {
                         .padding(.vertical, 4)
                         .accessibilityHidden(true)
 
-                    HStack(spacing: 10) {
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                    layout {
                         Text(track.album.flatMap { $0.isEmpty ? nil : "Álbum \($0)" } ?? "Sencillo")
                             .font(OpenfyType.font(size: 14.5, weight: .semibold, relativeTo: .subheadline))
                             .foregroundStyle(palette.textMuted)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         Text("\(RecapStoryFormat.minutes(track.listenedMs)) min")
@@ -1679,6 +1679,11 @@ private struct SlideTopTrackView: View {
             .padding(.horizontal, 22)
             .padding(.top, 8)
             .padding(.bottom, 18)
+            if typeSize.isAccessibilitySize {
+                ScrollView { content }
+            } else {
+                content
+            }
         }
     }
 }
@@ -2528,6 +2533,7 @@ private struct SlideDiscoveriesView: View {
 }
 
 private struct SlideSummaryView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let summary: RecapSummary
     let palette: RecapStoryPalette
 
@@ -2563,7 +2569,8 @@ private struct SlideSummaryView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .center, spacing: 12) {
+                    let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    headerLayout {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(RecapStoryFormat.minutes(summary.totals.listenedMs))
                                 .font(OpenfyType.font(size: 44, weight: .bold, relativeTo: .largeTitle).monospacedDigit())
@@ -2606,26 +2613,22 @@ private struct SlideSummaryView: View {
                         .frame(height: 1.5)
                         .accessibilityHidden(true)
 
-                    VStack(spacing: 12) {
-                        ForEach(0..<3, id: \.self) { row in
-                            HStack(alignment: .top, spacing: 10) {
-                                ForEach(0..<2, id: \.self) { col in
-                                    let entry = pairs[row * 2 + col]
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.0)
-                                            .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .caption))
-                                            .foregroundStyle(palette.textMuted)
-                                            .lineLimit(1)
-
-                                        Text(entry.1)
-                                            .font(OpenfyType.font(size: 15, weight: .bold, relativeTo: .subheadline))
-                                            .foregroundStyle(Color.white)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .accessibilityElement(children: .combine)
-                                }
+                    let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .topLeading),
+                                        count: typeSize.isAccessibilitySize ? 1 : 2)
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                        ForEach(pairs.indices, id: \.self) { index in
+                            let entry = pairs[index]
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.0)
+                                    .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .caption))
+                                    .foregroundStyle(palette.textMuted)
+                                Text(entry.1)
+                                    .font(OpenfyType.font(size: 15, weight: .bold, relativeTo: .subheadline))
+                                    .foregroundStyle(palette.text)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
                         }
                     }
 

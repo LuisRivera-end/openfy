@@ -123,6 +123,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var queue: [Track] = []
     @Published private(set) var index = 0
     @Published private(set) var status: Status = .idle
+    private(set) var pauseRevision: UInt64 = 0
     /// Seconds into the current track.
     @Published private(set) var position: Double = 0
     /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
@@ -574,6 +575,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func pause() {
+        pauseRevision &+= 1
         playTask?.cancel()
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false

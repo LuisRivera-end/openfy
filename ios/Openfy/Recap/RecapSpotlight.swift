@@ -31,6 +31,7 @@ struct RecapSpotlight: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var progress: Double = 0
+    @State private var revealKey = ""
     @State private var settled: Bool = false
 
     private var leadItem: RecapGroup? {
@@ -162,7 +163,7 @@ struct RecapSpotlight: View {
             .onChange(of: settled) { _, next in
                 onSettledChange(next)
             }
-            .task(id: animationKey) {
+            .task(id: "\(animationKey):\(paused)") {
                 await runReveal()
             }
         }
@@ -249,19 +250,17 @@ struct RecapSpotlight: View {
             onSettledChange(true)
             return
         }
-        progress = 0
-        settled = false
-        onSettledChange(false)
-
-        var elapsed: TimeInterval = 0
+        if revealKey != animationKey {
+            revealKey = animationKey
+            progress = 0
+            settled = false
+            onSettledChange(false)
+        }
+        guard !paused, !settled else { return }
+        var elapsed = progress * Self.totalDuration
         var lastTick: TimeInterval?
 
         while elapsed < Self.totalDuration && !Task.isCancelled {
-            if paused {
-                lastTick = nil
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                continue
-            }
             let now = ProcessInfo.processInfo.systemUptime
             if let lastTick {
                 elapsed += max(0, now - lastTick)

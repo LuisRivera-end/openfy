@@ -393,7 +393,9 @@ final class ScreenshotTests: XCTestCase {
                     failRequired("El periodo \(period) no quedó seleccionado")
                     break
                 }
-                shot(capture, anchor: chip)
+                let loaded = app.descendants(matching: .any)
+                    .matching(identifier: "openfy.ranking.loaded.\(period)").firstMatch
+                shot(capture, anchor: loaded)
             }
             if tap(app.buttons["openfy.recap.open"], named: "Abrir Recap anual") {
                 let cards = [

@@ -87,6 +87,15 @@ final class RecapContractTests: XCTestCase {
         }
     }
 
+    func testPreviewRestoresOnlyItsOwnPause() {
+        let pause = RecapMainPause(songID: "a", revision: 8)
+        XCTAssertTrue(pause.canResume(songID: "a", revision: 8, status: .paused))
+        XCTAssertFalse(pause.canResume(songID: "a", revision: 9, status: .paused))
+        XCTAssertFalse(pause.canResume(songID: "b", revision: 8, status: .paused))
+        XCTAssertFalse(pause.canResume(songID: "a", revision: 8, status: .playing))
+        XCTAssertFalse(pause.canResume(songID: nil, revision: 8, status: .idle))
+    }
+
     func testCalendarAndProgress() throws {
         XCTAssertNil(Recap.period("2026-13"))
         XCTAssertNil(Recap.period("2026-1"))

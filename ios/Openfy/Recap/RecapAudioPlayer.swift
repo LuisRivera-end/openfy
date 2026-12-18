@@ -2,11 +2,22 @@ import AVFoundation
 import Foundation
 import Network
 
+/// Only resume the pause owned by this story. A second pause command cancels
+/// that intent even if the main player's observable status is still paused.
+struct RecapMainPause: Equatable {
+    let songID: String
+    let revision: UInt64
+
+    func canResume(songID: String?, revision: UInt64, status: PlaybackController.Status) -> Bool {
+        self.songID == songID && self.revision == revision && status == .paused
+    }
+}
+
 /// Dedicated preview audio engine for annual Recap stories.
 ///
 /// Uses an isolated `AVPlayer` instance that never mutates `PlaybackController`'s decks,
 /// queue, `NowPlaying`, or `ListeningClock` telemetry. When a preview snippet starts playing,
-/// it pauses active main playback to avoid mixing and restores it on dismiss unless the user
+/// it pauses active main playback to avoid mixing and restores it on mute, metered fallback or dismiss unless the user
 /// resumed main playback manually. Completely inert when `disabled` (e.g., `ScreenshotFixtures.active`).
 @MainActor
 final class RecapAudioPlayer {
@@ -27,9 +38,7 @@ final class RecapAudioPlayer {
     private let library: LibraryRepository
     private let downloads: DownloadManager
     private let disabled: Bool
-    private let isMainPlaying: () -> Bool
-    private let pauseMain: () -> Void
-    private let resumeMain: () -> Void
+    private weak var mainPlayback: PlaybackController?
 
     private var player: AVPlayer?
     private var itemStatusObservation: NSKeyValueObservation?
@@ -44,7 +53,7 @@ final class RecapAudioPlayer {
     private var isMeteredNetwork = false
 
     private var muted: Bool
-    private var pausedMainPlayer = false
+    private var mainPause: RecapMainPause?
     private var currentTrackKey: String?
     private var currentSong: SongRecord?
     private var status: Status = .idle
@@ -65,17 +74,13 @@ final class RecapAudioPlayer {
         downloads: DownloadManager,
         initialMuted: Bool,
         disabled: Bool = ScreenshotFixtures.active,
-        isMainPlaying: @escaping () -> Bool,
-        pauseMain: @escaping () -> Void,
-        resumeMain: @escaping () -> Void
+        mainPlayback: PlaybackController
     ) {
         self.library = library
         self.downloads = downloads
         self.muted = initialMuted
         self.disabled = disabled
-        self.isMainPlaying = isMainPlaying
-        self.pauseMain = pauseMain
-        self.resumeMain = resumeMain
+        self.mainPlayback = mainPlayback
 
         if !disabled {
             startNetworkMonitor()
@@ -206,9 +211,7 @@ final class RecapAudioPlayer {
         guard !disabled else { return }
         // If the user resumes main playback while stories are open, yield immediately so audio never mixes.
         if mainPlaying {
-            if pausedMainPlayer {
-                pausedMainPlayer = false
-            }
+            mainPause = nil
             if status == .pending || status == .playing {
                 dropCurrentPlayback()
             }
@@ -234,10 +237,18 @@ final class RecapAudioPlayer {
         pathMonitor?.cancel()
         pathMonitor = nil
 
-        if pausedMainPlayer {
-            pausedMainPlayer = false
-            resumeMain()
-        }
+        restoreMainIfNeeded()
+    }
+
+    private func restoreMainIfNeeded() {
+        guard let pause = mainPause else { return }
+        mainPause = nil
+        guard let mainPlayback, pause.canResume(
+            songID: mainPlayback.current?.songId,
+            revision: mainPlayback.pauseRevision,
+            status: mainPlayback.status
+        ) else { return }
+        mainPlayback.play()
     }
 
     // MARK: - Network metering
@@ -422,15 +433,16 @@ final class RecapAudioPlayer {
     }
 
     private func handleTimeControlStatus(_ controlStatus: AVPlayer.TimeControlStatus) {
-        guard controlStatus == .playing else { return }
+        guard controlStatus == .playing, player?.currentItem != nil,
+              status == .playing || status == .pending else { return }
         if isHoldPaused || muted || disabled {
             player?.pause()
             return
         }
         status = .playing
-        if !pausedMainPlayer && isMainPlaying() {
-            pausedMainPlayer = true
-            pauseMain()
+        if mainPause == nil, let mainPlayback, mainPlayback.isPlaying, let song = mainPlayback.current {
+            mainPlayback.pause()
+            mainPause = RecapMainPause(songID: song.songId, revision: mainPlayback.pauseRevision)
         }
         let fadeDuration = snippetStarted ? Self.resumeFadeDuration : Self.fadeInDuration
         snippetStarted = true
@@ -549,5 +561,6 @@ final class RecapAudioPlayer {
         playToken &+= 1
         clearSource()
         status = .idle
+        restoreMainIfNeeded()
     }
 }
