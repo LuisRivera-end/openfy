@@ -659,6 +659,7 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityValue(songCountText(library.favorites.count))
+        .accessibilityIdentifier("openfy.library.favorites")
         .accessibilityHint("Abre tus canciones favoritas")
     }
 

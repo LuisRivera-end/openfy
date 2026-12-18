@@ -105,8 +105,9 @@ final class ScreenshotTests: XCTestCase {
                 failRequired("La app no llegó a primer plano", file: file, line: line)
                 return
             }
-            // The artist and gallery launch directly into their own destinations.
+            // Detail fixtures and the gallery launch directly into their own destinations.
             guard !extraArguments.contains("-openfyScreenshotArtist"),
+                  !extraArguments.contains("-openfyScreenshotAlbum"),
                   !extraArguments.contains("-openfyComponentGallery") else { return }
             let home = app.buttons[ShellID.tabHome]
             let settings = app.buttons[ShellID.homeSettings]
@@ -259,6 +260,24 @@ final class ScreenshotTests: XCTestCase {
             add(attachment)
         }
 
+        func requireWithinWidth(
+            _ element: XCUIElement, named name: String,
+            file: StaticString = #filePath, line: UInt = #line
+        ) {
+            let window = app.windows.firstMatch
+            guard window.exists, element.exists else {
+                failRequired("No se pudo medir \(name)", file: file, line: line)
+                return
+            }
+            let bounds = window.frame
+            let frame = element.frame
+            guard !frame.isEmpty, !bounds.isEmpty,
+                  frame.minX >= bounds.minX - 1, frame.maxX <= bounds.maxX + 1 else {
+                failRequired("\(name) fuera del ancho visible: \(frame), ventana: \(bounds)", file: file, line: line)
+                return
+            }
+        }
+
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
         requireMiniPlayer(context: "Inicio")
@@ -295,6 +314,7 @@ final class ScreenshotTests: XCTestCase {
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             requireMiniPlayer(context: "Biblioteca")
             shot("05-biblioteca", anchor: app.navigationBars["Biblioteca"])
+            requireWithinWidth(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca")
             if tapLabel("Filtros y orden") {
                 shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])
                 _ = tapLabel("Aplicar")
@@ -332,6 +352,7 @@ final class ScreenshotTests: XCTestCase {
            tapLabel("Listas"),
            tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Listas") {
             shot("07-lista", anchor: app.navigationBars["GYM"])
+            requireWithinWidth(app.navigationBars["GYM"], named: "Cabecera de GYM")
         }
 
         // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
@@ -339,6 +360,7 @@ final class ScreenshotTests: XCTestCase {
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
            tap(byIdentifier(ShellID.mostPlayed), named: "Más reproducidas en Biblioteca") {
             shot("08-mas-reproducidas", anchor: app.navigationBars["Más reproducidas"])
+            requireWithinWidth(app.navigationBars["Más reproducidas"], named: "Cabecera de Más reproducidas")
         }
 
         // 5. Downloads + Settings (via shell gear) + Equalizer
@@ -395,8 +417,28 @@ final class ScreenshotTests: XCTestCase {
         // 9. Isolated artist walkthrough with wide banner photo and long title
         launch(extraArguments: ["-openfyScreenshotArtist"])
         shot("25-artista-ancho", anchor: app.staticTexts["openfy.artist.loadedTitle"])
+        let artistContent = app.descendants(matching: .any).matching(identifier: "openfy.artist.content").firstMatch
+        requireWithinWidth(artistContent, named: "Contenido del artista con foto panorámica")
+        requireWithinWidth(app.staticTexts["openfy.artist.loadedTitle"], named: "Nombre del artista")
+        for action in ["Reproducir", "Aleatorio"] {
+            requireWithinWidth(app.buttons[action].firstMatch, named: "\(action) en artista")
+        }
 
         launch(extraArguments: ["-openfyComponentGallery"])
         shot("27-componentes", anchor: app.staticTexts["Galería de componentes"])
+
+        // 10. Remote album with multiple artist credits and locally seeded favorites.
+        launch(extraArguments: ["-openfyScreenshotAlbum"])
+        let albumTitle = app.staticTexts["openfy.album.loadedTitle"]
+        shot("28-album", anchor: albumTitle)
+        requireWithinWidth(albumTitle, named: "Título del álbum")
+        XCTAssertEqual(albumTitle.label, "Horizontes del Norte")
+
+        launch(extraArguments: ["-openfyScreenshotFavorites"])
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
+           tap(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca") {
+            shot("29-favoritas", anchor: app.navigationBars["Tus favoritas"])
+            requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
+        }
     }
 }
