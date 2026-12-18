@@ -73,7 +73,7 @@ final class RecapAudioPlayer {
         library: LibraryRepository,
         downloads: DownloadManager,
         initialMuted: Bool,
-        disabled: Bool = ScreenshotFixtures.active,
+        disabled: Bool,
         mainPlayback: PlaybackController
     ) {
         self.library = library
