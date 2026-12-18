@@ -77,6 +77,13 @@ El contrato transversal de **Motion UI** y la preferencia compartida **Animacion
   - **`sheetState.hide()` (`Sheets.kt`):** `SongActionsSheet`, `LibraryAddSheet` y `PlaylistPickerSheet` usan `rememberModalBottomSheetState(skipPartiallyExpanded = true)` y esperan a `sheetState.hide()` antes de invocar `dismiss()` y la acción siguiente.
   - **Aislamiento contra recomposición (`MobileBigPicture.kt`):** `vm.position.collectAsStateWithLifecycle()` se evalúa vía `derivedStateOf` (`inPreviewWindow`) y se encapsula en `PictureProgress` (`Canvas`), `PictureProgressTime` y `PictureCountdownText`, evitando recomponer todo `MobileBigPicture` en cada pulso del reloj.
 
+### Funciones de reproducción, gestos y menús
+
+- **Temporizador de apagado:** se abre desde ⋯ del reproductor expandido → «Temporizador de apagado» con opciones de 5, 15, 30, 45 o 60 min y «Al terminar la canción». Muestra el tiempo restante. `SleepTimerStore` coordina el estado con `PlaybackService` (regla pura en `playback/SleepTimer.kt`): al llegar a cero baja el volumen en 3 s y pausa, cancelando AutoMix o Crossfade; «Al terminar la canción» deja la siguiente pista en pausa en `0:00`.
+- **Menús de canción y álbum:** el menú de canción ofrece «Reproducir a continuación» (convive con el ajuste «Añadir a la cola» al final o a continuación) y, en pistas de YouTube Music, «Compartir» (`ShareLink`), que abre la hoja de compartir del sistema con el enlace de `music.youtube.com`. El menú ⋯ de álbum reúne Reproducir, Aleatorio, Reproducir a continuación (inserción por bloque en cola), Añadir a la cola, Descargar y Acerca de este álbum.
+- **Gestos de deslizar en filas:** deslizar a la derecha añade la canción a la cola; deslizar a la izquierda alterna favorita o muestra «Quitar de esta playlist» dentro de una playlist. La fila se desplaza completa sin recortar título ni portada, aplica respuesta háptica, respeta movimiento reducido y expone acciones personalizadas para TalkBack.
+- **Sugerencias al buscar:** Buscar consulta `searchSuggestions` en `android/provider-js` (sin cambios en el proveedor) tras 300 ms, aplica la regla compartida `ui/SearchSuggestions.kt` (hasta 4 opciones sin la coincidencia exacta, fijada por `tests/fixtures/search-suggestions-contract.json`) y las superpone sin desplazar los resultados.
+
 ## Vídeos musicales
 
 Los vídeos musicales siguen las reglas de [music-videos.md](../../system/music-videos.md) (sección «Para Windows y Android»). Esta sección recoge solo lo específico de Android.

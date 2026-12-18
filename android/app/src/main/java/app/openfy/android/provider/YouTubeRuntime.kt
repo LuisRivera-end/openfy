@@ -96,7 +96,7 @@ data class ResolvedYouTubeVideo(
 )
 
 private val ALLOWED_METHODS = setOf(
-    "probe", "probeAudio", "search", "resolve", "artist", "album",
+    "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
     "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
     "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
 )
@@ -165,13 +165,30 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
     suspend fun warm() = withContext(thread) { mutex.withLock { machine(); Unit } }
 
     private fun defaultTimeout(method: String): Long =
-        if (method == "resolveMusicVideo") minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS) else callTimeoutMillis
+        when (method) {
+            "resolveMusicVideo" -> minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS)
+            "searchSuggestions" -> minOf(callTimeoutMillis, 2_500L)
+            else -> callTimeoutMillis
+        }
 
     suspend fun call(
         method: String,
         params: JsonObject,
         timeoutMillis: Long = defaultTimeout(method),
-    ): JsonObject {
+    ): JsonObject = callValue(method, params, timeoutMillis).jsonObject
+
+    suspend fun searchSuggestions(query: String): List<String> = withContext(thread) {
+        // Never queue speculative work behind another evaluation on the single VM thread.
+        if (mutex.isLocked) return@withContext emptyList()
+        val value = callValue("searchSuggestions", buildJsonObject { put("query", query) })
+        json.decodeFromJsonElement<List<String>>(value)
+    }
+
+    private suspend fun callValue(
+        method: String,
+        params: JsonObject,
+        timeoutMillis: Long = defaultTimeout(method),
+    ): JsonElement {
         require(method in ALLOWED_METHODS)
         val envelope = withContext(thread) { mutex.withLock {
             try {
@@ -216,7 +233,7 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
                 statusCode = envelope["statusCode"]?.jsonPrimitive?.intOrNull,
             )
         }
-        return envelope.getValue("value").jsonObject
+        return envelope.getValue("value")
     }
 
     suspend fun searchVideos(query: String, cursor: String? = null): YouTubeVideoPage {
