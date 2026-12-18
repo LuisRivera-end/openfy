@@ -13,6 +13,7 @@ struct PlayerView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var search: SearchModel
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -196,6 +197,13 @@ struct PlayerView: View {
             if initialBigPicture {
                 showBigPicture = true
             }
+        }
+        .onChange(of: musicVideo.presentationID) { _, _ in
+            navigationPath.removeAll()
+            mode = .art
+        }
+        .onChange(of: musicVideo.isEnabled) { _, enabled in
+            if enabled { mode = .art }
         }
         .onChange(of: playback.shuffleMode) { _, value in
             notice = "Aleatorio: \(value.playerValue)"
@@ -383,6 +391,10 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
 
+            if playback.current?.source == "youtube" || musicVideo.isEnabled {
+                MusicVideoToggle()
+            }
+
             Button {
                 openOptionsMenu()
             } label: {
@@ -446,7 +458,17 @@ struct PlayerView: View {
         }
     }
 
+    @ViewBuilder
     private func artworkStage(_ track: Track) -> some View {
+        if musicVideo.isEnabled && !showBigPicture && navigationPath.isEmpty && !track.isLocal {
+            MusicVideoStage()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            coverStage(track)
+        }
+    }
+
+    private func coverStage(_ track: Track) -> some View {
         let primaryArtist = track.artists.first ?? track.artistLine
         let isDownloaded = track.isLocal
             || library.songsById[track.songId]?.offlineReady == true

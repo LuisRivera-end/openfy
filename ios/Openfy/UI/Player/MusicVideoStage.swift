@@ -6,17 +6,31 @@ import UIKit
 struct MusicVideoToggle: View {
     @EnvironmentObject private var video: MusicVideoPlayer
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let constrained = video.access == .constrained
         let local = playback.current?.source != "youtube"
         let disabled = !video.isEnabled && (constrained || local)
-        OpenfyPill(
-            video.isEnabled ? "Canción" : "Vídeo",
-            systemImage: video.isEnabled ? "music.note" : "play.rectangle",
-            accessibilityLabel: video.isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
-        ) {
-            video.setEnabled(!video.isEnabled)
+        let icon = video.isEnabled ? "music.note" : "play.rectangle"
+        let label = video.isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
+        Group {
+            if typeSize.isAccessibilitySize {
+                Button {
+                    video.setEnabled(!video.isEnabled)
+                } label: {
+                    Image(systemName: icon)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityLabel(label)
+            } else {
+                OpenfyPill(video.isEnabled ? "Canción" : "Vídeo", systemImage: icon, accessibilityLabel: label) {
+                    video.setEnabled(!video.isEnabled)
+                }
+            }
         }
         .disabled(disabled)
         .accessibilityValue(disabled ? (local ? "Solo audio" : "Modo de datos reducidos") : "")
@@ -138,4 +152,146 @@ private struct VideoSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: Surface, context: Context) {}
+}
+
+
+/// Identity is tied to the query or artist by the parent. Pagination never replaces existing rows.
+struct MusicVideoResults: View {
+    enum Source {
+        case search(String)
+        case artist(String, width: CGFloat)
+    }
+
+    let source: Source
+    var onOpen: () -> Void = {}
+    @EnvironmentObject private var video: MusicVideoPlayer
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var clips: [YouTubeSong] = []
+    @State private var cursor: String?
+    @State private var request = 0
+    @State private var completedRequest: Int?
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            switch source {
+            case .search:
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    ForEach(clips) { song in
+                        card(song, prefix: "openfy.search.video")
+                    }
+                    if clips.isEmpty && !loading && error == nil {
+                        Text("No se encontraron vídeos.")
+                            .openfyFont(.bodyMedium)
+                            .foregroundStyle(colors.secondaryForeground)
+                    }
+                    footer
+                }
+            case .artist(_, let width):
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    if !clips.isEmpty || error != nil {
+                        OpenfySectionHeader("Vídeos")
+                            .padding(.horizontal, OpenfyLayout.gutter)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                                ForEach(clips) { song in
+                                    card(song, prefix: "openfy.artist.video")
+                                        .frame(width: max(1, min(width - 2 * OpenfyLayout.gutter, typeSize.isAccessibilitySize ? 300 : 216)))
+                                }
+                                footer
+                            }
+                            .padding(.horizontal, OpenfyLayout.gutter)
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: request) { await loadPage() }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if loading {
+            ProgressView("Cargando vídeos")
+        } else if let error {
+            VStack(alignment: .leading) {
+                Text(error).openfyFont(.bodySmall).foregroundStyle(colors.secondaryForeground)
+                OpenfyPill("Reintentar") { request += 1 }
+            }
+        } else if cursor != nil {
+            OpenfyPill("Cargar más vídeos") { request += 1 }
+        }
+    }
+
+    private func card(_ song: YouTubeSong, prefix: String) -> some View {
+        let byline = song.artists.joined(separator: ", ")
+        return Button {
+            onOpen()
+            video.open(song, playback: playback)
+        } label: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Color.clear
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .overlay {
+                        ArtworkView(source: song.artwork, resolution: .sized(380))
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: colors.radii.art))
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .foregroundStyle(colors.text)
+                            .frame(width: 44, height: 44)
+                            .background(colors.surface.opacity(0.9), in: Circle())
+                    }
+                Text(song.title)
+                    .openfyFont(.titleSmall)
+                    .foregroundStyle(colors.text)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                if !byline.isEmpty {
+                    Text(byline)
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(OpenfyPressButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reproducir vídeo de \(song.title), \(byline)")
+        .accessibilityIdentifier("\(prefix).\(song.videoId)")
+        .disabled(video.access == .constrained)
+        .accessibilityHint(video.access == .constrained ? "Modo de datos reducidos" : "")
+    }
+
+    @MainActor
+    private func loadPage() async {
+        guard request != completedRequest else { return }
+        loading = true
+        error = nil
+        do {
+            let page: VideoPage
+            switch source {
+            case let .search(query):
+                if cursor == nil { try await Task.sleep(for: .milliseconds(300)) }
+                page = try await video.catalog.searchVideos(query, cursor: cursor)
+            case let .artist(id, _):
+                page = try await video.catalog.artistVideos(id, cursor: cursor)
+            }
+            try Task.checkCancellation()
+            var seen = Set(clips.map(\.videoId))
+            clips += page.videos.filter {
+                ListeningEntryCodec.isValidYouTubeVideoId($0.videoId) && seen.insert($0.videoId).inserted
+            }
+            cursor = page.nextCursor == cursor ? nil : page.nextCursor
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = catalogMessage(error)
+        }
+        completedRequest = request
+        loading = false
+    }
 }

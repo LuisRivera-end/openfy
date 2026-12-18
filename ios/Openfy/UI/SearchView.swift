@@ -12,6 +12,7 @@ struct SearchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var browsingVideos = false
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
 
@@ -63,16 +64,15 @@ struct SearchView: View {
 
     // MARK: - Category Chips Bar
 
-    /// Filter chips mirroring Android's search categories ("Todo", "Canciones", "Artistas", "Álbumes").
-    /// "Vídeos" remains hidden until Phase 7 introduces `.videos` to `SearchModel.Kind`.
     private var categoryChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Spacing.xs) {
                 ForEach(SearchModel.Kind.allCases) { kind in
                     OpenfyPill(
                         kind.title,
-                        variant: .filter(isSelected: search.kind == kind)
+                        variant: .filter(isSelected: !browsingVideos && search.kind == kind)
                     ) {
+                        browsingVideos = false
                         if search.kind != kind {
                             if reduceMotion {
                                 search.kind = kind
@@ -84,10 +84,15 @@ struct SearchView: View {
                         }
                     }
                 }
+                OpenfyPill("Vídeos", variant: .filter(isSelected: browsingVideos)) {
+                    browsingVideos = true
+                }
+                .accessibilityIdentifier("openfy.search.videos")
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
         }
+        .accessibilityIdentifier("openfy.search.categories")
         .background(colors.usesSystemGlass ? Color.clear : colors.bg)
     }
 
@@ -100,6 +105,16 @@ struct SearchView: View {
             emptyQueryView
         } else if trimmed.count < SearchModel.minimumQueryLength && search.submittedQuery.isEmpty {
             shortQueryState
+        } else if browsingVideos {
+            ScrollView {
+                MusicVideoResults(source: .search(trimmed)) {
+                    search.recordCurrentSearchIfNeeded()
+                }
+                .id(trimmed)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, Theme.Spacing.md)
+            }
+            .scrollDismissesKeyboard(.interactively)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {

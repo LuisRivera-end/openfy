@@ -17,14 +17,8 @@ struct BigPictureView: View {
     var managesOrientation: Bool = true
     /// Reports modal overlay presentation state so hosts that own orientation can coordinate rotation locks.
     var onOverlayChange: ((Bool) -> Void)? = nil
-    /// Phase 7 hook: renders the Song / Video mode toggle in the top bar when `true`.
-    var showVideoSwitch: Bool = false
-    /// Phase 7 hook: reflects whether video mode is currently active.
-    var isVideoMode: Bool = false
-    /// Phase 7 hook: called when the user toggles between Song and Video mode.
-    var onSelectVideoMode: ((Bool) -> Void)? = nil
-    /// Phase 7 hook: optional video surface replacing the artwork/scenes stage while `isVideoMode` is `true`.
-    var videoStage: (() -> AnyView)? = nil
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
+    private var isVideoMode: Bool { musicVideo.isEnabled && playback.current?.source == "youtube" }
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyrics: LyricsModel
@@ -179,6 +173,10 @@ struct BigPictureView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             onOverlayChange?(false)
+        }
+        .onChange(of: musicVideo.presentationID) { _, _ in
+            detailDestination = nil
+            bumpControlsActivity()
         }
         .onChange(of: hasPresentedOverlay) { _, presented in
             onOverlayChange?(presented)
@@ -384,12 +382,12 @@ struct BigPictureView: View {
                                 track: track,
                                 idle: idle,
                                 isLandscape: isLandscape,
-                                hasScenesLyrics: isScenes && hasSynced && !(isVideoMode && videoStage != nil)
+                                hasScenesLyrics: isScenes && hasSynced && !isVideoMode
                             )
                         }
                         .padding(.bottom, isLandscape ? 6 : 12)
 
-                        if let nextItem = previewNextItem(livePos: livePos), !(isVideoMode && videoStage != nil) {
+                        if let nextItem = previewNextItem(livePos: livePos), !isVideoMode {
                             VStack {
                                 Spacer(minLength: 0)
                                 HStack {
@@ -450,7 +448,7 @@ struct BigPictureView: View {
         palette: ScenesPalette,
         scenesAnimating: Bool
     ) -> some View {
-        if isVideoMode && videoStage != nil {
+        if isVideoMode {
             playerColors.scrim
         } else if isScenes {
             BigPictureScenesBackground(
@@ -491,7 +489,11 @@ struct BigPictureView: View {
                     .accessibilityLabel("Salir de Big Picture")
                     .accessibilityIdentifier("openfy.bigPicture.exit")
 
-                    Spacer(minLength: 8)
+                    if playback.current?.source == "youtube" || musicVideo.isEnabled {
+                        MusicVideoToggle()
+                            .onChange(of: musicVideo.isEnabled) { _, _ in bumpControlsActivity() }
+                    }
+                    Spacer(minLength: 0)
 
                     HStack(spacing: 4) {
                         if !isVideoMode {
@@ -525,11 +527,6 @@ struct BigPictureView: View {
                         .buttonStyle(OpenfyPressButtonStyle())
                         .accessibilityLabel("Opciones de la canción")
                         .accessibilityIdentifier("openfy.bigPicture.options")
-                    }
-                }
-                .overlay {
-                    if showVideoSwitch {
-                        videoModeSwitch
                     }
                 }
                 .transition(allowMotion ? .opacity.combined(with: .move(edge: .top)) : .identity)
@@ -566,43 +563,6 @@ struct BigPictureView: View {
         .accessibilityIdentifier("openfy.bigPicture.style")
     }
 
-    /// Compact Song / Video switcher exposed for Phase 7 integration.
-    private var videoModeSwitch: some View {
-        let shape = Capsule()
-        return HStack(spacing: 2) {
-            modeChip(title: "Canción", selected: !isVideoMode) {
-                bumpControlsActivity()
-                onSelectVideoMode?(false)
-            }
-            modeChip(title: "Vídeo", selected: isVideoMode) {
-                bumpControlsActivity()
-                onSelectVideoMode?(true)
-            }
-        }
-        .padding(3)
-        .background(playerColors.scrim.opacity(0.42), in: shape)
-        .overlay(shape.strokeBorder(playerColors.overlay.opacity(0.16), lineWidth: 0.75))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("openfy.bigPicture.videoSwitch")
-    }
-
-    private func modeChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .openfyFont(.labelMedium)
-                .foregroundStyle(selected ? playerColors.onAccent : playerColors.text)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 36)
-                .background(
-                    Capsule().fill(selected ? playerColors.accent : .clear)
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     // MARK: - Main Stage
 
     @ViewBuilder
@@ -619,8 +579,8 @@ struct BigPictureView: View {
         scenesReducedWords: Bool,
         size: CGSize
     ) -> some View {
-        if isVideoMode, let videoStage {
-            videoStage()
+        if isVideoMode {
+            MusicVideoStage()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { toggleIdleControls() }

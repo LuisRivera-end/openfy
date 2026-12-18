@@ -592,7 +592,11 @@ struct ArtistDetailPage: View {
             releaseCarouselSection(title: "Singles y EPs", releases: model.singles, viewportWidth: viewportWidth)
         }
 
-        // 5. MARK: - Music Videos (Phase 7 insertion point — hidden until Phase 7)
+        // 5. Music videos
+        MusicVideoResults(source: .artist(artistId, width: viewportWidth))
+            .id(artistId)
+            .environment(\.openfyColors, active)
+            .frame(width: viewportWidth, alignment: .leading)
 
         // 6. Fans también escuchan
         if !model.similarArtists.isEmpty {
