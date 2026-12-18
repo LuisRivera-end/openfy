@@ -51,6 +51,7 @@ struct ArtworkView: View {
     let resolution: Resolution
     let cornerRadius: CGFloat?
     let isCircular: Bool
+    let aspectRatio: CGFloat
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.displayScale) private var displayScale
@@ -65,12 +66,14 @@ struct ArtworkView: View {
         source: String?,
         resolution: Resolution,
         cornerRadius: CGFloat? = nil,
-        isCircular: Bool = false
+        isCircular: Bool = false,
+        aspectRatio: CGFloat = 1
     ) {
         self.source = source
         self.resolution = resolution
         self.cornerRadius = cornerRadius
         self.isCircular = isCircular
+        self.aspectRatio = aspectRatio
     }
 
     private var effectiveCornerRadius: CGFloat {
@@ -132,7 +135,7 @@ struct ArtworkView: View {
 
     var body: some View {
         let content = Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 artworkContent
             }

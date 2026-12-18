@@ -238,7 +238,7 @@ struct MusicVideoResults: View {
                 Color.clear
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay {
-                        ArtworkView(source: song.artwork, resolution: .sized(380))
+                        ArtworkView(source: song.artwork, resolution: .sized(380), aspectRatio: 16.0 / 9.0)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: colors.radii.art))
                     .overlay {
