@@ -324,12 +324,12 @@ struct LibraryView: View {
         return List {
             Section {
                 favoritesShortcutRow(showsChevron: false)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.md))
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(colors.line)
 
                 mostPlayedShortcutRow(showsChevron: false)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.md))
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(colors.line)
             }
