@@ -719,20 +719,36 @@ private struct ArtistHeroBackdropImage: View {
         return UIImage(contentsOfFile: path)
     }
 
+    private func aspectFillCanvas(_ image: Image) -> some View {
+        Canvas { context, size in
+            let resolved = context.resolve(image)
+            let imageSize = resolved.size
+            guard size.width > 0, size.height > 0,
+                  imageSize.width > 0, imageSize.height > 0 else { return }
+
+            let scale = max(size.width / imageSize.width, size.height / imageSize.height)
+            let drawnSize = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+            let rect = CGRect(
+                x: (size.width - drawnSize.width) / 2,
+                y: (size.height - drawnSize.height) / 2,
+                width: drawnSize.width,
+                height: drawnSize.height
+            )
+            context.clip(to: Path(CGRect(origin: .zero, size: size)))
+            context.draw(resolved, in: rect)
+        }
+    }
+
     var body: some View {
         ZStack {
             fallbackColor
             if let localImage {
-                Image(uiImage: localImage)
-                    .resizable()
-                    .scaledToFill()
+                aspectFillCanvas(Image(uiImage: localImage))
             } else if let urlString = activeURLString, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):
-                        image
-                            .resizable()
-                            .scaledToFill()
+                        aspectFillCanvas(image)
                     case .failure:
                         if let primary = primaryURLString,
                            attemptedPrimary != primary,
