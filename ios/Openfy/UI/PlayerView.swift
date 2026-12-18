@@ -1121,7 +1121,13 @@ struct PlayerView: View {
 
     private func actionTarget(_ track: Track) -> SongActionTarget {
         if let record = library.songsById[track.songId] { return .record(record) }
-        if !track.isLocal, let song = search.songs.first(where: { $0.videoId == track.videoId }) {
+        if track.isLocal {
+            return .record(SongRecord(
+                id: track.songId, title: track.title, artist: track.artistLine, album: track.album,
+                artwork: track.artwork, source: track.source, path: track.localPath
+            ))
+        }
+        if let song = search.songs.first(where: { $0.videoId == track.videoId }) {
             return .youtube(song)
         }
         return .youtube(
