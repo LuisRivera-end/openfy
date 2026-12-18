@@ -149,6 +149,17 @@ final class KineticLyricsContractTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testLocalActionTargetPreservesSourceWithoutLibraryRecord() throws {
+        let track = Track(videoId: "", title: "Local", artists: ["Artista"], album: nil,
+                          artwork: nil, duration: nil, songId: "local:1", source: "local", localPath: "song.m4a")
+        let target = try XCTUnwrap(BigPictureView.localActionTarget(track))
+        XCTAssertTrue(target.isLocal)
+        XCTAssertEqual(target.songId, track.songId)
+        guard case let .record(record) = target else { return XCTFail("Expected a local record") }
+        XCTAssertEqual(record.path, track.localPath)
+    }
+
     func testConstantsMatchContract() throws {
         let c = try loadFixture().constants
         XCTAssertEqual(KineticLyrics.wordInMs, c.wordInMs)
@@ -203,8 +214,8 @@ final class KineticLyricsContractTests: XCTestCase {
         for song in songs {
             let words = KineticLyrics.kineticWords(lines: song.lines, trackId: song.trackId)
             XCTAssertEqual(words.count, song.words.count, "\(song.name) words size")
-            for (index, got) in words.enumerated() {
-                let want = song.words[index]
+            for (index, pair) in zip(words, song.words).enumerated() {
+                let (got, want) = pair
                 let label = "\(song.name) word[\(index)]"
                 XCTAssertEqual(got.text, want.text, "\(label) text")
                 XCTAssertEqual(got.time, want.time, accuracy: 1e-9, "\(label) time")
@@ -227,8 +238,8 @@ final class KineticLyricsContractTests: XCTestCase {
 
             let sections = KineticLyrics.sceneSections(words: words, trackId: song.trackId)
             XCTAssertEqual(sections.count, song.sections.count, "\(song.name) sections size")
-            for (index, got) in sections.enumerated() {
-                let want = song.sections[index]
+            for (index, pair) in zip(sections, song.sections).enumerated() {
+                let (got, want) = pair
                 let label = "\(song.name) section[\(index)]"
                 XCTAssertEqual(got.index, want.index, "\(label) index")
                 XCTAssertEqual(got.start, want.start, accuracy: 1e-9, "\(label) start")

@@ -341,6 +341,7 @@ final class ScenesShaderRuntime {
     var mid: Float = 0
     var high: Float = 0
 
+    var invalidatePausedCanvas: (() -> Void)?
     var scrimCenterY: Float = 0.5
     var scrimRightTarget: Float = 0
     var scrimRightSmoothed: Float = 0
@@ -912,7 +913,12 @@ private final class ScenesMetalCanvas: MTKView {
         let trackChanged = lastTrackId != trackId
         let sceneChanged = lastScene != scene
         let animatingChanged = lastAnimating != animating
-        let changed = trackChanged || sceneChanged || animatingChanged || self.active != active || self.hasWords != hasWords
+        let changed = trackChanged || sceneChanged || animatingChanged || self.active != active
+            || self.hasWords != hasWords || runtime.vignette != vignette
+        runtime.invalidatePausedCanvas = { [weak self] in
+            guard let self, self.active, self.isPaused else { return }
+            self.setNeedsDisplay()
+        }
 
         self.runtime = runtime
         self.active = active
@@ -983,7 +989,7 @@ private final class ScenesMetalCanvas: MTKView {
 
         let scrimCenter: Float = hasWords ? runtime.scrimCenterY : 0
         let scrimRight: Float = hasWords ? (isPaused ? runtime.scrimRightTarget : runtime.scrimRightSmoothed) : 0
-        let scrimCeiling: Float = hasWords ? (isPaused ? 0.32 : runtime.scrimCeiling) : 0
+        let scrimCeiling: Float = hasWords ? runtime.scrimCeiling : 0
 
         var uniforms = ScenesShaderUniforms(
             params0: SIMD4(runtime.phase, Float(max(1, drawableSize.width)), Float(max(1, drawableSize.height)), runtime.mix),
@@ -1013,6 +1019,8 @@ struct BigPictureScenesStack: View {
 
     @Environment(\.openfyColors) private var colors
 
+    // Scale before measuring, so the fitted typeface and the actual glyphs use the same metrics.
+    @ScaledMetric(relativeTo: .title) private var wordScale: CGFloat = 1
     private var boxInset: CGFloat { 14 }
 
     var body: some View {
@@ -1026,7 +1034,7 @@ struct BigPictureScenesStack: View {
             // Landscape targets ~22% of stage height; portrait targets ~14% so long words remain balanced.
             let heightBudget = isLandscape ? stageHeight * 0.22 : min(stageHeight * 0.14, 72)
             let maxForThreeRows = max(26, (stageHeight - rowGap * 2) * 0.42)
-            let targetCurrentSize = max(26, min(heightBudget, maxForThreeRows))
+            let targetCurrentSize = max(26, min(heightBudget * wordScale, maxForThreeRows))
 
             let currentFit: WordFit = {
                 guard let current = stack.current else { return WordFit(fontSize: targetCurrentSize, totalWidth: 0) }
@@ -1039,7 +1047,7 @@ struct BigPictureScenesStack: View {
                 )
             }()
 
-            let neighborBase = max(14, currentFit.fontSize * 0.28)
+            let neighborBase = max(min(14 * wordScale, maxForThreeRows * 0.36), currentFit.fontSize * 0.28)
             let prevFit: WordFit = {
                 guard let prev = stack.prev else { return WordFit(fontSize: neighborBase, totalWidth: 0) }
                 return fitWord(
@@ -1127,6 +1135,9 @@ struct BigPictureScenesStack: View {
             .onAppear {
                 updateScrim(stageWidth: stageWidth, maxWordRight: maxWordRight)
             }
+            .onChange(of: maxWordRight) { _, _ in
+                updateScrim(stageWidth: stageWidth, maxWordRight: maxWordRight)
+            }
             .onChange(of: stack.current) { _, _ in
                 updateScrim(stageWidth: stageWidth, maxWordRight: maxWordRight)
             }
@@ -1145,6 +1156,7 @@ struct BigPictureScenesStack: View {
         runtime.scrimRightSmoothed = max(runtime.scrimRightSmoothed, rightNorm)
         let style = stack.current?.style
         runtime.scrimCeiling = (style == .accent || style == .icon) ? 0.32 : 0.36
+        runtime.invalidatePausedCanvas?()
     }
 
     private struct WordFit {
@@ -1174,7 +1186,7 @@ struct BigPictureScenesStack: View {
         }
         let totalBase = measured + chromeWidth + 6
         let ratio = min(1.0, availableWidth / totalBase)
-        let fitted = max(12, baseSize * ratio)
+        let fitted = max(1, baseSize * ratio)
         return WordFit(fontSize: fitted, totalWidth: totalBase * ratio)
     }
 }
@@ -1350,6 +1362,7 @@ struct ScenesCompactSongBlock: View {
     let duration: Double
     let isIdle: Bool
     let reducedMotion: Bool
+    let onOpenArtist: (() -> Void)?
     let onToggleFavorite: () -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -1365,7 +1378,19 @@ struct ScenesCompactSongBlock: View {
                         .accessibilityIdentifier("openfy.bigPicture.scenes.songTitle")
 
                     if !track.artistLine.isEmpty {
-                        Text(track.artistLine)
+                        Group {
+                            if let onOpenArtist {
+                                Button(action: onOpenArtist) {
+                                    Text(track.artistLine)
+                                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Ir al artista \(track.artistLine)")
+                            } else {
+                                Text(track.artistLine)
+                            }
+                        }
                             .font(OpenfyType.font(size: 13, weight: .regular, relativeTo: .footnote))
                             .foregroundStyle(colors.text.opacity(0.78))
                             .lineLimit(1)

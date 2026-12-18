@@ -83,7 +83,7 @@ struct AlbumDetailPage: View {
     }
 
     private var isAlbumDownloadedForMotion: Bool {
-        isKeepDownloaded || downloadState == .downloaded || downloadState == .keptDownloaded
+        isKeepDownloaded || downloadState == .downloaded
     }
 
     private var isAlbumPlaying: Bool {

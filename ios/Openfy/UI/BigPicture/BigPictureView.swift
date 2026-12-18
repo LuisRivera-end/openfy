@@ -170,7 +170,7 @@ struct BigPictureView: View {
             if let initialStyle {
                 activeStyleOverride = initialStyle
             }
-            isIdle = initialIdle && !UIAccessibility.isVoiceOverRunning
+            isIdle = initialIdle && !ScreenshotFixtures.active && !UIAccessibility.isVoiceOverRunning
             syncClockAnchor(position: playback.position)
             rebuildKineticCacheIfNeeded()
             updateScreenAwake()
@@ -217,7 +217,7 @@ struct BigPictureView: View {
             sampledCoverTint = tint
         }
         .task(id: idleTaskKey) {
-            guard !isIdle,
+            guard !ScreenshotFixtures.active, !isIdle,
                   !hasPresentedOverlay,
                   scenePhase == .active,
                   !UIAccessibility.isVoiceOverRunning else { return }
@@ -650,6 +650,12 @@ struct BigPictureView: View {
                     duration: playback.duration,
                     isIdle: idle,
                     reducedMotion: !allowMotion,
+                    onOpenArtist: makeDetail == nil ? nil : target.artistTarget.map { artist in
+                        {
+                            bumpControlsActivity()
+                            detailDestination = BigPictureDetailItem(target: artist)
+                        }
+                    },
                     onToggleFavorite: {
                         bumpControlsActivity()
                         toggleFavorite(target)
@@ -1099,7 +1105,7 @@ struct BigPictureView: View {
     }
 
     private func toggleIdleControls() {
-        guard !hasPresentedOverlay else { return }
+        guard !ScreenshotFixtures.active, !hasPresentedOverlay else { return }
         if UIAccessibility.isVoiceOverRunning {
             isIdle = false
             return
@@ -1551,9 +1557,18 @@ struct BigPictureView: View {
 
     // MARK: - Track Action Helpers
 
+    static func localActionTarget(_ track: Track) -> SongActionTarget? {
+        guard track.isLocal else { return nil }
+        return .record(SongRecord(
+            id: track.songId, title: track.title, artist: track.artistLine, album: track.album,
+            artwork: track.artwork, source: track.source, path: track.localPath
+        ))
+    }
+
     private func actionTarget(_ track: Track) -> SongActionTarget {
         if let record = library.songsById[track.songId] { return .record(record) }
-        if !track.isLocal, let song = search.songs.first(where: { $0.videoId == track.videoId }) {
+        if let local = Self.localActionTarget(track) { return local }
+        if let song = search.songs.first(where: { $0.videoId == track.videoId }) {
             return .youtube(song)
         }
         return .youtube(
