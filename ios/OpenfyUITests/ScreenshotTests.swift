@@ -129,11 +129,15 @@ final class ScreenshotTests: XCTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
             let lines = app.debugDescription.components(separatedBy: .newlines)
+            let videoAndArtist = lines.filter {
+                $0.contains("openfy.video.") || $0.contains("openfy.search.video")
+                    || $0.contains("openfy.search.categories") || $0.contains("openfy.artist.")
+            }
             let shell = lines.filter {
                 $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") || $0.contains("openfy.bigPicture.")
             }
             let controls = lines.filter { $0.contains("NavigationBar") || $0.contains("Button,") }
-            let summary = (shell + controls)
+            let summary = (videoAndArtist + shell + controls)
                 .prefix(50)
                 .map { String($0.prefix(240)) }
                 .joined(separator: "\n")

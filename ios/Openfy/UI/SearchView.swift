@@ -65,35 +65,50 @@ struct SearchView: View {
     // MARK: - Category Chips Bar
 
     private var categoryChipsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.xs) {
-                ForEach(SearchModel.Kind.allCases) { kind in
-                    OpenfyPill(
-                        kind.title,
-                        variant: .filter(isSelected: !browsingVideos && search.kind == kind)
-                    ) {
-                        browsingVideos = false
-                        if search.kind != kind {
-                            if reduceMotion {
-                                search.kind = kind
-                            } else {
-                                withAnimation(.easeOut(duration: 0.16)) {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(SearchModel.Kind.allCases) { kind in
+                        OpenfyPill(
+                            kind.title,
+                            variant: .filter(isSelected: !browsingVideos && search.kind == kind)
+                        ) {
+                            browsingVideos = false
+                            if search.kind != kind {
+                                if reduceMotion {
                                     search.kind = kind
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        search.kind = kind
+                                    }
                                 }
                             }
                         }
                     }
+                    OpenfyPill("Vídeos", variant: .filter(isSelected: browsingVideos)) {
+                        browsingVideos = true
+                        if reduceMotion {
+                            proxy.scrollTo("openfy.search.videos", anchor: .trailing)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                proxy.scrollTo("openfy.search.videos", anchor: .trailing)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("openfy.search.videos")
+                    .id("openfy.search.videos")
                 }
-                OpenfyPill("Vídeos", variant: .filter(isSelected: browsingVideos)) {
-                    browsingVideos = true
-                }
-                .accessibilityIdentifier("openfy.search.videos")
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
             }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
+            .accessibilityIdentifier("openfy.search.categories")
+            .background(colors.usesSystemGlass ? Color.clear : colors.bg)
+            .onChange(of: search.trimmedQuery) { _, _ in
+                if browsingVideos {
+                    proxy.scrollTo("openfy.search.videos", anchor: .trailing)
+                }
+            }
         }
-        .accessibilityIdentifier("openfy.search.categories")
-        .background(colors.usesSystemGlass ? Color.clear : colors.bg)
     }
 
     // MARK: - Main Content

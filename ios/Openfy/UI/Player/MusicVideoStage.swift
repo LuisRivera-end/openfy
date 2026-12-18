@@ -60,7 +60,13 @@ struct MusicVideoStage: View {
         ZStack {
             colors.surface
             VideoSurface(playerLayer: renderer.layer)
-                .accessibilityHidden(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Vídeo de \(playback.current?.title ?? "")")
+                .accessibilityIdentifier("openfy.video.playing")
+                .accessibilityHidden(!(request.active && renderer.state == .displaying && {
+                    if case .stream = request.access { return true }
+                    return false
+                }()))
             if request.active {
                 switch request.access {
                 case .checking:
@@ -79,11 +85,7 @@ struct MusicVideoStage: View {
                     case .unavailable: notice("Esta canción no tiene vídeo disponible.")
                     case .failed: notice("No se pudo cargar el vídeo.", action: "Reintentar") { retry += 1 }
                     case .displaying:
-                        Color.clear
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Vídeo de \(playback.current?.title ?? "")")
-                            .accessibilityIdentifier("openfy.video.playing")
-                            .allowsHitTesting(false)
+                        EmptyView()
                     }
                 }
             }
@@ -260,8 +262,8 @@ struct MusicVideoResults: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Reproducir vídeo de \(song.title), \(byline)")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("\(prefix).\(song.videoId)")
         .disabled(video.access == .constrained)
         .accessibilityHint(video.access == .constrained ? "Modo de datos reducidos" : "")
