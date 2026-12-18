@@ -685,19 +685,23 @@ struct BigPictureView: View {
     ) -> some View {
         if isLandscape {
             HStack(alignment: .center, spacing: 24) {
-                VStack(spacing: 14) {
-                    bigPictureArtwork(
-                        track: track,
-                        side: min(290, max(120, min(size.height * (idle ? 0.56 : 0.44), size.width * 0.34))),
-                        idle: idle
-                    )
+                VStack(spacing: 6) {
+                    GeometryReader { artworkSpace in
+                        let side = max(0, min(290, min(artworkSpace.size.height, min(artworkSpace.size.width, size.width * 0.34))))
+                        bigPictureArtwork(track: track, side: side, idle: idle)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     compactMetadata(track: track, target: target)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     if idle {
                         BigPictureMiniProgress(position: livePos, duration: playback.duration)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
                             .transition(allowMotion ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
                     }
                 }
-                .frame(maxWidth: 300)
+                .frame(maxWidth: 300, maxHeight: .infinity)
                 .simultaneousGesture(dismissDragGesture)
 
                 classicLyricsPane(lines: lines, livePos: livePos)
@@ -887,6 +891,7 @@ struct BigPictureView: View {
                     .foregroundStyle(playerColors.text)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                     .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
 
                 if !track.artistLine.isEmpty {
@@ -904,7 +909,7 @@ struct BigPictureView: View {
                                     .accessibilityHidden(true)
                             }
                             .foregroundStyle(playerColors.text.opacity(0.80))
-                            .frame(minHeight: 32, alignment: .leading)
+                            .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
