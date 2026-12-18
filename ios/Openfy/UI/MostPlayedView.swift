@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Listening history ranking screen ("Más reproducidas") backed by local SQLite `listening` rows.
+/// Listening history ranking screen ("Más reproducidas") backed by local SQLite `listening` rows,
+/// updated to use `CollectionHeader` with consistent action order and download placement.
 struct MostPlayedView: View {
     private struct ReloadKey: Equatable {
         let period: ListeningPeriod
@@ -9,6 +10,7 @@ struct MostPlayedView: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,6 +20,10 @@ struct MostPlayedView: View {
     @State private var totals: ListeningTotals = .zero
     @State private var rankedSongs: [MostPlayedSong] = []
     @State private var topArtists: [MostPlayedArtist] = []
+    @State private var filterState = CollectionFilterState()
+    @State private var showFilterSheet = false
+    @State private var showOptionsSheet = false
+    @State private var showDownloadConfirmation = false
     @State private var playlistSheetTarget: SongActionTarget?
     @State private var errorMessage: String?
 
@@ -25,36 +31,137 @@ struct MostPlayedView: View {
         max(1, rankedSongs.map(\.plays).max() ?? 1)
     }
 
+    private var filteredRankedSongs: [MostPlayedSong] {
+        CollectionFilterEngine.apply(
+            items: rankedSongs,
+            state: filterState,
+            title: { $0.song.title },
+            artists: { $0.song.artists.isEmpty ? [$0.song.artist] : $0.song.artists },
+            album: { $0.song.album },
+            isDownloaded: { item in
+                item.song.isLocal
+                    || item.song.offlineReady
+                    || library.downloads[item.song.id]?.downloadState == .ready
+            },
+            addedAt: { $0.song.addedAt },
+            stableId: \.id
+        )
+    }
+
+    private var headerArtwork: OpenfyArtworkKind {
+        var unique: [String] = []
+        var seen = Set<String>()
+        for item in rankedSongs {
+            if let art = item.song.artwork, !art.isEmpty, seen.insert(art).inserted {
+                unique.append(art)
+                if unique.count == 4 { break }
+            }
+        }
+        return unique.isEmpty ? .symbol("chart.bar.fill") : .mosaic(unique)
+    }
+
+    private var downloadableSongs: [SongRecord] {
+        CollectionRules.downloadableSongs(rankedSongs.map(\.song), downloads: library.downloads)
+    }
+
+    private var downloadState: CollectionDownloadState {
+        CollectionDownloadProgress.state(
+            songIds: rankedSongs.map(\.song.id),
+            downloads: library.downloads,
+            progress: downloads.progress,
+            songsById: library.songsById,
+            isKeptDownloaded: false
+        )
+    }
+
+    private var isRankingPlaying: Bool {
+        guard playback.isPlaying, let currentId = playback.current?.songId else { return false }
+        return rankedSongs.contains(where: { $0.song.id == currentId })
+    }
+
+    private var headerMeta: String {
+        "\(selectedPeriod.title) · \(songCountText(rankedSongs.count))"
+    }
+
     var body: some View {
+        let visibleSongs = filteredRankedSongs
+
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                CollectionHeader(
+                    artwork: headerArtwork,
+                    title: "Más reproducidas",
+                    meta: headerMeta,
+                    appearance: .standard,
+                    isPlaying: isRankingPlaying,
+                    canPlay: !visibleSongs.isEmpty,
+                    downloadState: downloadState,
+                    searchText: $filterState.query,
+                    hasActiveFilters: filterState.hasActiveFilters,
+                    filteredCount: filterState.isFilteringOrSearching ? visibleSongs.count : nil,
+                    onPlay: { if isRankingPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                    onShuffle: { playShuffled() },
+                    onDownload: { requestDownloadAll() },
+                    onMore: !visibleSongs.isEmpty ? { showOptionsSheet = true } : nil,
+                    onFilter: { showFilterSheet = true }
+                )
+
                 periodPicker
 
                 summaryCard
 
                 if rankedSongs.isEmpty {
                     emptyStateView
+                } else if visibleSongs.isEmpty {
+                    DetailEmptyMatchesState {
+                        filterState.reset()
+                    }
                 } else {
-                    rankingActions
-                    songsRankingSection
+                    songsRankingSection(songs: visibleSongs)
 
                     if !topArtists.isEmpty {
                         topArtistsSection
                     }
                 }
             }
-            .padding(.top, Theme.Spacing.xs)
             .padding(.bottom, Theme.Spacing.xl)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(OpenfyScreenBackground())
         .navigationTitle("Más reproducidas")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(DetailNavigationBarChrome(
+            colors: colors,
+            isTransparentHero: false,
+            isAlwaysDark: false,
+            reduceTransparency: reduceTransparency
+        ))
         .task(id: ReloadKey(period: selectedPeriod, revision: library.listeningRevision)) {
             await reloadData()
+        }
+        .sheet(isPresented: $showFilterSheet) {
+            CollectionFilterSheet(state: $filterState)
+                .environment(\.openfyColors, colors)
+        }
+        .openfySheetMenu(
+            isPresented: $showOptionsSheet,
+            header: OpenfySheetMenuHeader(
+                title: "Más reproducidas",
+                subtitle: headerMeta,
+                artwork: headerArtwork,
+                isCircularArtwork: false
+            ),
+            items: rankingMenuItems
+        )
+        .confirmationDialog(
+            "¿Descargar \(songCountText(downloadableSongs.count))?",
+            isPresented: $showDownloadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Descargar") {
+                downloads.enqueue(songIds: downloadableSongs.map(\.id))
+            }
+            Button("Cancelar", role: .cancel) {}
         }
         .sheet(item: $playlistSheetTarget) { target in
             AddToPlaylistSheet(target: target)
@@ -72,33 +179,40 @@ struct MostPlayedView: View {
         }
     }
 
-    private var rankingActions: some View {
-        let tracks = rankedSongs.compactMap(\.song.track)
-        return HStack(spacing: Theme.Spacing.md) {
-            Button {
-                playback.playShuffled(tracks, context: "Más reproducidas")
-            } label: {
-                Label("Aleatorio", systemImage: "shuffle")
-                    .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-            }
-            .disabled(tracks.isEmpty)
-            .accessibilityLabel("Aleatorio")
-            LibraryBatchDownloadButton(songs: rankedSongs.map(\.song))
-            Spacer(minLength: 0)
-            Button {
-                playback.play(tracks, startAt: 0, context: "Más reproducidas")
-            } label: {
-                Label("Reproducir", systemImage: "play.fill")
-                    .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-            }
-            .buttonStyle(AccentPillButtonStyle())
-            .disabled(tracks.isEmpty)
-            .accessibilityLabel("Reproducir")
+    private var rankingMenuItems: [OpenfySheetMenuItem] {
+        let tracks = filteredRankedSongs.compactMap(\.song.track)
+        var items: [OpenfySheetMenuItem] = []
+
+        if !tracks.isEmpty {
+            items.append(OpenfySheetMenuItem(
+                id: "mostPlayed.playNext",
+                title: "Reproducir a continuación",
+                systemImage: "text.insert"
+            ) {
+                playback.playNext(tracks)
+            })
+
+            items.append(OpenfySheetMenuItem(
+                id: "mostPlayed.addToQueue",
+                title: "Añadir a la cola",
+                systemImage: "text.append"
+            ) {
+                playback.addToQueue(tracks)
+            })
         }
-        .labelStyle(.iconOnly)
-        .font(.title3)
-        .foregroundStyle(colors.accentText)
-        .padding(.horizontal, Theme.Spacing.md)
+
+        if !downloadableSongs.isEmpty {
+            items.append(OpenfySheetMenuItem(
+                id: "mostPlayed.download",
+                title: "Descargar",
+                subtitle: songCountText(downloadableSongs.count),
+                systemImage: "arrow.down.to.line"
+            ) {
+                requestDownloadAll()
+            })
+        }
+
+        return items
     }
 
     @ViewBuilder
@@ -254,7 +368,7 @@ struct MostPlayedView: View {
         .padding(Theme.Spacing.xl)
     }
 
-    private var songsRankingSection: some View {
+    private func songsRankingSection(songs: [MostPlayedSong]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Canciones más escuchadas")
@@ -270,10 +384,11 @@ struct MostPlayedView: View {
             .padding(.horizontal, Theme.Spacing.md)
 
             VStack(spacing: 0) {
-                ForEach(Array(rankedSongs.enumerated()), id: \.element.id) { index, item in
-                    rankedSongRow(item: item, rank: index + 1)
+                ForEach(Array(songs.enumerated()), id: \.element.id) { index, item in
+                    let rank = (rankedSongs.firstIndex(where: { $0.id == item.id }) ?? index) + 1
+                    rankedSongRow(item: item, rank: rank)
 
-                    if index < rankedSongs.count - 1 {
+                    if index < songs.count - 1 {
                         OpenfyDivider(leadingInset: Theme.Spacing.md + 28 + Theme.Spacing.sm + Theme.Size.rowArtwork + Theme.Spacing.sm)
                     }
                 }
@@ -287,80 +402,110 @@ struct MostPlayedView: View {
         let isCurrent = playback.current?.songId == item.song.id
         let fraction = max(0.04, min(1.0, Double(item.plays) / Double(maxPlays)))
         let target = SongActionTarget.record(item.song)
+        let isFavorite = library.favoriteIds.contains(item.song.id)
 
-        return Button {
-            playRanked(startingAt: item)
-        } label: {
-            VStack(spacing: Theme.Spacing.xs) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text("\(rank)")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
-                        .frame(width: 28, alignment: .center)
+        return CollectionSwipeRow(
+            isEnabled: true,
+            canEnqueue: item.song.track != nil,
+            onEnqueue: {
+                if let track = item.song.track {
+                    playback.addToQueue([track])
+                }
+            },
+            trailingAction: .favorite(isFavorite: isFavorite, onToggle: {
+                do {
+                    try library.toggleFavorite(id: item.song.id)
+                } catch {
+                    errorMessage = libraryErrorMessage(error)
+                }
+            })
+        ) {
+            Button {
+                playRanked(startingAt: item)
+            } label: {
+                VStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Text("\(rank)")
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
+                            .frame(width: 28, alignment: .center)
 
-                    ArtworkView(
-                        source: item.song.artwork,
-                        resolution: .sized(Theme.Size.rowArtwork),
-                        cornerRadius: colors.radii.art
-                    )
-                    .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+                        ArtworkView(
+                            source: item.song.artwork,
+                            resolution: .sized(Theme.Size.rowArtwork),
+                            cornerRadius: colors.radii.art
+                        )
+                        .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(item.song.title)
-                            .font(isCurrent ? Theme.Typography.rowTitle.weight(.semibold) : Theme.Typography.rowTitle)
-                            .foregroundStyle(isCurrent ? colors.accentText : colors.text)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                            .multilineTextAlignment(.leading)
-
-                        if !target.artistLine.isEmpty {
-                            Text(target.artistLine)
-                                .font(Theme.Typography.rowSubtitle)
-                                .foregroundStyle(colors.textMuted)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                            Text(item.song.title)
+                                .font(isCurrent ? Theme.Typography.rowTitle.weight(.semibold) : Theme.Typography.rowTitle)
+                                .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
+
+                            if !target.artistLine.isEmpty {
+                                Text(target.artistLine)
+                                    .font(Theme.Typography.rowSubtitle)
+                                    .foregroundStyle(colors.textMuted)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                        .layoutPriority(1)
+
+                        Spacer(minLength: Theme.Spacing.xs)
+
+                        Text("\(item.plays)")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
+                            .fixedSize()
+                    }
+
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(colors.line)
+                                .frame(height: 3)
+
+                            Capsule()
+                                .fill(colors.accent)
+                                .frame(width: proxy.size.width * CGFloat(fraction), height: 3)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)
                         }
                     }
-                    .layoutPriority(1)
-
-                    Spacer(minLength: Theme.Spacing.xs)
-
-                    Text("\(item.plays)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
-                        .fixedSize()
+                    .frame(height: 3)
+                    .padding(.leading, 28 + Theme.Spacing.sm + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                    .accessibilityHidden(true)
                 }
-
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(colors.line)
-                            .frame(height: 3)
-
-                        Capsule()
-                            .fill(colors.accent)
-                            .frame(width: proxy.size.width * CGFloat(fraction), height: 3)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fraction)
-                    }
-                }
-                .frame(height: 3)
-                .padding(.leading, 28 + Theme.Spacing.sm + Theme.Size.rowArtwork + Theme.Spacing.sm)
-                .accessibilityHidden(true)
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.sm)
+                .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(rank). \(item.song.title), \(target.artistLine), \(item.plays) reproducciones")
-        .accessibilityHint("Reproduce desde esta canción")
-        .contextMenu {
-            SongActionsMenuContent(
-                target: target,
-                onAddToPlaylist: { playlistSheetTarget = target },
-                onError: { errorMessage = $0 }
-            )
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(rank). \(item.song.title), \(target.artistLine), \(item.plays) reproducciones")
+            .accessibilityHint("Reproduce desde esta canción")
+            .accessibilityAction(named: "A la cola") {
+                if let track = item.song.track {
+                    playback.addToQueue([track])
+                }
+            }
+            .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
+                do {
+                    try library.toggleFavorite(id: item.song.id)
+                } catch {
+                    errorMessage = libraryErrorMessage(error)
+                }
+            }
+            .contextMenu {
+                SongActionsMenuContent(
+                    target: target,
+                    onAddToPlaylist: { playlistSheetTarget = target },
+                    onError: { errorMessage = $0 }
+                )
+            }
         }
     }
 
@@ -448,9 +593,34 @@ struct MostPlayedView: View {
         topArtists = snapshot.artists
     }
 
+    private func playVisible(startingAt index: Int) {
+        let visible = filteredRankedSongs
+        guard visible.indices.contains(index) else { return }
+        let tracks = visible.compactMap(\.song.track)
+        let selected = visible[index]
+        guard let trackIndex = tracks.firstIndex(where: { $0.songId == selected.song.id }) else { return }
+        playback.play(tracks, startAt: trackIndex, context: "Más reproducidas")
+    }
+
+    private func playShuffled() {
+        let tracks = filteredRankedSongs.compactMap(\.song.track)
+        guard !tracks.isEmpty else { return }
+        playback.playShuffled(tracks, context: "Más reproducidas")
+    }
+
     private func playRanked(startingAt item: MostPlayedSong) {
-        let tracks = rankedSongs.compactMap(\.song.track)
+        let tracks = filteredRankedSongs.compactMap(\.song.track)
         guard let index = tracks.firstIndex(where: { $0.songId == item.song.id }) else { return }
         playback.play(tracks, startAt: index, context: "Más reproducidas")
+    }
+
+    private func requestDownloadAll() {
+        let pending = downloadableSongs
+        guard !pending.isEmpty else { return }
+        if pending.count > 10 {
+            showDownloadConfirmation = true
+        } else {
+            downloads.enqueue(songIds: pending.map(\.id))
+        }
     }
 }

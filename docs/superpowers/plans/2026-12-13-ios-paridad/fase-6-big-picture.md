@@ -5,13 +5,13 @@
 Antes de empezar, aplica las reglas comunes de [README.md](README.md).
 
 ## Dependencias
-Esta fase abre la ola 3, en paralelo con las fases 7 y 8, sin esperar a ninguna de las dos. Su arranque exige la ola 2 ya integrada: de ella vienen la fase 5 (el botón Big Picture y el fondo ambiente viven en el reproductor nuevo), la 4 con `UI/Detail/ArtistPage.swift` y `AlbumPage.swift` extraídos para las cabeceras, y la 3b con `PlaybackAppearanceView.swift`. La pregunta de abajo, respondida por el dueño, antes de empezar esta fase.
+Esta fase abre la ola 3, en paralelo con las fases 7 y 8, sin esperar a ninguna de las dos. Su arranque exige la ola 2 ya integrada: de ella vienen la fase 5 (el botón Big Picture y el fondo ambiente viven en el reproductor nuevo), la 4 con `UI/Detail/ArtistPage.swift` y `AlbumPage.swift` extraídos para las cabeceras, y la 3b con `PlaybackAppearanceView.swift`. La fuente del motion art quedó decidida por el dueño el 17/12.
 
 ## Paralelismo en la ola 3 (compartidos secuenciales solo al integrar)
 Los **módulos nuevos** de esta fase se desarrollan en paralelo con los de las fases 7 y 8. La **integración en archivos compartidos** (`UI/PlayerView.swift`, `UI/Detail/ArtistPage.swift`, `UI/Detail/AlbumPage.swift`, `UI/PlaybackAppearanceView.swift` y `UI/BigPicture/BigPictureView.swift`) es secuencial únicamente al combinar las ramas al cerrar la ola: **los archivos compartidos de esta fase se integran primero y los de la fase 7 después**, sobre esa base ya combinada. Ese orden de integración no bloquea el arranque ni el desarrollo en paralelo de la fase 7.
 
-## Decisión pendiente del dueño (preguntar antes de empezar)
-Fuente del motion art en iOS, que no tiene servidor: **(a, recomendada)** el teléfono consulta el mismo endpoint de Apple Music que usa el servidor, portando `server/utils/apple-motion.ts`, con caché propia en disco; o **(b)** solo cuando hay un PC vinculado, pidiéndolo por la LAN a `POST /api/motion/resolve` y `/api/motion/<key>.mp4`.
+## Decisión del dueño confirmada el 17/12
+El teléfono consulta directamente el endpoint de Apple Music, portando `server/utils/apple-motion.ts`, con caché local en disco y sin requerir un PC vinculado.
 
 ## Alcance de escritura
 | Agente | Archivos |

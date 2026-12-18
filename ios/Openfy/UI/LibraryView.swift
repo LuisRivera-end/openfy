@@ -3,6 +3,13 @@ import UniformTypeIdentifiers
 
 /// Local library screen with Songs, Albums, Artists, and Playlists views, filtering, sorting, and file import.
 struct LibraryView: View {
+    private enum Route: Hashable {
+        case favorites
+        case mostPlayed
+        case playlist(id: String)
+        case collection(kind: LocalCollectionGroup.Kind, title: String)
+    }
+
     enum SectionKind: String, CaseIterable, Identifiable {
         case songs
         case albums
@@ -16,7 +23,7 @@ struct LibraryView: View {
             case .songs: return "Canciones"
             case .albums: return "Álbumes"
             case .artists: return "Artistas"
-            case .playlists: return "Listas"
+            case .playlists: return "Playlists"
             }
         }
     }
@@ -84,7 +91,7 @@ struct LibraryView: View {
                     ProgressView()
                         .tint(colors.accent)
                     Text("Importando archivos…")
-                        .font(Theme.Typography.caption)
+                        .openfyFont(.bodySmall)
                         .foregroundStyle(colors.textMuted)
                 }
                 .frame(maxWidth: .infinity)
@@ -104,89 +111,32 @@ struct LibraryView: View {
             for: .navigationBar
         )
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if selectedSection == .songs {
-                    Button {
-                        isFilterSheetPresented = true
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.body.weight(.semibold))
-                                .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-                                .contentShape(Rectangle())
-
-                            if filters.hasActiveFilters {
-                                Circle()
-                                    .fill(colors.accent)
-                                    .frame(width: 8, height: 8)
-                                    .offset(x: -8, y: 10)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                    }
-                    .accessibilityLabel(
-                        filters.hasActiveFilters
-                            ? "Filtros y orden, filtros activos"
-                            : "Filtros y orden"
-                    )
-                } else if selectedSection == .albums || selectedSection == .artists {
-                    Menu {
-                        ForEach(CollectionSortOrder.allCases) { option in
-                            Button {
-                                collectionSortOrder = option
-                            } label: {
-                                if collectionSortOrder == option {
-                                    Label(option.title, systemImage: "checkmark")
-                                } else {
-                                    Text(option.title)
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.body.weight(.semibold))
-                            .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Ordenar")
-                }
-
-                Menu {
-                    Button {
-                        isImporterPresented = true
-                    } label: {
-                        Label("Importar archivos", systemImage: "square.and.arrow.down")
-                    }
-
-                    Button {
-                        newPlaylistName = ""
-                        showNewPlaylistAlert = true
-                    } label: {
-                        Label("Crear playlist", systemImage: "text.badge.plus")
-                    }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isFilterSheetPresented = true
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                        .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .overlay(alignment: .topTrailing) {
+                            if filters.hasActiveFilters {
+                                Circle().fill(colors.accent).frame(width: 8, height: 8)
+                                    .padding(6).accessibilityHidden(true)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Añadir")
+                .accessibilityLabel("Filtros y orden")
+                .accessibilityValue(filters.hasActiveFilters ? "Filtros activos" : "")
             }
         }
-        .modifier(
-            ConditionalSearchableModifier(
-                enabled: selectedSection == .songs,
-                text: $searchQuery,
-                prompt: "Buscar en tu biblioteca"
-            )
-        )
+        .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Buscar en tu biblioteca")
     }
 
     private var withTriggers: some View {
         base
             .onAppear {
                 recomputeFilteredSongs()
-                recomputeCollections()
             }
             .task {
                 if filters.sortOrder == .plays || filters.sortOrder == .minutes {
@@ -195,7 +145,6 @@ struct LibraryView: View {
             }
             .onChange(of: library.songs) { _, _ in
                 recomputeFilteredSongs()
-                recomputeCollections()
             }
             .onChange(of: searchQuery) { _, _ in
                 recomputeFilteredSongs()
@@ -228,8 +177,23 @@ struct LibraryView: View {
 
     var body: some View {
         withTriggers
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .favorites:
+                    FavoritesView()
+                case .mostPlayed:
+                    MostPlayedView()
+                case .playlist(let id):
+                    PlaylistDetailView(playlistId: id)
+                case .collection(let kind, let title):
+                    LocalCollectionView(kind: kind, title: title)
+                }
+            }
             .sheet(isPresented: $isFilterSheetPresented) {
-                LibraryFilterSheet(filters: $filters)
+                LibraryFilterSheet(
+                    filters: $filters,
+                    collectionSort: selectedSection == .songs ? nil : $collectionSortOrder
+                )
             }
             .fileImporter(
                 isPresented: $isImporterPresented,
@@ -245,7 +209,7 @@ struct LibraryView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Escribe un nombre para tu nueva lista.")
+                Text("Escribe un nombre para tu nueva playlist.")
             }
             .alert(
                 "Importación completada",
@@ -265,111 +229,79 @@ struct LibraryView: View {
             }
     }
 
-    @ViewBuilder
     private var sectionPicker: some View {
-        if colors.usesSystemGlass {
-            Picker("Sección de biblioteca", selection: $selectedSection) {
-                ForEach(SectionKind.allCases) { section in
-                    Text(section.title).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.xs)
-        } else if dynamicTypeSize.isAccessibilitySize {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    ForEach(SectionKind.allCases) { section in
-                        let isSelected = selectedSection == section
-                        Button {
-                            selectedSection = section
-                        } label: {
-                            sectionChipLabel(title: section.title, isSelected: isSelected, compact: false)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        HStack(spacing: Theme.Spacing.xxs) {
+            ViewThatFits(in: .horizontal) {
+                compactChips.fixedSize(horizontal: true, vertical: false)
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        chips
+                    }
+                    .onAppear { reader.scrollTo(selectedSection, anchor: .center) }
+                    .onChange(of: selectedSection) { _, section in
+                        reader.scrollTo(section, anchor: .center)
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.xs)
             }
-            .background(colors.bg)
-        } else {
-            HStack(spacing: Theme.Spacing.xxs) {
-                ForEach(SectionKind.allCases) { section in
-                    let isSelected = selectedSection == section
-                    Button {
-                        selectedSection = section
-                    } label: {
-                        sectionChipLabel(title: section.title, isSelected: isSelected, compact: true)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("openfy.library.sections")
+
+            Spacer(minLength: 0)
+            Menu {
+                Button("Crear playlist", systemImage: "text.badge.plus") {
+                    newPlaylistName = ""
+                    showNewPlaylistAlert = true
                 }
+                Button("Importar archivos", systemImage: "square.and.arrow.down") {
+                    isImporterPresented = true
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.body.weight(.semibold))
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Circle())
             }
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.xs)
-            .background(colors.bg)
+            .accessibilityLabel("Añadir")
+        }
+        .padding(.horizontal, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.xxs)
+        .background(colors.bg)
+    }
+
+    // Use compact labels when all sections fit. At larger type sizes, scroll full-sized pills instead.
+    private var compactChips: some View {
+        HStack(spacing: Theme.Spacing.xxs) {
+            ForEach(SectionKind.allCases) { section in
+                let selected = selectedSection == section
+                Button {
+                    selectedSection = section
+                } label: {
+                    Text(LocalizedStringKey(section.title))
+                        .font(.footnote.weight(selected ? .bold : .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Spacing.xs)
+                        .padding(.vertical, Theme.Spacing.xs)
+                        .foregroundStyle(selected ? colors.onAccent : colors.text)
+                        .background(selected ? colors.accent : colors.surface,
+                                    in: RoundedRectangle(cornerRadius: colors.radii.control))
+                        .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 
-    @ViewBuilder
-    private func sectionChipLabel(title: String, isSelected: Bool, compact: Bool) -> some View {
-        let isClay = colors.style == .clay
-        let isMinimal = colors.style == .minimal
-        let chipRadius: CGFloat = isMinimal ? 4 : colors.radii.control
-
-        let textColor: Color = {
-            if !isSelected { return colors.text }
-            if isClay { return colors.accentText }
-            if isMinimal { return colors.text }
-            return colors.onAccent
-        }()
-
-        let labelContent = HStack(spacing: Theme.Spacing.xxs) {
-            if !compact && isSelected && isClay {
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.bold))
-                    .accessibilityHidden(true)
-            } else if isSelected && isMinimal {
-                Rectangle()
-                    .fill(colors.text)
-                    .frame(width: 5, height: 5)
-                    .accessibilityHidden(true)
+    private var chips: some View {
+        HStack(spacing: Theme.Spacing.xxs) {
+            ForEach(SectionKind.allCases) { section in
+                OpenfyPill(section.title, variant: .filter(isSelected: selectedSection == section)) {
+                    selectedSection = section
+                }
+                .id(section)
             }
-            Text(title)
-                .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: !compact, vertical: false)
-        }
-        .foregroundStyle(textColor)
-        .padding(.horizontal, compact ? Theme.Spacing.xs : Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(maxWidth: compact ? .infinity : nil, minHeight: Theme.Size.minTouchTarget)
-
-        if isSelected && isClay {
-            labelContent
-                .openfySurface(.well, cornerRadius: chipRadius)
-                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
-        } else if isSelected && isMinimal {
-            labelContent
-                .background(RoundedRectangle(cornerRadius: chipRadius, style: .continuous).fill(colors.surface))
-                .overlay(
-                    RoundedRectangle(cornerRadius: chipRadius, style: .continuous)
-                        .strokeBorder(colors.text, lineWidth: 1.5)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
-        } else if isSelected {
-            labelContent
-                .background(Capsule().fill(colors.accent))
-                .contentShape(Capsule())
-        } else {
-            labelContent
-                .openfySurface(.control, cornerRadius: chipRadius)
-                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
         }
     }
 
@@ -390,6 +322,18 @@ struct LibraryView: View {
     private var songsSection: some View {
         let songs = filteredSongs
         return List {
+            Section {
+                favoritesShortcutRow(showsChevron: false)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.md))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(colors.line)
+
+                mostPlayedShortcutRow(showsChevron: false)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.md))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(colors.line)
+            }
+
             if !songs.isEmpty {
                 Section {
                     LibraryPlaybackActions(songs: songs, context: "Tu biblioteca")
@@ -402,18 +346,6 @@ struct LibraryView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
-            }
-
-            Section {
-                favoritesShortcutRow(showsChevron: false)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(colors.line)
-
-                mostPlayedShortcutRow(showsChevron: false)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(colors.line)
             }
 
             if hasSearchOrFilters {
@@ -466,87 +398,75 @@ struct LibraryView: View {
     }
 
     private func collectionsSection(groups: [LocalCollectionGroup]) -> some View {
-        Group {
+        ScrollView {
             if groups.isEmpty {
-                ScrollView {
-                    emptyLibraryView
-                }
+                if hasSearchOrFilters { noFilterMatchesView } else { emptyLibraryView }
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(groups) { group in
-                            NavigationLink {
-                                LocalCollectionView(kind: group.kind, title: group.name)
-                            } label: {
-                                HStack(spacing: Theme.Spacing.sm) {
-                                    ArtworkView(
-                                        source: group.artwork,
-                                        resolution: .sized(Theme.Size.rowArtwork),
-                                        cornerRadius: group.kind == .artist ? 0 : colors.radii.art,
-                                        isCircular: group.kind == .artist
-                                    )
-                                    .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
-
-                                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                        Text(group.name)
-                                            .font(Theme.Typography.rowTitle)
-                                            .foregroundStyle(colors.text)
-                                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                                            .multilineTextAlignment(.leading)
-
-                                        Text(collectionSubtitle(for: group))
-                                            .font(Theme.Typography.rowSubtitle)
-                                            .foregroundStyle(colors.textMuted)
-                                            .lineLimit(1)
-                                    }
-
-                                    Spacer(minLength: Theme.Spacing.xs)
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(colors.textMuted)
-                                        .accessibilityHidden(true)
-                                }
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .padding(.vertical, Theme.Spacing.xs)
-                                .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityHint(group.kind == .album ? "Abre el álbum" : "Abre las canciones del artista")
-
-                            rowDivider
+                let columns = [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 240 : 140),
+                                        spacing: Theme.Spacing.md, alignment: .top)]
+                LazyVGrid(columns: columns, spacing: Theme.Spacing.lg) {
+                    ForEach(groups) { group in
+                        NavigationLink(value: Route.collection(kind: group.kind, title: group.name)) {
+                            OpenfyCard(
+                                artwork: .remote(group.artwork),
+                                title: group.name,
+                                subtitle: collectionSubtitle(for: group),
+                                isCircular: group.kind == .artist,
+                                width: nil
+                            )
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint(group.kind == .album ? "Abre el álbum" : "Abre las canciones del artista")
                     }
-                    .padding(.bottom, Theme.Spacing.lg)
                 }
+                .padding(Theme.Spacing.md)
             }
         }
     }
 
+    private var visiblePlaylists: [PlaylistRecord] {
+        let eligible: Set<String>?
+        if filters.hasActiveFilters {
+            let songs = LibraryQuery.filterAndSort(
+                songs: Array(library.songsById.values),
+                filters: filters,
+                downloads: library.downloads
+            )
+            eligible = Set(songs.map(\.id))
+        } else {
+            eligible = nil
+        }
+        return LibraryPlaylistQuery.select(
+            library.playlists, search: searchQuery, eligibleSongIDs: eligible, sort: collectionSortOrder
+        )
+    }
+
     private var playlistsSection: some View {
-        ScrollView {
+        let playlists = visiblePlaylists
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 favoritesShortcutRow(showsChevron: true)
                 rowDivider
                 mostPlayedShortcutRow(showsChevron: true)
                 rowDivider
 
-                if library.playlists.isEmpty {
+                if playlists.isEmpty && hasSearchOrFilters {
+                    noFilterMatchesView
+                } else if library.playlists.isEmpty {
                     VStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "music.note.list")
                             .font(.largeTitle)
                             .foregroundStyle(colors.textMuted)
                             .accessibilityHidden(true)
 
-                        Text("Aún no tienes listas")
-                            .font(Theme.Typography.sectionTitle)
+                        Text("Aún no tienes playlists")
+                            .openfyFont(.titleMedium)
                             .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
-                        Text("Crea una lista con el botón Añadir o desde el menú de cualquier canción.")
-                            .font(Theme.Typography.rowSubtitle)
+                        Text("Crea una playlist con el botón Añadir o desde el menú de cualquier canción.")
+                            .openfyFont(.bodyMedium)
                             .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
 
@@ -559,10 +479,8 @@ struct LibraryView: View {
                     }
                     .padding(Theme.Spacing.xl)
                 } else {
-                    ForEach(library.playlists) { playlist in
-                        NavigationLink {
-                            PlaylistDetailView(playlistId: playlist.id)
-                        } label: {
+                    ForEach(playlists) { playlist in
+                        NavigationLink(value: Route.playlist(id: playlist.id)) {
                             HStack(spacing: Theme.Spacing.sm) {
                                 ArtworkView(
                                     source: playlistArtwork(playlist),
@@ -573,13 +491,13 @@ struct LibraryView: View {
 
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                     Text(playlist.name)
-                                        .font(Theme.Typography.rowTitle)
+                                        .openfyFont(.titleSmall)
                                         .foregroundStyle(colors.text)
                                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                         .multilineTextAlignment(.leading)
 
                                     Text("Playlist · \(songCountText(playlist.entryIds.count))")
-                                        .font(Theme.Typography.rowSubtitle)
+                                        .openfyFont(.bodyMedium)
                                         .foregroundStyle(colors.textMuted)
                                         .lineLimit(1)
                                 }
@@ -599,7 +517,7 @@ struct LibraryView: View {
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("openfy.library.playlist.\(playlist.id)")
-                        .accessibilityHint("Abre la lista")
+                        .accessibilityHint("Abre la playlist")
 
                         rowDivider
                     }
@@ -610,9 +528,7 @@ struct LibraryView: View {
     }
 
     private func favoritesShortcutRow(showsChevron: Bool) -> some View {
-        NavigationLink {
-            FavoritesView()
-        } label: {
+        NavigationLink(value: Route.favorites) {
             HStack(spacing: Theme.Spacing.sm) {
                 ZStack {
                     Image(systemName: "heart.fill")
@@ -625,12 +541,12 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text("Tus favoritas")
-                        .font(Theme.Typography.rowTitle)
+                        .openfyFont(.titleSmall)
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
 
                     Text("Playlist")
-                        .font(Theme.Typography.rowSubtitle)
+                        .openfyFont(.bodyMedium)
                         .foregroundStyle(colors.textMuted)
                         .lineLimit(1)
                 }
@@ -658,14 +574,13 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("openfy.library.favorites")
         .accessibilityValue(songCountText(library.favorites.count))
         .accessibilityHint("Abre tus canciones favoritas")
     }
 
     private func mostPlayedShortcutRow(showsChevron: Bool) -> some View {
-        NavigationLink {
-            MostPlayedView()
-        } label: {
+        NavigationLink(value: Route.mostPlayed) {
             HStack(spacing: Theme.Spacing.sm) {
                 ZStack {
                     Image(systemName: "chart.bar.fill")
@@ -678,12 +593,12 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text("Más reproducidas")
-                        .font(Theme.Typography.rowTitle)
+                        .openfyFont(.titleSmall)
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
 
                     Text("Historial")
-                        .font(Theme.Typography.rowSubtitle)
+                        .openfyFont(.bodyMedium)
                         .foregroundStyle(colors.textMuted)
                         .lineLimit(1)
                 }
@@ -716,12 +631,12 @@ struct LibraryView: View {
                 .accessibilityHidden(true)
 
             Text("Tu biblioteca está vacía")
-                .font(Theme.Typography.sectionTitle)
+                .openfyFont(.titleMedium)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Guarda canciones o importa tus archivos.")
-                .font(Theme.Typography.rowSubtitle)
+                .openfyFont(.bodyMedium)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
 
@@ -742,12 +657,12 @@ struct LibraryView: View {
                 .accessibilityHidden(true)
 
             Text("Sin coincidencias")
-                .font(Theme.Typography.sectionTitle)
+                .openfyFont(.titleMedium)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Prueba con otro título, artista, álbum o ajusta tus filtros.")
-                .font(Theme.Typography.rowSubtitle)
+                .openfyFont(.bodyMedium)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
 
@@ -793,11 +708,12 @@ struct LibraryView: View {
             downloads: library.downloads,
             listeningStats: listeningStats
         )
+        recomputeCollections()
     }
 
     private func recomputeCollections() {
-        albumGroups = LibraryQuery.albumGroups(from: library.songs, sort: collectionSortOrder)
-        artistGroups = LibraryQuery.artistGroups(from: library.songs, sort: collectionSortOrder)
+        albumGroups = LibraryQuery.albumGroups(from: filteredSongs, sort: collectionSortOrder)
+        artistGroups = LibraryQuery.artistGroups(from: filteredSongs, sort: collectionSortOrder)
     }
 
     private func reloadListeningStats() async {
@@ -809,7 +725,7 @@ struct LibraryView: View {
     private func createPlaylist() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la lista."
+            errorMessage = "Escribe un nombre para la playlist."
             return
         }
         do {
@@ -973,20 +889,22 @@ struct SecondaryActionPillBackground: ViewModifier {
     }
 }
 
-private struct ConditionalSearchableModifier: ViewModifier {
-    let enabled: Bool
-    @Binding var text: String
-    let prompt: String
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.searchable(
-                text: $text,
-                placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: prompt
-            )
-        } else {
-            content
+/// Search playlist names independently of the song predicates. All filters must match the same entry.
+enum LibraryPlaylistQuery {
+    static func select(
+        _ playlists: [PlaylistRecord], search: String, eligibleSongIDs: Set<String>?, sort: CollectionSortOrder
+    ) -> [PlaylistRecord] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return playlists.filter { playlist in
+            guard term.isEmpty || playlist.name.localizedStandardContains(term) else { return false }
+            guard let eligibleSongIDs else { return true }
+            return !eligibleSongIDs.isDisjoint(with: playlist.entryIds)
+        }.sorted { lhs, rhs in
+            if sort == .dateAdded, lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt > rhs.createdAt
+            }
+            let order = lhs.name.localizedStandardCompare(rhs.name)
+            return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
         }
     }
 }

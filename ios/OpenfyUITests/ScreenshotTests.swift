@@ -12,6 +12,7 @@ final class ScreenshotTests: XCTestCase {
         static let mostPlayed = "openfy.library.mostPlayed"
         static let lastSong = "openfy.library.lastSong"
         static let personalization = "openfy.settings.personalization"
+        static let playbackAppearance = "openfy.settings.playbackAppearance"
         static let equalizer = "openfy.settings.equalizer"
         static let backButton = "openfy.pageHeader.back"
         static let miniPlayer = "openfy.shell.miniPlayer"
@@ -105,8 +106,9 @@ final class ScreenshotTests: XCTestCase {
                 failRequired("La app no llegó a primer plano", file: file, line: line)
                 return
             }
-            // The artist and gallery launch directly into their own destinations.
+            // Detail fixtures and the gallery launch directly into their own destinations.
             guard !extraArguments.contains("-openfyScreenshotArtist"),
+                  !extraArguments.contains("-openfyScreenshotAlbum"),
                   !extraArguments.contains("-openfyComponentGallery") else { return }
             let home = app.buttons[ShellID.tabHome]
             let settings = app.buttons[ShellID.homeSettings]
@@ -204,7 +206,7 @@ final class ScreenshotTests: XCTestCase {
             let button = app.buttons[identifier]
             let destination: XCUIElement
             switch identifier {
-            case ShellID.tabLibrary: destination = app.buttons["Listas"]
+            case ShellID.tabLibrary: destination = app.buttons["openfy.library.favorites"]
             case ShellID.tabSearch: destination = app.buttons["Buscar Junior H"]
             case ShellID.tabDownloads: destination = app.buttons[ShellID.downloadsSettings]
             case ShellID.tabHome: destination = app.buttons[ShellID.homeSettings]
@@ -235,6 +237,23 @@ final class ScreenshotTests: XCTestCase {
             return true
         }
 
+        func selectLibrarySection(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+            // At larger type sizes the final chips may be outside the horizontal viewport.
+            let sections = app.descendants(matching: .any).matching(identifier: "openfy.library.sections").firstMatch
+            let chip = sections.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+            for _ in 0..<3 {
+                if chip.exists && chip.isHittable { break }
+                guard sections.exists else { break }
+                sections.swipeLeft()
+            }
+            guard tap(chip, named: title, file: file, line: line) else { return false }
+            guard waitUntil({ chip.exists && chip.isSelected && chip.isHittable }) else {
+                failRequired("No quedó seleccionado el filtro \(title)", file: file, line: line)
+                return false
+            }
+            return true
+        }
+
         func requireMiniPlayer(context: String, file: StaticString = #filePath, line: UInt = #line) {
             let mini = app.buttons[ShellID.miniPlayer]
             if !mini.waitForExistence(timeout: 6) {
@@ -257,6 +276,24 @@ final class ScreenshotTests: XCTestCase {
             attachment.name = "\(name)-\(theme)-\(mode)"
             attachment.lifetime = .keepAlways
             add(attachment)
+        }
+
+        func requireWithinWidth(
+            _ element: XCUIElement, named name: String,
+            file: StaticString = #filePath, line: UInt = #line
+        ) {
+            let window = app.windows.firstMatch
+            guard window.exists, element.exists else {
+                failRequired("No se pudo medir \(name)", file: file, line: line)
+                return
+            }
+            let bounds = window.frame
+            let frame = element.frame
+            guard !frame.isEmpty, !bounds.isEmpty,
+                  frame.minX >= bounds.minX - 1, frame.maxX <= bounds.maxX + 1 else {
+                failRequired("\(name) fuera del ancho visible: \(frame), ventana: \(bounds)", file: file, line: line)
+                return
+            }
         }
 
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
@@ -295,6 +332,7 @@ final class ScreenshotTests: XCTestCase {
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             requireMiniPlayer(context: "Biblioteca")
             shot("05-biblioteca", anchor: app.navigationBars["Biblioteca"])
+            requireWithinWidth(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca")
             if tapLabel("Filtros y orden") {
                 shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])
                 _ = tapLabel("Aplicar")
@@ -318,6 +356,10 @@ final class ScreenshotTests: XCTestCase {
                         && (last.isHittable || (control.exists && control.isHittable))
                 }) {
                     shot("18-biblioteca-final", anchor: last)
+                    let menu = last.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Más opciones de ")).firstMatch
+                    if tap(menu, named: "Más opciones de la última canción") {
+                        shot("31-menu-cancion", anchor: app.buttons["Reproducir a continuación"])
+                    }
                 } else {
                     failRequired("Última canción fuera de la zona visible. Fila: \(last.exists ? last.frame : .zero), mini: \(dock.exists ? dock.frame : .zero)")
                 }
@@ -329,9 +371,10 @@ final class ScreenshotTests: XCTestCase {
         // 3. Playlist detail ("GYM")
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
-           tapLabel("Listas"),
-           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Listas") {
+           selectLibrarySection("Playlists"),
+           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Playlists") {
             shot("07-lista", anchor: app.navigationBars["GYM"])
+            requireWithinWidth(app.navigationBars["GYM"], named: "Cabecera de GYM")
         }
 
         // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
@@ -339,14 +382,51 @@ final class ScreenshotTests: XCTestCase {
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
            tap(byIdentifier(ShellID.mostPlayed), named: "Más reproducidas en Biblioteca") {
             shot("08-mas-reproducidas", anchor: app.navigationBars["Más reproducidas"])
+            requireWithinWidth(app.navigationBars["Más reproducidas"], named: "Cabecera de Más reproducidas")
         }
 
-        // 5. Downloads + Settings (via shell gear) + Equalizer
-        launch()
+        // 5. Both grids and populated downloads share one isolated launch.
+        launch(extraArguments: ["-openfyScreenshotCollections"])
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
+            for (section, subtitle, name) in [
+                ("Álbumes", "Álbum · ", "32-biblioteca-albumes"),
+                ("Artistas", "Artista · ", "33-biblioteca-artistas"),
+            ] {
+                guard selectLibrarySection(section) else { continue }
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", subtitle))
+                guard waitUntil({ cards.count >= 2 && cards.firstMatch.isHittable }) else {
+                    failRequired("Faltan tarjetas en la rejilla de \(section)")
+                    continue
+                }
+                shot(name, anchor: cards.firstMatch)
+            }
+        }
         if tapTab(ShellID.tabDownloads, named: "Descargas") {
+            let rowMenu = app.buttons["Opciones de descarga de Blinding Lights"]
+            let progress = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Descargando 42 %")).firstMatch
+            if !waitUntil({ rowMenu.exists && rowMenu.isHittable && progress.exists }) {
+                failRequired("Faltan la descarga en curso, su progreso o su menú")
+            }
+            let playDownloads = app.buttons["Reproducir descargas"]
+            if waitUntil({ playDownloads.exists && playDownloads.isHittable }) {
+                let frame = playDownloads.frame
+                let window = app.windows.firstMatch
+                if !window.exists || frame.isEmpty || frame.height < 44 || frame.height > 72
+                    || frame.width <= 95 || !window.frame.contains(frame) {
+                    failRequired("Marco no válido para Reproducir descargas: \(frame)")
+                }
+            } else {
+                failRequired("El botón Reproducir descargas no está visible")
+            }
             shot("09-descargas", anchor: pageTitle("Descargas", route: "downloads.root"))
             if tap(byIdentifier(ShellID.downloadsSettings), named: "Ajustes desde Descargas") {
                 shot("10-ajustes", anchor: pageTitle("Ajustes", route: "downloads.settings"))
+                if tap(byIdentifier(ShellID.playbackAppearance), named: "Reproducción y apariencia") {
+                    let navigation = app.navigationBars["Reproducción y apariencia"]
+                    shot("30-reproduccion-apariencia", anchor: navigation)
+                    _ = tap(navigation.buttons.firstMatch, named: "Volver a Ajustes")
+                }
                 if tap(byIdentifier(ShellID.equalizer), named: "Ecualizador") {
                     shot("11-ecualizador", anchor: app.navigationBars["Ecualizador"])
                 }
@@ -375,8 +455,20 @@ final class ScreenshotTests: XCTestCase {
         shot("13-minireproductor", anchor: mini)
         if tap(mini, named: "mini reproductor") {
             shot("14-reproductor-portada", anchor: element("Cerrar reproductor"))
-            if tapLabel("Letras") { shot("15-reproductor-letras", anchor: element("Letras")) }
-            if tapLabel("Cola") { shot("16-reproductor-cola", anchor: element("Cola")) }
+            if tapLabel("Letras") {
+                if waitUntil({ app.buttons["Letras"].isSelected }) {
+                    shot("15-reproductor-letras", anchor: app.descendants(matching: .any)["openfy.player.lyrics"])
+                } else {
+                    failRequired("Letras no quedó seleccionada")
+                }
+            }
+            if tapLabel("Cola") {
+                if waitUntil({ app.buttons["Cola"].isSelected }) {
+                    shot("16-reproductor-cola", anchor: app.descendants(matching: .any)["openfy.player.queue"])
+                } else {
+                    failRequired("Cola no quedó seleccionada")
+                }
+            }
             if tapLabel("Opciones de la canción") {
                 shot("17-reproductor-menu", anchor: element("Abrir ecualizador"))
             }
@@ -395,8 +487,28 @@ final class ScreenshotTests: XCTestCase {
         // 9. Isolated artist walkthrough with wide banner photo and long title
         launch(extraArguments: ["-openfyScreenshotArtist"])
         shot("25-artista-ancho", anchor: app.staticTexts["openfy.artist.loadedTitle"])
+        let artistContent = app.descendants(matching: .any).matching(identifier: "openfy.artist.content").firstMatch
+        requireWithinWidth(artistContent, named: "Contenido del artista con foto panorámica")
+        requireWithinWidth(app.staticTexts["openfy.artist.loadedTitle"], named: "Nombre del artista")
+        for action in ["Reproducir", "Aleatorio"] {
+            requireWithinWidth(app.buttons[action].firstMatch, named: "\(action) en artista")
+        }
 
         launch(extraArguments: ["-openfyComponentGallery"])
         shot("27-componentes", anchor: app.staticTexts["Galería de componentes"])
+
+        // 10. Remote album with multiple artist credits and locally seeded favorites.
+        launch(extraArguments: ["-openfyScreenshotAlbum"])
+        let albumTitle = app.staticTexts["openfy.album.loadedTitle"]
+        shot("28-album", anchor: albumTitle)
+        requireWithinWidth(albumTitle, named: "Título del álbum")
+        XCTAssertEqual(albumTitle.label, "Horizontes del Norte")
+
+        launch(extraArguments: ["-openfyScreenshotFavorites"])
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
+           tap(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca") {
+            shot("29-favoritas", anchor: app.navigationBars["Tus favoritas"])
+            requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
+        }
     }
 }

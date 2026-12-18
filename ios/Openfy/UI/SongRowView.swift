@@ -71,7 +71,7 @@ struct SongRowView: View {
     }
 
     private var downloadState: DownloadState? {
-        library.downloads[target.songId]?.downloadState
+        target.resolvedDownloadState(library.downloads[target.songId]?.downloadState)
     }
 
     private var downloadProgress: Double? {
@@ -88,8 +88,11 @@ struct SongRowView: View {
     }
 
     private var accessibilityValueText: String {
-        guard isCurrent else { return "" }
-        return isPlaying ? "En reproducción" : "En pausa"
+        var values: [String] = []
+        if isCurrent { values.append(isPlaying ? "En reproducción" : "En pausa") }
+        if isFavorite { values.append("Favorita") }
+        if downloadState == .ready { values.append("Descargada") }
+        return values.joined(separator: ", ")
     }
 
     private var downloadVoiceOverActionName: String {
@@ -166,7 +169,7 @@ struct SongRowView: View {
             .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
                 toggleFavorite()
             }
-            .accessibilityAction(named: "Añadir a una lista") {
+            .accessibilityAction(named: "Añadir a playlist") {
                 showPlaylistSheet = true
             }
             .modifier(
@@ -267,9 +270,9 @@ struct SongRowView: View {
             switch state {
             case .ready:
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(colors.accent)
-                    .accessibilityLabel("Descargada")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(colors.accentText)
+                    .accessibilityHidden(true)
             case .downloading:
                 if let fraction = downloadProgress, fraction > 0, fraction < 1 {
                     ZStack {

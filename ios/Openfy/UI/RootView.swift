@@ -102,11 +102,11 @@ struct RootView: View {
             if ScreenshotFixtures.mixScene != nil {
                 isPlayerPresented = true
             }
-            if !hasAppliedLaunchRoute, let artistTarget = ScreenshotFixtures.artistTarget {
+            if !hasAppliedLaunchRoute, let detailTarget = ScreenshotFixtures.detailTarget {
                 hasAppliedLaunchRoute = true
                 selectedTab = .home
                 var path = NavigationPath()
-                path.append(artistTarget)
+                path.append(detailTarget)
                 homePath = path
             }
             if libraryWarning != nil {
@@ -181,6 +181,7 @@ struct RootView: View {
                 }
             }
         }
+        .environment(\.openfyOpenSongDetail, { target in path.wrappedValue.append(target) })
     }
 
     @ViewBuilder

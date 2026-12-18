@@ -10,6 +10,8 @@ final class ScreenshotFixtures {
     static let wideBannerURL = "https://openfy-fixture.invalid/artist-wide-banner.png"
     static let wideAvatarURL = "https://openfy-fixture.invalid/artist-avatar.png"
     static let wideAlbumCoverURL = "https://openfy-fixture.invalid/artist-album.png"
+    private static let albumId = "fixture-album-1"
+    private static let albumTitle = "Horizontes del Norte"
 
     private static var cachedFixtureCatalog: Catalog?
 
@@ -28,19 +30,22 @@ final class ScreenshotFixtures {
         return (layout, progress)
     }()
 
-    /// Isolated artist walkthrough target featuring a wide banner photo and long artist title.
-    static var artistTarget: DetailModel.Target? {
-        guard active, ProcessInfo.processInfo.arguments.contains("-openfyScreenshotArtist") else {
-            return nil
+    static var detailTarget: DetailModel.Target? {
+        guard active else { return nil }
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-openfyScreenshotAlbum") {
+            return .album(id: albumId, title: albumTitle)
         }
+        guard arguments.contains("-openfyScreenshotArtist") else { return nil }
         return .artist(id: wideArtistId, name: wideArtistName)
     }
 
-    /// Returns a fully offline `DetailModel` backed by synthetic artist data when matching the
-    /// isolated wide-banner artist fixture; returns `nil` for all non-fixture targets.
+    /// Use the real detail model and provider bridge with an isolated offline catalog.
     static func makeFixtureDetail(for target: DetailModel.Target) -> DetailModel? {
-        guard case let .artist(id, _) = target, id == wideArtistId else {
-            return nil
+        switch target {
+        case let .artist(id, _) where id == wideArtistId: break
+        case let .album(id, _) where id == albumId: break
+        default: return nil
         }
         ScreenshotFixtureImages.registerIfNeeded()
         return DetailModel(target: target, catalog: fixtureCatalog())
@@ -55,21 +60,21 @@ final class ScreenshotFixtures {
                 videoId: "fixtureW001",
                 title: "Sinfonía del Pacífico al Anochecer (Versión Extendida en Vivo)",
                 artists: [wideArtistName],
-                album: "Horizontes del Norte",
+                album: albumTitle,
                 artwork: wideAlbumCoverURL,
                 duration: 248,
                 artistRefs: [artistRef],
-                albumId: "fixture-album-1"
+                albumId: albumId
             ),
             YouTubeSong(
                 videoId: "fixtureW002",
                 title: "Brisa Costera",
                 artists: [wideArtistName],
-                album: "Horizontes del Norte",
+                album: albumTitle,
                 artwork: wideAlbumCoverURL,
                 duration: 204,
                 artistRefs: [artistRef],
-                albumId: "fixture-album-1"
+                albumId: albumId
             ),
             YouTubeSong(
                 videoId: "fixtureW003",
@@ -105,7 +110,7 @@ final class ScreenshotFixtures {
 
         let albums: [YouTubeAlbum] = [
             YouTubeAlbum(
-                id: "fixture-album-1",
+                id: albumId,
                 title: "Horizontes del Norte (Edición Completa)",
                 artists: [artistRef],
                 artwork: wideAlbumCoverURL,
@@ -162,6 +167,18 @@ final class ScreenshotFixtures {
             return cachedFixtureCatalog
         }
         let profile = makeWideArtistProfile()
+        let credits = [
+            YouTubeArtistRef(id: wideArtistId, name: wideArtistName),
+            YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
+            YouTubeArtistRef(id: "fixture-orchestra", name: "Orquesta de la Sierra Madre Occidental"),
+        ]
+        let album = YouTubeAlbumDetail(
+            id: albumId, title: albumTitle, artists: credits,
+            artwork: wideAlbumCoverURL, year: 2026,
+            songs: profile.topSongs.filter { $0.albumId == albumId },
+            description: "Una grabación en vivo entre el mar y la sierra. Las canciones reúnen voces de la costa del Pacífico, arreglos de cuerdas y las historias de quienes vuelven a casa después de una larga temporada lejos del puerto."
+        )
+        let albumJSON = String(decoding: (try? JSONEncoder().encode(album)) ?? Data("{}".utf8), as: UTF8.self)
         let encoded = (try? JSONEncoder().encode(profile)) ?? Data("{}".utf8)
         let profileJSON = String(decoding: encoded, as: UTF8.self)
         let runtime = ProviderRuntime(
@@ -171,6 +188,7 @@ final class ScreenshotFixtures {
                     iosPolyfills: "",
                     bundle: """
                     var openfy = {
+                      album: async function() { return \(albumJSON); },
                       artist: async function() { return \(profileJSON); },
                       artistSongs: async function() { return { songs: [], nextCursor: null }; },
                       artistReleases: async function() { return { albums: [], nextCursor: null }; }
@@ -242,12 +260,37 @@ final class ScreenshotFixtures {
         do {
             var tracks: [Track] = []
             var ids: [String] = []
+            let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
+            let localCovers = collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
-                let song = YouTubeSong(videoId: item.2, title: item.0, artists: [item.1], album: "Favoritas", artwork: "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg", duration: 210 + Double(index))
+                let artwork = localCovers || item.2 == "dQw4w9WgXcQ"
+                    ? (index.isMultiple(of: 2) ? Self.wideAlbumCoverURL : Self.wideAvatarURL)
+                    : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
+                let song = YouTubeSong(
+                    videoId: item.2, title: item.0, artists: [item.1],
+                    album: collections ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
+                )
                 let record = try library.saveRemote(song)
                 if index % 3 == 0 { try library.toggleFavorite(id: record.id) }
                 ids.append(record.id)
                 tracks.append(Track(song: song))
+            }
+            if collections {
+                // Seed the in-memory snapshot after reconciliation without starting any transfers.
+                let downloads = [
+                    DownloadRecord(id: ids[0], state: DownloadState.downloading.rawValue, bytes: 420_000, total: 1_000_000),
+                    DownloadRecord(id: ids[1], state: DownloadState.queued.rawValue),
+                    DownloadRecord(id: ids[2], state: DownloadState.paused.rawValue, bytes: 730_000, total: 1_000_000),
+                    DownloadRecord(id: ids[3], state: DownloadState.error.rawValue, error: "Sin conexión"),
+                    DownloadRecord(id: ids[4], state: DownloadState.ready.rawValue, bytes: 1_000_000, total: 1_000_000),
+                ]
+                try library.setDownloads(downloads)
+                // Storage usage reads file sizes. Keep synthetic bytes separate from playable audio.
+                let storage = filesRoot.appendingPathComponent("downloads", isDirectory: true)
+                try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+                let bytes = downloads.reduce(0) { $0 + Int($1.bytes) }
+                try Data(count: bytes).write(to: storage.appendingPathComponent("fixture.storage"))
             }
             _ = try library.createPlaylist(id: "screenshot-gym", name: "GYM", songIds: Array(ids.prefix(12)))
             _ = try library.createPlaylist(id: "screenshot-manejar", name: "Para manejar", songIds: Array(ids.suffix(12)))
@@ -270,7 +313,7 @@ final class ScreenshotFixtures {
     }
 }
 
-// MARK: - Synthetic Offline Images for Isolated Artist Walkthrough
+// MARK: - Synthetic Offline Images for Detail and Favorites Walkthroughs
 
 private enum ScreenshotFixtureImages {
     static let host = "openfy-fixture.invalid"

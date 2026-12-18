@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Full-screen lyrics sheet supporting synchronized line/word highlighting, plain text,
-/// instrumental, not-found, loading, and retryable error states.
+/// Lyrics view supporting synchronized line/word highlighting (while playing and paused),
+/// plain text, instrumental, not-found, loading, and retryable error states.
 struct LyricsView: View {
     var embedded = false
     @EnvironmentObject private var lyrics: LyricsModel
@@ -13,19 +13,18 @@ struct LyricsView: View {
     @State private var anchorPosition: Double = 0
     @State private var anchorDate: Date = Date()
     @State private var autoScrollPaused = false
-    @State private var resumeScrollTask: Task<Void, Never>?
-
-    private static let manualScrollPauseNanoseconds: UInt64 = 4_000_000_000
 
     var body: some View {
         VStack(spacing: 0) {
             if !embedded {
                 header
-                Divider().overlay(colors.line)
+                OpenfyDivider()
             }
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("openfy.player.lyrics")
         }
         .background { if !embedded { colors.bg.ignoresSafeArea() } }
         .onAppear {
@@ -39,11 +38,7 @@ struct LyricsView: View {
         }
         .onChange(of: playback.current?.songId) { _, _ in
             syncClockAnchor(position: playback.position)
-            resumeAutoScroll()
-        }
-        .onDisappear {
-            resumeScrollTask?.cancel()
-            resumeScrollTask = nil
+            autoScrollPaused = false
         }
     }
 
@@ -53,14 +48,14 @@ struct LyricsView: View {
         HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(playback.current?.title ?? "Letras")
-                    .font(.headline)
+                    .openfyFont(.titleSmall)
                     .foregroundStyle(colors.text)
                     .lineLimit(1)
 
                 if let artist = playback.current?.artistLine, !artist.isEmpty {
                     Text(artist)
-                        .font(.subheadline)
-                        .foregroundStyle(colors.textMuted)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.text.opacity(0.76))
                         .lineLimit(1)
                 }
             }
@@ -71,7 +66,7 @@ struct LyricsView: View {
                 dismiss()
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.title3.weight(.semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(colors.text)
                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                     .contentShape(Rectangle())
@@ -79,8 +74,8 @@ struct LyricsView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Cerrar letras")
         }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, Theme.Spacing.sm)
+        .padding(.horizontal, OpenfyLayout.gutter)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 
     // MARK: - Content states
@@ -99,10 +94,10 @@ struct LyricsView: View {
         case .loading:
             VStack(spacing: Theme.Spacing.md) {
                 ProgressView()
-                    .tint(colors.accent)
+                    .tint(colors.accentText)
                 Text("Buscando letra…")
-                    .font(.subheadline)
-                    .foregroundStyle(colors.textMuted)
+                    .openfyFont(.bodyMedium)
+                    .foregroundStyle(colors.text.opacity(0.76))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .combine)
@@ -161,9 +156,13 @@ struct LyricsView: View {
     // MARK: - Synchronized lyrics
 
     private func syncedContent(lines: [LyricsLine], source: LyricsSource) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { context in
+        let isPlaying = playback.status == .playing
+        let hasWordTiming = lines.contains { !$0.words.isEmpty }
+        let interval: TimeInterval = hasWordTiming ? 0.05 : 0.1
+
+        return TimelineView(.animation(minimumInterval: interval, paused: !isPlaying)) { context in
             let currentTime = livePosition(at: context.date)
-            let activeIndex = activeLyricsLine(lines: lines, time: currentTime)
+            let activeIndex = resolvedActiveIndex(lines: lines, time: currentTime, isPlaying: isPlaying)
 
             ZStack(alignment: .bottom) {
                 SyncedLyricsListView(
@@ -174,32 +173,37 @@ struct LyricsView: View {
                     colors: colors,
                     reduceMotion: reduceMotion,
                     autoScrollPaused: autoScrollPaused,
-                    onManualScrollChanged: beginManualScroll,
-                    onManualScrollEnded: endManualScroll,
+                    onManualScrollStarted: {
+                        if !autoScrollPaused {
+                            autoScrollPaused = true
+                        }
+                    },
                     onSelectLine: { time in
                         playback.seek(to: time)
                         syncClockAnchor(position: time)
-                        resumeAutoScroll()
+                        autoScrollPaused = false
                     }
                 )
 
                 if autoScrollPaused {
                     Button {
-                        resumeAutoScroll()
+                        autoScrollPaused = false
                     } label: {
                         Label("Seguir reproducción", systemImage: "arrow.down.circle.fill")
-                            .font(.subheadline.weight(.semibold))
+                            .openfyFont(.labelLarge)
                             .foregroundStyle(colors.onAccent)
                             .padding(.horizontal, Theme.Spacing.md)
                             .frame(minHeight: Theme.Size.minTouchTarget)
-                            .background(Capsule().fill(colors.accent))
+                            .background(colors.accent, in: Capsule())
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(OpenfyPressButtonStyle())
                     .padding(.bottom, Theme.Spacing.md)
                     .accessibilityLabel("Seguir reproducción")
-                    .transition(reduceMotion ? .identity : .opacity)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: autoScrollPaused)
         }
     }
 
@@ -209,7 +213,7 @@ struct LyricsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 Text(text)
-                    .font(.title3.weight(.medium))
+                    .font(OpenfyType.font(size: 26, weight: .bold, relativeTo: .title2))
                     .foregroundStyle(colors.text)
                     .lineSpacing(6)
                     .multilineTextAlignment(.leading)
@@ -218,14 +222,15 @@ struct LyricsView: View {
 
                 if let credit = sourceCredit(for: source) {
                     Text(credit)
-                        .font(.footnote)
-                        .foregroundStyle(colors.textMuted)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.text.opacity(0.68))
                         .padding(.top, Theme.Spacing.sm)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.horizontal, embedded ? 0 : OpenfyLayout.gutter)
             .padding(.vertical, Theme.Spacing.lg)
         }
+        .mask(lyricsEdgeFadeMask(colors.overlay))
     }
 
     // MARK: - Status & empty views
@@ -237,42 +242,46 @@ struct LyricsView: View {
         source: LyricsSource?,
         showRetry: Bool
     ) -> some View {
-        VStack(spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Image(systemName: systemImage)
-                .font(.largeTitle)
-                .foregroundStyle(iconColor ?? colors.textMuted)
+                .font(.title)
+                .foregroundStyle(iconColor ?? colors.text.opacity(0.72))
                 .accessibilityHidden(true)
 
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(OpenfyType.font(size: 24, weight: .bold, relativeTo: .title2))
                 .foregroundStyle(colors.text)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if showRetry {
                 Button {
                     lyrics.refresh()
                 } label: {
                     Text("Reintentar")
-                        .font(.headline)
+                        .openfyFont(.labelLarge)
                         .foregroundStyle(colors.accentText)
                         .padding(.horizontal, Theme.Spacing.lg)
                         .frame(minHeight: Theme.Size.minTouchTarget)
-                        .background(Capsule().strokeBorder(colors.line, lineWidth: 1))
-                        .contentShape(Capsule())
+                        .background(
+                            RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+                                .strokeBorder(colors.text.opacity(0.28), lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OpenfyPressButtonStyle())
                 .padding(.top, Theme.Spacing.xs)
             }
 
             if let source, let credit = sourceCredit(for: source) {
                 Text(credit)
-                    .font(.footnote)
-                    .foregroundStyle(colors.textMuted)
+                    .openfyFont(.bodySmall)
+                    .foregroundStyle(colors.text.opacity(0.68))
                     .padding(.top, Theme.Spacing.xs)
             }
         }
-        .padding(.horizontal, Theme.Spacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, embedded ? 0 : OpenfyLayout.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     // MARK: - Helpers
@@ -290,31 +299,13 @@ struct LyricsView: View {
         return anchorPosition + elapsed
     }
 
-    private func beginManualScroll() {
-        if !autoScrollPaused {
-            autoScrollPaused = true
+    /// Keeps the current line highlighted while paused, including paused playback before the first timed line.
+    private func resolvedActiveIndex(lines: [LyricsLine], time: Double, isPlaying: Bool) -> Int? {
+        if let active = activeLyricsLine(lines: lines, time: time) {
+            return active
         }
-        if resumeScrollTask != nil {
-            resumeScrollTask?.cancel()
-            resumeScrollTask = nil
-        }
-    }
-
-    private func endManualScroll() {
-        autoScrollPaused = true
-        resumeScrollTask?.cancel()
-        resumeScrollTask = Task {
-            try? await Task.sleep(nanoseconds: Self.manualScrollPauseNanoseconds)
-            guard !Task.isCancelled else { return }
-            autoScrollPaused = false
-            resumeScrollTask = nil
-        }
-    }
-
-    private func resumeAutoScroll() {
-        resumeScrollTask?.cancel()
-        resumeScrollTask = nil
-        autoScrollPaused = false
+        guard !isPlaying, !lines.isEmpty else { return nil }
+        return lines.firstIndex { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? 0
     }
 
     private func sourceCredit(for source: LyricsSource) -> String? {
@@ -331,6 +322,16 @@ struct LyricsView: View {
     }
 }
 
+private func lyricsEdgeFadeMask(_ opaque: Color) -> some View {
+    VStack(spacing: 0) {
+        LinearGradient(colors: [.clear, opaque], startPoint: .top, endPoint: .bottom)
+            .frame(height: 24)
+        Rectangle().fill(opaque)
+        LinearGradient(colors: [opaque, .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: 32)
+    }
+}
+
 // MARK: - Synchronized lyrics scroll list
 
 private struct SyncedLyricsListView: View {
@@ -341,49 +342,50 @@ private struct SyncedLyricsListView: View {
     let colors: OpenfyColors
     let reduceMotion: Bool
     let autoScrollPaused: Bool
-    let onManualScrollChanged: () -> Void
-    let onManualScrollEnded: () -> Void
+    let onManualScrollStarted: () -> Void
     let onSelectLine: (Double) -> Void
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                        lineRow(index: index, line: line)
-                            .id(index)
-                    }
+        GeometryReader { viewport in
+            let anchorTop = max(24, viewport.size.height * 0.28)
+            let anchorBottom = max(40, viewport.size.height - anchorTop - 56)
 
-                    if let credit {
-                        Text(credit)
-                            .font(.footnote)
-                            .foregroundStyle(colors.textMuted)
-                            .padding(.top, Theme.Spacing.lg)
-                            .padding(.bottom, Theme.Spacing.xl)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                            lineRow(index: index, line: line)
+                                .id(index)
+                        }
+
+                        if let credit {
+                            Text(credit)
+                                .openfyFont(.bodySmall)
+                                .foregroundStyle(colors.text.opacity(0.64))
+                                .padding(.top, Theme.Spacing.lg)
+                        }
                     }
+                    .padding(.top, anchorTop)
+                    .padding(.bottom, anchorBottom)
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.vertical, Theme.Spacing.xl)
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 10)
-                    .onChanged { _ in
-                        onManualScrollChanged()
-                    }
-                    .onEnded { _ in
-                        onManualScrollEnded()
-                    }
-            )
-            .onAppear {
-                scrollToActive(using: proxy, animated: false)
-            }
-            .onChange(of: activeIndex) { _, _ in
-                guard !autoScrollPaused else { return }
-                scrollToActive(using: proxy, animated: !reduceMotion)
-            }
-            .onChange(of: autoScrollPaused) { _, paused in
-                guard !paused else { return }
-                scrollToActive(using: proxy, animated: !reduceMotion)
+                .mask(lyricsEdgeFadeMask(colors.overlay))
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 10)
+                        .onChanged { _ in
+                            onManualScrollStarted()
+                        }
+                )
+                .onAppear {
+                    scrollToActive(using: proxy, animated: false)
+                }
+                .onChange(of: activeIndex) { _, _ in
+                    guard !autoScrollPaused else { return }
+                    scrollToActive(using: proxy, animated: !reduceMotion)
+                }
+                .onChange(of: autoScrollPaused) { _, paused in
+                    guard !paused else { return }
+                    scrollToActive(using: proxy, animated: !reduceMotion)
+                }
             }
         }
     }
@@ -391,13 +393,13 @@ private struct SyncedLyricsListView: View {
     @ViewBuilder
     private func lineRow(index: Int, line: LyricsLine) -> some View {
         let isActive = activeIndex == index
-        let isPast = activeIndex != nil && index < activeIndex!
+        let isPast = activeIndex.map { index < $0 } ?? false
         let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.isEmpty {
             Text("···")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(isActive ? colors.text : colors.textMuted.opacity(0.6))
+                .font(OpenfyType.font(size: 22, weight: .bold, relativeTo: .title3))
+                .foregroundStyle(isActive ? colors.text : colors.text.opacity(0.36))
                 .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                 .accessibilityHidden(true)
         } else {
@@ -405,12 +407,21 @@ private struct SyncedLyricsListView: View {
                 onSelectLine(line.time)
             } label: {
                 lineText(index: index, line: line, isActive: isActive, isPast: isPast)
-                    .font(isActive ? .title2.weight(.bold) : .title2.weight(.semibold))
+                    .font(OpenfyType.font(size: 26, weight: .bold, relativeTo: .title2))
+                    .lineSpacing(4)
                     .multilineTextAlignment(.leading)
+                    .shadow(
+                        color: (!reduceMotion && isActive) ? colors.overlay.opacity(0.22) : .clear,
+                        radius: 10,
+                        x: 0,
+                        y: 0
+                    )
+                    .scaleEffect(isActive || reduceMotion ? 1.0 : 0.96, anchor: .leading)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isActive)
             .accessibilityLabel(line.text)
             .accessibilityHint("Toca dos veces para ir a este momento")
             .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -420,19 +431,24 @@ private struct SyncedLyricsListView: View {
     private func lineText(index: Int, line: LyricsLine, isActive: Bool, isPast: Bool) -> Text {
         if isActive && !line.words.isEmpty {
             let nextLineTime = lines[(index + 1)...].first(where: { $0.time > line.time })?.time
-            let activeWord = activeLyricsWord(line: line, nextLineTime: nextLineTime, time: currentTime)
-            return wordHighlightedText(line: line, activeWord: activeWord)
+            if let activeWord = activeLyricsWord(line: line, nextLineTime: nextLineTime, time: currentTime),
+               activeWord.index >= 0 {
+                return wordHighlightedText(line: line, activeWordIndex: activeWord.index)
+            }
+            // Keep the full active line bright even when paused right before its first word timestamp.
+            return Text(line.text)
+                .foregroundStyle(colors.text)
         }
+
         let color = isActive
             ? colors.text
-            : colors.textMuted.opacity(isPast ? 0.65 : 0.85)
+            : colors.text.opacity(isPast ? 0.36 : 0.50)
         return Text(line.text)
             .foregroundStyle(color)
     }
 
-    private func wordHighlightedText(line: LyricsLine, activeWord: ActiveLyricsWord?) -> Text {
+    private func wordHighlightedText(line: LyricsLine, activeWordIndex: Int) -> Text {
         var attributed = AttributedString()
-        let activeWordIndex = activeWord?.index ?? -1
         for (wordIndex, word) in line.words.enumerated() {
             var segment = AttributedString(word.text)
             if wordIndex < activeWordIndex {
@@ -440,7 +456,7 @@ private struct SyncedLyricsListView: View {
             } else if wordIndex == activeWordIndex {
                 segment.foregroundColor = colors.accentText
             } else {
-                segment.foregroundColor = colors.textMuted
+                segment.foregroundColor = colors.text.opacity(0.48)
             }
             attributed.append(segment)
         }
@@ -449,12 +465,13 @@ private struct SyncedLyricsListView: View {
 
     private func scrollToActive(using proxy: ScrollViewProxy, animated: Bool) {
         guard let target = activeIndex else { return }
+        let anchor = UnitPoint(x: 0.5, y: 0.30)
         if animated {
             withAnimation(.easeInOut(duration: 0.3)) {
-                proxy.scrollTo(target, anchor: .center)
+                proxy.scrollTo(target, anchor: anchor)
             }
         } else {
-            proxy.scrollTo(target, anchor: .center)
+            proxy.scrollTo(target, anchor: anchor)
         }
     }
 }
