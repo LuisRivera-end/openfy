@@ -77,6 +77,15 @@ struct AlbumDetailPage: View {
         )
     }
 
+    private var motionArtistName: String {
+        (model.albumArtists.first?.name ?? model.songs.first?.artists.first ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isAlbumDownloadedForMotion: Bool {
+        isKeepDownloaded || downloadState == .downloaded || downloadState == .keptDownloaded
+    }
+
     private var isAlbumPlaying: Bool {
         guard playback.isPlaying, let currentId = playback.current?.songId else { return false }
         return model.songs.contains(where: { SongRecord.youtubeId($0.videoId) == currentId })
@@ -281,12 +290,24 @@ struct AlbumDetailPage: View {
                             .fill(active.raised)
                             .frame(width: coverSize, height: coverSize)
                     } else {
+                        let albumTitle = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         ArtworkView(
                             source: model.artwork,
                             resolution: .large,
                             cornerRadius: active.radii.card,
                             isCircular: false
                         )
+                        .overlay {
+                            if !motionArtistName.isEmpty && !albumTitle.isEmpty {
+                                MotionArtworkOverlay(
+                                    artist: motionArtistName,
+                                    album: albumTitle,
+                                    isPlaying: true,
+                                    isDownloaded: isAlbumDownloadedForMotion
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: active.radii.card, style: .continuous))
+                            }
+                        }
                         .frame(width: coverSize, height: coverSize)
                     }
                 }

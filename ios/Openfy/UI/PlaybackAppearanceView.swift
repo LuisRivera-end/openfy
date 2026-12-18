@@ -35,18 +35,16 @@ struct PlaybackAppearanceView: View {
                 .accessibilityIdentifier("openfy.settings.ambientMotion")
 
                 Toggle(isOn: $animatedArtwork) {
-                    toggleLabel("Portada animada", detail: "Próximamente")
+                    toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
                 }
-                .disabled(true)
                 .accessibilityIdentifier("openfy.settings.animatedArtwork")
 
                 Button {
                     showBigPictureMenu = true
                 } label: {
-                    row("Estilo de Big Picture", detail: "\(Self.bigPictureOptions.first { $0.value == bigPictureStyle }?.title ?? "Clásico") · Próximamente")
+                    row("Estilo de Big Picture", detail: Self.bigPictureOptions.first { $0.value == bigPictureStyle }?.title ?? "Clásico")
                 }
                 .buttonStyle(.plain)
-                .disabled(true)
                 .accessibilityIdentifier("openfy.settings.bigPictureStyle")
 
                 Toggle(isOn: $interfaceAnimations) {
@@ -76,14 +74,19 @@ struct PlaybackAppearanceView: View {
         )
         .openfySheetMenu(
             isPresented: $showBigPictureMenu,
-            header: OpenfySheetMenuHeader(title: "Estilo de Big Picture"),
+            header: OpenfySheetMenuHeader(
+                title: "Estilo de Big Picture",
+                subtitle: "Elige cómo se muestra el reproductor a pantalla completa"
+            ),
             items: Self.bigPictureOptions.map { option in
-                OpenfySheetMenuItem(
+                let isScenes = option.value == BigPictureStyle.scenes.rawValue
+                return OpenfySheetMenuItem(
                     title: option.title,
-                    subtitle: "Próximamente",
-                    systemImage: "rectangle",
-                    isChecked: bigPictureStyle == option.value,
-                    isDisabled: true
+                    subtitle: isScenes
+                        ? "Letra palabra a palabra sobre escenas animadas"
+                        : "Portada y letra sincronizada sobre fondo ambiente",
+                    systemImage: isScenes ? "sparkles" : "rectangle.inset.filled",
+                    isChecked: bigPictureStyle == option.value
                 ) {
                     bigPictureStyle = option.value
                 }

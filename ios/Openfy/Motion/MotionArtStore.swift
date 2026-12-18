@@ -1,0 +1,82 @@
+import Foundation
+
+/// The streaming budget excludes local and downloaded albums, matching the desktop cache.
+actor MotionArtStore {
+    static let shared = MotionArtStore()
+    private let root: URL
+    private let limit: Int
+    private let provider: any MotionProvider
+    private let files = FileManager.default
+    private var retry: [String: Date] = [:]
+
+    init(root: URL = URL.cachesDirectory.appendingPathComponent("motion", isDirectory: true),
+         limit: Int = 1024 * 1024 * 1024, provider: any MotionProvider = AppleMotion()) {
+        self.root = root
+        self.limit = limit
+        self.provider = provider
+    }
+
+    func resolve(_ request: MotionRequest, wifi: Bool, isDownloaded: Bool = false,
+                 songs: [SongRecord] = []) async -> URL? {
+        guard request.valid, !Task.isCancelled else { return nil }
+        let key = request.cacheKey
+        let url = root.appendingPathComponent(key + ".mp4")
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+            try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+            return url
+        }
+        guard wifi, (retry[key] ?? .distantPast) <= Date() else { return nil }
+        do {
+            guard let bytes = try await provider.video(for: request) else {
+                if !Task.isCancelled { retry[key] = Date().addingTimeInterval(86_400) }
+                return nil
+            }
+            try Task.checkCancellation()
+            guard !bytes.isEmpty, bytes.count <= MotionPlaylist.maxBytes else { throw MotionFailure.invalid }
+            try files.createDirectory(at: root, withIntermediateDirectories: true)
+            try bytes.write(to: url, options: .atomic)
+            try trim(songs: songs, currentDownload: isDownloaded ? key : nil)
+            retry[key] = nil
+            return files.fileExists(atPath: url.path) ? url : nil
+        } catch {
+            if !Task.isCancelled { retry[key] = Date().addingTimeInterval(900) }
+            return nil
+        }
+    }
+
+    func discard(_ url: URL) {
+        guard url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,
+              url.pathExtension == "mp4" else { return }
+        try? files.removeItem(at: url)
+        retry[url.deletingPathExtension().lastPathComponent] = Date().addingTimeInterval(900)
+    }
+
+    private func trim(songs: [SongRecord], currentDownload: String?) throws {
+        let fields: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        let urls = try files.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(fields))
+        var records: [(url: URL, key: String, size: Int, date: Date)] = []
+        var total = 0
+        for url in urls where url.pathExtension == "mp4" {
+            let info = try url.resourceValues(forKeys: fields)
+            let key = url.deletingPathExtension().lastPathComponent
+            let size = info.fileSize ?? 0
+            records.append((url, key, size, info.contentModificationDate ?? .distantPast))
+            total += size
+        }
+        guard total > limit else { return }
+        var protected = Set<String>()
+        if let currentDownload { protected.insert(currentDownload) }
+        for song in songs where song.offlineReady || song.isLocal {
+            guard let album = song.album else { continue }
+            for artist in Set([song.artist] + song.artists) {
+                protected.insert(MotionRequest(artist: artist, album: album).cacheKey)
+            }
+        }
+        for record in records where protected.contains(record.key) { total -= record.size }
+        for record in records.sorted(by: { $0.date < $1.date }) where total > limit {
+            if protected.contains(record.key) { continue }
+            try files.removeItem(at: record.url)
+            total -= record.size
+        }
+    }
+}

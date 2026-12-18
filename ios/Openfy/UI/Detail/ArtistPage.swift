@@ -44,6 +44,20 @@ struct ArtistDetailPage: View {
         return model.songs.contains(where: { SongRecord.youtubeId($0.videoId) == currentId })
     }
 
+    private var hasDownloadedArtistSong: Bool {
+        model.songs.contains { song in
+            let id = SongRecord.youtubeId(song.videoId)
+            return library.songsById[id]?.offlineReady == true
+                || library.downloads[id]?.downloadState == .ready
+        }
+    }
+
+    private var artistMotionAlbums: [String] {
+        (model.albums + model.singles)
+            .map(\.title)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     private var downloadablePopularSongs: [YouTubeSong] {
         model.songs.filter { song in
             let id = SongRecord.youtubeId(song.videoId)
@@ -210,6 +224,7 @@ struct ArtistDetailPage: View {
                         active.raised
                             .frame(width: viewportWidth, height: heroHeight)
                     } else {
+                        let artistName = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         Color.clear
                             .frame(width: viewportWidth, height: heroHeight)
                             .overlay {
@@ -217,6 +232,17 @@ struct ArtistDetailPage: View {
                                     source: heroSource,
                                     fallbackColor: active.artworkFallback
                                 )
+                            }
+                            .overlay {
+                                if !artistName.isEmpty {
+                                    MotionArtworkOverlay(
+                                        artist: artistName,
+                                        album: nil,
+                                        artistAlbums: artistMotionAlbums,
+                                        isPlaying: true,
+                                        isDownloaded: hasDownloadedArtistSong
+                                    )
+                                }
                             }
                             .clipped()
                     }
@@ -253,12 +279,25 @@ struct ArtistDetailPage: View {
                 .clipped()
             } else {
                 let portraitSize: CGFloat = viewportWidth < 340 ? 136 : 168
+                let artistName = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 ArtworkView(
                     source: model.artwork,
                     resolution: .sized(portraitSize),
                     cornerRadius: 0,
                     isCircular: true
                 )
+                .overlay {
+                    if !artistName.isEmpty {
+                        MotionArtworkOverlay(
+                            artist: artistName,
+                            album: nil,
+                            artistAlbums: artistMotionAlbums,
+                            isPlaying: true,
+                            isDownloaded: hasDownloadedArtistSong
+                        )
+                        .clipShape(Circle())
+                    }
+                }
                 .frame(width: portraitSize, height: portraitSize)
                 .shadow(
                     color: active.style == .minimal ? .clear : active.scrim.opacity(0.32),
@@ -719,20 +758,36 @@ private struct ArtistHeroBackdropImage: View {
         return UIImage(contentsOfFile: path)
     }
 
+    private func aspectFillCanvas(_ image: Image) -> some View {
+        Canvas { context, size in
+            let resolved = context.resolve(image)
+            let imageSize = resolved.size
+            guard size.width > 0, size.height > 0,
+                  imageSize.width > 0, imageSize.height > 0 else { return }
+
+            let scale = max(size.width / imageSize.width, size.height / imageSize.height)
+            let drawnSize = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+            let rect = CGRect(
+                x: (size.width - drawnSize.width) / 2,
+                y: (size.height - drawnSize.height) / 2,
+                width: drawnSize.width,
+                height: drawnSize.height
+            )
+            context.clip(to: Path(CGRect(origin: .zero, size: size)))
+            context.draw(resolved, in: rect)
+        }
+    }
+
     var body: some View {
         ZStack {
             fallbackColor
             if let localImage {
-                Image(uiImage: localImage)
-                    .resizable()
-                    .scaledToFill()
+                aspectFillCanvas(Image(uiImage: localImage))
             } else if let urlString = activeURLString, let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):
-                        image
-                            .resizable()
-                            .scaledToFill()
+                        aspectFillCanvas(image)
                     case .failure:
                         if let primary = primaryURLString,
                            attemptedPrimary != primary,
