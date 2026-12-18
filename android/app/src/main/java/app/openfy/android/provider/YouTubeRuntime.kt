@@ -96,7 +96,7 @@ data class ResolvedYouTubeVideo(
 )
 
 private val ALLOWED_METHODS = setOf(
-    "probe", "probeAudio", "search", "resolve", "artist", "album",
+    "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
     "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
     "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
 )
@@ -105,8 +105,13 @@ private val ALLOWED_METHODS = setOf(
 // four network calls when pre-resolving ahead of playback, so cap it at 15 s to prevent
 // starving foreground catalog navigation or stream resolution waiting on the mutex.
 private const val MUSIC_VIDEO_TIMEOUT_MILLIS = 15_000L
+private const val VM_INIT_TIMEOUT_MILLIS = 45_000L
 
-class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val callTimeoutMillis: Long = 60_000) {
+class YouTubeRuntime(
+    private val sources: () -> Pair<String,String>,
+    private val callTimeoutMillis: Long = 60_000,
+    baseHttpClient: OkHttpClient? = null,
+) {
     constructor(polyfills: String, bundle: String) : this({ polyfills to bundle })
     private val mutex = Mutex()
     // QuickJS evaluates on the caller's thread; callers include Dispatchers.Main (ANR on search).
@@ -116,8 +121,11 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
         Thread(null,task,"openfy-quickjs",8L shl 20).apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val json = Json { ignoreUnknownKeys = true }
-    private val client = OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS)
-        .readTimeout(15,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).build()
+    private val client = (baseHttpClient?.newBuilder() ?: OkHttpClient.Builder())
+        .connectTimeout(15,TimeUnit.SECONDS)
+        .readTimeout(15,TimeUnit.SECONDS)
+        .callTimeout(30,TimeUnit.SECONDS)
+        .build()
     private var vm: QuickJs? = null
     private var returned = ""
 
@@ -165,22 +173,45 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
     suspend fun warm() = withContext(thread) { mutex.withLock { machine(); Unit } }
 
     private fun defaultTimeout(method: String): Long =
-        if (method == "resolveMusicVideo") minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS) else callTimeoutMillis
+        when (method) {
+            "resolveMusicVideo" -> minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS)
+            "searchSuggestions" -> minOf(callTimeoutMillis, 2_500L)
+            else -> callTimeoutMillis
+        }
 
     suspend fun call(
         method: String,
         params: JsonObject,
         timeoutMillis: Long = defaultTimeout(method),
-    ): JsonObject {
+    ): JsonObject = callValue(method, params, timeoutMillis).jsonObject
+
+    suspend fun searchSuggestions(query: String): List<String> = withContext(thread) {
+        // Never queue speculative work behind another evaluation on the single VM thread.
+        if (mutex.isLocked) return@withContext emptyList()
+        val value = callValue("searchSuggestions", buildJsonObject { put("query", query) })
+        json.decodeFromJsonElement<List<String>>(value)
+    }
+
+    private suspend fun callValue(
+        method: String,
+        params: JsonObject,
+        timeoutMillis: Long = defaultTimeout(method),
+    ): JsonElement {
         require(method in ALLOWED_METHODS)
         val envelope = withContext(thread) { mutex.withLock {
             try {
+                // Boot the QuickJS VM under its own startup budget before starting the per-call deadline,
+                // so slow devices parsing the ~2 MB bundle do not hit a timeout -> close VM -> re-parse spiral.
+                val instance = withTimeoutOrNull(VM_INIT_TIMEOUT_MILLIS) { machine() } ?: run {
+                    withContext(NonCancellable) { vm?.close(); vm = null }
+                    throw ProviderTimeoutException(method)
+                }
                 // withTimeoutOrNull keeps the provider's deadline apart from the caller's cancellation:
                 // a TimeoutCancellationException reaches callers as a cancellation and ends their job silently.
                 withTimeoutOrNull(timeoutMillis) {
                     try {
                         returned = ""
-                        machine().evaluate<Any?>(
+                        instance.evaluate<Any?>(
                             """
                             try {
                               __result(JSON.stringify({ ok: true, value: await openfy.$method($params) }));
@@ -216,7 +247,7 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
                 statusCode = envelope["statusCode"]?.jsonPrimitive?.intOrNull,
             )
         }
-        return envelope.getValue("value").jsonObject
+        return envelope.getValue("value")
     }
 
     suspend fun searchVideos(query: String, cursor: String? = null): YouTubeVideoPage {

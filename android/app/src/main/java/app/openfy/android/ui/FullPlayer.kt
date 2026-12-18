@@ -211,8 +211,11 @@ internal fun FullPlayer(
         videoMode || VideoModeStore.isVideoOptionAvailable(song)
     }
 
-    LaunchedEffect(song.id) {
+    LaunchedEffect(song.id, videoMode) {
         VideoModeStore.ensureInitialized(context)
+        // When not in Video mode, defer counterpart probing so booting the catalog QuickJS VM
+        // and querying artist videos never competes with uncached audio resolution on slower devices.
+        if (!videoMode) delay(1_500L)
         vm.resolveCurrentVideo(song)
     }
 

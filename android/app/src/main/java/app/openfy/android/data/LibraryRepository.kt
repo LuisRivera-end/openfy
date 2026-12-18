@@ -23,37 +23,39 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
         val videoId = value.getValue("videoId").jsonPrimitive.content
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         val id = "youtube:$videoId"
-        val previous = dao.song(id)
         val mixObj = value["mixAnalysis"] as? JsonObject
         val srvBpm = mixObj?.get("bpm")?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }
         val srvBeatOffsetMs = mixObj?.get("beatOffsetMs")?.jsonPrimitive?.intOrNull
         val srvCamelot = mixObj?.get("camelot")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val hasServerMix = srvBpm != null && srvBeatOffsetMs != null && srvCamelot != null
-        val song = Song(id=id,title=value.getValue("title").jsonPrimitive.content,
-            artist=value["artists"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content }.orEmpty(),
-            album=value["album"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            duration=((value["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0)*1000).toLong(),
-            artwork=previous?.artwork?.takeIf { !it.startsWith("https:") && File(it).exists() } ?: value["artwork"]?.jsonPrimitive?.contentOrNull,
-            metadata=value.toString(),favorite=previous?.favorite ?: false,addedAt=previous?.addedAt ?: System.currentTimeMillis(),
-            offlineReady=previous?.offlineReady ?: false,
-            loudnessLufs=previous?.loudnessLufs,truePeakDb=previous?.truePeakDb,loudnessScanned=previous?.loudnessScanned ?: 0,
-            bpm=if (hasServerMix) srvBpm else previous?.bpm,
-            beatOffsetMs=if (hasServerMix) srvBeatOffsetMs else previous?.beatOffsetMs,
-            camelot=if (hasServerMix) srvCamelot else previous?.camelot,
-            bpmConfidence=if (hasServerMix) mixObj["bpmConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.bpmConfidence,
-            keyConfidence=if (hasServerMix) mixObj["keyConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.keyConfidence,
-            introEndMs=if (hasServerMix) mixObj["introEndMs"]?.jsonPrimitive?.intOrNull else previous?.introEndMs,
-            outroStartMs=if (hasServerMix) mixObj["outroStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroStartMs,
-            introPeakMs=if (hasServerMix) mixObj["introPeakMs"]?.jsonPrimitive?.intOrNull else previous?.introPeakMs,
-            outroFadeStartMs=if (hasServerMix) mixObj["outroFadeStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroFadeStartMs,
-            mixAnalyzedAt=if (hasServerMix) (mixObj["analyzedAt"]?.jsonPrimitive?.longOrNull ?: 0L) else previous?.mixAnalyzedAt,
-            mixScanned=if (hasServerMix) 1 else (previous?.mixScanned ?: 0),
-            trackNumber=value["trackNumber"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.trackNumber,
-            disc=value["disc"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.disc,
-            artistId=value["artistRefs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull,
-            albumId=value["albumId"]?.jsonPrimitive?.contentOrNull,saved=previous?.saved ?: false)
-        dao.putSong(song)
-        return song
+        return db.withTransaction {
+            val previous = dao.song(id)
+            val song = Song(id=id,title=value.getValue("title").jsonPrimitive.content,
+                artist=value["artists"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content }.orEmpty(),
+                album=value["album"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                duration=((value["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0)*1000).toLong(),
+                artwork=previous?.artwork?.takeIf { !it.startsWith("https:") && File(it).exists() } ?: value["artwork"]?.jsonPrimitive?.contentOrNull,
+                metadata=value.toString(),favorite=previous?.favorite ?: false,addedAt=previous?.addedAt ?: System.currentTimeMillis(),
+                offlineReady=previous?.offlineReady ?: false,
+                loudnessLufs=previous?.loudnessLufs,truePeakDb=previous?.truePeakDb,loudnessScanned=previous?.loudnessScanned ?: 0,
+                bpm=if (hasServerMix) srvBpm else previous?.bpm,
+                beatOffsetMs=if (hasServerMix) srvBeatOffsetMs else previous?.beatOffsetMs,
+                camelot=if (hasServerMix) srvCamelot else previous?.camelot,
+                bpmConfidence=if (hasServerMix) mixObj["bpmConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.bpmConfidence,
+                keyConfidence=if (hasServerMix) mixObj["keyConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.keyConfidence,
+                introEndMs=if (hasServerMix) mixObj["introEndMs"]?.jsonPrimitive?.intOrNull else previous?.introEndMs,
+                outroStartMs=if (hasServerMix) mixObj["outroStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroStartMs,
+                introPeakMs=if (hasServerMix) mixObj["introPeakMs"]?.jsonPrimitive?.intOrNull else previous?.introPeakMs,
+                outroFadeStartMs=if (hasServerMix) mixObj["outroFadeStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroFadeStartMs,
+                mixAnalyzedAt=if (hasServerMix) (mixObj["analyzedAt"]?.jsonPrimitive?.longOrNull ?: 0L) else previous?.mixAnalyzedAt,
+                mixScanned=if (hasServerMix) 1 else (previous?.mixScanned ?: 0),
+                trackNumber=value["trackNumber"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.trackNumber,
+                disc=value["disc"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.disc,
+                artistId=value["artistRefs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull,
+                albumId=value["albumId"]?.jsonPrimitive?.contentOrNull,saved=previous?.saved ?: false)
+            dao.putSong(song)
+            song
+        }
     }
 
     private suspend fun enqueue(kind: String, id: String, revision: Long, payload: JsonObject) {

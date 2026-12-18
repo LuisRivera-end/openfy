@@ -36,6 +36,7 @@ import androidx.room.withTransaction
 import app.openfy.android.MainActivity
 import app.openfy.android.NextRoundSong
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.DiagnosticsLog
 import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.ListeningSessionRow
@@ -427,6 +428,7 @@ class PlaybackService : MediaSessionService() {
     private var hasAudioFocus = false
     private var resumeOnFocusGain = false
     private var ducked = false
+    private var sleepGain = 1f
     private var noisyReceiverRegistered = false
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
@@ -447,7 +449,7 @@ class PlaybackService : MediaSessionService() {
                 hasAudioFocus = true
                 if (ducked) {
                     ducked = false
-                    activeDeck.volume = 1f
+                    activeDeck.volume = sleepGain
                     fadingOutDeck?.volume = 1f
                 }
                 if (resumeOnFocusGain) {
@@ -475,7 +477,7 @@ class PlaybackService : MediaSessionService() {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 ducked = true
-                activeDeck.volume = 0.2f
+                activeDeck.volume = SleepTimer.focusGain(ducked, sleepGain)
                 fadingOutDeck?.volume = 0.2f
             }
         }
@@ -647,6 +649,7 @@ class PlaybackService : MediaSessionService() {
         sessionPlayerB = DeckSessionPlayer(this, deckB)
 
         activeDeck = deckA
+        applySleepBoundary()
         activeEffects = deckAEffects
         activeSessionPlayer = sessionPlayerA
         standbyDeck = deckB
@@ -904,6 +907,8 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        observeSleepTimer()
+
         // Dual-deck preload & AutoMix/Crossfade transition coordinator loop
         scope.launch {
             restore?.join()
@@ -911,6 +916,80 @@ class PlaybackService : MediaSessionService() {
                 val nextDelayMs = monitorTransition()
                 delay(nextDelayMs)
             }
+        }
+    }
+
+    private var fadingTimer: SleepTimerState.At? = null
+
+    private val sleepBlocksMixing: Boolean
+        get() = fadingTimer != null || SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value)
+
+    private fun applySleepBoundary() {
+        val atBoundary = SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value)
+        deckA.pauseAtEndOfMediaItems = atBoundary && activeDeck === deckA
+        deckB.pauseAtEndOfMediaItems = atBoundary && activeDeck === deckB
+    }
+
+    private fun observeSleepTimer() {
+        scope.launch {
+            var countdown: Job? = null
+            SleepTimerStore.state.collect { timer ->
+                countdown?.cancel()
+                val atBoundary = SleepTimer.shouldPauseInsteadOfAdvance(timer)
+                if (atBoundary) cancelTransitionAndPreload()
+                // Media3 stops before rendering the first sample of the following item.
+                applySleepBoundary()
+                updateMixesTransitions()
+                countdown = if (timer is SleepTimerState.At) scope.launch {
+                    while (true) {
+                        val left = timer.remaining(System.currentTimeMillis())
+                        if (left == 0L) break
+                        delay(minOf(left, 1000L))
+                    }
+                    fadeToSleep(timer)
+                } else null
+            }
+        }
+    }
+
+    private fun interruptSleepFade() {
+        fadingTimer?.let { SleepTimerStore.finish(it) }
+    }
+
+    private suspend fun fadeToSleep(timer: SleepTimerState.At) {
+        if (SleepTimerStore.state.value != timer) return
+        cancelTransitionAndPreload()
+        val deck = activeDeck
+        if (!deck.playWhenReady) {
+            onPlayerSetPlayWhenReady(deck, false)
+            SleepTimerStore.finish(timer)
+            return
+        }
+        fadingTimer = timer
+        updateMixesTransitions()
+        val startGain = if (ducked) 1f else deck.volume
+        val streamVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val start = SystemClock.elapsedRealtime()
+        try {
+            while (SleepTimerStore.state.value == timer) {
+                // Hardware volume keys change STREAM_MUSIC independently of ExoPlayer.volume.
+                if (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) != streamVolume) {
+                    interruptSleepFade()
+                    break
+                }
+                val elapsed = SystemClock.elapsedRealtime() - start
+                sleepGain = SleepTimer.fadeGain(elapsed, SleepTimer.FadeDurationMs, startGain)
+                deck.volume = SleepTimer.focusGain(ducked, sleepGain)
+                if (elapsed >= SleepTimer.FadeDurationMs) break
+                delay(minOf(50L, SleepTimer.FadeDurationMs - elapsed))
+            }
+        } finally {
+            fadingTimer = null
+            // User actions and replacement timers already revoked this expiry.
+            if (SleepTimerStore.finish(timer)) onPlayerSetPlayWhenReady(activeDeck, false)
+            sleepGain = 1f
+            deck.volume = SleepTimer.focusGain(ducked, startGain)
+            updateMixesTransitions()
         }
     }
 
@@ -933,6 +1012,20 @@ class PlaybackService : MediaSessionService() {
         private val deck: ExoPlayer,
         private val effects: EffectsController,
     ) : Player.Listener {
+        private fun finishAtTrackBoundary() {
+            if (!SleepTimerStore.finish(SleepTimerState.EndOfTrack)) return
+            onPlayerSetPlayWhenReady(deck, false)
+            // Use the same next-round and shuffle rules as the transport controls.
+            onPlayerSeekToNext(deck)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (deck !== activeDeck || playWhenReady) return
+            // Manual transient focus loss also reports USER_REQUEST on ExoPlayer.
+            if (SleepTimer.cancelsFadeOnPause(reason, resumeOnFocusGain)) interruptSleepFade()
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) finishAtTrackBoundary()
+        }
+
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             publishEffectsTimeline(effects, timeline)
             if (deck === activeDeck && !suppressActiveCallbacks) {
@@ -944,6 +1037,9 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
 
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            ) interruptSleepFade()
             val prevSnapshot = trackedQueueSnapshot
             val prevIdx = trackedIndex
             val newIdx = deck.currentMediaItemIndex
@@ -1033,6 +1129,9 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (deck === activeDeck && playbackState == Player.STATE_ENDED && deck.playWhenReady) {
+                finishAtTrackBoundary()
+            }
             if (deck === fadingOutDeck && isTransitionActive && playbackState == Player.STATE_ENDED) {
                 onOutgoingEndedEarly()
             }
@@ -1048,6 +1147,17 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val role = when {
+                deck === fadingOutDeck && isTransitionActive -> "fadingOut"
+                deck === activeDeck -> "active"
+                else -> "standby"
+            }
+            val itemId = deck.currentMediaItem?.mediaId ?: "none"
+            DiagnosticsLog.error(
+                TAG,
+                "Player error deck=$role mediaId=$itemId code=${error.errorCodeName}(${error.errorCode})",
+                error,
+            )
             if (deck === fadingOutDeck && isTransitionActive) {
                 onOutgoingEndedEarly()
             } else if (deck === activeDeck && isTransitionActive) {
@@ -1558,6 +1668,7 @@ class PlaybackService : MediaSessionService() {
 
     internal fun onPlayerSeekTo(exo: ExoPlayer, mediaItemIndex: Int, positionMs: Long) {
         if (exo !== activeDeck) return
+        interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
         if (positionMs == C.TIME_UNSET) {
@@ -1579,6 +1690,7 @@ class PlaybackService : MediaSessionService() {
 
     internal fun onPlayerSeekToNext(exo: ExoPlayer) {
         if (exo !== activeDeck) return
+        interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
         val count = exo.mediaItemCount
@@ -1602,6 +1714,7 @@ class PlaybackService : MediaSessionService() {
 
     internal fun onPlayerSeekToPrevious(exo: ExoPlayer, mediaItemOnly: Boolean = false) {
         if (exo !== activeDeck) return
+        interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
         if (mediaItemOnly) {
@@ -1620,6 +1733,7 @@ class PlaybackService : MediaSessionService() {
                 exo.playWhenReady = false
             }
         } else {
+            interruptSleepFade()
             resumeOnFocusGain = false
             cancelTransitionAndPreload()
             exo.playWhenReady = false
@@ -1655,6 +1769,7 @@ class PlaybackService : MediaSessionService() {
             activeDeck.currentMediaItem?.mediaId?.startsWith("youtube:") == true
 
     private fun canMixTransitions(): Boolean {
+        if (sleepBlocksMixing) return false
         val settings = app.effectsSettings.state.value
         if (settings.transitionMode == TransitionMode.Off) return false
         if (isVideoTransitionsOff()) return false
@@ -1695,6 +1810,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun monitorTransition(): Long {
+        if (sleepBlocksMixing) return 200L
         if (restore?.isActive == true || suppressActiveCallbacks) return 200L
         val settings = app.effectsSettings.state.value
         val videoTransitionsOff = isVideoTransitionsOff()
@@ -2021,6 +2137,7 @@ class PlaybackService : MediaSessionService() {
 
             // Swap active <-> standby decks; outgoing stays fading out until completion/early EOF.
             activeDeck = incomingDeck
+            applySleepBoundary()
             activeEffects = incomingEffects
             activeSessionPlayer = incomingSessionPlayer
             standbyDeck = outgoingDeck
@@ -2929,6 +3046,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        SleepTimerStore.set(SleepTimerState.Off)
         if (app.playbackCommands === playbackBridge) {
             app.playbackCommands = null
         }

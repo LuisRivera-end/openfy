@@ -56,14 +56,46 @@ globalThis.Request = class Request {
   clone() { return new Request(this); }
 };
 globalThis.Response = class Response {
-  constructor(bytes, init = {}) { Object.assign(this, { status:200, statusText:'OK', url:'' },init); this.headers = new Headers(init.headers);
-    this.bytes = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(String(bytes || ''));
-    this.body = new ReadableStream({ start: c => { c.enqueue(this.bytes); c.close(); } }); }
+  constructor(bytes, init = {}) {
+    Object.assign(this, { status:200, statusText:'OK', url:'' }, init);
+    this.headers = new Headers(init.headers);
+    if (init._base64 != null && bytes == null) {
+      this._base64 = String(init._base64);
+      this._bytes = null;
+    } else {
+      this._base64 = null;
+      this._bytes = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(String(bytes || ''));
+    }
+    this._body = null;
+  }
   get ok() { return this.status >= 200 && this.status < 300; }
-  async text() { return new TextDecoder().decode(this.bytes); }
+  get bytes() {
+    if (this._bytes == null) {
+      const raw = atob(this._base64 || '');
+      const out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      this._bytes = out;
+    }
+    return this._bytes;
+  }
+  get body() {
+    if (this._body == null) {
+      const data = this.bytes;
+      this._body = new ReadableStream({ start: c => { c.enqueue(data); c.close(); } });
+    }
+    return this._body;
+  }
+  async text() {
+    if (this._base64 != null) return __utf8(this._base64, false);
+    return new TextDecoder().decode(this.bytes);
+  }
   async json() { return JSON.parse(await this.text()); }
-  async arrayBuffer() { return this.bytes.buffer.slice(this.bytes.byteOffset,this.bytes.byteOffset + this.bytes.byteLength); }
-  clone() { return new Response(this.bytes, this); }
+  async arrayBuffer() { const b = this.bytes; return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
+  clone() {
+    return this._base64 != null && this._bytes == null
+      ? new Response(null, { status:this.status, statusText:this.statusText, url:this.url, headers:this.headers, _base64:this._base64 })
+      : new Response(this.bytes, this);
+  }
 };
 globalThis.FormData = class FormData { append() { throw new Error('Multipart is not part of the Android provider interface'); } };
 globalThis.File = class File {};
@@ -75,6 +107,5 @@ globalThis.fetch = async (input, init = {}) => {
   const result = JSON.parse(await __http(JSON.stringify({ url:request.url, method:request.method,
     headers:Object.fromEntries(request.headers),body:body ?? null })));
   request.signal?.throwIfAborted();
-  const raw = atob(result.base64); const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
-  return new Response(bytes, result);
+  return new Response(null, { status:result.status, statusText:result.statusText, url:result.url, headers:result.headers, _base64:result.base64 });
 };

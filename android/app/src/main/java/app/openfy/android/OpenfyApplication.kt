@@ -17,6 +17,7 @@ import app.openfy.android.data.*
 import app.openfy.android.provider.YouTubeRuntime
 import app.openfy.android.playback.NowPlaying
 import app.openfy.android.playback.PlaybackCommandBridge
+import app.openfy.android.playback.SchemeRoutingDataSource
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TrackMixAnalysis
 import app.openfy.android.playback.YouTubeDataSource
@@ -61,12 +62,17 @@ class OpenfyApplication : Application() {
     // Read lazily on the runtime's own thread: the bundle is ~2 MB and first access happens on Main.
     private fun providerSources() = assets.open("provider/polyfills.js").bufferedReader().use { it.readText() } to
         assets.open("provider/openfy-provider.js").bufferedReader().use { it.readText() }
-    val provider by lazy { YouTubeRuntime(::providerSources) }
+    val http by lazy { OkHttpClient.Builder().connectTimeout(15,java.util.concurrent.TimeUnit.SECONDS).readTimeout(15,java.util.concurrent.TimeUnit.SECONDS).build() }
+    val provider by lazy { YouTubeRuntime(::providerSources, baseHttpClient = http) }
     val repository by lazy { LibraryRepository(this,database,provider) }
     // A long catalog request must never hold up audio URL renewal or the next track.
-    val audioProvider by lazy { YouTubeRuntime(::providerSources) }
-    val http by lazy { OkHttpClient.Builder().connectTimeout(15,java.util.concurrent.TimeUnit.SECONDS).readTimeout(15,java.util.concurrent.TimeUnit.SECONDS).build() }
-    val cache by lazy { SimpleCache(File(filesDir,"downloads/audio"),NoOpCacheEvictor(),StandaloneDatabaseProvider(this)) }
+    val audioProvider by lazy { YouTubeRuntime(::providerSources, baseHttpClient = http) }
+    // Single WAL-enabled SQLiteOpenHelper shared by SimpleCache(downloads/audio) and DownloadManager
+    // to prevent SQLiteDatabaseLockedException across concurrent startup writes on exoplayer_internal.db.
+    internal val downloadsDatabaseProvider by lazy { ExoDatabaseProvider(this, StandaloneDatabaseProvider.DATABASE_NAME) }
+    // Ephemeral motion-video cache uses its own SQLite file so HLS cache writes never contend with downloads.
+    private val motionDatabaseProvider by lazy { ExoDatabaseProvider(this, "exoplayer_motion.db") }
+    val cache by lazy { SimpleCache(File(filesDir,"downloads/audio"),NoOpCacheEvictor(),downloadsDatabaseProvider) }
     internal val motion by lazy { MotionRepository(this) }
     /** Published by PlaybackService, read by the live wallpaper. */
     internal val nowPlaying = MutableStateFlow(NowPlaying())
@@ -87,7 +93,7 @@ class OpenfyApplication : Application() {
     @Volatile internal var desiredLauncherVariant: String? = null
     internal val isDebuggable get() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     internal val motionVideoCache by lazy {
-        SimpleCache(File(cacheDir, "motion-video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), StandaloneDatabaseProvider(this))
+        SimpleCache(File(cacheDir, "motion-video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), motionDatabaseProvider)
     }
     /** Audio effects (equalizer, "Ajustar volumen"): one controller and one settings store per process. */
     val effects by lazy { app.openfy.android.playback.EffectsController() }
@@ -100,9 +106,20 @@ class OpenfyApplication : Application() {
         effects.setLoudness(songId, app.openfy.android.playback.LoudnessInfo(lufs, null))
         scope.launch { runCatching { database.library().setStreamLoudness(songId, lufs) } }
     }
-    val upstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache,::onYouTubeLoudness)) }
-    // Playback may read explicit downloads, but streaming must never create persistent downloads.
-    val audioFactory by lazy { CacheDataSource.Factory().setCache(cache).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(upstreamFactory) }
+    // Used by DownloadManager: validates and persists openfy.resource metadata in app.cache.
+    val upstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache,::onYouTubeLoudness,writeCacheMetadata=true)) }
+    // Used by playback: read-only against app.cache so streaming never writes to exoplayer_internal.db.
+    private val playbackUpstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache,::onYouTubeLoudness,writeCacheMetadata=false)) }
+    // Playback reads explicit downloads when available, falls back to upstream on cache errors, and routes local files directly.
+    val audioFactory: DataSource.Factory by lazy {
+        val cachedYouTube = CacheDataSource.Factory()
+            .setCache(cache)
+            .setCacheWriteDataSinkFactory(null)
+            .setUpstreamDataSourceFactory(playbackUpstreamFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val localFiles = DefaultDataSource.Factory(this)
+        DataSource.Factory { SchemeRoutingDataSource(cachedYouTube, localFiles) }
+    }
     // Direct uncached streaming for `openfy://youtube-video/<id>/<q>`: video bytes are never written to disk.
     val videoFactory: DataSource.Factory by lazy { YouTubeVideoDataSource.Factory(audioProvider, http) }
     val downloads by lazy { Downloads(this) }
@@ -112,6 +129,8 @@ class OpenfyApplication : Application() {
     val updates by lazy { app.openfy.android.updates.GitHubUpdates(this) }
     override fun onCreate() {
         super.onCreate()
+        DiagnosticsLog.init(this)
+        DiagnosticsLog.info("OpenfyApp", "onCreate version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         repository.onChanged = { sync.schedule() }
         sync.startMonitoring(ProcessLifecycleOwner.get().lifecycle)
         scope.launch { runCatching { telemetry.ensureBackfill() } }

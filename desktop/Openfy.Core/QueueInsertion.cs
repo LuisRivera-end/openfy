@@ -20,4 +20,8 @@ public static class QueueInsertion
         while (at < count && isManual(at)) at++;
         return at;
     }
+
+    // Resolve placement once, before any new entries can affect the manual run.
+    public static (int Start, bool Manual) Block(string? position, int currentIndex, int count, Func<int, bool> isManual)
+        => (Index(position, currentIndex, count, isManual), position == Next);
 }

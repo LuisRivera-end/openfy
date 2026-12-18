@@ -17,6 +17,46 @@ using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 
+internal static class SleepTimerMenu
+{
+    public static string Label(MainViewModel model) => I18n.T("player.sleepTimer") +
+        (model.SleepTimer is SleepTimerState.Off ? "" : " · " + model.SleepTimerRemainingText);
+
+    public static void Populate(IList<MenuFlyoutItemBase> items, MainViewModel model, Action<string>? notice = null)
+    {
+        items.Clear();
+        foreach (int minutes in SleepTimer.Minutes)
+        {
+            var option = new ToggleMenuFlyoutItem {
+                Text = I18n.T("player.sleepTimerMinutes", ("minutes", minutes)),
+                IsChecked = model.SleepTimerMinutes == minutes
+            };
+            option.Click += (_, _) => {
+                model.SetSleepTimer(minutes);
+                notice?.Invoke(I18n.T("player.sleepTimerSet", ("minutes", minutes)));
+            };
+            items.Add(option);
+        }
+        var end = new ToggleMenuFlyoutItem {
+            Text = I18n.T("player.sleepTimerEndOfTrack"),
+            IsChecked = model.SleepTimer is SleepTimerState.EndOfTrack
+        };
+        end.Click += (_, _) => {
+            model.SetSleepTimerEndOfTrack();
+            notice?.Invoke(I18n.T("player.sleepTimerSetEndOfTrack"));
+        };
+        items.Add(end);
+        if (model.SleepTimer is SleepTimerState.Off) return;
+        items.Add(new MenuFlyoutSeparator());
+        var cancel = new MenuFlyoutItem { Text = I18n.T("player.sleepTimerCancel") };
+        cancel.Click += (_, _) => {
+            model.CancelSleepTimer();
+            notice?.Invoke(I18n.T("player.sleepTimerOff"));
+        };
+        items.Add(cancel);
+    }
+}
+
 public sealed partial class MainWindow
 {
     private const double PlayerHeight = 72, PlayerMaxWidth = 880, PlayerMargin = 16, PlayerInset = PlayerHeight + PlayerMargin * 2;
@@ -267,6 +307,14 @@ public sealed partial class MainWindow
         var menuPrevious = Menu("Canción anterior", Previous);
         var menuNext = Menu("Canción siguiente", Next);
         var menuVolume = Menu("Volumen", () => DispatcherQueue.TryEnqueue(() => volumeIcon.Flyout.ShowAt(more)));
+        var sleepMenu = new MenuFlyoutSubItem { Text = SleepTimerMenu.Label(model) };
+        menu.Items.Add(sleepMenu);
+        void RefreshSleepMenu(object? sender, object args)
+        {
+            sleepMenu.Text = SleepTimerMenu.Label(model);
+            SleepTimerMenu.Populate(sleepMenu.Items, model, ShowNotice);
+        }
+        menu.Opening += RefreshSleepMenu;
         var menuExpand = Menu("Pantalla completa", () => openPlayer("fullscreen"));
         more.Flyout = menu;
         expand.ContextFlyout = menu;
@@ -305,9 +353,9 @@ bool compact = available < 780;
                 PaintHeart();
                 shuffle.Visibility = repeat.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 lyrics.Visibility = queue.Visibility = expand.Visibility = volumeIcon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-                more.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+                // The sleep timer is always available through More, even with inline controls.
                 menuLyrics.Visibility = menuQueue.Visibility = menuVolume.Visibility = menuExpand.Visibility =
-                    menuShuffle.Visibility = menuRepeat.Visibility = more.Visibility;
+                    menuShuffle.Visibility = menuRepeat.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
                 menuPrevious.Visibility = menuNext.Visibility = Visibility.Collapsed;
                 dockedVolume!.Visibility = inlineVolume ? Visibility.Visible : Visibility.Collapsed;
                 dockedTime!.Visibility = available >= 1240 ? Visibility.Visible : Visibility.Collapsed;
@@ -376,7 +424,6 @@ bool narrow = available < 900, compactTools = width < 480;
             seek.Visibility = open.Visibility = tools.Visibility =
                 hasPlayback ? Visibility.Visible : Visibility.Collapsed;
             lyrics.Visibility = queue.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
-            more.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
             expand.Visibility = showExpand ? Visibility.Visible : Visibility.Collapsed;
             volumeIcon.Visibility = showVolume ? Visibility.Visible : Visibility.Collapsed;
             menuLyrics.Visibility = menuQueue.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
@@ -517,6 +564,8 @@ UpdatePanels(); LayoutPlayer();
             volumeIcon.Flyout = null;
             more.Flyout = null;
             expand.ContextFlyout = null;
+            menu.Opening -= RefreshSleepMenu;
+            sleepMenu.Items.Clear();
             menu.Items.Clear();
         });
         UpdatePlayback();

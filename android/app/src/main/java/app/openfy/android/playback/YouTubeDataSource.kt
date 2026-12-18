@@ -6,16 +6,63 @@ import androidx.media3.datasource.*
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadataMutations
+import app.openfy.android.data.DiagnosticsLog
 import app.openfy.android.provider.YouTubeRuntime
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import java.io.IOException
 
+/**
+ * Routes `openfy://` URIs through [cachedFactory] (downloads cache + YouTube upstream) and all
+ * local URIs (`file://`, `content://`, etc.) directly to [localFactory] so local playback never
+ * touches `SimpleCache` or fails if the downloads cache had an initialization error.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class SchemeRoutingDataSource(
+    private val cachedFactory: DataSource.Factory,
+    private val localFactory: DataSource.Factory,
+) : DataSource {
+    private var delegate: DataSource? = null
+    private val listeners = mutableListOf<TransferListener>()
+
+    override fun addTransferListener(listener: TransferListener) {
+        listeners += listener
+        delegate?.addTransferListener(listener)
+    }
+
+    override fun open(spec: DataSpec): Long {
+        val target = if (spec.uri.scheme == "openfy") cachedFactory.createDataSource() else localFactory.createDataSource()
+        listeners.forEach(target::addTransferListener)
+        delegate = target
+        return target.open(spec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        delegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+
+    override fun getUri(): Uri? = delegate?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = delegate?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        try {
+            delegate?.close()
+        } finally {
+            delegate = null
+        }
+    }
+}
+
 /** Bounded GoogleVideo ranges, including seek and a single URL renewal at the same byte. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: DataSource.Factory,private val cache: Cache,private val onLoudness: (String, Double) -> Unit = { _, _ -> }) : DataSource {
+class YouTubeDataSource(
+    private val provider: YouTubeRuntime,
+    private val http: DataSource.Factory,
+    private val cache: Cache,
+    private val onLoudness: (String, Double) -> Unit = { _, _ -> },
+    private val writeCacheMetadata: Boolean = true,
+) : DataSource {
     private var upstream: DataSource? = null
     private var uri: Uri? = null
     private var position = 0L
@@ -34,19 +81,28 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
         audio!!["loudnessDb"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() }?.let { runCatching { onLoudness(id, it) } }
         val key=spec.key ?: "youtube:$id"
         val resource=audio!!["resource"]?.jsonPrimitive?.contentOrNull
-        val prior=cache.getContentMetadata(key).get("openfy.resource",null as String?)
-        AudioResource.requireSame(prior,resource,cache.getCachedSpans(key).isNotEmpty())
-        if(resource!=null && resource!=prior) cache.applyContentMetadataMutations(key,ContentMetadataMutations().set("openfy.resource",resource))
+        if (writeCacheMetadata) {
+            val prior=cache.getContentMetadata(key).get("openfy.resource",null as String?)
+            AudioResource.requireSame(prior,resource,cache.getCachedSpans(key).isNotEmpty())
+            if(resource!=null && resource!=prior) cache.applyContentMetadataMutations(key,ContentMetadataMutations().set("openfy.resource",resource))
+        }
         val total = audio!!.getValue("bytes").jsonPrimitive.long
         if(position >= total) throw IOException("Position outside audio")
         end = if(spec.length == C.LENGTH_UNSET.toLong()) total else minOf(total,position+spec.length)
-        try { openPart() } catch(error: IOException) { renew(); openPart() }
+        try { openPart() } catch(error: IOException) {
+            DiagnosticsLog.warn(TAG, "openPart failed for id=$id, renewing stream", error)
+            renew()
+            openPart()
+        }
         return end-position
     }
-    // Bounded well below the provider's 60 s default so a bad connection fails fast instead of stalling playback.
+    // Pass timeout inside YouTubeRuntime.call so mutex wait and cold VM boot do not cancel and destroy the QuickJS VM.
     private fun resolve(renew: Boolean): JsonObject = try { runBlocking {
-        withTimeout(RESOLVE_TIMEOUT_MS) { provider.call("resolve",buildJsonObject { put("id",id); put("renew",renew) }) }
-    } } catch(error: Exception) { throw IOException("No se pudo resolver el audio de YouTube",error) }
+        provider.call("resolve",buildJsonObject { put("id",id); put("renew",renew) },timeoutMillis = RESOLVE_TIMEOUT_MS)
+    } } catch(error: Exception) {
+        DiagnosticsLog.warn(TAG, "resolve failed for id=$id renew=$renew", error)
+        throw IOException("No se pudo resolver el audio de YouTube",error)
+    }
     private fun renew() {
         if(renewed) throw IOException("No se pudo renovar el audio")
         renewed=true
@@ -85,10 +141,17 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
     override fun getResponseHeaders(): Map<String,List<String>> = upstream?.responseHeaders ?: emptyMap()
     override fun close() { upstream?.close(); upstream=null }
 
-    class Factory(private val provider: YouTubeRuntime, client: OkHttpClient,private val cache: Cache,private val onLoudness: (String, Double) -> Unit = { _, _ -> }) : DataSource.Factory {
+    class Factory(
+        private val provider: YouTubeRuntime,
+        client: OkHttpClient,
+        private val cache: Cache,
+        private val onLoudness: (String, Double) -> Unit = { _, _ -> },
+        private val writeCacheMetadata: Boolean = true,
+    ) : DataSource.Factory {
         private val http = OkHttpDataSource.Factory(client).setUserAgent("Openfy/Android")
-        override fun createDataSource(): DataSource = YouTubeDataSource(provider,http,cache,onLoudness)
+        override fun createDataSource(): DataSource = YouTubeDataSource(provider,http,cache,onLoudness,writeCacheMetadata)
     }
 }
 
-private const val RESOLVE_TIMEOUT_MS = 15_000L
+private const val TAG = "OpenfyYouTubeAudio"
+private const val RESOLVE_TIMEOUT_MS = 25_000L

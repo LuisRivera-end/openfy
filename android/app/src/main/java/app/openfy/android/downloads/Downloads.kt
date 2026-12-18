@@ -5,8 +5,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
+import android.os.Looper
 import androidx.media3.common.C
-import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.offline.*
@@ -39,25 +39,35 @@ import kotlin.coroutines.resume
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Downloads(private val app: OpenfyApplication) {
     private val verifyMutex=Mutex()
+    private val reconcileMutex=Mutex()
     private val artworkWrites=Mutex()
     private val artworkUpgrade=Mutex()
     private val artworkDirectory=File(app.filesDir,"artwork")
     private val artworkHttp by lazy { app.http.newBuilder().followRedirects(false).build() }
-    val manager=DownloadManager(app,StandaloneDatabaseProvider(app),app.cache,
-        app.upstreamFactory,Executors.newFixedThreadPool(2)).apply {
-        maxParallelDownloads=2
-        setRequirements(Requirements(Requirements.NETWORK))
-        addListener(object : DownloadManager.Listener {
-            override fun onDownloadChanged(manager: DownloadManager, download: Download, error: Exception?) {
-                app.scope.launch { update(download,error) }
+    val manager: DownloadManager by lazy {
+        // DownloadManager must be constructed and configured on the Main looper (its applicationLooper).
+        val buildManager: () -> DownloadManager = {
+            DownloadManager(app,app.downloadsDatabaseProvider,app.cache,
+                app.upstreamFactory,Executors.newFixedThreadPool(2)).apply {
+                maxParallelDownloads=2
+                setRequirements(Requirements(Requirements.NETWORK))
+                addListener(object : DownloadManager.Listener {
+                    override fun onDownloadChanged(manager: DownloadManager, download: Download, error: Exception?) {
+                        if (error != null) DiagnosticsLog.warn(TAG, "Download changed with error id=${download.request.id} state=${download.state}", error)
+                        app.scope.launch { update(download,error) }
+                    }
+                    override fun onDownloadRemoved(manager: DownloadManager, download: Download) {
+                        DiagnosticsLog.info(TAG, "Download removed id=${download.request.id}")
+                        app.scope.launch {
+                            app.database.library().offlineReady(download.request.id,false)
+                            app.database.library().putDownload(DownloadRow(download.request.id,"removed"))
+                        }
+                    }
+                })
             }
-            override fun onDownloadRemoved(manager: DownloadManager, download: Download) {
-                app.scope.launch {
-                    app.database.library().offlineReady(download.request.id,false)
-                    app.database.library().putDownload(DownloadRow(download.request.id,"removed"))
-                }
-            }
-        })
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) buildManager()
+        else runBlocking(Dispatchers.Main.immediate) { buildManager() }
     }
 
     init {
@@ -168,7 +178,8 @@ class Downloads(private val app: OpenfyApplication) {
             }
         })
     }
-    suspend fun syncCollections() {
+    suspend fun syncCollections() = reconcileMutex.withLock { syncCollectionsLocked() }
+    private suspend fun syncCollectionsLocked() {
         for(playlist in app.database.library().playlists().filter { it.keepDownloaded }) {
             for(id in CollectionRules.entries(playlist.entries)) {
                 val song=app.database.library().song(id) ?: continue
@@ -177,13 +188,24 @@ class Downloads(private val app: OpenfyApplication) {
             }
         }
     }
-    suspend fun reconcile() {
-        val dao=app.database.library()
-        for(song in dao.songs().filter { it.source=="youtube" && it.offlineReady }) {
-            val row=dao.download(song.id)
-            if(row==null || row.total<=0 || app.cache.getCachedBytes(song.id,0,row.total)!=row.total) dao.offlineReady(song.id,false)
+    suspend fun reconcile() = reconcileMutex.withLock {
+        val dao = app.database.library()
+        val outcome = reconcileOfflineFlags(
+            checkCache = { app.cache.checkInitialization() },
+            songs = dao.songs(),
+            downloads = dao.downloads(),
+            cachedBytes = { id, total -> app.cache.getCachedBytes(id, 0, total) },
+            setOfflineReady = { id, ready -> dao.offlineReady(id, ready) },
+        )
+        when {
+            outcome.cacheError != null ->
+                DiagnosticsLog.error(TAG, "Skipping download reconciliation: audio cache failed to initialize", outcome.cacheError)
+            outcome.cleared > 0 || outcome.restored > 0 ->
+                DiagnosticsLog.warn(TAG, "Reconciled downloads: cleared=${outcome.cleared} restored=${outcome.restored}")
+            else ->
+                DiagnosticsLog.info(TAG, "Reconciled downloads: all ${outcome.verified} cached downloads intact")
         }
-        syncCollections()
+        syncCollectionsLocked()
     }
     private suspend fun update(download: Download, error: Exception?) {
         val dao=app.database.library()
@@ -222,6 +244,7 @@ class Downloads(private val app: OpenfyApplication) {
                     dao.putDownload(DownloadRow(id,"ready",count,count,hash))
                     dao.offlineReady(id,true)
                 } catch(error: Exception) {
+                    DiagnosticsLog.error(TAG, "Download verification failed id=$id", error)
                     dao.offlineReady(id,false)
                     dao.putDownload(DownloadRow(id,"error",error="No se pudo verificar el audio. Reintenta la descarga."))
                 }
@@ -238,6 +261,54 @@ class Downloads(private val app: OpenfyApplication) {
                 error=if(error!=null || download.state==Download.STATE_FAILED) "Descarga interrumpida. Puedes reintentar." else null))
         }
     }
+    companion object {
+        private const val TAG = "OpenfyDownloads"
+    }
+}
+
+internal data class ReconcileOutcome(
+    val verified: Int = 0,
+    val cleared: Int = 0,
+    val restored: Int = 0,
+    val cacheError: Throwable? = null,
+)
+
+/**
+ * Pure reconciliation logic extracted for unit testing.
+ * Never clears `offlineReady` when `checkCache` fails (e.g. `SimpleCache` initialization failure),
+ * and heals `offlineReady = true` for verified cached downloads that were previously cleared.
+ */
+internal suspend fun reconcileOfflineFlags(
+    checkCache: () -> Unit,
+    songs: List<Song>,
+    downloads: List<DownloadRow>,
+    cachedBytes: (songId: String, total: Long) -> Long,
+    setOfflineReady: suspend (songId: String, ready: Boolean) -> Unit,
+): ReconcileOutcome {
+    try {
+        checkCache()
+    } catch (error: Exception) {
+        return ReconcileOutcome(cacheError = error)
+    }
+    val byId = downloads.associateBy { it.id }
+    var verified = 0
+    var cleared = 0
+    var restored = 0
+    for (song in songs) {
+        if (song.source != "youtube") continue
+        val row = byId[song.id]
+        val completeInCache = row != null && row.total > 0 && cachedBytes(song.id, row.total) == row.total
+        if (song.offlineReady && !completeInCache) {
+            setOfflineReady(song.id, false)
+            cleared++
+        } else if (!song.offlineReady && row?.state == "ready" && completeInCache) {
+            setOfflineReady(song.id, true)
+            restored++
+        } else if (song.offlineReady && completeInCache) {
+            verified++
+        }
+    }
+    return ReconcileOutcome(verified = verified, cleared = cleared, restored = restored)
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

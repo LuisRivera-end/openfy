@@ -373,6 +373,15 @@ public sealed partial class MainWindow
             StyleAlbumButton(download);
             actions.Children.Add(download);
         }
+        var options = Ui.IconButton("more", I18n.T("collection.albumOptions"), () => { }, 48);
+        StyleAlbumButton(options);
+        options.Padding = new(0);
+        options.CornerRadius = new(24);
+        Ui.Tint((FrameworkElement)options.Content, options.Foreground);
+        RoutedEventHandler openOptions = (_, _) => AlbumMenu(title, options).ShowAt(options);
+        options.Click += openOptions;
+        Ui.OnRelease(options, () => options.Click -= openOptions);
+        actions.Children.Add(options);
         header.Children.Add(actions);
         var songs = model.UnfilteredSongs;
         string time = songs.All(song => double.IsFinite(song.Duration) && song.Duration > 0) ? CatalogDuration(songs.Sum(song => song.Duration)) : "";
@@ -398,6 +407,69 @@ public sealed partial class MainWindow
         refreshAlbumDescription?.Invoke();
         albumHeaderTimer?.Start();
         SyncAlbumVideo();
+    }
+
+    private MenuFlyout AlbumMenu(string title, Button trigger)
+    {
+        var menu = new MenuFlyout();
+        var songs = model.Songs.ToArray();
+        var context = model.PageContext;
+        void Item(string key, Func<Task> action, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = I18n.T(key), IsEnabled = enabled };
+            item.Click += (_, _) => _ = model.RunAsync(action);
+            menu.Items.Add(item);
+        }
+        Item("collection.play", () => model.PlayCollectionAsync(songs, context: context), songs.Length > 0);
+        if (songs.Length > 1) Item("collection.shuffle", () => model.PlayCollectionAsync(songs, true, context));
+        Item("collection.playNext", () => {
+            model.PlayNext(songs, context);
+            ShowNotice(I18n.T("collection.addedNext", ("count", songs.Length)));
+            return Task.CompletedTask;
+        }, songs.Length > 0);
+        Item("collection.addToQueue", () => {
+            model.EnqueueAll(songs, context);
+            ShowNotice(I18n.T("collection.addedToQueue", ("count", songs.Length)));
+            return Task.CompletedTask;
+        }, songs.Length > 0);
+        if (model.CurrentOfflineKey != null)
+        {
+            var toggle = new ToggleMenuFlyoutItem {
+                Text = I18n.T("collection.keepDownloaded"), IsChecked = model.CurrentOfflineCollection?.Enabled == true
+            };
+            toggle.Click += (_, _) => _ = model.RunAsync(model.ToggleCollectionDownloadAsync);
+            menu.Items.Add(toggle);
+        }
+        if (!string.IsNullOrWhiteSpace(model.CatalogAlbumDescription?.Text))
+            Item("collection.aboutAlbum", () => ShowAlbumDescriptionAsync(title, trigger));
+        return menu;
+    }
+
+    private async Task ShowAlbumDescriptionAsync(string title, Control trigger)
+    {
+        if (model.CatalogAlbumDescription is not { } description || albumDialogOpen) return;
+        double offset = pageScroll.VerticalOffset;
+        albumDialogOpen = true;
+        SyncAlbumVideo();
+        try {
+            var full = Ui.Text(description.Text, 14);
+            full.LineHeight = 21; full.IsTextSelectionEnabled = true;
+            var source = Ui.Muted(description.Source == "apple" ? "Texto de Apple Music" : "Texto de YouTube Music", 13);
+            var text = new StackPanel { Spacing = 16, Children = { full, source } };
+            var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = Math.Clamp(root.ActualHeight - 220, 120, 440) };
+            var dialog = new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
+            ClayVisuals.StyleDialog(dialog, tinted: AlbumSurfacePage);
+            await dialog.ShowAsync();
+        }
+        finally {
+            albumDialogOpen = false;
+            if (trigger.IsLoaded) {
+                trigger.Focus(FocusState.Programmatic);
+                pageScroll.ChangeView(null, offset, null, true);
+            }
+            SyncAlbumVideo();
+        }
     }
 
     private FrameworkElement BuildAlbumDescription(string title)
@@ -431,31 +503,7 @@ public sealed partial class MainWindow
         Ui.OnRelease(block, () => { block.Loaded -= blockLoaded; WindowsIntegration.TextScaleFactorChanged -= TextScaleChanged; });
         MeasureWidth();
 
-        RoutedEventHandler moreClick = async (_, _) => {
-            if (model.CatalogAlbumDescription is not { } description || albumDialogOpen) return;
-            double offset = pageScroll.VerticalOffset;
-            albumDialogOpen = true;
-            SyncAlbumVideo();
-            try {
-                var full = Ui.Text(description.Text, 14);
-                full.LineHeight = 21; full.IsTextSelectionEnabled = true;
-                var source = Ui.Muted(description.Source == "apple" ? "Texto de Apple Music" : "Texto de YouTube Music", 13);
-                var text = new StackPanel { Spacing = 16, Children = { full, source } };
-                var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = Math.Clamp(root.ActualHeight - 220, 120, 440) };
-                var dialog = new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
-                ClayVisuals.StyleDialog(dialog, tinted: AlbumSurfacePage);
-                await dialog.ShowAsync();
-            }
-            finally {
-                albumDialogOpen = false;
-                if (more.IsLoaded) {
-                    more.Focus(FocusState.Programmatic);
-                    pageScroll.ChangeView(null, offset, null, true);
-                }
-                SyncAlbumVideo();
-            }
-        };
+        RoutedEventHandler moreClick = async (_, _) => await ShowAlbumDescriptionAsync(title, more);
         more.Click += moreClick;
         Ui.OnRelease(more, () => more.Click -= moreClick);
 

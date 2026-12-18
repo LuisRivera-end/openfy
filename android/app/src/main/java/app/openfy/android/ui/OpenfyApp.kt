@@ -205,6 +205,7 @@ import kotlin.math.abs
         val page=detail
         val snack=remember { SnackbarHostState() }
         var settings by rememberSaveable { mutableStateOf(false) }
+        var showSleepTimer by rememberSaveable { mutableStateOf(false) }
         var playerEqualizer by rememberSaveable { mutableStateOf(false) }
         var expanded by rememberSaveable { mutableStateOf(false) }
         // Touching a music video (search, artist shelf) opens the full player in video mode.
@@ -273,7 +274,7 @@ import kotlin.math.abs
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
         val activeRecapSummary by vm.activeRecapSummary.collectAsStateWithLifecycle()
         val recapMuted by vm.recapMuted.collectAsStateWithLifecycle()
-        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none" || activeRecapSummary != null
+        val hasSheetOrDialog = showSleepTimer || actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none" || activeRecapSummary != null
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
@@ -1051,7 +1052,7 @@ import kotlin.math.abs
                 val playerContent: @Composable () -> Unit = {
                     FullPlayer(vm,song,player,library,effects,motion,{ expanded=false },{ actions=song },
                         contextTitle=player.context,upcomingIndices=player.upcoming,
-                        overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer,
+                        overlayOpen=showSleepTimer || actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer,
                         sharedTransition=shared)
                 }
                 if (theme.material || theme.style == OpenfyThemeStyle.Clay || theme.style == OpenfyThemeStyle.Minimal) {
@@ -1091,7 +1092,11 @@ import kotlin.math.abs
                 onRemoveDownload={ removeDownload=it },onOpenRemote={ kind,id,title -> expanded=false; vm.openRemote(kind,id,title) },
                 onPlaylistPicker={ playlistPicker=it },
                 // Only the full player (and its Big Picture) offers the equalizer entry.
-                onOpenEqualizer=if(expanded) ({ playerEqualizer=true }) else null)
+                onOpenEqualizer=if(expanded) ({ playerEqualizer=true }) else null,
+                onSleepTimer=if(expanded) ({ showSleepTimer=true }) else null)
+        }
+        if (showSleepTimer) {
+            SleepTimerSheet(vm) { showSleepTimer = false }
         }
         playlistPicker?.let { song ->
             PlaylistPickerSheet(library.playlists,dismiss={ playlistPicker=null },onSelect={ row ->
