@@ -282,12 +282,22 @@ struct DownloadsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(spacing: Theme.Spacing.sm) {
-                summary
-                Spacer(minLength: Theme.Spacing.xs)
-                if !readySongs.isEmpty {
-                    playAllButton
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    summary
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: Theme.Spacing.xs)
+                    if !readySongs.isEmpty {
+                        playAllButton
+                    }
                 }
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    summary
+                    if !readySongs.isEmpty {
+                        playAllButton
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -296,8 +306,12 @@ struct DownloadsView: View {
         Button {
             playback.play(readySongs.compactMap(\.track), startAt: 0)
         } label: {
-            Label("Reproducir", systemImage: "play.fill")
-                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "play.fill")
+                    .accessibilityHidden(true)
+                Text("Reproducir")
+            }
+            .fixedSize(horizontal: true, vertical: true)
         }
         .buttonStyle(AccentPillButtonStyle())
         .layoutPriority(1)
