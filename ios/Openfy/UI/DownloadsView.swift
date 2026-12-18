@@ -195,7 +195,7 @@ struct DownloadsView: View {
                             Button {
                                 menuEntry = entry
                             } label: {
-                                Image(systemName: "ellipsis")
+                                Image(systemName: "arrow.down.circle")
                                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                                     .contentShape(Rectangle())
                             }
@@ -297,8 +297,10 @@ struct DownloadsView: View {
             playback.play(readySongs.compactMap(\.track), startAt: 0)
         } label: {
             Label("Reproducir", systemImage: "play.fill")
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(AccentPillButtonStyle())
+        .layoutPriority(1)
         .accessibilityLabel("Reproducir descargas")
     }
 

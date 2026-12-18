@@ -453,29 +453,23 @@ struct AlbumDetailPage: View {
     }
 
     private func albumArtistsFlow(colors active: OpenfyColors) -> some View {
-        WrappingFlowLayout(horizontalSpacing: 4, verticalSpacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
                 let trailingComma = index < model.albumArtists.count - 1 ? "," : ""
                 if let artistId = artist.id, !artistId.isEmpty {
                     NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
                         HStack(spacing: 2) {
-                            Text(artist.name)
+                            Text(artist.name + trailingComma)
                                 .openfyFont(.titleSmall)
                                 .foregroundStyle(active.text)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(active.secondaryForeground)
                                 .accessibilityHidden(true)
-                            if !trailingComma.isEmpty {
-                                Text(trailingComma)
-                                    .openfyFont(.titleSmall)
-                                    .foregroundStyle(active.secondaryForeground)
-                                    .accessibilityHidden(true)
-                            }
                         }
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -485,8 +479,8 @@ struct AlbumDetailPage: View {
                     Text(artist.name + trailingComma)
                         .openfyFont(.titleSmall)
                         .foregroundStyle(active.secondaryForeground)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
