@@ -129,7 +129,9 @@ final class ScreenshotTests: XCTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
             let lines = app.debugDescription.components(separatedBy: .newlines)
-            let shell = lines.filter { $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") }
+            let shell = lines.filter {
+                $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") || $0.contains("openfy.bigPicture.")
+            }
             let controls = lines.filter { $0.contains("NavigationBar") || $0.contains("Button,") }
             let summary = (shell + controls)
                 .prefix(50)
@@ -294,6 +296,44 @@ final class ScreenshotTests: XCTestCase {
                 failRequired("\(name) fuera del ancho visible: \(frame), ventana: \(bounds)", file: file, line: line)
                 return
             }
+        }
+
+        func captureBigPicture() {
+            guard tapLabel("Big Picture") else { return }
+            let device = XCUIDevice.shared
+            defer { device.orientation = .portrait }
+            let classic = app.descendants(matching: .any).matching(identifier: "openfy.bigPicture.classic.lyrics").firstMatch
+            let scenes = app.descendants(matching: .any).matching(identifier: "openfy.bigPicture.scenes.lyrics").firstMatch
+            let style = app.buttons["openfy.bigPicture.style"]
+
+            func capture(_ name: String, lyrics: XCUIElement, landscape: Bool) -> Bool {
+                device.orientation = landscape ? .landscapeLeft : .portrait
+                let window = app.windows.firstMatch
+                guard waitUntil({
+                    guard window.exists, lyrics.exists else { return false }
+                    let bounds = window.frame
+                    let correctOrientation = landscape ? bounds.width > bounds.height : bounds.height > bounds.width
+                    return correctOrientation && !lyrics.frame.isEmpty && bounds.intersects(lyrics.frame)
+                }) else {
+                    failRequired("Falta la letra sincronizada o la orientación de \(name)")
+                    return false
+                }
+                shot(name, anchor: lyrics)
+                return true
+            }
+
+            guard capture("34-big-picture-clasico-vertical", lyrics: classic, landscape: false),
+                  capture("35-big-picture-clasico-horizontal", lyrics: classic, landscape: true) else { return }
+            // The controls disappear after inactivity. Wake them without touching the transport.
+            if !style.exists || !style.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            }
+            guard tap(style, named: "Estilo de Big Picture") else { return }
+            if !scenes.waitForExistence(timeout: 2) && app.buttons["Escenas"].exists {
+                guard tapLabel("Escenas") else { return }
+            }
+            guard capture("37-big-picture-escenas-horizontal", lyrics: scenes, landscape: true) else { return }
+            _ = capture("36-big-picture-escenas-vertical", lyrics: scenes, landscape: false)
         }
 
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
@@ -471,6 +511,7 @@ final class ScreenshotTests: XCTestCase {
                 "19-reproductor-titulo-largo",
                 anchor: element("Flower In A Hurricane [From GTAVI: Original Score]")
             )
+            captureBigPicture()
         }
 
         // 9. Isolated artist walkthrough with wide banner photo and long title

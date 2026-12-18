@@ -218,6 +218,9 @@ final class ScreenshotFixtures {
             return args[i + 1]
         }
         let theme = ThemeStore(defaults: defaults)
+        defaults.set("classic", forKey: "openfy.bigPictureStyle")
+        // A deterministic still image avoids live Apple Music lookups in screenshot runs.
+        defaults.set(false, forKey: "openfy.animatedArtwork")
         theme.select(style: ThemeStyle(rawValue: argument("-openfyTheme", fallback: "glass")) ?? .glass)
         theme.select(mode: ThemeMode(rawValue: argument("-openfyMode", fallback: "light")) ?? .light)
         let recent = RecentSearchesStore(defaults: defaults)
@@ -261,7 +264,8 @@ final class ScreenshotFixtures {
             var tracks: [Track] = []
             var ids: [String] = []
             let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
-            let localCovers = collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
+            let localCovers = longTitle || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
                 let artwork = localCovers
@@ -298,15 +302,42 @@ final class ScreenshotFixtures {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyy-MM-dd"
+            // Original fixture text with real per-word timing. The restored session is paused
+            // at 42 seconds, halfway through the central line in either Big Picture style.
+            let phrases = [
+                "Caen gotas en el mar", "Queda luz en la avenida", "Van los trenes hacia el sur",
+                "Baila la ciudad", "Sigue el pulso de la noche", "Vuelve a amanecer", "Ya se escucha el mar"
+            ]
+            let lines: [LyricsLine] = phrases.enumerated().map { index, phrase in
+                let start = 28.0 + Double(index) * 4
+                let tokens = phrase.split(separator: " ")
+                let step = 4.0 / Double(tokens.count)
+                let words: [LyricsWord] = tokens.enumerated().map { offset, token in
+                    let time = start + Double(offset) * step
+                    let text = String(token) + (offset + 1 == tokens.count ? "" : " ")
+                    return LyricsWord(time: time, text: text, end: time + step)
+                }
+                return LyricsLine(time: start, text: phrase, words: words, end: start + 4)
+            }
+            let encodedLines = String(decoding: try JSONEncoder().encode(lines), as: UTF8.self)
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let selectedIndex = longTitle ? 10 : 0
+            let lyricsID = tracks[selectedIndex].songId
             try database.writer.write { db in
+                try db.execute(sql: """
+                    INSERT INTO lyrics (id, status, plainText, lines, source, fetchedAt, expiresAt, format)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [
+                        lyricsID, LyricsStatus.synced.rawValue, phrases.joined(separator: "\n"), encodedLines,
+                        LyricsSource.embedded.rawValue, now, now + 86_400_000, LyricsResult.format
+                    ])
                 for day in 0..<30 {
                     let date = Date().addingTimeInterval(Double(-day * 86400))
                     let songId = ids[day % ids.count]
                     try db.execute(sql: "INSERT INTO listening (id, songId, day, listenedMs, plays, lastPlayedAt) VALUES (?, ?, ?, ?, ?, ?)", arguments: ["fixture-\(day)", songId, formatter.string(from: date), 180000, 1 + day % 5, Int64(date.timeIntervalSince1970 * 1000)])
                 }
             }
-            let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
-            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: longTitle ? 10 : 0, position: 42))
+            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: selectedIndex, position: 42))
         } catch {
             fatalError("Could not seed screenshot fixtures: \(error)")
         }
