@@ -192,7 +192,7 @@ struct MusicVideoResults: View {
                 }
             case .artist(_, let width):
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    if !clips.isEmpty || error != nil {
+                    if loading || !clips.isEmpty || error != nil {
                         OpenfySectionHeader("Vídeos")
                             .padding(.horizontal, OpenfyLayout.gutter)
                         ScrollView(.horizontal, showsIndicators: false) {
