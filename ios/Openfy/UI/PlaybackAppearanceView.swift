@@ -59,7 +59,7 @@ struct PlaybackAppearanceView: View {
         }
         .background(OpenfyScreenBackground())
         .navigationTitle("Reproducción y apariencia")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .openfySheetMenu(
             isPresented: $showQueueMenu,

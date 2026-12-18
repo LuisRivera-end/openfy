@@ -265,7 +265,7 @@ final class ScreenshotFixtures {
             let localCovers = recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
-                let artwork = localCovers
+                let artwork = localCovers || item.2 == "dQw4w9WgXcQ"
                     ? (index.isMultiple(of: 2) ? Self.wideAlbumCoverURL : Self.wideAvatarURL)
                     : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
                 let song = YouTubeSong(
