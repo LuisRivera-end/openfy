@@ -651,21 +651,29 @@ final class ScreenshotTests: XCTestCase {
             let videosVisible: Bool = {
                 guard categories.waitForExistence(timeout: 8) else { return false }
                 let window = app.windows.firstMatch
-                for _ in 0..<12 {
-                    categories.swipeLeft()
-                    if waitUntil(timeout: 1, {
-                        guard window.exists, categories.exists, videos.exists else { return false }
-                        let frame = videos.frame
-                        let windowFrame = window.frame
-                        let categoriesFrame = categories.frame
-                        guard !frame.isEmpty, !windowFrame.isEmpty, !categoriesFrame.isEmpty else { return false }
-                        let center = CGPoint(x: frame.midX, y: frame.midY)
-                        return windowFrame.contains(center) && categoriesFrame.contains(center)
-                    }) {
-                        return true
-                    }
+                func isVisible() -> Bool {
+                    guard window.exists, categories.exists, videos.exists else { return false }
+                    let frame = videos.frame
+                    let windowFrame = window.frame
+                    let categoriesFrame = categories.frame
+                    guard !frame.isEmpty, !windowFrame.isEmpty, !categoriesFrame.isEmpty else { return false }
+                    let center = CGPoint(x: frame.midX, y: frame.midY)
+                    return frame.minX >= windowFrame.minX && frame.maxX <= windowFrame.maxX
+                        && windowFrame.contains(center) && categoriesFrame.contains(center)
                 }
-                return false
+                for _ in 0..<12 {
+                    if waitUntil(timeout: 1, { isVisible() }) { return true }
+                    guard window.exists, categories.exists, videos.exists else { continue }
+                    let windowFrame = window.frame
+                    let frame = videos.frame
+                    guard !windowFrame.isEmpty, !frame.isEmpty else { continue }
+                    let y = (frame.midY - windowFrame.minY) / windowFrame.height
+                    guard y >= 0, y <= 1 else { continue }
+                    let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: y))
+                    let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y))
+                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
+                }
+                return waitUntil(timeout: 1, { isVisible() })
             }()
             if !videosVisible {
                 failRequired("El botón Vídeos no quedó visible en el carrusel de categorías")
