@@ -40,7 +40,12 @@ const queuePanel = (page: Page) => page.getByRole('complementary', { name: 'Cola
 async function closeQueue(page: Page) {
   const close = page.getByRole('button', { name: 'Cerrar cola', exact: true })
   if (await close.isVisible()) return close.click()
-  await page.getByRole('dialog', { name: 'Cola de reproducción' }).getByRole('button', { name: 'Cerrar diálogo', exact: true }).click()
+  // Selecting a song dismisses the mobile drawer. An inspected queue stays open.
+  const drawer = page.getByRole('dialog', { name: 'Cola de reproducción' })
+  if (await drawer.isVisible()) {
+    await drawer.getByRole('button', { name: 'Ocultar siguientes canciones', exact: true }).click()
+  }
+  await expect(drawer).toBeHidden()
   await page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true }).click()
 }
 
