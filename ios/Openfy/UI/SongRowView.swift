@@ -131,8 +131,9 @@ struct SongRowView: View {
                                 .multilineTextAlignment(.leading)
                         }
 
-                        if !target.artistLine.isEmpty {
-                            Text(target.artistLine)
+                        let artists = target.artistLine
+                        if !artists.isEmpty {
+                            Text(artists)
                                 .font(Theme.Typography.rowSubtitle)
                                 .foregroundStyle(colors.textMuted)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)

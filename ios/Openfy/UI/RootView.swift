@@ -70,13 +70,16 @@ struct RootView: View {
 
             tabLayer(for: .library) {
                 tabStack(for: .library, path: $libraryPath) {
-                    LibraryView()
+                    LibraryView(isActive: selectedTab == .library && libraryPath.isEmpty && !isPlayerPresented)
                 }
             }
 
             tabLayer(for: .downloads) {
                 tabStack(for: .downloads, path: $downloadsPath) {
-                    DownloadsView(onOpenSearch: { selectTab(.search) })
+                    DownloadsView(
+                        onOpenSearch: { selectTab(.search) },
+                        isActive: selectedTab == .downloads && downloadsPath.isEmpty && !isPlayerPresented
+                    )
                 }
             }
         }

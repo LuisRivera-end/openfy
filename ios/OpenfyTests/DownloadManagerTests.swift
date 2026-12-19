@@ -261,7 +261,8 @@ final class DownloadManagerTests: XCTestCase {
         )
 
         let songId = "youtube:readytrack1"
-        XCTAssertEqual(manager.usedBytes(), 0)
+        let initialSize = await manager.usedBytes()
+        XCTAssertEqual(initialSize, 0)
         XCTAssertNil(manager.fileURL(forSongId: songId))
 
         let downloadsDir = tmp.appendingPathComponent("downloads", isDirectory: true)
@@ -271,7 +272,10 @@ final class DownloadManagerTests: XCTestCase {
         try Data(repeating: 1, count: 2048).write(to: finalURL)
         try Data(repeating: 2, count: 512).write(to: partialURL)
 
-        XCTAssertEqual(manager.usedBytes(), 2560)
+        let verifying = downloadsDir.appendingPathComponent("othertrack2.verifying.m4a")
+        try FileManager.default.linkItem(at: partialURL, to: verifying)
+        let storedSize = await manager.usedBytes()
+        XCTAssertEqual(storedSize, 2560)
         // Not yet marked ready in the repository.
         XCTAssertNil(manager.fileURL(forSongId: songId))
 

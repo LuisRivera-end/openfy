@@ -42,10 +42,6 @@ struct SettingsView: View {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "—"
     }
 
-    private var downloadStatesById: [String: DownloadState] {
-        library.downloads.mapValues(\.downloadState)
-    }
-
     private var equalizerSummary: String {
         equalizer.enabled ? equalizer.presetName : "Desactivado"
     }
@@ -176,12 +172,7 @@ struct SettingsView: View {
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
-        .onAppear {
-            refreshStorage()
-        }
-        .onChange(of: downloadStatesById) { _, _ in
-            refreshStorage()
-        }
+        .modifier(DownloadStorageUsage(bytes: $usedBytes))
         .confirmationDialog(
             "Borrar todas las descargas",
             isPresented: $showClearConfirmation,
@@ -191,7 +182,7 @@ struct SettingsView: View {
                 Task {
                     isClearing = true
                     await downloads.removeAll()
-                    refreshStorage()
+                    usedBytes = await downloads.usedBytes()
                     isClearing = false
                 }
             }
@@ -274,7 +265,4 @@ struct SettingsView: View {
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }
 
-    private func refreshStorage() {
-        usedBytes = downloads.usedBytes()
-    }
 }
