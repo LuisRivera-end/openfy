@@ -91,6 +91,7 @@ struct AccessSeriesView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         report = "Openfy \(build) · iOS \(UIDevice.current.systemVersion)\nID / inicio ms / resultado\n"
         report += "Orden \(reverseOrder ? "inverso" : "normal"). Hitos desde la selección en ms. Duraciones de red en ms, TLS incluido en conexión. — indica dato no disponible.\n"
+        report += "Bloques por lectura (L). Posición+tamaño en bytes, inicio→fin y entrega a AVPlayer en ms. Recuperación desde el fallo hasta entregar el mismo tramo.\n"
         let songs = reverseOrder ? Array(Self.songs.reversed()) : Self.songs
         for (index, song) in songs.enumerated() {
             let (id, title, artist) = song
@@ -99,9 +100,8 @@ struct AccessSeriesView: View {
             let failure = AccessFailure()
             let trace = AudioStartupTrace()
             let loader = YouTubeResourceLoader { videoID in
-                YouTubeAudioStream(videoId: videoID, resolve: { key, renew in
+                YouTubeAudioStream(videoId: videoID, trace: trace, resolve: { key, renew in
                     trace.mark(.resolve)
-                    if renew { trace.renewed() }
                     do {
                         if index == 0 && !renew {
                             // Count VM preparation inside the original cold-start interval.
@@ -118,15 +118,9 @@ struct AccessSeriesView: View {
                     }
                 }, fetch: { url, range in
                     let metrics = AudioRequestMetrics()
-                    if range.count > 2 { trace.mark(.request) }
-                    do {
-                        let data = try await YouTubeAudioStream.fetch(url: url, range: range, metrics: metrics)
-                        trace.received(bytes: data.count, metrics: metrics.summary)
-                        return data
-                    } catch {
-                        if case let AudioStreamError.badStatus(status) = error { trace.failed(status: status) }
-                        throw error
-                    }
+                    let data = try await YouTubeAudioStream.fetch(url: url, range: range, metrics: metrics)
+                    trace.received(bytes: data.count, metrics: metrics.summary)
+                    return data
                 })
             }
             let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))

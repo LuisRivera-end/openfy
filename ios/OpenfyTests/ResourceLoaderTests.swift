@@ -139,6 +139,91 @@ final class ResourceLoaderTests: XCTestCase {
         XCTAssertEqual(server.resolves, [false, true])
     }
 
+    func testPlaybackReusesProbeWithoutChangingBytesOrReadingPastTheEnd() async throws {
+        let server = FakeServer(bytes: 40000)
+        let trace = AudioStartupTrace()
+        let audio = YouTubeAudioStream(videoId: "abcdefghijk", trace: trace,
+            resolve: { id, renew in server.resolve(id, renew) },
+            fetch: { url, range in
+                _ = try server.fetch(url, range)
+                return Data(range.map { UInt8(truncatingIfNeeded: $0) })
+            })
+        var probe = Data()
+        var song = Data()
+        try await audio.read(from: 0, length: 2, playback: true) { probe.append($0) }
+        try await audio.read(from: 2, length: 50000, playback: true) { song.append($0) }
+        XCTAssertEqual(probe, Data([0, 1]))
+        XCTAssertEqual(song, Data((2..<40000).map { UInt8(truncatingIfNeeded: $0) }))
+        XCTAssertEqual(server.ranges, [0..<32768, 32768..<40000])
+        XCTAssertTrue(trace.summary().contains("2+32766B"))
+        XCTAssertTrue(trace.summary().contains("memoria"))
+        XCTAssertFalse(trace.summary().contains("googlevideo"))
+    }
+
+    func testPlaybackOverlapsRequestedPartsButDeliversInOrder() async throws {
+        let unit = mib
+        let server = FakeServer(bytes: 5 * unit)
+        let trace = AudioStartupTrace()
+        let audio = YouTubeAudioStream(videoId: "abcdefghijk", trace: trace,
+            resolve: { id, renew in server.resolve(id, renew) },
+            fetch: { url, range in
+                if range.lowerBound == unit {
+                    // Let the following request finish first, even on a serial executor.
+                    for _ in 0..<200 {
+                        if server.lock.withLock({ server.ranges.contains { $0.lowerBound == 2 * unit } }) { break }
+                        try await Task.sleep(nanoseconds: 1_000_000)
+                    }
+                }
+                return try server.fetch(url, range)
+            })
+        var order: [UInt8] = []
+        try await audio.read(from: 0, length: 3 * unit + 10, playback: true) { order.append($0.first!) }
+        XCTAssertEqual(order, [0, 1, 2, 3])
+        XCTAssertEqual(server.ranges.map(\.lowerBound), [0, 2 * unit, unit, 3 * unit])
+        XCTAssertEqual(server.ranges.last?.upperBound, 3 * unit + 10)
+        XCTAssertEqual(trace.summary().components(separatedBy: "entrega=").count, 5)
+    }
+
+    func testOverlapped403RetriesOnlyMissingBytesAndReportsRecovery() async throws {
+        let unit = mib
+        let server = FakeServer(bytes: 3 * unit)
+        let trace = AudioStartupTrace()
+        let audio = YouTubeAudioStream(videoId: "abcdefghijk", trace: trace,
+            resolve: { id, renew in server.resolve(id, renew) },
+            fetch: { url, range in
+                let part = try server.fetch(url, range)
+                if range.lowerBound == 2 * unit && url.absoluteString == server.audio.url {
+                    throw AudioStreamError.badStatus(403)
+                }
+                return part
+            })
+        var order: [UInt8] = []
+        try await audio.read(from: 0, length: 3 * unit, playback: true) { order.append($0.first!) }
+        XCTAssertEqual(order, [0, 1, 2])
+        XCTAssertEqual(server.resolves, [false, true])
+        XCTAssertEqual(server.ranges.count, 4)
+        XCTAssertEqual(server.ranges.last, (2 * unit)..<(3 * unit))
+        let report = trace.summary()
+        XCTAssertTrue(report.contains("renovaciones=1 HTTP=403"))
+        XCTAssertTrue(report.contains("OK recuperación="))
+        XCTAssertFalse(report.contains("recuperación=—"))
+    }
+
+    func testCancellationDuringDeliveryDoesNotRenewOrDeliverNextPart() async throws {
+        let server = FakeServer(bytes: mib * 3)
+        let audio = stream(server)
+        var received = 0
+        do {
+            try await audio.read(from: 0, length: mib * 3, playback: true) { _ in
+                received += 1
+                if received == 2 { throw CancellationError() }
+            }
+            XCTFail("expected cancellation")
+        } catch is CancellationError {}
+        XCTAssertEqual(server.resolves, [false])
+        XCTAssertEqual(received, 2)
+    }
+
     func testCustomSchemeURLCarriesTheVideoID() {
         let url = YouTubeResourceLoader.url(for: "abc_DEF-123")
         XCTAssertEqual(url.scheme, "openfy-yt")

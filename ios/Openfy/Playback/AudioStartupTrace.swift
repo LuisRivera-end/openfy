@@ -45,8 +45,124 @@ final class AudioStartupTrace: @unchecked Sendable {
     private var engine: Int?
     private var network: String?
     private var firstBytes: Int?
-    private var renewals = 0
+    // Only offsets, counts, timings and fixed outcomes. A read can outlive the report snapshot.
+    private struct Block {
+        let read: Int
+        let range: Range<Int64>
+        let start: Int
+        var end: Int?
+        var outcome = "pendiente"
+        var delivered: Int?
+        var sentBytes = 0
+    }
+
+    private struct Renewal {
+        let block: Int
+        let start: Int
+        var end: Int?
+        var success = false
+        var recovered: Int?
+    }
+
+    private var reads = 0
+    private var blocks: [Block] = []
+    private var renewals: [Renewal] = []
+    private var deliveries: [(time: Int, bytes: Int)] = []
     private var lastError: Int?
+
+    func beginRead() -> Int {
+        lock.withLock { reads += 1; return reads }
+    }
+
+    func beginBlock(_ range: Range<Int64>, read: Int, at time: Int? = nil) -> Int {
+        lock.withLock {
+            let now = time ?? elapsed
+            if range.count > 2 && marks[.request] == nil { marks[.request] = now }
+            blocks.append(Block(read: read, range: range, start: now))
+            return blocks.count - 1
+        }
+    }
+
+    func endBlock(_ id: Int, error: Error? = nil, at time: Int? = nil) {
+        lock.withLock {
+            blocks[id].end = time ?? elapsed
+            if let error {
+                if case let AudioStreamError.badStatus(code) = error {
+                    lastError = code
+                    blocks[id].outcome = "HTTP\(code)"
+                } else if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    blocks[id].outcome = "cancelado"
+                } else {
+                    blocks[id].outcome = "fallo"
+                }
+            } else {
+                blocks[id].outcome = "OK"
+            }
+        }
+    }
+
+    func beginRenewal(read: Int, offset: Int64, at time: Int? = nil) -> Int? {
+        lock.withLock {
+            guard let id = blocks.lastIndex(where: { $0.read == read && $0.range.lowerBound == offset }) else { return nil }
+            renewals.append(Renewal(block: id, start: time ?? elapsed))
+            return renewals.count - 1
+        }
+    }
+
+    func endRenewal(_ id: Int, success: Bool, at time: Int? = nil) {
+        lock.withLock {
+            renewals[id].end = time ?? elapsed
+            renewals[id].success = success
+        }
+    }
+
+    func delivered(_ id: Int, bytes: Int, at time: Int? = nil) {
+        lock.withLock {
+            let now = time ?? elapsed
+            let block = blocks[id]
+            blocks[id].delivered = now
+            blocks[id].sentBytes = bytes
+            deliveries.append((now, bytes))
+            if let index = renewals.lastIndex(where: { renewal in
+                let rejected = blocks[renewal.block]
+                return renewal.success && renewal.recovered == nil && rejected.read == block.read && rejected.range == block.range
+            }) {
+                renewals[index].recovered = now
+            }
+        }
+    }
+
+    private func details() -> [String] {
+        var rows: [String] = []
+        if let ready = marks[.ready] {
+            let bytes = deliveries.filter { $0.time <= ready }.reduce(0) { $0 + $1.bytes }
+            rows.append("Entregados hasta AVListo=\(bytes)B")
+        }
+        for (i, block) in blocks.enumerated() {
+            let end = block.end.map(String.init) ?? "—"
+            let duration = block.end.map { String($0 - block.start) } ?? "—"
+            let sent = block.delivered.map(String.init) ?? "—"
+            rows.append("#\(i + 1) L\(block.read) \(block.range.lowerBound)+\(block.range.count)B \(block.start)→\(end) (\(duration)ms) \(block.outcome) entrega=\(sent) bytes=\(block.sentBytes)")
+        }
+        for renewal in renewals {
+            let block = blocks[renewal.block]
+            let duration = renewal.end.map { String($0 - renewal.start) } ?? "—"
+            let end = renewal.end.map(String.init) ?? "—"
+            let state = renewal.end == nil ? "pendiente" : (renewal.success ? "OK" : "fallo")
+            let recovered = renewal.recovered.flatMap { delivered in block.end.map { String(delivered - $0) } } ?? "—"
+            rows.append("Renovación #\(renewal.block + 1) \(block.outcome) \(renewal.start)→\(end) (\(duration)ms) \(state) recuperación=\(recovered)ms")
+        }
+        return rows
+    }
+
+    func cached(_ range: Range<Int64>, read: Int) -> Int {
+        lock.withLock {
+            let now = elapsed
+            blocks.append(Block(read: read, range: range, start: now, end: now, outcome: "memoria"))
+            return blocks.count - 1
+        }
+    }
+
     var elapsed: Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
 
     func mark(_ event: Event, at time: Int? = nil) {
@@ -54,8 +170,6 @@ final class AudioStartupTrace: @unchecked Sendable {
     }
 
     func recordEngine(_ milliseconds: Int) { lock.withLock { engine = milliseconds } }
-    func renewed() { lock.withLock { renewals += 1 } }
-    func failed(status: Int) { lock.withLock { lastError = status } }
 
     func received(bytes: Int, metrics: String?) {
         // AVFoundation may first ask for just two bytes to sniff the format.
@@ -75,9 +189,9 @@ final class AudioStartupTrace: @unchecked Sendable {
             if let engine { lines.append("motor=\(engine)") }
             if let network { lines.append(network) }
             if let firstBytes { lines.append("primerBloque=\(firstBytes)B") }
-            lines.append("renovaciones=\(renewals)")
+            lines.append("renovaciones=\(renewals.count)")
             if let lastError { lines.append("HTTP=\(lastError)") }
-            return lines.joined(separator: " ")
+            return ([lines.joined(separator: " ")] + details()).joined(separator: "\n")
         }
     }
 }

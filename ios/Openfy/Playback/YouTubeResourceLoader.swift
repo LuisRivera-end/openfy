@@ -40,11 +40,15 @@ final class YouTubeAudioStream: @unchecked Sendable {
     private let resolver: Resolver
     private let fetcher: Fetcher
     private let lock = NSLock()
+    private static let headerSize: Int64 = 32 * 1024
+    private let trace: AudioStartupTrace?
+    private var header: Data?
     private var audio: ResolvedAudio?
     private var opening: Task<ResolvedAudio, Error>?
 
-    init(videoId: String, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
+    init(videoId: String, trace: AudioStartupTrace? = nil, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
         self.videoId = videoId
+        self.trace = trace
         self.resolver = resolve
         self.fetcher = fetch
     }
@@ -54,6 +58,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
     /// Resolves the stream once; later calls reuse it (renewals replace it).
     /// Concurrent loading requests (content info + data) share one resolution.
     func open() async throws -> ResolvedAudio {
+        if let audio = current { return audio }
         let task: Task<ResolvedAudio, Error> = lock.withLock {
             if let audio { return Task { audio } }
             if let opening { return opening }
@@ -79,39 +84,97 @@ final class YouTubeAudioStream: @unchecked Sendable {
         }
     }
 
-    /// Delivers `[offset, offset + length)` in parts of at most 1 MiB, in order. A failing part
-    /// renews the URL once and is retried at the same byte; a second failure is final.
-    func read(from offset: Int64, length: Int64, deliver: (Data) throws -> Void) async throws {
+    private typealias Part = (bytes: Data, id: Int?)
+
+    /// Only the AVPlayer audio path uses the short prefix and bounded overlap.
+    /// Analysis and video keep the original sequential request boundaries.
+    func read(from offset: Int64, length: Int64, playback: Bool = false, deliver: (Data) throws -> Void) async throws {
         let resolved = try await open()
         guard let total = resolved.bytes else { throw AudioStreamError.missingLength }
         guard offset >= 0, offset < total else { throw AudioStreamError.positionOutside }
-        let end = min(total, offset + max(0, length))
+        let end = offset + min(total - offset, max(0, length))
+        let startup = playback && resolved.mime.hasPrefix("audio/") && offset < Self.partSize
+        let readID = trace?.beginRead() ?? 0
         var position = offset
         var renewed = false
+        var overlapped = false
+
+        func send(_ part: Part) throws {
+            try Task.checkCancellation()
+            try deliver(part.bytes)
+            if let id = part.id { trace?.delivered(id, bytes: part.bytes.count) }
+            position += Int64(part.bytes.count)
+        }
+
+        // AVPlayer commonly probes bytes 0–1 and immediately asks for the beginning again.
+        // Keep a small, validated prefix in this stream, never on disk.
+        if startup, position < end, let prefix = lock.withLock({ header }), position < Int64(prefix.count) {
+            let range = position..<min(end, Int64(prefix.count))
+            let bytes = prefix.subdata(in: Int(position)..<Int(range.upperBound))
+            try send((bytes, trace?.cached(range, read: readID)))
+        }
+
         while position < end {
             try Task.checkCancellation()
-            let range = position..<min(position + Self.partSize, end)
-            let data: Data
+            let probe = startup && position == 0 && end <= 2
+            let upper = probe ? min(total, Self.headerSize) : position + min(end - position, Self.partSize)
+            let range = position..<upper
+            // Once a full part has succeeded, overlap just the next two requested ranges.
+            // Structured cancellation drains the sibling before any same-byte renewal.
+            let pair = startup && !overlapped && !renewed && position - offset >= Self.partSize && upper < end
+            var fetching = true
             do {
-                data = try await fetchPart(range)
+                if pair {
+                    overlapped = true
+                    let next = upper..<(upper + min(end - upper, Self.partSize))
+                    async let following = fetchPart(next, read: readID)
+                    let first = try await fetchPart(range, read: readID)
+                    fetching = false
+                    try send(first)
+                    fetching = true
+                    let second = try await following
+                    fetching = false
+                    try send(second)
+                } else {
+                    let part = try await fetchPart(range, read: readID)
+                    fetching = false
+                    if probe {
+                        lock.withLock { header = part.bytes }
+                        try send((part.bytes.prefix(Int(end)), part.id))
+                    } else {
+                        try send(part)
+                    }
+                }
             } catch {
-                // AVFoundation cancels requests on seek/track change; URLSession reports that as URLError(.cancelled).
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-                if renewed { throw error }
+                guard fetching, !renewed else { throw error }
                 renewed = true
-                try await renew()
-                data = try await fetchPart(range)
+                let renewal = trace?.beginRenewal(read: readID, offset: position)
+                do {
+                    try await renew()
+                    if let renewal { trace?.endRenewal(renewal, success: true) }
+                } catch {
+                    if let renewal { trace?.endRenewal(renewal, success: false) }
+                    throw error
+                }
+                // Position advances only after delivery. Retry sequentially from the failed byte.
             }
-            try deliver(data)
-            position = range.upperBound
         }
     }
 
-    private func fetchPart(_ range: Range<Int64>) async throws -> Data {
+    private func fetchPart(_ range: Range<Int64>, read: Int) async throws -> Part {
+        try Task.checkCancellation()
         guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
-        let data = try await fetcher(url, range)
-        guard Int64(data.count) == Int64(range.count) else { throw AudioStreamError.truncated }
-        return data
+        let id = trace?.beginBlock(range, read: read)
+        do {
+            let data = try await fetcher(url, range)
+            guard Int64(data.count) == Int64(range.count) else { throw AudioStreamError.truncated }
+            if let id { trace?.endBlock(id) }
+            return (data, id)
+        } catch {
+            if let id { trace?.endBlock(id, error: error) }
+            throw error
+        }
     }
 
     private func renew() async throws {
@@ -246,9 +309,11 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
                     ? total - start
                     : Int64(dataRequest.requestedLength) - (start - dataRequest.requestedOffset)
                 if length > 0 {
-                    try await stream.read(from: start, length: length) { chunk in
-                        if request.isCancelled { throw CancellationError() }
-                        queue.sync { dataRequest.respond(with: chunk) }
+                    try await stream.read(from: start, length: length, playback: true) { chunk in
+                        try queue.sync {
+                            if request.isCancelled { throw CancellationError() }
+                            dataRequest.respond(with: chunk)
+                        }
                     }
                 }
             }
