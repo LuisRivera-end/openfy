@@ -28,6 +28,25 @@ final class LibraryRepositoryTests: XCTestCase {
     }
 
     @MainActor
+    func testLibraryBackupMergesWithoutDuplicatingEntries() throws {
+        let (source, _) = try makeRepository()
+        let (target, _) = try makeRepository()
+        let favorite = sampleSong()
+        let other = sampleSong(videoId: "backup00002")
+        try source.toggleFavorite(favorite)
+        let list = try source.createPlaylist(name: "Viaje")
+        try source.addToPlaylist(id: list.id, song: other)
+        try source.addToPlaylist(id: list.id, song: favorite)
+        try target.toggleFavorite(sampleSong(videoId: "backup00003"))
+        let data = try source.exportLibrary()
+        try target.importLibrary(data)
+        try target.importLibrary(data)
+        XCTAssertEqual(target.favoriteIds, ["youtube:abcdefghijk", "youtube:backup00003"])
+        XCTAssertEqual(target.playlists.count, 1)
+        XCTAssertEqual(target.playlists.first?.entryIds, ["youtube:backup00002", "youtube:abcdefghijk"])
+    }
+
+    @MainActor
     func testFavoriteSetsSavedAndToggles() throws {
         let (repo, _) = try makeRepository()
         let song = sampleSong()

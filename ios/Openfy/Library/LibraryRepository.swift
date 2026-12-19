@@ -86,6 +86,90 @@ final class LibraryRepository: ObservableObject {
         )
     }
 
+    // MARK: - Portable library
+
+    private struct Backup: Codable, Sendable {
+        struct ListData: Codable, Sendable {
+            let id: String
+            let name: String
+            let trackIds: [String]
+        }
+        struct Contents: Codable, Sendable {
+            let favorites: [String]
+            let playlists: [ListData]
+            let songs: [YouTubeSong]
+        }
+        let version: Int
+        let library: Contents
+    }
+
+    func exportLibrary() throws -> Data {
+        let lists = playlists.map { Backup.ListData(id: $0.id, name: $0.name, trackIds: $0.entryIds) }
+        let ids = favoriteIds.union(lists.flatMap(\.trackIds))
+        let remote = ids.sorted().compactMap { id -> YouTubeSong? in
+            guard let record = songsById[id], record.source == "youtube" else { return nil }
+            return Self.youtubeSong(from: record)
+        }
+        return try JSONEncoder().encode(Backup(version: 1, library: .init(
+            favorites: favoriteIds.sorted(), playlists: lists, songs: remote
+        )))
+    }
+
+    func importLibrary(_ data: Data) throws {
+        let backup = try JSONDecoder().decode(Backup.self, from: data).library
+        let favorites = Set(backup.favorites)
+        let ids = favorites.union(backup.playlists.flatMap(\.trackIds))
+        let root = filesRoot
+        try database.writer.write { db in
+            var available = Set(try SongRecord.fetchAll(db).map(\.id))
+            for song in backup.songs {
+                let id = SongRecord.youtubeId(song.videoId)
+                guard ids.contains(id), !available.contains(id) else { continue }
+                guard song.videoId.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
+                      (0...86400).contains(song.duration ?? 0) else { throw LibraryError.invalidName }
+                _ = try Self.upsertRemoteSong(song, in: db, filesRoot: root, forceSaved: true)
+                available.insert(id)
+            }
+            for id in ids {
+                guard var row = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE id = ?", arguments: [id]) else {
+                    if id.hasPrefix("youtube:") { throw LibraryError.notFound }
+                    continue
+                }
+                let addFavorite = favorites.contains(id) && !row.favorite
+                if !row.saved || addFavorite {
+                    row.saved = true
+                    if addFavorite { row.favorite = true }
+                    try row.save(db)
+                }
+                if addFavorite, row.source == "youtube", let song = Self.youtubeSong(from: row) {
+                    try Self.enqueueOperation(db: db, kind: .favorite, entityId: id, baseRevision: 0,
+                                              payload: SyncFavoritePayload(song: song, favorite: true))
+                }
+            }
+            for list in backup.playlists {
+                guard UUID(uuidString: list.id) != nil else { throw LibraryError.invalidName }
+                let name = try Self.validatedPlaylistName(list.name)
+                let existing = try PlaylistRecord.fetchOne(db, sql: "SELECT * FROM playlists WHERE id = ?", arguments: [list.id])
+                let now = Self.nowMs()
+                var row = existing ?? PlaylistRecord(id: list.id, name: name, createdAt: now, updatedAt: now)
+                var entries = row.entryIds
+                var seen = Set(entries)
+                for id in list.trackIds where available.contains(id) && seen.insert(id).inserted { entries.append(id) }
+                if existing != nil && entries == row.entryIds { continue }
+                row.entries = CollectionRules.encode(entries)
+                row.updatedAt = now
+                row.revision = (existing?.revision ?? 0) + 1
+                try row.save(db)
+                if !row.localOnly {
+                    try Self.enqueueOperation(db: db, kind: .playlist, entityId: row.id, baseRevision: row.syncRevision,
+                                              payload: Self.playlistPayload(db: db, playlist: row))
+                }
+            }
+        }
+        reloadSnapshot()
+        localChanges.send(())
+    }
+
     // MARK: - Songs & favorites
 
     func saveRemote(_ song: YouTubeSong) throws -> SongRecord {

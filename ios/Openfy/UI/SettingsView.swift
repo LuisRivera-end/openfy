@@ -1,4 +1,18 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+private struct LibraryDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
 
 /// Settings screen showing offline storage usage, bulk clear action, and app version info.
 struct SettingsView: View {
@@ -14,6 +28,10 @@ struct SettingsView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    @State private var document: LibraryDocument?
+    @State private var exportingLibrary = false
+    @State private var importingLibrary = false
+    @State private var libraryStatus = ""
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
     @State private var isClearing = false
@@ -101,6 +119,34 @@ struct SettingsView: View {
                 }
 
                 settingsSection("Tu música") {
+                    Button {
+                        do {
+                            document = LibraryDocument(data: try library.exportLibrary())
+                            exportingLibrary = true
+                        } catch { libraryStatus = "No se pudo preparar la biblioteca." }
+                    } label: {
+                        settingsRow("Exportar biblioteca", description: "Favoritas y playlists sin archivos de audio", icon: "square.and.arrow.up")
+                    }
+                    .fileExporter(isPresented: $exportingLibrary, document: document, contentType: .json,
+                                  defaultFilename: "openfy-biblioteca") { result in
+                        switch result {
+                        case .success: libraryStatus = "Biblioteca exportada."
+                        case .failure: libraryStatus = "No se guardó la biblioteca."
+                        }
+                    }
+                    Button { importingLibrary = true } label: {
+                        settingsRow("Importar biblioteca", description: "Combina tus favoritas y playlists", icon: "square.and.arrow.down")
+                    }
+                    .fileImporter(isPresented: $importingLibrary, allowedContentTypes: [.json]) { result in
+                        do {
+                            let url = try result.get()
+                            let access = url.startAccessingSecurityScopedResource()
+                            defer { if access { url.stopAccessingSecurityScopedResource() } }
+                            try library.importLibrary(Data(contentsOf: url))
+                            libraryStatus = "Biblioteca importada."
+                        } catch { libraryStatus = "No se pudo importar la biblioteca. Revisa el archivo." }
+                    }
+                    if !libraryStatus.isEmpty { Text(libraryStatus).font(.footnote) }
                     NavigationLink {
                         SpotifyImportView(onOpenSearch: onOpenSearch)
                             .aboveOpenfyDock()
