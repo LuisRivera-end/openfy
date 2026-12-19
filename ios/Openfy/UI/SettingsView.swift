@@ -32,6 +32,7 @@ struct SettingsView: View {
     @State private var exportingLibrary = false
     @State private var importingLibrary = false
     @State private var libraryStatus = ""
+    @State private var showAudioTest = false
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
     @State private var isClearing = false
@@ -204,6 +205,10 @@ struct SettingsView: View {
                 }
 
                 settingsSection("Acerca de") {
+                    Button { showAudioTest = true } label: {
+                        settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
+                    }
+                    .sheet(isPresented: $showAudioTest) { AccessSeriesView() }
                     settingsRow("Versión", description: appVersion, icon: "info.circle", showsChevron: false)
                         .accessibilityElement(children: .combine)
                     settingsRow("Compilación", description: buildNumber, icon: "number", showsChevron: false)

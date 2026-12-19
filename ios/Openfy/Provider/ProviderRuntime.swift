@@ -150,7 +150,9 @@ final class ProviderRuntime: @unchecked Sendable {
           } catch (e) {
             __result(JSON.stringify({
               ok: false,
-              code: e && typeof e === 'object' && typeof e.code === 'string' ? e.code : null,
+              code: e?.details?.providerStatus === 'LOGIN_REQUIRED' ?
+                (e.details.accessReason === 'HUMAN_CHECK' ?
+                  'HUMAN_CHECK' : 'LOGIN_REQUIRED') : (typeof e?.code === 'string' ? e.code : null),
               statusCode: e && typeof e === 'object' && typeof e.statusCode === 'number' ? e.statusCode : null,
               message: e && typeof e === 'object' && e.message != null ? String(e.message) : String(e ?? 'Provider error')
             }));

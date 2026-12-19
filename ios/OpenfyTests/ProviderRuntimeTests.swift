@@ -15,6 +15,8 @@ final class ProviderRuntimeTests: XCTestCase {
     let calls = 0;
     globalThis.openfy = {
       probe: async () => ({ ok: true, calls: ++calls, agent: navigator.userAgent }),
+      resolve: async p => { const e = new Error('Unavailable'); e.code = 'UNAVAILABLE'; e.statusCode = 422;
+        e.details = { providerStatus: 'LOGIN_REQUIRED', accessReason: p.id === 'check' ? 'HUMAN_CHECK' : 'SIGN_IN' }; throw e; },
       search: async p => {
         if (p.query === 'fail') { const e = new Error('Sin resultados'); e.code = 'NOT_FOUND'; e.statusCode = 404; throw e; }
         if (p.query === 'hang') return new Promise(() => {});
@@ -60,6 +62,18 @@ final class ProviderRuntimeTests: XCTestCase {
     func testTimersAreDrivenByTheHost() async throws {
         let page = try await makeRuntime().call("search", params: ["query": "wait"], as: SongPage.self)
         XCTAssertEqual(page.nextCursor, "later")
+    }
+
+    func testDistinguishesChallengeFromGenericLogin() async {
+        let runtime = makeRuntime()
+        for (id, expected) in [("check", "HUMAN_CHECK"), ("other", "LOGIN_REQUIRED")] {
+            do {
+                _ = try await runtime.call("resolve", params: ["id": id])
+                XCTFail("Expected denial")
+            } catch {
+                XCTAssertEqual(error as? ProviderError, .provider(code: expected, message: "Unavailable", statusCode: 422))
+            }
+        }
     }
 
     func testProviderErrorsKeepCodeAndStatus() async {
