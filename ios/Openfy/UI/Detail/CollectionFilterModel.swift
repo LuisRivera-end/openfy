@@ -10,6 +10,13 @@ enum CollectionTrackSort: String, CaseIterable, Identifiable, Equatable, Hashabl
 
     var id: String { rawValue }
 
+    func title(forPlaylist: Bool) -> String {
+        if forPlaylist && self == .recentlyAdded {
+            return "Añadidas a la biblioteca recientemente"
+        }
+        return title
+    }
+
     var title: String {
         switch self {
         case .original: return "Orden original"
@@ -414,6 +421,7 @@ final class AlbumKeepDownloadedStore: ObservableObject {
 /// Bottom sheet letting the user sort a collection and filter to downloaded tracks only.
 struct CollectionFilterSheet: View {
     @Binding var state: CollectionFilterState
+    var forPlaylist = false
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
@@ -445,7 +453,7 @@ struct CollectionFilterSheet: View {
                                     state.sort = option
                                 } label: {
                                     HStack(spacing: 12) {
-                                        Text(option.title)
+                                        Text(option.title(forPlaylist: forPlaylist))
                                             .openfyFont(.bodyLarge)
                                             .foregroundStyle(selected ? colors.accentText : colors.text)
 

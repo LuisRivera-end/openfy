@@ -147,6 +147,28 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         XCTAssertEqual(downloadedOnly.map(\.id), ["youtube:abcdefghij2", "local:3"])
     }
 
+    func testPlaylistRecentlyAddedLabelAndLibraryDateOrder() {
+        XCTAssertEqual(CollectionTrackSort.recentlyAdded.title(forPlaylist: true), "Añadidas a la biblioteca recientemente")
+        XCTAssertEqual(CollectionTrackSort.recentlyAdded.title(forPlaylist: false), "Añadidas recientemente")
+        XCTAssertEqual(CollectionTrackSort.title.title(forPlaylist: true), "Título")
+
+        let entries = [
+            PlaylistEntry(index: 0, song: SongRecord(id: "old", title: "Antigua", artist: "A", addedAt: 100)),
+            PlaylistEntry(index: 1, song: SongRecord(id: "new", title: "Reciente", artist: "B", addedAt: 300)),
+        ]
+        let sorted = CollectionFilterEngine.apply(
+            items: entries,
+            state: CollectionFilterState(sort: .recentlyAdded),
+            title: { $0.song.title },
+            artists: { [$0.song.artist] },
+            album: { $0.song.album },
+            isDownloaded: { _ in false },
+            addedAt: { $0.song.addedAt },
+            stableId: \.id
+        )
+        XCTAssertEqual(sorted.map { $0.song.id }, ["new", "old"])
+    }
+
     func testRemoteAlbumYouTubeSongFilteringSupportsOnlyDownloaded() {
         let songs = [
             YouTubeSong(videoId: "video000001", title: "Álbum Uno", artists: ["Artista B"], album: "Disco"),
