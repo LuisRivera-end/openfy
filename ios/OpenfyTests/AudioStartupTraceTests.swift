@@ -58,6 +58,19 @@ final class AudioStartupTraceTests: XCTestCase {
         XCTAssertTrue(trace.summary().contains("91→160 (69ms) fallo recuperación=—"))
     }
 
+    func testIndexedBytesAreCountedSeparatelyFromNetworkReads() {
+        let trace = AudioStartupTrace()
+        let block = trace.beginBlock(0..<196608, read: 1, at: 1)
+        trace.endBlock(block, at: 2)
+        trace.delivered(block, bytes: 196608, at: 3)
+        trace.sentSegment("init.mp4", bytes: 668)
+        trace.sentSegment("0.m4s", bytes: 161999)
+        trace.mark(.ready, at: 9999)
+        let report = trace.summary()
+        XCTAssertTrue(report.contains("Entregados hasta AVListo=162667B"))
+        XCTAssertTrue(report.contains("Proveedor hasta AVListo=196608B"))
+    }
+
     func testMissingConnectionTimesAreNotCountedAsZeroDuration() {
         let now = Date(timeIntervalSince1970: 50)
         XCTAssertEqual(AudioRequestMetrics.ms(nil, now), "—")

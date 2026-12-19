@@ -132,11 +132,22 @@ final class AudioStartupTrace: @unchecked Sendable {
         }
     }
 
+    private var segments: [(file: String, time: Int, bytes: Int)] = []
+
+    func sentSegment(_ file: String, bytes: Int) {
+        lock.withLock { segments.append((file, elapsed, bytes)) }
+    }
+
     private func details() -> [String] {
         var rows: [String] = []
         if let ready = marks[.ready] {
-            let bytes = deliveries.filter { $0.time <= ready }.reduce(0) { $0 + $1.bytes }
-            rows.append("Entregados hasta AVListo=\(bytes)B")
+            let upstream = deliveries.filter { $0.time <= ready }.reduce(0) { $0 + $1.bytes }
+            let served = segments.filter { $0.time <= ready }.reduce(0) { $0 + $1.bytes }
+            rows.append("Entregados hasta AVListo=\(segments.isEmpty ? upstream : served)B")
+            if !segments.isEmpty {
+                rows.append("Proveedor hasta AVListo=\(upstream)B")
+                rows.append("Envíos HLS (archivo/ms/bytes) " + segments.map { "\($0.file)/\($0.time)/\($0.bytes)" }.joined(separator: " "))
+            }
         }
         for (i, block) in blocks.enumerated() {
             let end = block.end.map(String.init) ?? "—"

@@ -196,6 +196,69 @@ final class FragmentedAACTests: XCTestCase {
         return moof + mdat
     }
 
+    private func indexedFixture() -> Data {
+        let moov = makeMoov(channels: 2)
+        let trak = moov.range(of: Data("trak".utf8))!.lowerBound - 4
+        let mvhd = makeFullBox("mvhd", payload: Data(repeating: 1, count: 96))
+        let tkhd = makeFullBox("tkhd", payload: Data(repeating: 1, count: 80))
+        let track = makeBox("trak", payload: tkhd + moov.subdata(in: (trak + 8)..<moov.count))
+        let header = makeFtyp() + makeBox("moov", payload: mvhd + moov.subdata(in: 8..<trak) + track)
+        let first = makeBox("moof", payload: Data(repeating: 1, count: 160000))
+        let second = makeBox("moof", payload: Data(repeating: 2, count: 160000))
+        let sidx = makeSidx(references: [(UInt32(first.count), 441001), (UInt32(second.count), 400000)])
+        return header + sidx + first + second
+    }
+
+    func testIndexedPlaylistPreservesFragmentsAndNormalizesInitialization() throws {
+        let data = indexedFixture()
+        let plan = try XCTUnwrap(IndexedAudioPlaylist(prefix: Data(data.prefix(196608)), total: Int64(data.count)))
+        let text = String(decoding: plan.playlist, as: UTF8.self)
+        XCTAssertTrue(text.contains("#EXT-X-TARGETDURATION:11\n"))
+        XCTAssertTrue(text.contains("#EXT-X-MAP:URI=\"init.mp4\""))
+        XCTAssertTrue(text.contains("0.m4s\n"))
+        XCTAssertTrue(text.hasSuffix("1.m4s\n#EXT-X-ENDLIST\n"))
+        XCTAssertEqual(plan.segments.count, 2)
+        XCTAssertEqual(plan.segments[1].end, Int64(data.count - 1))
+        XCTAssertNil(plan.initialization.range(of: Data("sidx".utf8)))
+        for (name, offset) in [("mvhd", 20), ("tkhd", 24)] {
+            let start = try XCTUnwrap(plan.initialization.range(of: Data(name.utf8))).lowerBound + offset
+            XCTAssertEqual(plan.initialization[start..<(start + 4)], Data(repeating: 0, count: 4))
+        }
+    }
+
+    func testIndexedPlaylistDeclinesTruncatedOrMismatchedAudio() {
+        let data = indexedFixture()
+        XCTAssertNil(IndexedAudioPlaylist(prefix: data.prefix(24), total: Int64(data.count)))
+        XCTAssertNil(IndexedAudioPlaylist(prefix: data, total: Int64(data.count + 1)))
+        XCTAssertNil(IndexedAudioPlaylist(prefix: makeFtyp() + makeMoov(), total: 500000))
+    }
+
+    func testLoopbackServesOnlySelectedSegmentAndReusesPrefix() async throws {
+        let file = indexedFixture()
+        let stream = YouTubeAudioStream(videoId: "abcdefghijk", resolve: { _, _ in
+            ResolvedAudio(url: "https://example.invalid/test", mime: "audio/mp4", bytes: Int64(file.count),
+                          expires: 0, resource: "test")
+        }, fetch: { _, range in
+            file.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+        })
+        let result = try await IndexedAudioOrigin.prepare(stream)
+        let prepared = try XCTUnwrap(result)
+        defer { prepared.origin.stop() }
+        XCTAssertEqual(prepared.url.host, "127.0.0.1")
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (playlist, _) = try await session.data(from: prepared.url)
+        XCTAssertEqual(playlist, prepared.origin.index.playlist)
+        let base = prepared.url.deletingLastPathComponent()
+        for index in [1, 0] {
+            let (part, _) = try await session.data(from: base.appendingPathComponent("\(index).m4s"))
+            let range = prepared.origin.index.segments[index]
+            XCTAssertEqual(part, file.subdata(in: Int(range.start)..<Int(range.end + 1)))
+        }
+        let (_, missing) = try await session.data(from: base.appendingPathComponent("99.m4s"))
+        XCTAssertEqual((missing as? HTTPURLResponse)?.statusCode, 404)
+    }
+
     // MARK: - Box & error tests
 
     func testParsesMoovEsdsAndSidxSegments() throws {

@@ -687,7 +687,9 @@ struct FragmentedAACReader: Sendable {
                 throw FragmentedAACError.truncatedBox("sidx")
             }
             offset += 8 // earliest_presentation_time
-            firstOffset = Int64(readUInt64BE(data, at: offset))
+            let value = readUInt64BE(data, at: offset)
+            guard value <= UInt64(Int64.max - Int64(box.end)) else { throw FragmentedAACError.invalidBoxSize("sidx") }
+            firstOffset = Int64(value)
             offset += 8
         }
 
@@ -713,6 +715,7 @@ struct FragmentedAACReader: Sendable {
             let referencedSize = Int64(word0 & 0x7FFF_FFFF)
             let durationSec = Double(subsegmentDuration) / Double(timescale)
 
+            guard currentByteOffset <= Int64.max - referencedSize else { throw FragmentedAACError.invalidBoxSize("sidx") }
             if referenceType == 0 && referencedSize > 0 {
                 segments.append(
                     ByteRange(

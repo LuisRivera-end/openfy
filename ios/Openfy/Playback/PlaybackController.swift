@@ -230,6 +230,7 @@ final class PlaybackController: ObservableObject {
     private var preparationTask: Task<Void, Never>?
     private var handoffTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
+    private var indexedOrigin: IndexedAudioOrigin?
     private var playTask: Task<Void, Never>?
     private var scheduledStart: (host: Double, hold: Double)?
     private var transitionMetadata: [String: TransitionTrackInput] = [:]
@@ -380,6 +381,7 @@ final class PlaybackController: ObservableObject {
 
     deinit {
         sleepTask?.cancel()
+        indexedOrigin?.stop()
         if let timeObserverA { deckA.removeTimeObserver(timeObserverA) }
         if let timeObserverB { deckB.removeTimeObserver(timeObserverB) }
     }
@@ -784,7 +786,9 @@ final class PlaybackController: ObservableObject {
             // Catalog lengths are whole seconds; the margin keeps the real tail audible.
             item.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds, preferredTimescale: 600)
         }
-        AudioEffects.shared.attach(to: item, track: track, automix: mixSettings.transitionMode == .automix)
+        if asset.url.host != "127.0.0.1" {
+            AudioEffects.shared.attach(to: item, track: track, automix: mixSettings.transitionMode == .automix)
+        }
         return item
     }
 
@@ -802,6 +806,8 @@ final class PlaybackController: ObservableObject {
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
         playTask?.cancel()
+        indexedOrigin?.stop()
+        indexedOrigin = nil
         cancelTransitionAndPreload()
         sampleListening(forceFlush: true)
         index = newIndex
@@ -822,6 +828,46 @@ final class PlaybackController: ObservableObject {
             return
         }
 
+        if autoplay, asset.url.scheme == YouTubeResourceLoader.scheme, canUseIndexedPlayback {
+            // Resolve off the UI thread. A pause or new selection cancels the pending item.
+            needsItem = true
+            activeItemObservation = nil
+            activeDeck.replaceCurrentItem(with: nil)
+            status = .loading
+            audioSession.activate()
+            refreshNowPlaying()
+            let stream = loader.stream(for: track.videoId)
+            playTask = Task { @MainActor [weak self] in
+                do {
+                    let prepared = try await IndexedAudioOrigin.prepare(stream)
+                    guard !Task.isCancelled, let self, self.current?.songId == track.songId else {
+                        prepared?.origin.stop()
+                        return
+                    }
+                    if let prepared, self.canUseIndexedPlayback {
+                        self.indexedOrigin = prepared.origin
+                        self.install(AVURLAsset(url: prepared.url), track: track, autoplay: true, fallback: asset)
+                    } else {
+                        prepared?.origin.stop()
+                        self.install(asset, track: track, autoplay: true)
+                    }
+                } catch {
+                    guard !Task.isCancelled, let self, self.current?.songId == track.songId else { return }
+                    self.needsItem = false
+                    self.fail(track)
+                }
+            }
+            return
+        }
+        install(asset, track: track, autoplay: autoplay)
+    }
+
+    private var canUseIndexedPlayback: Bool {
+        mixSettings.transitionMode == .off && !EqualizerSettings.shared.enabled && !EqualizerSettings.shared.normalizeVolume
+    }
+
+    private func install(_ asset: AVURLAsset, track: Track, autoplay: Bool, fallback: AVURLAsset? = nil) {
+        needsItem = false
         let item = makeItem(asset: asset, track: track, buffer: 30)
         activeDeck.volume = 1.0
         activeDeck.defaultRate = 1.0
@@ -831,7 +877,18 @@ final class PlaybackController: ObservableObject {
             let ready = item.status == .readyToPlay
             Task { @MainActor in
                 guard let self, self.activeDeck.currentItem === item else { return }
-                if failed { self.fail(track) }
+                if failed {
+                    // Only fall back for a local format/transport failure before playback.
+                    // Never re-resolve a denial or replay an already advancing track.
+                    if let fallback, let origin = self.indexedOrigin, !origin.upstreamFailed,
+                       item.currentTime().seconds <= 0 {
+                        origin.stop()
+                        self.indexedOrigin = nil
+                        self.install(fallback, track: track, autoplay: self.isPlaying)
+                    } else {
+                        self.fail(track)
+                    }
+                }
                 if ready { self.updateDuration(for: track, item: item) }
             }
         }

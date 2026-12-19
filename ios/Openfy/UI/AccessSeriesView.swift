@@ -41,7 +41,7 @@ struct AccessSeriesView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Se reproducirán unos tres segundos de cada canción por internet. La prueba se detiene ante el primer fallo. Tu cola y tu historial se conservan.")
+                    Text("Se reproducirán 35 segundos de la primera canción y tres de cada una de las demás por internet. La prueba se detiene ante el primer fallo. Tu cola y tu historial se conservan.")
                     if running {
                         Text(current).bold()
                         Button("Detener", role: .destructive) { worker?.cancel() }
@@ -91,7 +91,7 @@ struct AccessSeriesView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         report = "Openfy \(build) · iOS \(UIDevice.current.systemVersion)\nID / inicio ms / resultado\n"
         report += "Orden \(reverseOrder ? "inverso" : "normal"). Hitos desde la selección en ms. Duraciones de red en ms, TLS incluido en conexión. — indica dato no disponible.\n"
-        report += "Bloques por lectura (L). Posición+tamaño en bytes, inicio→fin y entrega a AVPlayer en ms. Recuperación desde el fallo hasta entregar el mismo tramo.\n"
+        report += "Bloques por lectura (L). Posición+tamaño en bytes, inicio→fin y entrega al cargador en ms. Los envíos HLS se indican aparte. Recuperación desde el fallo hasta entregar el mismo tramo.\n"
         let songs = reverseOrder ? Array(Self.songs.reversed()) : Self.songs
         for (index, song) in songs.enumerated() {
             let (id, title, artist) = song
@@ -125,32 +125,73 @@ struct AccessSeriesView: View {
             }
             let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
             asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-            let item = AVPlayerItem(asset: asset)
+            var origin: IndexedAudioOrigin?
+            var mode = "MP4"
+            var selected = asset
+            do {
+                if let prepared = try await IndexedAudioOrigin.prepare(loader.stream(for: id)) {
+                    origin = prepared.origin
+                    selected = AVURLAsset(url: prepared.url)
+                    mode = "HLS"
+                }
+            } catch {
+                if Task.isCancelled { report += "Interrumpida\n"; return }
+                let reason = await failure.code ?? "ERROR_AUDIO"
+                report += "\(id) / — / \(reason)\n\(trace.summary())\nProveedor: \(calls.drain())\n"
+                return
+            }
+            defer { origin?.stop() }
+            guard !Task.isCancelled, !playback.isPlaying else { report += "Interrumpida\n"; return }
+            var item = AVPlayerItem(asset: selected)
             item.preferredForwardBufferDuration = 30
             player.replaceCurrentItem(with: item)
             player.play()
             var first: Int?
+            var lastProgress = 0
+            var maxGap = 0
+            var previousTime = 0.0
+            let target = index == 0 ? 35.05 : 3.05
             var result = "TIEMPO_AGOTADO"
             while !Task.isCancelled {
                 let ms = trace.elapsed
                 if item.status == .readyToPlay { trace.mark(.ready, at: ms) }
                 if player.timeControlStatus == .playing { trace.mark(.playing, at: ms) }
                 if let reason = await failure.code { result = reason; break }
-                if item.status == .failed { result = "ERROR_AUDIO"; break }
+                if item.status == .failed {
+                    if first == nil, let current = origin, !current.upstreamFailed {
+                        current.stop()
+                        origin = nil
+                        mode = "MP4-respaldo"
+                        item = AVPlayerItem(asset: asset)
+                        item.preferredForwardBufferDuration = 30
+                        player.replaceCurrentItem(with: item)
+                        player.play()
+                        continue
+                    }
+                    result = "ERROR_AUDIO"
+                    break
+                }
                 let time = player.currentTime().seconds
                 if player.timeControlStatus == .playing && time.isFinite && time >= 0.02 {
-                    if first == nil { first = ms }
-                    if time >= 3.05 { result = "OK"; break }
+                    if first == nil { first = ms; lastProgress = ms }
+                    if time > previousTime {
+                        maxGap = max(maxGap, ms - lastProgress)
+                        previousTime = time
+                        lastProgress = ms
+                    }
+                    if time >= target { result = "OK"; break }
                 }
-                if ms > 35000 { break }
+                if ms > 35000 + Int(target * 1000) { break }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
+            let stalls = item.accessLog()?.events.reduce(0) { $0 + max(0, $1.numberOfStalls) }
+            let continuity = "ruta=\(mode) avanceMs=\(Int(previousTime * 1000)) intervaloMáximoMs=\(maxGap) cortesAV=\(stalls.map(String.init) ?? "—")"
             player.pause()
             player.replaceCurrentItem(with: nil)
             withExtendedLifetime(loader) {}
             if Task.isCancelled { report += "Interrumpida\n"; return }
             report += "\(id) / \(first.map { String($0) } ?? "—") / \(result)\n"
-            report += "\(trace.summary())\nProveedor: \(calls.drain())\n\n"
+            report += "\(trace.summary())\n\(continuity)\nProveedor: \(calls.drain())\n\n"
             if result != "OK" { return }
         }
         report += "Serie completa\n"

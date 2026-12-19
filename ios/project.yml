@@ -72,6 +72,10 @@ targets:
         CFBundleDevelopmentRegion: es
         LSRequiresIPhoneOS: true
         UIBackgroundModes: [audio]
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
         UIAppFonts:
           - inter_regular.ttf
           - inter_medium.ttf

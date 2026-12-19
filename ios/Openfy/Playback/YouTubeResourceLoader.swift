@@ -41,7 +41,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
     private let fetcher: Fetcher
     private let lock = NSLock()
     private static let headerSize: Int64 = 32 * 1024
-    private let trace: AudioStartupTrace?
+    let trace: AudioStartupTrace?
     private var header: Data?
     private var audio: ResolvedAudio?
     private var opening: Task<ResolvedAudio, Error>?
