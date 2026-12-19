@@ -64,6 +64,7 @@ struct SettingsView: View {
                 settingsSection("Personalización") {
                     NavigationLink {
                         PersonalizationView()
+                            .aboveOpenfyDock()
                             .toolbar(.visible, for: .navigationBar)
                     } label: {
                         settingsRow("Tema y colores", description: "\(themeStore.style.displayName) · \(themeStore.mode.displayName)", icon: "paintpalette.fill")
@@ -73,6 +74,7 @@ struct SettingsView: View {
 
                     NavigationLink {
                         PlaybackAppearanceView()
+                            .aboveOpenfyDock()
                             .toolbar(.visible, for: .navigationBar)
                     } label: {
                         settingsRow("Reproducción y apariencia", description: "Cola, movimiento y animaciones", icon: "play.rectangle")
@@ -81,6 +83,7 @@ struct SettingsView: View {
 
                     NavigationLink {
                         EqualizerView()
+                            .aboveOpenfyDock()
                             .toolbar(.visible, for: .navigationBar)
                     } label: {
                         settingsRow("Ecualizador", description: equalizerSummary, icon: "slider.vertical.3")
@@ -90,6 +93,7 @@ struct SettingsView: View {
 
                     NavigationLink {
                         TransitionsSettingsView()
+                            .aboveOpenfyDock()
                     } label: {
                         settingsRow("Transiciones", description: mixSettings.summaryText, icon: "waveform.path")
                     }
@@ -99,6 +103,7 @@ struct SettingsView: View {
                 settingsSection("Tu música") {
                     NavigationLink {
                         SpotifyImportView(onOpenSearch: onOpenSearch)
+                            .aboveOpenfyDock()
                     } label: {
                         settingsRow("Importar desde Spotify", description: "Trae tus canciones guardadas y playlists", icon: "arrow.down.doc")
                     }
@@ -108,6 +113,7 @@ struct SettingsView: View {
                 settingsSection("Sincronización") {
                     NavigationLink {
                         SyncSettingsView()
+                            .aboveOpenfyDock()
                     } label: {
                         settingsRow("Openfy en tu PC", description: syncSummary, icon: "desktopcomputer")
                     }
@@ -148,6 +154,7 @@ struct SettingsView: View {
                 settingsSection("Descubre") {
                     NavigationLink {
                         whatsNew
+                            .aboveOpenfyDock()
                             .toolbar(.visible, for: .navigationBar)
                     } label: {
                         settingsRow("Novedades", description: "Descubre lo que puedes hacer en Openfy", icon: "sparkles")

@@ -148,7 +148,6 @@ struct LocalCollectionView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .clipped()
         .background {
             if isTintedAlbum {
                 active.bg.ignoresSafeArea()
@@ -156,6 +155,7 @@ struct LocalCollectionView: View {
                 OpenfyScreenBackground()
             }
         }
+        .aboveOpenfyDock()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(

@@ -123,6 +123,7 @@ struct PlaylistDetailView: View {
             }
         }
         .background(OpenfyScreenBackground())
+        .aboveOpenfyDock()
         .navigationTitle(playlistName)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
@@ -315,7 +316,6 @@ struct PlaylistDetailView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .clipped()
     }
 
     // MARK: - Explicit Drag-to-Reorder Edit Mode

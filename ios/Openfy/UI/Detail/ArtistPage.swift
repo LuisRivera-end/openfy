@@ -12,7 +12,7 @@ struct ArtistDetailPage: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.openfyColors) private var colors
-    @Environment(\.openfyDockTop) private var dockTop
+    @Environment(\.openfyDockHeight) private var dockHeight
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -82,8 +82,6 @@ struct ArtistDetailPage: View {
 
         GeometryReader { proxy in
             let viewportWidth = max(1, proxy.size.width)
-            // A geometry-backed scroll view can extend below the navigation safe area.
-            let overlap = dockTop.map { max(0, proxy.frame(in: .global).maxY - $0) } ?? 0
 
             ScrollView {
                 VStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
@@ -100,7 +98,7 @@ struct ArtistDetailPage: View {
                     }
                 }
                 .frame(width: viewportWidth, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.xl + overlap)
+                .padding(.bottom, Theme.Spacing.xl + dockHeight)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("openfy.artist.content")
             }

@@ -29,7 +29,7 @@ struct RootView: View {
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
-    @State private var dockTop: CGFloat?
+    @State private var dockHeight: CGFloat = 0
     @State private var hasAppliedLaunchRoute = false
     @State private var detailSurfaces: [OpenfyTab: DetailSurface] = [:]
 
@@ -84,19 +84,17 @@ struct RootView: View {
 
     private var shell: some View {
         tabContent
-            .environment(\.openfyDockTop, isKeyboardVisible ? nil : dockTop)
+            .environment(\.openfyDockHeight, isKeyboardVisible ? 0 : dockHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Reserve the last row's scroll clearance while letting the page
-            // extend behind and between the two floating controls.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .bottom) {
                 bottomDock
                     .environment(\.openfyColors, dockColors)
                     .environment(\.colorScheme, dockColors.isDark ? .dark : .light)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.frame(in: .global).minY
-                    } action: { top in
-                        dockTop = top
+                        proxy.size.height
+                    } action: { height in
+                        dockHeight = height
                     }
                     .background {
                         if !dockColors.style.hasFloatingDock {
@@ -196,6 +194,7 @@ struct RootView: View {
                         popAll(in: tab)
                         selectTab(.search)
                     })
+                    .aboveOpenfyDock()
                     .toolbar(.hidden, for: .navigationBar)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         OpenfyPageHeader(
@@ -240,6 +239,7 @@ struct RootView: View {
                     onOpenSettings: { openSettings(in: tab) }
                 )
             }
+            .aboveOpenfyDock()
             .background(observer)
     }
 

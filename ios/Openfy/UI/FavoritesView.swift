@@ -129,7 +129,6 @@ struct FavoritesView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .clipped()
         .background {
             ZStack(alignment: .top) {
                 active.bg
@@ -142,6 +141,7 @@ struct FavoritesView: View {
             .ignoresSafeArea()
         }
         .detailSurface(active, darkChrome: false)
+        .aboveOpenfyDock()
         .navigationTitle("Tus favoritas")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
