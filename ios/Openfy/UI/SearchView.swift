@@ -12,6 +12,7 @@ struct SearchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var browsingVideos = false
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
 
@@ -63,32 +64,51 @@ struct SearchView: View {
 
     // MARK: - Category Chips Bar
 
-    /// Filter chips mirroring Android's search categories ("Todo", "Canciones", "Artistas", "Álbumes").
-    /// "Vídeos" remains hidden until Phase 7 introduces `.videos` to `SearchModel.Kind`.
     private var categoryChipsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.xs) {
-                ForEach(SearchModel.Kind.allCases) { kind in
-                    OpenfyPill(
-                        kind.title,
-                        variant: .filter(isSelected: search.kind == kind)
-                    ) {
-                        if search.kind != kind {
-                            if reduceMotion {
-                                search.kind = kind
-                            } else {
-                                withAnimation(.easeOut(duration: 0.16)) {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(SearchModel.Kind.allCases) { kind in
+                        OpenfyPill(
+                            kind.title,
+                            variant: .filter(isSelected: !browsingVideos && search.kind == kind)
+                        ) {
+                            browsingVideos = false
+                            if search.kind != kind {
+                                if reduceMotion {
                                     search.kind = kind
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        search.kind = kind
+                                    }
                                 }
                             }
                         }
                     }
+                    OpenfyPill("Vídeos", variant: .filter(isSelected: browsingVideos)) {
+                        browsingVideos = true
+                        if reduceMotion {
+                            proxy.scrollTo("openfy.search.videos", anchor: .trailing)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                proxy.scrollTo("openfy.search.videos", anchor: .trailing)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("openfy.search.videos")
+                    .id("openfy.search.videos")
+                }
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
+            }
+            .accessibilityIdentifier("openfy.search.categories")
+            .background(colors.usesSystemGlass ? Color.clear : colors.bg)
+            .onChange(of: search.trimmedQuery) { _, _ in
+                if browsingVideos {
+                    proxy.scrollTo("openfy.search.videos", anchor: .trailing)
                 }
             }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, colors.style == .clay ? Theme.Spacing.xs : 6)
         }
-        .background(colors.usesSystemGlass ? Color.clear : colors.bg)
     }
 
     // MARK: - Main Content
@@ -100,6 +120,16 @@ struct SearchView: View {
             emptyQueryView
         } else if trimmed.count < SearchModel.minimumQueryLength && search.submittedQuery.isEmpty {
             shortQueryState
+        } else if browsingVideos {
+            ScrollView {
+                MusicVideoResults(source: .search(trimmed)) {
+                    search.recordCurrentSearchIfNeeded()
+                }
+                .id(trimmed)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, Theme.Spacing.md)
+            }
+            .scrollDismissesKeyboard(.interactively)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {

@@ -44,6 +44,20 @@ struct ArtistDetailPage: View {
         return model.songs.contains(where: { SongRecord.youtubeId($0.videoId) == currentId })
     }
 
+    private var hasDownloadedArtistSong: Bool {
+        model.songs.contains { song in
+            let id = SongRecord.youtubeId(song.videoId)
+            return library.songsById[id]?.offlineReady == true
+                || library.downloads[id]?.downloadState == .ready
+        }
+    }
+
+    private var artistMotionAlbums: [String] {
+        (model.albums + model.singles)
+            .map(\.title)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     private var downloadablePopularSongs: [YouTubeSong] {
         model.songs.filter { song in
             let id = SongRecord.youtubeId(song.videoId)
@@ -210,6 +224,7 @@ struct ArtistDetailPage: View {
                         active.raised
                             .frame(width: viewportWidth, height: heroHeight)
                     } else {
+                        let artistName = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         Color.clear
                             .frame(width: viewportWidth, height: heroHeight)
                             .overlay {
@@ -217,6 +232,17 @@ struct ArtistDetailPage: View {
                                     source: heroSource,
                                     fallbackColor: active.artworkFallback
                                 )
+                            }
+                            .overlay {
+                                if !artistName.isEmpty {
+                                    MotionArtworkOverlay(
+                                        artist: artistName,
+                                        album: nil,
+                                        artistAlbums: artistMotionAlbums,
+                                        isPlaying: true,
+                                        isDownloaded: hasDownloadedArtistSong
+                                    )
+                                }
                             }
                             .clipped()
                     }
@@ -253,12 +279,25 @@ struct ArtistDetailPage: View {
                 .clipped()
             } else {
                 let portraitSize: CGFloat = viewportWidth < 340 ? 136 : 168
+                let artistName = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 ArtworkView(
                     source: model.artwork,
                     resolution: .sized(portraitSize),
                     cornerRadius: 0,
                     isCircular: true
                 )
+                .overlay {
+                    if !artistName.isEmpty {
+                        MotionArtworkOverlay(
+                            artist: artistName,
+                            album: nil,
+                            artistAlbums: artistMotionAlbums,
+                            isPlaying: true,
+                            isDownloaded: hasDownloadedArtistSong
+                        )
+                        .clipShape(Circle())
+                    }
+                }
                 .frame(width: portraitSize, height: portraitSize)
                 .shadow(
                     color: active.style == .minimal ? .clear : active.scrim.opacity(0.32),
@@ -553,7 +592,11 @@ struct ArtistDetailPage: View {
             releaseCarouselSection(title: "Singles y EPs", releases: model.singles, viewportWidth: viewportWidth)
         }
 
-        // 5. MARK: - Music Videos (Phase 7 insertion point — hidden until Phase 7)
+        // 5. Music videos
+        MusicVideoResults(source: .artist(artistId, width: viewportWidth))
+            .id(artistId)
+            .environment(\.openfyColors, active)
+            .frame(width: viewportWidth, alignment: .leading)
 
         // 6. Fans también escuchan
         if !model.similarArtists.isEmpty {

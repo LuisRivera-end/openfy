@@ -442,7 +442,7 @@ private struct SyncedLyricsListView: View {
 
         let color = isActive
             ? colors.text
-            : colors.text.opacity(isPast ? 0.36 : 0.50)
+            : colors.text.opacity(isPast ? 0.78 : 0.82)
         return Text(line.text)
             .foregroundStyle(color)
     }
@@ -456,7 +456,7 @@ private struct SyncedLyricsListView: View {
             } else if wordIndex == activeWordIndex {
                 segment.foregroundColor = colors.accentText
             } else {
-                segment.foregroundColor = colors.text.opacity(0.48)
+                segment.foregroundColor = colors.text.opacity(0.80)
             }
             attributed.append(segment)
         }

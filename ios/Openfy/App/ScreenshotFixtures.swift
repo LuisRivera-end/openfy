@@ -162,11 +162,22 @@ final class ScreenshotFixtures {
         )
     }
 
-    private static func fixtureCatalog() -> Catalog {
+    static func fixtureCatalog() -> Catalog {
         if let cachedFixtureCatalog {
             return cachedFixtureCatalog
         }
         let profile = makeWideArtistProfile()
+        let searchVideos = [
+            YouTubeSong(videoId: "4NRXx6U8ABQ", title: "Blinding Lights", artists: ["The Weeknd"],
+                        artwork: wideBannerURL, duration: 210, videoType: "OMV"),
+            YouTubeSong(videoId: "34Na4j8AVgA", title: "Starboy", artists: ["The Weeknd", "Daft Punk"],
+                        artwork: wideAlbumCoverURL, duration: 230, videoType: "OMV"),
+            YouTubeSong(videoId: "XXYlFuWEuKI", title: "Save Your Tears", artists: ["The Weeknd"],
+                        artwork: wideAvatarURL, duration: 215, videoType: "OMV"),
+            YouTubeSong(videoId: "fixtureV004", title: "Out of Time", artists: ["The Weeknd"],
+                        artwork: wideBannerURL, duration: 214, videoType: "OMV"),
+        ]
+        let searchJSON = String(decoding: (try? JSONEncoder().encode(searchVideos)) ?? Data("[]".utf8), as: UTF8.self)
         let credits = [
             YouTubeArtistRef(id: wideArtistId, name: wideArtistName),
             YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
@@ -187,9 +198,25 @@ final class ScreenshotFixtures {
                     polyfills: "",
                     iosPolyfills: "",
                     bundle: """
+                    const clips = \(searchJSON);
+                    const profile = \(profileJSON);
                     var openfy = {
+                      searchSuggestions: async function() { return []; },
+                      search: async function(p) {
+                        return { songs: clips, artists: [], albums: [], nextCursor: null };
+                      },
+                      searchVideos: async function(p) {
+                        if (p.query !== "The Weeknd") return { videos: [], nextCursor: null };
+                        return p.cursor === "more"
+                          ? { videos: clips.slice(3), nextCursor: null }
+                          : { videos: clips.slice(0, 3), nextCursor: "more" };
+                      },
+                      artistVideos: async function(p) {
+                        const videos = p.id === profile.id ? profile.topSongs.map(song => ({ ...song, videoType: "OMV" })) : [];
+                        return { videos, nextCursor: null };
+                      },
                       album: async function() { return \(albumJSON); },
-                      artist: async function() { return \(profileJSON); },
+                      artist: async function() { return profile; },
                       artistSongs: async function() { return { songs: [], nextCursor: null }; },
                       artistReleases: async function() { return { albums: [], nextCursor: null }; }
                     };
@@ -218,6 +245,9 @@ final class ScreenshotFixtures {
             return args[i + 1]
         }
         let theme = ThemeStore(defaults: defaults)
+        defaults.set("classic", forKey: "openfy.bigPictureStyle")
+        // A deterministic still image avoids live Apple Music lookups in screenshot runs.
+        defaults.set(false, forKey: "openfy.animatedArtwork")
         theme.select(style: ThemeStyle(rawValue: argument("-openfyTheme", fallback: "glass")) ?? .glass)
         theme.select(mode: ThemeMode(rawValue: argument("-openfyMode", fallback: "light")) ?? .light)
         let recent = RecentSearchesStore(defaults: defaults)
@@ -261,7 +291,9 @@ final class ScreenshotFixtures {
             var tracks: [Track] = []
             var ids: [String] = []
             let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
-            let localCovers = collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
+            let recap = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotRecap")
+            let localCovers = longTitle || recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
                 let artwork = localCovers || item.2 == "dQw4w9WgXcQ"
@@ -269,7 +301,7 @@ final class ScreenshotFixtures {
                     : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
                 let song = YouTubeSong(
                     videoId: item.2, title: item.0, artists: [item.1],
-                    album: collections ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
+                    album: (collections || recap) ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
                 )
                 let record = try library.saveRemote(song)
                 if index % 3 == 0 { try library.toggleFavorite(id: record.id) }
@@ -298,15 +330,68 @@ final class ScreenshotFixtures {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyy-MM-dd"
+            // Original fixture text with real per-word timing. The restored session is paused
+            // at 42 seconds, halfway through the central line in either Big Picture style.
+            let phrases = [
+                "Caen gotas en el mar", "Queda luz en la avenida", "Van los trenes hacia el sur",
+                "Baila la ciudad", "Sigue el pulso de la noche", "Vuelve a amanecer", "Ya se escucha el mar"
+            ]
+            let lines: [LyricsLine] = phrases.enumerated().map { index, phrase in
+                let start = 28.0 + Double(index) * 4
+                let tokens = phrase.split(separator: " ")
+                let step = 4.0 / Double(tokens.count)
+                let words: [LyricsWord] = tokens.enumerated().map { offset, token in
+                    let time = start + Double(offset) * step
+                    let text = String(token) + (offset + 1 == tokens.count ? "" : " ")
+                    return LyricsWord(time: time, text: text, end: time + step)
+                }
+                return LyricsLine(time: start, text: phrase, words: words, end: start + 4)
+            }
+            let encodedLines = String(decoding: try JSONEncoder().encode(lines), as: UTF8.self)
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let selectedIndex = longTitle ? 10 : 0
+            let lyricsID = tracks[selectedIndex].songId
             try database.writer.write { db in
+                try db.execute(sql: """
+                    INSERT INTO lyrics (id, status, plainText, lines, source, fetchedAt, expiresAt, format)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [
+                        lyricsID, LyricsStatus.synced.rawValue, phrases.joined(separator: "\n"), encodedLines,
+                        LyricsSource.embedded.rawValue, now, now + 86_400_000, LyricsResult.format
+                    ])
+                if recap {
+                    // Seed the last closed annual season in Mexico City, plus one older
+                    // listen so discoveries are eligible even on a fresh simulator.
+                    let calendar = Recap.calendar
+                    let now = Date()
+                    let year = calendar.component(.year, from: now) - (calendar.component(.month, from: now) == 12 ? 0 : 1)
+                    let genres = ["Pop", "Electrónica", "Reguetón", "Bachata", "Rock"]
+                    for index in 0...12 {
+                        let songID = ids[index]
+                        let date = calendar.date(from: DateComponents(
+                            year: index == 12 ? year - 1 : year, month: 11, day: index + 1, hour: 9 + index % 5
+                        ))!
+                        let day = ListeningClock.dayString(for: date)
+                        let plays = 14 - index
+                        let row = ListeningRecord(id: "recap-\(index)", songId: songID, day: day,
+                                                  listenedMs: Int64(plays * 204_000), plays: plays,
+                                                  lastPlayedAt: Int64(date.timeIntervalSince1970 * 1000))
+                        try row.insert(db)
+                        // YouTubeSong has no genres field, so attach fixture genres to
+                        // the persisted metadata without changing the transport type.
+                        try db.execute(sql: """
+                            UPDATE songs SET metadata = json_set(metadata, '$.genres', json_array(?))
+                            WHERE id = ?
+                            """, arguments: [genres[index % genres.count], songID])
+                    }
+                }
                 for day in 0..<30 {
                     let date = Date().addingTimeInterval(Double(-day * 86400))
                     let songId = ids[day % ids.count]
                     try db.execute(sql: "INSERT INTO listening (id, songId, day, listenedMs, plays, lastPlayedAt) VALUES (?, ?, ?, ?, ?, ?)", arguments: ["fixture-\(day)", songId, formatter.string(from: date), 180000, 1 + day % 5, Int64(date.timeIntervalSince1970 * 1000)])
                 }
             }
-            let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
-            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: longTitle ? 10 : 0, position: 42))
+            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: selectedIndex, position: 42))
         } catch {
             fatalError("Could not seed screenshot fixtures: \(error)")
         }

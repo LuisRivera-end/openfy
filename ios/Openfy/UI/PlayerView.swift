@@ -4,12 +4,16 @@ import UIKit
 struct PlayerView: View {
     var makeDetail: (@MainActor (DetailModel.Target) -> DetailModel)? = nil
     var onOpenBigPicture: (() -> Void)? = nil
+    var initialBigPicture: Bool = false
+    var initialBigPictureStyle: BigPictureStyle? = nil
+    var fixtureBigPictureLyrics: [LyricsLine]? = nil
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var mixSettings: MixSettings
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var search: SearchModel
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,6 +31,8 @@ struct PlayerView: View {
     @State private var notice: String?
     @State private var favoriteChanges = 0
     @State private var coverDragOffset: CGFloat = 0
+    @State private var showBigPicture = false
+    @State private var bigPictureHasOverlay = false
 
     private enum Mode { case art, lyrics, queue }
 
@@ -127,7 +133,13 @@ struct PlayerView: View {
                     .environment(\.openfyColors, playerColors)
                 }
             }
-            .allowsMediaRotation(playlistTarget == nil && !showEqualizer && !showOptionsMenu && shareTarget == nil)
+            .allowsMediaRotation(
+                playlistTarget == nil
+                && !showEqualizer
+                && !showOptionsMenu
+                && shareTarget == nil
+                && !bigPictureHasOverlay
+            )
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DetailModel.Target.self) { destination in
                 if let makeDetail {
@@ -169,6 +181,29 @@ struct PlayerView: View {
             Button("Aceptar", role: .cancel) {}
         } message: {
             Text(actionError ?? "")
+        }
+        .fullScreenCover(isPresented: $showBigPicture) {
+            BigPictureView(
+                makeDetail: makeDetail,
+                onDismiss: { showBigPicture = false },
+                initialStyle: initialBigPictureStyle,
+                fixtureLyrics: fixtureBigPictureLyrics,
+                managesOrientation: false,
+                onOverlayChange: { bigPictureHasOverlay = $0 }
+            )
+            .environment(\.openfyColors, colors)
+        }
+        .onAppear {
+            if initialBigPicture {
+                showBigPicture = true
+            }
+        }
+        .onChange(of: musicVideo.presentationID) { _, _ in
+            navigationPath.removeAll()
+            mode = .art
+        }
+        .onChange(of: musicVideo.isEnabled) { _, enabled in
+            if enabled { mode = .art }
         }
         .onChange(of: playback.shuffleMode) { _, value in
             notice = "Aleatorio: \(value.playerValue)"
@@ -356,6 +391,10 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
 
+            if playback.current?.source == "youtube" || musicVideo.isEnabled {
+                MusicVideoToggle()
+            }
+
             Button {
                 openOptionsMenu()
             } label: {
@@ -419,10 +458,36 @@ struct PlayerView: View {
         }
     }
 
+    @ViewBuilder
     private func artworkStage(_ track: Track) -> some View {
-        GeometryReader { bounds in
+        if musicVideo.isEnabled && !showBigPicture && navigationPath.isEmpty && !track.isLocal {
+            MusicVideoStage()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            coverStage(track)
+        }
+    }
+
+    private func coverStage(_ track: Track) -> some View {
+        let primaryArtist = track.artists.first ?? track.artistLine
+        let isDownloaded = track.isLocal
+            || library.songsById[track.songId]?.offlineReady == true
+            || library.downloads[track.songId]?.downloadState == .ready
+
+        return GeometryReader { bounds in
             let side = max(0, min(bounds.size.height - 20, bounds.size.width * 0.92))
             ArtworkView(source: track.artwork, resolution: .large, cornerRadius: playerColors.radii.player)
+                .overlay {
+                    if !primaryArtist.isEmpty {
+                        MotionArtworkOverlay(
+                            artist: primaryArtist,
+                            album: track.album,
+                            isPlaying: playback.isPlaying && !showBigPicture,
+                            isDownloaded: isDownloaded
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: playerColors.radii.player, style: .continuous))
+                    }
+                }
                 .frame(width: side, height: side)
                 .shadow(color: playerColors.scrim.opacity(0.38), radius: 18, x: 0, y: 8)
                 .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
@@ -678,17 +743,22 @@ struct PlayerView: View {
 
             actionToggleButton(.lyrics, title: "Letras", symbol: "quote.bubble")
 
-            if let onOpenBigPicture {
-                Button(action: onOpenBigPicture) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(playerColors.text)
-                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                        .contentShape(Circle())
+            Button {
+                if let onOpenBigPicture {
+                    onOpenBigPicture()
+                } else {
+                    showBigPicture = true
                 }
-                .buttonStyle(OpenfyPressButtonStyle())
-                .accessibilityLabel("Big Picture")
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Circle())
             }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .accessibilityLabel("Big Picture")
+            .accessibilityIdentifier("openfy.player.bigPicture")
 
             actionToggleButton(.queue, title: "Cola", symbol: "list.bullet")
         }

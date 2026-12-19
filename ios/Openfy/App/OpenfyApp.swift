@@ -6,6 +6,7 @@ import UIKit
 final class AppServices {
     let runtime: ProviderRuntime
     let catalog: Catalog
+    let musicVideo: MusicVideoPlayer
     let database: LibraryDatabase
     let filesRoot: URL
     let library: LibraryRepository
@@ -29,8 +30,11 @@ final class AppServices {
     init() {
         runtime = ProviderRuntime()
         catalog = Catalog(runtime: runtime)
-
         let fixtures = ScreenshotFixtures.active ? ScreenshotFixtures() : nil
+        musicVideo = MusicVideoPlayer(
+            catalog: fixtures == nil ? catalog : ScreenshotFixtures.fixtureCatalog(),
+            defaults: fixtures?.defaults ?? .standard
+        )
         preferencesDefaults = fixtures?.defaults ?? .standard
         if fixtures != nil {
             database = try! LibraryDatabase.inMemory()
@@ -66,7 +70,8 @@ final class AppServices {
             mixSettings: mixSettings,
             mixStore: mixStore
         )
-        search = SearchModel(catalog: catalog, recentSearches: fixtures.map { RecentSearchesStore(defaults: $0.defaults) })
+        let useVideoFixtures = fixtures != nil && ProcessInfo.processInfo.arguments.contains("-openfyScreenshotVideos")
+        search = SearchModel(catalog: useVideoFixtures ? ScreenshotFixtures.fixtureCatalog() : catalog, recentSearches: fixtures.map { RecentSearchesStore(defaults: $0.defaults) })
         themeStore = ThemeStore(defaults: fixtures?.defaults ?? .standard)
 
         let providerRuntime = runtime
@@ -116,6 +121,7 @@ struct OpenfyApp: App {
                     .environmentObject(services.playback)
                     .environmentObject(services.mixSettings)
                     .environmentObject(services.search)
+                    .environmentObject(services.musicVideo)
                     .environmentObject(services.library)
                     .environmentObject(services.downloads)
                     .environmentObject(services.lyrics)

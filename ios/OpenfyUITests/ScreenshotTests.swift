@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class ScreenshotTests: XCTestCase {
     private enum ShellID {
@@ -129,9 +130,15 @@ final class ScreenshotTests: XCTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
             let lines = app.debugDescription.components(separatedBy: .newlines)
-            let shell = lines.filter { $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") }
+            let videoAndArtist = lines.filter {
+                $0.contains("openfy.video.") || $0.contains("openfy.search.video")
+                    || $0.contains("openfy.search.categories") || $0.contains("openfy.artist.")
+            }
+            let shell = lines.filter {
+                $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") || $0.contains("openfy.bigPicture.")
+            }
             let controls = lines.filter { $0.contains("NavigationBar") || $0.contains("Button,") }
-            let summary = (shell + controls)
+            let summary = (videoAndArtist + shell + controls)
                 .prefix(50)
                 .map { String($0.prefix(240)) }
                 .joined(separator: "\n")
@@ -296,6 +303,83 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
+        func captureBigPicture() {
+            guard tapLabel("Big Picture") else { return }
+            let device = XCUIDevice.shared
+            defer { device.orientation = .portrait }
+            let classic = app.descendants(matching: .any).matching(identifier: "openfy.bigPicture.classic.lyrics").firstMatch
+            let scenes = app.descendants(matching: .any).matching(identifier: "openfy.bigPicture.scenes.lyrics").firstMatch
+            let style = app.buttons["openfy.bigPicture.style"]
+
+            func capture(_ name: String, lyrics: XCUIElement, landscape: Bool) -> Bool {
+                device.orientation = landscape ? .landscapeLeft : .portrait
+                let window = app.windows.firstMatch
+                guard waitUntil({
+                    guard window.exists, lyrics.exists else { return false }
+                    let bounds = window.frame
+                    let correctOrientation = landscape ? bounds.width > bounds.height : bounds.height > bounds.width
+                    return correctOrientation && !lyrics.frame.isEmpty && bounds.intersects(lyrics.frame)
+                }) else {
+                    failRequired("Falta la letra sincronizada o la orientación de \(name)")
+                    return false
+                }
+                if landscape {
+                    Thread.sleep(forTimeInterval: 1.2)
+                    let screenshot = XCUIScreen.main.screenshot()
+                    let source = screenshot.image
+                    let sourceSize = source.size
+                    guard sourceSize.width > 0, sourceSize.height > 0 else {
+                        failRequired("La captura de pantalla de \(name) está vacía")
+                        return false
+                    }
+                    let rotated = sourceSize.height > sourceSize.width
+                    let outputSize = rotated
+                        ? CGSize(width: sourceSize.height, height: sourceSize.width)
+                        : sourceSize
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = source.scale
+                    let image = UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
+                        if rotated {
+                            context.cgContext.translateBy(x: 0, y: outputSize.height)
+                            context.cgContext.rotate(by: -.pi / 2)
+                        }
+                        source.draw(in: CGRect(origin: .zero, size: sourceSize))
+                    }
+                    guard let pixels = image.cgImage,
+                          pixels.width > pixels.height,
+                          abs(CGFloat(pixels.width) / CGFloat(pixels.height)
+                              - window.frame.width / window.frame.height) < 0.08 else {
+                        failRequired("Dimensiones inesperadas en \(name): \(outputSize), ventana: \(window.frame)")
+                        return false
+                    }
+                    guard let png = image.pngData() else {
+                        failRequired("No se pudo codificar la captura de \(name)")
+                        return false
+                    }
+                    let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                    attachment.name = "\(name)-\(theme)-\(mode)"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                } else {
+                    shot(name, anchor: lyrics)
+                }
+                return true
+            }
+
+            guard capture("34-big-picture-clasico-vertical", lyrics: classic, landscape: false),
+                  capture("35-big-picture-clasico-horizontal", lyrics: classic, landscape: true) else { return }
+            // The controls disappear after inactivity. Wake them without touching the transport.
+            if !style.exists || !style.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            }
+            guard tap(style, named: "Estilo de Big Picture") else { return }
+            if !scenes.waitForExistence(timeout: 2) && app.buttons["Escenas"].exists {
+                guard tapLabel("Escenas") else { return }
+            }
+            guard capture("37-big-picture-escenas-horizontal", lyrics: scenes, landscape: true) else { return }
+            _ = capture("36-big-picture-escenas-vertical", lyrics: scenes, landscape: false)
+        }
+
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
         requireMiniPlayer(context: "Inicio")
@@ -377,12 +461,41 @@ final class ScreenshotTests: XCTestCase {
             requireWithinWidth(app.navigationBars["GYM"], named: "Cabecera de GYM")
         }
 
-        // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
-        launch()
+        // 4. The same isolated launch covers rankings and the complete annual story.
+        launch(extraArguments: ["-openfyScreenshotRecap"])
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
            tap(byIdentifier(ShellID.mostPlayed), named: "Más reproducidas en Biblioteca") {
             shot("08-mas-reproducidas", anchor: app.navigationBars["Más reproducidas"])
             requireWithinWidth(app.navigationBars["Más reproducidas"], named: "Cabecera de Más reproducidas")
+            for (period, capture) in [
+                ("sevenDays", "41-ranking-7-dias"), ("thirtyDays", "42-ranking-30-dias"),
+                ("thisYear", "43-ranking-este-ano"), ("all", "44-ranking-todo")
+            ] {
+                let chip = app.buttons["openfy.ranking.period.\(period)"]
+                guard tap(chip, named: "Periodo \(period)") else { break }
+                guard waitUntil({ chip.exists && chip.isSelected }) else {
+                    failRequired("El periodo \(period) no quedó seleccionado")
+                    break
+                }
+                let loaded = app.descendants(matching: .any)
+                    .matching(identifier: "openfy.ranking.loaded.\(period)").firstMatch
+                shot(capture, anchor: loaded)
+            }
+            if tap(app.buttons["openfy.recap.open"], named: "Abrir Recap anual") {
+                let cards = [
+                    "intro", "minutes", "topTrack", "topTracks", "topArtist", "topArtists",
+                    "topAlbum", "topAlbums", "topGenres", "hour", "weekday", "streak", "discoveries", "summary"
+                ]
+                for (index, card) in cards.enumerated() {
+                    if index > 0 && !tap(app.buttons["openfy.recap.next"], named: "Avanzar a \(card)") { break }
+                    let stage = app.descendants(matching: .any).matching(identifier: "openfy.recap.slide.\(card)").firstMatch
+                    guard stage.waitForExistence(timeout: 8), stage.frame.intersects(app.frame) else {
+                        failRequired("No se ve la tarjeta \(card) del Recap")
+                        break
+                    }
+                    shot("\(45 + index)-recap-\(card.lowercased())", anchor: stage)
+                }
+            }
         }
 
         // 5. Both grids and populated downloads share one isolated launch.
@@ -482,6 +595,7 @@ final class ScreenshotTests: XCTestCase {
                 "19-reproductor-titulo-largo",
                 anchor: element("Flower In A Hurricane [From GTAVI: Original Score]")
             )
+            captureBigPicture()
         }
 
         // 9. Isolated artist walkthrough with wide banner photo and long title
@@ -492,6 +606,24 @@ final class ScreenshotTests: XCTestCase {
         requireWithinWidth(app.staticTexts["openfy.artist.loadedTitle"], named: "Nombre del artista")
         for action in ["Reproducir", "Aleatorio"] {
             requireWithinWidth(app.buttons[action].firstMatch, named: "\(action) en artista")
+        }
+        let artistClip = app.buttons["openfy.artist.video.fixtureW001"]
+        let viewport = app.windows.firstMatch.frame
+        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.72))
+        let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.40))
+        func visibleArtistClip() -> Bool {
+            guard artistClip.exists, artistClip.isHittable else { return false }
+            let frame = artistClip.frame
+            return !frame.isEmpty && frame.minY > viewport.minY + 60 && frame.maxY < viewport.maxY - 140
+        }
+        for _ in 0..<12 {
+            if visibleArtistClip() { break }
+            dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.12)
+        }
+        if visibleArtistClip() {
+            shot("39-artista-videos", anchor: artistClip)
+        } else {
+            failRequired("El carrusel de vídeos no quedó visible en la página de artista")
         }
 
         launch(extraArguments: ["-openfyComponentGallery"])
@@ -509,6 +641,60 @@ final class ScreenshotTests: XCTestCase {
            tap(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca") {
             shot("29-favoritas", anchor: app.navigationBars["Tus favoritas"])
             requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
+        }
+
+        // 11. Exercise the real search-to-player route, using the bundled simulator clip.
+        launch(extraArguments: ["-openfyScreenshotVideos"])
+        if tapTab(ShellID.tabSearch, named: "Buscar") {
+            let videos = app.buttons["openfy.search.videos"]
+            let categories = app.descendants(matching: .any).matching(identifier: "openfy.search.categories").firstMatch
+            let videosVisible: Bool = {
+                guard categories.waitForExistence(timeout: 8) else { return false }
+                let window = app.windows.firstMatch
+                func isVisible() -> Bool {
+                    guard window.exists, categories.exists, videos.exists else { return false }
+                    let frame = videos.frame
+                    let windowFrame = window.frame
+                    let categoriesFrame = categories.frame
+                    guard !frame.isEmpty, !windowFrame.isEmpty, !categoriesFrame.isEmpty else { return false }
+                    let center = CGPoint(x: frame.midX, y: frame.midY)
+                    return frame.minX >= windowFrame.minX && frame.maxX <= windowFrame.maxX
+                        && windowFrame.contains(center) && categoriesFrame.contains(center)
+                }
+                for _ in 0..<12 {
+                    if waitUntil(timeout: 1, { isVisible() }) { return true }
+                    guard window.exists, categories.exists, videos.exists else { continue }
+                    let windowFrame = window.frame
+                    let frame = videos.frame
+                    guard !windowFrame.isEmpty, !frame.isEmpty else { continue }
+                    let y = (frame.midY - windowFrame.minY) / windowFrame.height
+                    guard y >= 0, y <= 1 else { continue }
+                    let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: y))
+                    let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y))
+                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
+                }
+                return waitUntil(timeout: 1, { isVisible() })
+            }()
+            if !videosVisible {
+                failRequired("El botón Vídeos no quedó visible en el carrusel de categorías")
+            } else if tap(videos, named: "Vídeos en Buscar"),
+               tapLabel("Buscar The Weeknd") {
+                let clip = app.buttons["openfy.search.video.4NRXx6U8ABQ"]
+                if waitUntil({ videos.exists && videos.isSelected && clip.exists && clip.isHittable }) {
+                    shot("38-buscar-videos", anchor: clip)
+                    if tap(clip, named: "Blinding Lights en Vídeos") {
+                        let frame = app.descendants(matching: .any).matching(identifier: "openfy.video.playing").firstMatch
+                        if waitUntil(timeout: 20, { frame.exists && !frame.frame.isEmpty }) {
+                            shot("40-reproductor-video", anchor: frame)
+                            requireWithinWidth(frame, named: "Fotograma del vídeo")
+                        } else {
+                            failRequired("El vídeo elegido no mostró su primer fotograma")
+                        }
+                    }
+                } else {
+                    failRequired("Faltan la categoría Vídeos seleccionada o su primer resultado")
+                }
+            }
         }
     }
 }

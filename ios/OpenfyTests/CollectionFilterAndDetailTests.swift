@@ -437,6 +437,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
                 globalThis.openfy = {
                   artist: async () => (\(profileJSON)),
                   album: async () => (\(albumJSON)),
+                  artistVideos: async () => ({ videos: [], nextCursor: null }),
                   artistSongs: async () => ({ songs: [], nextCursor: null })
                 };
                 """
@@ -464,6 +465,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         let artistView = NavigationStack {
             DetailView(model: artistModel)
         }
+        .environmentObject(MusicVideoPlayer(catalog: catalog, defaults: defaults))
         .environmentObject(playback)
         .environmentObject(recents)
         .environmentObject(library)
