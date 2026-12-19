@@ -13,6 +13,7 @@ struct AlbumDetailPage: View {
     @EnvironmentObject private var downloads: DownloadManager
     @ObservedObject private var keptAlbums = AlbumKeepDownloadedStore.shared
     @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyDockTop) private var dockTop
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -117,6 +118,8 @@ struct AlbumDetailPage: View {
 
         GeometryReader { proxy in
             let viewportWidth = max(1, proxy.size.width)
+            // A geometry-backed scroll view can extend below the navigation safe area.
+            let overlap = dockTop.map { max(0, proxy.frame(in: .global).maxY - $0) } ?? 0
 
             ScrollView {
                 VStack(alignment: .leading, spacing: OpenfyLayout.itemGap) {
@@ -133,7 +136,7 @@ struct AlbumDetailPage: View {
                     }
                 }
                 .frame(width: viewportWidth, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.xl)
+                .padding(.bottom, Theme.Spacing.xl + overlap)
             }
             .scrollDismissesKeyboard(.interactively)
             .clipped()
