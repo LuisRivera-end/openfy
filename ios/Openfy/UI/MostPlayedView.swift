@@ -221,6 +221,7 @@ struct MostPlayedView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(OpenfyScreenBackground())
+        .aboveOpenfyDock()
         .navigationTitle("Más reproducidas")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(

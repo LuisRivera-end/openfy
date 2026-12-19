@@ -24,15 +24,29 @@ enum OpenfyShellIdentifiers {
     static let miniPlayerNext = "openfy.shell.miniPlayer.next"
 }
 
-private enum DockTopKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
+private enum DockHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
 }
 
 extension EnvironmentValues {
-    var openfyDockTop: CGFloat? {
-        get { self[DockTopKey.self] }
-        set { self[DockTopKey.self] = newValue }
+    var openfyDockHeight: CGFloat {
+        get { self[DockHeightKey.self] }
+        set { self[DockHeightKey.self] = newValue }
     }
+}
+
+// Apply clearance inside the destination. NavigationStack can discard an
+// inset placed outside it when it installs a new hosting controller.
+private struct DockClearance: ViewModifier {
+    @Environment(\.openfyDockHeight) private var height
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, height)
+    }
+}
+
+extension View {
+    func aboveOpenfyDock() -> some View { modifier(DockClearance()) }
 }
 
 extension ThemeStyle {
