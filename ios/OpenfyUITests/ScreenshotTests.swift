@@ -40,7 +40,9 @@ final class ScreenshotTests: XCTestCase {
             }
             capture("28-album")
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.70))
-            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.18)))
+            for _ in 0..<3 {
+                start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.18)))
+            }
             capture("28-album-final")
             let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Brisa Costera")).firstMatch
             XCTAssertTrue(last.waitForExistence(timeout: 5))
