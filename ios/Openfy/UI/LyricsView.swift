@@ -411,7 +411,7 @@ private struct SyncedLyricsListView: View {
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
                     .shadow(
-                        color: (!reduceMotion && isActive) ? colors.text.opacity(0.34) : .clear,
+                        color: (!reduceMotion && isActive && line.words.isEmpty) ? colors.text.opacity(0.34) : .clear,
                         radius: 10,
                         x: 0,
                         y: 0
@@ -428,40 +428,59 @@ private struct SyncedLyricsListView: View {
         }
     }
 
-    private func lineText(index: Int, line: LyricsLine, isActive: Bool, isPast: Bool) -> Text {
+    @ViewBuilder
+    private func lineText(index: Int, line: LyricsLine, isActive: Bool, isPast: Bool) -> some View {
         if isActive && !line.words.isEmpty {
-            let nextLineTime = lines[(index + 1)...].first(where: { $0.time > line.time })?.time
-            if let activeWord = activeLyricsWord(line: line, nextLineTime: nextLineTime, time: currentTime),
-               activeWord.index >= 0 {
-                return wordHighlightedText(line: line, activeWordIndex: activeWord.index)
+            let next = lines[(index + 1)...].first(where: { $0.time > line.time })?.time
+            if let word = activeLyricsWord(line: line, nextLineTime: next, time: currentTime), word.index >= 0 {
+                let layers = highlightedWords(line, current: word)
+                Text(layers.text)
+                    .background(alignment: .leading) {
+                        if !reduceMotion {
+                            Text(layers.glow)
+                                .blur(radius: 5)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            } else {
+                Text(line.text).foregroundStyle(colors.text)
             }
-            // Keep the full active line bright even when paused right before its first word timestamp.
-            return Text(line.text)
-                .foregroundStyle(colors.text)
+        } else {
+            Text(line.text)
+                .foregroundStyle(isActive ? colors.text : colors.text.opacity(isPast ? 0.64 : 0.68))
         }
-
-        let color = isActive
-            ? colors.text
-            : colors.text.opacity(isPast ? 0.78 : 0.82)
-        return Text(line.text)
-            .foregroundStyle(color)
     }
 
-    private func wordHighlightedText(line: LyricsLine, activeWordIndex: Int) -> Text {
-        var attributed = AttributedString()
-        for (wordIndex, word) in line.words.enumerated() {
-            var segment = AttributedString(word.text)
-            if wordIndex < activeWordIndex {
-                let distance = activeWordIndex - wordIndex
-                segment.foregroundColor = colors.text.opacity(reduceMotion ? 1 : max(0.80, 1 - Double(distance) * 0.055))
-            } else if wordIndex == activeWordIndex {
-                segment.foregroundColor = colors.isDark ? .white : colors.text
-            } else {
-                segment.foregroundColor = colors.text.opacity(0.62)
+    // Keep identical line breaks in both layers. Only the sung part casts a glow.
+    private func highlightedWords(_ line: LyricsLine, current: ActiveLyricsWord)
+        -> (text: AttributedString, glow: AttributedString) {
+        let ink = colors.isDark ? Color.white : colors.text
+        var text = AttributedString()
+        var glow = AttributedString()
+        func append(_ string: String, light: Double, halo: Double) {
+            var part = AttributedString(string)
+            part.foregroundColor = ink.opacity(light)
+            text.append(part)
+            if !reduceMotion {
+                part.foregroundColor = ink.opacity(halo)
+                glow.append(part)
             }
-            attributed.append(segment)
         }
-        return Text(attributed)
+        for (index, word) in line.words.enumerated() {
+            if index == current.index && !reduceMotion {
+                let length = max(1, word.text.trimmingCharacters(in: .whitespaces).count)
+                let cursor = current.progress * Double(length)
+                for (offset, character) in word.text.enumerated() {
+                    let amount = min(1, max(0, cursor - Double(offset)))
+                    append(String(character), light: 0.64 + 0.36 * amount, halo: 0.72 * amount)
+                }
+            } else if index <= current.index {
+                append(word.text, light: 1, halo: 0.24)
+            } else {
+                append(word.text, light: 0.60, halo: 0)
+            }
+        }
+        return (text, glow)
     }
 
     private func scrollToActive(using proxy: ScrollViewProxy, animated: Bool) {

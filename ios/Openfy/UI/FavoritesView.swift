@@ -141,7 +141,7 @@ struct FavoritesView: View {
             }
             .ignoresSafeArea()
         }
-        .detailSurface(active)
+        .detailSurface(active, darkChrome: false)
         .navigationTitle("Tus favoritas")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(

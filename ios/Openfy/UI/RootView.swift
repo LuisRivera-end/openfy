@@ -12,6 +12,7 @@ struct RootView: View {
     let makeDetail: @MainActor (DetailModel.Target) -> DetailModel
     let libraryWarning: String?
 
+    @EnvironmentObject private var themeStore: ThemeStore
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @Environment(\.openfyColors) private var colors
@@ -42,8 +43,10 @@ struct RootView: View {
     var body: some View {
         if ScreenshotFixtures.active && ProcessInfo.processInfo.arguments.contains("-openfyComponentGallery") {
             NavigationStack { ComponentsGallery() }
+                .preferredColorScheme(themeStore.preferredColorScheme)
         } else {
             shell
+                .preferredColorScheme(detailSurfaces[selectedTab]?.darkChrome == true ? .dark : themeStore.preferredColorScheme)
         }
     }
 
@@ -351,6 +354,7 @@ struct RootView: View {
 // The identity prevents an outgoing page from clearing the incoming page's tint.
 private struct DetailSurface: Equatable {
     let id: UUID
+    let darkChrome: Bool
     let colors: OpenfyColors
     let bottom: Color
 }
@@ -369,11 +373,12 @@ private extension EnvironmentValues {
 private struct DetailSurfaceModifier: ViewModifier {
     @Environment(\.reportDetailSurface) private var report
     @State private var id = UUID()
+    let darkChrome: Bool
     let colors: OpenfyColors
     let bottom: Color
 
     func body(content: Content) -> some View {
-        let surface = DetailSurface(id: id, colors: colors, bottom: bottom)
+        let surface = DetailSurface(id: id, darkChrome: darkChrome, colors: colors, bottom: bottom)
         content
             .onAppear { report(id, surface) }
             .onChange(of: surface) { _, value in report(id, value) }
@@ -382,7 +387,7 @@ private struct DetailSurfaceModifier: ViewModifier {
 }
 
 extension View {
-    func detailSurface(_ colors: OpenfyColors, bottom: Color? = nil) -> some View {
-        modifier(DetailSurfaceModifier(colors: colors, bottom: bottom ?? colors.bg))
+    func detailSurface(_ colors: OpenfyColors, bottom: Color? = nil, darkChrome: Bool = true) -> some View {
+        modifier(DetailSurfaceModifier(darkChrome: darkChrome, colors: colors, bottom: bottom ?? colors.bg))
     }
 }

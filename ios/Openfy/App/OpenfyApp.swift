@@ -169,7 +169,6 @@ private struct ThemeHostView<Content: View>: View {
                     transaction.disablesAnimations = true
                 }
             }
-            .preferredColorScheme(themeStore.preferredColorScheme)
             .tint(colors.accentText)
             .onAppear {
                 themeStore.mode.applyToActiveWindows()
