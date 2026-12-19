@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import backup from '../fixtures/library-backup.json' with { type: 'json' }
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
 async function exportSession(page: Page, path?: string) {
@@ -10,6 +11,22 @@ async function exportSession(page: Page, path?: string) {
   for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
   return JSON.parse(Buffer.concat(chunks).toString())
 }
+
+test('merges a mobile library twice without duplicates and exports songs outside the queue', async ({ page }) => {
+  await page.goto('/settings/windows-app')
+  const input = page.locator('input[type="file"][accept=".json,application/json"]')
+  for (let i = 0; i < 2; i++) {
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/library-backup'))
+    await input.setInputFiles({ name: 'library.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
+    expect((await saved).ok()).toBeTruthy()
+  }
+  await page.reload()
+  await expect.poll(async () => (await exportSession(page)).library.favorites).toContain('youtube:backup00001')
+  const { library } = await exportSession(page)
+  expect(library.playlists.filter((list: { id: string }) => list.id === backup.library.playlists[0]!.id)).toEqual(backup.library.playlists)
+  expect(library.songs).toEqual(expect.arrayContaining(backup.library.songs))
+  expect(library.favorites).not.toContain('youtube:backup00002')
+})
 
 for (const previous of [null, 'false', 'true']) {
   test(`migrates the ${previous ?? 'absent'} design preference and round-trips an old session`, async ({ page }, info) => {

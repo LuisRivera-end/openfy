@@ -7,6 +7,12 @@ using Xunit;
 
 namespace Openfy.Tests;
 
+// SessionDiagnosticsResetBothFilesAndRemoveUrlSecrets replaces the process-wide
+// log directory. Startup and HTTP tests also write there during their runs.
+[CollectionDefinition("Session diagnostics", DisableParallelization = true)]
+public sealed class SessionDiagnosticsCollection { }
+
+[Collection("Session diagnostics")]
 public class CoreTests
 {
     [Theory]

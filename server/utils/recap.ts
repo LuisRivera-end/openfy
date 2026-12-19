@@ -14,12 +14,15 @@ import { validArtistId } from './music-normalize'
 
 // Invalidated by any ingest, a new local day (a month can close overnight) and every 10 minutes (library metadata such as genres).
 const cache = new Map<string, RecapSummary | RecapPeriods | null>()
+let cacheVersion = ''
 function cached<T extends RecapSummary | RecapPeriods | null>(key: string, now: number, build: () => T): T {
-  const full = `${listeningGeneration()}|${listeningDay(now)}|${Math.floor(now / 600000)}|${key}`
-  if (cache.has(full)) return cache.get(full) as T
+  const version = `${listeningGeneration()}|${listeningDay(now)}|${Math.floor(now / 600000)}`
+  // Older generations can never be reused after a listening checkpoint.
+  if (version !== cacheVersion) { cache.clear(); cacheVersion = version }
+  if (cache.has(key)) return cache.get(key) as T
   if (cache.size > 64) cache.clear()
   const value = build()
-  cache.set(full, value)
+  cache.set(key, value)
   return value
 }
 

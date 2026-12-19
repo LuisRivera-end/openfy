@@ -1943,11 +1943,18 @@ ext) or at the end of the queue. Per device. */
   async function importSession(file: File) {
     try {
       const report = JSON.parse(await file.text()), snapshot = report?.playback ?? report
+      const restoreLibrary = async () => {
+        if (!report.library) return
+        await $fetch('/api/library-backup', { method: 'POST', body: report.library, retry: 0 })
+        await library.refresh()
+      }
+      if (report.library && report.playback == null) return await restoreLibrary()
       if (!Array.isArray(snapshot?.queue) || !Number.isInteger(snapshot.index) || !Number.isFinite(snapshot.position) ||
         !Number.isFinite(snapshot.volume) || !['off', 'all', 'one'].includes(snapshot.repeat) ||
         (snapshot.version !== undefined && ![2,3].includes(snapshot.version))) throw Error()
       if (snapshot.queue.some((entry: PlaybackEntry | string) => typeof entry === 'string' ? snapshot.version !== undefined :
         !entry || !snapshot.version || (entry.source === 'local' ? !entry.trackId : entry.source !== 'youtube' || !entry.song?.videoId))) throw Error()
+      await restoreLibrary()
       await restoreSession(snapshot)
       if (typeof report.preferences?.effects === 'boolean') appearance.effects = report.preferences.effects
       // Older sessions have no theme fields or use the closed lilac-* ids; unknown values keep the current choice.
@@ -1960,7 +1967,12 @@ ext) or at the end of the queue. Per device. */
   }
   async function exportDesktopSession() {
     await savePlayback()
-    const report = { version: 1, exportedAt: new Date().toISOString(),
+    const playlists = library.playlists.map(({ id, name, trackIds }) => ({ id, name, trackIds }))
+    const favorites = [...library.tracks.filter(t => t.favorite).map(t => t.id),
+      ...library.youtubeSongs.filter(s => s.favorite).map(s => 'youtube:' + s.song.videoId)]
+    const ids = new Set([...favorites, ...playlists.flatMap(p => p.trackIds)])
+    const songs = library.youtubeSongs.filter(s => ids.has('youtube:' + s.song.videoId)).map(s => s.song)
+    const report = { version: 1, library: { favorites, playlists, songs }, exportedAt: new Date().toISOString(),
       playback: await readLocal<PlaybackSnapshotV3>('playback'),
       preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode, themeColors: appearance.themeColors } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))

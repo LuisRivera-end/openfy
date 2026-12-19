@@ -42,6 +42,10 @@ Al editar o modificar cualquier elemento (componente, estilo, store, servidor, s
 - Dependencias de npm: después de cambiar `package.json` o `package-lock.json`, compila y ejecuta la suite e2e completa de Chromium (`npx playwright test --project=chromium`).
 - Nativo .NET: `dotnet test desktop/Openfy.Tests -c Release` con el SDK privado. En los contratos compartidos, cambia TypeScript, .NET, Android y el fixture juntos, y pasa Vitest y xUnit.
 - Android: las pruebas unitarias de Gradle del módulo afectado.
+- iOS: ejecuta las pruebas de Xcode en el simulador de macOS mediante [GitHub Actions](.github/workflows/ios.yml), también cuando trabajes desde Windows. La falta de Xcode local no impide validar los cambios.
+  - Si ya hay una ejecución para el mismo commit en `dev` o en un PR, comprueba su resultado. Para probar cambios locales antes de integrarlos, prepara una rama temporal `codex/...` con solo los cambios necesarios, súbela a `origin` y ejecuta `gh workflow run ios.yml --ref <rama> -f publish=false` sin indicar `tag`. El flujo manual ejecuta las pruebas y genera capturas sin crear ni publicar un IPA.
+  - Confirma el commit con `gh run view <id> --json headSha`, espera con `gh run watch <id> --exit-status` e incluye el enlace y el resultado en la entrega. Si falla, revisa `gh run view <id> --log-failed`, corrige el problema y repite la verificación.
+  - Solo realiza los tests de capturas si es que es necesario (Suite completa) y ojo solamente realiza los tests de capturas si es que tocas algo del diseño (Cambios individuales), Si solamente tocas un solo elemento que solo afecta a una vista no reproduzcas todo el test de capturas ya que lleva al rededor de hora y media realizarlo, solo reproduce los cambios que aplicaste para reducir el tiempo del test de capturas
 - Si un test ya fallaba antes de tu cambio, demuéstralo ejecutándolo en una línea base limpia (un worktree de `HEAD`, no `git stash`) y dilo en la entrega. No atribuyas un fallo a otro sin esa comparación.
 - La entrega incluye los comandos ejecutados y su resultado (pasan, fallan, omitidos). No declares que algo funciona sin haberlo ejecutado.
 

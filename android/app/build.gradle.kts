@@ -77,6 +77,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui); implementation(libs.compose.material3); implementation(libs.compose.icons)
     implementation(libs.activity); implementation(libs.lifecycle); implementation(libs.lifecycle.process); implementation(libs.viewmodel)
+    implementation(libs.browser)
     implementation(libs.camera.core); implementation(libs.camera.camera2); implementation(libs.camera.lifecycle); implementation(libs.camera.view)
     implementation(libs.zxing.core)
     implementation(libs.room.runtime); implementation(libs.room.ktx); ksp(libs.room.compiler)

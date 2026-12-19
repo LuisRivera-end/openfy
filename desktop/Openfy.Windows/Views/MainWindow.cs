@@ -618,7 +618,7 @@ public sealed partial class MainWindow
     }
     private void UpdateLyricsSweep()
     {
-        bool want = activeLyricsWords != null && lyricsVisible && !queueVisible && model.Playing && !released && Visible && PageEffects;
+        bool want = activeLyricsWords != null && lyricsVisible && !queueVisible && model.Playing && !released && model.MainWindowVisible && Visible && PageEffects;
         if (want && !lyricsSweeping) { lyricsSweeping = true; CompositionTarget.Rendering += OnLyricsRendering; }
         else if (!want) StopLyricsSweep();
         if (!want && activeLyricsWords != null) PaintLyricsWords(model.Position);

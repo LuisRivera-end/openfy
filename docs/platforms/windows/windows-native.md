@@ -16,7 +16,19 @@ La navegación mantiene biblioteca, búsqueda local y de YouTube Music, artistas
 
 Minirreproductor, widget y fullscreen comparten una sesión. El mini permanece encima; el widget puede quedar detrás de otras aplicaciones y bloquearse. `Esc` cierra fullscreen y recupera la principal. Con letra sincronizada, fullscreen la muestra junto a la canción: portada grande y título a la izquierda, letra a la derecha y una barra inferior con posición, transporte y volumen; las ventanas estrechas usan el diseño apilado. Sin letra sincronizada (texto sin tiempos, instrumental, no encontrada o error) la portada, el título y los artistas quedan centrados sobre la misma barra (ver [Big Picture](../../general/big-picture.md#sin-letra-sincronizada)). Con la opción **Letra en minirreproductor y widget** (activa por defecto), el mini muestra el verso actual y el widget también el siguiente. Las posiciones se ajustan al área visible al restaurar una pantalla desconectada. En Ajustes se pueden desactivar efectos, forzar 24 FPS, reintentar el backend y exportar diagnóstico.
 
-Las tres ventanas adicionales se crean una vez y se reutilizan durante la sesión. Cerrarlas las oculta y detiene su renderizado; **Salir** destruye sus superficies y ventanas. Así, las aperturas repetidas mantienen un número acotado de recursos de composición.
+### Reproducción en segundo plano
+
+Al ocultar o minimizar la ventana principal, Openfy sigue registrando la escucha y aplaza las consultas automáticas de estadísticas, historial y resumen anual hasta volver a mostrarla. El minirreproductor, el widget y Big Picture mantienen las letras y los efectos que tengan activos mientras estén visibles.
+
+Cerrar una ventana adicional detiene su renderizado y permite reutilizarla al abrirla de nuevo. Cuando todas las ventanas llevan unos ocho segundos ocultas o minimizadas, Openfy libera las ventanas adicionales cerradas, las vistas inactivas de la biblioteca y la caché de imágenes. Conserva la página actual y las ventanas minimizadas.
+
+El cliente usa [SegmentHeap de Windows](https://learn.microsoft.com/windows/win32/sbscs/application-manifests#heaptype). Una vez por estancia prolongada en la bandeja solicita a .NET una recolección no bloqueante y a Windows la [liberación de bloques nativos sin uso](https://learn.microsoft.com/windows/win32/api/heapapi/nf-heapapi-heapsetinformation) en un hilo de trabajo. Las portadas de las filas de Inicio se cargan al acercarse al área visible. Las que ya se muestran siguen asociadas a la página al volver. Un cambio de fecha de generación del resumen, por sí solo, ya no reconstruye Inicio.
+
+Al volver de la bandeja, Openfy muestra la página que conservó y espera el primer evento de dibujo de WinUI antes de sincronizar los controles, las letras y las estadísticas pendientes. Si la ventana queda tapada y no recibe ese evento, la espera termina a los 250 ms. La posición de audio y el registro de escucha siguen activos. Mostrar u ocultar la ventana sin moverla ni redimensionarla ya no requiere enumerar los monitores.
+
+Para comprobar el consumo y la reapertura, usa `--benchmark-mode tray --fixture <mp3>` con un puerto libre, `--state-dir` y `--data-dir` aislados. La prueba necesita una biblioteca de ensayo con una portada WebP en `artwork/` y una pista local de al menos un minuto. Reproduce en silencio, alterna tres veces entre la bandeja e Inicio y comprueba la carga de portadas al desplazar una fila. Añade `--tray-tick` para hacer coincidir cada reapertura con el temporizador del reproductor. La prueba comprueba que la actualización pendiente no se adelante al primer dibujo.
+
+El informe `tray-performance.json` incluye memoria residente y comprometida, avance del audio y tiempos acumulados desde la solicitud de mostrar la ventana. `showMs` corresponde al retorno de la llamada, `layoutMs` al final del cálculo de diseño y `renderingMs` al primer evento de dibujo. Para comparar con las mediciones anteriores, `frameMs` conserva el tiempo hasta que se reanuda la prueba después del evento. Ninguno mide la presentación física en el monitor. Para comparar con el Administrador de tareas, distingue la memoria privada residente del total, que incluye páginas compartidas.
 
 ### Funciones de reproducción y menús
 
@@ -33,6 +45,8 @@ Las tres ventanas adicionales se crean una vez y se reutilizan durante la sesió
 | `%LOCALAPPDATA%\Openfy\desktop` | Sesión pausada, preferencias y letras en JSON con escritura atómica |
 | `%LOCALAPPDATA%\Openfy\configuration.env` | Puerto, origen Tailscale y ruta de datos para la instalación |
 | `%LOCALAPPDATA%\Openfy\logs` | Registros de Node y errores nativos |
+
+Durante la reproducción, si solo cambia la posición, Openfy la guarda cada diez segundos en `playback-position.json`. Cada escritura completa de la cola en `playback.json` genera un identificador nuevo. Al arrancar, solo se recupera la posición adicional si coincide el identificador. Si falta el archivo o está dañado, se usa la posición de la cola.
 
 El empaquetado copia la `.env` existente a `configuration.env` únicamente si esta no existe. No distribuye tu configuración en el instalador. Mantén los valores de `NITRO_PORT`, `OPENFY_ORIGIN` y `OPENFY_DATA_DIR` de la instalación anterior. El servicio escucha exclusivamente en `127.0.0.1`; Tailscale conserva su origen HTTPS. La app no cambia el puerto automáticamente cuando está ocupado.
 

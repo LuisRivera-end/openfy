@@ -39,6 +39,8 @@ try {
   $backend = Join-Path $stage 'backend'
   New-Item -ItemType Directory -Path (Join-Path $backend 'scripts'),(Join-Path $stage 'runtime') -Force | Out-Null
   Copy-Item -LiteralPath $env:OPENFY_BUILD_OUTPUT -Destination $backend -Recurse -Force
+  & $openfyNode scripts/bundle-desktop-server.mjs $backend
+  if ($LASTEXITCODE -ne 0) { throw 'Falló el empaquetado del servidor de Windows.' }
   Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts\serve.mjs') -Destination (Join-Path $backend 'scripts\serve.mjs') -Force
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'update-library.mjs') -Destination (Join-Path $backend 'scripts/update-library.mjs')
   Copy-Item -LiteralPath $openfyNode -Destination (Join-Path $stage 'runtime\node.exe') -Force

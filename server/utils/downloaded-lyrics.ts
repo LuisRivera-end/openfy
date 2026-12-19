@@ -1,6 +1,6 @@
 import { getDatabase } from '../database'
 import type { YouTubeSong } from '../../shared/types/music'
-import { LYRICS_FORMAT, type LyricsResult } from '../../shared/types/lyrics'
+import { LYRICS_FORMAT, type LyricsSignature } from '../../shared/types/lyrics'
 import { lyricsSignature, sameLyricsSignature } from '../../shared/utils/lyrics'
 import { resolveLyrics } from './lyrics'
 import { LyricsProviderError } from './lrclib'
@@ -18,7 +18,51 @@ let activeBackfill: DownloadedLyricsBackfill | null = null
 export function registerLyricsBackfill(instance: DownloadedLyricsBackfill | null) { activeBackfill = instance }
 export function wakeLyricsBackfill() { activeBackfill?.wake() }
 
+// The library has a single writer. TEMP triggers track its changes transactionally, including
+// imports and rollbacks, without adding tables to the user's database or changing its version.
+function prepareBackfill(db: ReturnType<typeof getDatabase>['$client']) {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TEMP TABLE IF NOT EXISTS lyrics_pending (
+        video_id TEXT PRIMARY KEY, due INTEGER NOT NULL DEFAULT 0
+      ) WITHOUT ROWID;
+      INSERT OR IGNORE INTO lyrics_pending(video_id) SELECT video_id FROM youtube_audio;
+    `)
+    for (const [table, column] of [['youtube_audio', 'duration'], ['youtube_songs', 'song'], ['lyrics', 'result']] as const) {
+      for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+        const row = event === 'DELETE' ? 'OLD' : 'NEW'
+        const id = table === 'lyrics' ? `substr(${row}.key, 9)` : `${row}.video_id`
+        const guard = table === 'lyrics' ? `WHEN substr(${row}.key, 1, 8) = 'youtube:'` : ''
+        db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS queue_lyrics_${table}_${event}
+          AFTER ${event === 'UPDATE' ? 'UPDATE OF ' + column : event} ON main.${table} ${guard}
+          BEGIN
+            INSERT INTO lyrics_pending(video_id) VALUES (${id})
+            ON CONFLICT(video_id) DO UPDATE SET due = 0;
+          END`)
+      }
+    }
+  })()
+  return {
+    db,
+    pending: db.prepare<[number], { videoId: string; removed: number }>(`
+      SELECT p.video_id AS videoId, a.video_id IS NULL AS removed
+      FROM temp.lyrics_pending p LEFT JOIN youtube_audio a ON a.video_id = p.video_id
+      WHERE p.due <= ?
+    `),
+    // Never materialize the potentially large lines, words or plain text in the JS heap.
+    lookup: db.prepare<[string], { duration: number; song: string; metadata: string | null }>(`
+      SELECT a.duration, s.song, json_extract(l.result, '$.signature', '$.status', '$.expiresAt', '$.format') AS metadata
+      FROM youtube_audio a JOIN youtube_songs s ON s.video_id = a.video_id
+      LEFT JOIN lyrics l ON l.key = 'youtube:' || a.video_id
+      WHERE a.video_id = ?
+    `),
+    done: db.prepare('DELETE FROM temp.lyrics_pending WHERE video_id = ?'),
+    defer: db.prepare('UPDATE temp.lyrics_pending SET due = ? WHERE video_id = ?'),
+  }
+}
+
 export class DownloadedLyricsBackfill {
+  private queue?: ReturnType<typeof prepareBackfill>
   private retries = new Map<string, number>()
   private failures = new Map<string, number>()
   private stopped = true
@@ -33,34 +77,34 @@ export class DownloadedLyricsBackfill {
     for (const [id, until] of this.retries) {
       if (until <= now) this.retries.delete(id)
     }
-    const stmt = db.$client.prepare<[], { videoId: string; duration: number; song: string; lyrics: string | null }>(`
-      SELECT a.video_id AS videoId, a.duration, s.song, l.result AS lyrics
-      FROM youtube_audio a
-      INNER JOIN youtube_songs s ON s.video_id = a.video_id
-      LEFT JOIN lyrics l ON l.key = 'youtube:' || a.video_id
-    `)
+    if (this.queue?.db !== db.$client) this.queue = prepareBackfill(db.$client)
+    const queue = this.queue
+    // Finish iterating before updating the queue. Bound startup work per event-loop turn.
+    const batch: string[] = []
+    for (const { videoId, removed } of queue.pending.iterate(now)) {
+      if (removed) { this.retries.delete(videoId); this.failures.delete(videoId) }
+      if (this.retries.has(videoId)) continue
+      batch.push(videoId)
+      if (batch.length === 32) break
+    }
     let next: { song: YouTubeSong; duration: number } | undefined
-    const activeIds = new Set<string>()
-    for (const row of stmt.iterate()) {
-      activeIds.add(row.videoId)
-      if (next || (this.retries.get(row.videoId) || 0) > now) continue
+    for (const videoId of batch) {
+      const row = queue.lookup.get(videoId)
+      if (!row) { queue.done.run(videoId); continue }
       const song = JSON.parse(row.song) as YouTubeSong
-      let needsBackfill = false
-      if (!row.lyrics) needsBackfill = true
-      else {
-        const cached = JSON.parse(row.lyrics) as LyricsResult
-        if (!sameLyricsSignature(cached.signature, lyricsSignature({ source: 'youtube', song }, undefined, row.duration))
-          || (cached.status === 'not_found' && cached.expiresAt <= now)
-          || (cached.status !== 'not_found' && cached.format !== LYRICS_FORMAT)) {
-          needsBackfill = true
+      if (row.metadata) {
+        const [signature, status, expiresAt, format] = JSON.parse(row.metadata) as [LyricsSignature, string, number, number | null]
+        if (sameLyricsSignature(signature, lyricsSignature({ source: 'youtube', song }, undefined, row.duration))
+          && (status === 'not_found' ? expiresAt > now : format === LYRICS_FORMAT)) {
+          if (status === 'not_found') queue.defer.run(expiresAt, videoId)
+          else queue.done.run(videoId)
+          continue
         }
       }
-      if (needsBackfill) next = { song, duration: row.duration }
+      next = { song, duration: row.duration }
+      break
     }
-    for (const id of this.failures.keys()) {
-      if (!activeIds.has(id)) this.failures.delete(id)
-    }
-    if (!next) return 60_000
+    if (!next) return batch.length === 32 ? 50 : 60_000
     const target = next.song.videoId
     // Also pace a useful provider fallback that could not be persisted yet.
     this.retries.set(target, now + 60_000)
@@ -132,5 +176,6 @@ export class DownloadedLyricsBackfill {
     await this.running
     this.retries.clear()
     this.failures.clear()
+    this.queue = undefined
   }
 }

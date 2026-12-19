@@ -141,10 +141,8 @@ public partial class App : Application
         media = new(main.Host, model);
         model.InitializeDiscord(CheckRun);
         timer = dispatch.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(100); timer.Tick += (_, _) => {
+            UpdatePlaybackWindows();
             model.Tick();
-            model.Engine.Analyzer.Enabled = model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled && (mini?.Visible == true || widget?.Visible == true || fullscreen?.Visible == true);
-            bool compact = mini?.Visible == true || widget?.Visible == true;
-            if (compact != model.CompactLyricsVisible) { model.CompactLyricsVisible = compact; if (model.WantsLyrics && model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
             // The ordinary transport displays seconds. Only visible synchronized lyrics need a faster UI
             // clock (line changes); Direct3D and the per-word fill read the audible clock every frame.
             timer.Interval = TimeSpan.FromMilliseconds(model.Playing && model.WantsLyrics ? 50 : 1000);
@@ -263,6 +261,52 @@ public partial class App : Application
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
     private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
+    private long? trimAfter;
+    private Task? restorePaint;
+    private static bool OnScreen(Window? window) => window is { Visible: true, AppWindow.IsVisible: true }
+        && window.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
+
+    private void UpdatePlaybackWindows()
+    {
+        if (main == null || model == null || exiting || switchingTheme) return;
+        bool primary = OnScreen(main.Host), full = OnScreen(fullscreen), compact = OnScreen(mini) || OnScreen(widget);
+        // The transport clock and listening checkpoints keep running. A coincident timer tick
+        // must not start the history, cover and lyrics refresh before the retained page renders.
+        if (primary && restorePaint != null) return;
+        bool wasVisible = model.MainWindowVisible;
+        model.SetPlaybackWindows(primary, full, compact);
+        if (primary != wasVisible) main.SetPlaybackVisible(primary);
+        model.Engine.Analyzer.Enabled = (compact || full) && model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
+
+        // Allow quick restores and window transitions without discarding reusable views.
+        if (primary || full || compact) { trimAfter = null; return; }
+        trimAfter ??= Environment.TickCount64 + 8000;
+        if (Environment.TickCount64 < trimAfter) return;
+        trimAfter = long.MaxValue;
+        main.ReleaseIdleViews();
+        // Minimized windows still belong to the user. Only discard closed players.
+        if (mini?.AppWindow.IsVisible == false) { mini.Destroy(); mini = null; }
+        if (widget?.AppWindow.IsVisible == false) { widget.Destroy(); widget = null; }
+        if (fullscreen?.AppWindow.IsVisible == false) { fullscreen.Destroy(); fullscreen = null; }
+        Ui.ClearBitmapCache();
+        // No synchronous collection or finalizer wait on the UI/audio threads.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+        _ = Task.Run(ReleaseUnusedHeapPages);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct HeapOptimization { public uint Version, Flags; }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool HeapSetInformation(nint heap, int kind, ref HeapOptimization info, nuint length);
+
+    private static void ReleaseUnusedHeapPages()
+    {
+        // Ask Windows to decommit unused native heap blocks. Keep the live working set warm.
+        const int HeapOptimizeResources = 3;
+        var info = new HeapOptimization { Version = 1 };
+        HeapSetInformation(0, HeapOptimizeResources, ref info, (nuint)System.Runtime.InteropServices.Marshal.SizeOf<HeapOptimization>());
+    }
     private void OpenPlayer(string kind)
     {
         if (model == null || main == null) return;
@@ -313,13 +357,28 @@ public partial class App : Application
         _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
     }
 
-    private async Task ShowMainAsync()
+    private async Task ShowMainAsync(bool activate = true)
     {
         if (exiting) return;
         if (splash != null || main == null) { var shown = Splash(); shown.AppWindow.Show(); shown.Activate(); return; }
         if (themePending) await ApplyThemeAsync(fromPersonalization: false);
         if (exiting || main == null) return;
-        main.AppWindow.Show(); main.Activate();
+        var window = main;
+        if (window.AppWindow.IsVisible) {
+            if (activate) { window.AppWindow.Show(); window.Activate(); }
+            return;
+        }
+        // Subscribe before Show, and keep only the newest pending restore on rapid hide/show.
+        var paint = restorePaint = MainWindow.YieldForPaintAsync(250);
+        try {
+            window.AppWindow.Show(activate);
+            await paint;
+        } finally {
+            if (ReferenceEquals(restorePaint, paint)) {
+                restorePaint = null;
+                if (!exiting && main == window && OnScreen(window.Host)) UpdatePlaybackWindows();
+            }
+        }
     }
 
     private void SystemColorsChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
@@ -815,6 +874,7 @@ public partial class App : Application
         {
             model!.Settings.Force24 = scenario == "limited"; model.Settings.Effects = true;
             model.Volume = 0;
+            if (scenario == "tray") { await BenchmarkTrayAsync(); return; }
             if (scenario != "idle" && model.Library.Tracks.Count > 0) await model.PlayAsync(model.Describe(new("local", model.Library.Tracks[0].Id)));
             if (scenario is "animated" or "limited") { OpenPlayer("mini"); OpenPlayer("widget"); OpenPlayer("fullscreen"); }
             await model.Store.WriteAsync("benchmark-ready", new { scenario, pid = Environment.ProcessId, node = model.Host.ProcessId, rendering = model.RenderDiagnostics() });

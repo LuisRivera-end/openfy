@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using Openfy.Core;
 
 namespace Openfy.Windows.ViewModels;
@@ -70,7 +69,7 @@ public sealed partial class MainViewModel
     /// <summary>Raised when a video card is tapped so the app opens Big Picture in video mode.</summary>
     public event Action? VideoPlayerRequested;
 
-    internal bool IsVideoConnected => Host.Connected && NetworkInterface.GetIsNetworkAvailable();
+    internal bool IsVideoConnected => Host.Connected && InternetAvailable;
 
     /// <summary>
     /// True when a video resolution answer is already known for <paramref name="song"/>:

@@ -25,6 +25,64 @@ Catálogo y audio utilizan máquinas independientes para que una búsqueda no bl
 
 Room conserva canciones, playlists, descargas, letras, estadísticas y operaciones pendientes. La migración 1→2 añade pertenencia explícita a la biblioteca conservando identificadores y archivos. DataStore conserva sesión, efectos y filtros por vista. La sesión se restaura pausada sin consultar YouTube hasta que se solicita reproducir.
 
+El servicio mantiene el formato de cola `playback.v3`. Cada cinco segundos comprueba el progreso. Si solo cambia la posición, la guarda en `openfy-progress.preferences_pb` junto con el identificador de la instantánea. Si falta ese archivo, está dañado o pertenece a otra cola, usa la posición incluida en la instantánea. Las sesiones antiguas siguen siendo legibles. Las peticiones de MediaSession agrupan la lectura de canciones en lotes de hasta 500 identificadores y conservan el orden y las repeticiones.
+
+### Medir reproducción y navegación
+
+Usa un emulador desechable con datos de depuración vacíos. Instala `:app:assembleDebug` y `:app:assembleDebugAndroidTest`. Las pruebas de `PlaybackPerformanceTest` se activan con argumentos explícitos. La primera añade 519 entradas locales que comparten un archivo de audio silencioso de tres minutos y una portada. La segunda comprueba la restauración en otro proceso y mide la reproducción desde Biblioteca. Ejecuta ambas en orden sin borrar los datos entre ellas. La tercera requiere Internet y mide una búsqueda y el comienzo de la reproducción en línea.
+
+```powershell
+$runner = 'app.openfy.android.debug.test/androidx.test.runner.AndroidJUnitRunner'
+$suite = 'app.openfy.android.PlaybackPerformanceTest'
+& $adb -s $serial shell am instrument -w -e class "$suite#playbackAndResume" -e playbackPerf true $runner
+& $adb -s $serial shell am instrument -w -e class "$suite#restoredLibraryAndPlayback" -e restorePerf true $runner
+& $adb -s $serial shell am instrument -w -e class "$suite#onlineLoad" -e onlinePerf true $runner
+& $adb -s $serial logcat -d -v raw 'OpenfyPerf:I' '*:S'
+```
+
+Compara las versiones en el mismo AVD sin compilaciones simultáneas. Para medir arranques en frío usa `am start -S -W` con la actividad principal. El registro incluye tiempo de CPU del proceso, memoria proporcional (PSS), contadores de E/S de `/proc/self/io`, avance del audio, tiempos de fotograma de la ventana y reaperturas. `read_bytes` y `write_bytes` contabilizan almacenamiento, mientras que `rchar` y `wchar` incluyen operaciones con caché y otros descriptores. La reapertura se mide desde la orden de Android hasta el primer `onDraw`. La carga se mide hasta que Media3 indica reproducción y la posición avanza al menos 20 ms. Estos tiempos incluyen la sobrecarga del emulador y de la instrumentación.
+
+### Inicio de audio de YouTube
+
+El motor de audio usa la caché del SDK en el directorio privado `cache/audio-sdk-v1`. Admite hasta cuatro entradas de 512 KiB durante 24 horas. El SDK selecciona la entrada por versión. Las sesiones y las direcciones de audio no se guardan en ese directorio. Una versión nueva del proveedor o el borrado de la caché puede volver a requerir la preparación completa.
+
+Al confirmar una búsqueda de canciones o de todas las categorías, la aplicación puede preparar una sesión ligera de metadatos una vez por proceso. Solo lo hace en una red validada sin medición, sin ahorro de datos y sin audio en reproducción o en carga. La búsqueda por sí sola ya no descarga el reproductor completo del SDK. Escribir en el buscador, recibir sugerencias y abrir la biblioteca local tampoco activan esa preparación de red.
+
+Al elegir una canción con la caché vacía, Android comprueba la disponibilidad antes de preparar el reproductor completo. Si el proveedor devuelve `OK` y entrega directamente una dirección HTTPS válida de audio AAC con tamaño conocido y sin indicadores de protección, el reproductor puede usarla de inmediato. Si faltan datos y la reproducción está permitida, sigue disponible la preparación completa del SDK. También se conserva la renovación de rangos del audio.
+
+Media3 evita repetir automáticamente las solicitudes que requieren iniciar sesión, comprobar la edad o que el proveedor declara no reproducibles. Los errores de transporte conservan la política de reintentos de Media3. Cuando YouTube devuelve `LOGIN_REQUIRED`, Android distingue la comprobación de actividad humana, la edad, el contenido privado y el reservado a miembros si el motivo lo indica. El diagnóstico guarda una categoría acotada, sin el texto de la respuesta. Un error HTTP 403 al leer un rango de audio por sí solo no demuestra que YouTube exija iniciar sesión.
+
+Si la pista activa falla con `LOGIN_REQUIRED` y `HUMAN_CHECK`, **Ver en YouTube** abre la página oficial de esa pista en una [pestaña integrada de Android](https://developer.chrome.com/docs/android/custom-tabs). El navegador administra la cuenta y cualquier verificación que ofrezca YouTube. Puedes escuchar la canción allí si YouTube permite reproducirla. Openfy no accede a la sesión. La búsqueda del navegador se realiza solo al pulsar el botón. Si falta un navegador compatible, sigue disponible **Reintentar**.
+
+Puedes pulsar **Reintentar** directamente desde el aviso o **Reintentar en Openfy** al volver de la pestaña. El servicio comprueba que siguen siendo la misma pista, el mismo identificador de audio y un error de verificación antes de reintentar una sola vez. La cola se conserva. Cerrar la pestaña no confirma la verificación ni inicia la reproducción. El proveedor puede volver a pedir verificación porque el reproductor nativo y el navegador tienen sesiones independientes.
+
+En la prueba en línea `PlaybackPerformanceTest#onlineLoad`, el primer `HUMAN_CHECK` interrumpe la serie y registra cuántas pistas quedaron sin probar. El test sigue marcando el rechazo como fallo. Para comparar canciones con la misma sesión, pasa sus identificadores en una sola ejecución. Registra por separado las pruebas con almacenamiento vacío, los rechazos y los tiempos de las pistas que sí avanzaron.
+
+### Recuperación de la cola y demostración visual
+
+El servicio decide sobre la pista activa. Una comprobación humana o una petición de inicio de sesión sin causa específica detiene el avance automático. Si la canción es privada, no está disponible, requiere comprobar la edad o no tiene un formato compatible, puede pasar a la siguiente canción. No vuelve al inicio, respeta la repetición de una sola pista y evita identificadores ya descartados al buscar el siguiente destino. Se detiene al tercer fallo consecutivo. Tres segundos de reproducción continua reinician el contador. Una nueva cola inicia un recorrido independiente.
+
+Ante un fallo temporal de transporte, el servicio espera un segundo y después dos antes de los dos reintentos automáticos. Si no hay conexión, conserva la posición y ofrece **Reintentar** cuando vuelve la red. La pausa, el cambio de pista y el reemplazo de la cola invalidan las acciones pendientes.
+
+La prueba instrumentada `RecoveryWalkthroughTest` usa el reproductor Media3 con audio silencioso de prueba. Simula los errores y el regreso de la pestaña, sin abrir cuentas. Guarda capturas numeradas en `files/recovery` de la aplicación de depuración y emite las fases en `RecoveryQA`. Ejecútala en un emulador desechable con datos de prueba vacíos, las dos APK de depuración instaladas y el SDK configurado según [la guía de emuladores](android-emulators.md).
+
+```powershell
+& $adb -s $serial shell am instrument --user 0 -w -e class app.openfy.android.RecoveryWalkthroughTest -e recoveryDemo true -e offlineDemo true app.openfy.android.debug.test/androidx.test.runner.AndroidJUnitRunner
+& $adb -s $serial logcat -d -v time 'RecoveryQA:I' '*:S'
+```
+
+El parámetro opcional `offlineDemo` desactiva temporalmente la wifi y los datos móviles del emulador y restaura las conexiones que estaban activas. Sin él se prueban los demás escenarios. Para grabar, inicia `adb shell screenrecord` antes de la instrumentación. Una prueba satisfactoria con respuestas simuladas no demuestra que YouTube autorice una cuenta determinada.
+
+Para comparar los mismos temas, registra los identificadores de las líneas `phase=tap` y usa `-e songIds` con una lista de identificadores públicos separados por comas en el mismo orden que `songIndex`. Una búsqueda puede cambiar de orden entre dos pruebas. Para medir la preparación diferida omite `explicitSearch`. La prueba de sesión reinicia la máquina de JavaScript entre dos mediciones y conserva el directorio de caché. En un rechazo por comprobación humana, `phase=verification` indica si se generó la acción para la pista fallida. La prueba no abre la cuenta ni completa verificaciones.
+
+```powershell
+& $adb -s $serial shell am instrument --user 0 -w -e class "$suite#audioSessionStartup" -e sessionPerf true $runner
+& $adb -s $serial shell am instrument --user 0 -w -e class "$suite#onlineLoad" -e onlinePerf true -e explicitSearch true -e songIndex '1,0,2,3,1' $runner
+& $adb -s $serial logcat -d -v time 'OpenfyPerf:I' '*:S'
+```
+
+Separa los inicios directos, los intentos con `sdkCache hit=true`, los que preparan una versión nueva y los rechazos. `providerReady` mide la espera hasta disponer del motor. `providerDone` incluye esa espera y las peticiones de metadatos. `audioHeaders` mide la apertura de cada rango. `stream` mide desde la selección hasta que avanza la posición y `confirmed` comprueba más de tres segundos de reproducción. Con `-e continuity true` la prueba espera 20 segundos de reproducción, salta a la mitad y exige tres segundos más de avance. Un `streamFailed` no es un tiempo de inicio válido. La prueba completa los demás intentos y falla si alguno no se confirma.
+
 La importación copia MP3, AAC/M4A y FLAC desde el selector de archivos/carpetas. Calcula SHA-256 por bloques, deduplica y extrae etiquetas/portadas. Los temporales fallidos no se publican como canciones terminadas.
 
 MediaSessionService es el propietario del audio, con controles del sistema y Bluetooth, foco de audio, desconexión de auriculares y bloqueo de CPU/Wi-Fi. YouTube se lee en rangos acotados y permite una renovación de URL conservando posición y formato.

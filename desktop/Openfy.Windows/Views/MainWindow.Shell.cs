@@ -464,19 +464,23 @@ public sealed partial class MainWindow
             Appearance.Apply(artistPopularHeading); Appearance.Apply(artistLatestRelease);
         });
         Action searchLeaving = () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
-        Action artworkChanged = () => Ui.Cover(cover, model.Cover);
+        Action artworkChanged = () => { if (model.MainWindowVisible) Ui.Cover(cover, model.Cover); else cover.Source = null; };
         System.ComponentModel.PropertyChangedEventHandler shellPropertyChanged = (_, args) => {
             if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } }
             if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource();
             if (args.PropertyName == nameof(model.Library)) BuildPlaylists();
-            if (args.PropertyName == nameof(model.Position)) HighlightLyrics();
+            if (args.PropertyName == nameof(model.Position) && model.MainWindowVisible && !sideLyricsStale) HighlightLyrics();
             if (args.PropertyName == nameof(model.Playing)) UpdateLyricsSweep();
             if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
             if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible;
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && (AlbumSurfacePage || Ui.IsClay || Ui.IsMinimal)) ApplyPageTrackStyle();
         };
-        Action lyricsChanged = () => { if (lyricsVisible) BuildSide(); };
+        Action lyricsChanged = () => {
+            if (!lyricsVisible) return;
+            if (model.MainWindowVisible) BuildSide();
+            else sideLyricsStale = true;
+        };
         Action lyricsEffectsChanged = () => DispatcherQueue.TryEnqueue(() => { if (!released) RefreshSideLyricsEffects(); });
         Subscribe(() => model.ContentChanged += applyContentAppearance, () => model.ContentChanged -= applyContentAppearance);
         Subscribe(() => model.SearchLeaving += searchLeaving, () => model.SearchLeaving -= searchLeaving);
@@ -487,13 +491,53 @@ public sealed partial class MainWindow
         Subscribe(() => WindowsIntegration.AnimationsEnabledChanged += lyricsEffectsChanged, () => WindowsIntegration.AnimationsEnabledChanged -= lyricsEffectsChanged);
         Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);
         global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowClosingEventArgs> onClosing = (_, args) => { if (!Exiting) { args.Cancel = true; StopLyricsSweep(); AppWindow.Hide(); } };
-        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> onAppWindowChanged = (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> onAppWindowChanged = (_, args) => {
+            // Visibility alone doesn't change placement. Avoid enumerating displays while showing the window.
+            if (!args.DidPositionChange && !args.DidSizeChange && !args.DidPresenterChange) return;
+            if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen)
+                model.Settings.Windows["main"] = WindowsIntegration.Placement(this);
+        };
         global::Windows.Foundation.TypedEventHandler<object, WindowVisibilityChangedEventArgs> onVisibilityChanged = (_, _) => UpdateLyricsSweep();
         AppWindow.Closing += onClosing;
         AppWindow.Changed += onAppWindowChanged;
         VisibilityChanged += onVisibilityChanged;
         detach.Add(() => { AppWindow.Closing -= onClosing; AppWindow.Changed -= onAppWindowChanged; VisibilityChanged -= onVisibilityChanged; });
         BuildPlaylists(); BuildCatalog();
+    }
+
+    private bool sideLyricsStale;
+    internal void SetPlaybackVisible(bool visible)
+    {
+        if (!visible) { StopLyricsSweep(); albumHeaderTimer?.Stop(); return; }
+        if (albumCover != null) albumHeaderTimer?.Start();
+        if (cover.Source == null) Ui.Cover(cover, model.Cover);
+        if (lyricsVisible && sideLyricsStale) BuildSide();
+        else if (lyricsVisible) HighlightLyrics();
+        sideLyricsStale = false;
+        UpdateLyricsSweep();
+    }
+
+    internal void ReleaseIdleViews()
+    {
+        ReleaseCachedCatalogs();
+        foreach (var (source, cached) in trackTables.ToArray())
+        {
+            if (ReferenceEquals(cached.View, tracks)) continue;
+            trackTables.Remove(source);
+            trackSection.Children.Remove(cached.View);
+            Ui.ReleaseTree(cached.View, permanent: true);
+        }
+    }
+
+    private void ReleaseCachedCatalogs()
+    {
+        if (cachedHome != null) { foreach (var child in cachedHome) Ui.ReleaseTree(child, permanent: true); cachedHome = null; }
+        if (cachedFavorites != null) { foreach (var child in cachedFavorites) Ui.ReleaseTree(child, permanent: true); cachedFavorites = null; }
+        cachedFavoritesLibrary = null;
+        cachedFavoritesStatistics = null;
+        cachedFavoritesRefresh = null;
+        foreach (var view in libraryViews.Values) foreach (var child in view.Content.Concat(view.Tail)) Ui.ReleaseTree(child, permanent: true);
+        libraryViews.Clear();
     }
 
     private bool released;
@@ -517,13 +561,9 @@ public sealed partial class MainWindow
         albumHeaderTimer?.Stop();
         foreach (var remove in detach) remove();
         detach.Clear();
-        if (cachedHome != null) { foreach (var child in cachedHome) Ui.ReleaseTree(child, permanent: true); cachedHome = null; }
-        if (cachedFavorites != null) { foreach (var child in cachedFavorites) Ui.ReleaseTree(child, permanent: true); cachedFavorites = null; }
-        cachedFavoritesLibrary = renderedFavoritesLibrary = null;
-        cachedFavoritesStatistics = renderedFavoritesStatistics = null;
-        cachedFavoritesRefresh = null;
-        foreach (var view in libraryViews.Values) foreach (var child in view.Content.Concat(view.Tail)) Ui.ReleaseTree(child, permanent: true);
-        libraryViews.Clear();
+        ReleaseCachedCatalogs();
+        renderedFavoritesLibrary = null;
+        renderedFavoritesStatistics = null;
         renderedLibraryView = null;
         foreach (var (table, _) in trackTables.Values) { Ui.ReleaseTree(table, permanent: true); table.ItemsSource = null; }
         trackTables.Clear();
@@ -948,9 +988,20 @@ public sealed partial class MainWindow
         void PaintConnectionDot(bool tinted)
         {
             var palette = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : Ui.P;
-            dot.Background = Ui.Brush(model.Host.Connected ? palette.Accent : palette.StatusOffline);
+            dot.Background = Ui.Brush(model.Host.Connected && model.InternetAvailable ? palette.Accent : palette.StatusOffline);
         }
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? I18n.T("connection.pcConnected") : model.Status; PaintConnectionDot(AlbumSurfacePage || ArtistSurfacePage); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        void UpdateConnection()
+        {
+            status.Text = !model.Host.Connected ? model.Status
+                : I18n.T(model.InternetAvailable ? "connection.pcConnected" : "lyrics.offlineTag");
+            PaintConnectionDot(AlbumSurfacePage || ArtistSurfacePage);
+            ToolTipService.SetToolTip(connection, model.Status);
+        }
+        UpdateConnection();
+        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => {
+            if (args.PropertyName is nameof(model.Status) or nameof(model.Library) or nameof(model.InternetAvailable)) UpdateConnection();
+        };
+        model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
         var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
         if (Ui.IsClay)
         {

@@ -24,6 +24,19 @@ public record Asset(string Id, string Mime, long Bytes, string Hash, string Vari
 public record TrackInfo(string Id, string Title, string Artist, string AlbumArtist, string Album, string AlbumId,
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
     Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackMixAnalysis? MixAnalysis = null);
+public record BackupPlaylist(string Id, string Name, List<string> TrackIds);
+public record LibraryBackup(string[] Favorites, BackupPlaylist[] Playlists, YouTubeSong[] Songs)
+{
+    public static LibraryBackup From(Library library)
+    {
+        var favorites = library.Tracks.Where(t => t.Favorite).Select(t => t.Id)
+            .Concat(library.SavedSongs.Where(s => s.Favorite).Select(s => "youtube:" + s.Song.VideoId)).ToArray();
+        var ids = favorites.Concat(library.Playlists.SelectMany(p => p.TrackIds)).ToHashSet();
+        return new(favorites, library.Playlists.Select(p => new BackupPlaylist(p.Id, p.Name, p.TrackIds)).ToArray(),
+            library.SavedSongs.Where(s => ids.Contains("youtube:" + s.Song.VideoId)).Select(s => s.Song).ToArray());
+    }
+}
+
 public record Playlist(string Id, string Name, List<string> TrackIds, int Revision, long UpdatedAt);
 public record StoredYouTubeAudio(Asset Asset, double Duration, string? Artwork, string[] Palette, long DownloadedAt);
 public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, StoredYouTubeAudio? LocalAudio = null);

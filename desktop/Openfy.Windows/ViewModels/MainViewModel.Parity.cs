@@ -43,7 +43,7 @@ public sealed partial class MainViewModel
         if (query.Length is < SearchSuggestions.MinChars or > 200 || cancellation.IsCancellationRequested) return [];
         try
         {
-            if (!Host.Connected || !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()) return [];
+            if (!Host.Connected || !InternetAvailable) return [];
             var response = await Api.GetAsync<SuggestionResponse>("api/music/suggestions?q=" + Uri.EscapeDataString(query), cancellation);
             return SearchSuggestions.Visible(query, response.Suggestions);
         }

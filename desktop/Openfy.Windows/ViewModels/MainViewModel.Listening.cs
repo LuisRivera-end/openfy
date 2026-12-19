@@ -37,19 +37,19 @@ public sealed partial class MainViewModel
     private async Task SaveListeningAsync() { await Listening.CheckpointAsync(); await Listening.FlushAsync(); }
     private DateTime lastTelemetryRefresh = DateTime.MinValue;
     private bool telemetryRefreshQueued;
-    // Every listening checkpoint (about every 10 s while playing, from any device) emits telemetryChanged, and the refresh
-    // runs history-wide queries on the server: coalesce them to at most one a minute. UI thread only.
-    private void QueueTelemetryRefresh()
+    // Keep recording every checkpoint. Only the main window displays the history-wide queries.
+    private void QueueTelemetryRefresh() => telemetryRefreshQueued = true;
+    private void RefreshPendingTelemetry(bool restored = false)
     {
-        if (telemetryRefreshQueued) return;
-        var wait = TimeSpan.FromMinutes(1) - (DateTime.UtcNow - lastTelemetryRefresh);
-        if (wait <= TimeSpan.Zero) { lastTelemetryRefresh = DateTime.UtcNow; _ = RefreshListeningAsync(); return; }
-        telemetryRefreshQueued = true;
-        _ = Task.Delay(wait).ContinueWith(_ => ui(() => { telemetryRefreshQueued = false; lastTelemetryRefresh = DateTime.UtcNow; _ = RefreshListeningAsync(); }), TaskScheduler.Default);
+        if (!telemetryRefreshQueued || !MainWindowVisible || disposed || listeningRefreshTask is { IsCompleted: false }) return;
+        if (!restored && DateTime.UtcNow - lastTelemetryRefresh < TimeSpan.FromMinutes(1)) return;
+        _ = RefreshListeningAsync();
     }
     public Task RefreshListeningAsync(CancellationToken cancellation = default)
     {
         if (listeningRefreshTask is { IsCompleted: false }) return listeningRefreshTask;
+        telemetryRefreshQueued = false;
+        lastTelemetryRefresh = DateTime.UtcNow;
         return listeningRefreshTask = RefreshListeningCoreAsync(cancellation);
     }
     private async Task RefreshListeningCoreAsync(CancellationToken cancellation)
@@ -78,6 +78,7 @@ public sealed partial class MainViewModel
     private Task? recommendationsTask;
     public Task LoadRecommendationsAsync(bool refresh = false, CancellationToken cancellation = default)
     {
+        if (!InternetAvailable) return Task.CompletedTask;
         if (recommendationsTask is { IsCompleted: false }) return recommendationsTask;
         return recommendationsTask = LoadRecommendationsCoreAsync(refresh, cancellation);
     }

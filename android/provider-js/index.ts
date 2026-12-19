@@ -1,4 +1,4 @@
-import { searchYouTubeMusic, resolveYouTubeAudio, youtubeSession } from '../../server/utils/youtube-music'
+import { configureAudioCache, searchYouTubeMusic, resolveYouTubeAudio, youtubeSession } from '../../server/utils/youtube-music'
 import { spotifyMatch } from './spotify'
 import {
   searchYouTubeArtists,
@@ -13,7 +13,28 @@ import {
 } from '../../server/utils/youtube-catalog'
 import { resolveMusicVideo, resolveYouTubeVideo } from '../../server/utils/youtube-video'
 
+// The Android audio runtime alone exposes this bridge. Session caching remains disabled.
+if (typeof globalThis.__audioCache === 'function') {
+  configureAudioCache({
+    cache_dir: '',
+    async get(key) {
+      const encoded = globalThis.__audioCache('get', key, '')
+      if (!encoded) return undefined
+      const binary = atob(encoded)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      return bytes.buffer
+    },
+    async set(key, value) {
+      if (value.byteLength <= 512 * 1024)
+        globalThis.__audioCache('set', key, globalThis.__bytes64(Array.from(new Uint8Array(value))))
+    },
+    async remove(key) { globalThis.__audioCache('remove', key, '') },
+  })
+}
+
 globalThis.openfy = {
+  prepareAudio: async () => { await youtubeSession(); return { ok: true } },
   probe: async () => { const session = await youtubeSession(); const result = await session.music.search('Daft Punk Get Lucky',{ type:'song' }); return { ok:Boolean(result) } },
   probeAudio: async (p: any) => { const session=await youtubeSession(true); const info=await session.getBasicInfo(p.id,{ client:'VISIONOS' });
     const format=info.streaming_data?.adaptive_formats?.find(f => f.has_audio && !f.has_video && f.mime_type.startsWith('audio/mp4'));

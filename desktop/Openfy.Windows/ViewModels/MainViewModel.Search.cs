@@ -30,6 +30,7 @@ public sealed partial class MainViewModel
     public async Task SearchAsync(bool more = false, bool moreArtists = false, bool moreAlbums = false, bool moreVideos = false)
     {
         if (Query.Trim().Length is < 2 or > 200) return;
+        if (!InternetAvailable) { ShowLocal("localSearch"); return; }
         if (more || moreArtists || moreAlbums || moreVideos) { await LoadSearchSectionAsync(moreArtists ? "artist" : moreAlbums ? "album" : moreVideos ? "video" : "song"); return; }
         if (loadedSearchQuery != Query.Trim() || page != "search")
         {

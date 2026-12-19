@@ -373,10 +373,11 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
     fun clearFilters() = Filters(sort=sort,descending=descending)
 
     fun apply(songs: List<Song>,query: String,stats: Map<String,List<ListeningRow>>): List<Song> {
-        val filtered=songs.filter { song ->
+        val filtered=if (!hasActiveFilters && query.isEmpty()) songs else songs.filter { song ->
             (source=="all" || song.source==source) && (!downloaded || song.offlineReady) && (!favorite || song.favorite) &&
                 song.artist.contains(artist,true) && song.album.contains(album,true) &&
-                (genre.isBlank() || songGenres(song).any { it.contains(genre,true) }) && "${song.title} ${song.artist} ${song.album}".contains(query,true)
+                (genre.isBlank() || songGenres(song).any { it.contains(genre,true) }) &&
+                (query.isEmpty() || "${song.title} ${song.artist} ${song.album}".contains(query,true))
         }
         val comparator: Comparator<Song>?=when(sort) { "title" -> compareBy { it.title.lowercase() }; "artist" -> compareBy { it.artist.lowercase() }; "album" -> compareBy { it.album.lowercase() }
             "duration" -> compareBy { it.duration }; "plays" -> compareBy { stats[it.id]?.sumOf { row -> row.plays } ?: 0 }

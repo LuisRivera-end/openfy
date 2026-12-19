@@ -798,7 +798,7 @@
     "windowsApp": {
       "title": "Aplicación para Windows",
       "desktopSession": "Sesión de escritorio",
-      "desktopSessionDesc": "Exporta la cola, la posición, el volumen y la preferencia de movimiento para importarlos en Openfy nativo. Tus descargas permanecen en este dispositivo.",
+      "desktopSessionDesc": "Incluye favoritas, playlists, cola y preferencias. Las importaciones combinan las bibliotecas. Los archivos de audio se quedan en su dispositivo.",
       "exportSession": "Exportar sesión de escritorio",
       "importSession": "Importar sesión"
     },
@@ -933,9 +933,9 @@
       "revokeAccess": "Retirar acceso",
       "accessRevoked": "Acceso retirado",
       "webSession": "Sesión del navegador",
-      "webSessionDesc": "Importa la cola, posición y preferencias que exportaste desde Openfy web.",
+      "webSessionDesc": "Incluye favoritas, playlists, cola y preferencias. Las importaciones combinan las bibliotecas. Los archivos de audio se quedan en su dispositivo.",
       "exportSession": "Exportar sesión",
-      "exportSessionDesc": "Guarda la cola, la posición y la preferencia de movimiento de este equipo.",
+      "exportSessionDesc": "Incluye favoritas, playlists, cola y preferencias. Las importaciones combinan las bibliotecas. Los archivos de audio se quedan en su dispositivo.",
       "ambientMotionDesc": "El reproductor ampliado toma sus colores de la portada. Respeta el movimiento reducido de Windows.",
       "motionArtDesc": "La pantalla completa muestra la portada en movimiento cuando el álbum tiene una.",
       "limit24Fps": "Reducir los efectos a 24 FPS",

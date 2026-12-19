@@ -798,7 +798,7 @@
     "windowsApp": {
       "title": "Windows app",
       "desktopSession": "Desktop session",
-      "desktopSessionDesc": "Export your queue, position, volume, and motion preference to import into native Openfy. Your downloads stay on this device.",
+      "desktopSessionDesc": "Includes favorites, playlists, queue and preferences. Imports merge libraries. Audio files stay on their device.",
       "exportSession": "Export desktop session",
       "importSession": "Import session"
     },
@@ -933,9 +933,9 @@
       "revokeAccess": "Revoke access",
       "accessRevoked": "Access revoked",
       "webSession": "Browser session",
-      "webSessionDesc": "Import the queue, position, and preferences you exported from Openfy web.",
+      "webSessionDesc": "Includes favorites, playlists, queue and preferences. Imports merge libraries. Audio files stay on their device.",
       "exportSession": "Export session",
-      "exportSessionDesc": "Save this PC's queue, position, and motion preference.",
+      "exportSessionDesc": "Includes favorites, playlists, queue and preferences. Imports merge libraries. Audio files stay on their device.",
       "ambientMotionDesc": "The expanded player draws its colors from the artwork. Respects Windows reduced motion.",
       "motionArtDesc": "Full screen shows animated artwork when the album has one.",
       "limit24Fps": "Limit effects to 24 FPS",

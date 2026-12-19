@@ -31,6 +31,61 @@ describe('workers playback client timeout', () => {
 })
 
 describe('downloaded lyrics backfill retries pruning', () => {
+  it('checks bounded batches once and revisits only expired or changed downloads', async () => {
+    const { getDatabase } = await import('../../server/database')
+    const { lyrics, youtubeAudio, youtubeSongs } = await import('../../server/database/schema')
+    const { lyricsSignature } = await import('../../shared/utils/lyrics')
+    const db = getDatabase()
+    let now = 10_000
+    const resolver = vi.fn(async () => { throw new Error('offline') })
+    const worker = new DownloadedLyricsBackfill(resolver, () => now)
+    const due = () => db.$client.prepare('SELECT video_id FROM temp.lyrics_pending WHERE due <= ? ORDER BY video_id').pluck().all(now)
+    try {
+      for (let i = 0; i < 35; i++) {
+        const videoId = 'item' + String(i).padStart(7, '0')
+        const song = { videoId, title: 'Song', artists: ['Singer'], album: null, artwork: null, duration: 120 }
+        db.insert(youtubeSongs).values({ videoId, song, addedAt: now }).run()
+        db.insert(youtubeAudio).values({ videoId, assetId: videoId, duration: 120, palette: [], downloadedAt: now }).run()
+        const key = 'youtube:' + videoId
+        db.insert(lyrics).values({ key, result: {
+          key, signature: lyricsSignature({ source: 'youtube', song }), status: i ? 'plain' : 'not_found',
+          source: null, lines: [], plainText: i ? 'x'.repeat(20_000) : '', attribution: null, sourceUrl: null,
+          fetchedAt: now, expiresAt: now + 120_000, format: LYRICS_FORMAT,
+        } }).run()
+      }
+      expect(await worker.step()).toBe(50)
+      expect(due()).toHaveLength(3)
+      expect(await worker.step()).toBe(60_000)
+      expect(due()).toEqual([])
+      now += 60_000
+      await worker.step()
+      expect(resolver).not.toHaveBeenCalled()
+      expect(due()).toEqual([])
+      db.$client.exec("BEGIN; DELETE FROM lyrics WHERE key='youtube:item0000002'; ROLLBACK")
+      db.$client.exec('UPDATE youtube_songs SET favorite = 1')
+      expect(due()).toEqual([])
+      now += 60_000
+      expect(due()).toEqual(['item0000000'])
+      await worker.step()
+      expect(resolver).toHaveBeenCalledTimes(1)
+      db.$client.exec(`
+        UPDATE youtube_audio SET duration = 200 WHERE video_id='item0000001';
+        DELETE FROM lyrics WHERE key = 'youtube:item0000002';
+        UPDATE youtube_songs SET song = json_set(song, '$.title', 'Edited') WHERE video_id='item0000003';
+        UPDATE lyrics SET result = json_set(result, '$.format', 1) WHERE key='youtube:item0000004';
+      `)
+      expect(due()).toEqual(['item0000000', 'item0000001', 'item0000002', 'item0000003', 'item0000004'])
+      for (let i = 0; i < 5; i++) await worker.step()
+      expect(resolver).toHaveBeenCalledTimes(5)
+      expect(db.$client.prepare("SELECT name FROM main.sqlite_master WHERE name LIKE '%lyrics_pending%'").all()).toEqual([])
+    } finally {
+      await worker.stop()
+      closeDatabase()
+      const clean = getDatabase()
+      clean.delete(lyrics).run(); clean.delete(youtubeAudio).run(); clean.delete(youtubeSongs).run()
+    }
+  })
+
   it('prunes entries from retries map when their time has passed', async () => {
     let now = 500_000
     const resolver = vi.fn(async () => ({ key: 'k', signature: {} as never, status: 'synced' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now, format: LYRICS_FORMAT }))

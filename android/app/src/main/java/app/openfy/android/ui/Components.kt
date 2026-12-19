@@ -227,7 +227,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     val clayFocus = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) Modifier.clayFocusRing(CircleShape, offset = 3.dp) else Modifier
     IconButton(onClick=action,modifier=modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).then(clayFocus)) { Icon(icon,label,tint=tint) }
 }
-@Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirm: ()->Unit) {
+@Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirmLabel: String = "Eliminar",confirm: ()->Unit) {
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
@@ -250,7 +250,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
         textContentColor=if (isClay || isMinimal) colors.textMuted else AlertDialogDefaults.textContentColor,
         title={ Text(title) },
         text={ Text(body) },
-        confirmButton={ TextButton(onClick=confirm) { Text("Eliminar") } },
+        confirmButton={ TextButton(onClick=confirm) { Text(confirmLabel) } },
         dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } }
     )
 }
@@ -1172,16 +1172,20 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     albumTint: AlbumTintColors? = null,albumArtist: String? = null,
     subtitleOverride: ((Song)->String?)? = null,isPlaying: Boolean = false,
     onFavorite: ((Song)->Unit)? = null,
-    swipe: SongSwipe? = null) {
-    val occurrences=mutableMapOf<String,Int>()
-    val rows=tracks.map { song ->
-        val occurrence=(occurrences[song.id] ?: 0)+1
-        occurrences[song.id]=occurrence
-        "$keyPrefix:${song.id}:$occurrence" to song
+    swipe: SongSwipe? = null, uniqueIds: Boolean = false) {
+    // Library rows come from the songs primary key. Only playlists and other sources
+    // that can repeat a song need a full pass to disambiguate occurrences.
+    val occurrences = if (uniqueIds) null else {
+        val counts = mutableMapOf<String, Int>()
+        IntArray(tracks.size) { index ->
+            val id = tracks[index].id
+            ((counts[id] ?: 0) + 1).also { counts[id] = it }
+        }
     }
-    itemsIndexed(rows,key={ _, item -> item.first }) { index, (_,song) ->
+    itemsIndexed(tracks,key={ index, song -> "$keyPrefix:${song.id}:${occurrences?.get(index) ?: 1}" }) { index, song ->
         val saved=songMap[song.id]
-        val effectiveSong = song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady)
+        val effectiveSong = if (saved == null || (saved.favorite == song.favorite && saved.offlineReady == song.offlineReady)) song
+            else song.copy(favorite=saved.favorite, offlineReady=saved.offlineReady)
         val isMinimal = OpenfyTheme.isMinimal
         val isTinted = albumTint != null || artistColors != null
         val entranceMod = Modifier.motionStaggeredEntrance(index, keyPrefix)
@@ -1201,7 +1205,7 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
                 rowContent()
             }
             if (isMinimal) {
-                if (index < rows.lastIndex) {
+                if (index < tracks.lastIndex) {
                     MinimalHairlineDivider(minimalRegionLineColor(OpenfyTheme.colors, isTinted))
                 }
             } else if(albumTint != null) {
@@ -1209,7 +1213,7 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
                     Modifier.fillMaxWidth().height(1.dp)
                         .background(if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.surface else albumTint.surfaceColor)
                 )
-            } else if(artistColors != null && index < rows.lastIndex) {
+            } else if(artistColors != null && index < tracks.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(start = artworkSize + 12.dp).height(1.dp).background(ArtistHairline))
             }
         }

@@ -11,12 +11,14 @@ public sealed partial class MainWindow
 {
     private int skeletonPresentations;
     private void NavigateLocal(string target, string? id = null) => _ = model.RunAsync(() => model.NavigateLocalAsync(target, id));
-    private async Task YieldForCatalogPaintAsync()
+    private Task YieldForCatalogPaintAsync() => YieldForPaintAsync(60);
+    internal static async Task YieldForPaintAsync(int timeoutMs)
     {
         var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler<object> frame = (_, _) => rendered.TrySetResult();
         CompositionTarget.Rendering += frame;
-        try { await Task.WhenAny(rendered.Task, Task.Delay(60)); }
+        try { await rendered.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs)); }
+        catch (TimeoutException) { /* A hidden or occluded window may not produce a frame. */ }
         finally { CompositionTarget.Rendering -= frame; }
         await Task.Yield();
     }

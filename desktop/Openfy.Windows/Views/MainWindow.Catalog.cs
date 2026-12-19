@@ -799,7 +799,7 @@ public sealed partial class MainWindow
     // Thresholds assume 150 % scaling, the common Windows default; the server never upscales.
     private static int ArtworkRequest(double logical) => logical <= 85 ? 128 : logical <= 341 ? 512 : logical <= 682 ? 1024 : 2048;
 
-    private Border CatalogArtworkView(string? url, double size, bool round = false, bool favorite = false, double height = 0, Action<string[]>? palette = null, Action<ArtworkResult>? opened = null)
+    private Border CatalogArtworkView(string? url, double size, bool round = false, bool favorite = false, double height = 0, Action<string[]>? palette = null, Action<ArtworkResult>? opened = null, bool shelf = false)
     {
         var artwork = new Grid(); var placeholder = Ui.Icon(favorite ? "heart" : "music", Math.Min(46, size * .4)); placeholder.HorizontalAlignment = HorizontalAlignment.Center; placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.Opacity = favorite ? 1 : .55; artwork.Children.Add(placeholder);
         if (favorite && placeholder is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) { shape.Fill = Ui.Brush("#FFFFFF"); shape.Stroke = Ui.Brush("#FFFFFF"); }
@@ -838,7 +838,21 @@ public sealed partial class MainWindow
                 }
                 catch { if (!released) placeholder.Visibility = Visibility.Visible; }
             }
-            _ = Load();
+            if (shelf)
+            {
+                // Home builds whole horizontal shelves. Decode only the viewport and one card
+                // ahead, after the image has its real display scale. Keep loaded cards on restore.
+                void NearViewport(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+                {
+                    if (released || Math.Abs(args.BringIntoViewDistanceX) > size + 32
+                        || Math.Abs(args.BringIntoViewDistanceY) > size + 32) return;
+                    border.EffectiveViewportChanged -= NearViewport;
+                    _ = Load();
+                }
+                border.EffectiveViewportChanged += NearViewport;
+                Ui.OnRelease(border, () => border.EffectiveViewportChanged -= NearViewport);
+            }
+            else _ = Load();
         }
         return border;
     }

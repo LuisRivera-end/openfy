@@ -15,8 +15,10 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.room.Room
 import app.openfy.android.data.*
 import app.openfy.android.provider.YouTubeRuntime
+import app.openfy.android.playback.AudioLoginRequirement
 import app.openfy.android.playback.NowPlaying
 import app.openfy.android.playback.PlaybackCommandBridge
+import app.openfy.android.playback.RecoveryNotice
 import app.openfy.android.playback.SchemeRoutingDataSource
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TrackMixAnalysis
@@ -66,7 +68,37 @@ class OpenfyApplication : Application() {
     val provider by lazy { YouTubeRuntime(::providerSources, baseHttpClient = http) }
     val repository by lazy { LibraryRepository(this,database,provider) }
     // A long catalog request must never hold up audio URL renewal or the next track.
-    val audioProvider by lazy { YouTubeRuntime(::providerSources, baseHttpClient = http) }
+    val audioProvider by lazy {
+        YouTubeRuntime(::providerSources, baseHttpClient = http, audioCacheDirectory = File(cacheDir, "audio-sdk-v1"))
+    }
+    private val audioPreparationRequested = java.util.concurrent.atomic.AtomicBoolean()
+
+    // Only an explicit online song search can start speculative work. Never fetch a song.
+    internal fun prepareAudioForSearch() {
+        if (audioPreparationRequested.get()) return
+        scope.launch {
+            val connection = getSystemService(android.net.ConnectivityManager::class.java) ?: return@launch
+            val network = connection.getNetworkCapabilities(connection.activeNetwork) ?: return@launch
+            if (connection.isActiveNetworkMetered ||
+                !network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+                !network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                connection.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ||
+                !audioPreparationRequested.compareAndSet(false, true)) return@launch
+            try {
+                audioProvider.call("prepareAudio", kotlinx.serialization.json.buildJsonObject {})
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The normal playback path will try again on demand.
+            }
+        }
+    }
+
+    // MediaSession does not preserve the original provider exception across the controller boundary.
+    internal var audioLoginRequirement: AudioLoginRequirement? = null
+    internal val recoveryNotice = MutableStateFlow<RecoveryNotice?>(null)
+    // Instrumented debug tests can supply deterministic failures without contacting a provider.
+    @Volatile internal var testAudioSource: DataSource.Factory? = null
     // Single WAL-enabled SQLiteOpenHelper shared by SimpleCache(downloads/audio) and DownloadManager
     // to prevent SQLiteDatabaseLockedException across concurrent startup writes on exoplayer_internal.db.
     internal val downloadsDatabaseProvider by lazy { ExoDatabaseProvider(this, StandaloneDatabaseProvider.DATABASE_NAME) }
@@ -118,7 +150,10 @@ class OpenfyApplication : Application() {
             .setUpstreamDataSourceFactory(playbackUpstreamFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val localFiles = DefaultDataSource.Factory(this)
-        DataSource.Factory { SchemeRoutingDataSource(cachedYouTube, localFiles) }
+        DataSource.Factory {
+            val fixture = if (BuildConfig.DEBUG) testAudioSource else null
+            fixture?.createDataSource() ?: SchemeRoutingDataSource(cachedYouTube, localFiles)
+        }
     }
     // Direct uncached streaming for `openfy://youtube-video/<id>/<q>`: video bytes are never written to disk.
     val videoFactory: DataSource.Factory by lazy { YouTubeVideoDataSource.Factory(audioProvider, http) }

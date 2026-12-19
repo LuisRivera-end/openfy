@@ -1,7 +1,7 @@
 import { YTMusic, YTNodes } from 'youtubei.js'
 import type { AlbumSearchResults, ArtistSearchResults, ArtistReleaseResults, ArtistVideoResults, MusicSearchResults, VideoSearchResults, YouTubeAlbum, YouTubeAlbumDetail, YouTubeArtist, YouTubeArtistRef, YouTubeArtistProfile, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
 import { artistReferences, headerArtistReferences, musicArtwork, musicText, normalizeAlbums, normalizeArtists, normalizeCatalogSongs as normalizeSongs, normalizeCatalogVideos as normalizeVideos, validAlbumId, validArtistId } from './music-normalize'
-import { MusicPageCache, type PageBatch } from './music-search'
+import { cacheExpiry, MusicPageCache, type PageBatch } from './music-search'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 import { youtubeSession } from './youtube-music'
 
@@ -16,8 +16,9 @@ type ReleaseKind = 'albums' | 'singles'
 /** Bounded metadata cache; failed requests are never retained. */
 class CatalogCache<T> {
   private entries = new Map<string, { expires: number; value: Promise<T> }>()
+  private prune = cacheExpiry(this.entries, id => this.entries.delete(id))
   get(id: string, load: () => Promise<T>): Promise<T> {
-    for (const [key, item] of this.entries) if (item.expires <= Date.now()) this.entries.delete(key)
+    this.prune()
     const cached = this.entries.get(id)
     if (cached) { this.entries.delete(id); this.entries.set(id, cached); return cached.value }
     if (this.entries.size >= 100) this.entries.delete(this.entries.keys().next().value!)
@@ -26,6 +27,7 @@ class CatalogCache<T> {
       throw error
     }) }
     this.entries.set(id, entry)
+    this.prune()
     return entry.value
   }
 }

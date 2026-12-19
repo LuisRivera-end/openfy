@@ -33,9 +33,13 @@ public class AudioTests
         string path = await FixtureAsync(true);
         try
         {
-            using var client = new HttpClient(new MemoryRanges(await File.ReadAllBytesAsync(path)));
+            var ranges = new MemoryRanges(await File.ReadAllBytesAsync(path));
+            using var client = new HttpClient(ranges);
             using var network = new HttpRangeStream(client, "https://example.test/fragmented.m4a");
             using var indexed = FragmentedMp4Stream.Open(network);
+            // Check the metadata pass before Media Foundation starts reading audio.
+            Assert.True(ranges.Starts.Count >= 2);
+            Assert.Equal(ranges.Starts.Distinct().Order().ToArray(), ranges.Starts.ToArray());
             using var reader = await Task.Run(() => new StreamMediaFoundationReader(indexed, new() { RequestFloatOutput = true, SingleReaderObject = true }, "audio/mp4", "track.m4a"));
             Assert.InRange(reader.TotalTime.TotalSeconds, 1.8, 2.2);
             Assert.True(await Task.Run(() => reader.Read(new byte[16384], 0, 16384)) > 0);
@@ -117,7 +121,7 @@ public class AudioTests
             Assert.Equal(11, engine.CapturePresence().Generation); Assert.Equal(PlaybackPresenceState.Ended, engine.CapturePresence().State);
             engine.Pause(); Assert.Equal(PlaybackPresenceState.Ended, engine.CapturePresence().State);
             Assert.Contains(snapshots, value => value.Generation == 10 && value.State == PlaybackPresenceState.Paused);
-            Assert.Contains(snapshots, value => value.Generation == 11 && value.State == PlaybackPresenceState.Ended);
+            Assert.Single(snapshots, value => value.Generation == 11 && value.State == PlaybackPresenceState.Ended);
         } finally { File.Delete(path); }
     }
     [Fact]
@@ -160,10 +164,12 @@ public class AudioTests
     }
     private sealed class MemoryRanges(byte[] data) : HttpMessageHandler
     {
+        public List<int> Starts { get; } = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
         {
             if (request.Method == HttpMethod.Head) { var head = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) }; head.Content.Headers.ContentLength = data.Length; return Task.FromResult(head); }
             var range = request.Headers.Range!.Ranges.Single(); int first = (int)range.From!.Value, last = (int)range.To!.Value;
+            Starts.Add(first);
             var content = new ByteArrayContent(data[first..(last + 1)]); content.Headers.ContentRange = new ContentRangeHeaderValue(first, last, data.Length);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content });
         }

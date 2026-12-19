@@ -323,6 +323,7 @@ public static partial class Ui
     public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
     private static readonly Dictionary<string, (BitmapImage Bitmap, long Stamp)> bitmaps = [];
     internal static int BitmapCacheCount => bitmaps.Count;
+    internal static void ClearBitmapCache() => bitmaps.Clear();
     /// <summary>
     /// Decodes at the width UniformToFill actually needs: a box filled by its height needs
     /// height × aspect pixels of width. Callers that know the box and the prepared source

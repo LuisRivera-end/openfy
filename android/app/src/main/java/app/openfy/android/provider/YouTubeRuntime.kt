@@ -40,6 +40,8 @@ class ProviderException(
     val code: String?,
     override val message: String,
     val statusCode: Int? = null,
+    val availability: String? = null,
+    val accessReason: String? = null,
 ) : IOException(message)
 
 @Serializable
@@ -96,7 +98,7 @@ data class ResolvedYouTubeVideo(
 )
 
 private val ALLOWED_METHODS = setOf(
-    "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
+    "probe", "probeAudio", "prepareAudio", "search", "searchSuggestions", "resolve", "artist", "album",
     "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
     "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
 )
@@ -111,7 +113,9 @@ class YouTubeRuntime(
     private val sources: () -> Pair<String,String>,
     private val callTimeoutMillis: Long = 60_000,
     baseHttpClient: OkHttpClient? = null,
+    audioCacheDirectory: java.io.File? = null,
 ) {
+    private val sdkCache = audioCacheDirectory?.let(::AudioSdkCache)
     constructor(polyfills: String, bundle: String) : this({ polyfills to bundle })
     private val mutex = Mutex()
     // QuickJS evaluates on the caller's thread; callers include Dispatchers.Main (ANR on search).
@@ -128,12 +132,22 @@ class YouTubeRuntime(
         .build()
     private var vm: QuickJs? = null
     private var returned = ""
+    // Opt-in instrumentation. Never include request data, hosts, media IDs or exception text.
+    @Volatile internal var timing: ((String) -> Unit)? = null
 
     private suspend fun machine(): QuickJs {
         vm?.let { return it }
         val next = QuickJs.create(Dispatchers.Default)
         next.evaluationTimeoutMillis = 45_000
         next.function("__result") { args -> returned = args[0].toString() }
+        sdkCache?.let { cache ->
+            next.function("__audioCache") { args ->
+                val operation = args[0].toString()
+                val result = cache.access(operation, args[1].toString(), args[2].toString())
+                timing?.invoke("phase=sdkCache action=$operation hit=${result.isNotEmpty()}")
+                result
+            }
+        }
         next.function("__uuid") { UUID.randomUUID().toString() }
         next.function("__random") { args ->
             val count = (args[0] as Number).toInt(); require(count in 0..65536)
@@ -198,7 +212,10 @@ class YouTubeRuntime(
         timeoutMillis: Long = defaultTimeout(method),
     ): JsonElement {
         require(method in ALLOWED_METHODS)
+        val started = System.nanoTime()
         val envelope = withContext(thread) { mutex.withLock {
+            val acquired = System.nanoTime()
+            val cold = vm == null
             try {
                 // Boot the QuickJS VM under its own startup budget before starting the per-call deadline,
                 // so slow devices parsing the ~2 MB bundle do not hit a timeout -> close VM -> re-parse spiral.
@@ -206,6 +223,7 @@ class YouTubeRuntime(
                     withContext(NonCancellable) { vm?.close(); vm = null }
                     throw ProviderTimeoutException(method)
                 }
+                timing?.invoke("phase=providerReady method=$method ms=${(System.nanoTime()-started)/1000000} waitMs=${(acquired-started)/1000000} cold=$cold")
                 // withTimeoutOrNull keeps the provider's deadline apart from the caller's cancellation:
                 // a TimeoutCancellationException reaches callers as a cancellation and ends their job silently.
                 withTimeoutOrNull(timeoutMillis) {
@@ -219,6 +237,8 @@ class YouTubeRuntime(
                               __result(JSON.stringify({
                                 ok: false,
                                 code: e && typeof e === 'object' && typeof e.code === 'string' ? e.code : null,
+                                availability: e?.details?.providerStatus ?? null,
+                                accessReason: e?.details?.accessReason ?? null,
                                 statusCode: e && typeof e === 'object' && typeof e.statusCode === 'number' ? e.statusCode : null,
                                 message: e && typeof e === 'object' && e.message != null ? String(e.message) : String(e ?? 'Provider error')
                               }));
@@ -236,15 +256,25 @@ class YouTubeRuntime(
                 }
             } catch(error: CancellationException) {
                 // Interrupted SDK promises/cursors cannot be reused by a later navigation.
+                timing?.invoke("phase=providerCancelled method=$method")
                 withContext(NonCancellable) { vm?.close(); vm=null }
                 throw error
             }
         } }
+        val status = envelope["availability"]?.jsonPrimitive?.contentOrNull?.takeIf { it.matches(Regex("[A-Z_]{1,40}")) }
+        val reason = envelope["accessReason"]?.jsonPrimitive?.contentOrNull?.takeIf {
+            it in setOf("HUMAN_CHECK", "AGE_CHECK", "PRIVATE", "MEMBERS_ONLY", "SIGN_IN", "OTHER", "UNSPECIFIED")
+        }
+        timing?.let { report ->
+            report("phase=providerDone method=$method ms=${(System.nanoTime()-started)/1000000} ok=${envelope["ok"]} availability=$status reason=$reason")
+        }
         if (envelope["ok"]?.jsonPrimitive?.booleanOrNull == false) {
             throw ProviderException(
                 code = envelope["code"]?.jsonPrimitive?.contentOrNull,
                 message = envelope["message"]?.jsonPrimitive?.contentOrNull ?: "Provider error",
                 statusCode = envelope["statusCode"]?.jsonPrimitive?.intOrNull,
+                availability = status,
+                accessReason = reason,
             )
         }
         return envelope.getValue("value")
@@ -290,6 +320,7 @@ class YouTubeRuntime(
     }
 
     private suspend fun request(serialized: String): String = withContext(Dispatchers.IO) {
+        val start = System.nanoTime()
         val data = json.parseToJsonElement(serialized).jsonObject
         val address = data.getValue("url").jsonPrimitive.content
         val uri = java.net.URI(address)
@@ -306,6 +337,7 @@ class YouTubeRuntime(
             val stream = response.body?.byteStream()
             val bytes = stream?.readBounded(16 * 1024 * 1024) ?: ByteArray(0)
             require(bytes.size <= 16 * 1024 * 1024) { "Provider response exceeds metadata limit" }
+            timing?.invoke("phase=metadataHttp ms=${(System.nanoTime()-start)/1000000} status=${response.code} size=${bytes.size}")
             buildJsonObject {
                 put("status",response.code); put("statusText",response.message); put("url",response.request.url.toString())
                 put("headers",buildJsonObject { response.headers.names().forEach { put(it,response.header(it).orEmpty()) } })

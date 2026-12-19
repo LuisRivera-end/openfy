@@ -12,12 +12,37 @@ interface PageOptions<T> {
 }
 const TTL = 15 * 60000
 
+// A cached continuation may hold the provider's entire response. Release it even if the
+// user never searches again. One unref'ed timer per nonempty cache, no polling when empty.
+export function cacheExpiry<T extends { expires: number }>(
+  entries: Map<string, T>, remove: (key: string, entry: T) => void, now = Date.now,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function prune() {
+    const time = now()
+    let next = Infinity
+    for (const [key, entry] of entries) {
+      if (entry.expires <= time) remove(key, entry)
+      else next = Math.min(next, entry.expires)
+    }
+    // Android's embedded QuickJS has no timer loop. It prunes on the next cache access.
+    if (!timer && next < Infinity && typeof setTimeout === 'function') {
+      timer = setTimeout(() => { timer = undefined; prune() }, next - time)
+      timer.unref?.()
+    }
+  }
+  return prune
+}
+
 /** Provider continuations stay on the server; each public cursor is safe to replay. */
 export class MusicPageCache<T> {
   private states = new Map<string, PageState<T>>()
   private queries = new Map<string, string>()
   private initial = new Map<string, Promise<PageState<T>>>()
-  constructor(private load: (query: string) => Promise<PageBatch<T>>, private options: PageOptions<T>, private now = Date.now) {}
+  private prune: () => void
+  constructor(private load: (query: string) => Promise<PageBatch<T>>, private options: PageOptions<T>, private now = Date.now) {
+    this.prune = cacheExpiry(this.states, (id, state) => this.remove(id, state), now)
+  }
 
   private remove(id: string, state: PageState<T>) {
     this.states.delete(id)
@@ -45,13 +70,14 @@ export class MusicPageCache<T> {
       }
       this.states.set(state.id, state)
       this.queries.set(key, state.id)
+      this.prune()
       return state
     })()
     this.initial.set(key, pending)
     try { return await pending } finally { this.initial.delete(key) }
   }
   async page(query: string, cursor?: string): Promise<MusicPage<T>> {
-    for (const [id, state] of this.states) if (state.expires <= this.now()) this.remove(id, state)
+    this.prune()
     const key = this.options.key ? this.options.key(query) : query.trim()
     let state: PageState<T>
     let offset = 0

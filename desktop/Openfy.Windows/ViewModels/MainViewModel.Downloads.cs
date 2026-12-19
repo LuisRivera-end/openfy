@@ -16,10 +16,18 @@ public sealed partial class MainViewModel
     public OfflineCollection? CurrentOfflineCollection => OfflineCollections.FirstOrDefault(target => target.Key == CurrentOfflineKey);
     public string CollectionDownloadLabel => CurrentOfflineCollection is { Enabled: true } target
         ? $"Mantener descargado · {target.Entries.Count(IsDownloaded)}/{target.Entries.Count}" : "Descargar en este PC";
-    private async Task RefreshDownloadsAsync(CancellationToken cancellation = default)
+    private async Task RefreshSnapshotsAsync(CancellationToken cancellation)
     {
         int generation = downloadProgressGeneration;
-        var jobs = await Api.GetAsync<List<AudioDownloadJob>>("api/music/downloads", cancellation);
+        var library = Api.GetAsync<Library>("api/library", cancellation);
+        var downloads = Api.GetAsync<List<AudioDownloadJob>>("api/music/downloads", cancellation);
+        var collections = Api.GetAsync<List<OfflineCollection>>("api/offline/collections", cancellation);
+        await Task.WhenAll(library, downloads, collections);
+        cancellation.ThrowIfCancellationRequested();
+        Library = await library;
+        tracksById = Library.Tracks.ToDictionary(track => track.Id);
+        savedById = Library.SavedSongs.ToDictionary(saved => saved.Song.VideoId);
+        var jobs = await downloads;
         // A pipe notification can overtake the HTTP snapshot. Keep newer progress,
         // including a just-created job that was absent when the request began.
         if (generation != downloadProgressGeneration) {
@@ -30,7 +38,7 @@ public sealed partial class MainViewModel
             jobs = merged.Values.ToList();
         }
         CollectionUpdates.Replace(Downloads, jobs.OrderByDescending(job => job.CreatedAt), job => job.Id, SameDownload);
-        OfflineCollections = await Api.GetAsync<List<OfflineCollection>>("api/offline/collections", cancellation);
+        OfflineCollections = await collections;
     }
     private void OnDownloadProgress(JsonElement payload)
     {

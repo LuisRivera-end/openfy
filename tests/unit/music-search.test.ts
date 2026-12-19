@@ -1,11 +1,45 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MusicSearchCache, type SearchBatch } from '../../server/utils/music-search'
+import { MusicPageCache, MusicSearchCache, type SearchBatch } from '../../server/utils/music-search'
 import type { YouTubeSong } from '../../shared/types/music'
 
 const song = (n: number): YouTubeSong => ({ videoId: String(n).padStart(11, '0'), title: `Canción ${n}`, artists: ['Openfy'], album: null, artwork: null, duration: 120 })
 const batch = (first: number, count: number, next: SearchBatch['next'] = null): SearchBatch => ({ songs: Array.from({ length: count }, (_, i) => song(first + i)), next })
 
 describe('continuous music search', () => {
+  it('serves pages and expires old cursors in the timerless Android runtime', async () => {
+    let now = 0
+    const cache = new MusicSearchCache(async () => batch(1, 25), () => now)
+    vi.stubGlobal('setTimeout', undefined)
+    try {
+      const page = await cache.search('Openfy')
+      expect(page.songs).toHaveLength(20)
+      expect((await cache.search('Openfy', page.nextCursor!)).songs).toHaveLength(5)
+      now += 16 * 60_000
+      await expect(cache.search('Openfy', page.nextCursor!)).rejects.toMatchObject({ statusCode: 410 })
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('releases idle continuations and query keys without another search, preserving refreshed cursors', async () => {
+    vi.useFakeTimers()
+    try {
+      const cache = new MusicPageCache(async () => ({ items: [1, 2, 3], next: null }), {
+        initialSize: 1, nextSize: 1, identity: String,
+      })
+      const active = await cache.page('active')
+      await cache.page('idle')
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect((await cache.page('active', active.nextCursor!)).items).toEqual([2])
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect([...cache['queries'].keys()]).toEqual(['active'])
+      expect(cache['states'].size).toBe(1)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(cache['queries'].size).toBe(0)
+      expect(cache['states'].size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
   it('returns 20 initially and 10 thereafter, buffering arbitrary provider batch sizes', async () => {
     const next = vi.fn().mockResolvedValue(batch(31, 20))
     const initial = vi.fn().mockResolvedValue(batch(1, 30, next))

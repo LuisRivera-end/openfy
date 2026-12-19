@@ -35,6 +35,7 @@ import app.openfy.android.playback.SleepTimer
 import app.openfy.android.playback.SleepTimerState
 import app.openfy.android.playback.SleepTimerStore
 import app.openfy.android.playback.TransitionMode
+import app.openfy.android.playback.togglePlayPause
 import app.openfy.android.playback.VideoModeStore
 import app.openfy.android.provider.YouTubeVideoItem
 import app.openfy.android.recap.RecapPeriod
@@ -60,7 +61,7 @@ data class PlayerState(val id: String? = null,val playing: Boolean = false,val p
     val queue: List<String> = emptyList(),val index: Int = 0,val shuffle: Boolean = false,val repeat: Int = Player.REPEAT_MODE_OFF,
     val context: String? = null,val upcoming: List<Int>? = null,
     val nextIndex: Int? = null,val buffering: Boolean = false,val failed: Boolean = false,
-    val shuffleMode: ShuffleMode = ShuffleMode.Off)
+    val shuffleMode: ShuffleMode = ShuffleMode.Off, val verificationUrl: String? = null)
 data class SearchState(
     val query: String = "",
     val kind: String = "all",
@@ -463,7 +464,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private val history=mutableListOf<DetailState>()
     private var controller: MediaController?=null
     private val controllerFuture=MediaController.Builder(application,SessionToken(application,ComponentName(application,PlaybackService::class.java))).buildAsync()
-    private val loadDiscoveryCache = viewModelScope.launch {
+    private val loadDiscoveryCache = viewModelScope.launch(Dispatchers.Default) {
         try {
             val saved = app.preferences.data.first()[discoveryCacheKey]
             discoveryCache.value = saved?.let { Json.decodeFromString<DiscoveryCache>(it) }
@@ -482,7 +483,11 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     override fun onEvents(player: Player, events: Player.Events) { updatePlayer(events) }
                     override fun onPlayerError(error: PlaybackException) {
                         DiagnosticsLog.error("OpenfyViewModel", "MediaController error code=${error.errorCodeName}(${error.errorCode}) id=${player.value.id}", error)
-                        notice.value="No se pudo reproducir la canción. Reintenta o elige otra."
+                        val id = controller?.currentMediaItem?.mediaId
+                        val requirement = app.audioLoginRequirement?.takeIf { it.mediaId == id }
+                        if (app.recoveryNotice.value?.mediaId != id && requirement?.verificationUrlFor(id) == null) {
+                            notice.value = requirement?.notice ?: "No se pudo reproducir la canción. Reintenta o elige otra."
+                        }
                     }
                 })
                 updatePlayer()
@@ -621,6 +626,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady,
             failed = c.playerError != null,
             shuffleMode = shuffleMode,
+            verificationUrl = if (c.playerError != null) app.audioLoginRequirement?.verificationUrlFor(id) else null,
         )
         val now = c.currentPosition
         if (updated != previous) player.value = updated.copy(position = now)
@@ -837,7 +843,24 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             play(first, songs, explicitContext = context)
         }
     }
-    fun toggle() { controller?.let { if(it.isPlaying || (it.playWhenReady && it.playbackState == Player.STATE_BUFFERING)) it.pause() else { it.prepare(); it.play() } } }
+    internal fun retryBlockedAudio(url: String) {
+        val current = player.value
+        if (current.failed && current.verificationUrl == url && current.id != null) {
+            app.playbackCommands?.retryBlockedAudio(current.id, url)
+        }
+    }
+    internal fun retryAudio(id: String) {
+        val c = controller ?: return
+        if (c.currentMediaItem?.mediaId != id || c.playerError == null || c.isPlaying) return
+        app.recoveryNotice.value = null
+        c.prepare()
+        c.play()
+    }
+    fun toggle() {
+        // MediaController posts commands asynchronously. A pending pause could otherwise
+        // arrive after playQueue has already started the next selection.
+        app.playbackCommands?.togglePlayback() ?: controller?.togglePlayPause()
+    }
     fun openRecap(periodId: String) { activeRecapPeriodId.value = periodId }
     fun openLatestRecap() { recapPeriods.value.firstOrNull()?.let { activeRecapPeriodId.value = it.id } }
     fun closeRecap() { activeRecapPeriodId.value = null }
@@ -880,7 +903,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { app.preferences.edit { it[WallpaperFallbackHomePref] = on } }
         }
     }
-    fun pauseMainPlayerForRecap() { controller?.takeIf { it.isPlaying }?.pause() }
+    fun pauseMainPlayerForRecap() {
+        val current = controller?.takeIf { it.isPlaying } ?: return
+        app.playbackCommands?.pausePlayback() ?: current.pause()
+    }
     fun resumeMainPlayerForRecap() { controller?.takeIf { !it.isPlaying }?.let { it.prepare(); it.play() } }
     fun openRecent(card: RecentContext) {
         when(card.kind) {
@@ -1183,6 +1209,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         clearSuggestions()
         val current = search.value
         lastSubmittedQuery = SearchSuggestions.trimQuery(current.query)
+        if (networkAvailable && !player.value.buffering && !player.value.playing &&
+            current.query.trim().length >= 2 && (current.kind == "all" || current.kind == "songs"))
+            app.prepareAudioForSearch()
         if (!current.pending || current.query.trim().length < 2) return
         searchDebounceJob?.cancel()
         searchDebounceJob = null

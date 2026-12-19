@@ -16,14 +16,15 @@ public sealed partial class MainWindow
     private string cachedHomeKey = "";
     private readonly Dictionary<string, double> homeOffsets = [];
     private string HomeContentKey() => string.Join('|',
-        model.RecommendationsBusy, model.Recommendations.Error,
+        model.InternetAvailable, model.RecommendationsBusy, model.Recommendations.Error,
         string.Join(';', model.Recommendations.Songs.Select(song => song.VideoId + song.Artwork + song.Title + string.Join(',', song.Artists))),
         string.Join(';', (model.Recommendations.Releases ?? []).Select(release => release.Id + release.Year)),
         string.Join(';', model.Statistics.ByTrack.Where(pair => pair.Value.ListenedMs > 0).Select(pair => pair.Key).Order()),
         string.Join(';', model.RecentListening.Items.Select(card => card.Key + card.Artwork + card.Title + card.Subtitle)),
         model.HomeRecapPeriod?.Id,
-        model.HomeRecapPeriod?.ListenedMs,
-        model.HomeRecapSummary?.GeneratedAt,
+        // A new listening checkpoint can change the summary timestamp with identical card content.
+        model.HomeRecapPeriod is { } period ? RecapRules.FormatMinutes(period.ListenedMs, I18n.CurrentLocale) : "",
+        string.Join(';', RecapRules.CollectCoverUrls(model.HomeRecapSummary, 4)),
         model.IsRecapSeen(model.HomeRecapPeriod?.Id),
         HomeLibraryKey());
     // Every library change replaces model.Library, so the per-song part of the key is rebuilt only when the snapshot changes.
@@ -56,6 +57,22 @@ public sealed partial class MainWindow
             titleCopy = (VisualCheckGreetingHour ?? DateTime.Now.Hour) switch { < 12 => "Buenos días", < 19 => "Buenas tardes", _ => "Buenas noches" };
         var title = Ui.Heading(titleCopy, 34); title.Margin = new(0, 0, 0, 8); title.CharacterSpacing = -25;
         catalog.Children.Add(title);
+        if (!model.InternetAvailable)
+        {
+            var local = HomeLibrarySongs().Where(row => model.IsDownloaded(row.Entry)).OrderByDescending(row => row.AddedAt).ToArray();
+            if (local.Length > 0)
+            {
+                var libraryButton = Ui.Button(I18n.T("nav.library"), () => NavigateLocal("library"));
+                catalog.Children.Add(HomeShelf(I18n.T("downloads.pageSubtitle"),
+                    local.Take(12).Select(song => HomeSongCard(song, local, true)), libraryButton));
+            }
+            else
+            {
+                catalog.Children.Add(Ui.Muted(I18n.T("downloads.emptyTitle"), 14));
+                catalog.Children.Add(Ui.PrimaryButton(I18n.T("home.importMusic"), () => _ = model.RunAsync(ImportAsync)));
+            }
+            return;
+        }
         var suggestions = model.Recommendations.Songs.Where(model.IsDiscoverySong).Take(12).Select(song => model.Describe(new("youtube", Song: song))).ToArray();
         var releases = (model.Recommendations.Releases ?? []).Where(release => release.Year == DateTime.Now.Year).Take(12).ToArray();
         var recent = model.RecentListening.Items;
@@ -249,7 +266,7 @@ public sealed partial class MainWindow
                 shade.GradientStops.Add(new() { Color = tint, Offset = .72 });
             }
             Paint(Tint(null));
-            var artwork = CatalogArtworkView(song.Artwork, width, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10, Ui.IsClay ? ClayVisuals.ArtRadius : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
+            var artwork = CatalogArtworkView(song.Artwork, width, shelf: true, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10, Ui.IsClay ? ClayVisuals.ArtRadius : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
             copy.Padding = new(18, 0, 50, 20); copy.VerticalAlignment = VerticalAlignment.Bottom;
             layers.Children.Add(new Border { Height = 190, Background = shade, VerticalAlignment = VerticalAlignment.Bottom, Child = copy, Tag = "home-artwork" });
             layers.Children.Add(playBadge);
@@ -257,7 +274,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            var artwork = CatalogArtworkView(song.Artwork, width); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8);
+            var artwork = CatalogArtworkView(song.Artwork, width, shelf: true); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8);
             var artworkHost = new Grid { Width = width, Height = width };
             artworkHost.Children.Add(artwork);
             artworkHost.Children.Add(playBadge);
@@ -368,7 +385,7 @@ public sealed partial class MainWindow
     private FrameworkElement HomeCollectionCard(string title, string subtitle, string? artwork, Action action, bool favorite = false, string? key = null)
     {
         var card = new StackPanel { Width = 180, Spacing = 3, Padding = new(0, 0, 0, 2) };
-        var art = CatalogArtworkView(artwork, 180, favorite: favorite); art.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
+        var art = CatalogArtworkView(artwork, 180, favorite: favorite, shelf: true); art.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
         card.Children.Add(CatalogTruncatedText(title, 14, true)); card.Children.Add(CatalogTruncatedText(subtitle, 12));
         var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, art, art.CornerRadius); action(); });
         HomeCardChrome(button);

@@ -2,6 +2,9 @@ package app.openfy.android.ui
 
 import android.content.Intent
 import androidx.activity.compose.PredictiveBackHandler
+import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.exportLibrary
+import app.openfy.android.data.importLibrary
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -975,12 +978,44 @@ private fun MusicSettingsPage(
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repository = (context.applicationContext as OpenfyApplication).repository
+    var status by remember { mutableStateOf("") }
+    fun transfer(uri: android.net.Uri, exporting: Boolean) {
+        scope.launch {
+            status = "Procesando biblioteca…"
+            status = try {
+                withContext(Dispatchers.IO) {
+                    if (exporting) {
+                        val text = repository.exportLibrary()
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
+                    } else {
+                        val text = checkNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
+                        repository.importLibrary(text)
+                    }
+                }
+                if (exporting) "Biblioteca exportada." else "Biblioteca importada."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                "No se pudo procesar la biblioteca. Revisa el archivo y los permisos."
+            }
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { transfer(it, true) } }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { transfer(it, false) } }
+
     SettingsLazyPage(title = strings.t("android.settings.yourMusic"), onBack = onBack) {
         item(key = "music:card") {
             SettingsSectionCard(colors) {
                 Text(strings.t("android.settings.yourMusicDesc"), color = colors.textMuted, style = typography.bodyMedium)
                 SettingsSecondaryButton(onClick = importFiles) { Text(strings.t("android.settings.importFiles")) }
                 SettingsSecondaryButton(onClick = importFolder) { Text(strings.t("android.settings.importFolder")) }
+                Text("Combina favoritas y playlists sin copiar archivos de audio.", color = colors.textMuted)
+                SettingsSecondaryButton(onClick = { export.launch("openfy-biblioteca.json") }) { Text("Exportar biblioteca") }
+                SettingsSecondaryButton(onClick = { restore.launch(arrayOf("application/json", "text/plain")) }) { Text("Importar biblioteca") }
+                if (status.isNotBlank()) Text(status, color = colors.textMuted)
                 SettingsSecondaryButton(onClick = onOpenSpotify) { Text(strings.t("android.settings.importSpotify")) }
             }
         }

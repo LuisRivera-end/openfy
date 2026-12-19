@@ -6,7 +6,7 @@ public enum StartupPhase { Loading, Revealing, Ready, Error }
 public sealed class StartupCoordinator : IDisposable
 {
     public static readonly TimeSpan EssentialTimeout = TimeSpan.FromSeconds(30);
-    public static readonly TimeSpan ContentTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ContentTimeout = TimeSpan.FromMilliseconds(250);
     private CancellationTokenSource? lifetime;
     private Task? running;
     private int generation;

@@ -26,9 +26,16 @@ public sealed class FragmentedMp4Stream : Stream
     {
         using var metadata = (source as HttpRangeStream)?.CreateMetadataView();
         Stream scan = metadata ?? source;
-        var boxes = Boxes(scan, 0, source.Length).ToArray();
-        var moovBox = boxes.FirstOrDefault(box => box.Type == "moov");
-        if (moovBox == null || !boxes.Any(box => box.Type == "moof")) { source.Position = 0; return source; }
+        // Read each moof while its header is still in the metadata page. Collecting
+        // all box offsets first forced a second HTTP pass over the entire track.
+        Box? moovBox = null;
+        var earlyFragments = new List<Box>();
+        foreach (var box in Boxes(scan, 0, source.Length))
+        {
+            if (box.Type == "moov") { moovBox = box; break; }
+            if (box.Type == "moof") earlyFragments.Add(box);
+        }
+        if (moovBox == null) { source.Position = 0; return source; }
         byte[] moov = Read(scan, moovBox.Start, checked((int)moovBox.Size));
         var moovChildren = MemoryBoxes(moov, 8, moov.Length).ToArray();
         var mvex = moovChildren.FirstOrDefault(box => box.Type == "mvex");
@@ -36,8 +43,11 @@ public sealed class FragmentedMp4Stream : Stream
         uint defaultDuration = 0, defaultSize = 0;
         foreach (var box in MemoryBoxes(moov, (int)mvex.Data, (int)mvex.End)) if (box.Type == "trex") { defaultDuration = U32(moov, (int)box.Data + 12); defaultSize = U32(moov, (int)box.Data + 16); }
         var media = new List<Chunk>();
-        foreach (var fragment in boxes.Where(box => box.Type == "moof"))
+        var remaining = Boxes(scan, moovBox.End, source.Length).Where(box => box.Type == "moof");
+        bool hasFragments = false;
+        foreach (var fragment in earlyFragments.Concat(remaining))
         {
+            hasFragments = true;
             byte[] bytes = Read(scan, fragment.Start, checked((int)fragment.Size));
             foreach (var traf in MemoryBoxes(bytes, 8, bytes.Length).Where(box => box.Type == "traf"))
             {
@@ -71,6 +81,7 @@ public sealed class FragmentedMp4Stream : Stream
                 }
             }
         }
+        if (!hasFragments) { source.Position = 0; return source; }
         if (media.Count == 0) throw new IOException("El contenedor AAC no contiene muestras.");
         uint[] durationsAll = media.SelectMany(chunk => chunk.Durations).ToArray();
         int[] sizesAll = media.SelectMany(chunk => chunk.Sizes).ToArray();

@@ -3,12 +3,46 @@ package app.openfy.android
 import app.openfy.android.data.RecentContext
 import app.openfy.android.playback.ListeningBatcher
 import app.openfy.android.playback.QueueSnapshotState
+import app.openfy.android.playback.restoredPosition
+import app.openfy.android.data.Song
+import app.openfy.android.ui.Filters
+import kotlinx.serialization.json.*
 import app.openfy.android.ui.MotionRepository
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class PerformanceAuditTests {
+
+    @Test fun progressBelongsToExactlyOneSnapshotAndCanSeekBackwards() {
+        assertEquals(25L, restoredPosition("abc", 5000L, "abc:25"))
+        assertEquals(0L, restoredPosition("abc", 5000L, "abc:0"))
+        for (stale in listOf(null, "abc", "abcd:20", "old:30", "abc:-1", "abc:bad", "abc:2:3")) {
+            assertEquals(5000L, restoredPosition("abc", 5000L, stale))
+        }
+        assertEquals(5000L, restoredPosition(null, 5000L, "abc:200"))
+    }
+
+    @Test fun queueSnapshotKeepsDuplicateEntriesAndShuffleOrder() {
+        val queue = QueueSnapshotState(2, 1, 500L, 2, true, listOf("a", "a"), listOf(null, """{"title":"B"}"""),
+            "smart", listOf("a", "a"), listOf("second", "first"), listOf("first", "second"))
+        val saved = Json.parseToJsonElement(queue.encode("id")).jsonObject
+        assertEquals("id", saved.getValue("snapshotId").jsonPrimitive.content)
+        assertEquals(500L, saved.getValue("position").jsonPrimitive.long)
+        assertEquals("smart", saved.getValue("shuffleMode").jsonPrimitive.content)
+        assertEquals(queue.queueInstanceIds, saved.getValue("queueIds").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(queue.originalOrder, saved.getValue("originalOrder").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("B", saved.getValue("contexts").jsonArray[1].jsonObject.getValue("title").jsonPrimitive.content)
+        assertFalse(queue.isIdentical(queue.copy(queueInstanceIds = queue.originalOrder)))
+    }
+
+    @Test fun libraryAvoidsCopiesOnlyWhenFiltersAndSortingAreInactive() {
+        val songs = listOf(Song("1", "Zeta"), Song("2", "Alfa", favorite = true))
+        assertSame(songs, Filters().apply(songs, "", emptyMap()))
+        assertEquals(songs.reversed(), Filters(sort = "title").apply(songs, "", emptyMap()))
+        assertEquals(songs.takeLast(1), Filters(favorite = true).apply(songs, "", emptyMap()))
+        assertEquals(songs.take(1), Filters().apply(songs, "ZET", emptyMap()))
+    }
 
     @Test
     fun listeningBatchingLosesNoMilliseconds() {

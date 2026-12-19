@@ -8,7 +8,9 @@ public sealed partial class MainWindow
     private async Task<object> CheckIntegratedSearchAsync(SectionFixtureServer fixture)
     {
         async Task Until(Func<bool> ready) { for (int i = 0; i < 60 && !ready(); i++) await Task.Delay(50); if (!ready()) throw new IOException($"La búsqueda no completó la carga esperada: categoría={searchCategory}, canciones={model.Songs.Count}, scroll={ActiveSearchScroll()?.VerticalOffset}/{ActiveSearchScroll()?.ScrollableHeight}, viewport={ActiveSearchScroll()?.ViewportHeight}, carga={model.SearchState(searchCategory).Loading}, más={model.SearchHasMore(searchCategory)}."); }
-        if (searchTabs.Count != 4 || navButtons.ContainsKey("search") || searchSurface.Visibility != Visibility.Visible || pageScroll.Visibility != Visibility.Collapsed)
+        if (!searchTabs.Keys.ToHashSet().SetEquals(["all", "song", "artist", "album", "video"]))
+            throw new IOException("Las categorías de búsqueda no coinciden con las cinco secciones disponibles.");
+        if (navButtons.ContainsKey("search") || searchSurface.Visibility != Visibility.Visible || pageScroll.Visibility != Visibility.Collapsed)
             throw new IOException("La búsqueda conserva navegación duplicada o scroll anidado.");
         if (model.Songs.Count != 20 || fixture.SearchContinuations != 0) throw new IOException("Todo carga continuaciones en segundo plano.");
         await CaptureSectionAsync("search-summary");
@@ -27,7 +29,13 @@ public sealed partial class MainWindow
         await CaptureSectionAsync("search-songs");
         ActiveSearchScroll()?.ChangeView(null, 200, null, true); await Task.Delay(100);
         double offset = ActiveSearchScroll()?.VerticalOffset ?? 0; int before = fixture.SearchRequests;
-        await model.ArtistAsync("fixture-artist"); ReturnToSearch(); await Task.Delay(180);
+        await model.ArtistAsync("fixture-artist");
+        double savedOffset = searchOffsets["song"];
+        var restoreClock = System.Diagnostics.Stopwatch.StartNew();
+        ReturnToSearch();
+        await Until(() => !restoringSearchOffset && ActiveSearchScroll() is { } scroll && Math.Abs(scroll.VerticalOffset - offset) <= 2);
+        double restoreMs = restoreClock.Elapsed.TotalMilliseconds;
+        await YieldForCatalogPaintAsync();
         if (model.Page != "search" || searchCategory != "song" || model.Songs.Count != 30 || Math.Abs((ActiveSearchScroll()?.VerticalOffset ?? 0) - offset) > 2 || fixture.SearchRequests != before)
             throw new IOException($"Volver del artista pierde la categoría, resultados o posición: página={model.Page}, categoría={searchCategory}, canciones={model.Songs.Count}, posición={ActiveSearchScroll()?.VerticalOffset}/{offset}, solicitudes={fixture.SearchRequests - before}.");
         SelectSearchCategory("artist"); await Task.Delay(150); ActiveSearchScroll()?.ChangeView(null, ActiveSearchScroll()!.ScrollableHeight, null, true);
@@ -43,7 +51,7 @@ public sealed partial class MainWindow
         model.Query = ""; model.EmptySearch(); root.UpdateLayout();
         if (searchCategory != "all" || model.Songs.Count != 0 || model.Artists.Count != 0 || model.Albums.Count != 0 || !DownloadText(searchOverview).Contains("¿Qué quieres escuchar?"))
             throw new IOException("Limpiar no recupera la búsqueda vacía.");
-        return new { passed = true, songContinuations = 1, artistContinuations = 1, albumContinuations = 1, realized, stressSongs = 230, stressRealized, restoredOffset = offset, empty = true };
+        return new { passed = true, songContinuations = 1, artistContinuations = 1, albumContinuations = 1, realized, stressSongs = 230, stressRealized, savedOffset, restoredOffset = offset, restoreMs, empty = true };
     }
 }
 

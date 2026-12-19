@@ -117,7 +117,9 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
             info.Environment["OPENFY_SESSION_ID"] = SessionLog.SessionId;
         }
         Status?.Invoke("Iniciando biblioteca…");
+        var boot = Stopwatch.StartNew();
         child = Process.Start(info) ?? throw new IOException("No se pudo iniciar Node.");
+        SessionLog.Write("startup.backend", "spawned", elapsedMs: boot.Elapsed.TotalMilliseconds);
         job = new ProcessJob(child);
         _ = CaptureAsync(child.StandardOutput, "server.log");
         _ = CaptureAsync(child.StandardError, "error.log");
@@ -133,6 +135,7 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
             // message and JSON parse then competed with input and rendering.
             _ = Task.Run(() => ReadAsync(incoming, token));
             var greeting = await ready.Task.WaitAsync(startup.Token);
+            SessionLog.Write("startup.backend", "ready", elapsedMs: boot.Elapsed.TotalMilliseconds);
             if (greeting.GetProperty("protocol").GetInt32() != Contracts.Protocol) throw new IOException("El backend requiere una versión compatible de Openfy.");
             api.SetPort(Port);
             for (;;)

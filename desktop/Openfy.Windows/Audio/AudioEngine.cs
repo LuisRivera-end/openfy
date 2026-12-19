@@ -840,7 +840,9 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         if (mixer != null) PromoteRenderedDeck(mixer);
         AbortActiveTransitionOnPause();
         var state = Volatile.Read(ref presence).State;
-        Report(state is PlaybackPresenceState.Ended or PlaybackPresenceState.Failed or PlaybackPresenceState.Idle ? state : PlaybackPresenceState.Paused);
+        // Ended drives automatic advance. Pausing at the end of the queue must not trigger it again.
+        if (state == PlaybackPresenceState.Ended) return;
+        Report(state is PlaybackPresenceState.Failed or PlaybackPresenceState.Idle ? state : PlaybackPresenceState.Paused);
     }
 
     private void AbortActiveTransitionOnPause()

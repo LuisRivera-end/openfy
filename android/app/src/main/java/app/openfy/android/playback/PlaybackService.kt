@@ -14,8 +14,11 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.TextureView
 import androidx.core.content.ContextCompat
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.FlagSet
@@ -27,8 +30,11 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -49,6 +55,7 @@ import app.openfy.android.sync.TelemetryCodec
 import app.openfy.android.sync.TelemetrySync
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import app.openfy.android.lyrics.hasInternetConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,16 +85,50 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.abs
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun deckMediaSources(data: DataSource.Factory): MediaSource.Factory {
+    val policy = AudioLoadPolicy()
+    val defaults = DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(policy)
+    // Media3's default 1 MiB check comes just after our first HTTP range. Check the
+    // buffered duration sooner so a short listen doesn't already need the next range.
+    val audio = ProgressiveMediaSource.Factory(data)
+        .setLoadErrorHandlingPolicy(policy)
+        .setContinueLoadingCheckIntervalBytes(64 * 1024)
+    return object : MediaSource.Factory by defaults {
+        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+            val uri = mediaItem.localConfiguration?.uri
+            val factory = if (uri?.scheme == "openfy" && uri.host == "youtube") audio else defaults
+            return factory.createMediaSource(mediaItem)
+        }
+    }
+}
+
+internal fun Player.togglePlayPause() {
+    if (isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)) {
+        pause()
+    } else {
+        if (playbackState == Player.STATE_ENDED) seekToDefaultPosition()
+        prepare()
+        play()
+    }
+}
 
 /**
  * In-process bridge implemented by [PlaybackService] and exposed on [OpenfyApplication.playbackCommands]
  * so the UI/ViewModel can drive 3-state Shuffle (`Off -> Shuffle -> Smart`) and queue replacement directly.
  */
 interface PlaybackCommandBridge {
+    /** Keep in-app transport and queue replacement ordered on the service's main looper. */
+    @androidx.annotation.MainThread fun pausePlayback()
+    @androidx.annotation.MainThread fun togglePlayback()
+    @androidx.annotation.MainThread fun retryBlockedAudio(mediaId: String, url: String)
+
     /** Cycles shuffle mode: `Off -> Shuffle -> Smart -> Off`, reordering pending items on the active deck. */
     fun cycleShuffle()
 
@@ -322,6 +363,17 @@ internal class ListeningBatcher {
     }
 }
 
+// Never rewrite the queue or invalidate UI preference collectors just to advance the clock.
+private val Context.playbackProgress by preferencesDataStore(
+    "openfy-progress", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+private val progressKey = stringPreferencesKey("progress")
+
+internal fun restoredPosition(snapshotId: String?, saved: Long, progress: String?): Long {
+    if (snapshotId.isNullOrBlank() || progress == null || !progress.startsWith("$snapshotId:")) return saved
+    return progress.substring(snapshotId.length + 1).toLongOrNull()?.takeIf { it >= 0L } ?: saved
+}
+
 internal data class QueueSnapshotState(
     val count: Int,
     val index: Int,
@@ -346,12 +398,105 @@ internal data class QueueSnapshotState(
 
     fun hasSameQueueAndContexts(other: QueueSnapshotState): Boolean =
         count == other.count && queueIds == other.queueIds && contexts == other.contexts
+
+    fun encode(id: String): String = buildJsonObject {
+        put("version", 3)
+        put("snapshotId", id)
+        put("queue", JsonArray(queueIds.map { JsonPrimitive(it) }))
+        put("queueIds", JsonArray(queueInstanceIds.map { JsonPrimitive(it) }))
+        put("originalQueue", JsonArray(originalQueue.map { JsonPrimitive(it) }))
+        put("originalOrder", JsonArray(originalOrder.map { JsonPrimitive(it) }))
+        put("index", index)
+        put("position", position)
+        put("repeat", repeat)
+        put("shuffle", shuffle)
+        put("shuffleMode", shuffleMode)
+        put("contexts", JsonArray(contexts.map { raw ->
+            runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
+        }))
+    }.toString()
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private val app get() = application as OpenfyApplication
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val recovery = QueueRecovery()
+    private var pendingRecovery: Job? = null
+    private var confirmPlayback: Job? = null
+
+    private fun cancelRecovery() {
+        pendingRecovery?.cancel()
+        pendingRecovery = null
+        confirmPlayback?.cancel()
+        confirmPlayback = null
+        app.recoveryNotice.value = null
+        app.audioLoginRequirement = null
+    }
+
+    private fun confirmRecovery(deck: ExoPlayer) {
+        confirmPlayback?.cancel()
+        if (!deck.isPlaying || !recovery.needsConfirmation) return
+        confirmPlayback = scope.launch {
+            delay(3000)
+            if (activeDeck === deck && deck.isPlaying) recovery.confirmed()
+        }
+    }
+
+    private fun recoveryTarget(deck: ExoPlayer) = recovery.nextIndex(
+        deck.currentMediaItemIndex, deck.mediaItemCount, deck.repeatMode == Player.REPEAT_MODE_ONE,
+    ) { deck.getMediaItemAt(it).mediaId }
+
+    private fun recoverAudio(deck: ExoPlayer, error: PlaybackException) {
+        cancelRecovery()
+        val item = deck.currentMediaItem ?: return
+        val id = item.mediaId
+        if (!id.startsWith("youtube:")) return
+        val failure = terminalAudioFailure(error)
+        val decision = when {
+            failure?.isTrackRestriction() == true -> recovery.restricted(id,
+                deck.playWhenReady && recoveryTarget(deck) != null && !SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value))
+            failure != null -> {
+                if (failure.availability == "LOGIN_REQUIRED" || failure.accessReason == "HUMAN_CHECK") {
+                    app.audioLoginRequirement = AudioLoginRequirement(id, failure.accessReason,
+                        item.localConfiguration?.uri?.lastPathSegment)
+                }
+                null
+            }
+            isAudioTransportError(error) -> recovery.transport(id,
+                hasInternetConnection(this))
+            else -> return
+        }
+        app.recoveryNotice.value = decision
+        val delayMs = when (decision?.action) {
+            RecoveryAction.Skip -> 750L
+            RecoveryAction.Retry -> decision.number * 1000L
+            else -> 0L
+        }
+        pendingRecovery = scope.launch {
+            // Wait for the player to finish dispatching its fatal error before mutating the queue.
+            kotlinx.coroutines.yield()
+            delay(delayMs)
+            if (activeDeck !== deck || deck.playerError !== error ||
+                deck.currentMediaItem?.let(::queueIdOf) != queueIdOf(item)) return@launch
+            if (delayMs == 0L || !deck.playWhenReady) {
+                if (delayMs > 0L) app.recoveryNotice.value = null
+                onPlayerSetPlayWhenReady(deck, false)
+                return@launch
+            }
+            if (decision?.action == RecoveryAction.Skip) {
+                val next = recoveryTarget(deck)
+                if (next == null || SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value)) {
+                    app.recoveryNotice.value = decision.copy(action = RecoveryAction.End)
+                    onPlayerSetPlayWhenReady(deck, false)
+                    return@launch
+                }
+                cancelTransitionAndPreload()
+                deck.seekToDefaultPosition(next)
+            }
+            deck.prepare()
+        }
+    }
 
     private lateinit var deckA: ExoPlayer
     private lateinit var deckB: ExoPlayer
@@ -394,7 +539,9 @@ class PlaybackService : MediaSessionService() {
     private var recordedRecent = false
     private var playbackContext = ""
     private var lastSnapshot: QueueSnapshotState? = null
-    private var lastContextsJson: JsonArray? = null
+    private var queueRevision = 0L
+    private var persistedRevision = -1L
+    private var snapshotId: String? = null
     private val persistMutex = Mutex()
 
     // 3-state shuffle & original queue tracking
@@ -408,6 +555,7 @@ class PlaybackService : MediaSessionService() {
     private val songCache = ConcurrentHashMap<String, Song>()
     private val analysisCache = ConcurrentHashMap<String, TrackMixAnalysis>()
     private val fetchedSongIds = ConcurrentHashMap.newKeySet<String>()
+    private val warmingSongIds = ConcurrentHashMap.newKeySet<String>()
 
     // Preload state on standbyDeck
     private data class PreloadTarget(
@@ -487,6 +635,22 @@ class PlaybackService : MediaSessionService() {
         get() = app.shuffleMode.value != ShuffleMode.Off
 
     private val playbackBridge = object : PlaybackCommandBridge {
+        override fun pausePlayback() = activeSessionPlayer.pause()
+
+        override fun togglePlayback() {
+            activeSessionPlayer.togglePlayPause()
+        }
+
+        override fun retryBlockedAudio(mediaId: String, url: String) {
+            // Validate and consume the failed request on the same looper as queue replacement.
+            // A delayed tab result or a double tap must not restart a different song.
+            if (activeDeck.playerError == null || activeDeck.currentMediaItem?.mediaId != mediaId ||
+                app.audioLoginRequirement?.verificationUrlFor(mediaId) != url) return
+            cancelRecovery()
+            activeSessionPlayer.prepare()
+            activeSessionPlayer.play()
+        }
+
         override fun cycleShuffle() {
             scope.launch {
                 restore?.join()
@@ -702,9 +866,12 @@ class PlaybackService : MediaSessionService() {
                     scope.launch {
                         try {
                             restore?.join()
-                            future.set(
+                            val resolved = withContext(Dispatchers.Default) {
+                                val byId = items.map { it.mediaId }.distinct().chunked(500)
+                                    .flatMap { app.database.library().songsByIds(it) }.associateBy { it.id }
+                                // The query may return songs out of order. Preserve repeats and per-entry extras.
                                 items.mapNotNull { requested ->
-                                    app.database.library().song(requested.mediaId)?.let { song ->
+                                    byId[requested.mediaId]?.let { song ->
                                         val item = mediaItem(song)
                                         item.buildUpon().setMediaMetadata(
                                             item.mediaMetadata.buildUpon()
@@ -713,7 +880,8 @@ class PlaybackService : MediaSessionService() {
                                         ).build()
                                     }
                                 }
-                            )
+                            }
+                            future.set(resolved)
                         } catch (error: Throwable) {
                             future.setException(error)
                         }
@@ -796,7 +964,8 @@ class PlaybackService : MediaSessionService() {
                     val queueIdsArray = data["queueIds"]?.jsonArray
                     val rawQueue = data.getValue("queue").jsonArray
                     val songIds = rawQueue.map { it.jsonPrimitive.content }
-                    val loadedSongs = app.database.library().songsByIds(songIds.distinct()).associateBy { it.id }
+                    val loadedSongs = songIds.distinct().chunked(500)
+                        .flatMap { app.database.library().songsByIds(it) }.associateBy { it.id }
                     loadedSongs.values.forEach { song ->
                         songCache[song.id] = song
                         fetchedSongIds.add(song.id)
@@ -848,11 +1017,15 @@ class PlaybackService : MediaSessionService() {
                         data["shuffle"]?.jsonPrimitive?.booleanOrNull == true,
                     )
 
+                    val savedId = data["snapshotId"]?.jsonPrimitive?.contentOrNull
+                    val progress = if (savedId == null) null else try {
+                        playbackProgress.data.first()[progressKey]
+                    } catch (_: IOException) { null }
                     RestoredPlayback(
                         queue = restoredItems,
                         originalQueueIds = origQueueIds,
                         index = (data["index"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(restoredItems.indices),
-                        position = data["position"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        position = restoredPosition(savedId, data["position"]?.jsonPrimitive?.longOrNull ?: 0L, progress),
                         repeat = data["repeat"]?.jsonPrimitive?.intOrNull ?: Player.REPEAT_MODE_OFF,
                         shuffleMode = mode,
                     )
@@ -995,7 +1168,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildDeckPlayer(effects: EffectsController, attrs: AudioAttributes): ExoPlayer =
         ExoPlayer.Builder(this, EffectsRenderersFactory(this, effects))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(app.audioFactory))
+            .setMediaSourceFactory(deckMediaSources(app.audioFactory))
             .setAudioAttributes(attrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -1036,6 +1209,9 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
+            cancelRecovery()
+            recovery.changedItem()
+            confirmRecovery(deck)
 
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
@@ -1107,6 +1283,11 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
+            confirmRecovery(deck)
+            if (isPlaying) {
+                app.recoveryNotice.value = null
+                app.audioLoginRequirement = null
+            }
             if (isPlaying) recordedRecent = false
             if (!isPlaying && !deck.playWhenReady) {
                 cancelTransitionAndPreload()
@@ -1153,6 +1334,7 @@ class PlaybackService : MediaSessionService() {
                 else -> "standby"
             }
             val itemId = deck.currentMediaItem?.mediaId ?: "none"
+            if (deck === activeDeck) recoverAudio(deck, error)
             DiagnosticsLog.error(
                 TAG,
                 "Player error deck=$role mediaId=$itemId code=${error.errorCodeName}(${error.errorCode})",
@@ -1257,12 +1439,16 @@ class PlaybackService : MediaSessionService() {
         val items = List(count) { activeDeck.getMediaItemAt(it) }
         // A different queue (or order) gets a new round; the same queue keeps the round already previewed,
         // with its items refreshed (video-mode rebuilds replace items under the same queue ids).
-        if (items.map(::queueIdOf) != trackedQueueSnapshot.map(::queueIdOf)) cachedNextRound = null
-        else cachedNextRound = cachedNextRound?.let { round ->
-            val byQid = items.associateBy(::queueIdOf)
-            round.map { byQid[queueIdOf(it)] ?: it }
+        cachedNextRound = cachedNextRound?.let { round ->
+            if (items.size != trackedQueueSnapshot.size ||
+                items.indices.any { queueIdOf(items[it]) != queueIdOf(trackedQueueSnapshot[it]) }) null
+            else {
+                val byQid = items.associateBy(::queueIdOf)
+                round.map { byQid[queueIdOf(it)] ?: it }
+            }
         }
         trackedQueueSnapshot = items
+        queueRevision++
         publishNextRound()
     }
 
@@ -1427,6 +1613,8 @@ class PlaybackService : MediaSessionService() {
         fullShuffle: Boolean,
     ) {
         if (items.isEmpty()) return
+        cancelRecovery()
+        recovery.newQueue()
         cancelTransitionAndPreload()
         shuffleJob?.cancel()
         videoModeJob?.cancel()
@@ -1509,10 +1697,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun warmSongsAsync(ids: Collection<String>) {
-        val missing = ids.distinct().filter { it !in fetchedSongIds }
+        // setMediaItems and onTimelineChanged often request the same queue before Room returns.
+        val missing = ids.filter { it !in fetchedSongIds && warmingSongIds.add(it) }
         if (missing.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            runCatching {
+            try {
                 missing.chunked(500).forEach { chunk ->
                     app.database.library().songsByIds(chunk).forEach { song ->
                         songCache[song.id] = song
@@ -1524,6 +1713,12 @@ class PlaybackService : MediaSessionService() {
                     }
                     chunk.forEach { fetchedSongIds.add(it) }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not preload queue metadata", error)
+            } finally {
+                missing.forEach { warmingSongIds.remove(it) }
             }
         }
     }
@@ -1545,6 +1740,8 @@ class PlaybackService : MediaSessionService() {
         startPositionMs: Long,
     ) {
         if (exo !== activeDeck) return
+        cancelRecovery()
+        recovery.newQueue()
         cancelTransitionAndPreload()
         shuffleJob?.cancel()
         failedPreloadKey = null
@@ -1690,6 +1887,7 @@ class PlaybackService : MediaSessionService() {
 
     internal fun onPlayerSeekToNext(exo: ExoPlayer) {
         if (exo !== activeDeck) return
+        val failedIndex = if (exo.playerError != null) exo.currentMediaItemIndex else null
         interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
@@ -1710,6 +1908,10 @@ class PlaybackService : MediaSessionService() {
             return
         }
         exo.seekToNextMediaItem()
+        if (failedIndex != null && failedIndex != exo.currentMediaItemIndex) {
+            exo.prepare()
+            onPlayerSetPlayWhenReady(exo, true)
+        }
     }
 
     internal fun onPlayerSeekToPrevious(exo: ExoPlayer, mediaItemOnly: Boolean = false) {
@@ -1726,6 +1928,9 @@ class PlaybackService : MediaSessionService() {
 
     internal fun onPlayerSetPlayWhenReady(exo: ExoPlayer, playWhenReady: Boolean) {
         if (exo !== activeDeck) return
+        if (!playWhenReady && app.recoveryNotice.value?.action in listOf(RecoveryAction.Skip, RecoveryAction.Retry)) {
+            cancelRecovery()
+        }
         if (playWhenReady) {
             if (requestAudioFocus()) {
                 exo.playWhenReady = true
@@ -2972,69 +3177,50 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private suspend fun persist() {
-        if (restore?.isActive == true || activeDeck.mediaItemCount == 0) return
+    private suspend fun persist() = persistMutex.withLock {
+        if (restore?.isActive == true || activeDeck.mediaItemCount == 0) return@withLock
+        val revision = queueRevision
+        val prior = lastSnapshot
         val count = activeDeck.mediaItemCount
         val index = activeDeck.currentMediaItemIndex
-        val activeItem = if (index in 0 until count) activeDeck.getMediaItemAt(index) else null
-        val pos = persistedSongPositionMs(activeItem, activeDeck.currentPosition)
+        val pos = persistedSongPositionMs(activeDeck.currentMediaItem, activeDeck.currentPosition)
         val repeat = activeDeck.repeatMode
         val mode = app.shuffleMode.value
-        val shuffle = mode != ShuffleMode.Off
-        val items = List(count) { activeDeck.getMediaItemAt(it) }
-        val queueIds = items.map { it.mediaId }
-        val queueInstanceIds = items.map { queueIdOf(it) }
-        val origOrderSnapshot = originalQueueIds.toList()
-        val origSongsSnapshot = origOrderSnapshot.mapNotNull { qid ->
-            originalSongByQueueId[qid] ?: items.firstOrNull { queueIdOf(it) == qid }?.mediaId
+        // Only the clock normally changes between checkpoints. No traversal of the Media3
+        // timeline, JSON allocation or copying the original order on that path.
+        val current = if (prior != null && revision == persistedRevision && count == prior.count) {
+            prior.copy(index = index, position = pos, repeat = repeat,
+                shuffle = mode != ShuffleMode.Off, shuffleMode = mode.wire)
+        } else {
+            val items = List(count) { activeDeck.getMediaItemAt(it) }
+            val order = originalQueueIds.toList()
+            QueueSnapshotState(
+                count = count, index = index, position = pos, repeat = repeat,
+                shuffle = mode != ShuffleMode.Off, shuffleMode = mode.wire,
+                queueIds = items.map { it.mediaId },
+                contexts = items.map { it.mediaMetadata.extras?.getString("openfy.context") },
+                originalQueue = order.mapNotNull { qid ->
+                    originalSongByQueueId[qid] ?: items.firstOrNull { queueIdOf(it) == qid }?.mediaId
+                },
+                queueInstanceIds = items.map(::queueIdOf),
+                originalOrder = order,
+            )
         }
-        val contextRaws = items.map { it.mediaMetadata.extras?.getString("openfy.context") }
-        val current = QueueSnapshotState(
-            count = count,
-            index = index,
-            position = pos,
-            repeat = repeat,
-            shuffle = shuffle,
-            queueIds = queueIds,
-            contexts = contextRaws,
-            shuffleMode = mode.wire,
-            originalQueue = origSongsSnapshot,
-            queueInstanceIds = queueInstanceIds,
-            originalOrder = origOrderSnapshot,
-        )
-        persistMutex.withLock {
+        val id = snapshotId
+        if (prior != null && id != null && current.isIdentical(prior.copy(position = pos))) {
+            if (pos != prior.position) playbackProgress.edit { it[progressKey] = "$id:$pos" }
+        } else {
+            // Commit the new identity with the queue. A crash between files or a restored
+            // backup must never apply an older track's position to this snapshot.
+            val newId = UUID.randomUUID().toString()
             val snapshot = withContext(Dispatchers.Default) {
-                val prior = lastSnapshot
-                if (prior != null && current.isIdentical(prior)) return@withContext null
-
-                val contextsJson = if (prior != null && current.hasSameQueueAndContexts(prior) && lastContextsJson != null) {
-                    lastContextsJson!!
-                } else {
-                    JsonArray(
-                        contextRaws.map { raw ->
-                            runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
-                        }
-                    )
-                }
-                val encoded = buildJsonObject {
-                    put("version", 3)
-                    put("queue", JsonArray(queueIds.map { JsonPrimitive(it) }))
-                    put("queueIds", JsonArray(queueInstanceIds.map { JsonPrimitive(it) }))
-                    put("originalQueue", JsonArray(origSongsSnapshot.map { JsonPrimitive(it) }))
-                    put("originalOrder", JsonArray(origOrderSnapshot.map { JsonPrimitive(it) }))
-                    put("index", index)
-                    put("position", pos)
-                    put("repeat", repeat)
-                    put("shuffle", shuffle)
-                    put("shuffleMode", mode.wire)
-                    put("contexts", contextsJson)
-                }.toString()
-                lastSnapshot = current
-                lastContextsJson = contextsJson
-                encoded
-            } ?: return@withLock
+                current.encode(newId)
+            }
             preferences.edit { it[SNAPSHOT] = snapshot }
+            snapshotId = newId
         }
+        persistedRevision = revision
+        lastSnapshot = current
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -3046,6 +3232,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        cancelRecovery()
         SleepTimerStore.set(SleepTimerState.Off)
         if (app.playbackCommands === playbackBridge) {
             app.playbackCommands = null
