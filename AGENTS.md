@@ -2,7 +2,7 @@
 
 La documentación está organizada por categoría en [docs/README.md](docs/README.md):
 
-- [docs/platforms/](docs/platforms/README.md): documentación específica por plataforma (`windows`, `android`, `web-pwa`, `linux`, `site`).
+- [docs/platforms/](docs/platforms/README.md): documentación específica por plataforma (`windows`, `android`, `ios`, `web-pwa`, `linux`, `site`).
 - [docs/system/](docs/system/README.md): sistema general (servidor Node/Nitro, SQLite, arranque, diagnóstico, YouTube Music, descargas, letras, motion art y telemetría).
 - [docs/general/](docs/general/README.md): elementos generales transversales (dirección visual, temas, pantallas comunes, iconos, novedades, auditorías e historial).
 - [docs/superpowers/](docs/superpowers/README.md): especificaciones de diseño (`specs/`) y planes de implementación (`plans/`).
@@ -48,6 +48,10 @@ Al editar o modificar cualquier elemento (componente, estilo, store, servidor, s
   - Solo realiza los tests de capturas si es que es necesario (Suite completa) y ojo solamente realiza los tests de capturas si es que tocas algo del diseño (Cambios individuales), Si solamente tocas un solo elemento que solo afecta a una vista no reproduzcas todo el test de capturas ya que lleva al rededor de hora y media realizarlo, solo reproduce los cambios que aplicaste para reducir el tiempo del test de capturas
 - Si un test ya fallaba antes de tu cambio, demuéstralo ejecutándolo en una línea base limpia (un worktree de `HEAD`, no `git stash`) y dilo en la entrega. No atribuyas un fallo a otro sin esa comparación.
 - La entrega incluye los comandos ejecutados y su resultado (pasan, fallan, omitidos). No declares que algo funciona sin haberlo ejecutado.
+
+# iPhone real desde Windows
+
+Para probar la app nativa en un iPhone o diagnosticar su conexión, consulta [la guía de Appium y WebDriverAgent](docs/platforms/ios/iphone-appium.md). En el PC configurado, el lanzador local `%LOCALAPPDATA%\Openfy\ios-automation\Probar-Openfy.ps1` abre Openfy y comprueba la accesibilidad por USB. Verifica la compilación instalada y distingue esta prueba de los recorridos de reproducción y de las pruebas de Xcode en GitHub Actions.
 
 # Emuladores Android
 

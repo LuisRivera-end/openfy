@@ -8,4 +8,5 @@ Lee y sigue [AGENTS.md](AGENTS.md) (ramas, compilación, pruebas, diagnóstico, 
 - **Pruebas obligatorias:** al editar o modificar cualquier elemento, actualiza los tests afectados y ejecuta las pruebas que lo cubren (sección «Pruebas obligatorias tras cada cambio» de [AGENTS.md](AGENTS.md)). Entrega los comandos y su resultado; no digas que algo funciona sin haberlo comprobado.
 - Textos de interfaz y `docs/` en español; código y comentarios en inglés.
 - Nunca uses la biblioteca personal (`%LOCALAPPDATA%\Openfy\data`): las pruebas usan directorios temporales y `OPENFY_DATA_DIR` / `--data-dir` aislados.
+- Para probar la app nativa en un iPhone real desde Windows, sigue [la guía de Appium y WebDriverAgent](docs/platforms/ios/iphone-appium.md). Comprueba la compilación instalada y distingue la conexión por USB de las pruebas de reproducción.
 - Para Node usa el runtime privado de `.openfy-runtime.json`; el Node global rompe Playwright con sharp.

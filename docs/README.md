@@ -29,6 +29,7 @@
 | Arrancar, depurar o capturar emuladores Android | [platforms/android/android-emulators.md](platforms/android/android-emulators.md) | `D:\SDK`, `scripts/test-android.ps1` |
 | Fondo animado / pantalla de bloqueo en Android | [platforms/android/android-lock-screen.md](platforms/android/android-lock-screen.md) | `OpenfyWallpaperService.kt`, `WallpaperScene.kt` |
 | App nativa de iOS (Swift/SwiftUI, GRDB, JavaScriptCore, QuickJS-ng, sync LAN, Mixup, AltStore) | [platforms/ios/ios-native.md](platforms/ios/ios-native.md) | `ios/`, `scripts/build-ios-provider.mjs`, `.github/workflows/ios.yml` |
+| Probar la app nativa en un iPhone real desde Windows por USB | [platforms/ios/iphone-appium.md](platforms/ios/iphone-appium.md) | Appium, XCUITest, WebDriverAgent y el lanzador local `Probar-Openfy.ps1` |
 | UX móvil de la PWA, Safari iOS y áreas seguras | [platforms/web-pwa/mobile-ux.md](platforms/web-pwa/mobile-ux.md) | `app/assets/main.css`, `app/lib/ambient-gl.ts`, `tests/e2e/mobile.spec.ts` |
 | Protocolo y pendientes físicos de iPhone | [platforms/web-pwa/iphone-validation.md](platforms/web-pwa/iphone-validation.md) | `app/`, `app/service-worker/` |
 | Paquete e instalación systemd en Linux | [platforms/linux/linux.md](platforms/linux/linux.md) | `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml` |

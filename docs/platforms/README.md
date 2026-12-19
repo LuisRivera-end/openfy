@@ -4,6 +4,8 @@
 
 Documentación específica de cada plataforma o superficie cliente/servidor de Openfy. Los subsistemas compartidos (servidor Node, SQLite, descargas, letras, motion art, telemetría, diagnóstico) viven en [system/README.md](../system/README.md), y los elementos de diseño, temas e historial transversales viven en [general/README.md](../general/README.md).
 
+Consulta el [registro de rendimiento de reproducción](playback-performance.md) para comparar cambios, mediciones y límites de las pruebas de Windows, Android, iOS y PWA.
+
 ## Matriz comparativa de plataformas
 
 | Plataforma | Carpeta de código | Tecnología | Propiedad de datos / audio | Documentación |

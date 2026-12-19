@@ -6,6 +6,8 @@ La app nativa de iOS cuenta con pruebas unitarias automatizadas en el simulador 
 
 La primera prueba en hardware real se hizo el 2026-12-10 con un `.ipa` de prueba (0.13.0, firma ad-hoc) instalado con **AltStore Classic** (My Apps › +), antes de publicar la release. Las capturas del simulador de iOS 26 están verificadas por la CI. Pendiente en iPhone físico: la ruta por la Source publicada, SideStore, LiveContainer, las comprobaciones de las fases 3–5 (**0.14.0**) y las comprobaciones del rediseño y audio de **0.15.0**.
 
+Para comprobar desde Windows la conexión USB y la interfaz de la app instalada, sigue [la guía de Appium y WebDriverAgent](iphone-appium.md). Puedes ejecutar esa comprobación con una IPA de prueba antes de publicar una versión. Registra por separado los resultados de los recorridos físicos que se describen a continuación.
+
 ## Preparación
 
 1. Confirmar que la release (`0.15.0`) está publicada y que `.github/workflows/ios.yml` terminó correctamente con `publish=true` y relanzó `pages.yml`.
