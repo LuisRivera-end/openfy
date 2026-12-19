@@ -141,7 +141,11 @@ struct OpenfyArtwork: View {
         case .clay:
             colors.artworkFallback
         case .classic:
-            colors.isDark ? colors.favoritesTint : colors.accentSoft
+            if colors.isDark {
+                colors.favoritesTint
+            } else {
+                colors.surface.overlay(colors.accent.opacity(0.11))
+            }
         case .glass:
             if colors.isDark {
                 LinearGradient(
