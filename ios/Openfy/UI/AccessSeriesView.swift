@@ -22,6 +22,7 @@ struct AccessSeriesView: View {
     @State private var report = ""
     @State private var current = ""
     @State private var running = false
+    @State private var reverseOrder = false
     @State private var worker: Task<Void, Never>?
 
     static let songs = [
@@ -46,6 +47,7 @@ struct AccessSeriesView: View {
                         Button("Detener", role: .destructive) { worker?.cancel() }
                     } else if report.isEmpty {
                         if playback.isPlaying { Text("Pausa la música antes de empezar.") }
+                        Toggle("Invertir el orden", isOn: $reverseOrder)
                         Button("Probar 10 canciones") {
                             running = true
                             worker = Task { await measure() }
@@ -80,23 +82,53 @@ struct AccessSeriesView: View {
             running = false
             worker = nil
         }
-        let catalog = Catalog(runtime: ProviderRuntime())
+        let calls = ProviderDurations()
+        let catalog = Catalog(runtime: ProviderRuntime(http: { request in
+            try await ProviderHTTP.shared.perform(request) { stage, duration in
+                calls.add(stage, milliseconds: duration)
+            }
+        }))
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         report = "Openfy \(build) · iOS \(UIDevice.current.systemVersion)\nID / inicio ms / resultado\n"
-        for (id, title, artist) in Self.songs {
+        report += "Orden \(reverseOrder ? "inverso" : "normal"). Hitos desde la selección en ms. Duraciones de red en ms, TLS incluido en conexión. — indica dato no disponible.\n"
+        let songs = reverseOrder ? Array(Self.songs.reversed()) : Self.songs
+        for (index, song) in songs.enumerated() {
+            let (id, title, artist) = song
             guard !Task.isCancelled, !playback.isPlaying else { report += "Interrumpida\n"; return }
             current = "\(title) · \(artist)"
             let failure = AccessFailure()
+            let trace = AudioStartupTrace()
             let loader = YouTubeResourceLoader { videoID in
                 YouTubeAudioStream(videoId: videoID, resolve: { key, renew in
-                    do { return try await catalog.resolve(key, renew: renew) }
-                    catch {
+                    trace.mark(.resolve)
+                    if renew { trace.renewed() }
+                    do {
+                        if index == 0 && !renew {
+                            // Count VM preparation inside the original cold-start interval.
+                            let before = trace.elapsed
+                            try await catalog.runtime.warm()
+                            trace.recordEngine(trace.elapsed - before)
+                        }
+                        let audio = try await catalog.resolve(key, renew: renew)
+                        trace.mark(.resolved)
+                        return audio
+                    } catch {
                         await failure.record(error)
                         throw error
                     }
-                }, fetch: { url, range in try await YouTubeAudioStream.fetch(url: url, range: range) })
+                }, fetch: { url, range in
+                    let metrics = AudioRequestMetrics()
+                    if range.count > 2 { trace.mark(.request) }
+                    do {
+                        let data = try await YouTubeAudioStream.fetch(url: url, range: range, metrics: metrics)
+                        trace.received(bytes: data.count, metrics: metrics.summary)
+                        return data
+                    } catch {
+                        if case let AudioStreamError.badStatus(status) = error { trace.failed(status: status) }
+                        throw error
+                    }
+                })
             }
-            let start = ProcessInfo.processInfo.systemUptime
             let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
             asset.resourceLoader.setDelegate(loader, queue: loader.queue)
             let item = AVPlayerItem(asset: asset)
@@ -106,7 +138,9 @@ struct AccessSeriesView: View {
             var first: Int?
             var result = "TIEMPO_AGOTADO"
             while !Task.isCancelled {
-                let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                let ms = trace.elapsed
+                if item.status == .readyToPlay { trace.mark(.ready, at: ms) }
+                if player.timeControlStatus == .playing { trace.mark(.playing, at: ms) }
                 if let reason = await failure.code { result = reason; break }
                 if item.status == .failed { result = "ERROR_AUDIO"; break }
                 let time = player.currentTime().seconds
@@ -122,6 +156,7 @@ struct AccessSeriesView: View {
             withExtendedLifetime(loader) {}
             if Task.isCancelled { report += "Interrumpida\n"; return }
             report += "\(id) / \(first.map { String($0) } ?? "—") / \(result)\n"
+            report += "\(trace.summary())\nProveedor: \(calls.drain())\n\n"
             if result != "OK" { return }
         }
         report += "Serie completa\n"

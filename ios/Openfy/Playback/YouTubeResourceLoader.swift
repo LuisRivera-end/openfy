@@ -137,7 +137,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
     }
 
     /// Ranged GET with the headers Android sends; only HTTPS GoogleVideo/YouTube hosts.
-    static func fetch(url: URL, range: Range<Int64>) async throws -> Data {
+    static func fetch(url: URL, range: Range<Int64>, metrics: URLSessionTaskDelegate? = nil) async throws -> Data {
         guard ProviderHTTP.isAllowed(url) else { throw AudioStreamError.hostRejected }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
@@ -145,7 +145,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
         request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("Openfy/iOS", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await audioSession.data(for: request)
+        let (data, response) = try await audioSession.data(for: request, delegate: metrics)
         guard let http = response as? HTTPURLResponse else { throw AudioStreamError.truncated }
         guard http.statusCode == 206 || (http.statusCode == 200 && range.lowerBound == 0) else {
             throw AudioStreamError.badStatus(http.statusCode)

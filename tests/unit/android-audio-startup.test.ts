@@ -15,7 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks() })
 
-describe('Android audio startup', () => {
+describe('Native audio startup', () => {
   const direct = {
     has_audio: true, has_video: false, mime_type: 'audio/mp4; codecs="mp4a.40.2"',
     content_length: 3200000, url: 'https://media.googlevideo.com/audio?itag=140&lmt=9',
@@ -109,6 +109,33 @@ describe('Android audio startup', () => {
     expect(preview).toHaveBeenCalledTimes(1)
     expect(audio).toHaveBeenCalledTimes(2)
     expect(create.mock.calls[1]![0]).toMatchObject({ cache, retrieve_player: true, enable_session_cache: false })
+  })
+
+  it('uses an authorized AAC URL on iOS without a disk cache, then renews through the full SDK', async () => {
+    const sdk = await import('../../server/utils/youtube-music')
+    sdk.preferDirectAudio()
+    const first = vi.fn().mockResolvedValue({ ...available, streaming_data: { adaptive_formats: [direct] } })
+    const renew = vi.fn().mockResolvedValue(denied)
+    create.mockResolvedValueOnce({ getBasicInfo: first }).mockResolvedValueOnce({ getBasicInfo: renew })
+    expect(await sdk.resolveYouTubeAudio('abcdefghijk')).toMatchObject({ url: direct.url, bytes: direct.content_length })
+    expect(create.mock.calls[0]![0]).toMatchObject({ retrieve_player: false })
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('cache')
+    await expect(sdk.resolveYouTubeAudio('abcdefghijk', true)).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+    expect(create.mock.calls[1]![0]).toMatchObject({ retrieve_player: true })
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(renew).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not attempt a second resolution after a human check on iOS', async () => {
+    const sdk = await import('../../server/utils/youtube-music')
+    sdk.preferDirectAudio()
+    create.mockResolvedValue({ getBasicInfo: async () => ({
+      playability_status: { status: 'LOGIN_REQUIRED', reason: 'Confirm you are not a bot' },
+    }) })
+    await expect(sdk.resolveYouTubeAudio('abcdefghijk')).rejects.toMatchObject({
+      details: { providerStatus: 'LOGIN_REQUIRED', accessReason: 'HUMAN_CHECK' },
+    })
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it('leaves the default provider on its direct playback path', async () => {

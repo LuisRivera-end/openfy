@@ -89,7 +89,7 @@ final class ProviderHTTP: NSObject, URLSessionDataDelegate, @unchecked Sendable 
 
     /// Performs the serialized request from polyfills.js#fetch and returns the serialized response
     /// `{ status, statusText, url, headers, base64 }`.
-    func perform(_ serialized: String) async throws -> String {
+    func perform(_ serialized: String, measure: (@Sendable (ProviderStage, Int) -> Void)? = nil) async throws -> String {
         guard let data = serialized.data(using: .utf8),
               let payload = try? JSONDecoder().decode(Payload.self, from: data)
         else { throw ProviderHTTPError.invalidRequest }
@@ -105,6 +105,12 @@ final class ProviderHTTP: NSObject, URLSessionDataDelegate, @unchecked Sendable 
                 guard let bytes = Data(base64Encoded: encoded) else { throw ProviderHTTPError.invalidRequest }
                 request.httpBody = bytes
             case nil: request.httpBody = Data()
+            }
+        }
+        let started = measure == nil ? 0 : ProcessInfo.processInfo.systemUptime
+        defer {
+            if let measure {
+                measure(ProviderStage(path: url.path), Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
             }
         }
         let (body, response) = try await load(request)

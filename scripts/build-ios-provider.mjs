@@ -8,7 +8,7 @@ const dest = resolve(process.argv[2] || resolve(root, 'ios/build/provider'))
 await mkdir(dest, { recursive: true })
 
 await build({
-  entryPoints: [resolve(root, 'android/provider-js/index.ts')],
+  entryPoints: [resolve(root, 'ios/provider-js/index.ts')],
   outfile: resolve(dest, 'openfy-provider.js'),
   bundle: true,
   format: 'iife',

@@ -39,6 +39,9 @@ let searchSession: Promise<Innertube> | undefined
 let audioSession: Promise<Innertube> | undefined
 type SdkCache = NonNullable<Parameters<typeof Innertube.create>[0]>['cache']
 let audioCache: SdkCache
+let directAudio = false
+/** Native bundles can opt into the lightweight SDK path independently of disk caching. */
+export function preferDirectAudio() { directAudio = true }
 /** Only the Android audio VM supplies private, bounded SDK storage. */
 export function configureAudioCache(cache: NonNullable<SdkCache>) { audioCache = cache }
 const providerFetch: typeof fetch = (input, init) => fetch(input, { ...init,
@@ -109,7 +112,7 @@ export function loudnessField(...candidates: unknown[]): { loudnessDb?: number }
 }
 const streams = new Map<string, ResolvedAudio>()
 const resolving = new Map<string, Promise<ResolvedAudio>>()
-/** Only return allowlisted labels to Android. Never expose the provider's free-form response. */
+/** Only return allowlisted labels to native clients. Never expose the provider's free-form response. */
 function audioAccessReason(reason?: string) {
   if (typeof reason !== 'string' || !reason) return 'UNSPECIFIED'
   if (/\b(?:bot|robot|bots|robots)\b|unusual traffic|tráfico inusual/i.test(reason)) return 'HUMAN_CHECK'
@@ -143,9 +146,9 @@ export async function resolveYouTubeAudio(videoId: string, renew = false): Promi
   if (resolving.has(videoId)) return resolving.get(videoId)!
   const pending = (async () => {
     try {
-      // The Android SDK can already provide a complete, playable AAC resource.
+      // The SDK can already provide a complete, playable AAC resource.
       // Use that URL as supplied. Never retry a denied request via another session.
-      if (audioCache && !audioSession && !renew) {
+      if ((directAudio || audioCache) && !audioSession && !renew) {
         const info = await (await youtubeSession()).getBasicInfo(videoId, { client: 'VISIONOS' })
         requirePlayable(info.playability_status)
         const format = bestAudioFormat(info.streaming_data?.adaptive_formats || [])
