@@ -1,5 +1,25 @@
 import SwiftUI
 import UIKit
+import ImageIO
+
+/// Force decoding on the worker that loaded the bytes. Local album covers can
+/// be several thousand pixels wide even for a small scrolling song row.
+enum ArtworkDecoder {
+    static func image(_ data: Data, maxPixelSize: Int? = nil) -> UIImage? {
+        if let maxPixelSize, maxPixelSize > 0,
+           let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceShouldCacheImmediately: true,
+               kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+           ] as CFDictionary) {
+            return UIImage(cgImage: thumbnail)
+        }
+        guard let image = UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
+}
 
 /// Thread-safe in-memory image cache preventing thumbnail flicker across tab switches and scrolling.
 final class ArtworkImageCache: @unchecked Sendable {
@@ -111,11 +131,19 @@ struct ArtworkView: View {
         return Self.filesRoot?.appendingPathComponent(source)
     }
 
+    private var localPixelLimit: Int? {
+        guard case let .sized(points) = resolution else { return nil }
+        // Allow room to crop a landscape cover to a square without upscaling.
+        let pixels = points * displayScale * 2
+        return pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : nil
+    }
+
     private var cacheKey: String? {
         if let primary = primaryURLString {
             return primary
         }
         if let fileURL = localFileURL {
+            if let localPixelLimit { return "thumbnail:\(localPixelLimit):\(fileURL.path)" }
             return "file:\(fileURL.path)"
         }
         return nil
@@ -230,9 +258,10 @@ struct ArtworkView: View {
         if let primary = primaryURLString {
             fetched = await fetchRemoteImage(primary: primary)
         } else if let fileURL = localFileURL {
+            let limit = localPixelLimit
             fetched = await Task.detached(priority: .utility) {
-                guard let data = try? Data(contentsOf: fileURL) else { return nil }
-                return UIImage(data: data)
+                guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { return nil }
+                return ArtworkDecoder.image(data, maxPixelSize: limit)
             }.value
         } else {
             fetched = nil
@@ -283,8 +312,9 @@ struct ArtworkView: View {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return nil
             }
+            guard !Task.isCancelled else { return nil }
             return await Task.detached(priority: .utility) {
-                UIImage(data: data)
+                ArtworkDecoder.image(data)
             }.value
         } catch {
             return nil

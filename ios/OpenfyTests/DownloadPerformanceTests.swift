@@ -1,10 +1,54 @@
 import Combine
 import GRDB
 import Observation
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Openfy
 
 final class DownloadPerformanceTests: XCTestCase {
+    @MainActor
+    func testReadingOneRowDoesNotSubscribeToOtherTransfers() throws {
+        let database = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: database, filesRoot: FileManager.default.temporaryDirectory)
+        let id = "youtube:abcdefghijk"
+        let changed = CurrentValueSubject<Bool, Never>(false)
+        withObservationTracking { _ = repo.downloadRow(id) } onChange: { changed.send(true) }
+        try repo.setDownload(DownloadRecord(id: "youtube:anotherSong"))
+        XCTAssertFalse(changed.value)
+        try repo.setDownload(DownloadRecord(id: id))
+        XCTAssertTrue(changed.value)
+        XCTAssertEqual(repo.downloadRow(id)?.downloadState, .queued)
+    }
+
+    @MainActor
+    func testClosedMenuDoesNotPrepareTracks() {
+        var calls = 0
+        func makeItems() -> [OpenfySheetMenuItem] {
+            calls += 1
+            return []
+        }
+        _ = Color.clear.openfySheetMenu(
+            isPresented: .constant(false), header: OpenfySheetMenuHeader(title: "Menu"), items: makeItems()
+        )
+        XCTAssertEqual(calls, 0)
+    }
+
+    @MainActor
+    func testArtworkThumbnailPreservesAspectRatioAndOriginalSize() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 1280, height: 640)
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let thumb = try XCTUnwrap(ArtworkDecoder.image(data, maxPixelSize: 256))
+        XCTAssertEqual(thumb.size, CGSize(width: 256, height: 128))
+        XCTAssertEqual(ArtworkDecoder.image(data)?.size, size)
+        XCTAssertNil(ArtworkDecoder.image(Data(), maxPixelSize: 256))
+    }
+
     @MainActor
     func testLargeQueueKeepsTransferChangesLocalAndPersistsReadySongs() async throws {
         let database = try LibraryDatabase.inMemory()

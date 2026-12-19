@@ -796,9 +796,10 @@ struct LibraryPlaybackActions: View {
     @Environment(\.openfyColors) private var colors
 
     var body: some View {
-        let tracks = songs.compactMap(\.track)
+        let hasPlayableSong = songs.contains { $0.track != nil }
         HStack(spacing: Theme.Spacing.sm) {
             Button {
+                let tracks = songs.compactMap(\.track)
                 guard !tracks.isEmpty else { return }
                 onBeforePlay?()
                 playback.play(tracks, startAt: 0, context: context)
@@ -809,11 +810,12 @@ struct LibraryPlaybackActions: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(AccentPillButtonStyle())
-            .disabled(tracks.isEmpty)
+            .disabled(!hasPlayableSong)
             .accessibilityLabel("Reproducir")
             .accessibilityHint(playHint ?? "")
 
             Button {
+                let tracks = songs.compactMap(\.track)
                 guard !tracks.isEmpty else { return }
                 onBeforePlay?()
                 playback.playShuffled(tracks, context: context)
@@ -828,7 +830,7 @@ struct LibraryPlaybackActions: View {
                     .modifier(SecondaryActionPillBackground())
             }
             .buttonStyle(.plain)
-            .disabled(tracks.isEmpty)
+            .disabled(!hasPlayableSong)
             .accessibilityLabel("Aleatorio")
         }
     }

@@ -71,7 +71,7 @@ struct SongRowView: View {
     }
 
     private var downloadState: DownloadState? {
-        target.resolvedDownloadState(library.downloads[target.songId]?.downloadState)
+        target.resolvedDownloadState(library.downloadRow(target.songId)?.downloadState)
     }
 
     private var downloadProgress: Double? {
@@ -292,11 +292,16 @@ struct SongRowView: View {
                         .tint(colors.accent)
                         .accessibilityLabel("Descargando")
                 }
-            case .queued, .verifying:
+            case .queued:
+                Image(systemName: "clock")
+                    .font(.caption)
+                    .foregroundStyle(colors.textMuted)
+                    .accessibilityLabel("Descarga en cola")
+            case .verifying:
                 ProgressView()
                     .controlSize(.mini)
                     .tint(colors.textMuted)
-                    .accessibilityLabel(state == .verifying ? "Verificando descarga" : "Descarga en cola")
+                    .accessibilityLabel("Verificando descarga")
             case .paused:
                 Image(systemName: "pause.circle")
                     .font(.caption2)

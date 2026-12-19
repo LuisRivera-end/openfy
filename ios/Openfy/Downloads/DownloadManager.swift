@@ -766,7 +766,7 @@ final class DownloadManager: ObservableObject {
 
     private func updateProgress(songId: String, token: CancellationToken, bytes: Int64, total: Int64, force: Bool, lastPersist: inout Date) async throws {
         let fraction = total > 0 ? min(1.0, max(0.0, Double(bytes) / Double(total))) : 0.0
-        if force {
+        if force && bytes == 0 {
             if progress[songId] != nil { progress.removeValue(forKey: songId) }
         } else if progress[songId] != fraction {
             progress[songId] = fraction

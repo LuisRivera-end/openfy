@@ -10,14 +10,28 @@ import Observation
 @MainActor
 @Observable
 private final class DownloadIndex {
-    var records: [String: DownloadRecord] = [:]
+    @ObservationIgnored private var storage: [String: DownloadRecord] = [:]
     var revision: UInt64 = 0
 
+    var records: [String: DownloadRecord] {
+        _ = revision
+        return storage
+    }
+
+    // A row reads a single key. Collection headers and filters read the revision.
+    subscript(id: String) -> DownloadRecord? {
+        get {
+            access(keyPath: \.[id])
+            return storage[id]
+        }
+        set {
+            withMutation(keyPath: \.[id]) { storage[id] = newValue }
+        }
+    }
+
     func update(_ rows: [DownloadRecord], removing ids: [String] = []) {
-        var next = records
-        for id in ids { next.removeValue(forKey: id) }
-        for row in rows { next[row.id] = row }
-        records = next
+        for id in ids { self[id] = nil }
+        for row in rows { self[row.id] = row }
         revision &+= 1
     }
 }
@@ -44,6 +58,7 @@ final class LibraryRepository: ObservableObject {
     @Published private(set) var playlists: [PlaylistRecord] = []
     private let downloadIndex = DownloadIndex()
     var downloads: [String: DownloadRecord] { downloadIndex.records }
+    func downloadRow(_ id: String) -> DownloadRecord? { downloadIndex[id] }
     var downloadRevision: UInt64 { downloadIndex.revision }
     private(set) var songRevision: UInt64 = 0
     @Published private(set) var favoriteIds: Set<String> = []
