@@ -59,7 +59,6 @@ final class DownloadManager: ObservableObject {
         return URLSession(configuration: configuration)
     }()
 
-    let objectWillChange = ObservableObjectPublisher()
     private let live = TransferProgress()
     private(set) var progress: [String: Double] {
         get { live.values }
