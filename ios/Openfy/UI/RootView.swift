@@ -29,6 +29,7 @@ struct RootView: View {
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
+    @State private var dockTop: CGFloat?
     @State private var hasAppliedLaunchRoute = false
     @State private var detailSurfaces: [OpenfyTab: DetailSurface] = [:]
 
@@ -83,6 +84,7 @@ struct RootView: View {
 
     private var shell: some View {
         tabContent
+            .environment(\.openfyDockTop, isKeyboardVisible ? nil : dockTop)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Reserve the last row's scroll clearance while letting the page
             // extend behind and between the two floating controls.
@@ -91,6 +93,11 @@ struct RootView: View {
                     .environment(\.openfyColors, dockColors)
                     .environment(\.colorScheme, dockColors.isDark ? .dark : .light)
                     .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .global).minY
+                    } action: { top in
+                        dockTop = top
+                    }
                     .background {
                         if !dockColors.style.hasFloatingDock {
                             dockBackground.ignoresSafeArea(.container, edges: .bottom)

@@ -24,6 +24,17 @@ enum OpenfyShellIdentifiers {
     static let miniPlayerNext = "openfy.shell.miniPlayer.next"
 }
 
+private enum DockTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var openfyDockTop: CGFloat? {
+        get { self[DockTopKey.self] }
+        set { self[DockTopKey.self] = newValue }
+    }
+}
+
 extension ThemeStyle {
     /// Clay floats with opaque controls. Only Minimal fills the whole bottom region.
     var hasFloatingDock: Bool { self != .minimal }
