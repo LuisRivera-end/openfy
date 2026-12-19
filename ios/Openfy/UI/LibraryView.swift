@@ -33,6 +33,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var selectedSection: SectionKind = .songs
     @State private var searchQuery = ""
     @State private var filters: LibraryFilters = LibraryFilters.load()
@@ -80,6 +81,24 @@ struct LibraryView: View {
 
     private var base: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                OpenfySearchField(text: $searchQuery, placeholder: "Buscar en tu biblioteca", identifier: "openfy.library.search.field")
+                    .frame(height: searchHeight)
+                Button { isFilterSheetPresented = true } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .overlay(alignment: .topTrailing) {
+                            if filters.hasActiveFilters {
+                                Circle().fill(colors.accent).frame(width: 8, height: 8)
+                                    .padding(6).accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Filtros y orden")
+                .accessibilityValue(filters.hasActiveFilters ? "Filtros activos" : "")
+            }
+            .padding(.horizontal, Theme.Spacing.md)
             sectionPicker
 
             if !colors.usesSystemGlass {
@@ -104,33 +123,6 @@ struct LibraryView: View {
         }
         .background(OpenfyScreenBackground())
         .background(KeepDownloadedSyncBridge())
-        .navigationTitle("Biblioteca")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isFilterSheetPresented = true
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                        .overlay(alignment: .topTrailing) {
-                            if filters.hasActiveFilters {
-                                Circle().fill(colors.accent).frame(width: 8, height: 8)
-                                    .padding(6).accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Filtros y orden")
-                .accessibilityValue(filters.hasActiveFilters ? "Filtros activos" : "")
-            }
-        }
-        .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Buscar en tu biblioteca")
     }
 
     private var withTriggers: some View {

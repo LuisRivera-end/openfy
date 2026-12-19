@@ -403,11 +403,14 @@ final class ScreenshotTests: XCTestCase {
             shot("02-inicio-desplazado", anchor: bar)
         }
         if tapTab(ShellID.tabSearch, named: "Buscar") {
+            guard pageTitle("Buscar", route: "search.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Buscar"); return }
             shot("03-buscar-recientes", anchor: containing("Junior H"))
-            let field = app.searchFields.firstMatch
+            let field = app.searchFields["openfy.search.field"]
             if tap(field, named: "campo de búsqueda") {
-                field.typeText("Junior")
-                shot("04-buscar-teclado", anchor: field)
+                let focusedField = app.searchFields["openfy.search.field.editing"]
+                guard focusedField.waitForExistence(timeout: 8) else { failRequired("El campo de búsqueda no recibió foco"); return }
+                focusedField.typeText("Junior")
+                shot("04-buscar-teclado", anchor: focusedField)
             }
         }
 
@@ -415,7 +418,8 @@ final class ScreenshotTests: XCTestCase {
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             requireMiniPlayer(context: "Biblioteca")
-            shot("05-biblioteca", anchor: app.navigationBars["Biblioteca"])
+            guard pageTitle("Biblioteca", route: "library.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Biblioteca"); return }
+            shot("05-biblioteca", anchor: pageTitle("Biblioteca", route: "library.root"))
             requireWithinWidth(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca")
             if tapLabel("Filtros y orden") {
                 shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])

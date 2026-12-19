@@ -1,17 +1,18 @@
 import SwiftUI
+import UIKit
 
-/// Primary catalog search screen: native `.searchable` (preserving `RootView`'s injected settings
-/// gear), themed filter pills, recent history, live suggestions, a large tinted "Resultado más
+/// Primary catalog search screen with a native search field, themed filter pills, recent history,
+/// live suggestions, a large tinted "Resultado más
 /// relevante" hero card, "Todo" overview shelves, and paginated category grids.
 struct SearchView: View {
     @EnvironmentObject private var search: SearchModel
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var browsingVideos = false
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
@@ -36,6 +37,9 @@ struct SearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            OpenfySearchField(text: $search.query, placeholder: "¿Qué quieres escuchar?", identifier: "openfy.search.field", onSubmit: { search.submit() })
+                .frame(height: searchHeight)
+                .padding(.horizontal, Theme.Spacing.md)
             categoryChipsBar
 
             if !colors.usesSystemGlass {
@@ -46,17 +50,6 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(OpenfyScreenBackground())
-        .navigationTitle("Buscar")
-        .navigationBarTitleDisplayMode(.large)
-        .modifier(SearchNavigationBarChrome(colors: colors, reduceTransparency: reduceTransparency))
-        .searchable(
-            text: $search.query,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "¿Qué quieres escuchar?"
-        )
-        .onSubmit(of: .search) {
-            search.submit()
-        }
         .onChange(of: search.topResult) { _, _ in
             topResultPlayError = nil
         }
@@ -1151,21 +1144,55 @@ private struct SearchTopResultCard: View {
     }
 }
 
-/// Applies the appropriate navigation bar chrome: lets iOS 26 Liquid Glass handle Classic/Glass
-/// while preserving solid bars for Clay, Minimal, and iOS 17–25.
-private struct SearchNavigationBarChrome: ViewModifier {
-    let colors: OpenfyColors
-    let reduceTransparency: Bool
+/// Native search control embedded below the shared shell header.
+struct OpenfySearchField: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let identifier: String
+    var onSubmit: () -> Void = {}
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), colors.usesSystemGlass {
-            content
-        } else {
-            content.toolbarBackground(
-                colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-                for: .navigationBar
-            )
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.placeholder = placeholder
+        bar.delegate = context.coordinator
+        bar.searchTextField.accessibilityLabel = placeholder
+        bar.searchTextField.accessibilityIdentifier = identifier
+        bar.searchTextField.font = .preferredFont(forTextStyle: .body)
+        bar.searchTextField.adjustsFontForContentSizeCategory = true
+        bar.autocapitalizationType = .none
+        return bar
+    }
+
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        context.coordinator.parent = self
+        if bar.text != text { bar.text = text }
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var parent: OpenfySearchField
+        init(_ parent: OpenfySearchField) { self.parent = parent }
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { parent.text = searchText }
+        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
+            searchBar.searchTextField.accessibilityIdentifier = parent.identifier + ".editing"
+            searchBar.setShowsCancelButton(true, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        func searchBarCancelButtonClicked(_ searchBar: UISearchBar) {
+            parent.text = ""
+            searchBar.text = ""
+            searchBar.resignFirstResponder()
+            searchBar.setShowsCancelButton(false, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            parent.onSubmit()
+            searchBar.resignFirstResponder()
+            searchBar.setShowsCancelButton(false, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
+            searchBar.searchTextField.accessibilityIdentifier = parent.identifier
+            searchBar.setShowsCancelButton(false, animated: !UIAccessibility.isReduceMotionEnabled)
         }
     }
 }
