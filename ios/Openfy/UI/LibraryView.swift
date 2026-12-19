@@ -10,7 +10,9 @@ struct LibraryView: View {
         case collection(kind: LocalCollectionGroup.Kind, title: String)
     }
 
-    enum SectionKind: String, CaseIterable, Identifiable {
+    var isActive = true
+
+    enum SectionKind: String, CaseIterable, Identifiable, Sendable {
         case songs
         case albums
         case artists
@@ -38,7 +40,7 @@ struct LibraryView: View {
     @State private var searchQuery = ""
     @State private var filters: LibraryFilters = LibraryFilters.load()
     @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
-    @State private var listeningStats: [String: SongListeningStats] = [:]
+    @State private var visiblePlaylists: [PlaylistRecord] = []
     @State private var filteredSongs: [SongRecord] = []
     @State private var albumGroups: [LocalCollectionGroup] = []
     @State private var artistGroups: [LocalCollectionGroup] = []
@@ -125,46 +127,32 @@ struct LibraryView: View {
         .background(KeepDownloadedSyncBridge())
     }
 
+    private struct Query: Equatable, Sendable {
+        let section: SectionKind
+        let search: String
+        let filters: LibraryFilters
+        let sort: CollectionSortOrder
+        let songs: UInt64
+        let playlists: [PlaylistRecord]
+        let listening: Int
+    }
+
+    private var query: Query? {
+        guard isActive else { return nil }
+        if selectedSection == .songs && searchQuery.isEmpty && filters == .default { return nil }
+        return Query(
+            section: selectedSection, search: searchQuery, filters: filters, sort: collectionSortOrder,
+            songs: library.songRevision, playlists: selectedSection == .playlists ? library.playlists : [],
+            listening: filters.sortOrder == .plays || filters.sortOrder == .minutes ? library.listeningRevision : 0
+        )
+    }
+
     private var withTriggers: some View {
-        base
-            .onAppear {
-                recomputeFilteredSongs()
-            }
-            .task {
-                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                    await reloadListeningStats()
-                }
-            }
-            .onChange(of: library.songs) { _, _ in
-                recomputeFilteredSongs()
-            }
-            .onChange(of: searchQuery) { _, _ in
-                recomputeFilteredSongs()
-            }
-            .onChange(of: filters) { _, next in
-                recomputeFilteredSongs()
-                if next.sortOrder == .plays || next.sortOrder == .minutes {
-                    Task { await reloadListeningStats() }
-                }
-            }
-            .onChange(of: library.downloads) { _, _ in
-                if filters.onlyDownloaded {
-                    recomputeFilteredSongs()
-                }
-            }
-            .onChange(of: listeningStats) { _, _ in
-                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                    recomputeFilteredSongs()
-                }
-            }
-            .onChange(of: collectionSortOrder) { _, _ in
-                recomputeCollections()
-            }
-            .onChange(of: library.listeningRevision) { _, _ in
-                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                    Task { await reloadListeningStats() }
-                }
-            }
+        let request = query
+        return base.task(id: request) {
+            guard let request else { return }
+            await refresh(request)
+        }
     }
 
     var body: some View {
@@ -312,7 +300,7 @@ struct LibraryView: View {
     }
 
     private var songsSection: some View {
-        let songs = filteredSongs
+        let songs = searchQuery.isEmpty && filters == .default ? library.songs : filteredSongs
         return List {
             Section {
                 favoritesShortcutRow(showsChevron: false)
@@ -415,23 +403,6 @@ struct LibraryView: View {
                 .padding(Theme.Spacing.md)
             }
         }
-    }
-
-    private var visiblePlaylists: [PlaylistRecord] {
-        let eligible: Set<String>?
-        if filters.hasActiveFilters {
-            let songs = LibraryQuery.filterAndSort(
-                songs: Array(library.songsById.values),
-                filters: filters,
-                downloads: library.downloads
-            )
-            eligible = Set(songs.map(\.id))
-        } else {
-            eligible = nil
-        }
-        return LibraryPlaylistQuery.select(
-            library.playlists, search: searchQuery, eligibleSongIDs: eligible, sort: collectionSortOrder
-        )
     }
 
     private var playlistsSection: some View {
@@ -692,26 +663,49 @@ struct LibraryView: View {
         return nil
     }
 
-    private func recomputeFilteredSongs() {
-        filteredSongs = LibraryQuery.filterAndSort(
-            songs: library.songs,
-            searchQuery: searchQuery,
-            filters: filters,
-            downloads: library.downloads,
-            listeningStats: listeningStats
-        )
-        recomputeCollections()
-    }
-
-    private func recomputeCollections() {
-        albumGroups = LibraryQuery.albumGroups(from: filteredSongs, sort: collectionSortOrder)
-        artistGroups = LibraryQuery.artistGroups(from: filteredSongs, sort: collectionSortOrder)
-    }
-
-    private func reloadListeningStats() async {
-        let stats = await library.fetchListeningStatsBySong()
+    /// Compute only the selected section. An older search or tab must never
+    /// replace the results of a newer one.
+    private func refresh(_ request: Query) async {
+        let songs = library.songs
+        let byID = request.section == .playlists ? library.songsById : [:]
+        let downloads = request.filters.onlyDownloaded ? library.downloads : [:]
+        let order = request.filters.sortOrder
+        let stats: [String: SongListeningStats]
+        if order == .plays || order == .minutes {
+            stats = await library.fetchListeningStatsBySong()
+        } else {
+            stats = [:]
+        }
         guard !Task.isCancelled else { return }
-        listeningStats = stats
+        let result = await Task.detached(priority: .userInitiated) { () -> ([SongRecord], [LocalCollectionGroup], [PlaylistRecord]) in
+            if request.section == .playlists {
+                let eligible: Set<String>? = request.filters.hasActiveFilters
+                    ? Set(LibraryQuery.filterAndSort(
+                        songs: Array(byID.values), filters: request.filters, downloads: downloads
+                    ).map(\.id)) : nil
+                return ([], [], LibraryPlaylistQuery.select(
+                    request.playlists, search: request.search, eligibleSongIDs: eligible, sort: request.sort
+                ))
+            }
+            let filtered = LibraryQuery.filterAndSort(
+                songs: songs, searchQuery: request.search, filters: request.filters,
+                downloads: downloads, listeningStats: stats
+            )
+            if request.section == .albums {
+                return ([], LibraryQuery.albumGroups(from: filtered, sort: request.sort), [])
+            }
+            if request.section == .artists {
+                return ([], LibraryQuery.artistGroups(from: filtered, sort: request.sort), [])
+            }
+            return (filtered, [], [])
+        }.value
+        guard !Task.isCancelled, request == query else { return }
+        switch request.section {
+        case .songs: filteredSongs = result.0
+        case .albums: albumGroups = result.1
+        case .artists: artistGroups = result.1
+        case .playlists: visiblePlaylists = result.2
+        }
     }
 
     private func createPlaylist() {
@@ -802,9 +796,10 @@ struct LibraryPlaybackActions: View {
     @Environment(\.openfyColors) private var colors
 
     var body: some View {
-        let tracks = songs.compactMap(\.track)
+        let hasPlayableSong = songs.contains { $0.track != nil }
         HStack(spacing: Theme.Spacing.sm) {
             Button {
+                let tracks = songs.compactMap(\.track)
                 guard !tracks.isEmpty else { return }
                 onBeforePlay?()
                 playback.play(tracks, startAt: 0, context: context)
@@ -815,11 +810,12 @@ struct LibraryPlaybackActions: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(AccentPillButtonStyle())
-            .disabled(tracks.isEmpty)
+            .disabled(!hasPlayableSong)
             .accessibilityLabel("Reproducir")
             .accessibilityHint(playHint ?? "")
 
             Button {
+                let tracks = songs.compactMap(\.track)
                 guard !tracks.isEmpty else { return }
                 onBeforePlay?()
                 playback.playShuffled(tracks, context: context)
@@ -834,7 +830,7 @@ struct LibraryPlaybackActions: View {
                     .modifier(SecondaryActionPillBackground())
             }
             .buttonStyle(.plain)
-            .disabled(tracks.isEmpty)
+            .disabled(!hasPlayableSong)
             .accessibilityLabel("Aleatorio")
         }
     }

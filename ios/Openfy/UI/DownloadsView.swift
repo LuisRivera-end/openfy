@@ -1,16 +1,74 @@
 import SwiftUI
 
-/// Offline downloads screen showing storage usage, active/completed downloads, and per-item controls.
-struct DownloadsView: View {
-    /// Switches to the Search tab from the empty state CTA.
-    var onOpenSearch: (() -> Void)? = nil
-
-    private struct Entry: Identifiable {
+struct DownloadListSnapshot: Sendable {
+    struct Entry: Identifiable, Sendable {
         let record: DownloadRecord
         let song: SongRecord
 
         var id: String { record.id }
     }
+
+    let entries: [Entry]
+    let readySongs: [SongRecord]
+    let states: Set<DownloadState>
+
+    init(records: [String: DownloadRecord] = [:], songs: [String: SongRecord] = [:]) {
+        let sorted = records.values.compactMap { record -> Entry? in
+            guard record.downloadState != .removed, let song = songs[record.id] else { return nil }
+            return Entry(record: record, song: song)
+        }.sorted { lhs, rhs in
+            let left = Self.rank(lhs.record.downloadState)
+            let right = Self.rank(rhs.record.downloadState)
+            if left != right { return left < right }
+            let order = lhs.song.title.localizedCaseInsensitiveCompare(rhs.song.title)
+            return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+        }
+        entries = sorted
+        readySongs = sorted.compactMap { $0.record.downloadState == .ready ? $0.song : nil }
+        states = Set(records.values.map(\.downloadState))
+    }
+
+    private static func rank(_ state: DownloadState) -> Int {
+        switch state {
+        case .downloading, .verifying: return 0
+        case .queued: return 1
+        case .paused: return 2
+        case .error: return 3
+        case .ready: return 4
+        case .removing, .removed: return 5
+        }
+    }
+}
+
+/// Refresh on demand at most once every two seconds during a burst of transfers.
+struct DownloadStorageUsage: ViewModifier {
+    @Binding var bytes: Int64
+    var active: Bool = true
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var downloads: DownloadManager
+    @State private var lastScan: ContinuousClock.Instant?
+
+    func body(content: Content) -> some View {
+        content.task(id: active ? library.downloadRevision : nil) {
+            guard active else { return }
+            if let lastScan {
+                try? await Task.sleep(until: lastScan.advanced(by: .seconds(2)), clock: .continuous)
+            }
+            guard !Task.isCancelled else { return }
+            lastScan = .now
+            let measured = await downloads.usedBytes()
+            if !Task.isCancelled { bytes = measured }
+        }
+    }
+}
+
+/// Offline downloads screen showing storage usage, active/completed downloads, and per-item controls.
+struct DownloadsView: View {
+    var onOpenSearch: (() -> Void)? = nil
+    var isActive = true
+    private typealias Entry = DownloadListSnapshot.Entry
+    @State private var snapshot = DownloadListSnapshot()
+    @State private var hasLoaded = false
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
@@ -32,61 +90,21 @@ struct DownloadsView: View {
         library.keepFavoritesDownloaded || !maintainedPlaylists.isEmpty
     }
 
-    private var downloadStatesById: [String: DownloadState] {
-        library.downloads.mapValues(\.downloadState)
-    }
-
-    private var entries: [Entry] {
-        library.downloads.values
-            .filter { $0.downloadState != .removed }
-            .compactMap { record in
-                guard let song = library.songsById[record.id] else { return nil }
-                return Entry(record: record, song: song)
-            }
-            .sorted { lhs, rhs in
-                let lhsRank = Self.sortRank(for: lhs.record.downloadState)
-                let rhsRank = Self.sortRank(for: rhs.record.downloadState)
-                if lhsRank != rhsRank {
-                    return lhsRank < rhsRank
-                }
-                let titleOrder = lhs.song.title.localizedCaseInsensitiveCompare(rhs.song.title)
-                if titleOrder != .orderedSame {
-                    return titleOrder == .orderedAscending
-                }
-                return lhs.record.id < rhs.record.id
-            }
-    }
-
-    private var readySongs: [SongRecord] {
-        entries
-            .filter { $0.record.downloadState == .ready }
-            .map(\.song)
-    }
+    private var readySongs: [SongRecord] { snapshot.readySongs }
 
     private var usedSpaceText: String {
         ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file)
     }
 
-    private static func sortRank(for state: DownloadState) -> Int {
-        switch state {
-        case .downloading, .verifying:
-            return 0
-        case .queued:
-            return 1
-        case .paused:
-            return 2
-        case .error:
-            return 3
-        case .ready:
-            return 4
-        case .removing, .removed:
-            return 5
-        }
+    private var listVersion: [UInt64] {
+        isActive ? [library.downloadRevision, library.songRevision] : []
     }
 
     var body: some View {
         Group {
-            if entries.isEmpty && !hasCollections {
+            if !hasLoaded {
+                Color.clear
+            } else if snapshot.entries.isEmpty && !hasCollections {
                 emptyState
             } else {
                 downloadsList
@@ -108,16 +126,22 @@ struct DownloadsView: View {
         .sheet(item: $menuEntry) { entry in
             OpenfySheetMenu(
                 header: OpenfySheetMenuHeader(title: entry.song.title),
-                items: downloadMenuItems(for: entry.record)
+                items: library.downloads[entry.id].map { downloadMenuItems(for: $0) } ?? []
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
         }
-        .onAppear {
-            refreshStorage()
-        }
-        .onChange(of: downloadStatesById) { _, _ in
-            refreshStorage()
+        .modifier(DownloadStorageUsage(bytes: $usedBytes, active: isActive))
+        .task(id: listVersion) {
+            guard isActive else { return }
+            let records = library.downloads
+            let songs = library.songsById
+            let next = await Task.detached(priority: .userInitiated) {
+                DownloadListSnapshot(records: records, songs: songs)
+            }.value
+            guard !Task.isCancelled else { return }
+            snapshot = next
+            hasLoaded = true
         }
     }
 
@@ -176,7 +200,7 @@ struct DownloadsView: View {
             }
 
             Section {
-                ForEach(entries) { entry in
+                ForEach(snapshot.entries) { entry in
                     VStack(alignment: .leading, spacing: 0) {
                         SongRowView(
                             record: entry.song,
@@ -227,7 +251,7 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private var queueControls: some View {
-        let states = downloadStatesById.values
+        let states = snapshot.states
         if states.contains(.queued) || states.contains(.downloading) {
             queueAction("Pausar todo", icon: "pause.circle") { downloads.pauseAll() }
         }
@@ -343,10 +367,6 @@ struct DownloadsView: View {
             downloads.remove(record.id)
         })
         return items
-    }
-
-    private func refreshStorage() {
-        usedBytes = downloads.usedBytes()
     }
 
     @ViewBuilder

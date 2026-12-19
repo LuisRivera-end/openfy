@@ -95,8 +95,10 @@ enum CollectionFilterEngine {
         addedAt: (Item) -> Int64,
         stableId: (Item) -> String
     ) -> [Item] {
+        let searching = !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if !searching && !state.onlyDownloaded && state.sort == .original { return items }
         let indexed = items.enumerated().filter { _, item in
-            guard matches(
+            guard !searching || matches(
                 query: state.query,
                 title: title(item),
                 artists: artists(item),
@@ -166,7 +168,10 @@ enum CollectionFilterEngine {
             items: records,
             state: state,
             title: \.title,
-            artists: { $0.artists.isEmpty ? [$0.artist] : $0.artists },
+            artists: { record in
+                let artists = record.artists
+                return artists.isEmpty ? [record.artist] : artists
+            },
             album: \.album,
             isDownloaded: { record in
                 record.isLocal
@@ -382,15 +387,8 @@ final class AlbumKeepDownloadedStore: ObservableObject {
         library: LibraryRepository,
         downloads: DownloadManager
     ) -> [String] {
-        var savedRecords: [SongRecord] = []
-        savedRecords.reserveCapacity(songs.count)
-        for song in songs {
-            if let existing = library.songsById[SongRecord.youtubeId(song.videoId)] {
-                savedRecords.append(existing)
-            } else if let saved = try? library.saveRemote(song) {
-                savedRecords.append(saved)
-            }
-        }
+        try? library.saveMissingRemoteSongs(songs)
+        let savedRecords = songs.compactMap { library.songsById[SongRecord.youtubeId($0.videoId)] }
         let pendingIds = CollectionRules.downloadableSongs(
             savedRecords,
             downloads: library.downloads,

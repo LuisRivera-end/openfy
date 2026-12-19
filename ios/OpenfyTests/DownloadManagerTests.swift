@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Openfy
 
@@ -98,6 +99,66 @@ final class DownloadManagerTests: XCTestCase {
     }
 
     // MARK: - DownloadManager integration tests
+
+    @MainActor
+    func testTwoConcurrentTransfersProduceVerifiedPlayableFiles() async throws {
+        let root = try makeTempDir()
+        let source = root.appendingPathComponent("fixture.m4a")
+        do {
+            let file = try AVAudioFile(forWriting: source, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44100,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 128000
+            ])
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+            buffer.frameLength = buffer.frameCapacity
+            try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
+            try file.write(from: buffer)
+        }
+        let payload = try Data(contentsOf: source)
+        let size = Int64(payload.count)
+        XCTAssertGreaterThan(size, 0)
+        StubURLProtocol.setHandler { request in
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: try XCTUnwrap(request.url), statusCode: 206, httpVersion: nil,
+                headerFields: ["Content-Range": "bytes 0-\(size - 1)/\(size)"]
+            ))
+            return (response, payload)
+        }
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: root)
+        let ids = ["youtube:abcdefghijk", "youtube:01234567890"]
+        let started = LockedBox<Set<String>>([])
+        let manager = DownloadManager(resolve: { videoId, _ in
+            _ = started.withValue { $0.insert(videoId) }
+            for _ in 0..<200 {
+                if started.withValue({ $0.count }) == 2 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard started.withValue({ $0.count }) == 2 else { throw URLError(.timedOut) }
+            return ResolvedAudio(url: "https://fixture.googlevideo.com/\(videoId)",
+                                 mime: "audio/mp4", bytes: size, expires: 0, resource: videoId)
+        }, library: repo, filesRoot: root, session: makeStubSession())
+        manager.enqueue(songIds: ids)
+        for _ in 0..<500 {
+            if ids.allSatisfy({ repo.downloadRow($0)?.downloadState == .ready }) { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        for id in ids {
+            let record = try XCTUnwrap(repo.downloadRow(id))
+            XCTAssertEqual(record.downloadState, .ready, record.error ?? id)
+            XCTAssertEqual(record.hash?.count, 64)
+            let file = try XCTUnwrap(manager.fileURL(forSongId: id))
+            XCTAssertEqual(try Data(contentsOf: file), payload)
+            let duration = try await AVURLAsset(url: file).load(.duration)
+            XCTAssertGreaterThan(duration.seconds, 0)
+        }
+        await manager.removeAll()
+        XCTAssertTrue(repo.downloads.isEmpty)
+        let remaining = await manager.usedBytes()
+        XCTAssertEqual(remaining, 0)
+    }
 
     @MainActor
     func testResumesFromPartialFileInFourMiBChunks() async throws {
@@ -261,7 +322,8 @@ final class DownloadManagerTests: XCTestCase {
         )
 
         let songId = "youtube:readytrack1"
-        XCTAssertEqual(manager.usedBytes(), 0)
+        let initialSize = await manager.usedBytes()
+        XCTAssertEqual(initialSize, 0)
         XCTAssertNil(manager.fileURL(forSongId: songId))
 
         let downloadsDir = tmp.appendingPathComponent("downloads", isDirectory: true)
@@ -271,7 +333,10 @@ final class DownloadManagerTests: XCTestCase {
         try Data(repeating: 1, count: 2048).write(to: finalURL)
         try Data(repeating: 2, count: 512).write(to: partialURL)
 
-        XCTAssertEqual(manager.usedBytes(), 2560)
+        let verifying = downloadsDir.appendingPathComponent("othertrack2.verifying.m4a")
+        try FileManager.default.linkItem(at: partialURL, to: verifying)
+        let storedSize = await manager.usedBytes()
+        XCTAssertEqual(storedSize, 2560)
         // Not yet marked ready in the repository.
         XCTAssertNil(manager.fileURL(forSongId: songId))
 

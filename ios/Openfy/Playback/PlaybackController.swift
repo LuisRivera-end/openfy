@@ -1,6 +1,14 @@
 import AVFoundation
 import Combine
 import Foundation
+import Observation
+
+/// SwiftUI tracks the playhead only where it is read (progress, lyrics and video).
+@MainActor
+@Observable
+final class PlaybackClock {
+    var position: Double = 0
+}
 
 struct MixSceneSnapshot {
     let hostStart: Double
@@ -125,7 +133,11 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var status: Status = .idle
     private(set) var pauseRevision: UInt64 = 0
     /// Seconds into the current track.
-    @Published private(set) var position: Double = 0
+    private let clock = PlaybackClock()
+    private(set) var position: Double {
+        get { clock.position }
+        set { if clock.position != newValue { clock.position = newValue } }
+    }
     /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
     @Published private(set) var duration: Double = 0
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).

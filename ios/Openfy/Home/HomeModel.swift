@@ -47,6 +47,8 @@ final class HomeModel: ObservableObject {
 
     private var cachedDiscovery: DiscoveryCache?
     private var listeningRows: [ListeningRecord] = []
+    private var listenedIds = Set<String>()
+    private var cachedExclusions: DiscoveryExclusions?
     private var activeSongId: String?
     private var isDiscovering = false
     private var cancellables = Set<AnyCancellable>()
@@ -195,7 +197,16 @@ final class HomeModel: ObservableObject {
         if let rows = try? await writer.read({ db in
             try ListeningRecord.fetchAll(db, sql: "SELECT * FROM listening")
         }) {
-            listeningRows = rows
+            updateListening(rows)
+        }
+    }
+
+    private func updateListening(_ rows: [ListeningRecord]) {
+        listeningRows = rows
+        let ids = Set(rows.map(\.songId))
+        if ids != listenedIds {
+            listenedIds = ids
+            cachedExclusions = nil
         }
     }
 
@@ -228,7 +239,7 @@ final class HomeModel: ObservableObject {
             onError: { _ in },
             onChange: { [weak self] rows in
                 MainActor.assumeIsolated {
-                    self?.listeningRows = rows
+                    self?.updateListening(rows)
                     self?.recompute()
                 }
             }
@@ -249,54 +260,41 @@ final class HomeModel: ObservableObject {
             }
         )
 
-        Publishers.CombineLatest4(
-            library.$songsById,
-            library.$playlists,
-            library.$favorites,
-            recents.$contexts
-        )
-        .sink { [weak self] songsById, playlists, favorites, contexts in
-            self?.recompute(
-                songsById: songsById,
-                playlists: playlists,
-                favorites: favorites,
-                contexts: contexts
-            )
-        }
-        .store(in: &cancellables)
+        library.homeChanges.sink { [weak self] in
+            self?.cachedExclusions = nil
+            self?.recompute()
+        }.store(in: &cancellables)
+        recents.$contexts.sink { [weak self] contexts in
+            self?.recompute(contexts: contexts)
+        }.store(in: &cancellables)
     }
 
-    private func currentExclusions(
-        songsById: [String: SongRecord]? = nil,
-        playlists: [PlaylistRecord]? = nil
-    ) -> DiscoveryExclusions {
-        DiscoveryExclusions(
-            songs: Array((songsById ?? library.songsById).values),
-            playlists: playlists ?? library.playlists,
-            listenedIds: Set(listeningRows.map(\.songId))
+    private func currentExclusions() -> DiscoveryExclusions {
+        if let cachedExclusions { return cachedExclusions }
+        let result = DiscoveryExclusions(
+            songs: Array(library.songsById.values),
+            playlists: library.playlists,
+            listenedIds: listenedIds
         )
+        cachedExclusions = result
+        return result
     }
 
-    private func recompute(
-        songsById: [String: SongRecord]? = nil,
-        playlists: [PlaylistRecord]? = nil,
-        favorites: [SongRecord]? = nil,
-        contexts: [RecentContext]? = nil
-    ) {
-        let activeSongsById = songsById ?? library.songsById
-        let activePlaylists = playlists ?? library.playlists
-        let activeFavorites = favorites ?? library.favorites
+    private func recompute(contexts: [RecentContext]? = nil) {
+        let activeSongsById = library.songsById
+        let activePlaylists = library.playlists
+        let activeFavorites = library.favorites
         let currentRecents = contexts ?? recents.contexts
 
         let homePlaylists = activePlaylists.map { playlist -> RecentContext in
-            let firstArtwork = playlist.entryIds
-                .compactMap { activeSongsById[$0]?.artwork }
+            let ids = playlist.entryIds
+            let firstArtwork = ids.lazy.compactMap { activeSongsById[$0]?.artwork }
                 .first(where: { !$0.isEmpty })
             return RecentContext(
                 kind: .playlist,
                 id: playlist.id,
                 title: playlist.name,
-                subtitle: songCountText(playlist.entryIds.count),
+                subtitle: songCountText(ids.count),
                 artwork: firstArtwork
             )
         }
@@ -316,8 +314,8 @@ final class HomeModel: ObservableObject {
         builtCollections.append(contentsOf: homePlaylists)
         collections = Array(builtCollections.prefix(Discovery.maxCollections))
 
-        let exclusions = currentExclusions(songsById: activeSongsById, playlists: activePlaylists)
         if let cache = cachedDiscovery, cache.algorithmVersion == Discovery.version {
+            let exclusions = currentExclusions()
             suggestions = Array(
                 cache.songs
                     .filter { exclusions.permits($0, activeId: activeSongId) }

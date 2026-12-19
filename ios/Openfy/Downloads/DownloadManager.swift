@@ -3,6 +3,13 @@ import Combine
 import CryptoKit
 import Darwin
 import Foundation
+import Observation
+
+@MainActor
+@Observable
+private final class TransferProgress {
+    var values: [String: Double] = [:]
+}
 
 enum DownloadManagerError: LocalizedError, Equatable {
     case invalidSong
@@ -52,7 +59,11 @@ final class DownloadManager: ObservableObject {
         return URLSession(configuration: configuration)
     }()
 
-    @Published private(set) var progress: [String: Double] = [:]
+    private let live = TransferProgress()
+    private(set) var progress: [String: Double] {
+        get { live.values }
+        set { live.values = newValue }
+    }
 
     private let resolver: AudioResolver
     private let library: LibraryRepository
@@ -184,18 +195,22 @@ final class DownloadManager: ObservableObject {
                 Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
             }
             records.append(DownloadRecord(
-                id: id, state: DownloadState.queued.rawValue, bytes: Self.fileSize(partial),
+                id: id, state: DownloadState.queued.rawValue,
+                bytes: existing == nil || existing?.downloadState == .error ? 0 : Self.fileSize(partial),
                 total: existing?.downloadState == .error ? 0 : (existing?.total ?? 0),
                 updatedAt: Self.nowMs()
             ))
         }
         do { try library.setDownloads(records) } catch { return }
+        guard !records.isEmpty else { return }
+        var fractions = progress
         for record in records {
             pausedIds.remove(record.id)
             removedIds.remove(record.id)
-            progress[record.id] = record.total > 0 ? min(1.0, Double(record.bytes) / Double(record.total)) : 0
+            fractions.removeValue(forKey: record.id)
             queueOrder.append(record.id)
         }
+        if fractions.count != progress.count { progress = fractions }
         pumpQueue()
     }
 
@@ -208,11 +223,12 @@ final class DownloadManager: ObservableObject {
         queueOrder.removeAll { ids.contains($0) }
         for id in ids {
             pausedIds.insert(id)
-            activeTokens.removeValue(forKey: id)
+            activeTokens.removeValue(forKey: id)?.invalidate()
             activeTasks.removeValue(forKey: id)?.cancel()
             let existing = library.downloads[id]
-            let have = Self.videoId(fromSongId: id).map { Self.fileSize(partialFileURL(forVideoId: $0)) }
-                ?? (existing?.bytes ?? 0)
+            let have = existing?.downloadState == .queued ? (existing?.bytes ?? 0)
+                : (Self.videoId(fromSongId: id).map { Self.fileSize(partialFileURL(forVideoId: $0)) }
+                    ?? (existing?.bytes ?? 0))
             records.append(DownloadRecord(
                 id: id, state: DownloadState.paused.rawValue, bytes: have,
                 total: existing?.total ?? 0, updatedAt: Self.nowMs()
@@ -245,7 +261,7 @@ final class DownloadManager: ObservableObject {
         pausedIds.remove(id)
         removedIds.remove(id)
         queueOrder.removeAll { $0 == id }
-        activeTokens.removeValue(forKey: id)
+        activeTokens.removeValue(forKey: id)?.invalidate()
         if let task = activeTasks.removeValue(forKey: id) {
             task.cancel()
         }
@@ -315,22 +331,29 @@ final class DownloadManager: ObservableObject {
             }
         }.value
 
-        for id in Array(library.downloads.keys) {
-            try? library.removeDownload(id: id)
-        }
+        try? library.removeDownloads(ids: Array(library.downloads.keys))
         progress.removeAll()
         removedIds.removeAll()
     }
 
-    func usedBytes() -> Int64 {
+    func usedBytes() async -> Int64 {
+        let directory = downloadsDirectory
+        return await Task.detached(priority: .utility) {
+            Self.storageBytes(in: directory)
+        }.value
+    }
+
+    nonisolated private static func storageBytes(in directory: URL) -> Int64 {
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(
-            at: downloadsDirectory,
+            at: directory,
             includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
         ) else { return 0 }
         var total: Int64 = 0
         for url in urls {
+            // Verification uses a hard link to the partial file.
+            if url.lastPathComponent.hasSuffix(".verifying.m4a") { continue }
             guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
                   values.isRegularFile == true,
                   let size = values.fileSize
@@ -367,6 +390,7 @@ final class DownloadManager: ObservableObject {
         }
 
         var toResume: [String] = []
+        var repairs: [DownloadRecord] = []
         for record in library.downloads.values {
             guard let videoId = Self.videoId(fromSongId: record.id) else { continue }
             switch record.downloadState {
@@ -376,7 +400,7 @@ final class DownloadManager: ObservableObject {
                 let sizeMatches = size > 0 && (record.total <= 0 || size == record.total)
                 if !FileManager.default.fileExists(atPath: url.path) || !sizeMatches {
                     Self.removeFileIfExists(url)
-                    try? library.setDownload(DownloadRecord(
+                    repairs.append(DownloadRecord(
                         id: record.id,
                         state: DownloadState.error.rawValue,
                         bytes: 0,
@@ -389,7 +413,7 @@ final class DownloadManager: ObservableObject {
                 }
             case .downloading, .verifying:
                 let have = Self.fileSize(partialFileURL(forVideoId: videoId))
-                try? library.setDownload(DownloadRecord(
+                repairs.append(DownloadRecord(
                     id: record.id,
                     state: DownloadState.queued.rawValue,
                     bytes: have,
@@ -406,14 +430,16 @@ final class DownloadManager: ObservableObject {
             }
         }
 
-        for id in toResume where !queueOrder.contains(id) && activeTasks[id] == nil {
+        try? library.setDownloads(repairs)
+        var queued = Set(queueOrder)
+        for id in toResume where queued.insert(id).inserted && activeTasks[id] == nil {
             queueOrder.append(id)
         }
         pumpQueue()
     }
 
     func fileURL(forSongId id: String) -> URL? {
-        guard let record = library.download(id: id), record.downloadState == .ready,
+        guard let record = library.downloads[id], record.downloadState == .ready,
               let videoId = Self.videoId(fromSongId: id)
         else { return nil }
         let url = finalFileURL(forVideoId: videoId)
@@ -455,17 +481,16 @@ final class DownloadManager: ObservableObject {
 
         guard isCurrent(songId: songId, token: token) else { return }
         guard let videoId = Self.videoId(fromSongId: songId) else {
-            recordFailure(songId: songId, token: token, total: 0, message: DownloadManagerError.invalidSong.localizedDescription)
+            await recordFailure(songId: songId, token: token, total: 0, message: DownloadManagerError.invalidSong.localizedDescription)
             return
         }
 
         let partialURL = partialFileURL(forVideoId: videoId)
         let verifyingURL = verifyingFileURL(forVideoId: videoId)
         let finalURL = finalFileURL(forVideoId: videoId)
-        var expectedTotal: Int64? = library.download(id: songId)?.total.nonZero
+        var expectedTotal: Int64? = library.downloads[songId]?.total.nonZero
 
         do {
-            Self.ensureDownloadsDirectory(downloadsDirectory)
             var resolved = try await resolver(videoId, false)
             guard isCurrent(songId: songId, token: token) else { return }
 
@@ -486,7 +511,7 @@ final class DownloadManager: ObservableObject {
             }
 
             var lastPersist = Date.distantPast
-            updateProgress(songId: songId, bytes: have, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+            try await updateProgress(songId: songId, token: token, bytes: have, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
 
             var renewed = false
 
@@ -507,7 +532,7 @@ final class DownloadManager: ObservableObject {
                     if restarted {
                         have = 0
                         expectedTotal = resolved.bytes
-                        updateProgress(songId: songId, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+                        try await updateProgress(songId: songId, token: token, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
                         continue
                     }
                 }
@@ -532,7 +557,7 @@ final class DownloadManager: ObservableObject {
                     if restarted {
                         have = 0
                         expectedTotal = resolved.bytes
-                        updateProgress(songId: songId, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+                        try await updateProgress(songId: songId, token: token, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
                     } else if let resolvedBytes = resolved.bytes, resolvedBytes > 0 {
                         expectedTotal = resolvedBytes
                     }
@@ -604,13 +629,16 @@ final class DownloadManager: ObservableObject {
                     }
                 }
 
-                updateProgress(songId: songId, bytes: have, total: expectedTotal ?? have, force: false, lastPersist: &lastPersist)
+                if have != expectedTotal {
+                    try await updateProgress(songId: songId, token: token, bytes: have, total: expectedTotal ?? have, force: false, lastPersist: &lastPersist)
+                }
             }
 
             guard isCurrent(songId: songId, token: token) else { return }
 
             // Verification phase (hash in place so pausing never loses downloaded bytes).
-            try? library.setDownload(DownloadRecord(
+            if progress[songId] != nil { progress.removeValue(forKey: songId) }
+            try await library.persistTransfer(DownloadRecord(
                 id: songId,
                 state: DownloadState.verifying.rawValue,
                 bytes: have,
@@ -618,7 +646,7 @@ final class DownloadManager: ObservableObject {
                 hash: nil,
                 error: nil,
                 updatedAt: Self.nowMs()
-            ))
+            ), isValid: { token.isValid })
 
             let targetExpected = expectedTotal
             let verified: VerifiedDownload
@@ -662,8 +690,7 @@ final class DownloadManager: ObservableObject {
                 return
             }
 
-            progress[songId] = 1.0
-            try? library.setDownload(DownloadRecord(
+            try await library.persistTransfer(DownloadRecord(
                 id: songId,
                 state: DownloadState.ready.rawValue,
                 bytes: verified.bytes,
@@ -671,7 +698,7 @@ final class DownloadManager: ObservableObject {
                 hash: verified.hash,
                 error: nil,
                 updatedAt: Self.nowMs()
-            ))
+            ), isValid: { token.isValid })
         } catch is CancellationError {
             // Pause or removal already updated state.
         } catch {
@@ -682,7 +709,7 @@ final class DownloadManager: ObservableObject {
                 Self.removeFileIfExists(partialURL)
                 Self.removeFileIfExists(verifyingURL)
             }
-            recordFailure(songId: songId, token: token, total: expectedTotal ?? 0, message: message)
+            await recordFailure(songId: songId, token: token, total: expectedTotal ?? 0, message: message)
         }
     }
 
@@ -736,13 +763,17 @@ final class DownloadManager: ObservableObject {
         return (data, http)
     }
 
-    private func updateProgress(songId: String, bytes: Int64, total: Int64, force: Bool, lastPersist: inout Date) {
+    private func updateProgress(songId: String, token: CancellationToken, bytes: Int64, total: Int64, force: Bool, lastPersist: inout Date) async throws {
         let fraction = total > 0 ? min(1.0, max(0.0, Double(bytes) / Double(total))) : 0.0
-        progress[songId] = fraction
+        if force && bytes == 0 {
+            if progress[songId] != nil { progress.removeValue(forKey: songId) }
+        } else if progress[songId] != fraction {
+            progress[songId] = fraction
+        }
         let now = Date()
         guard force || now.timeIntervalSince(lastPersist) >= 1.0 else { return }
         lastPersist = now
-        try? library.setDownload(DownloadRecord(
+        try await library.persistTransfer(DownloadRecord(
             id: songId,
             state: DownloadState.downloading.rawValue,
             bytes: bytes,
@@ -750,13 +781,13 @@ final class DownloadManager: ObservableObject {
             hash: nil,
             error: nil,
             updatedAt: Self.nowMs()
-        ))
+        ), isValid: { token.isValid })
     }
 
-    private func recordFailure(songId: String, token: CancellationToken, total: Int64, message: String) {
+    private func recordFailure(songId: String, token: CancellationToken, total: Int64, message: String) async {
         guard isCurrent(songId: songId, token: token) else { return }
-        progress.removeValue(forKey: songId)
-        try? library.setDownload(DownloadRecord(
+        if progress[songId] != nil { progress.removeValue(forKey: songId) }
+        try? await library.persistTransfer(DownloadRecord(
             id: songId,
             state: DownloadState.error.rawValue,
             bytes: 0,
@@ -764,7 +795,7 @@ final class DownloadManager: ObservableObject {
             hash: nil,
             error: message,
             updatedAt: Self.nowMs()
-        ))
+        ), isValid: { token.isValid })
     }
 
     // MARK: - File helpers
@@ -818,6 +849,13 @@ final class DownloadManager: ObservableObject {
         let id = UUID()
         private let lock = NSLock()
         private var removed = false
+        private var invalidated = false
+
+        var isValid: Bool { lock.withLock { !removed && !invalidated } }
+
+        func invalidate() {
+            lock.withLock { invalidated = true }
+        }
 
         var isRemoved: Bool {
             lock.withLock { removed }

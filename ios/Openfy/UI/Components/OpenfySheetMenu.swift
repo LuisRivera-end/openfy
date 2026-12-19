@@ -292,7 +292,7 @@ private struct OpenfySheetMenuRowButtonStyle: ButtonStyle {
 private struct OpenfySheetMenuPresentationModifier: ViewModifier {
     @Binding var isPresented: Bool
     let header: OpenfySheetMenuHeader
-    let items: [OpenfySheetMenuItem]
+    let items: () -> [OpenfySheetMenuItem]
 
     @Environment(\.openfyColors) private var colors
 
@@ -307,7 +307,7 @@ private struct OpenfySheetMenuPresentationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $isPresented) {
-            OpenfySheetMenu(header: header, items: items, dismissesSheet: true, scrollable: true)
+            OpenfySheetMenu(header: header, items: items(), dismissesSheet: true, scrollable: true)
                 .environment(\.openfyColors, colors)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.hidden)
@@ -319,11 +319,12 @@ private struct OpenfySheetMenuPresentationModifier: ViewModifier {
 
 extension View {
     /// Presents an `OpenfySheetMenu` configured with `.medium` and `.large` detents
-    /// and themed surface geometry.
+    /// and themed surface geometry. Avoid materializing a collection's entire
+    /// playback queue until the sheet is actually requested.
     func openfySheetMenu(
         isPresented: Binding<Bool>,
         header: OpenfySheetMenuHeader,
-        items: [OpenfySheetMenuItem]
+        items: @autoclosure @escaping () -> [OpenfySheetMenuItem]
     ) -> some View {
         modifier(OpenfySheetMenuPresentationModifier(
             isPresented: isPresented,

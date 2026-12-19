@@ -3,12 +3,43 @@ import Combine
 import CryptoKit
 import Foundation
 import GRDB
+import Observation
+
+/// Download changes have their own observation scope. A transfer must not wake
+/// every view and Combine subscriber interested in songs or playlists.
+@MainActor
+@Observable
+private final class DownloadIndex {
+    @ObservationIgnored private var storage: [String: DownloadRecord] = [:]
+    var revision: UInt64 = 0
+
+    var records: [String: DownloadRecord] {
+        _ = revision
+        return storage
+    }
+
+    // A row reads a single key. Collection headers and filters read the revision.
+    subscript(id: String) -> DownloadRecord? {
+        get {
+            access(keyPath: \.[id])
+            return storage[id]
+        }
+        set {
+            withMutation(keyPath: \.[id]) { storage[id] = newValue }
+        }
+    }
+
+    func update(_ rows: [DownloadRecord], removing ids: [String] = []) {
+        for id in ids { self[id] = nil }
+        for row in rows { self[row.id] = row }
+        revision &+= 1
+    }
+}
 
 private struct LibrarySnapshot: Equatable, Sendable {
     let songs: [SongRecord]
     let songsById: [String: SongRecord]
     let playlists: [PlaylistRecord]
-    let downloads: [String: DownloadRecord]
 }
 
 private struct ListeningFingerprint: Equatable, Sendable {
@@ -25,13 +56,20 @@ final class LibraryRepository: ObservableObject {
     @Published private(set) var songsById: [String: SongRecord] = [:]
     @Published private(set) var favorites: [SongRecord] = []
     @Published private(set) var playlists: [PlaylistRecord] = []
-    @Published private(set) var downloads: [String: DownloadRecord] = [:]
+    private let downloadIndex = DownloadIndex()
+    var downloads: [String: DownloadRecord] { downloadIndex.records }
+    func downloadRow(_ id: String) -> DownloadRecord? { downloadIndex[id] }
+    var downloadRevision: UInt64 { downloadIndex.revision }
+    private(set) var songRevision: UInt64 = 0
     @Published private(set) var favoriteIds: Set<String> = []
     /// Increments only when aggregate rows in the `listening` table actually change.
     @Published private(set) var listeningRevision: Int = 0
 
     /// Emits whenever a local library outbox operation (favorites or shared playlists) is committed.
     let localChanges = PassthroughSubject<Void, Never>()
+    /// One notification after a coherent update, excluding offline changes
+    /// for tracks already present in the user's collection.
+    let homeChanges = PassthroughSubject<Void, Never>()
     /// Emits whenever a local listening session is saved, observed only while telemetry sync is enabled.
     let sessionChanges = PassthroughSubject<Void, Never>()
     /// Optional hook wired to `DownloadManager` so maintained collections auto-enqueue new YouTube tracks.
@@ -57,6 +95,11 @@ final class LibraryRepository: ObservableObject {
         self.database = database
         self.filesRoot = filesRoot
 
+        // This repository owns all download writes. Seed once, then merge only
+        // committed rows. Keep downloads outside the songs observation region.
+        if let rows = try? database.writer.read({ try DownloadRecord.fetchAll($0) }) {
+            downloadIndex.update(rows)
+        }
         let observation = ValueObservation.tracking { db -> LibrarySnapshot in
             try Self.fetchSnapshot(db)
         }
@@ -171,6 +214,21 @@ final class LibraryRepository: ObservableObject {
     }
 
     // MARK: - Songs & favorites
+
+    func saveMissingRemoteSongs(_ songs: [YouTubeSong]) throws {
+        var seen = Set<String>()
+        let missing = songs.filter {
+            songsById[SongRecord.youtubeId($0.videoId)] == nil && seen.insert($0.videoId).inserted
+        }
+        guard !missing.isEmpty else { return }
+        let root = filesRoot
+        try database.writer.write { db in
+            for song in missing {
+                _ = try Self.upsertRemoteSong(song, in: db, filesRoot: root)
+            }
+        }
+        reloadSnapshot()
+    }
 
     func saveRemote(_ song: YouTubeSong) throws -> SongRecord {
         let root = filesRoot
@@ -631,30 +689,62 @@ final class LibraryRepository: ObservableObject {
 
     func setDownloads(_ records: [DownloadRecord]) throws {
         guard !records.isEmpty else { return }
-        try database.writer.write { db in
-            for record in records {
-                try record.save(db)
-                try db.execute(
-                    sql: "UPDATE songs SET offlineReady = ? WHERE id = ?",
-                    arguments: [record.downloadState == .ready ? 1 : 0, record.id]
-                )
-            }
+        let changed = try database.writer.write { db in
+            try Self.persistDownloads(records, in: db)
         }
-        reloadSnapshot()
+        downloadIndex.update(records)
+        if changed { reloadSnapshot() }
+    }
+
+    /// GRDB serializes writes with pause/remove. Check the transfer token inside
+    /// the transaction too, in case a newer command reached the writer first.
+    func persistTransfer(_ record: DownloadRecord, isValid: @escaping @Sendable () -> Bool) async throws {
+        try await database.writer.write { db in
+            guard isValid() else { throw CancellationError() }
+            _ = try Self.persistDownloads([record], in: db)
+        }
+        guard isValid() else { throw CancellationError() }
+        downloadIndex.update([record])
+        // Only actual offlineReady changes trigger the existing song observation.
+    }
+
+    nonisolated private static func persistDownloads(_ records: [DownloadRecord], in db: Database) throws -> Bool {
+        let save = try db.cachedStatement(sql: """
+            INSERT INTO downloads (id, state, bytes, total, hash, error, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET state=excluded.state, bytes=excluded.bytes,
+                total=excluded.total, hash=excluded.hash, error=excluded.error, updatedAt=excluded.updatedAt
+            """)
+        let offline = try db.cachedStatement(sql: "UPDATE songs SET offlineReady = ? WHERE id = ? AND offlineReady <> ?")
+        var changed = false
+        for row in records {
+            try save.execute(arguments: [row.id, row.state, row.bytes, row.total, row.hash, row.error, row.updatedAt])
+            let ready = row.downloadState == .ready ? 1 : 0
+            try offline.execute(arguments: [ready, row.id, ready])
+            if db.changesCount > 0 { changed = true }
+        }
+        return changed
     }
 
     func removeDownload(id: String) throws {
-        try database.writer.write { db in
-            try db.execute(
-                sql: "DELETE FROM downloads WHERE id = ?",
-                arguments: [id]
-            )
-            try db.execute(
-                sql: "UPDATE songs SET offlineReady = 0 WHERE id = ?",
-                arguments: [id]
-            )
+        try removeDownloads(ids: [id])
+    }
+
+    func removeDownloads(ids: [String]) throws {
+        guard !ids.isEmpty else { return }
+        let changed = try database.writer.write { db in
+            let remove = try db.cachedStatement(sql: "DELETE FROM downloads WHERE id = ?")
+            let reset = try db.cachedStatement(sql: "UPDATE songs SET offlineReady = 0 WHERE id = ? AND offlineReady <> 0")
+            var changed = false
+            for id in ids {
+                try remove.execute(arguments: [id])
+                try reset.execute(arguments: [id])
+                if db.changesCount > 0 { changed = true }
+            }
+            return changed
         }
-        reloadSnapshot()
+        downloadIndex.update([], removing: ids)
+        if changed { reloadSnapshot() }
     }
 
     func download(id: String) -> DownloadRecord? {
@@ -1415,16 +1505,27 @@ final class LibraryRepository: ObservableObject {
 
     private func apply(_ snapshot: LibrarySnapshot) {
         guard snapshot != lastSnapshot else { return }
+        let homeChanged = playlists != snapshot.playlists
+            || songsById.count != snapshot.songsById.count
+            || snapshot.songsById.contains { id, song in
+                guard var old = songsById[id] else { return true }
+                if song.saved || song.favorite || song.isLocal { old.offlineReady = song.offlineReady }
+                return old != song
+            }
         let previousFavorites = favoriteIds
         let previousPlaylists = lastSnapshot?.playlists
         lastSnapshot = snapshot
-        songs = snapshot.songs
-        songsById = snapshot.songsById
+        if songsById != snapshot.songsById {
+            songRevision &+= 1
+            songsById = snapshot.songsById
+        }
+        if songs != snapshot.songs { songs = snapshot.songs }
         let favs = snapshot.songs.filter { $0.favorite }
-        favorites = favs
-        favoriteIds = Set(favs.map(\.id))
-        playlists = snapshot.playlists
-        downloads = snapshot.downloads
+        if favorites != favs { favorites = favs }
+        let ids = Set(favs.map(\.id))
+        if favoriteIds != ids { favoriteIds = ids }
+        if playlists != snapshot.playlists { playlists = snapshot.playlists }
+        if homeChanged { homeChanges.send(()) }
 
         if let previousPlaylists,
            previousPlaylists != snapshot.playlists || (keepFavoritesDownloaded && previousFavorites != favoriteIds),
@@ -1442,7 +1543,7 @@ final class LibraryRepository: ObservableObject {
                 }
             }
             let newlyPending = CollectionRules.downloadableSongs(
-                candidates, downloads: snapshot.downloads, automatic: true
+                candidates, downloads: downloads, automatic: true
             ).map(\.id)
             if !newlyPending.isEmpty {
                 enqueuer(newlyPending)
@@ -1495,7 +1596,11 @@ final class LibraryRepository: ObservableObject {
     nonisolated private static func fetchSnapshot(_ db: Database) throws -> LibrarySnapshot {
         let allSongs = try SongRecord.fetchAll(
             db,
-            sql: "SELECT * FROM songs ORDER BY addedAt DESC, id ASC"
+            sql: """
+                SELECT id, title, artist, album, duration, artwork, source, path, hash, metadata,
+                       favorite, saved, offlineReady, artistId, albumId, addedAt
+                FROM songs ORDER BY addedAt DESC, id ASC
+                """
         )
         var songsById: [String: SongRecord] = [:]
         songsById.reserveCapacity(allSongs.count)
@@ -1511,20 +1616,10 @@ final class LibraryRepository: ObservableObject {
             db,
             sql: "SELECT * FROM playlists ORDER BY updatedAt DESC, id ASC"
         )
-        let downloadRows = try DownloadRecord.fetchAll(
-            db,
-            sql: "SELECT * FROM downloads"
-        )
-        var downloadMap: [String: DownloadRecord] = [:]
-        downloadMap.reserveCapacity(downloadRows.count)
-        for row in downloadRows {
-            downloadMap[row.id] = row
-        }
         return LibrarySnapshot(
             songs: songs,
             songsById: songsById,
-            playlists: playlists,
-            downloads: downloadMap
+            playlists: playlists
         )
     }
 
