@@ -155,7 +155,7 @@ struct PlaylistDetailView: View {
             reloadEntries()
         }
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(state: $filterState, forPlaylist: true)
                 .environment(\.openfyColors, colors)
         }
         .openfySheetMenu(

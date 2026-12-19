@@ -51,7 +51,7 @@ struct RootView: View {
     private var tabContent: some View {
         ZStack {
             tabLayer(for: .home) {
-                tabStack(for: .home, path: $homePath, usesShellHeader: true) {
+                tabStack(for: .home, path: $homePath) {
                     HomeView(
                         onOpenSearch: { selectTab(.search) },
                         onOpenSettings: { openSettings(in: .home) }
@@ -60,19 +60,19 @@ struct RootView: View {
             }
 
             tabLayer(for: .search) {
-                tabStack(for: .search, path: $searchPath, usesShellHeader: false) {
+                tabStack(for: .search, path: $searchPath) {
                     SearchView()
                 }
             }
 
             tabLayer(for: .library) {
-                tabStack(for: .library, path: $libraryPath, usesShellHeader: false) {
+                tabStack(for: .library, path: $libraryPath) {
                     LibraryView()
                 }
             }
 
             tabLayer(for: .downloads) {
-                tabStack(for: .downloads, path: $downloadsPath, usesShellHeader: true) {
+                tabStack(for: .downloads, path: $downloadsPath) {
                     DownloadsView(onOpenSearch: { selectTab(.search) })
                 }
             }
@@ -151,13 +151,11 @@ struct RootView: View {
     private func tabStack<Content: View>(
         for tab: OpenfyTab,
         path: Binding<NavigationPath>,
-        usesShellHeader: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
         NavigationStack(path: path) {
             rootScreen(
                 for: tab,
-                usesShellHeader: usesShellHeader,
                 isRootVisible: selectedTab == tab && path.wrappedValue.isEmpty,
                 content: content
             )
@@ -189,7 +187,6 @@ struct RootView: View {
     @ViewBuilder
     private func rootScreen<Content: View>(
         for tab: OpenfyTab,
-        usesShellHeader: Bool,
         isRootVisible: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -205,32 +202,18 @@ struct RootView: View {
             }
         }
 
-        if usesShellHeader {
-            // Hide the system navigation bar on screens owned by shell headers to avoid duplicate titles.
-            content()
-                .toolbar(.hidden, for: .navigationBar)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    OpenfyPageHeader(
-                        tab: tab,
-                        title: tab.title,
-                        isCompact: headerCompactByTab[tab, default: false],
-                        onOpenSettings: { openSettings(in: tab) }
-                    )
-                }
-                .background(observer)
-        } else {
-            // Preserve native `.searchable` and toolbar items on Search/Library while adding the
-            // shell's stable Settings gear entry without duplicating the screen title.
-            content()
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        OpenfySettingsToolbarButton(tab: tab) {
-                            openSettings(in: tab)
-                        }
-                    }
-                }
-                .background(observer)
-        }
+        // Each root uses the same header and hides the system navigation bar.
+        content()
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                OpenfyPageHeader(
+                    tab: tab,
+                    title: tab.title,
+                    isCompact: headerCompactByTab[tab, default: false],
+                    onOpenSettings: { openSettings(in: tab) }
+                )
+            }
+            .background(observer)
     }
 
     // MARK: - Bottom Dock (Mini Player + Floating Tab Bar)
