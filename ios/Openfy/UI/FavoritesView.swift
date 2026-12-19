@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dedicated live view for the user's favorite songs with an always-dark tinted header,
+/// Dedicated live view for the user's favorite songs with a theme-aware tinted backdrop,
 /// unified `CollectionHeader` controls, in-collection search/filter, and non-clipping swipe actions.
 struct FavoritesView: View {
     @EnvironmentObject private var library: LibraryRepository
@@ -18,12 +18,8 @@ struct FavoritesView: View {
     @State private var showKeepDownloadedDialog = false
     @State private var errorMessage: String?
 
-    private var favoritesTintHex: String? {
-        colors.favoritesDarkTintHex
-    }
-
     private var activeColors: OpenfyColors {
-        colors.resolvedFavoritesTintedDark()
+        colors.isDark ? colors.resolvedFavoritesTintedDark() : colors
     }
 
     private var filteredFavorites: [SongRecord] {
@@ -75,7 +71,7 @@ struct FavoritesView: View {
                     artwork: .favorites,
                     title: "Tus favoritas",
                     meta: headerMeta,
-                    appearance: .tinted(tintHex: favoritesTintHex),
+                    appearance: .standard,
                     isPlaying: isFavoritesPlaying,
                     canPlay: !visible.isEmpty,
                     downloadState: downloadState,
@@ -134,13 +130,24 @@ struct FavoritesView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .clipped()
-        .background(active.bg.ignoresSafeArea())
+        .background {
+            ZStack(alignment: .top) {
+                active.bg
+                LinearGradient(
+                    colors: [active.isDark ? active.raised : active.accent.opacity(0.22), active.bg],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 380)
+            }
+            .ignoresSafeArea()
+        }
+        .detailSurface(active)
         .navigationTitle("Tus favoritas")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: active,
-            isTransparentHero: false,
-            isAlwaysDark: true,
+            isTransparentHero: true,
+            isAlwaysDark: active.isDark,
             reduceTransparency: reduceTransparency
         ))
         .onAppear {
@@ -149,7 +156,7 @@ struct FavoritesView: View {
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState)
                 .environment(\.openfyColors, active)
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, active.isDark ? .dark : .light)
         }
         .openfySheetMenu(
             isPresented: $showOptionsSheet,
@@ -162,7 +169,7 @@ struct FavoritesView: View {
             items: favoritesMenuItems
         )
         .environment(\.openfyColors, active)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, active.isDark ? .dark : .light)
         .confirmationDialog(
             "¿Descargar \(songCountText(downloadableFavorites.count))?",
             isPresented: $showDownloadConfirmation,

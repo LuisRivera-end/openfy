@@ -30,7 +30,6 @@ struct PlayerView: View {
     @State private var actionError: String?
     @State private var notice: String?
     @State private var favoriteChanges = 0
-    @State private var coverDragOffset: CGFloat = 0
     @State private var showBigPicture = false
     @State private var bigPictureHasOverlay = false
 
@@ -391,10 +390,6 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
 
-            if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                MusicVideoToggle()
-            }
-
             Button {
                 openOptionsMenu()
             } label: {
@@ -491,39 +486,11 @@ struct PlayerView: View {
                 .frame(width: side, height: side)
                 .shadow(color: playerColors.scrim.opacity(0.38), radius: 18, x: 0, y: 8)
                 .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
-                .offset(y: coverDragOffset)
                 .mixAnchor(.art)
                 .opacity(scene == nil ? 1 : 0)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: playback.isPlaying)
                 .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
                 .accessibilityHidden(true)
-                .gesture(
-                    DragGesture(minimumDistance: 24)
-                        .onChanged { drag in
-                            guard scene == nil else { return }
-                            if drag.translation.height > 0 && drag.translation.height > abs(drag.translation.width) {
-                                coverDragOffset = min(140, drag.translation.height * 0.65)
-                            }
-                        }
-                        .onEnded { drag in
-                            guard scene == nil else {
-                                coverDragOffset = 0
-                                return
-                            }
-                            let shouldDismiss = drag.translation.height > 85
-                                && drag.translation.height > abs(drag.translation.width) * 1.4
-                            if shouldDismiss {
-                                coverDragOffset = 0
-                                dismiss()
-                            } else if reduceMotion {
-                                coverDragOffset = 0
-                            } else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                    coverDragOffset = 0
-                                }
-                            }
-                        }
-                )
         }
     }
 
@@ -735,6 +702,10 @@ struct PlayerView: View {
 
     private var actionRow: some View {
         HStack(spacing: Theme.Spacing.xs) {
+            if playback.current?.source == "youtube" || musicVideo.isEnabled {
+                MusicVideoToggle(compact: true)
+            }
+
             AirPlayButton()
                 .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                 .accessibilityLabel("AirPlay")

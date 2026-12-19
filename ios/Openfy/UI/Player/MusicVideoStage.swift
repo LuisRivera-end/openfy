@@ -4,6 +4,7 @@ import UIKit
 
 /// Used by both the expanded player and Big Picture.
 struct MusicVideoToggle: View {
+    var compact = false
     @EnvironmentObject private var video: MusicVideoPlayer
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -15,13 +16,15 @@ struct MusicVideoToggle: View {
         let icon = video.isEnabled ? "music.note" : "play.rectangle"
         let label = video.isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
         Group {
-            if typeSize.isAccessibilitySize {
+            if compact || typeSize.isAccessibilitySize {
                 Button {
                     video.setEnabled(!video.isEnabled)
                 } label: {
                     Image(systemName: icon)
                         .font(.system(size: 20, weight: .semibold))
                         .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .foregroundStyle(.white)
+                        .background(Color.white.opacity(compact ? 0.14 : 0), in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(OpenfyPressButtonStyle())

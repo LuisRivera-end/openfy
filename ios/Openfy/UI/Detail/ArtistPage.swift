@@ -108,6 +108,7 @@ struct ArtistDetailPage: View {
             artistPageBackground(colors: active)
                 .ignoresSafeArea()
         }
+        .detailSurface(active, bottom: active.style == .clay || active.style == .minimal ? active.bg : artistTheme.deepColor)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(

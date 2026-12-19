@@ -411,7 +411,7 @@ private struct SyncedLyricsListView: View {
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
                     .shadow(
-                        color: (!reduceMotion && isActive) ? colors.overlay.opacity(0.22) : .clear,
+                        color: (!reduceMotion && isActive) ? colors.text.opacity(0.34) : .clear,
                         radius: 10,
                         x: 0,
                         y: 0
@@ -452,11 +452,12 @@ private struct SyncedLyricsListView: View {
         for (wordIndex, word) in line.words.enumerated() {
             var segment = AttributedString(word.text)
             if wordIndex < activeWordIndex {
-                segment.foregroundColor = colors.text
+                let distance = activeWordIndex - wordIndex
+                segment.foregroundColor = colors.text.opacity(reduceMotion ? 1 : max(0.80, 1 - Double(distance) * 0.055))
             } else if wordIndex == activeWordIndex {
-                segment.foregroundColor = colors.accentText
+                segment.foregroundColor = colors.isDark ? .white : colors.text
             } else {
-                segment.foregroundColor = colors.text.opacity(0.80)
+                segment.foregroundColor = colors.text.opacity(0.62)
             }
             attributed.append(segment)
         }

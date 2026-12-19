@@ -138,10 +138,8 @@ struct AlbumDetailPage: View {
             .scrollDismissesKeyboard(.interactively)
             .clipped()
         }
-        .background {
-            albumPageBackground(colors: active)
-                .ignoresSafeArea()
-        }
+        .background(active.bg.ignoresSafeArea())
+        .detailSurface(active)
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
@@ -257,23 +255,7 @@ struct AlbumDetailPage: View {
         }
     }
 
-    // MARK: - Background
-
-    private func albumPageBackground(colors active: OpenfyColors) -> some View {
-        ZStack(alignment: .top) {
-            active.bg
-            if active.style != .minimal {
-                LinearGradient(
-                    colors: [active.raised.opacity(0.65), active.bg],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 360)
-            }
-        }
-    }
-
-    // MARK: - Header (Cover, Left Title, Wrapping Artist Links, Year, Description, Actions, Search)
+    // MARK: - Album Header
 
     private func albumHeader(colors active: OpenfyColors, viewportWidth: CGFloat) -> some View {
         let coverSize = min(216, max(160, min(viewportWidth * 0.56, viewportWidth - OpenfyLayout.gutter * 2)))

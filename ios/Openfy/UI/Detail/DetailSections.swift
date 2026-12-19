@@ -368,8 +368,9 @@ struct DetailNavigationBarChrome: ViewModifier {
     func body(content: Content) -> some View {
         if isTransparentHero {
             content
-                .toolbarBackground(.hidden, for: .navigationBar)
-                .toolbarColorScheme(isAlwaysDark ? .dark : nil, for: .navigationBar)
+                .toolbarBackground(Color.clear, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(isAlwaysDark ? .dark : .light, for: .navigationBar)
         } else if isAlwaysDark {
             content
                 .toolbarBackground(AnyShapeStyle(colors.bg), for: .navigationBar)

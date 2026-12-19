@@ -14,7 +14,6 @@ struct RootView: View {
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
-    @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,7 +29,7 @@ struct RootView: View {
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
     @State private var hasAppliedLaunchRoute = false
-    @Namespace private var playerTransitionNamespace
+    @State private var detailSurfaces: [OpenfyTab: DetailSurface] = [:]
 
     init(
         makeDetail: @escaping @MainActor (DetailModel.Target) -> DetailModel,
@@ -83,13 +82,18 @@ struct RootView: View {
         VStack(spacing: 0) {
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
             bottomDock
+                .environment(\.openfyColors, dockColors)
+                .environment(\.colorScheme, dockColors.isDark ? .dark : .light)
+                .background { dockBackground.ignoresSafeArea(.container, edges: .bottom) }
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .background { colors.bg.ignoresSafeArea(.container, edges: .vertical) }
-        .sheet(isPresented: $isPlayerPresented) {
-            playerSheetContent
+        .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
+        .fullScreenCover(isPresented: $isPlayerPresented) {
+            PlayerView(makeDetail: resolveDetail)
+                .interactiveDismissDisabled()
+                .preferredColorScheme(.dark)
+                .tint(colors.accentText)
         }
         .onChange(of: musicVideo.presentationID) { _, _ in isPlayerPresented = true }
         .onChange(of: selectedTab) { _, _ in
@@ -141,6 +145,13 @@ struct RootView: View {
     ) -> some View {
         let isSelected = selectedTab == tab
         content()
+            .environment(\.reportDetailSurface, { id, surface in
+                if let surface {
+                    detailSurfaces[tab] = surface
+                } else if detailSurfaces[tab]?.id == id {
+                    detailSurfaces[tab] = nil
+                }
+            })
             .opacity(isSelected ? 1 : 0)
             .allowsHitTesting(isSelected)
             .accessibilityHidden(!isSelected)
@@ -238,12 +249,6 @@ struct RootView: View {
                         MiniPlayerView {
                             isPlayerPresented = true
                         }
-                        .modifier(
-                            PlayerZoomSourceModifier(
-                                namespace: playerTransitionNamespace,
-                                reduceMotion: reduceMotion
-                            )
-                        )
                         .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
@@ -338,35 +343,46 @@ struct RootView: View {
         return makeDetail(target)
     }
 
-    // MARK: - Player Sheet
+    private var dockColors: OpenfyColors { detailSurfaces[selectedTab]?.colors ?? colors }
+    private var dockBackground: Color { detailSurfaces[selectedTab]?.bottom ?? colors.bg }
+}
 
-    @ViewBuilder
-    private var playerSheetContent: some View {
-        let base = PlayerView(makeDetail: resolveDetail)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(colors.bg)
-            .preferredColorScheme(themeStore.preferredColorScheme)
-            .tint(colors.accentText)
+// NavigationStack destinations report their current palette to their own tab.
+// The identity prevents an outgoing page from clearing the incoming page's tint.
+private struct DetailSurface: Equatable {
+    let id: UUID
+    let colors: OpenfyColors
+    let bottom: Color
+}
 
-        if #available(iOS 18.0, *), !reduceMotion {
-            base.navigationTransition(.zoom(sourceID: "openfy-mini-player", in: playerTransitionNamespace))
-        } else {
-            base
-        }
+private enum DetailSurfaceKey: EnvironmentKey {
+    static let defaultValue: (UUID, DetailSurface?) -> Void = { _, _ in }
+}
+
+private extension EnvironmentValues {
+    var reportDetailSurface: (UUID, DetailSurface?) -> Void {
+        get { self[DetailSurfaceKey.self] }
+        set { self[DetailSurfaceKey.self] = newValue }
     }
 }
 
-private struct PlayerZoomSourceModifier: ViewModifier {
-    let namespace: Namespace.ID
-    let reduceMotion: Bool
+private struct DetailSurfaceModifier: ViewModifier {
+    @Environment(\.reportDetailSurface) private var report
+    @State private var id = UUID()
+    let colors: OpenfyColors
+    let bottom: Color
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), !reduceMotion {
-            content.matchedTransitionSource(id: "openfy-mini-player", in: namespace)
-        } else {
-            content
-        }
+        let surface = DetailSurface(id: id, colors: colors, bottom: bottom)
+        content
+            .onAppear { report(id, surface) }
+            .onChange(of: surface) { _, value in report(id, value) }
+            .onDisappear { report(id, nil) }
+    }
+}
+
+extension View {
+    func detailSurface(_ colors: OpenfyColors, bottom: Color? = nil) -> some View {
+        modifier(DetailSurfaceModifier(colors: colors, bottom: bottom ?? colors.bg))
     }
 }

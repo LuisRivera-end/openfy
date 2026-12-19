@@ -572,6 +572,18 @@ final class ScreenshotTests: XCTestCase {
         shot("13-minireproductor", anchor: mini)
         if tap(mini, named: "mini reproductor") {
             shot("14-reproductor-portada", anchor: element("Cerrar reproductor"))
+            let videoSwitch = byIdentifier("openfy.video.toggle")
+            let lyricsButton = app.buttons["Letras"]
+            if videoSwitch.waitForExistence(timeout: 5), lyricsButton.exists {
+                XCTAssertLessThan(videoSwitch.frame.midX, lyricsButton.frame.midX)
+                XCTAssertEqual(videoSwitch.frame.midY, lyricsButton.frame.midY, accuracy: 6)
+                XCTAssertGreaterThan(videoSwitch.frame.midY, app.windows.firstMatch.frame.midY)
+            } else {
+                failRequired("Falta el cambio a vídeo junto a Letras")
+            }
+            let cover = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            cover.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.60)))
+            XCTAssertTrue(element("Cerrar reproductor").isHittable, "El arrastre cerró el reproductor")
             if tapLabel("Letras") {
                 if waitUntil({ app.buttons["Letras"].isSelected }) {
                     shot("15-reproductor-letras", anchor: app.descendants(matching: .any)["openfy.player.lyrics"])
