@@ -66,7 +66,15 @@ struct Catalog: Sendable {
     }
 
     func resolve(_ videoId: String, renew: Bool) async throws -> ResolvedAudio {
-        try await runtime.call("resolve", params: ["id": videoId, "renew": renew], timeout: Self.resolveTimeout, as: ResolvedAudio.self)
+        do {
+            return try await runtime.call("resolve", params: ["id": videoId, "renew": renew], timeout: Self.resolveTimeout, as: ResolvedAudio.self)
+        } catch {
+            if case let ProviderError.provider(code, _, _) = error, let code,
+               ["HUMAN_CHECK", "LOGIN_REQUIRED", "UNAVAILABLE", "UNSUPPORTED_FORMAT"].contains(code) {
+                await MainActor.run { AccessSeriesView.record(code, id: videoId) }
+            }
+            throw error
+        }
     }
 
     func recommendations(seed: YouTubeSong, excluded: [String], year: Int) async throws -> RecommendationsResponse {

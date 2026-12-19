@@ -113,7 +113,7 @@ jobs:
 
   capturas:
     name: Capturas iOS
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref_name != 'codex/ios-youtube-qa-58bf0ad')
     runs-on: macos-26
     timeout-minutes: 160
     steps:
@@ -296,7 +296,7 @@ jobs:
           app=Payload/Openfy.app
           plist="$app/Info.plist"
           check() { if [ "$2" != "$3" ]; then echo "$1: esperado «$3», obtenido «$2»" >&2; exit 1; fi; }
-          check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios
+          check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios.youtubeqa
           check CFBundleShortVersionString "$(plutil -extract CFBundleShortVersionString raw "$plist")" "$VERSION"
           check CFBundleVersion "$(plutil -extract CFBundleVersion raw "$plist")" "$BUILD"
           plutil -extract UIBackgroundModes json -o - "$plist" | grep -q '"audio"' || { echo "UIBackgroundModes no incluye audio" >&2; exit 1; }

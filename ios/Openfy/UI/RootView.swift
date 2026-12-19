@@ -46,8 +46,12 @@ struct RootView: View {
             NavigationStack { ComponentsGallery() }
                 .preferredColorScheme(themeStore.preferredColorScheme)
         } else {
+            #if targetEnvironment(simulator)
             shell
                 .preferredColorScheme(detailSurfaces[selectedTab]?.darkChrome == true ? .dark : themeStore.preferredColorScheme)
+            #else
+            AccessSeriesView()
+            #endif
         }
     }
 

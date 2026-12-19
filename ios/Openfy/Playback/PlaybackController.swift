@@ -171,6 +171,10 @@ final class PlaybackController: ObservableObject {
     // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
     private let deckA = AVPlayer()
     private let deckB = AVPlayer()
+    var qaPosition: Double {
+        guard activeDeck.timeControlStatus == .playing else { return 0 }
+        return activeDeck.currentTime().seconds
+    }
     private var activeDeck: AVPlayer
     private var standbyDeck: AVPlayer
     private var fadingOutDeck: AVPlayer?
