@@ -19,6 +19,38 @@ final class ScreenshotTests: XCTestCase {
         static let miniPlayer = "openfy.shell.miniPlayer"
     }
 
+    func testAlbumDock() {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        for theme in ["classic", "glass", "clay", "minimal"] {
+            app.terminate()
+            app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotAlbum",
+                                   "-openfyTheme", theme, "-openfyMode", "light",
+                                   "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+            app.launch()
+            let mini = app.buttons[ShellID.miniPlayer]
+            XCTAssertTrue(app.staticTexts["openfy.album.loadedTitle"].waitForExistence(timeout: 10))
+            XCTAssertTrue(mini.waitForExistence(timeout: 8))
+            func capture(_ name: String) {
+                Thread.sleep(forTimeInterval: 1.2)
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "\(name)-\(theme)-light"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            capture("28-album")
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.70))
+            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.18)))
+            capture("28-album-final")
+            let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Brisa Costera")).firstMatch
+            XCTAssertTrue(last.waitForExistence(timeout: 5))
+            if last.exists {
+                XCTAssertTrue(last.isHittable)
+                XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY)
+            }
+        }
+    }
+
     func testClasicoClaro() { captureAll(theme: "classic", mode: "light") }
     func testClasicoOscuro() { captureAll(theme: "classic", mode: "dark") }
     func testGlassClaro() { captureAll(theme: "glass", mode: "light") }
