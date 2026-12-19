@@ -24,6 +24,11 @@ enum OpenfyShellIdentifiers {
     static let miniPlayerNext = "openfy.shell.miniPlayer.next"
 }
 
+extension ThemeStyle {
+    /// Clay floats with opaque controls. Only Minimal fills the whole bottom region.
+    var hasFloatingDock: Bool { self != .minimal }
+}
+
 /// Single source of truth for Openfy shell chrome dimensions and scroll thresholds.
 enum OpenfyShellMetrics {
     static let tabBarExpandedHeight: CGFloat = 62

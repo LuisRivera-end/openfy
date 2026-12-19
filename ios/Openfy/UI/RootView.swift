@@ -82,15 +82,21 @@ struct RootView: View {
     }
 
     private var shell: some View {
-        VStack(spacing: 0) {
-            tabContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            bottomDock
-                .environment(\.openfyColors, dockColors)
-                .environment(\.colorScheme, dockColors.isDark ? .dark : .light)
-                .background { dockBackground.ignoresSafeArea(.container, edges: .bottom) }
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        tabContent
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Reserve the last row's scroll clearance while letting the page
+            // extend behind and between the two floating controls.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomDock
+                    .environment(\.openfyColors, dockColors)
+                    .environment(\.colorScheme, dockColors.isDark ? .dark : .light)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        if !dockColors.style.hasFloatingDock {
+                            dockBackground.ignoresSafeArea(.container, edges: .bottom)
+                        }
+                    }
+            }
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .fullScreenCover(isPresented: $isPlayerPresented) {
             PlayerView(makeDetail: resolveDetail)

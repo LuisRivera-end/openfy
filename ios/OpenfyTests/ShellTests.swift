@@ -2,6 +2,16 @@ import XCTest
 @testable import Openfy
 
 final class ShellTests: XCTestCase {
+    func testDockFloatsIndependentlyOfCapsuleMaterial() {
+        for style in ThemeStyle.allCases {
+            XCTAssertEqual(style.hasFloatingDock, [.classic, .glass, .clay].contains(style))
+            for mode in [ThemeMode.light, .dark] {
+                let colors = OpenfyColors.resolve(style: style, mode: mode, colorScheme: .light, selection: nil)
+                XCTAssertEqual(colors.usesSystemGlass, [.classic, .glass].contains(style))
+            }
+        }
+    }
+
     func testTabDestinationsMatchFourTabOrderWithoutSettings() {
         XCTAssertEqual(OpenfyTab.allCases, [.home, .search, .library, .downloads])
         XCTAssertEqual(
