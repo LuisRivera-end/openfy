@@ -48,8 +48,8 @@ Todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
 
 ## Diseño iOS 26/27 (Liquid Glass)
 
-- **Liquid Glass del sistema (iOS 26 o posterior, con alternativa desde iOS 17):** en los temas **Clásico** y **Glass**, la navegación usa la barra de pestañas flotante del sistema, **Buscar** como pestaña de búsqueda dedicada y el mini reproductor como accesorio de la barra, visible solo cuando hay una canción cargada.
-- **Clay y Minimal:** mantienen una barra sólida propia de borde a borde; cambiar de tema no reinicia la pila de navegación.
+- **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación.
+- **Minimal** mantiene la barra fija de borde a borde y el mini reproductor encima.
 - **Reproductor completo:**
   - Cola editable que se puede arrastrar y reordenar siempre, también con el modo aleatorio activado.
   - Repetición configurable (cola completa o canción actual).

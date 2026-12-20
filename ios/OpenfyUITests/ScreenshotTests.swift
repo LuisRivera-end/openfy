@@ -4,6 +4,7 @@ import UIKit
 final class ScreenshotTests: XCTestCase {
     private enum ShellID {
         static let tabBar = "openfy.shell.tabBar"
+        static let expandTabs = "openfy.shell.expandTabs"
         static let tabHome = "openfy.shell.tab.home"
         static let tabSearch = "openfy.shell.tab.search"
         static let tabLibrary = "openfy.shell.tab.library"
@@ -385,22 +386,48 @@ final class ScreenshotTests: XCTestCase {
         requireMiniPlayer(context: "Inicio")
         shot("01-inicio", anchor: pageTitle("Inicio", route: "home.root"))
         let bar = app.descendants(matching: .any).matching(identifier: ShellID.tabBar).firstMatch
-        var compact = false
-        for _ in 0..<3 {
+        let expand = app.buttons[ShellID.expandTabs]
+        let openMini = app.buttons[ShellID.miniPlayer]
+        let searchTab = app.buttons[ShellID.tabSearch]
+        if theme == "minimal" {
             app.swipeUp()
-            compact = waitUntil(timeout: 3) {
-                guard bar.exists else { return false }
-                let height = bar.frame.height
-                return height >= 44 && height <= 49
-            }
-            if compact { break }
-        }
-        if !compact {
-            failRequired("La barra no se compactó en Inicio. Altura: \(bar.exists ? bar.frame.height : 0)")
-        } else if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
-            failRequired("Falta la cabecera de Inicio tras desplazar")
-        } else {
+            XCTAssertTrue(searchTab.isHittable)
+            XCTAssertFalse(expand.exists)
+            XCTAssertLessThan(openMini.frame.maxY, bar.frame.minY)
             shot("02-inicio-desplazado", anchor: bar)
+        } else {
+            for _ in 0..<3 {
+                app.swipeUp()
+                if expand.waitForExistence(timeout: 3) { break }
+            }
+            guard waitUntil({
+                expand.exists && expand.isHittable && openMini.exists && openMini.isHittable
+                    && !searchTab.exists && abs(expand.frame.midY - openMini.frame.midY) < 8
+                    && expand.frame.maxX < openMini.frame.minX
+            }) else {
+                failRequired("La pestaña activa y el mini reproductor no comparten una fila en Inicio")
+                return
+            }
+            XCTAssertEqual(expand.frame.width, expand.frame.height, accuracy: 1)
+            XCTAssertEqual(expand.frame.height, 62, accuracy: 1)
+            XCTAssertEqual(expand.value as? String, "Inicio")
+            for id in ["favorite", "playPause", "next"] {
+                let control = app.buttons["\(ShellID.miniPlayer).\(id)"]
+                XCTAssertTrue(control.isHittable, id)
+                XCTAssertGreaterThanOrEqual(control.frame.width, 44, id)
+                XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, id)
+            }
+            shot("02-inicio-desplazado", anchor: expand)
+            guard tap(expand, named: "Mostrar pestañas"), waitUntil({
+                searchTab.exists && searchTab.isHittable && app.buttons[ShellID.tabHome].isSelected
+                    && openMini.frame.maxY < bar.frame.minY
+            }) else {
+                failRequired("No se recuperaron las pestañas y el mini reproductor sobre la barra")
+                return
+            }
+        }
+        if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
+            failRequired("Falta la cabecera de Inicio tras desplazar")
         }
         if tapTab(ShellID.tabSearch, named: "Buscar") {
             guard pageTitle("Buscar", route: "search.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Buscar"); return }

@@ -4,6 +4,7 @@ import UIKit
 /// Stable accessibility identifiers shared by the Openfy shell and UI tests.
 enum OpenfyShellIdentifiers {
     static let tabBar = "openfy.shell.tabBar"
+    static let expandTabs = "openfy.shell.expandTabs"
     static let tabHome = "openfy.shell.tab.home"
     static let tabSearch = "openfy.shell.tab.search"
     static let tabLibrary = "openfy.shell.tab.library"
@@ -56,8 +57,7 @@ extension ThemeStyle {
 
 /// Single source of truth for Openfy shell chrome dimensions and scroll thresholds.
 enum OpenfyShellMetrics {
-    static let tabBarExpandedHeight: CGFloat = 62
-    static let tabBarCompactHeight: CGFloat = 48
+    static let tabBarHeight: CGFloat = 62
     static let tabBarHorizontalPadding: CGFloat = Theme.Spacing.sm
     static let tabBarBottomPadding: CGFloat = 6
     static let dockTopPadding: CGFloat = Theme.Spacing.xxs
@@ -71,18 +71,61 @@ enum OpenfyShellMetrics {
     static let scrollCompactionThreshold: CGFloat = 24
     static let scrollExpansionThreshold: CGFloat = 14
 
-    /// Reserved bottom chrome height so root screens and subpages clear the dock cleanly.
-    static func bottomInsetHeight(
-        hasMiniPlayer: Bool,
-        isCompact: Bool,
-        isKeyboardVisible: Bool
-    ) -> CGFloat {
-        guard !isKeyboardVisible else { return 0 }
-        let barHeight = (isCompact ? tabBarCompactHeight : tabBarExpandedHeight)
-            + tabBarBottomPadding
-            + dockTopPadding
-        guard hasMiniPlayer else { return barHeight }
-        return barHeight + miniPlayerGap + miniPlayerHeight
+    static func bottomInsetHeight(dockHeight: CGFloat, isKeyboardVisible: Bool) -> CGFloat {
+        isKeyboardVisible ? 0 : dockHeight
+    }
+}
+
+/// First shrink navigation and make room at the leading edge, then lower the player.
+/// Both controls keep their identity and their hit regions follow the animated frames.
+struct OpenfyDockLayout: Layout {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    private var height: CGFloat { OpenfyShellMetrics.tabBarHeight }
+    private var stride: CGFloat { height + OpenfyShellMetrics.miniPlayerGap }
+    private var shrink: CGFloat { min(1, max(0, progress / 0.45)) }
+    private var drop: CGFloat { min(1, max(0, (progress - 0.45) / 0.55)) }
+
+    private func playerWidth(for width: CGFloat) -> CGFloat {
+        max(0, width - stride * shrink)
+    }
+
+    func frames(width: CGFloat, playerHeight: CGFloat?) -> (tabs: CGRect, player: CGRect?) {
+        let fraction = playerHeight == nil ? min(1, max(0, progress)) : shrink
+        let tabsWidth = width + (height - width) * fraction
+        let tabsY = playerHeight.map { max(0, $0 + OpenfyShellMetrics.miniPlayerGap - stride * drop) } ?? 0
+        let tabs = CGRect(x: 0, y: tabsY, width: tabsWidth, height: height)
+        let player = playerHeight.map {
+            CGRect(x: stride * shrink, y: 0, width: playerWidth(for: width), height: $0)
+        }
+        return (tabs, player)
+    }
+
+    private func measure(width: CGFloat, subviews: Subviews) -> (tabs: CGRect, player: CGRect?) {
+        let proposal = ProposedViewSize(width: playerWidth(for: width), height: nil)
+        let playerHeight = subviews.dropFirst().first?.sizeThatFits(proposal).height
+        return frames(width: width, playerHeight: playerHeight)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews[0].sizeThatFits(.unspecified).width
+        let layout = measure(width: width, subviews: subviews)
+        return CGSize(width: width, height: layout.tabs.maxY)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = measure(width: bounds.width, subviews: subviews)
+        func place(_ index: Int, in rect: CGRect) {
+            let origin = CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY)
+            subviews[index].place(at: origin, anchor: .topLeading, proposal: ProposedViewSize(rect.size))
+        }
+        place(0, in: layout.tabs)
+        if let player = layout.player { place(1, in: player) }
     }
 }
 
@@ -109,6 +152,11 @@ struct OpenfyShellScrollState: Equatable, Sendable {
     var isHeaderCompact: Bool = false
     private var lastOffset: CGFloat = 0
     private var accumulatedDelta: CGFloat = 0
+
+    mutating func expandDock() {
+        isTabBarCompact = false
+        accumulatedDelta = 0
+    }
 
     mutating func reset() {
         isTabBarCompact = false
@@ -159,6 +207,7 @@ struct OpenfyShellScrollState: Equatable, Sendable {
 struct OpenfyScrollObserver: UIViewRepresentable {
     let isActive: Bool
     let resetToken: Int
+    let expansionToken: Int
     let onStateChange: (Bool, Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -177,7 +226,7 @@ struct OpenfyScrollObserver: UIViewRepresentable {
 
     func updateUIView(_ uiView: ObserverHostView, context: Context) {
         context.coordinator.onStateChange = onStateChange
-        context.coordinator.setActive(isActive, resetToken: resetToken)
+        context.coordinator.setActive(isActive, resetToken: resetToken, expansionToken: expansionToken)
         context.coordinator.attach(to: uiView)
     }
 
@@ -210,6 +259,7 @@ struct OpenfyScrollObserver: UIViewRepresentable {
         var onStateChange: (Bool, Bool) -> Void
         private var isActive = true
         private var lastResetToken = -1
+        private var lastExpansionToken = 0
         private var state = OpenfyShellScrollState()
         private var observations: [ObjectIdentifier: NSKeyValueObservation] = [:]
         private weak var trackedRoot: UIView?
@@ -224,8 +274,12 @@ struct OpenfyScrollObserver: UIViewRepresentable {
             trackedRoot = nil
         }
 
-        func setActive(_ active: Bool, resetToken: Int) {
+        func setActive(_ active: Bool, resetToken: Int, expansionToken: Int) {
             isActive = active
+            if expansionToken != lastExpansionToken {
+                lastExpansionToken = expansionToken
+                state.expandDock()
+            }
             if resetToken != lastResetToken {
                 lastResetToken = resetToken
                 let previous = state
