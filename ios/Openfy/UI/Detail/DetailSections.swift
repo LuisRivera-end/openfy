@@ -438,10 +438,8 @@ enum DetailSharePresenter {
     }
 }
 
-// MARK: - Collection Song Row Wrapper (Preserves SongRowView Signature)
+// MARK: - Collection Song Row
 
-/// Wraps `SongRowView(..., swipeActions: .none)` inside `CollectionSwipeRow` so collection
-/// screens get non-clipping Openfy swipe actions without altering `SongRowView`'s signature.
 struct CollectionSongRow: View {
     let target: SongActionTarget
     let isCurrent: Bool
@@ -454,19 +452,9 @@ struct CollectionSongRow: View {
     let onError: (String) -> Void
 
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var playback: PlaybackController
 
     private var isFavorite: Bool {
         library.favoriteIds.contains(target.songId)
-    }
-
-    private var playableTrack: Track? {
-        switch target {
-        case let .youtube(song):
-            return Track(song: song)
-        case let .record(record):
-            return record.track
-        }
     }
 
     private var trailingAction: CollectionSwipeTrailingAction {
@@ -476,19 +464,8 @@ struct CollectionSongRow: View {
         return .favorite(isFavorite: isFavorite, onToggle: toggleFavorite)
     }
 
-    var body: some View {
-        CollectionSwipeRow(
-            isEnabled: swipeEnabled,
-            canEnqueue: playableTrack != nil,
-            onEnqueue: enqueueTrack,
-            trailingAction: trailingAction
-        ) {
-            rowView
-        }
-    }
-
     @ViewBuilder
-    private var rowView: some View {
+    var body: some View {
         switch target {
         case let .youtube(song):
             SongRowView(
@@ -497,7 +474,7 @@ struct CollectionSongRow: View {
                 isPlaying: isPlaying,
                 leading: leading,
                 playlistContext: playlistContext,
-                swipeActions: .none,
+                swipeActions: swipeEnabled ? .collection(trailingAction) : .none,
                 onSelect: onSelect
             )
         case let .record(record):
@@ -507,15 +484,10 @@ struct CollectionSongRow: View {
                 isPlaying: isPlaying,
                 leading: leading,
                 playlistContext: playlistContext,
-                swipeActions: .none,
+                swipeActions: swipeEnabled ? .collection(trailingAction) : .none,
                 onSelect: onSelect
             )
         }
-    }
-
-    private func enqueueTrack() {
-        guard let track = playableTrack else { return }
-        playback.addToQueue([track])
     }
 
     private func toggleFavorite() {

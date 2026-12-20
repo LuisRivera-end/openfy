@@ -9,7 +9,7 @@ struct SongRowView: View {
 
     enum SwipeActionsMode {
         case `default`
-        case playlist(onRemove: () -> Void)
+        case collection(CollectionSwipeTrailingAction)
         case none
     }
 
@@ -193,11 +193,6 @@ struct SongRowView: View {
             .padding(.trailing, Theme.Spacing.xxs)
             .collectionSwipeAccessory()
         }
-        .background(
-            isCurrent && colors.style != .minimal && colors.style != .clay
-                ? colors.surface
-                : Color.clear
-        )
         .overlay(alignment: .leading) {
             if isCurrent {
                 Rectangle()
@@ -212,11 +207,14 @@ struct SongRowView: View {
                 mode: swipeActionsMode,
                 canEnqueue: playableTrack != nil,
                 isFavorite: isFavorite,
-                accent: colors.accent,
-                danger: colors.danger,
                 onEnqueue: enqueueInPlayback,
                 onToggleFavorite: toggleFavorite
             )
+        )
+        .background(
+            isCurrent && colors.style != .minimal && colors.style != .clay
+                ? colors.surface
+                : Color.clear
         )
         .contextMenu {
             SongActionsMenuContent(
@@ -365,51 +363,25 @@ private struct ConditionalSongSwipeActions: ViewModifier {
     let mode: SongRowView.SwipeActionsMode
     let canEnqueue: Bool
     let isFavorite: Bool
-    let accent: Color
-    let danger: Color
     let onEnqueue: () -> Void
     let onToggleFavorite: () -> Void
 
+    private var action: CollectionSwipeTrailingAction? {
+        switch mode {
+        case .none: return nil
+        case .default: return .favorite(isFavorite: isFavorite, onToggle: onToggleFavorite)
+        case let .collection(action): return action
+        }
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        switch mode {
-        case .none:
+        if let action {
+            CollectionSwipeRow(canEnqueue: canEnqueue, onEnqueue: onEnqueue, trailingAction: action) {
+                content
+            }
+        } else {
             content
-        case .default:
-            content
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    if canEnqueue {
-                        Button(action: onEnqueue) {
-                            Label("A la cola", systemImage: "text.badge.plus")
-                        }
-                        .tint(accent)
-                    }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(action: onToggleFavorite) {
-                        Label(
-                            isFavorite ? "Quitar de favoritas" : "Favorita",
-                            systemImage: isFavorite ? "heart.slash.fill" : "heart.fill"
-                        )
-                    }
-                    .tint(danger)
-                }
-        case let .playlist(onRemove):
-            content
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    if canEnqueue {
-                        Button(action: onEnqueue) {
-                            Label("A la cola", systemImage: "text.badge.plus")
-                        }
-                        .tint(accent)
-                    }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive, action: onRemove) {
-                        Label("Quitar de esta playlist", systemImage: "trash")
-                    }
-                    .tint(danger)
-                }
         }
     }
 }

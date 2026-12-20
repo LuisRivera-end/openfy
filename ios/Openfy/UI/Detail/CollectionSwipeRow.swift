@@ -13,45 +13,53 @@ enum CollectionSwipeDirection: Equatable, Sendable {
 }
 
 struct CollectionSwipeDecision: Equatable, Sendable {
-    static let activationSlop: CGFloat = 14
-    static let horizontalDominanceRatio: CGFloat = 1.25
+    static let activationSlop: CGFloat = 10
 
     let direction: CollectionSwipeDirection
     let progress: Double
     var isArmed: Bool { progress >= 1 }
+    var showsChip: Bool { progress >= 0.12 }
 
     static func threshold(width: CGFloat) -> CGFloat {
-        min(96, max(54, width * 0.30))
-    }
-
-    static func evaluate(
-        translation: CGSize, canLeading: Bool, canTrailing: Bool,
-        width: CGFloat, rtl: Bool = false
-    ) -> CollectionSwipeDecision? {
-        let dx = rtl ? -translation.width : translation.width
-        let distance = abs(dx)
-        guard distance >= activationSlop, distance >= abs(translation.height) * horizontalDominanceRatio,
-              dx > 0 ? canLeading : canTrailing else { return nil }
-        return CollectionSwipeDecision(direction: dx > 0 ? .leading : .trailing,
-                                       progress: min(1, Double(distance / threshold(width: width))))
+        width > 0 ? min(96, max(1, width * 0.30)) : 96
     }
 }
 
-/// Once a scroll wins, moving diagonally cannot turn it into a row action.
+/// Match Android's SwipeActionRow: lock the first dominant axis, then integrate
+/// bounded deltas so a retreat still works after dragging well past the threshold.
 struct CollectionSwipeDrag: Equatable {
+    private var lastX: CGFloat?
+    private var offset: CGFloat = 0
     private(set) var rejected = false
     private(set) var decision: CollectionSwipeDecision?
 
     mutating func update(_ translation: CGSize, width: CGFloat, rtl: Bool, canEnqueue: Bool) {
         guard !rejected else { return }
-        if abs(translation.height) >= CollectionSwipeDecision.activationSlop,
-           abs(translation.width) < abs(translation.height) * CollectionSwipeDecision.horizontalDominanceRatio {
-            rejected = true
+        let dx = translation.width
+        if let lastX {
+            offset += dx - lastX
+        } else {
+            let slop = CollectionSwipeDecision.activationSlop
+            guard max(abs(dx), abs(translation.height)) > slop else { return }
+            guard abs(dx) > abs(translation.height) else {
+                rejected = true
+                return
+            }
+            offset = dx - (dx > 0 ? slop : -slop)
+        }
+        lastX = dx
+        let threshold = CollectionSwipeDecision.threshold(width: width)
+        let limit = threshold * 1.35
+        offset = min(limit, max(-limit, offset))
+        let logical = rtl ? -offset : offset
+        guard abs(logical) > 0.5, logical < 0 || canEnqueue else {
             decision = nil
             return
         }
-        decision = CollectionSwipeDecision.evaluate(translation: translation, canLeading: canEnqueue,
-                                                    canTrailing: true, width: width, rtl: rtl)
+        decision = CollectionSwipeDecision(
+            direction: logical > 0 ? .leading : .trailing,
+            progress: min(1, Double(abs(offset) / threshold))
+        )
     }
 }
 
@@ -122,7 +130,7 @@ struct CollectionSwipeRow<Content: View>: View {
     private var trailingTitle: String {
         switch trailingAction {
         case let .favorite(isFavorite, _):
-            return isFavorite ? "Quitar de favoritas" : "Favorita"
+            return isFavorite ? "Quitar de favoritas" : "Añadir a favoritas"
         case .removeFromPlaylist:
             return "Quitar de esta playlist"
         }
@@ -133,51 +141,49 @@ struct CollectionSwipeRow<Content: View>: View {
         case let .favorite(isFavorite, _):
             return isFavorite ? "heart.slash.fill" : "heart.fill"
         case .removeFromPlaylist:
-            return "trash.fill"
-        }
-    }
-
-    private var trailingTint: Color {
-        switch trailingAction {
-        case let .favorite(isFavorite, _):
-            return isFavorite ? colors.danger : colors.accent
-        case .removeFromPlaylist:
-            return colors.danger
-        }
-    }
-
-    private var trailingForeground: Color {
-        switch trailingAction {
-        case let .favorite(isFavorite, _):
-            return isFavorite ? colors.overlay : colors.onAccent
-        case .removeFromPlaylist:
-            return colors.overlay
+            return "minus.circle"
         }
     }
 
     var body: some View {
         let decision = isEnabled ? drag.decision : nil
+        let showsChip = decision?.showsChip == true
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .environment(\.swipeActive, decision != nil)
-            .overlayPreferenceValue(SwipeTextBounds.self) { bounds in
-                GeometryReader { proxy in
+            .environment(.swipeActive, showsChip)
+            .background {
+                ZStack {
                     if let decision {
-                        let space = bounds.map {
-                            layout == .rightToLeft ? proxy[$0].minX : proxy.size.width - proxy[$0].maxX
-                        } ?? 52
-                        feedback(decision, width: proxy.size.width, available: space)
-                            .transition(.opacity)
+                        sweep(decision)
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }
                 }
-                .animation(.easeOut(duration: reduceMotion ? 0.08 : 0.16), value: decision == nil)
+                .animation(decision == nil ? .easeOut(duration: reduceMotion ? 0.08 : 0.16) : nil,
+                           value: decision == nil)
+                .allowsHitTesting(false)
+            }
+            .overlayPreferenceValue(SwipeTextBounds.self) { bounds in
+                GeometryReader { proxy in
+                    if showsChip, let decision {
+                        let space = bounds.map {
+                            layout == .rightToLeft ? proxy[$0].minX : proxy.size.width - proxy[$0].maxX
+                        } ?? 58
+                        chip(decision, available: space)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.88, anchor: .trailing), removal: .identity))
+                    }
+                }
+                .animation(showsChip && !reduceMotion ? .spring(response: 0.28, dampingFraction: 0.75) : nil,
+                           value: showsChip)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .simultaneousGesture(dragGesture, including: isEnabled ? .all : .none)
-            .sensoryFeedback(.impact(weight: .medium), trigger: decision?.isArmed == true) { _, armed in armed }
+            .sensoryFeedback(.impact(weight: .medium), trigger: decision?.isArmed == true ? decision?.direction : nil) {
+                _, direction in direction != nil
+            }
             .modifier(PlaylistRemoveAccessibilityAction(trailingAction: trailingAction))
     }
 
@@ -188,11 +194,10 @@ struct CollectionSwipeRow<Content: View>: View {
                 state.update(value.translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
             }
             .onEnded { value in
-                guard isEnabled, !drag.rejected, let final = CollectionSwipeDecision.evaluate(
-                    translation: value.translation, canLeading: canEnqueue, canTrailing: true,
-                    width: width, rtl: layout == .rightToLeft
-                ), final.isArmed else { return }
-                perform(direction: final.direction)
+                var final = drag
+                final.update(value.translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
+                guard isEnabled, let action = final.decision, action.isArmed else { return }
+                perform(direction: action.direction)
             }
     }
 
@@ -211,61 +216,48 @@ struct CollectionSwipeRow<Content: View>: View {
         }
     }
 
-    private func feedback(_ decision: CollectionSwipeDecision, width: CGFloat, available: CGFloat) -> some View {
-        let leading = decision.direction == .leading
-        let armed = decision.isArmed
-        let tint = leading ? colors.accent : trailingTint
-        let shape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
-        let progress = decision.progress
-        let slot = max(0, available - 16)
-
-        return ZStack(alignment: .trailing) {
-            shape.fill(tint.opacity(armed ? 0.22 : 0.12))
-                .mask(alignment: leading ? .leading : .trailing) {
-                    Rectangle().frame(width: reduceMotion ? width : width * progress)
-                }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: armed)
-
-            if slot >= 32 {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        actionIcon(leading, progress: progress)
-                        Text(leading ? "A la cola" : trailingTitle)
-                            .openfyFont(.labelMedium)
-                            .lineLimit(1)
-                    }
-                    .padding(.leading, 3)
-                    .padding(.trailing, 12)
-                    .fixedSize()
-                    actionIcon(leading, progress: progress)
-                }
-                .foregroundStyle(armed ? (leading ? colors.onAccent : trailingForeground) : colors.text)
-                .background {
-                    Capsule().fill(colors.bg)
-                    Capsule().fill(tint.opacity(armed ? 1 : 0.18))
-                    Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1)
-                }
-                .scaleEffect(reduceMotion || armed ? 1 : 0.88 + 0.10 * progress, anchor: .trailing)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: armed)
-                .frame(width: slot, alignment: .trailing)
-                .padding(.trailing, 8)
+    private func sweep(_ decision: CollectionSwipeDecision) -> some View {
+        RoundedRectangle(cornerRadius: colors.style == .minimal ? 0 : colors.radii.row, style: .continuous)
+            .fill(colors.accent.opacity(decision.isArmed ? 0.22 : 0.12))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: decision.isArmed)
+            .mask(alignment: decision.direction == .leading ? .leading : .trailing) {
+                Rectangle().frame(width: width * decision.progress)
             }
-        }
     }
 
-    private func actionIcon(_ leading: Bool, progress: Double) -> some View {
-        Image(systemName: leading ? "text.badge.plus" : trailingIcon)
-            .font(.system(size: 15, weight: .semibold))
-            .frame(width: 32, height: 32)
-            .overlay {
-                if progress < 1 && !reduceMotion {
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(2)
-                }
+    private func chip(_ decision: CollectionSwipeDecision, available: CGFloat) -> some View {
+        let leading = decision.direction == .leading
+        let armed = decision.isArmed
+        let icon = leading ? "text.badge.plus" : trailingIcon
+        let shape = RoundedRectangle(cornerRadius: colors.style == .minimal ? 0 : 20, style: .continuous)
+        let slot = max(0, available - 12 - 6)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                Text(leading ? "Añadir a la cola" : trailingTitle)
+                    .openfyFont(.labelMedium)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
             }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 36)
+            .fixedSize()
+            Image(systemName: icon)
+                .font(.system(size: min(20, max(12, available - 16)), weight: .semibold))
+                .frame(width: min(40, max(0, available - 8)), height: 40)
+        }
+        .foregroundStyle(armed ? colors.onAccent : colors.text)
+        .background {
+            shape.fill(colors.bg)
+            shape.fill(colors.surface)
+            shape.fill(colors.accent.opacity(armed ? 1 : 0.18))
+            shape.strokeBorder(colors.accent.opacity(armed ? (colors.style == .minimal ? 1 : 0) : 0.35), lineWidth: 1)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: armed)
+        .scaleEffect(armed && !reduceMotion ? 1.04 : 1, anchor: .trailing)
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.7), value: armed)
+        .frame(width: max(slot, min(40, max(0, available - 8))), alignment: .trailing)
+        .padding(.trailing, 6)
     }
 }
 

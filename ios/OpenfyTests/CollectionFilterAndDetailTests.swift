@@ -333,64 +333,54 @@ final class CollectionFilterAndDetailTests: XCTestCase {
     }
 
     func testSwipeDecisionRejectsVerticalScrollAndArmsHorizontally() {
-        // Vertical scroll must never activate row swipe.
-        XCTAssertNil(
-            CollectionSwipeDecision.evaluate(
-                translation: CGSize(width: 24, height: 50),
-                canLeading: true,
-                canTrailing: true, width: 260
-            )
-        )
+        func evaluate(_ x: CGFloat, _ y: CGFloat, canEnqueue: Bool = true) -> CollectionSwipeDecision? {
+            var drag = CollectionSwipeDrag()
+            drag.update(CGSize(width: x, height: y), width: 260, rtl: false, canEnqueue: canEnqueue)
+            return drag.decision
+        }
+        XCTAssertNil(evaluate(24, 50))
+        XCTAssertNil(evaluate(11, 11))
+        XCTAssertNil(evaluate(10, 0))
+        XCTAssertNil(evaluate(90, 0, canEnqueue: false))
+        XCTAssertEqual(evaluate(19, 0)?.showsChip, false)
+        XCTAssertEqual(evaluate(20, 0)?.showsChip, true)
+        XCTAssertEqual(evaluate(87, 6)?.isArmed, false)
+        XCTAssertEqual(evaluate(88, 6)?.direction, .leading)
+        XCTAssertEqual(evaluate(88, 6)?.isArmed, true)
+        XCTAssertEqual(evaluate(-88, 4)?.direction, .trailing)
+        XCTAssertEqual(evaluate(-88, 4)?.isArmed, true)
+    }
 
-        // Sub-slop horizontal jitter ignored.
-        XCTAssertNil(
-            CollectionSwipeDecision.evaluate(
-                translation: CGSize(width: 10, height: 0),
-                canLeading: true,
-                canTrailing: true, width: 260
-            )
-        )
-
-        // Leading swipe ("A la cola") arms at threshold.
-        let leadingArmed = CollectionSwipeDecision.evaluate(
-            translation: CGSize(width: 80, height: 6),
-            canLeading: true,
-            canTrailing: true, width: 260
-        )
-        XCTAssertEqual(leadingArmed?.direction, .leading)
-        XCTAssertEqual(leadingArmed?.isArmed, true)
-
-        // Leading disabled returns nil on right drag.
-        XCTAssertNil(
-            CollectionSwipeDecision.evaluate(
-                translation: CGSize(width: 80, height: 0),
-                canLeading: false,
-                canTrailing: true, width: 260
-            )
-        )
-
-        // Trailing swipe ("Favorita" / "Quitar de esta playlist") arms at threshold.
-        let trailingArmed = CollectionSwipeDecision.evaluate(
-            translation: CGSize(width: -84, height: 4),
-            canLeading: true,
-            canTrailing: true, width: 260
-        )
-        XCTAssertEqual(trailingArmed?.direction, .trailing)
-        XCTAssertEqual(trailingArmed?.isArmed, true)
+    func testOverdragRetreatAndReversalKeepTheOriginalAxis() {
+        var drag = CollectionSwipeDrag()
+        func move(_ x: CGFloat, _ y: CGFloat) {
+            drag.update(CGSize(width: x, height: y), width: 390, rtl: false, canEnqueue: true)
+        }
+        move(14, 13)
+        move(120, 145)
+        XCTAssertEqual(drag.decision?.direction, .leading)
+        XCTAssertEqual(drag.decision?.isArmed, true)
+        move(310, 150)
+        move(270, 160)
+        XCTAssertEqual(drag.decision?.isArmed, false)
+        move(80, 170)
+        XCTAssertEqual(drag.decision?.direction, .trailing)
+        XCTAssertEqual(drag.decision?.isArmed, true)
     }
 
     func testSwipeProgressTracksWidthAndDisarmsOnRetreat() {
         XCTAssertEqual(CollectionSwipeDecision.threshold(width: 200), 60)
         XCTAssertEqual(CollectionSwipeDecision.threshold(width: 430), 96)
         var gesture = CollectionSwipeDrag()
-        gesture.update(CGSize(width: 48, height: 2), width: 375, rtl: false, canEnqueue: true)
+        gesture.update(CGSize(width: 58, height: 2), width: 375, rtl: false, canEnqueue: true)
         XCTAssertEqual(gesture.decision?.progress, 0.5)
-        gesture.update(CGSize(width: 96, height: 4), width: 375, rtl: false, canEnqueue: true)
+        gesture.update(CGSize(width: 106, height: 4), width: 375, rtl: false, canEnqueue: true)
         XCTAssertEqual(gesture.decision?.isArmed, true)
         gesture.update(CGSize(width: 55, height: 2), width: 375, rtl: false, canEnqueue: true)
         XCTAssertEqual(gesture.decision?.isArmed, false)
-        gesture.update(.zero, width: 375, rtl: false, canEnqueue: true)
+        gesture.update(CGSize(width: 10, height: 0), width: 375, rtl: false, canEnqueue: true)
         XCTAssertNil(gesture.decision)
+        gesture = CollectionSwipeDrag()
         gesture.update(CGSize(width: -110, height: 0), width: 375, rtl: true, canEnqueue: true)
         XCTAssertEqual(gesture.decision?.direction, .leading)
     }
