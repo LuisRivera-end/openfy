@@ -471,7 +471,7 @@ struct SearchView: View {
                             SongRowView(
                                 song: song,
                                 isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                                isPlaying: playback.status == .playing || playback.status == .loading
+                                isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId))
                             ) {
                                 search.recordCurrentSearchIfNeeded()
                                 recents.record(RecentContext(
@@ -581,7 +581,7 @@ struct SearchView: View {
                     SongRowView(
                         song: song,
                         isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                        isPlaying: playback.status == .playing || playback.status == .loading
+                        isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId))
                     ) {
                         search.recordCurrentSearchIfNeeded()
                         recents.record(RecentContext(

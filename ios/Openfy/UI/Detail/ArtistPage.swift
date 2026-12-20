@@ -551,7 +551,7 @@ struct ArtistDetailPage: View {
                         CollectionSongRow(
                             target: .youtube(song),
                             isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                            isPlaying: playback.isPlaying,
+                            isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                             leading: .artwork,
                             playlistContext: nil,
                             swipeEnabled: true,

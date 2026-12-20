@@ -230,17 +230,21 @@ final class HomeModel: ObservableObject {
     }
 
     private func bindObservations() {
-        let observation = ValueObservation.tracking { db -> [ListeningRecord] in
-            try ListeningRecord.fetchAll(db, sql: "SELECT * FROM listening")
-        }
+        // The discovery exclusions only depend on membership. Read the full
+        // listening history for ranking when discover() requests new seeds.
+        let observation = ValueObservation.tracking { db -> Set<String> in
+            Set(try String.fetchAll(db, sql: "SELECT DISTINCT songId FROM listening"))
+        }.removeDuplicates()
         listeningObservation = observation.start(
             in: recents.database.writer,
             scheduling: .immediate,
             onError: { _ in },
-            onChange: { [weak self] rows in
+            onChange: { [weak self] ids in
                 MainActor.assumeIsolated {
-                    self?.updateListening(rows)
-                    self?.recompute()
+                    guard let self, self.listenedIds != ids else { return }
+                    self.listenedIds = ids
+                    self.cachedExclusions = nil
+                    self.recompute()
                 }
             }
         )

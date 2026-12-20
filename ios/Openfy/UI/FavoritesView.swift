@@ -109,7 +109,7 @@ struct FavoritesView: View {
                             CollectionSongRow(
                                 target: .record(song),
                                 isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying,
+                                isPlaying: playback.isPlaying(songId: song.id),
                                 leading: .artwork,
                                 playlistContext: nil,
                                 swipeEnabled: true,

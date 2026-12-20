@@ -57,10 +57,12 @@ final class NowPlaying {
 
     func update(track: Track?, position: Double, duration: Double, playing: Bool, hasNext: Bool, hasPrevious: Bool) {
         let center = MPRemoteCommandCenter.shared()
-        center.nextTrackCommand.isEnabled = hasNext
-        center.previousTrackCommand.isEnabled = track != nil
-        current = track
-        if #available(iOS 26.0, *) { _ = updateMotion() }
+        if center.nextTrackCommand.isEnabled != hasNext { center.nextTrackCommand.isEnabled = hasNext }
+        if center.previousTrackCommand.isEnabled != (track != nil) { center.previousTrackCommand.isEnabled = track != nil }
+        if current != track {
+            current = track
+            if #available(iOS 26.0, *) { _ = updateMotion() }
+        }
         guard let track else {
             artworkTask?.cancel()
             upcoming?.task.cancel()

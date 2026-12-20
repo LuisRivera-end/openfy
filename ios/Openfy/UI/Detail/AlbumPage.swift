@@ -484,7 +484,7 @@ struct AlbumDetailPage: View {
                     CollectionSongRow(
                         target: .youtube(song),
                         isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                        isPlaying: playback.isPlaying,
+                        isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                         leading: .number(trackNumber),
                         playlistContext: nil,
                         swipeEnabled: true,

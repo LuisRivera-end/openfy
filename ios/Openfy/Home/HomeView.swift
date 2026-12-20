@@ -215,6 +215,8 @@ struct HomeView: View {
         }
         .task(id: library.listeningRevision) {
             do {
+                // Coalesce rapid pause/resume sequences outside the transport gesture.
+                if annualRecap != nil { try await Task.sleep(for: .milliseconds(450)) }
                 let result = try await RecapRepository.annual(library: library)
                 guard !Task.isCancelled else { return }
                 annualRecap = result

@@ -9,6 +9,7 @@ import OSLog
 @Observable
 final class PlaybackClock {
     var position: Double = 0
+    var status: PlaybackController.Status = .idle
 }
 
 struct MixSceneSnapshot {
@@ -142,7 +143,11 @@ final class PlaybackController: ObservableObject {
 
     @Published private(set) var queue: [Track] = []
     @Published private(set) var index = 0
-    @Published private(set) var status: Status = .idle
+    // Only views that render transport state should refresh on pause or resume.
+    private(set) var status: Status {
+        get { clock.status }
+        set { if clock.status != newValue { clock.status = newValue } }
+    }
     private(set) var pauseRevision: UInt64 = 0
     /// Seconds into the current track.
     private let clock = PlaybackClock()
@@ -169,6 +174,10 @@ final class PlaybackController: ObservableObject {
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var isPlaying: Bool { status == .playing || status == .loading }
+
+    func isPlaying(songId: String) -> Bool {
+        current?.songId == songId && isPlaying
+    }
     // Explicit skips bypass repeat-one. Only natural completion loops the current song.
     private var nextIndex: Int? {
         PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
@@ -1448,7 +1457,7 @@ final class PlaybackController: ObservableObject {
         standbyItemObservation = nil
         if activeTransition == nil {
             AudioEffects.shared.setBass(nil, on: activeDeck.currentItem)
-            clearDeck(standbyDeck)
+            if standbyDeck.currentItem != nil { clearDeck(standbyDeck) }
         }
         preloadedKey = nil
         preloadedPlan = nil
@@ -1499,6 +1508,8 @@ final class PlaybackController: ObservableObject {
             audioLog.info("Player waiting, reason=\(deck.reasonForWaitingToPlay?.rawValue ?? "unknown", privacy: .public)")
             status = .loading
         case .paused:
+            // pause() already reflected the change and published lock-screen metadata.
+            guard status != .paused else { return }
             audioLog.info("Player paused")
             if status != .idle { status = .paused }
         @unknown default: break
@@ -1663,33 +1674,12 @@ final class PlaybackController: ObservableObject {
 
     private func flushListening(at now: Date, monotonicMs: Int64) {
         guard let library, let session = activeSession else { return }
-        let sortedDays = pendingListening.keys.sorted()
-        let lastDay = sortedDays.last
-        if !sortedDays.isEmpty {
-            for day in sortedDays {
-                let deltaMs = pendingListening[day] ?? 0
-                let isCounted = pendingCounted && day == lastDay
-                try? library.recordListening(
-                    songId: session.songId,
-                    day: day,
-                    deltaMs: deltaMs,
-                    counted: isCounted,
-                    at: now
-                )
-            }
-        } else if pendingCounted {
-            let fallbackDay = session.days.keys.sorted().last ?? Self.dayString(for: now)
-            try? library.recordListening(
-                songId: session.songId,
-                day: fallbackDay,
-                deltaMs: 0,
-                counted: true,
-                at: now
-            )
-        }
+        let deltas = pendingListening
+        let countedDay = pendingCounted
+            ? (deltas.keys.max() ?? session.days.keys.max() ?? Self.dayString(for: now)) : nil
         pendingListening.removeAll()
         pendingCounted = false
-
+        var record: ListeningSessionRecord?
         if var mutable = activeSession,
            mutable.dirty,
            mutable.listenedMs > 0,
@@ -1709,9 +1699,9 @@ final class PlaybackController: ObservableObject {
                 daysJson = "{}"
             }
 
-            let record = ListeningSessionRecord(
+            record = ListeningSessionRecord(
                 id: mutable.id,
-                deviceId: library.listeningDeviceId(),
+                deviceId: "", // Resolved inside the same writer transaction as the daily totals.
                 sequence: mutable.sequence,
                 trackKey: trackKey,
                 entryJson: entryJson,
@@ -1726,9 +1716,9 @@ final class PlaybackController: ObservableObject {
                 remote: false,
                 syncedSequence: 0
             )
-            try? library.upsertSession(record)
         }
-
+        library.enqueueListening(songId: session.songId, deltas: deltas, countedDay: countedDay,
+                                 at: now, session: record)
         lastFlushMonotonicMs = monotonicMs
     }
 

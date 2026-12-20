@@ -13,6 +13,7 @@ final class AudioSessionCoordinator {
     }
 
     var onEvent: ((Event) -> Void)?
+    private var isActivated = false
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -32,12 +33,22 @@ final class AudioSessionCoordinator {
             @unknown default:
                 return
             }
-            MainActor.assumeIsolated { self?.onEvent?(event) }
+            MainActor.assumeIsolated {
+                if event == .interruptionBegan { self?.isActivated = false }
+                self?.onEvent?(event)
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                            object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isActivated = false }
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
-            MainActor.assumeIsolated { self?.onEvent?(.outputLost) }
+            MainActor.assumeIsolated {
+                self?.isActivated = false
+                self?.onEvent?(.outputLost)
+            }
         })
     }
 
@@ -46,10 +57,14 @@ final class AudioSessionCoordinator {
     }
 
     func activate() {
+        // Ordinary pauses keep the session active. Reconfiguring it on every tap
+        // makes a synchronous round trip to the system audio service.
+        guard !isActivated else { return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
+            isActivated = true
         } catch {
             // Playback still works in the foreground; nothing useful to show the user here.
         }

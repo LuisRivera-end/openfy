@@ -127,7 +127,7 @@ struct LocalCollectionView: View {
                             CollectionSongRow(
                                 target: .record(song),
                                 isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying,
+                                isPlaying: playback.isPlaying(songId: song.id),
                                 leading: kind == .album ? .number(index + 1) : .artwork,
                                 playlistContext: nil,
                                 swipeEnabled: true,

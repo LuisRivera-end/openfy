@@ -775,7 +775,7 @@ struct LibrarySongRow: View {
         SongRowView(
             record: record,
             isCurrent: playback.current?.songId == record.id,
-            isPlaying: playback.isPlaying
+            isPlaying: playback.isPlaying(songId: record.id)
         ) {
             let tracks = songs.compactMap(\.track)
             guard let startIndex = tracks.firstIndex(where: { $0.songId == record.id }) else { return }

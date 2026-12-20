@@ -1,3 +1,4 @@
+import Combine
 import GRDB
 import XCTest
 @testable import Openfy
@@ -387,6 +388,36 @@ final class LibraryQueryAndHistoryTests: XCTestCase {
             )
         }
         XCTAssertEqual(indexName, "idx_listening_day")
+    }
+
+    @MainActor
+    func testRapidPausesCommitInOrderWithoutInvalidatingTheEntireLibrary() async throws {
+        let repo = try makeRepository()
+        let revision = repo.listeningRevision
+        let saved = expectation(description: "Both session updates committed")
+        saved.expectedFulfillmentCount = 2
+        let sessions = repo.sessionChanges.sink { saved.fulfill() }
+        let invalidations = repo.objectWillChange.sink { _ in XCTFail("Unrelated library UI refreshed") }
+        defer { sessions.cancel(); invalidations.cancel() }
+        let day = "2026-12-20"
+        var entry = ListeningSessionRecord(id: "session", deviceId: "", sequence: 1, trackKey: "track",
+                                           entryJson: "{}", startedAt: 1000, updatedAt: 2000, listenedMs: 1000)
+        repo.enqueueListening(songId: "track", deltas: [day: 1000], countedDay: nil, at: Date(), session: entry)
+        entry.sequence = 2
+        entry.listenedMs = 1500
+        entry.updatedAt = 2500
+        repo.enqueueListening(songId: "track", deltas: [day: 500], countedDay: day, at: Date(), session: entry)
+        await fulfillment(of: [saved], timeout: 5)
+        let (rows, records) = try await repo.database.writer.read { db in
+            (try ListeningRecord.fetchAll(db), try ListeningSessionRecord.fetchAll(db))
+        }
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.plays, 1)
+        XCTAssertEqual(rows.first?.listenedMs, 1500)
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.sequence, 2)
+        XCTAssertEqual(records.first?.deviceId, repo.listeningDeviceId())
+        XCTAssertGreaterThan(repo.listeningRevision, revision)
     }
 
     @MainActor

@@ -42,6 +42,12 @@ private struct LibrarySnapshot: Equatable, Sendable {
     let playlists: [PlaylistRecord]
 }
 
+@MainActor
+@Observable
+private final class ListeningChanges {
+    var revision = 0
+}
+
 private struct ListeningFingerprint: Equatable, Sendable {
     let count: Int
     let plays: Int
@@ -63,7 +69,8 @@ final class LibraryRepository: ObservableObject {
     private(set) var songRevision: UInt64 = 0
     @Published private(set) var favoriteIds: Set<String> = []
     /// Increments only when aggregate rows in the `listening` table actually change.
-    @Published private(set) var listeningRevision: Int = 0
+    private let listeningChanges = ListeningChanges()
+    var listeningRevision: Int { listeningChanges.revision }
 
     /// Emits whenever a local library outbox operation (favorites or shared playlists) is committed.
     let localChanges = PassthroughSubject<Void, Never>()
@@ -87,7 +94,7 @@ final class LibraryRepository: ObservableObject {
     private var cachedListeningDeviceId: String?
 
     private static let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
-    private static let listeningDeviceIdKey = "listeningDeviceId"
+    nonisolated private static let listeningDeviceIdKey = "listeningDeviceId"
 
     init(database: LibraryDatabase, filesRoot: URL, defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -760,26 +767,58 @@ final class LibraryRepository: ObservableObject {
     // MARK: - Listening history
 
     func recordListening(songId: String, day: String, deltaMs: Int64, counted: Bool, at: Date) throws {
+        try database.writer.write { db in
+            try Self.writeListening(db, songId: songId, day: day, deltaMs: deltaMs, counted: counted, at: at)
+        }
+        reloadListeningFingerprint()
+    }
+
+    nonisolated private static func writeListening(_ db: Database, songId: String, day: String,
+                                                   deltaMs: Int64, counted: Bool, at: Date) throws {
         let id = "\(day):\(songId)"
         let atMs = Int64((at.timeIntervalSince1970 * 1000.0).rounded())
         let safeDelta = max(Int64(0), deltaMs)
-        try database.writer.write { db in
-            let existing = try ListeningRecord.fetchOne(
-                db,
-                sql: "SELECT * FROM listening WHERE id = ?",
-                arguments: [id]
-            )
-            let next = ListeningRecord(
-                id: id,
-                songId: songId,
-                day: day,
-                listenedMs: (existing?.listenedMs ?? 0) + safeDelta,
-                plays: (existing?.plays ?? 0) + (counted ? 1 : 0),
-                lastPlayedAt: max(existing?.lastPlayedAt ?? 0, atMs)
-            )
-            try next.save(db)
-        }
-        reloadListeningFingerprint()
+        let existing = try ListeningRecord.fetchOne(
+            db,
+            sql: "SELECT * FROM listening WHERE id = ?",
+            arguments: [id]
+        )
+        let next = ListeningRecord(
+            id: id,
+            songId: songId,
+            day: day,
+            listenedMs: (existing?.listenedMs ?? 0) + safeDelta,
+            plays: (existing?.plays ?? 0) + (counted ? 1 : 0),
+            lastPlayedAt: max(existing?.lastPlayedAt ?? 0, atMs)
+        )
+        try next.save(db)
+    }
+
+    /// Enqueue immediately on GRDB’s serial writer. One commit exposes consistent totals
+    /// and session data even when a pause is followed immediately by a skip or resume.
+    func enqueueListening(songId: String, deltas: [String: Int64], countedDay: String?,
+                          at: Date, session: ListeningSessionRecord?) {
+        guard !deltas.isEmpty || countedDay != nil || session != nil else { return }
+        let cachedID = cachedListeningDeviceId
+        database.writer.asyncWrite({ db -> String? in
+            var totals = deltas
+            if let countedDay, totals[countedDay] == nil { totals[countedDay] = 0 }
+            for (day, delta) in totals {
+                try Self.writeListening(db, songId: songId, day: day, deltaMs: delta,
+                                        counted: day == countedDay, at: at)
+            }
+            guard var record = session else { return nil }
+            record.deviceId = try cachedID ?? Self.resolveListeningDeviceId(db)
+            record.durationMs = ListeningSessionRecord.sanitizedDurationMs(record.durationMs)
+            try record.save(db)
+            return record.deviceId
+        }, completion: { [weak self] _, result in
+            guard case let .success(deviceID?) = result else { return }
+            Task { @MainActor [weak self] in
+                self?.cachedListeningDeviceId = deviceID
+                self?.sessionChanges.send(())
+            }
+        })
     }
 
     func upsertSession(_ session: ListeningSessionRecord) throws {
@@ -798,24 +837,27 @@ final class LibraryRepository: ObservableObject {
         if let cached = cachedListeningDeviceId {
             return cached
         }
-        let key = Self.listeningDeviceIdKey
-        let resolved = (try? database.writer.write { db -> String in
-            if let existing = try String.fetchOne(
-                db,
-                sql: "SELECT value FROM sync_meta WHERE key = ?",
-                arguments: [key]
-            ), UUID(uuidString: existing) != nil {
-                return existing
-            }
-            let created = UUID().uuidString.lowercased()
-            try db.execute(
-                sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
-                arguments: [key, created]
-            )
-            return created
-        }) ?? UUID().uuidString.lowercased()
+        let resolved = (try? database.writer.write { try Self.resolveListeningDeviceId($0) })
+            ?? UUID().uuidString.lowercased()
         cachedListeningDeviceId = resolved
         return resolved
+    }
+
+    nonisolated private static func resolveListeningDeviceId(_ db: Database) throws -> String {
+        let key = Self.listeningDeviceIdKey
+        if let existing = try String.fetchOne(
+            db,
+            sql: "SELECT value FROM sync_meta WHERE key = ?",
+            arguments: [key]
+        ), UUID(uuidString: existing) != nil {
+            return existing
+        }
+        let created = UUID().uuidString.lowercased()
+        try db.execute(
+            sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
+            arguments: [key, created]
+        )
+        return created
     }
 
     func recentSongs(limit: Int = 12) -> [SongRecord] {
@@ -1564,7 +1606,7 @@ final class LibraryRepository: ObservableObject {
         let hadPrevious = lastListeningFingerprint != nil
         lastListeningFingerprint = fingerprint
         if hadPrevious {
-            listeningRevision += 1
+            listeningChanges.revision += 1
         }
     }
 

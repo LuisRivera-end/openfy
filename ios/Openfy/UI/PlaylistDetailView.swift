@@ -293,7 +293,7 @@ struct PlaylistDetailView: View {
                             CollectionSongRow(
                                 target: .record(entry.song),
                                 isCurrent: playback.current?.songId == entry.song.id,
-                                isPlaying: playback.isPlaying,
+                                isPlaying: playback.isPlaying(songId: entry.song.id),
                                 leading: .artwork,
                                 playlistContext: PlaylistActionContext(
                                     id: playlistId,
@@ -328,7 +328,7 @@ struct PlaylistDetailView: View {
                     SongRowView(
                         record: entry.song,
                         isCurrent: playback.current?.songId == entry.song.id,
-                        isPlaying: playback.isPlaying,
+                        isPlaying: playback.isPlaying(songId: entry.song.id),
                         playlistContext: PlaylistActionContext(
                             id: playlistId,
                             index: entry.index,
