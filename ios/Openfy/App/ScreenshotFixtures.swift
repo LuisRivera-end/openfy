@@ -293,7 +293,7 @@ final class ScreenshotFixtures {
             let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
             let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
             let recap = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotRecap")
-            let localCovers = longTitle || recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            let localCovers = Self.mixScene != nil || ProcessInfo.processInfo.arguments.contains("-coverCheck") || longTitle || recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
                 let artwork = localCovers || item.2 == "dQw4w9WgXcQ"

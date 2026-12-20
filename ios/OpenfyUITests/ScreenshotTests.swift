@@ -28,6 +28,27 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testCoverShadow() {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        for playing in [false, true] {
+            app.terminate()
+            app.launchArguments = ["-openfyScreenshots", "YES", "-coverCheck", "-openfyTheme", "glass",
+                                   "-openfyMode", "dark", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+            if playing { app.launchArguments.append("-playingCheck") }
+            app.launch()
+            let mini = app.buttons[ShellID.miniPlayer]
+            XCTAssertTrue(mini.waitForExistence(timeout: 12))
+            mini.tap()
+            XCTAssertTrue(app.buttons["Cerrar reproductor"].waitForExistence(timeout: 10))
+            sleep(2)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = playing ? "15-playing-glass-dark" : "14-paused-glass-dark"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testCruce() {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait

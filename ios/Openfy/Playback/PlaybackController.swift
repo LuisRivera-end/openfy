@@ -156,7 +156,7 @@ final class PlaybackController: ObservableObject {
     }
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
-    var isPlaying: Bool { status == .playing || status == .loading }
+    var isPlaying: Bool { ProcessInfo.processInfo.arguments.contains("-playingCheck") || status == .playing || status == .loading }
     // Explicit skips bypass repeat-one. Only natural completion loops the current song.
     private var nextIndex: Int? {
         PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)

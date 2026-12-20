@@ -69,7 +69,7 @@ struct PlayerView: View {
         guard mode == .art else { return nil }
         if ScreenshotFixtures.mixScene != nil, playback.queue.count >= 2 {
             let input = MixScene.DescribeInput(
-                mode: "crossfade",
+                mode: "automix",
                 durationSec: 6,
                 planKind: "crossfade",
                 outgoing: nil,
@@ -128,6 +128,22 @@ struct PlayerView: View {
                                 size: proxy.size
                             )
                         }
+                    }
+                    .background {
+                        ZStack {
+                            AmbientBackground(artwork: track.artwork, isPlaying: playback.isPlaying)
+                            if let scene, !reduceMotion {
+                                MixCrossBackground(snapshot: scene, frozen: ScreenshotFixtures.mixScene?.progress)
+                                    .id(scene.hostStart)
+                            }
+                            if mode != .art {
+                                playerColors.scrim
+                                    .opacity(mode == .lyrics ? 0.18 : 0.24)
+                                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: mode)
+                            }
+                        }
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
                     }
                     .environment(\.openfyColors, playerColors)
                 }
@@ -259,7 +275,6 @@ struct PlayerView: View {
                             artworkStage(track)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .mixAnchor(.stage)
-                                .clipped()
                             controls(track, target: target, compact: true, wide: true)
                                 .mixHidden(replacesInfo)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -280,7 +295,6 @@ struct PlayerView: View {
                             .frame(minHeight: typeSize.isAccessibilitySize && mode == .art ? 160 : 0)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .mixAnchor(.stage)
-                            .clipped()
                             .padding(.bottom, mode == .art || wide ? 0 : (compact ? 8 : 12))
                             .layoutPriority(-1)
                     }
@@ -298,18 +312,6 @@ struct PlayerView: View {
         .padding(.bottom, compact ? 4 : 12)
         .foregroundStyle(playerColors.text)
         .buttonStyle(.plain)
-        .background {
-            ZStack {
-                AmbientBackground(artwork: track.artwork, isPlaying: playback.isPlaying)
-                if mode != .art {
-                    playerColors.scrim
-                        .opacity(mode == .lyrics ? 0.18 : 0.24)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: mode)
-                }
-            }
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-        }
         .overlayPreferenceValue(MixAnchorKey.self) { anchors in
             mixOverlay(anchors, wide: wide)
         }
@@ -413,12 +415,14 @@ struct PlayerView: View {
                 artworkStage(track)
             case .lyrics:
                 LyricsView(embedded: true)
+                    .clipped()
             case .queue:
                 QueueView(
                     context: context,
                     sheetColors: colors,
                     onOpenCurrentOptions: { openOptionsMenu() }
                 )
+                .clipped()
             }
 
             if let notice {
@@ -458,6 +462,7 @@ struct PlayerView: View {
         if musicVideo.isEnabled && !showBigPicture && navigationPath.isEmpty && !track.isLocal {
             MusicVideoStage()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
         } else {
             coverStage(track)
         }
@@ -484,7 +489,12 @@ struct PlayerView: View {
                     }
                 }
                 .frame(width: side, height: side)
-                .shadow(color: playerColors.scrim.opacity(0.38), radius: 18, x: 0, y: 8)
+                // Cast one shadow from the silhouette, independent of the video and image layers.
+                .background {
+                    RoundedRectangle(cornerRadius: playerColors.radii.player, style: .continuous)
+                        .fill(playerColors.scrim)
+                        .shadow(color: playerColors.scrim.opacity(0.38), radius: 18, y: 8)
+                }
                 .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
                 .mixAnchor(.art)
                 .opacity(scene == nil ? 1 : 0)
