@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Openfy.Core;
 
 public record ReleaseNoteItem(string Type, string Text);
-/// <summary><paramref name="Intro"/>: an animated presentation shown once before the list ("colorful" in 0.9.0).</summary>
+/// <summary><paramref name="Intro"/>: an optional animated presentation shown once before the list.</summary>
 public record ReleaseNote(string Version, string Date, string? Summary, ReleaseNoteItem[] Items, string? Intro = null);
 /// <summary>Per-device record of the last version whose "Novedades" were closed (state file release-notes.json).</summary>
 public record ReleaseNotesState(string? LastSeen);

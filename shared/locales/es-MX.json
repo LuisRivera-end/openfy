@@ -1093,24 +1093,6 @@
     "codeInvalid": "El código no es válido o ya caducó.",
     "unreachable": "No se pudo conectar con el PC. Comprueba que ambos estén en la misma red."
   },
-  "colorfulIntro": {
-    "dialogAria": "Novedades: Colorful",
-    "kicker": "Novedades · Openfy {version}",
-    "subtitle": "Actualización",
-    "skip": "Saltar",
-    "mute": "Silenciar sonido",
-    "unmute": "Activar sonido",
-    "highlightsAria": "Novedades de Colorful",
-    "explore": "Explorar Colorful",
-    "credit": "Colorful nació de una idea de mile.rodrizz",
-    "playlistHintTitle": "Un lugar para cada momento.",
-    "playlistHintSub": "Crea tu primera playlist.",
-    "highlights": {
-      "one": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color.",
-      "two": "El color elegido ajusta superficies, sombras, brillos, cristal y relieve del estilo, y corrige el contraste para que todo se lea bien.",
-      "three": "El logotipo Color se tiñe con el color del estilo dentro de Openfy."
-    }
-  },
   "recap": {
     "title": "Tu resumen",
     "listTitle": "Tus resúmenes",

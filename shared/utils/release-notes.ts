@@ -1,6 +1,6 @@
 export type ReleaseNoteType = 'new' | 'improved' | 'fixed'
 export type ReleaseNoteItem = { type: ReleaseNoteType, text: string }
-/** `intro`: an animated presentation shown once before the list (for example "colorful" in 0.9.0). */
+/** `intro`: an optional animated presentation shown once before the list. */
 export type ReleaseNote = { version: string, date: string, summary?: string, intro?: string, items: ReleaseNoteItem[] }
 
 export const RELEASE_NOTE_LABELS: Record<ReleaseNoteType, string> = { new: 'Nuevo', improved: 'Mejora', fixed: 'Arreglo' }

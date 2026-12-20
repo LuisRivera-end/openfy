@@ -209,13 +209,6 @@ public partial class App : Application
             if (players >= 0 && players + 1 < arguments.Length) { try { await PlayerVisualAsync(arguments[players + 1]); } finally { await ShutdownAsync(); } return; }
             int videoCheck = Array.IndexOf(arguments, "--video-check");
             if (videoCheck >= 0 && videoCheck + 2 < arguments.Length) { try { await VideoCheckAsync(arguments[videoCheck + 1], arguments[videoCheck + 2]); } finally { await ShutdownAsync(); } return; }
-            int introCheck = Array.IndexOf(arguments, "--intro-check");
-            if (introCheck >= 0 && introCheck + 1 < arguments.Length)
-            {
-                try { await main.IntroCheckAsync(arguments[introCheck + 1]); }
-                finally { await ShutdownAsync(); }
-                return;
-            }
             int recapCheck = Array.IndexOf(arguments, "--recap-check");
             if (recapCheck >= 0 && recapCheck + 1 < arguments.Length)
             {
@@ -259,7 +252,7 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private long? trimAfter;
     private Task? restorePaint;

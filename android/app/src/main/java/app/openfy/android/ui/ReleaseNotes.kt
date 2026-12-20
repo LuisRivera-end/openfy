@@ -13,8 +13,6 @@ import java.util.Locale
 
 internal val ReleaseNotesLastSeenPref = stringPreferencesKey("releaseNotesLastSeen")
 
-internal const val ColorfulIntroId = "colorful"
-
 @Serializable
 internal data class ReleaseNoteItem(
     val type: String,
@@ -23,7 +21,7 @@ internal data class ReleaseNoteItem(
 
 /**
  * Release notes entry from `shared/release-notes.json`.
- * [intro]: an optional animated presentation shown once before the list (e.g. `"colorful"` in 0.9.0).
+ * [intro]: an optional animated presentation shown once before the list.
  */
 @Serializable
 internal data class ReleaseNote(

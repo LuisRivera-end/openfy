@@ -7,26 +7,12 @@ const notes = read('../../shared/release-notes.json') as { releases: { version: 
 
 const current = notes.releases.find(release => release.version === metadata.version)!
 const novedades = (page: Page) => page.getByRole('dialog', { name: 'Novedades', exact: true })
-const introDialog = (page: Page) => page.getByRole('dialog', { name: 'Novedades: Colorful', exact: true })
-
-async function skipIntroIfPresent(page: Page) {
-  const intro = introDialog(page)
-  if (current.intro) await expect(intro).toBeVisible()
-  else {
-    await expect(intro.or(novedades(page))).toBeVisible()
-    if (!(await intro.isVisible())) return
-  }
-  await intro.click({ position: { x: 80, y: 80 } })
-  await intro.getByRole('button', { name: 'Saltar' }).click()
-  await expect(intro).toBeHidden()
-}
 
 test.describe('a device without a recorded version', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test('shows the current version once and remembers it after closing', async ({ page }) => {
     await page.goto('/')
-    await skipIntroIfPresent(page)
     const dialog = novedades(page)
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('heading', { name: `Versión ${metadata.version}` })).toBeVisible()
@@ -50,7 +36,6 @@ test('an older recorded version shows the new notes and Ajustes reopens the hist
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('openfy-release-seen', '0.0.1'))
   await page.reload()
-  await skipIntroIfPresent(page)
   const dialog = novedades(page)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { name: `Versión ${metadata.version}` })).toBeVisible()
@@ -59,11 +44,6 @@ test('an older recorded version shows the new notes and Ajustes reopens the hist
   expect(await page.evaluate(() => localStorage.getItem('openfy-release-seen'))).toBe(metadata.version)
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Novedades', exact: true }).click()
-  // Reopen the current release's intro first when this release declares one.
-  if ((notes.releases.find(release => release.version === metadata.version) as { intro?: string } | undefined)?.intro) {
-    await expect(introDialog(page)).toBeVisible()
-    await introDialog(page).getByRole('button', { name: 'Saltar' }).click()
-  }
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(notes.releases.length)
   await dialog.getByRole('button', { name: 'Entendido' }).click()

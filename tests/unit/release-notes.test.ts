@@ -20,7 +20,7 @@ describe('release notes contract', () => {
     for (const example of fixture.historyIntroCases) expect(historyIntroFor(releases, example.current), example.name).toBe(example.expected)
   })
   it('only uses known intros', () => {
-    for (const release of notes.releases as { version: string, intro?: string }[]) if (release.intro !== undefined) expect(['colorful'], release.version).toContain(release.intro)
+    for (const release of notes.releases as { version: string, intro?: string }[]) if (release.intro !== undefined) expect([], release.version).toContain(release.intro)
   })
 })
 

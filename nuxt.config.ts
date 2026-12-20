@@ -203,7 +203,7 @@ try {
           return code.replace(/(?<!const\s)__OPENFY_RELEASE__/g, JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)))
         },
       }],
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/audio/colorful-intro.m4a'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
     },
     devOptions: { enabled: false },
   },

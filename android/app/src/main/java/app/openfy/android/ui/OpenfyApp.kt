@@ -224,7 +224,7 @@ import kotlin.math.abs
         LaunchedEffect(filterKey,persistedFilters) { filters=persistedFilters?.let { runCatching { Json.decodeFromString<Filters>(it) }.getOrNull() } ?: Filters() }
         var filterDialog by remember { mutableStateOf(false) }
         var pendingReleaseNotes by remember { mutableStateOf<PendingReleaseNotes?>(null) }
-        var releaseNotesStage by rememberSaveable { mutableStateOf("none") }
+        var showReleaseNotes by rememberSaveable { mutableStateOf(false) }
         val releaseNotesScope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
             withFrameNanos { }
@@ -243,9 +243,7 @@ import kotlin.math.abs
                 return@LaunchedEffect
             }
             pendingReleaseNotes = pending
-            if (releaseNotesStage == "none") {
-                releaseNotesStage = if (pending.intro == ColorfulIntroId && pending.introRelease != null) "intro" else "sheet"
-            }
+            showReleaseNotes = true
         }
         val importFiles=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.run { vm.app.repository.importUris(uris) } }
         val importFolder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if(uri!=null) vm.run { vm.app.repository.importFolder(uri) } }
@@ -266,7 +264,7 @@ import kotlin.math.abs
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
         val activeRecapSummary by vm.activeRecapSummary.collectAsStateWithLifecycle()
         val recapMuted by vm.recapMuted.collectAsStateWithLifecycle()
-        val hasSheetOrDialog = showSleepTimer || actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none" || activeRecapSummary != null
+        val hasSheetOrDialog = showSleepTimer || actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || showReleaseNotes || activeRecapSummary != null
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
@@ -444,7 +442,6 @@ import kotlin.math.abs
         val isTintedPage = isAlbumPage || isArtistPage
         // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
         val effectiveDarkBars = when {
-            releaseNotesStage == "intro" -> true
             playerEqualizer -> dark
             expanded && current != null -> true
             settings -> dark
@@ -1002,17 +999,14 @@ import kotlin.math.abs
                 backEnabled = !expanded && !playerEqualizer,
                 onPreviewColor = { styleId, choice -> liveColorOverride = styleId to choice },
                 onReleaseNotes = {
-                    // Ajustes → Novedades: the whole history, preceded by the Colorful intro only while the running
-                    // version is the one that declares it (shared rule historyIntroFor: exclusive to 0.9.0).
+                    // Ajustes → Novedades: show the release notes history up to the running version.
                     releaseNotesScope.launch {
                         val catalog = withContext(Dispatchers.IO) { ReleaseNotes.loadBundled(context) }
                         val current = ReleaseNotes.normalizeAppVersion(BuildConfig.VERSION_NAME)
                         val releases = ReleaseNotes.releasesSince(catalog, "0.0.0", current)
                         if (releases.isEmpty()) return@launch
-                        val intro = ReleaseNotes.historyIntroFor(catalog, current)
-                        val introRelease = releases.firstOrNull { it.intro == ColorfulIntroId }
-                        pendingReleaseNotes = PendingReleaseNotes(current, releases, null, intro, introRelease, persistSilently = false)
-                        releaseNotesStage = if (intro == ColorfulIntroId && introRelease != null) "intro" else "sheet"
+                        pendingReleaseNotes = PendingReleaseNotes(current, releases, null, null, null, persistSilently = false)
+                        showReleaseNotes = true
                     }
                 },
                 onCommitColor = { styleId, choice ->
@@ -1106,21 +1100,13 @@ import kotlin.math.abs
         deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
         if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
         pendingReleaseNotes?.let { pending ->
-            if (releaseNotesStage == "intro" && pending.introRelease != null) {
-                ColorfulIntroOverlay(
-                    release = pending.introRelease,
-                    activeThemeId = themeId,
-                    themeColors = themeColorsMap,
-                    isAudioPlaying = player.playing,
-                    onFinish = { releaseNotesStage = "sheet" },
-                )
-            } else if (releaseNotesStage == "sheet") {
+            if (showReleaseNotes) {
                 ReleaseNotesSheet(
                     releases = pending.releases,
                     sinceVersion = pending.sinceVersion,
                     onDismiss = {
                         val seenVersion = pending.currentVersion
-                        releaseNotesStage = "none"
+                        showReleaseNotes = false
                         pendingReleaseNotes = null
                         vm.run { vm.app.preferences.edit { it[ReleaseNotesLastSeenPref] = seenVersion } }
                     },

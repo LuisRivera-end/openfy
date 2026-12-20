@@ -22,7 +22,6 @@
     <Content Include="Assets\Openfy*.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\Openfy*.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
-    <Content Include="Assets\Audio\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="Assets\RecapPlayer\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeResolvedFilesToPublishList">

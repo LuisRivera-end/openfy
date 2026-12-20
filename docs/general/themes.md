@@ -22,7 +22,7 @@ Desde la 0.9.0 un tema es un **estilo** más un **color**. Colorful nació de un
 - **Android:** `resolveTheme` construye `OpenfyColors`, los tokens clay y los de estilo (`OpenfyStyleTokens`) con `Palette.derive`. Material genera su `ColorScheme` en tiempo de ejecución con `SchemeTonalSpot` (`com.materialkolor:material-color-utilities`). Los predicados de estilo usan `style`/`dark`, nunca la igualdad de colores.
 - **Interfaz:** bajo las tarjetas de estilo hay una fila «Color» con las 12 muestras (con el acento real de ese estilo y modo) y Personalizado. Accesibilidad: grupo de radio, ✓ y anillo como marca no cromática, y objetivos de 44 px (48 dp). El aviso «Ajustamos el tono para que todo se lea bien» solo aparece con colores personalizados.
 - **Logotipo Color:** el logo oficial `lilac` se presenta como «Color» y, dentro de la app, se tiñe con el color del estilo (`colorLogo(seed)`). El icono del lanzador de Android, los iconos de Windows y los PNG del manifiesto web siguen siendo los estáticos.
-- **Novedades 0.9.0:** la entrada lleva `"intro": "colorful"`; `introFor` (contrato en `release-notes-contract.json`) decide que la presentación animada se reproduzca una vez antes de la lista.
+- **Novedades 0.9.0:** la presentación animada exclusiva de Colorful que precedía a la lista en la 0.9.0 se retiró en versiones posteriores; el contrato genérico `introFor` / `historyIntroFor` (`release-notes-contract.json`) sigue disponible.
 
 Las secciones siguientes describen el sistema de temas de los lotes 1 a 3; donde dicen `lilac-glass`, `lilac-clay` o `lilac-minimal`, hoy son los estilos `glass`, `clay` y `minimal` con el color Lila.
 
