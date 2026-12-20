@@ -62,7 +62,9 @@ final class RecapWebController: ObservableObject {
               let json = try? RecapBridge.encodeForJavaScript(message) else {
             return
         }
-        let script = "window.__OPENFY_RECAP__ && window.__OPENFY_RECAP__.receive(\(json));"
+        let script = """
+        try{window.traceInit=String(window.__OPENFY_RECAP__?.receive(\(json)))}catch(e){window.traceError=String(e)}
+        """
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 }
@@ -92,6 +94,7 @@ struct RecapWebView: UIViewRepresentable {
     let isPaused: Bool
     let checkMode: Bool
     let allowFixtureArtwork: Bool
+    let exportAudio: @MainActor (String, Int, Int) async throws -> Data
     let onMessage: (RecapPlayerToHostMessage) -> Void
     let onFailure: (String) -> Void
 
@@ -106,10 +109,29 @@ struct RecapWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
         let userContentController = WKUserContentController()
+        let diagnostic = """
+        window.traceError='';
+        addEventListener('error', e=>window.traceError+=String(e.message||e.target?.tagName));
+        addEventListener('unhandledrejection', e=>window.traceError+=String(e.reason));
+        """
+        userContentController.addUserScript(WKUserScript(source: diagnostic, injectionTime:.atDocumentStart, forMainFrameOnly:true))
         let weakHandler = WeakScriptMessageHandler(delegate: coordinator)
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
+        // The custom scheme may finish navigating before WebKit executes its external script.
+        // Use the same bundled player at document end only if the normal bootstrap was missed.
+        if let url = Bundle.main.url(forResource: "recap-player", withExtension: "js", subdirectory: "recap-player"),
+           let source = try? String(contentsOf: url, encoding: .utf8) {
+            let bootstrap = """
+            if (!window.__OPENFY_RECAP__ && document.getElementById('recap-root')) {
+                \(source)
+            }
+            """
+            userContentController.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
+        schemeHandler.exportAudio = exportAudio
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
@@ -143,7 +165,7 @@ struct RecapWebView: UIViewRepresentable {
         coordinator.lastPaused = isPaused
         coordinator.lastCheckMode = checkMode
         controller.attach(webView)
-        webView.load(URLRequest(url: RecapBridgeConstants.entryURL))
+        coordinator.loadPlayer(in: webView)
         return webView
     }
 
@@ -176,6 +198,7 @@ struct RecapWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.startup?.cancel()
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
@@ -194,6 +217,30 @@ struct RecapWebView: UIViewRepresentable {
         var lastCheckMode: Bool?
         var hasReceivedReady = false
         var currentSlideIndex = 0
+        var startup: Task<Void, Never>?
+        private var retried = false
+
+        func loadPlayer(in webView: WKWebView) {
+            startup?.cancel()
+            webView.load(URLRequest(url: RecapBridgeConstants.entryURL, cachePolicy: .reloadIgnoringLocalCacheData))
+            startup = Task { @MainActor [weak self, weak webView] in
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                guard !Task.isCancelled, let self, let webView else { return }
+                if self.retried {
+                    let diag = """
+                    JSON.stringify([location.href,document.readyState,!!window.__OPENFY_RECAP__,window.traceInit,document.body.innerText.slice(0,60),document.querySelector('canvas')?.dataset.slide,document.getElementById('fail')?.textContent,document.fonts.status,window.traceError?.slice(0,190)])
+                    """
+                    let detail = try? await webView.evaluateJavaScript(diag)
+                    self.onFailure("Ready=\(self.hasReceivedReady) \(detail as? String ?? "nothing")")
+                    return
+                }
+                self.retried = true
+                self.hasReceivedReady = false
+                self.controller.detach(webView)
+                self.controller.attach(webView)
+                self.loadPlayer(in: webView)
+            }
+        }
 
         init(
             controller: RecapWebController,
@@ -217,7 +264,9 @@ struct RecapWebView: UIViewRepresentable {
             if case .ready = parsed {
                 hasReceivedReady = true
                 controller.markReady()
-            } else if case let .slideChanged(index, _, _, _, _, _) = parsed {
+            } else if case let .slideChanged(index, _, _, _, _, _, _, _) = parsed {
+                startup?.cancel()
+                startup = nil
                 currentSlideIndex = index
             }
             onMessage(parsed)

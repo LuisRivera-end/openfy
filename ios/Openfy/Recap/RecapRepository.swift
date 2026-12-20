@@ -33,8 +33,12 @@ enum RecapRepository {
         })
         for candidate in years.filter({ $0 <= lastClosed }).sorted(by: >) {
             guard let period = Recap.period(String(candidate)) else { continue }
-            let summary = Recap.build(sessions, period: period, metadata: metadata, now: now)
+            var summary = Recap.build(sessions, period: period, metadata: metadata, now: now)
             if summary.totals.qualifies {
+                if let extra = Recap.period("\(candidate)-12") {
+                    let discoveries = Recap.build(sessions, period: extra, metadata: metadata, now: now).discoveries
+                    if !discoveries.topNew.isEmpty { summary.decemberDiscoveries = discoveries }
+                }
                 return RecapAnnual(summary: summary, remainingMinutes: 0, remainingDays: 0, remainingTracks: 0, year: candidate)
             }
         }

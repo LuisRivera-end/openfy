@@ -409,6 +409,8 @@
       "slideId": "topTrack",
       "trackKey": "local-track-1",
       "contiguousDwellMs": 12000,
+      "cue": 220,
+      "positionMs": 0,
       "announcement": "La que más repetiste: Noche de Neón, Aura Solar"
     },
     {
@@ -430,6 +432,15 @@
       "type": "requestMotionArt",
       "slideId": "topTrack",
       "trackKey": "local-track-1"
+    },
+    {
+      "protocol": 1,
+      "type": "shareChunk",
+      "requestId": "media-1",
+      "filename": "Openfy-2026-06.gif",
+      "offset": 0,
+      "last": true,
+      "base64": "R0lGODlh"
     },
     {
       "protocol": 1,
