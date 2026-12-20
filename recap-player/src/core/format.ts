@@ -82,6 +82,7 @@ export function isFirstHistoryPeriod(summary: RecapSummary): boolean {
 }
 
 export function hasDiscoveries(summary: RecapSummary): boolean {
+  if (summary.decemberDiscoveries?.topNew.length) return true
   if (isFirstHistoryPeriod(summary)) return false
   const d = summary.discoveries
   return d.newTracks > 0 || d.newArtists > 0 || d.topNew.length > 0
