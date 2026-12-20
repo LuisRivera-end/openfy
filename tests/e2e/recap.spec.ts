@@ -1,5 +1,9 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { readFile, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { generateAudio } from '../helpers/audio'
 import type { RecapPeriods } from '../../shared/types/recap'
 
 test.use({ serviceWorkers: 'block' })
@@ -37,22 +41,51 @@ async function seedRecap(request: APIRequestContext) {
       })
     }
   }
+  // The shared E2E server can already have December plays from other specs.
+  // Always include a fresh discovery so both isolated and full runs have 14 stories.
+  const start = Date.UTC(2026, 11, 2, 17)
+  sessions.push({
+    id: randomUUID(), deviceId: randomUUID(), sequence: 1,
+    entry: { source: 'youtube', song: {
+      videoId: 'r' + token + '08', title: 'Nieve', artists: ['Sol'], album: 'Diciembre',
+      albumId: 'winter-' + token, artwork: null, duration: 1800, genres: ['Pop'],
+    } },
+    startedAt: start, updatedAt: start + 1_800_000, qualifiedAt: start + 1_800_000,
+    durationMs: 1_800_000, listenedMs: 1_800_000, days: { '2026-12-02': 1_800_000 },
+  })
   for (let offset = 0; offset < sessions.length; offset += 100) {
     const response = await request.post('/api/telemetry/listening', { data: { sessions: sessions.slice(offset, offset + 100) } })
     expect(response.ok(), await response.text()).toBeTruthy()
   }
 }
 
+let fixtureAudio: Buffer
 test.beforeAll(async ({ request }) => {
   await seedRecap(request)
+  const dir = await mkdtemp(join(tmpdir(), 'openfy-recap-audio-'))
+  try {
+    const file = join(dir, 'preview.mp3')
+    generateAudio(file, { duration: 26 })
+    fixtureAudio = await readFile(file)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
-
-const syntheticStreamUrl = new RegExp(`/api/music/youtube/r${token}\\d{2}/stream`)
 
 type CapturedError = { text: string; url: string }
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: fixedTime })
+  // A retried worker can see earlier workers' seeded recordings. Serve all fixture
+  // tracks locally so every expected media request must succeed.
+  await page.route(/\/api\/music\/youtube\/r[0-9a-f]{8}\d{2}\/stream/, route => {
+    const range = /^bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
+    const start = Number(range?.[1] ?? 0)
+    const end = Math.min(Number(range?.[2] || fixtureAudio.length - 1), fixtureAudio.length - 1)
+    const headers: Record<string, string> = { 'accept-ranges': 'bytes' }
+    if (range) headers['content-range'] = 'bytes ' + start + '-' + end + '/' + fixtureAudio.length
+    return route.fulfill({ status: range ? 206 : 200, contentType: 'audio/mpeg', headers, body: fixtureAudio.subarray(start, end + 1) })
+  })
   const errors: CapturedError[] = []
   page.on('pageerror', err => errors.push({ text: `pageerror: ${err.message}`, url: '' }))
   page.on('console', (msg) => {
@@ -68,8 +101,6 @@ test.afterEach(async ({ page }, testInfo) => {
   const unexpected = errors.filter((err) => {
     // WebKit raises a pageerror when closing the active SSE stream during navigation.
     if (/\/api\/activity due to access control checks\./.test(err.text)) return false
-    // Synthetic YouTube video IDs cannot stream audio from upstream during E2E runs.
-    if (err.text.includes('503 (Service Unavailable)') && syntheticStreamUrl.test(err.url)) return false
     // The monthly not-found route intentionally requests an unavailable period.
     if (testInfo.title.includes('not-found') && err.text.includes('404')) return false
     return true
@@ -102,8 +133,8 @@ test('the list offers annual seasons only, opens the story and marks it seen', a
   await expect(dialog.getByRole('heading', { level: 1 })).toBeVisible()
   const progress = dialog.getByRole('progressbar')
   const shownSlides = dialog.locator('.story-seg')
-  await expect(shownSlides).toHaveCount(13)
-  await expect(progress).toHaveAttribute('aria-valuemax', '13')
+  await expect(shownSlides).toHaveCount(14)
+  await expect(progress).toHaveAttribute('aria-valuemax', '14')
   await page.keyboard.press('ArrowRight')
   await expect(progress).toHaveAttribute('aria-valuenow', '2')
   await page.keyboard.press('ArrowLeft')
@@ -195,7 +226,13 @@ test('shows the artist and album stories in order', async ({ page }) => {
   await expect(dialog.locator('.announce')).toContainText('Tus 5 discos del año')
 })
 
-test('reduced motion shows the artist spotlight directly in its final state', async ({ page }) => {
+test('reduced motion shows the artist spotlight and allows saving even if a font fails', async ({ page }) => {
+  await page.addInitScript(() => {
+    const load = document.fonts.load.bind(document.fonts)
+    document.fonts.load = (font, text) => font.includes('Anton')
+      ? Promise.reject(new Error('Font unavailable'))
+      : load(font, text)
+  })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
   await openSummary(page)

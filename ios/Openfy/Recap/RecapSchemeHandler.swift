@@ -448,6 +448,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             let responseURL = requestURL ?? RecapBridgeConstants.entryURL
             let headers = [
                 "Content-Type": mimeType,
+                "Access-Control-Allow-Origin": RecapBridgeConstants.baseOrigin,
                 "Content-Length": "\(data.count)",
                 "Cache-Control": cacheControl,
                 "X-Content-Type-Options": "nosniff",

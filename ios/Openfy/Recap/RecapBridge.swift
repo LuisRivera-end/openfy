@@ -83,18 +83,6 @@ enum RecapStoryFormat {
     private static let weekdayFull = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
     private static let weekdayPlural = ["domingos", "lunes", "martes", "miércoles", "jueves", "viernes", "sábados"]
 
-    // The shared contract keeps artist portraits separate from album artwork.
-    // Use the ranked track cover only as a presentation fallback on iPhone.
-    static func displayedArtists(for summary: RecapSummary) -> [RecapGroup] {
-        summary.top.artists.map { artist in
-            var display = artist
-            if display.artwork == nil, let key = artist.trackKey {
-                display.artwork = summary.top.tracks.first { $0.key == key }?.artwork
-            }
-            return display
-        }
-    }
-
     static func buildSlides(for summary: RecapSummary) -> [RecapStorySlide] {
         let leadKey = summary.top.tracks.first?.key
         let artist = summary.top.artists.first

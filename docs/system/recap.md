@@ -105,7 +105,7 @@ El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con conf
 - `desktop/Openfy.Tests/RecapTests.cs`: xUnit contra `recap-contract.json` y `recap-bridge-contract.json` (`item: null`, opcionales omitidos frente a nulos explícitos y rechazos de tipos/protocolo).
 - `--recap-check` (`desktop/Openfy.Windows/Views/MainWindow.RecapCheck.cs`): captura Inicio (nuevo/visto) y diapositivas del `WebView2` con `CapturePreviewPngAsync`, verifica persistencia de `seen` y escribe `recap-check.json`.
 - `android/app/src/test/java/app/openfy/android/RecapContractTest.kt`: pruebas unitarias JVM sobre `recap-contract.json`, `recap-bridge-contract.json`, normalización `portable → local`, escaping JS, sanitización PNG y allowlist de hosts/rutas.
-- `android/app/src/androidTest/java/app/openfy/android/RecapQaTest.kt`: prueba instrumentada sobre `WebView` (mute, recorrido de 13 diapositivas vía `seekSlide`, capturas y cierre).
+- `android/app/src/androidTest/java/app/openfy/android/RecapQaTest.kt`: prueba instrumentada sobre `WebView` (mute, recorrido de 14 diapositivas vía `seekSlide`, capturas, descargas y cierre).
 - `ios/OpenfyTests/RecapContractTests.swift`: pruebas XCTest sobre `recap-contract.json`, round-trip de `recap-bridge-contract.json`, rechazo de claves nullable faltantes y validación de `RecapSchemeHandler` (ejecución en macOS CI).
 
 ## Comprobaciones de integración

@@ -203,8 +203,15 @@ async function ready(){
   }))
   const imgs=await Promise.all([batch(B.tracks),batch(B.albums),batch(D.discoveries.topNew),batch(B.artists,true)])
   art.push(...imgs[0]);sleeves.push(...imgs[1]);novel.push(...imgs[2]);portrait.push(...imgs[3])
-  await Promise.all(['700 40px Inter','500 40px Inter','900 48px Rubik','260px Anton','italic 260px Georgia, serif'].map(s=>document.fonts.load(s)))
-  await document.fonts.ready
+  // A single unavailable font in a native WebView must not block the first slide.
+  const fonts=['700 40px Inter','500 40px Inter','900 48px Rubik','260px Anton']
+  let timer
+  try {
+    await Promise.race([
+      Promise.allSettled(fonts.map(async font=>document.fonts.load(font))),
+      new Promise(resolve=>{timer=setTimeout(resolve,2500)}),
+    ])
+  } finally {clearTimeout(timer)}
   grain=stage(320);const g=grain.getContext('2d'),z=g.createImageData(320,320)
   for(let i=0;i<z.data.length;i+=4){z.data[i]=z.data[i+1]=z.data[i+2]=rnd()>.5?0:255;z.data[i+3]=rnd()*13}
   g.putImageData(z,0,0);grain=c.createPattern(grain,'repeat')
