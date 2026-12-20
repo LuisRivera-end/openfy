@@ -23,6 +23,7 @@
     <Content Include="Assets\Openfy*.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="Assets\Audio\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="Assets\RecapPlayer\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <Error Condition="!Exists('$(TargetDir)App.xbf')" Text="Falta el XAML compilado App.xbf. Compila Openfy antes de publicar." />
@@ -35,5 +36,15 @@
         <RelativePath>$(AssemblyName).pri</RelativePath><CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>
+  </Target>
+  <Target Name="VerifyRecapPlayerInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <Error Condition="!Exists('$(ProjectDir)Assets\RecapPlayer\index.html')" Text="Falta Assets\RecapPlayer\index.html. Ejecuta scripts/build-recap-player.mjs antes de publicar." />
+    <Error Condition="!Exists('$(ProjectDir)Assets\RecapPlayer\recap-player.js')" Text="Falta Assets\RecapPlayer\recap-player.js. Ejecuta scripts/build-recap-player.mjs antes de publicar." />
+    <ItemGroup>
+      <_RecapPlayerHtml Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('/', '\')) == 'Assets\RecapPlayer\index.html'" />
+      <_RecapPlayerJs Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('/', '\')) == 'Assets\RecapPlayer\recap-player.js'" />
+    </ItemGroup>
+    <Error Condition="'@(_RecapPlayerHtml)' == ''" Text="Assets\RecapPlayer\index.html no está incluido en la publicación." />
+    <Error Condition="'@(_RecapPlayerJs)' == ''" Text="Assets\RecapPlayer\recap-player.js no está incluido en la publicación." />
   </Target>
 </Project>

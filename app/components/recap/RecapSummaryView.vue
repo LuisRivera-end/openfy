@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '../../assets/recap.css'
 import type { RecapSummary, RecapTrack } from '../../../shared/types/recap'
-import { renderSummaryCardBlob, shareOrDownloadPng } from '../../lib/recap-card'
+import { renderSummaryCardBlob, shareOrDownloadPng } from '../../../recap-player/src/share/card-renderer'
 import {
   capitalizeFirst,
   formatDateRange,

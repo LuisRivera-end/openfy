@@ -126,7 +126,31 @@ val syncLyricIcons by tasks.registering(SyncSharedAssetTask::class) {
     fileName.set("lyric-icons.json")
     assetsDir.set(layout.buildDirectory.dir("generated/lyric-icons-assets"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons) }
+val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/recap-player-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine(
+        "node",
+        "scripts/build-recap-player.mjs",
+        layout.buildDirectory.dir("generated/recap-player-assets/recap-player").get().asFile.absolutePath,
+    )
+    inputs.files(
+        fileTree("../../recap-player") { exclude("node_modules", "dist") },
+        fileTree("../../shared/locales"),
+        fileTree("../../shared/fonts"),
+        fileTree("../../shared/types"),
+        fileTree("../../shared/utils"),
+        file("src/main/res/font/inter_regular.ttf"),
+        file("src/main/res/font/inter_medium.ttf"),
+        file("src/main/res/font/inter_semibold.ttf"),
+        file("src/main/res/font/inter_bold.ttf"),
+        file("../../public/fonts/nunito-900-latin.woff2"),
+        file("../../public/fonts/nunito-900-latin-ext.woff2"),
+        file("../../public/fonts/Nunito-OFL.txt"),
+        file("../../scripts/build-recap-player.mjs"),
+    )
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -139,5 +163,6 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncLyricIcons) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildRecapPlayer) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

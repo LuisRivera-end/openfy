@@ -47,8 +47,34 @@ test.beforeAll(async ({ request }) => {
   await seedRecap(request)
 })
 
+const syntheticStreamUrl = new RegExp(`/api/music/youtube/r${token}\\d{2}/stream`)
+
+type CapturedError = { text: string; url: string }
+
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: fixedTime })
+  const errors: CapturedError[] = []
+  page.on('pageerror', err => errors.push({ text: `pageerror: ${err.message}`, url: '' }))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push({ text: `console.error: ${msg.text()}`, url: msg.location().url || '' })
+    }
+  })
+  ;(page as Page & { __recapConsoleErrors?: CapturedError[] }).__recapConsoleErrors = errors
+})
+
+test.afterEach(async ({ page }, testInfo) => {
+  const errors = (page as Page & { __recapConsoleErrors?: CapturedError[] }).__recapConsoleErrors ?? []
+  const unexpected = errors.filter((err) => {
+    // WebKit raises a pageerror when closing the active SSE stream during navigation.
+    if (/\/api\/activity due to access control checks\./.test(err.text)) return false
+    // Synthetic YouTube video IDs cannot stream audio from upstream during E2E runs.
+    if (err.text.includes('503 (Service Unavailable)') && syntheticStreamUrl.test(err.url)) return false
+    // The monthly not-found route intentionally requests an unavailable period.
+    if (testInfo.title.includes('not-found') && err.text.includes('404')) return false
+    return true
+  })
+  expect(unexpected.map(e => `${e.text} (${e.url})`), 'Unexpected runtime errors').toEqual([])
 })
 
 async function openSummary(page: Page) {
@@ -72,6 +98,8 @@ test('the list offers annual seasons only, opens the story and marks it seen', a
   await page.locator(`a[href="/recap/${season.id}"]`).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.recap-cinema-root')).toBeVisible()
+  await expect(dialog.getByRole('heading', { level: 1 })).toBeVisible()
   const progress = dialog.getByRole('progressbar')
   const shownSlides = dialog.locator('.story-seg')
   await expect(shownSlides).toHaveCount(13)

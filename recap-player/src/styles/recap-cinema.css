@@ -1,0 +1,2281 @@
+/* Openfy Recap Cinema 2026 — Editorial dark stage + 14 GSAP-driven scenes */
+/* Zero external URLs; zero backdrop-filter dependency; GPU-friendly animations only. */
+
+/* ==========================================================================
+   1. Root Stage, Tokens & 8 Jewel-Toned Palettes
+   ========================================================================== */
+.recap-cinema-root {
+  --font-display: "Rubik", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", "Rubik", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-brand: "Nunito", "Rubik", "Inter", system-ui, sans-serif;
+
+  --openfy-accent: #1ed760;
+  --cinema-obsidian: #09090b;
+  --cinema-frame-border: rgba(255, 255, 255, 0.14);
+  --cinema-frame-shadow: 0 36px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  /* Default emerald palette (overridden by data-story-tone & inline vars) */
+  --story-bg-top: #166b5b;
+  --story-bg-mid: #0c3d38;
+  --story-bg-bot: #081c22;
+  --story-bg-orb: #472882;
+  --story-surface: #0f3b37;
+  --story-surface-raised: #15524c;
+  --story-border: #6ee7c8;
+  --story-hairline: rgba(255, 255, 255, 0.2);
+  --story-text: #ffffff;
+  --story-text-muted: #dcf7ef;
+  --story-accent: #6cf5ba;
+  --story-accent-alt: #d5c4ff;
+  --story-bar-muted: #76c9b4;
+  --story-on-accent: #062216;
+  --story-focus: #ffffff;
+  --story-track: rgba(255, 255, 255, 0.28);
+  --story-track-fill: #ffffff;
+
+  --rc-pad-top: var(--safe-top, env(safe-area-inset-top, 0px));
+  --rc-pad-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+  --rc-pad-left: var(--safe-left, env(safe-area-inset-left, 0px));
+  --rc-pad-right: var(--safe-right, env(safe-area-inset-right, 0px));
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--cinema-obsidian);
+  color: var(--story-text);
+  font-family: var(--font-sans);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+
+.recap-cinema-root *,
+.recap-cinema-root *::before,
+.recap-cinema-root *::after {
+  box-sizing: border-box;
+}
+
+.recap-cinema-root[data-story-tone="violet"] {
+  --story-bg-top: #5829a8;
+  --story-bg-mid: #2d1666;
+  --story-bg-bot: #11092b;
+  --story-bg-orb: #14635c;
+  --story-surface: #281557;
+  --story-surface-raised: #391f78;
+  --story-border: #b99eff;
+  --story-text-muted: #ebe3ff;
+  --story-accent: #6cf5ba;
+  --story-accent-alt: #d9c8ff;
+  --story-bar-muted: #b4a1f5;
+  --story-on-accent: #0a1f15;
+}
+
+.recap-cinema-root[data-story-tone="indigo"] {
+  --story-bg-top: #2841b8;
+  --story-bg-mid: #16246e;
+  --story-bg-bot: #090f33;
+  --story-bg-orb: #4d228f;
+  --story-surface: #172469;
+  --story-surface-raised: #203187;
+  --story-border: #8cb2ff;
+  --story-text-muted: #e0ebff;
+  --story-accent: #8ce5ff;
+  --story-accent-alt: #d5c4ff;
+  --story-bar-muted: #80a5ff;
+  --story-on-accent: #081c29;
+}
+
+.recap-cinema-root[data-story-tone="crimson"] {
+  --story-bg-top: #912147;
+  --story-bg-mid: #4f1128;
+  --story-bg-bot: #1d0610;
+  --story-bg-orb: #5e1966;
+  --story-surface: #451124;
+  --story-surface-raised: #611833;
+  --story-border: #ff9bb8;
+  --story-text-muted: #ffe0e8;
+  --story-accent: #ffb8a1;
+  --story-accent-alt: #ffd6e4;
+  --story-bar-muted: #f58cb0;
+  --story-on-accent: #29090d;
+}
+
+.recap-cinema-root[data-story-tone="forest"] {
+  --story-bg-top: #1b6b33;
+  --story-bg-mid: #0f3d1e;
+  --story-bg-bot: #061a0d;
+  --story-bg-orb: #124c5c;
+  --story-surface: #113b1e;
+  --story-surface-raised: #185229;
+  --story-border: #7ee695;
+  --story-text-muted: #dffae5;
+  --story-accent: #c2f768;
+  --story-accent-alt: #78f5ad;
+  --story-bar-muted: #72cf89;
+  --story-on-accent: #0c2105;
+}
+
+.recap-cinema-root[data-story-tone="amber"] {
+  --story-bg-top: #943c14;
+  --story-bg-mid: #542009;
+  --story-bg-bot: #210b03;
+  --story-bg-orb: #701f3b;
+  --story-surface: #471c09;
+  --story-surface-raised: #66280d;
+  --story-border: #ffab73;
+  --story-text-muted: #ffe5d4;
+  --story-accent: #ffcb77;
+  --story-accent-alt: #ffe2b3;
+  --story-bar-muted: #f29a63;
+  --story-on-accent: #291403;
+}
+
+.recap-cinema-root[data-story-tone="ocean"] {
+  --story-bg-top: #106482;
+  --story-bg-mid: #0c3852;
+  --story-bg-bot: #181445;
+  --story-bg-orb: #4e2a8c;
+  --story-surface: #0d384f;
+  --story-surface-raised: #144d6b;
+  --story-border: #73d7f5;
+  --story-text-muted: #dcf4fc;
+  --story-accent: #5ef2cb;
+  --story-accent-alt: #d0bfff;
+  --story-bar-muted: #7cc4eb;
+  --story-on-accent: #05241c;
+}
+
+.recap-cinema-root[data-story-tone="signature"] {
+  --story-bg-top: #166b5b;
+  --story-bg-mid: #103242;
+  --story-bg-bot: #1b1140;
+  --story-bg-orb: #5528a3;
+  --story-surface: #123e42;
+  --story-surface-raised: #164f4d;
+  --story-border: #78f0c8;
+  --story-text-muted: #dcf7ef;
+  --story-accent: #6cf5ba;
+  --story-accent-alt: #d5c4ff;
+  --story-bar-muted: #76c9b4;
+  --story-on-accent: #062216;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.rc-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   2. Layer 0: Ambient Backdrop & Layer 1: Desktop Chrome
+   ========================================================================== */
+.recap-cinema-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(65% 75% at 50% 45%, rgba(22, 107, 91, 0.45) 0%, #09090b 80%);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.recap-cinema-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(75% 75% at 50% 50%, rgba(9, 9, 11, 0.28) 0%, rgba(9, 9, 11, 0.78) 100%);
+  pointer-events: none;
+}
+
+.rc-corner-meta {
+  position: absolute;
+  left: 32px;
+  top: 26px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: rgba(235, 240, 238, 0.8);
+  pointer-events: none;
+}
+
+.rc-corner-meta strong {
+  color: #ffffff;
+  font-family: var(--font-brand);
+  font-weight: 900;
+  letter-spacing: -0.015em;
+}
+
+.rc-corner-meta span + span::before {
+  content: "·";
+  margin-right: 10px;
+  opacity: 0.45;
+}
+
+.rc-desktop-carousel {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  width: 100%;
+  padding: 0 24px;
+}
+
+.rc-desktop-nav {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(18, 22, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f4f7f5;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease, opacity 180ms ease;
+}
+
+@media (hover: hover) {
+  .rc-desktop-nav:hover:not(:disabled) {
+    background: rgba(34, 42, 44, 0.96);
+    border-color: var(--openfy-accent);
+    transform: scale(1.04);
+  }
+}
+
+.rc-desktop-nav:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.rc-desktop-nav:focus-visible {
+  outline: 2px solid var(--story-focus);
+  outline-offset: 3px;
+}
+
+/* ==========================================================================
+   3. Layer 2: 9:16 Cinema Frame & Atmospheric Grain
+   ========================================================================== */
+.rc-story-shell {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  height: min(740px, calc(100dvh - 120px));
+  max-height: calc(100vh - 76px);
+  max-width: calc(100vw - 176px);
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid var(--cinema-frame-border);
+  box-shadow: var(--cinema-frame-shadow);
+  background: var(--cinema-obsidian);
+  --rc-pad-top: 8px;
+  --rc-pad-bottom: 10px;
+  --rc-pad-left: 0px;
+  --rc-pad-right: 0px;
+}
+
+.rc-story-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(125% 68% at 16% 6%, var(--story-bg-top) 0%, transparent 72%),
+    radial-gradient(110% 62% at 88% 92%, var(--story-bg-orb) 0%, transparent 74%),
+    linear-gradient(172deg, var(--story-bg-mid) 0%, var(--story-bg-bot) 68%, #09090b 100%);
+  color: var(--story-text);
+  isolation: isolate;
+  touch-action: pan-y;
+}
+
+.rc-cinema-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0.055;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+.rc-cinema-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(85% 75% at 50% 42%, rgba(9, 9, 11, 0) 46%, rgba(9, 9, 11, 0.42) 100%);
+}
+
+/* ==========================================================================
+   4. Layer 4: Persistent HUD Chrome (Progress, Brand, Controls)
+   ========================================================================== */
+.rc-story-chrome {
+  position: relative;
+  z-index: 6;
+  padding: calc(var(--rc-pad-top) + 10px) calc(var(--rc-pad-right) + 14px) 6px calc(var(--rc-pad-left) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.rc-story-chrome > * {
+  pointer-events: auto;
+}
+
+.story-progress {
+  display: grid;
+  grid-template-columns: repeat(var(--seg-count, 13), minmax(0, 1fr));
+  gap: 4px;
+  height: 3px;
+  pointer-events: none;
+}
+
+.story-seg {
+  position: relative;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--story-track);
+  overflow: hidden;
+}
+
+.rc-seg-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--story-track-fill);
+  border-radius: 999px;
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.story-seg.done .rc-seg-fill {
+  transform: scaleX(1);
+}
+
+.rc-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.rc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.rc-brand-mark {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rc-brand-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rc-brand-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.18;
+  min-width: 0;
+}
+
+.rc-brand-copy strong {
+  font-family: var(--font-brand);
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--story-text);
+  letter-spacing: -0.015em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.rc-brand-copy span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--story-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.story-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rc-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--story-text);
+  background: rgba(9, 9, 11, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+@media (hover: hover) {
+  .rc-icon-btn:hover:not(:disabled) {
+    background: rgba(9, 9, 11, 0.78);
+    border-color: rgba(255, 255, 255, 0.52);
+  }
+}
+
+.rc-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rc-icon-btn:focus-visible {
+  outline: 2px solid var(--story-focus);
+  outline-offset: 2px;
+}
+
+.rc-share-status {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  align-self: flex-end;
+}
+
+/* ==========================================================================
+   5. Layer 3: Scene Layer & Shared Typography / Artwork Primitives
+   ========================================================================== */
+.rc-scene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.rc-scene,
+.recap-spotlight {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(8px, 1.5vh, 14px);
+  padding:
+    calc(var(--rc-pad-top) + 74px)
+    calc(var(--rc-pad-right) + 20px)
+    calc(var(--rc-pad-bottom) + 18px)
+    calc(var(--rc-pad-left) + 20px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rc-scene.is-exiting,
+.recap-spotlight.is-exiting {
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rc-scene > *:not(.rc-tracks-bg):not(.spotlight-ambient-layer) {
+  position: relative;
+  z-index: 2;
+}
+
+.story-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.story-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(23px, 3.4vh, 30px);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  color: var(--story-text);
+  text-wrap: balance;
+}
+
+.rc-title-lg {
+  font-size: clamp(27px, 4.1vh, 36px);
+  line-height: 1.02;
+}
+
+.rc-story-sub {
+  margin: 0;
+  font-size: clamp(13px, 1.75vh, 14.5px);
+  font-weight: 500;
+  line-height: 1.36;
+  color: var(--story-text-muted);
+  max-width: 36ch;
+}
+
+.rc-hero-number {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(54px, 9.6vh, 88px);
+  font-weight: 900;
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+  color: var(--story-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-hero-unit {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(17px, 2.3vh, 21px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--story-accent);
+}
+
+.rc-counter-value {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-mask-line {
+  overflow: hidden;
+}
+
+.rc-motion-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Resilient artwork box */
+.recap-art-box {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: rgba(9, 9, 11, 0.55);
+}
+
+.recap-art-box.is-circle {
+  border-radius: 50%;
+}
+
+.recap-art-box img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.recap-art-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(90% 90% at 28% 20%, rgba(255, 255, 255, 0.14) 0%, transparent 65%),
+    linear-gradient(145deg, var(--story-bg-top) 0%, var(--story-surface-raised) 58%, var(--story-bg-orb) 100%);
+  color: var(--story-accent);
+}
+
+.recap-art-initial {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 6vw, 48px);
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.94);
+  letter-spacing: -0.03em;
+}
+
+/* ==========================================================================
+   6. Scene 01: Intro (Monumental Year + Triptych + Orbital Rings)
+   ========================================================================== */
+.rc-scene-intro {
+  justify-content: space-between;
+}
+
+.rc-intro-visual {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 900px;
+}
+
+.rc-intro-orbit-wrap {
+  position: absolute;
+  inset: -12% -18%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rc-intro-orbit {
+  width: min(360px, 96%);
+  height: auto;
+  overflow: visible;
+}
+
+.rc-orbit-ring {
+  fill: none;
+  stroke: var(--story-accent);
+  stroke-opacity: 0.22;
+  stroke-width: 1.25;
+}
+
+.rc-orbit-ring-mid {
+  stroke: #ffffff;
+  stroke-opacity: 0.14;
+  stroke-dasharray: 5 7;
+}
+
+.rc-orbit-ring-inner {
+  stroke: var(--story-accent-alt);
+  stroke-opacity: 0.25;
+}
+
+.rc-orbit-node {
+  fill: var(--story-accent);
+}
+
+.rc-orbit-node-alt {
+  fill: var(--story-accent-alt);
+}
+
+.rc-intro-year-mask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rc-intro-year-text {
+  font-family: var(--font-display);
+  font-size: clamp(96px, 20vh, 148px);
+  font-weight: 900;
+  letter-spacing: -0.06em;
+  line-height: 0.85;
+  color: rgba(255, 255, 255, 0.12);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.rc-intro-triptych {
+  position: relative;
+  width: 100%;
+  height: min(300px, 42vh);
+  z-index: 2;
+  transform-style: preserve-3d;
+}
+
+.rc-intro-tile {
+  position: absolute;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.6);
+  will-change: transform, opacity;
+}
+
+.rc-intro-tile-main {
+  width: min(192px, 53%);
+  aspect-ratio: 1;
+  left: 2%;
+  top: 16%;
+  z-index: 3;
+  border-color: var(--story-accent);
+}
+
+.rc-intro-tile-sec {
+  width: min(132px, 37%);
+  aspect-ratio: 1;
+  right: 2%;
+  top: 2%;
+  z-index: 2;
+  border-color: var(--story-accent-alt);
+}
+
+.rc-intro-tile-ter {
+  width: min(124px, 35%);
+  aspect-ratio: 1;
+  right: 8%;
+  bottom: 2%;
+  z-index: 4;
+}
+
+.rc-intro-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.rc-intro-period-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--story-hairline);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+}
+
+.rc-intro-days {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--story-accent);
+}
+
+/* ==========================================================================
+   7. Scene 02: Minutes
+   ========================================================================== */
+.rc-scene-minutes {
+  justify-content: space-between;
+}
+
+.rc-minutes-stage {
+  position: relative;
+  padding: clamp(22px, 4vh, 36px) 20px;
+  border-radius: 26px;
+  background: rgba(12, 16, 26, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.44);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.rc-minutes-halo {
+  position: absolute;
+  right: -28%;
+  top: -36%;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--story-accent) 0%, transparent 72%);
+  opacity: 0.4;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.rc-minutes-ring {
+  position: absolute;
+  right: -22%;
+  top: -30%;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  border: 1.5px solid var(--story-accent-alt);
+  opacity: 0.35;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.rc-minutes-hero {
+  position: relative;
+  z-index: 1;
+}
+
+.rc-minutes-rule {
+  position: relative;
+  z-index: 1;
+  width: 72px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--story-accent);
+  transform-origin: left center;
+}
+
+.rc-minutes-unit {
+  position: relative;
+  z-index: 1;
+}
+
+.rc-stat-strip {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.95fr;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rc-stat-cell {
+  padding: clamp(10px, 1.8vh, 14px) 10px;
+  border-radius: 16px;
+  background: rgba(12, 16, 26, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rc-stat-cell strong {
+  font-family: var(--font-display);
+  font-size: clamp(19px, 2.8vh, 23px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--story-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-stat-cell > span {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.22;
+  color: var(--story-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   8. Scene 03: Top Track
+   ========================================================================== */
+.rc-scene-top-track {
+  justify-content: space-between;
+}
+
+.rc-top-track-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+}
+
+.rc-top-track-halo {
+  position: absolute;
+  width: min(290px, 78%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--story-accent) 0%, transparent 72%);
+  opacity: 0.42;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.rc-top-track-art {
+  position: relative;
+  width: min(248px, 34vh, 72vw);
+  aspect-ratio: 1;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.62);
+  will-change: transform, opacity, clip-path;
+}
+
+.rc-rank-seal {
+  position: absolute;
+  top: 8%;
+  right: 8%;
+  z-index: 3;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--story-accent);
+  color: var(--story-on-accent);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.rc-top-track-meta {
+  padding: 15px 16px;
+  border-radius: 20px;
+  background: rgba(9, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.rc-top-track-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(21px, 3vh, 26px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  color: var(--story-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rc-top-track-artist {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--story-accent);
+}
+
+.rc-top-track-ribbon {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px solid var(--story-hairline);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--story-text-muted);
+}
+
+.rc-top-track-album {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-top-track-mins {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--story-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   9. Ranked Scenes (Top Tracks / Top Artists / Top Albums)
+   ========================================================================== */
+.rc-ranked-scene {
+  justify-content: flex-start;
+  gap: clamp(8px, 1.4vh, 12px);
+}
+
+.rc-tracks-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.story-tracks-gradient {
+  position: absolute;
+  inset: -8%;
+  background: linear-gradient(180deg, #166b5b 0%, #4d228f 38%, #7a5210 62%, #106482 100%);
+  will-change: transform;
+}
+
+.rc-tracks-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 9, 11, 0.52) 0%,
+    rgba(9, 9, 11, 0.34) 30%,
+    rgba(9, 9, 11, 0.24) 76%,
+    rgba(9, 9, 11, 0.48) 100%
+  );
+}
+
+.rc-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: clamp(10px, 1.5vh, 13px);
+  border-radius: 20px;
+  background: rgba(9, 12, 20, 0.72);
+  border: 1.5px solid var(--story-accent);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48);
+  flex-shrink: 0;
+}
+
+.rc-track-hero-art {
+  width: clamp(68px, 10vh, 84px);
+  height: clamp(68px, 10vh, 84px);
+  border-radius: 13px;
+  overflow: hidden;
+  border: 1.5px solid var(--story-accent);
+  flex-shrink: 0;
+}
+
+.rc-artist-hero-wrap {
+  position: relative;
+  width: clamp(74px, 10.6vh, 92px);
+  height: clamp(74px, 10.6vh, 92px);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.rc-artist-halo {
+  position: absolute;
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  pointer-events: none;
+}
+
+.rc-halo-dash {
+  fill: none;
+  stroke: var(--story-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 6;
+  stroke-opacity: 0.72;
+}
+
+.rc-halo-solid {
+  fill: none;
+  stroke: var(--story-accent-alt);
+  stroke-width: 1;
+  stroke-opacity: 0.4;
+}
+
+.rc-artist-hero-pic {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2.5px solid var(--story-accent);
+}
+
+.rc-album-sleeve-wrap {
+  position: relative;
+  width: clamp(86px, 12.2vh, 104px);
+  height: clamp(68px, 9.8vh, 84px);
+  flex-shrink: 0;
+}
+
+.rc-album-disc-track {
+  position: absolute;
+  right: 0;
+  top: 4%;
+  width: clamp(62px, 9vh, 76px);
+  height: clamp(62px, 9vh, 76px);
+  will-change: transform, opacity;
+}
+
+.rc-album-disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #18181b 0 32%, #09090b 33% 54%, #27272a 55% 58%, #09090b 59% 100%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.rc-vinyl-label {
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #09090b 0 18%, var(--story-accent) 19% 100%);
+}
+
+.rc-vinyl-label-sm {
+  width: 36%;
+  height: 36%;
+}
+
+.rc-album-sleeve {
+  position: relative;
+  z-index: 2;
+  width: clamp(68px, 9.8vh, 84px);
+  height: clamp(68px, 9.8vh, 84px);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid var(--story-accent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.52);
+}
+
+.rc-hero-card-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rc-hero-rank-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--story-accent);
+  color: var(--story-on-accent);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.rc-hero-card-info h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(17px, 2.5vh, 21px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--story-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.rc-hero-card-info p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--story-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-hero-card-metric {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--story-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1vh, 8px);
+  min-height: 0;
+}
+
+.rc-rank-item {
+  display: grid;
+  grid-template-columns: 20px clamp(40px, 5.8vh, 46px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: clamp(7px, 1.1vh, 9px) 11px;
+  border-radius: 14px;
+  background: rgba(9, 12, 20, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.rc-rank-item.is-first {
+  background: rgba(9, 12, 20, 0.8);
+  border-color: var(--story-accent);
+}
+
+.rc-rank-num {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--story-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-rank-art {
+  width: clamp(40px, 5.8vh, 46px);
+  height: clamp(40px, 5.8vh, 46px);
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.rc-rank-art.is-circle {
+  border-radius: 50%;
+}
+
+.rc-rank-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rc-rank-copy strong {
+  font-size: clamp(13.5px, 1.85vh, 14.5px);
+  font-weight: 700;
+  line-height: 1.18;
+  color: var(--story-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-rank-copy > span {
+  font-size: 12px;
+  color: var(--story-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-rank-bar-track {
+  margin-top: 3px;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.rc-rank-bar-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--story-accent);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.rc-rank-val {
+  text-align: right;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--story-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc-rank-val small {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--story-accent);
+}
+
+/* ==========================================================================
+   10. Spotlight Reveals (Top Artist & Top Album)
+   ========================================================================== */
+.recap-spotlight {
+  justify-content: space-between;
+}
+
+.spotlight-ambient-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spotlight-ambient-layer.is-visible {
+  opacity: 1;
+}
+
+.rc-spotlight-glow {
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(80% 55% at 50% 34%, var(--story-bg-top) 0%, transparent 72%),
+    radial-gradient(70% 50% at 24% 82%, var(--story-bg-orb) 0%, transparent 74%);
+}
+
+.spotlight-ambient-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 9, 11, 0.48) 0%,
+    rgba(9, 9, 11, 0.24) 44%,
+    rgba(9, 9, 11, 0.72) 80%,
+    rgba(9, 9, 11, 0.94) 100%
+  );
+}
+
+.spotlight-intro-head {
+  position: relative;
+  z-index: 3;
+}
+
+.spotlight-stage-items {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+}
+
+.spotlight-sat {
+  position: absolute;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.26);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.52);
+  will-change: transform, opacity;
+}
+
+.spotlight-sat.is-circle {
+  border-radius: 50%;
+}
+
+.recap-spotlight.is-artist .spotlight-sat-1 {
+  width: min(88px, 23vw);
+  height: min(88px, 23vw);
+  left: 4px;
+  top: 26%;
+}
+
+.recap-spotlight.is-artist .spotlight-sat-2 {
+  width: min(100px, 26vw);
+  height: min(100px, 26vw);
+  right: 2px;
+  top: 32%;
+}
+
+.recap-spotlight.is-artist .spotlight-sat-3 {
+  width: min(94px, 24vw);
+  height: min(94px, 24vw);
+  left: 20px;
+  bottom: 12%;
+}
+
+.recap-spotlight.is-artist .spotlight-sat-4 {
+  width: min(90px, 23vw);
+  height: min(90px, 23vw);
+  right: 12px;
+  bottom: 4%;
+}
+
+.spotlight-lead-cluster {
+  position: absolute;
+  width: min(124px, 32vw);
+  height: min(124px, 32vw);
+  left: 50%;
+  top: 8%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2.5px solid var(--story-accent);
+  box-shadow: 0 0 36px rgba(140, 229, 255, 0.35), 0 18px 40px rgba(0, 0, 0, 0.6);
+  will-change: transform, opacity;
+}
+
+.recap-spotlight.is-album .spotlight-sat-1 {
+  width: min(84px, 22vw);
+  height: min(84px, 22vw);
+  left: 8px;
+  top: 8%;
+}
+
+.recap-spotlight.is-album .spotlight-sat-2 {
+  width: min(84px, 22vw);
+  height: min(84px, 22vw);
+  right: 8px;
+  top: 8%;
+}
+
+.recap-spotlight.is-album .spotlight-sat-3 {
+  width: min(84px, 22vw);
+  height: min(84px, 22vw);
+  left: 8px;
+  bottom: 8%;
+}
+
+.recap-spotlight.is-album .spotlight-sat-4 {
+  width: min(84px, 22vw);
+  height: min(84px, 22vw);
+  right: 8px;
+  bottom: 8%;
+}
+
+.recap-spotlight.is-settled .spotlight-intro-head,
+.recap-spotlight.is-settled .spotlight-sat,
+.recap-spotlight.is-settled .spotlight-lead-cluster {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.spotlight-artist-hero,
+.spotlight-album-stage {
+  position: absolute;
+  inset: calc(var(--rc-pad-top) + 74px) calc(var(--rc-pad-right) + 20px) calc(var(--rc-pad-bottom) + 22px) calc(var(--rc-pad-left) + 20px);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.spotlight-artist-portrait-wrap,
+.spotlight-album-cover-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rc-spotlight-orbit {
+  position: absolute;
+  width: min(92%, 310px, 42vh);
+  height: auto;
+  pointer-events: none;
+}
+
+.spotlight-artist-frame {
+  position: relative;
+  width: min(74%, 260px, 36vh);
+  aspect-ratio: 1;
+  border-radius: 28px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.62);
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.spotlight-artist-frame .recap-art-box img {
+  object-position: center 20%;
+}
+
+.spotlight-artist-hero.has-fallback-hero .recap-art-initial {
+  font-size: clamp(72px, 14vh, 136px);
+}
+
+.rc-spotlight-album-pack {
+  position: relative;
+  width: min(240px, 33vh, 66vw);
+  height: min(240px, 33vh, 66vw);
+  transform: translateX(-8%);
+}
+
+.rc-spotlight-vinyl-track {
+  position: absolute;
+  inset: 5%;
+  z-index: 1;
+  will-change: transform, opacity;
+}
+
+.rc-spotlight-vinyl {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, #18181b 0 2px, #09090b 3px 6px);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.6);
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.spotlight-album-frame {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.65);
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.spotlight-final-copy,
+.spotlight-artist-copy,
+.spotlight-album-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.spotlight-kicker {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--story-accent);
+}
+
+.spotlight-album-copy .spotlight-kicker {
+  color: var(--story-text-muted);
+}
+
+.spotlight-artist-title,
+.spotlight-album-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 5vh, 44px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.56);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.spotlight-artist-meta,
+.spotlight-album-meta {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+}
+
+.spotlight-album-meta {
+  color: var(--story-accent);
+}
+
+/* ==========================================================================
+   11. Scene 09: Top Genres
+   ========================================================================== */
+.rc-scene-top-genres {
+  justify-content: space-between;
+}
+
+.rc-genre-pct-band {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.rc-genre-pct {
+  color: var(--story-accent);
+  font-size: clamp(50px, 8.6vh, 76px);
+}
+
+.rc-genre-pct-label {
+  font-family: var(--font-display);
+  font-size: clamp(19px, 2.8vh, 24px);
+  font-weight: 700;
+  color: var(--story-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rc-genre-bars {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 10px;
+  padding: clamp(12px, 2vh, 16px);
+  border-radius: 22px;
+  background: rgba(9, 18, 14, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.rc-genre-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rc-genre-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rc-genre-row-head strong {
+  font-size: clamp(14px, 2vh, 16px);
+  font-weight: 700;
+  color: var(--story-text);
+}
+
+.rc-genre-row.is-first .rc-genre-row-head strong {
+  font-size: clamp(16px, 2.4vh, 19px);
+  color: var(--story-accent);
+}
+
+.rc-genre-row-head > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc-genre-track {
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.rc-genre-row.is-first .rc-genre-track {
+  height: 15px;
+}
+
+.rc-genre-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--story-accent-alt);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.rc-genre-row.is-first .rc-genre-fill {
+  background: var(--story-accent);
+}
+
+/* ==========================================================================
+   12. Scene 10: Favorite Hour (24-Bar Waveform)
+   ========================================================================== */
+.rc-scene-hour {
+  justify-content: space-between;
+}
+
+.rc-hour-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rc-hour-clock {
+  font-size: clamp(56px, 10vh, 88px);
+}
+
+.rc-hour-chart {
+  padding: 16px 14px 12px;
+  border-radius: 22px;
+  background: rgba(16, 12, 34, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.rc-hour-bars {
+  height: clamp(140px, 24vh, 210px);
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  align-items: end;
+  gap: 3px;
+}
+
+.rc-hour-col {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.rc-hour-bar {
+  width: 100%;
+  min-height: 4px;
+  border-radius: 4px 4px 2px 2px;
+  background: var(--story-bar-muted);
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+}
+
+.rc-hour-bar.is-peak {
+  background: var(--story-accent);
+}
+
+.rc-hour-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+  font-variant-numeric: tabular-nums;
+  padding-top: 8px;
+  border-top: 1px solid var(--story-hairline);
+}
+
+.rc-hour-axis .is-peak {
+  color: var(--story-accent);
+  font-weight: 800;
+}
+
+/* ==========================================================================
+   13. Scene 11: Weekday (7-Column Equalizer)
+   ========================================================================== */
+.rc-scene-weekday {
+  justify-content: space-between;
+}
+
+.rc-weekday-chart {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 12px 14px;
+  border-radius: 22px;
+  background: rgba(12, 18, 42, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+
+.rc-weekday-bars {
+  height: 100%;
+  min-height: 200px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: 6px;
+}
+
+.rc-weekday-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+.rc-weekday-val {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--story-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-weekday-col.is-peak .rc-weekday-val {
+  color: var(--story-accent);
+  font-weight: 800;
+}
+
+.rc-weekday-bar-wrap {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+}
+
+.rc-weekday-bar {
+  width: 100%;
+  min-height: 8px;
+  border-radius: 10px 10px 4px 4px;
+  background: var(--story-bar-muted);
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+.rc-weekday-col.is-peak .rc-weekday-bar {
+  background: var(--story-accent);
+}
+
+.rc-weekday-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+}
+
+.rc-weekday-col.is-peak .rc-weekday-label {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+/* ==========================================================================
+   14. Scene 12: Streak Calendar
+   ========================================================================== */
+.rc-scene-streak {
+  justify-content: space-between;
+  gap: clamp(6px, 1.2vh, 12px);
+}
+
+.rc-streak-head {
+  gap: 3px;
+}
+
+.rc-streak-hero {
+  font-size: clamp(42px, 6.8vh, 62px);
+  color: var(--story-accent);
+}
+
+.rc-streak-calendar {
+  padding: clamp(10px, 1.6vh, 14px);
+  border-radius: 20px;
+  background: rgba(9, 24, 16, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rc-streak-cal-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--story-text-muted);
+}
+
+.rc-streak-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.rc-streak-day {
+  height: clamp(24px, 3.6vh, 32px);
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--story-text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rc-streak-day.is-streak {
+  background: var(--story-accent);
+  color: var(--story-on-accent);
+  border-color: var(--story-accent);
+  font-weight: 800;
+}
+
+.rc-streak-day.is-biggest {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 14px rgba(255, 255, 255, 0.35);
+}
+
+.rc-biggest-day-band {
+  padding: clamp(10px, 1.5vh, 13px) 14px;
+  border-radius: 16px;
+  background: rgba(12, 32, 22, 0.78);
+  border: 1.5px solid var(--story-accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.rc-biggest-day-copy {
+  min-width: 0;
+}
+
+.rc-biggest-day-copy strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--story-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-biggest-day-copy > span {
+  font-size: 12px;
+  color: var(--story-text-muted);
+}
+
+.rc-biggest-day-mins {
+  font-family: var(--font-display);
+  font-size: clamp(19px, 2.8vh, 23px);
+  font-weight: 800;
+  color: var(--story-accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   15. Scene 13: Discoveries
+   ========================================================================== */
+.rc-scene-discoveries {
+  justify-content: flex-start;
+  gap: clamp(10px, 1.8vh, 14px);
+}
+
+.rc-discovery-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.rc-discovery-box {
+  padding: clamp(12px, 2vh, 16px) 13px;
+  border-radius: 18px;
+  background: rgba(40, 18, 8, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rc-discovery-box strong {
+  font-family: var(--font-display);
+  font-size: clamp(38px, 6vh, 48px);
+  font-weight: 900;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  color: var(--story-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-discovery-box > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+}
+
+.rc-discovery-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.rc-discovery-list-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--story-text);
+}
+
+/* ==========================================================================
+   16. Scene 14: Summary Collectible Poster & Actions
+   ========================================================================== */
+.rc-scene-summary {
+  justify-content: space-between;
+  gap: clamp(8px, 1.5vh, 12px);
+}
+
+.rc-poster-card {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: clamp(14px, 2.2vh, 18px);
+  border-radius: 22px;
+  background:
+    radial-gradient(110% 75% at 88% 8%, #1c7866 0%, transparent 70%),
+    radial-gradient(95% 60% at 15% 95%, #4d2694 0%, transparent 72%),
+    #0c2a30;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.56);
+  overflow: hidden;
+  transform-style: preserve-3d;
+}
+
+.rc-poster-sheen {
+  position: absolute;
+  inset: -40% -20%;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, 0.24) 50%, rgba(255, 255, 255, 0) 66%);
+  pointer-events: none;
+  z-index: 3;
+  will-change: transform, opacity;
+}
+
+.rc-poster-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rc-poster-total {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rc-poster-total strong {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 5.8vh, 46px);
+  font-weight: 900;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-poster-total > span {
+  font-size: 13px;
+  color: var(--story-accent);
+  font-weight: 700;
+}
+
+.rc-poster-covers {
+  display: grid;
+  grid-template-columns: repeat(2, clamp(42px, 6.2vh, 52px));
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.rc-poster-cover-item {
+  width: clamp(42px, 6.2vh, 52px);
+  height: clamp(42px, 6.2vh, 52px);
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.rc-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.3vh, 12px) 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--story-hairline);
+}
+
+.rc-poster-kv > span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--story-text-muted);
+}
+
+.rc-poster-kv strong {
+  display: block;
+  margin-top: 1px;
+  font-size: clamp(13px, 1.8vh, 14.5px);
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc-poster-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--story-hairline);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--story-text-muted);
+}
+
+.rc-poster-brand {
+  font-family: var(--font-brand);
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.rc-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.rc-btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 0 20px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  border: 0;
+  transition: transform 150ms ease, opacity 150ms ease, background-color 150ms ease;
+}
+
+.rc-btn:focus-visible {
+  outline: 2px solid var(--story-focus);
+  outline-offset: 2px;
+}
+
+.rc-btn-primary {
+  background: var(--story-accent);
+  color: var(--story-on-accent);
+}
+
+.rc-btn-secondary {
+  background: rgba(15, 24, 30, 0.78);
+  color: var(--story-text);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+}
+
+/* ==========================================================================
+   17. Desktop Keyboard Hint Bar
+   ========================================================================== */
+.rc-kbd-bar {
+  position: relative;
+  z-index: 3;
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(18, 22, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12.5px;
+  color: rgba(226, 232, 230, 0.9);
+}
+
+.rc-kbd-bar[hidden] {
+  display: none;
+}
+
+.rc-kbd-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rc-kbd-bar kbd {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   18. Reduced Motion & Mobile Edge-to-Edge Breakpoint
+   ========================================================================== */
+.recap-cinema-root.is-reduced .story-tracks-gradient {
+  transform: none !important;
+}
+
+.recap-cinema-root.is-reduced .rc-poster-sheen {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-desktop-nav,
+  .rc-icon-btn,
+  .rc-btn {
+    transition: none;
+  }
+  .rc-poster-sheen {
+    display: none;
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .rc-corner-meta,
+  .rc-kbd-bar {
+    display: none !important;
+  }
+
+  .rc-desktop-carousel {
+    width: 100%;
+    height: 100%;
+    gap: 0;
+    padding: 0;
+  }
+
+  .rc-desktop-nav {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .rc-desktop-nav:focus-visible {
+    z-index: 12;
+    left: 12px;
+    width: 44px;
+    height: 44px;
+    clip-path: none;
+    overflow: visible;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    transform: translateY(-50%);
+  }
+
+  .rc-desktop-nav.is-next {
+    left: auto;
+    right: 0;
+  }
+
+  .rc-desktop-nav.is-next:focus-visible {
+    right: 12px;
+  }
+
+  .rc-story-shell {
+    aspect-ratio: auto;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    --rc-pad-top: var(--safe-top, env(safe-area-inset-top, 0px));
+    --rc-pad-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+    --rc-pad-left: var(--safe-left, env(safe-area-inset-left, 0px));
+    --rc-pad-right: var(--safe-right, env(safe-area-inset-right, 0px));
+  }
+}

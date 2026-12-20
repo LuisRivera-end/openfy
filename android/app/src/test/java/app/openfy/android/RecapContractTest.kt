@@ -1,11 +1,18 @@
 package app.openfy.android
 
 import app.openfy.android.data.ListeningRow
+import app.openfy.android.recap.RECAP_BRIDGE_PROTOCOL
+import app.openfy.android.recap.RecapBridge
+import app.openfy.android.recap.RecapCommand
+import app.openfy.android.recap.RecapHostToPlayerMessage
 import app.openfy.android.recap.RecapKind
 import app.openfy.android.recap.RecapPeriod
+import app.openfy.android.recap.RecapPlayerToHostMessage
 import app.openfy.android.recap.RecapSessionInput
+import app.openfy.android.recap.RecapShareSheet
 import app.openfy.android.recap.RecapSlideKind
 import app.openfy.android.recap.RecapTrackMeta
+import app.openfy.android.recap.RecapWebAssetHandler
 import app.openfy.android.recap.availablePeriods
 import app.openfy.android.recap.buildRecap
 import app.openfy.android.recap.buildStorySlides
@@ -20,12 +27,14 @@ import app.openfy.android.recap.periodBounds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -292,5 +301,128 @@ class RecapContractTest {
         assertTrue(clampGradientColor("#ffffff", 0.35) != "#ffffff")
         val monoNormalized = normalizeTrackGradientColor("#d0d0d0")
         assertFalse(monoNormalized.equals("#d0d0d0", ignoreCase = true))
+    }
+
+    @Test
+    fun bridgeFixtureHostAndPlayerMessagesRoundTrip() {
+        val bridgeFixture = fixture("recap-bridge-contract.json")
+        assertEquals(RECAP_BRIDGE_PROTOCOL, bridgeFixture.getValue("protocolVersion").jsonPrimitive.int)
+
+        val summaryJson = bridgeFixture.getValue("summary").jsonObject
+        assertTrue(RecapBridge.isValidSummaryJson(summaryJson))
+
+        val hostMessages = bridgeFixture.getValue("hostToPlayer").jsonArray.map { it.jsonObject }
+        assertTrue(hostMessages.isNotEmpty())
+        hostMessages.forEachIndexed { idx, expectedObj ->
+            val decoded = RecapBridge.decodeHostMessage(expectedObj.toString())
+            assertNotNull("hostToPlayer[$idx] should decode", decoded)
+            val reencoded = RecapBridge.encodeHostMessageJson(decoded!!)
+            assertEquals("hostToPlayer[$idx] round-trip mismatch", expectedObj, reencoded)
+        }
+
+        val playerMessages = bridgeFixture.getValue("playerToHost").jsonArray.map { it.jsonObject }
+        assertTrue(playerMessages.isNotEmpty())
+        playerMessages.forEachIndexed { idx, expectedObj ->
+            val decoded = RecapBridge.decodePlayerMessage(expectedObj.toString())
+            assertNotNull("playerToHost[$idx] should decode", decoded)
+            val reencoded = RecapBridge.encodePlayerMessageJson(decoded!!)
+            assertEquals("playerToHost[$idx] round-trip mismatch", expectedObj, reencoded)
+        }
+    }
+
+    @Test
+    fun bridgeCanonicalSummaryNormalizationAndEscapingWork() {
+        val contract = fixture("recap-contract.json")
+        val now = parseEpochMs(contract.getValue("now").jsonPrimitive.content)
+        val periodId = contract.getValue("periodId").jsonPrimitive.content
+        val baseMeta = loadContractMeta(contract)
+        val portableMeta = baseMeta.mapValues { (key, value) ->
+            if (key == baseMeta.keys.first()) value.copy(source = "portable") else value
+        }
+        val sessions = loadContractSessions(contract)
+        val summary = buildRecap(sessions, periodId, { portableMeta[it] }, now)
+        val topArtistName = summary.top.artists.first().name
+        val portraitUrl = "https://lh3.googleusercontent.com/artist-portrait=w512-h512"
+
+        val canonical = RecapBridge.toCanonicalSummaryJson(
+            summary = summary,
+            artistPortraits = mapOf(topArtistName to portraitUrl),
+        )
+        assertTrue(RecapBridge.isValidSummaryJson(canonical))
+        assertEquals(summary.periodId, canonical.getValue("periodId").jsonPrimitive.content)
+        assertEquals("month", canonical.getValue("kind").jsonPrimitive.content)
+
+        val tracks = canonical.getValue("top").jsonObject.getValue("tracks").jsonArray
+        assertTrue(tracks.all { it.jsonObject.getValue("item") === JsonNull })
+        assertTrue(tracks.all {
+            val source = it.jsonObject.getValue("source").jsonPrimitive.content
+            source == "local" || source == "youtube"
+        })
+
+        val topArtistObj = canonical.getValue("top").jsonObject.getValue("artists").jsonArray.first().jsonObject
+        assertEquals(portraitUrl, topArtistObj.getValue("artwork").jsonPrimitive.content)
+
+        val dangerousMsg = RecapHostToPlayerMessage.ShareResult(
+            requestId = "req\"'\\\u2028\u2029",
+            ok = false,
+            error = "Err</script>\nline2",
+        )
+        val script = RecapBridge.buildReceiveScript(dangerousMsg)
+        assertTrue(script.startsWith("window.__OPENFY_RECAP__&&window.__OPENFY_RECAP__.receive(\""))
+        assertTrue(script.endsWith("\");"))
+        assertFalse(script.contains('\u2028'))
+        assertFalse(script.contains('\u2029'))
+    }
+
+    @Test
+    fun bridgeRejectsInvalidMessagesAndEnforcesSecurityRules() {
+        assertNull(RecapBridge.decodePlayerMessage("""{"protocol":2,"type":"ready"}"""))
+        assertNull(RecapBridge.decodePlayerMessage("""{"protocol":1,"type":"playbackPaused","paused":"true"}"""))
+        assertNull(RecapBridge.decodePlayerMessage("""{"protocol":1,"type":"close","reason":"hacked"}"""))
+        assertNull(RecapBridge.decodePlayerMessage("""{"protocol":1,"type":"sharePng","requestId":"1","slideId":"summary","filename":"a.png","title":"t","mime":"image/jpeg","base64":"AAAA"}"""))
+        assertNull(RecapBridge.decodeHostMessage("""{"protocol":1,"type":"setPaused","paused":true,"reason":"unknown"}"""))
+        assertNull(RecapBridge.decodeHostMessage("""{"protocol":1,"type":"command","command":{"type":"seekSlide","index":"1","settled":true}}"""))
+        assertEquals(
+            RecapCommand.SeekSlide(index = 2, settled = true, animateEntrance = false),
+            (RecapBridge.decodeHostMessage("""{"protocol":1,"type":"command","command":{"type":"seekSlide","index":2,"settled":true,"animateEntrance":false}}""") as RecapHostToPlayerMessage.Command).command,
+        )
+        assertEquals(
+            RecapPlayerToHostMessage.Ready,
+            RecapBridge.decodePlayerMessage("""{"protocol":1,"type":"ready"}"""),
+        )
+
+        val fixturePng = fixture("recap-bridge-contract.json")
+            .getValue("playerToHost").jsonArray
+            .map { it.jsonObject }
+            .first { it.getValue("type").jsonPrimitive.content == "sharePng" }
+            .getValue("base64").jsonPrimitive.content
+        val pngBytes = RecapShareSheet.decodePngBase64(fixturePng)
+        assertTrue(pngBytes.isNotEmpty())
+        assertEquals(0x89.toByte(), pngBytes[0])
+
+        val badPngRejected = runCatching { RecapShareSheet.decodePngBase64("aGVsbG8gd29ybGQ=") }.isFailure
+        assertTrue(badPngRejected)
+
+        assertEquals("evil.png", RecapShareSheet.sanitizeFilename("../../evil.png"))
+        assertEquals("card.png", RecapShareSheet.sanitizeFilename("..\\..\\dir\\card.png"))
+        assertEquals("openfy-resumen.png", RecapShareSheet.sanitizeFilename("a/b/.."))
+        assertEquals("openfy-resumen-2026.png", RecapShareSheet.sanitizeFilename("openfy-resumen-2026"))
+
+        assertTrue(RecapWebAssetHandler.isAllowedArtworkUrl("https://lh3.googleusercontent.com/abc=w512-h512".toHttpUrl()))
+        assertTrue(RecapWebAssetHandler.isAllowedArtworkUrl("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".toHttpUrl()))
+        assertTrue(RecapWebAssetHandler.isAllowedArtworkUrl("https://yt3.ggpht.com/avatar".toHttpUrl()))
+        assertFalse(RecapWebAssetHandler.isAllowedArtworkUrl("http://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".toHttpUrl()))
+        assertFalse(RecapWebAssetHandler.isAllowedArtworkUrl("https://evil.example.com/a.jpg".toHttpUrl()))
+        assertFalse(RecapWebAssetHandler.isAllowedArtworkUrl("https://ytimg.com.evil.com/a.jpg".toHttpUrl()))
+        assertFalse(RecapWebAssetHandler.isAllowedArtworkUrl("https://user:pass@i.ytimg.com/a.jpg".toHttpUrl()))
+        assertFalse(RecapWebAssetHandler.isAllowedArtworkUrl("https://i.ytimg.com:8443/a.jpg".toHttpUrl()))
+
+        assertTrue(RecapWebAssetHandler.isSafeFontName("Rubik[wght].ttf"))
+        assertTrue(RecapWebAssetHandler.isSafeFontName("nunito-900-latin.woff2"))
+        assertFalse(RecapWebAssetHandler.isSafeFontName("../secret.ttf"))
+        assertFalse(RecapWebAssetHandler.isSafeFontName("sub/font.ttf"))
+        assertTrue(RecapWebAssetHandler.isSafeMotionKey("youtube:dQw4w9WgXcQ"))
+        assertFalse(RecapWebAssetHandler.isSafeMotionKey("../secret.mp4"))
+        assertFalse(RecapWebAssetHandler.isSafeMotionKey("a/b.mp4"))
     }
 }

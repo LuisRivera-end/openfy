@@ -2,7 +2,7 @@
 
 > **Categoría:** Plataforma · Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente (actualizado con Motion UI) | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
 
-La aplicación de `desktop/Openfy.slnx` usa .NET 10, WinUI 3, MVVM, NAudio/WASAPI y Direct3D 11. No contiene un navegador ni WebView. Node/Nitro sigue siendo el único propietario de SQLite y sirve la PWA del iPhone. Arranca automáticamente al abrir Openfy.
+La aplicación de `desktop/Openfy.slnx` usa .NET 10, WinUI 3, MVVM, NAudio/WASAPI y Direct3D 11. El resto de la interfaz es 100 % WinUI 3 nativo sin navegador ni WebView, con la única excepción acotada y efímera de `WebView2` (incluido en Windows App SDK 2.6.5) exclusivamente para la superposición modal de «Tu resumen» (`Views/RecapWebViewHost.cs`, `Assets/RecapPlayer/`, `https://recap.openfy.local/`, `webView.Close()` al cerrar, carpeta de datos aislada en `<stateDir>/recap-webview` y `CapturePreviewAsync` mediante `CapturePreviewPngAsync` en `--recap-check`; ver [Tu resumen](../../system/recap.md)). Node/Nitro sigue siendo el único propietario de SQLite y sirve la PWA del iPhone. Arranca automáticamente al abrir Openfy.
 
 La interfaz comparte con la web la paleta, tipografía, navegación, portadas, héroes y proporciones del reproductor. Inicio, biblioteca por canciones/álbumes/artistas y Ajustes son páginas nativas; sidebar, reproductor y paneles usan acrílico con respaldo sólido. Consulta [criterios de fidelidad y revisión visual](native-design-parity.md).
 
