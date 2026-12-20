@@ -1,19 +1,16 @@
 import SwiftUI
 
-/// Persistent mini player docked directly above `OpenfyTabBar` across all four themes and iOS 17-26.
+/// Persistent mini player docked above or beside `OpenfyTabBar` across all four themes and iOS 17-26.
 /// Displays artwork, title/artist (or playback error), favorite heart, play/pause, next track,
 /// and a high-contrast progress bar (>= 2 pt) using the active theme's accent and surface material.
 struct MiniPlayerView: View {
+    let isCompact: Bool
     let onTap: () -> Void
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
     @Environment(\.openfyColors) private var colors
     @Environment(\.displayScale) private var displayScale
-
-    init(onTap: @escaping () -> Void) {
-        self.onTap = onTap
-    }
 
     private var hairline: CGFloat {
         1.0 / max(displayScale, 1.0)
@@ -32,6 +29,7 @@ struct MiniPlayerView: View {
     }
 
     private var containerCornerRadius: CGFloat {
+        if isCompact { return OpenfyShellMetrics.tabBarHeight / 2 }
         switch colors.style {
         case .classic, .glass:
             return colors.radii.player
@@ -55,29 +53,29 @@ struct MiniPlayerView: View {
     private func miniPlayerBody(for track: Track) -> some View {
         let shape = RoundedRectangle(cornerRadius: containerCornerRadius, style: .continuous)
 
+        let artworkSize: CGFloat = isCompact ? Theme.Size.miniArtwork : 40
+
         return VStack(spacing: 0) {
             HStack(spacing: Theme.Spacing.xxs) {
                 Button(action: onTap) {
-                    HStack(spacing: Theme.Spacing.sm) {
+                    HStack(spacing: isCompact ? 10 : Theme.Spacing.sm) {
                         ArtworkView(
                             source: track.artwork,
-                            resolution: .sized(40),
+                            resolution: .sized(Theme.Size.miniArtwork),
                             cornerRadius: artworkCornerRadius
                         )
-                        .frame(width: 40, height: 40)
+                        .frame(width: artworkSize, height: artworkSize)
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font((isCompact ? Font.footnote : Font.subheadline).weight(.semibold))
                                 .foregroundStyle(colors.text)
                                 .lineLimit(1)
 
                             subtitleView(for: track)
                         }
-
-                        Spacer(minLength: 0)
                     }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -92,16 +90,17 @@ struct MiniPlayerView: View {
                     playPauseButton
                     nextButton
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.leading, Theme.Spacing.sm)
+            .padding(.leading, isCompact ? 10 : Theme.Spacing.sm)
             .padding(.trailing, Theme.Spacing.xxs)
             .padding(.vertical, 5)
 
             progressTrack
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.bottom, 4)
+                .padding(.horizontal, isCompact ? 30 : Theme.Spacing.md)
+                .padding(.bottom, isCompact ? 3 : 4)
         }
-        .frame(minHeight: OpenfyShellMetrics.miniPlayerHeight)
+        .frame(minHeight: isCompact ? OpenfyShellMetrics.tabBarHeight : OpenfyShellMetrics.miniPlayerHeight)
         .openfyShellChrome(shape, interactive: true)
     }
 
