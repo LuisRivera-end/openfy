@@ -12,6 +12,7 @@ struct RecapStoryView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -71,29 +72,31 @@ struct RecapStoryView: View {
         Color(red: 9.0 / 255.0, green: 9.0 / 255.0, blue: 11.0 / 255.0)
     }
 
+    private var safeAreaReader: some View {
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            let rtl = layoutDirection == .rightToLeft
+            let measured = RecapSafeAreaInsets(
+                top: Double(insets.top),
+                bottom: Double(insets.bottom),
+                left: Double(rtl ? insets.trailing : insets.leading),
+                right: Double(rtl ? insets.leading : insets.trailing)
+            )
+            Color.clear
+                .onAppear { updateSafeArea(measured) }
+                .onChange(of: measured) { _, next in updateSafeArea(next) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         ZStack {
             backdropColor
                 .ignoresSafeArea()
 
             // Measure real window safe-area insets without shrinking the edge-to-edge WebView.
-            GeometryReader { proxy in
-                let measured = RecapSafeAreaInsets(
-                    top: Double(proxy.safeAreaInsets.top),
-                    bottom: Double(proxy.safeAreaInsets.bottom),
-                    left: Double(proxy.safeAreaInsets.left),
-                    right: Double(proxy.safeAreaInsets.right)
-                )
-                Color.clear
-                    .onAppear {
-                        updateSafeArea(measured)
-                    }
-                    .onChange(of: measured) { _, next in
-                        updateSafeArea(next)
-                    }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            safeAreaReader
 
             // Kept behind the WebView so touch exploration hits HTML buttons while XCUITest
             // waits for the engine to report each rendered slide identifier.
