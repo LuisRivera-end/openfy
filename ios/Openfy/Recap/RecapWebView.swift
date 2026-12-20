@@ -110,18 +110,6 @@ struct RecapWebView: UIViewRepresentable {
         let weakHandler = WeakScriptMessageHandler(delegate: coordinator)
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
-        // The custom scheme may finish navigating before WebKit executes its external script.
-        // Use the same bundled player at document end only if the normal bootstrap was missed.
-        if let url = Bundle.main.url(forResource: "recap-player", withExtension: "js", subdirectory: "recap-player"),
-           let source = try? String(contentsOf: url, encoding: .utf8) {
-            let bootstrap = """
-            if (!window.__OPENFY_RECAP__ && document.getElementById('recap-root')) {
-                \(source)
-            }
-            """
-            userContentController.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
-
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
         schemeHandler.exportAudio = exportAudio
         let configuration = WKWebViewConfiguration()
@@ -210,23 +198,16 @@ struct RecapWebView: UIViewRepresentable {
         var hasReceivedReady = false
         var currentSlideIndex = 0
         var startup: Task<Void, Never>?
-        private var retried = false
 
         func loadPlayer(in webView: WKWebView) {
             startup?.cancel()
             webView.load(URLRequest(url: RecapBridgeConstants.entryURL, cachePolicy: .reloadIgnoringLocalCacheData))
-            startup = Task { @MainActor [weak self, weak webView] in
-                try? await Task.sleep(nanoseconds: 12_000_000_000)
-                guard !Task.isCancelled, let self, let webView else { return }
-                if self.retried {
-                    self.onFailure("No se pudo iniciar el reproductor de tu resumen.")
-                    return
-                }
-                self.retried = true
-                self.hasReceivedReady = false
-                self.controller.detach(webView)
-                self.controller.attach(webView)
-                self.loadPlayer(in: webView)
+            // A cold WebContent process can pause before delivering the first script message.
+            // Keep the original navigation alive so a late first frame can still recover.
+            startup = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 40_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.onFailure("No se pudo iniciar el reproductor de tu resumen.")
             }
         }
 

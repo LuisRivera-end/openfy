@@ -137,15 +137,19 @@ final class RecapContractTests: XCTestCase {
             onFailure: { XCTFail($0) }
         )
         let host = UIHostingController(rootView: player)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let previousWindow = scene?.keyWindow
+        let window = scene.map { UIWindow(windowScene: $0) }
+            ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
             window.rootViewController = nil
+            previousWindow?.makeKey()
         }
         host.view.layoutIfNeeded()
-        await fulfillment(of: [firstSlide], timeout: 28)
+        await fulfillment(of: [firstSlide], timeout: 45)
         guard announced else { return }
         func findWebView(_ view: UIView) -> WKWebView? {
             if let web = view as? WKWebView { return web }

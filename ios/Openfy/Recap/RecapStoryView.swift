@@ -132,9 +132,21 @@ struct RecapStoryView: View {
 
             if let loadError {
                 errorFallbackView(message: loadError)
+            } else if activeSlideId == nil {
+                VStack(spacing: 20) {
+                    ProgressView("Preparando tu resumen…")
+                        .tint(Color(red: 0.82, green: 1, blue: 0.22))
+                        .foregroundStyle(.white)
+                    Button("Cerrar") { dismiss() }
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 80, minHeight: 44)
+                        .accessibilityIdentifier("openfy.recap.cancelLoading")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(backdropColor.ignoresSafeArea())
+            } else {
+                edgeAccessibilityControls
             }
-
-            edgeAccessibilityControls
         }
         .task(id: isReady) {
             guard isReady, !checkMode, NetworkReachability.shared.isOnline else { return }
@@ -250,6 +262,7 @@ struct RecapStoryView: View {
         case let .slideChanged(index, total, slideId, trackKey, contiguousDwellMs, announcement, cue, positionMs):
             currentSlideIndex = max(0, index)
             totalSlides = max(1, total)
+            loadError = nil
             activeSlideId = slideId
             currentAnnouncement = announcement
             if !announcement.isEmpty {
