@@ -87,17 +87,24 @@ final class NowPlaying {
     private func updateMotion() -> Bool {
         let enabled = (UserDefaults.standard.object(forKey: "openfy.animatedArtwork") as? Bool ?? true)
             && !UIAccessibility.isReduceMotionEnabled
+        let ambient = UserDefaults.standard.object(forKey: "openfy.ambientMotion") as? Bool ?? true
         let request = current.flatMap {
             NowPlayingMotion.selection(track: $0, enabled: enabled,
-                                       supported: Set(MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys))
+                                       supported: Set(MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys),
+                                       ambient: ambient)
         }
-        guard request != motion?.request else { return false }
+        let cover = ambient && request?.format == .tall ? current?.artwork : nil
+        guard request != motion?.request || cover != motion?.coverSource else { return false }
         motion?.cancel()
         motion = nil
         info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = nil
         info[MPNowPlayingInfoProperty1x1AnimatedArtwork] = nil
         if let request {
-            let source = NowPlayingMotion(request: request, library: library)
+            let source = NowPlayingMotion(request: request, library: library, coverSource: cover) { [weak self] in
+                await self?.artworkTask?.value
+                guard let self, self.artworkSource == cover, let image = self.artwork else { return nil }
+                return image.image(at: image.bounds.size)?.cgImage
+            }
             motion = source
             let key = request.format == .tall ? MPNowPlayingInfoProperty3x4AnimatedArtwork
                                               : MPNowPlayingInfoProperty1x1AnimatedArtwork

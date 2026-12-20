@@ -1,3 +1,5 @@
+import CoreGraphics
+import CryptoKit
 import Foundation
 
 /// The streaming budget excludes local and downloaded albums, matching the desktop cache.
@@ -5,7 +7,13 @@ actor MotionArtStore {
     /// MediaPlayer needs the local URL to stay readable until its artwork is replaced.
     final class Lease: Sendable {
         let key: String
-        init(_ request: MotionRequest) { key = request.cacheKey }
+        let ambientKey: String?
+        init(_ request: MotionRequest, cover: String? = nil) {
+            key = request.cacheKey
+            ambientKey = cover.map {
+                "ambient-v1-" + SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined()
+            }
+        }
     }
     private weak var nowPlaying: Lease?
     static let shared = MotionArtStore()
@@ -51,6 +59,31 @@ actor MotionArtStore {
         }
     }
 
+    func ambient(lease: Lease, cover: CGImage, songs: [SongRecord]) async -> URL? {
+        guard let key = lease.ambientKey, !Task.isCancelled else { return nil }
+        nowPlaying = lease
+        let url = root.appendingPathComponent(key + ".mp4")
+        if files.fileExists(atPath: url.path) {
+            try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+            return url
+        }
+        guard (retry[key] ?? .distantPast) <= Date() else { return nil }
+        let temporary = root.appendingPathComponent(UUID().uuidString + ".partial")
+        defer { try? files.removeItem(at: temporary) }
+        do {
+            try files.createDirectory(at: root, withIntermediateDirectories: true)
+            try await LockScreenAmbient(cover: cover).write(to: temporary)
+            try Task.checkCancellation()
+            try files.moveItem(at: temporary, to: url)
+            try trim(songs: songs, currentDownload: nil)
+            retry[key] = nil
+            return url
+        } catch {
+            if !Task.isCancelled { retry[key] = Date().addingTimeInterval(900) }
+            return nil
+        }
+    }
+
     func discard(_ url: URL) {
         guard url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,
               url.pathExtension == "mp4" else { return }
@@ -74,6 +107,7 @@ actor MotionArtStore {
         var protected = Set<String>()
         if let currentDownload { protected.insert(currentDownload) }
         if let nowPlaying { protected.insert(nowPlaying.key) }
+        if let ambientKey = nowPlaying?.ambientKey { protected.insert(ambientKey) }
         for song in songs where song.offlineReady || song.isLocal {
             guard let album = song.album else { continue }
             for artist in Set([song.artist] + song.artists) {

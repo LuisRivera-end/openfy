@@ -36,7 +36,7 @@ struct PlaybackAppearanceView: View {
 
                 Toggle(isOn: $animatedArtwork) {
                     if #available(iOS 26.0, *) {
-                        toggleLabel("Portada animada", detail: "Con Wi-Fi, muestra vídeos en artistas, álbumes, el reproductor y la pantalla de bloqueo.")
+                        toggleLabel("Portada animada", detail: "Descarga vídeos con Wi-Fi. En la pantalla de bloqueo, usa el movimiento ambiente si la portada es fija.")
                     } else {
                         toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
                     }

@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import UIKit
 import XCTest
 @testable import Openfy
 
@@ -43,8 +44,57 @@ final class MotionArtTests: XCTestCase {
         XCTAssertNil(NowPlayingMotion.selection(track: track, enabled: true, supported: []))
         let missing = Track(videoId: "two", title: "Song", artists: ["A"], album: nil, artwork: nil, duration: 10)
         XCTAssertNil(NowPlayingMotion.selection(track: missing, enabled: true, supported: [tall]))
+        let local = Track(videoId: "local", title: "Local", artists: [], album: nil, artwork: "/cover.jpg", duration: 10)
+        XCTAssertEqual(NowPlayingMotion.selection(track: local, enabled: true, supported: [tall])?.format, .tall)
+        XCTAssertNil(NowPlayingMotion.selection(track: local, enabled: true, supported: [tall], ambient: false))
         let source = NowPlayingMotion(request: request, library: nil)
         XCTAssertNotNil(source.artwork())
+    }
+
+    @MainActor
+    func testAmbientLoopMovesOnlyBehindTheStaticCoverAndReusesItsFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = Provider()
+        let store = MotionArtStore(root: root, provider: provider)
+        let request = MotionRequest(artist: "A", album: "Missing", format: .tall)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).image { context in
+            UIColor.systemRed.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 48, y: 0, width: 48, height: 96))
+            UIColor.systemGreen.setFill()
+            context.fill(CGRect(x: 0, y: 48, width: 48, height: 48))
+        }
+        let source = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
+        let asset = await source.asset(wifi: true)
+        let url = try XCTUnwrap(asset?.url)
+        XCTAssertEqual(asset?.preview.size, CGSize(width: 720, height: 960))
+        let movie = AVURLAsset(url: url)
+        let duration = try await movie.load(.duration)
+        XCTAssertEqual(duration.seconds, 8, accuracy: 0.1)
+        let audio = try await movie.loadTracks(withMediaType: .audio)
+        XCTAssertTrue(audio.isEmpty)
+        let generator = AVAssetImageGenerator(asset: movie)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let (first, _) = try await generator.image(at: .zero)
+        let (middle, _) = try await generator.image(at: CMTime(value: 4, timescale: 1))
+        func difference(in rect: CGRect) throws -> Double {
+            let a = try XCTUnwrap(AmbientCover.sample(try XCTUnwrap(first.cropping(to: rect))))
+            let b = try XCTUnwrap(AmbientCover.sample(try XCTUnwrap(middle.cropping(to: rect))))
+            let sum = zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+            return Double(sum) / Double(a.count)
+        }
+        XCTAssertGreaterThan(try difference(in: CGRect(x: 0, y: 0, width: 720, height: 120)), 4)
+        XCTAssertLessThan(try difference(in: CGRect(x: 120, y: 240, width: 480, height: 480)), 2)
+        let before = try url.resourceValues(forKeys: [.creationDateKey]).creationDate
+        let offline = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
+        let reused = await offline.asset(wifi: false)
+        XCTAssertEqual(reused?.url, url)
+        XCTAssertEqual(try url.resourceValues(forKeys: [.creationDateKey]).creationDate, before)
+        let calls = await provider.calls
+        XCTAssertEqual(calls, 1)
     }
 
     @MainActor
