@@ -8,11 +8,13 @@ import bridgeFixture from '../fixtures/recap-bridge-contract.json'
 import { isHostMessage, isPlayerMessage } from '../../recap-player/src/bridge/protocol'
 import { buildStorySlides, contiguousTrackDwellMs } from '../../recap-player/src/core/format'
 import { createRecapI18n } from '../../recap-player/src/core/i18n'
+import { score } from '../../recap-player/src/engine/score'
 import { buildSlideAnnouncement } from '../../recap-player/src/scenes'
 
 const fixtureSummary = bridgeFixture.summary as unknown as RecapSummary
 
 const REQUIRED_FONTS = [
+  'anton.woff2',
   'Rubik[wght].ttf',
   'inter_regular.ttf',
   'inter_medium.ttf',
@@ -53,6 +55,10 @@ describe('recap bridge protocol contract', () => {
     expect(isPlayerMessage({ protocol: 1, type: 'sharePng', requestId: 'x', mime: 'image/jpeg' })).toBe(false)
     expect(isPlayerMessage({ protocol: 1, type: 'close', reason: 'unknown' })).toBe(false)
     expect(isPlayerMessage(null)).toBe(false)
+    const block = bridgeFixture.playerToHost.find(m => m.type === 'shareChunk')
+    expect(isPlayerMessage({ ...block, offset: -1 })).toBe(false)
+    expect(isPlayerMessage({ ...block, offset: 1.5 })).toBe(false)
+    expect(isPlayerMessage({ ...block, base64: 'A'.repeat(524289) })).toBe(false)
   })
 })
 
@@ -94,6 +100,43 @@ describe('recap-player i18n and slide announcements', () => {
     expect(buildSlideAnnouncement(fixtureSummary, byId.get('streak')!, i18n)).toContain('9')
     expect(buildSlideAnnouncement(fixtureSummary, byId.get('discoveries')!, i18n)).toContain('7')
     expect(buildSlideAnnouncement(fixtureSummary, byId.get('summary')!, i18n)).toContain('2026')
+  })
+})
+
+describe('Recap soundtrack and chapter timing', () => {
+  it('keeps the same songs across each pair but changes the start point', () => {
+    const summary = structuredClone(fixtureSummary)
+    const lead = summary.top.tracks[0]!
+    const alternative = { key: 'alternative', title: 'B', artist: 'Aura Solar', album: 'Otro', genres: ['Synth pop'], plays: 11 }
+    summary.soundtrack = [
+      alternative,
+      { ...alternative, key: 'album', album: 'Horizonte', title: 'C', plays: 5 },
+      { ...alternative, key: 'other', artist: 'Luz', title: 'D', plays: 19 },
+    ]
+    const chapters = score(summary)
+    expect(chapters).toHaveLength(14)
+    expect(chapters.map(chapter => chapter.trackKey).slice(0, 9)).toEqual([
+      'other', 'other', lead.key, lead.key, 'alternative', 'alternative', 'album', 'album', 'alternative',
+    ])
+    for (const i of [0, 2, 4, 6]) expect(chapters[i]!.cue).not.toBe(chapters[i+1]!.cue)
+    expect(chapters[12]!.trackKey).toBe(summary.discoveries.topNew[0]!.key)
+    expect(chapters[13]!.trackKey).toBe(lead.key)
+    expect(chapters[13]!.cue).not.toBe(chapters[2]!.cue)
+    expect(chapters[13]!.start + chapters[13]!.duration).toBe(104.75)
+  })
+
+  it('omits unsupported chapters and does not renumber the remaining cue points', () => {
+    const summary = structuredClone(fixtureSummary)
+    summary.habits.favoriteHour = null
+    summary.dataFrom = summary.from
+    expect(score(summary).some(p => p.id === 'discoveries' || p.id === 'hour')).toBe(false)
+    summary.decemberDiscoveries = { ...summary.discoveries, topNew: [{ ...summary.top.tracks[0]!, key: 'dec' }] }
+    const chapters = score(summary)
+    expect(chapters.find(p => p.id === 'discoveries')).toMatchObject({ slot: 12, cue: 430, trackKey: 'dec' })
+    expect(chapters.at(-1)).toMatchObject({ slot: 13, start: 89.65 })
+    const bonus = { ...summary.decemberDiscoveries, newTracks: 1 }
+    expect(buildSlideAnnouncement({ ...summary, discoveries: bonus }, chapters.at(-2)!, createRecapI18n('es-MX')))
+      .toBe('Lo nuevo de diciembre · 1 canción nueva')
   })
 })
 

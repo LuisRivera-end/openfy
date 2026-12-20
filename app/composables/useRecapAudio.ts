@@ -22,7 +22,8 @@ export interface RecapAudioController {
   muted: Ref<boolean>
   started: Ref<boolean>
   start: () => void
-  play: (trackKey: string | null, durationMs?: number) => Promise<void>
+  audioUrl: (key: string) => string | null
+  play: (trackKey: string | null, durationMs?: number, cue?: number, positionMs?: number) => Promise<void>
   pause: () => void
   resume: () => void
   stop: () => Promise<void>
@@ -217,6 +218,8 @@ export function useRecapAudio(): RecapAudioController {
   let isHoldPaused = false
   let currentGain = 0
   let lastRequestedDurationMs = 0
+  let ratio = SNIPPET_OFFSET_RATIO
+  let position = 0
 
   let playToken = 0
   let sessionToken = 0
@@ -459,7 +462,7 @@ export function useRecapAudio(): RecapAudioController {
     try {
       const dur = el.duration
       if (typeof dur === 'number' && Number.isFinite(dur) && dur > 0) {
-        el.currentTime = dur * SNIPPET_OFFSET_RATIO
+        el.currentTime = Math.min(Math.max(0, dur - lastRequestedDurationMs / 1000), dur * ratio) + position
         return true
       }
     } catch { /* Seek is ignored until metadata is ready. */ }
@@ -642,8 +645,11 @@ export function useRecapAudio(): RecapAudioController {
     try { el.load?.() } catch {}
   }
 
-  async function play(trackKey: string | null, durationMs?: number): Promise<void> {
-    if (trackKey !== null && trackKey === currentTrackKey && (status === 'pending' || status === 'playing')) {
+  async function play(trackKey: string | null, durationMs?: number, cue?: number, positionMs = 0): Promise<void> {
+    const restart = cue !== undefined
+    ratio = (cue ?? 350) / 1000
+    position = positionMs / 1000
+    if (!restart && trackKey !== null && trackKey === currentTrackKey && (status === 'pending' || status === 'playing')) {
       if (durationMs !== undefined) {
         lastRequestedDurationMs = Math.max(lastRequestedDurationMs, durationMs)
         if (status === 'pending') {
@@ -791,6 +797,7 @@ export function useRecapAudio(): RecapAudioController {
     muted,
     started,
     start,
+    audioUrl: key => metered.value && !downloads.records?.[key]?.assetId ? null : resolveTrackUrl(key),
     play,
     pause,
     resume,

@@ -57,6 +57,7 @@ import app.openfy.android.recap.RecapPlayerToHostMessage
 import app.openfy.android.recap.RecapSafeAreaInsets
 import app.openfy.android.recap.RecapShareSheet
 import app.openfy.android.recap.RecapSummary
+import app.openfy.android.recap.RecapExport
 import app.openfy.android.recap.RecapWebAssetHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,7 +96,10 @@ private class RecapWebViewHolder {
     fun send(msg: RecapHostToPlayerMessage) {
         val view = webView ?: return
         if (destroyed) return
-        view.evaluateJavascript(RecapBridge.buildReceiveScript(msg), null)
+        val script = RecapBridge.buildReceiveScript(msg)
+        view.post {
+            if (!destroyed && view === webView) view.evaluateJavascript(script, null)
+        }
     }
 
     fun onPause() {
@@ -202,7 +206,7 @@ internal fun RecapStoryOverlay(
     }
     val closing = remember { AtomicBoolean(false) }
     val webHolder = remember { RecapWebViewHolder() }
-    val assetHandler = remember(app) { RecapWebAssetHandler(app, app.http) }
+
 
     val audioPlayer = remember(app) {
         RecapAudioPlayer(
@@ -214,6 +218,15 @@ internal fun RecapStoryOverlay(
             resumeMain = { latestOnResumeMain() },
         )
     }
+
+    val assetHandler = remember(app, summary) {
+        val allowed = (summary.top.tracks + summary.discoveries.topNew + summary.decemberDiscoveries?.topNew.orEmpty()).map { it.key }.toSet() +
+            summary.soundtrack.map { it.key } + (summary.top.artists + summary.top.albums).mapNotNull { it.trackKey }
+        RecapWebAssetHandler(app, app.http, audioProvider = { key ->
+            if (key in allowed) audioPlayer.exportSource(key, latestSongMap[key]) else null
+        })
+    }
+    val export = remember { RecapExport(context) }
 
     fun closeOverlay() {
         if (!closing.compareAndSet(false, true)) return
@@ -255,7 +268,8 @@ internal fun RecapStoryOverlay(
 
             is RecapPlayerToHostMessage.SlideChanged -> {
                 val song = msg.trackKey?.let(latestSongMap::get)
-                audioPlayer.play(msg.trackKey, song, msg.contiguousDwellMs.takeIf { it > 0L })
+                audioPlayer.play(msg.trackKey, song, msg.contiguousDwellMs.takeIf { it > 0L }, msg.cue, msg.positionMs)
+                if (playerPaused || lifecyclePaused) audioPlayer.pause()
             }
 
             is RecapPlayerToHostMessage.PlaybackPaused -> {
@@ -290,6 +304,14 @@ internal fun RecapStoryOverlay(
                         )
                     }
                 }
+            }
+
+            is RecapPlayerToHostMessage.ShareChunk -> scope.launch(Dispatchers.Main.immediate) {
+                val result = runCatching { export.append(msg) }
+                if (!closing.get()) webHolder.send(RecapHostToPlayerMessage.ShareResult(
+                    requestId = msg.requestId, ok = result.isSuccess,
+                    error = if (result.isFailure) latestStrings.t("recap.states.shareError") else null,
+                ))
             }
 
             is RecapPlayerToHostMessage.SharePng -> {
@@ -391,6 +413,7 @@ internal fun RecapStoryOverlay(
         }
         lifecycle.addObserver(observer)
         onDispose {
+            export.close()
             closing.set(true)
             lifecycle.removeObserver(observer)
             jsBridge.dispose()

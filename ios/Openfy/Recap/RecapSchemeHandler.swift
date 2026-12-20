@@ -39,6 +39,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         "woff2": "font/woff2",
     ]
 
+    var exportAudio: (@MainActor (String, Int, Int) async throws -> Data)?
     private let bundle: Bundle
     private let artworkRootProvider: () -> URL?
     private let allowFixtureHost: Bool
@@ -115,6 +116,22 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             return
         }
 
+        if path == "/audio" {
+            let query = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func field(_ name: String) -> String { query.first { $0.name == name }?.value ?? "" }
+            guard let exportAudio, let cue = Int(field("cue")), (0...950).contains(cue),
+                  let ms = Int(field("ms")), (1...12000).contains(ms) else {
+                finish(key: key, status: 400, mimeType: "text/plain", data: Data(), requestURL: requestURL)
+                return
+            }
+            let songKey = field("key")
+            Task { @MainActor [weak self] in
+                let bytes = try? await exportAudio(songKey, cue, ms)
+                self?.finish(key: key, status: bytes == nil ? 404 : 200, mimeType: "audio/mp4",
+                             data: bytes ?? Data(), requestURL: requestURL)
+            }
+            return
+        }
         if path == "/artwork" {
             handleArtwork(key: key, requestURL: requestURL, headOnly: headOnly)
             return

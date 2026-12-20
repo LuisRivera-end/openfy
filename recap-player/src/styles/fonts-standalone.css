@@ -1,3 +1,4 @@
+@font-face { font-family: Anton; src: url("./fonts/anton.woff2") format("woff2"); font-display: swap; }
 /* Local font declarations for the self-contained native WebView bundle. */
 @font-face {
   font-family: "Rubik";

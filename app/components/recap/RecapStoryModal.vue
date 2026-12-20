@@ -53,6 +53,8 @@ let motionAbort: AbortController | null = null
 let motionGen = 0
 let lastTrackKey: string | null = null
 let lastDwellMs = 0
+let lastCue: number | undefined
+let lastPosition = 0
 let closing = false
 let reachedLastSlide = false
 
@@ -65,7 +67,7 @@ function startAudioFromGesture() {
 defineExpose({ startAudioFromGesture })
 
 function playCurrentAudio() {
-  return storyAudio.play(lastTrackKey, lastDwellMs || undefined)
+  return storyAudio.play(lastTrackKey, lastDwellMs || undefined, lastCue, lastPosition)
 }
 
 function syncAudioState() {
@@ -259,10 +261,12 @@ function onPlayerMessage(msg: RecapPlayerToHostMessage) {
       motionGen++
       lastTrackKey = msg.trackKey
       lastDwellMs = msg.contiguousDwellMs
+      lastCue = msg.cue
+      lastPosition = msg.positionMs ?? 0
       if (msg.index >= msg.total - 1 || msg.slideId === 'summary') {
         reachedLastSlide = true
       }
-      void storyAudio.play(msg.trackKey, msg.contiguousDwellMs || undefined)
+      void playCurrentAudio()
       if (controller?.getState().paused) {
         storyAudio.pause()
       }
@@ -291,6 +295,7 @@ function onPlayerMessage(msg: RecapPlayerToHostMessage) {
 
 const webAdapter: RecapHostAdapter = {
   send: onPlayerMessage,
+  audioUrl: key => storyAudio.audioUrl(key),
   resolveArtworkUrl: (raw, size) => artworkUrl(raw, size) ?? '',
   loadArtworkImage: (raw, size) => loadArtwork(raw, size),
 }

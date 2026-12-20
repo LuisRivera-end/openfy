@@ -49,6 +49,8 @@ public sealed record RecapTop(
     RecapGroup[] Albums,
     RecapGenre[] Genres);
 
+public sealed record RecapSong(string Key, string Title, string Artist, string Album, string[] Genres, int Plays);
+
 public sealed record RecapSummary(
     int Version,
     string PeriodId,
@@ -62,7 +64,10 @@ public sealed record RecapSummary(
     RecapTop Top,
     RecapHabits Habits,
     RecapDiscoveries Discoveries,
-    long GeneratedAt = 0);
+    long GeneratedAt = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecapSong[]? Soundtrack = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ArtistTracks = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecapDiscoveries? DecemberDiscoveries = null);
 
 public sealed record RecapPeriod(string Id, string Kind, bool Partial, long ListenedMs, int ActiveDays);
 
@@ -182,6 +187,7 @@ public static partial class RecapRules
 
     public static bool HasDiscoveries(RecapSummary summary)
     {
+        if (summary.DecemberDiscoveries?.TopNew.Length > 0) return true;
         if (IsFirstHistoryPeriod(summary)) return false;
         var d = summary.Discoveries;
         return d.NewTracks > 0 || d.NewArtists > 0 || d.TopNew.Length > 0;

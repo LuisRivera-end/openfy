@@ -25,6 +25,7 @@ import java.util.Locale
 internal class RecapWebAssetHandler(
     private val context: Context,
     baseHttpClient: OkHttpClient,
+    private val audioProvider: (String) -> java.io.InputStream? = { null },
     private val motionFileProvider: (String) -> File? = { null },
 ) {
     private val http: OkHttpClient = baseHttpClient.newBuilder()
@@ -78,6 +79,11 @@ internal class RecapWebAssetHandler(
             path == "/recap-player.js" -> serveAsset("recap-player/recap-player.js", "application/javascript", "utf-8")
             path == "/recap-player.css" -> serveAsset("recap-player/recap-player.css", "text/css", "utf-8")
             path.startsWith("/fonts/") -> serveFont(path.removePrefix("/fonts/"))
+            path == "/audio" -> {
+                val input = runCatching { audioProvider(uri.getQueryParameter("key").orEmpty()) }.getOrNull()
+                    ?: return errorResponse(404, "Not Found")
+                WebResourceResponse("application/octet-stream", null, 200, "OK", baseHeaders("no-store"), input)
+            }
             path == "/artwork" -> serveArtwork(uri)
             path == "/motion" -> serveMotion(uri)
             else -> errorResponse(404, "Not Found")

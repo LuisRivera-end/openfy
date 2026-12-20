@@ -131,6 +131,8 @@ data class RecapDiscoveries(
     val topNew: List<RecapTrack>,
 )
 
+data class RecapSong(val key: String, val title: String, val artist: String, val album: String, val genres: List<String>, val plays: Int)
+
 data class RecapSummary(
     val version: Int = 1,
     val periodId: String,
@@ -145,6 +147,9 @@ data class RecapSummary(
     val top: RecapTop,
     val habits: RecapHabits,
     val discoveries: RecapDiscoveries,
+    val soundtrack: List<RecapSong> = emptyList(),
+    val artistTracks: Int? = null,
+    val decemberDiscoveries: RecapDiscoveries? = null,
 )
 
 data class RecapPeriod(
@@ -633,7 +638,19 @@ fun buildRecap(
     val dataFrom = firstListeningDay(sessions)
     val hoursRounded = hoursMs.map { (it / 60_000.0).roundToInt() }
 
+    val candidates = ranked.filter { it.listenedMs > 0 }
+    val leader = artistGroups.firstOrNull()?.name
+    val artistSongs = candidates.filter { leader != null && resolvedMeta[it.key]?.artists?.contains(leader) == true }
+    val genre = genreList.firstOrNull()?.name
+    val selected = (candidates.take(24) + artistSongs.take(3) +
+        candidates.filter { genre != null && resolvedMeta[it.key]?.genres?.contains(genre) == true }.take(3) +
+        candidates.filter { it.album == albumGroups.firstOrNull()?.name }.take(3) +
+        candidates.sortedByDescending { it.plays }.take(2)).map { it.key }.toSet()
     return RecapSummary(
+        artistTracks = artistSongs.size,
+        soundtrack = candidates.filter { it.key in selected }.map {
+            RecapSong(it.key, it.title, it.artist, it.album.orEmpty(), resolvedMeta[it.key]?.genres.orEmpty(), it.plays)
+        },
         version = 1,
         periodId = periodId,
         kind = bounds.kind,
@@ -744,12 +761,16 @@ fun buildRecapFromLibrary(
             sessionEntryToRecapMeta(session.entryJson)?.let { fallbackMeta[session.trackKey] = it }
         }
     }
+    val resolve: (String) -> RecapTrackMeta? = { key -> songMap[key]?.let(::songToRecapMeta) ?: fallbackMeta[key] }
+    val december = if (periodId.length == 4) {
+        buildRecap(inputs, "$periodId-12", resolve, now).discoveries.takeIf { it.topNew.isNotEmpty() }
+    } else null
     val base = buildRecap(
         sessions = inputs,
         periodId = periodId,
-        resolve = { key -> songMap[key]?.let(::songToRecapMeta) ?: fallbackMeta[key] },
+        resolve = resolve,
         now = now,
-    )
+    ).copy(decemberDiscoveries = december)
     val realSessions = sessions.filter { !it.synthetic }
     if (realSessions.isEmpty()) return base
     val bounds = periodBounds(periodId)
@@ -825,6 +846,7 @@ fun isFirstHistoryPeriod(summary: RecapSummary): Boolean =
     summary.dataFrom != null && summary.dataFrom >= summary.from
 
 fun hasDiscoveries(summary: RecapSummary): Boolean {
+    if (summary.decemberDiscoveries?.topNew?.isNotEmpty() == true) return true
     if (isFirstHistoryPeriod(summary)) return false
     val d = summary.discoveries
     return d.newTracks > 0 || d.newArtists > 0 || d.topNew.isNotEmpty()

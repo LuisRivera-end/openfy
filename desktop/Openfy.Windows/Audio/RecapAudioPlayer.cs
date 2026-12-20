@@ -41,6 +41,7 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
     private string? currentTrackKey;
     private int playToken;
     private int lastRequestedDurationMs;
+    private double ratio = SnippetOffsetRatio, position;
     private long snippetStartedAtMs;
     private int snippetRemainingMs;
 
@@ -80,13 +81,15 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
         ui(() => StateChanged?.Invoke());
     }
 
-    public async Task PlayAsync(string? trackKey, int? durationMs = null)
+    public async Task PlayAsync(string? trackKey, int? durationMs = null, int? cue = null, int? positionMs = null)
     {
         if (disposed) return;
         await InitializeAsync();
 
         int requested = durationMs ?? 0;
-        if (trackKey != null && trackKey == currentTrackKey && activeSession != null && !activeSession.Faulted)
+        ratio = Math.Clamp(cue ?? 350, 0, 950) / 1000.0;
+        position = Math.Clamp(positionMs ?? 0, 0, 12000) / 1000.0;
+        if (cue == null && trackKey != null && trackKey == currentTrackKey && activeSession != null && !activeSession.Faulted)
         {
             if (durationMs.HasValue)
             {
@@ -289,7 +292,7 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
             double durationSec = reader.TotalTime.TotalSeconds;
             if (double.IsFinite(durationSec) && durationSec > 1.0)
             {
-                double startSec = Math.Clamp(durationSec * SnippetOffsetRatio, 0, Math.Max(0, durationSec - 1.0));
+                double startSec = Math.Clamp(durationSec * ratio, 0, Math.Max(0, durationSec - lastRequestedDurationMs / 1000.0)) + position;
                 try { reader.CurrentTime = TimeSpan.FromSeconds(startSec); } catch { }
             }
 
@@ -376,6 +379,33 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
             var mobile = await host.CallAsync<AssetPath>("resolveAsset", new { id = track.Mobile.Id });
             token.ThrowIfCancellationRequested();
             return (new MediaFoundationReader(mobile.Path, options), null);
+        }
+    }
+
+    internal async Task<byte[]> ExportClipAsync(string key, int cue, int durationMs, CancellationToken cancellation)
+    {
+        var (reader, network) = await OpenDecoderForTrackKeyAsync(key, cancellation);
+        using (network)
+        using (reader)
+        using (var memory = new MemoryStream())
+        {
+            double seconds = reader.TotalTime.TotalSeconds;
+            reader.CurrentTime = TimeSpan.FromSeconds(Math.Min(seconds * cue / 1000, Math.Max(0, seconds - durationMs / 1000.0)));
+            var format = reader.WaveFormat;
+            var buffer = new byte[format.BlockAlign * 4096];
+            int remaining = (int)(format.SampleRate * (durationMs / 1000.0)) * format.BlockAlign;
+            using (var writer = new WaveFileWriter(memory, format))
+            {
+                while (remaining > 0)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    int n = reader.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+                    if (n == 0) break;
+                    writer.Write(buffer, 0, n);
+                    remaining -= n;
+                }
+            }
+            return memory.ToArray();
         }
     }
 

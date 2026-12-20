@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.19.0",
+      "date": "2026-12-20",
+      "summary": "Tu Recap se convierte en una historia con la música que escuchaste.",
+      "items": [
+        { "type": "improved", "text": "Recorre tu año con tus canciones, artistas, discos y hábitos de escucha. Puedes ver las historias seguidas o saltar a tu favorita." },
+        { "type": "improved", "text": "Guarda una historia como imagen, GIF o vídeo con música. Elige entre dos tamaños de vídeo para guardar el Recap completo." }
+      ]
+    },
+    {
       "version": "0.18.8",
       "date": "2026-12-20",
       "summary": "Portadas animadas y fondo ambiente en la pantalla de bloqueo para iOS 26 y Android.",

@@ -76,7 +76,7 @@ public sealed record RecapSlideChangedMessage(
     string SlideId,
     string? TrackKey,
     int ContiguousDwellMs,
-    string Announcement)
+    string Announcement, int? Cue = null, int? PositionMs = null)
     : RecapPlayerToHostMessage("slideChanged");
 public sealed record RecapSeenMessage(string PeriodId) : RecapPlayerToHostMessage("seen");
 public sealed record RecapPlaybackPausedMessage(bool Paused) : RecapPlayerToHostMessage("playbackPaused");
@@ -90,6 +90,8 @@ public sealed record RecapSharePngMessage(
     string Mime,
     string Base64)
     : RecapPlayerToHostMessage("sharePng");
+public sealed record RecapShareChunkMessage(string RequestId, string Filename, int Offset, bool Last, string Base64)
+    : RecapPlayerToHostMessage("shareChunk");
 public sealed record RecapCloseMessage(string Reason) : RecapPlayerToHostMessage("close");
 public sealed record RecapErrorMessage(string Code, string Message) : RecapPlayerToHostMessage("error");
 
@@ -233,6 +235,7 @@ public static class RecapBridge
             RecapSeenMessage seen => seen.PeriodId is not null,
             RecapPlaybackPausedMessage => true,
             RecapRequestMotionArtMessage req => req.SlideId is not null,
+            RecapShareChunkMessage part => part.Offset >= 0 && part.Base64.Length <= 524288,
             RecapSharePngMessage png => png.RequestId is not null
                 && png.SlideId is not null
                 && png.Filename is not null
@@ -300,7 +303,10 @@ public static class RecapBridge
             RequireInt32(discEl, "newArtists"),
             ParseTracks(RequireArray(discEl, "topNew")));
 
-        var summary = new RecapSummary(version, periodId, kind, from, to, timezone, partial, dataFrom, totals, top, habits, discoveries, generatedAt);
+        var summary = new RecapSummary(version, periodId, kind, from, to, timezone, partial, dataFrom, totals, top, habits, discoveries, generatedAt,
+            el.TryGetProperty("soundtrack", out var songs) ? songs.Deserialize<RecapSong[]>(Json) : null,
+            el.TryGetProperty("artistTracks", out var count) ? count.GetInt32() : null,
+            el.TryGetProperty("decemberDiscoveries", out var december) ? december.Deserialize<RecapDiscoveries>(Json) : null);
         if (!IsValidSummary(summary))
             throw new JsonException("RecapSummary failed contract validation.");
         return summary;
@@ -760,7 +766,13 @@ internal sealed class RecapPlayerToHostMessageConverter : JsonConverter<RecapPla
                 RecapBridge.RequireString(el, "slideId"),
                 RecapBridge.RequireNullableString(el, "trackKey"),
                 RecapBridge.RequireInt32(el, "contiguousDwellMs"),
-                RecapBridge.RequireString(el, "announcement")),
+                RecapBridge.RequireString(el, "announcement"),
+                el.TryGetProperty("cue", out var cue) ? cue.GetInt32() : null,
+                el.TryGetProperty("positionMs", out var pos) ? pos.GetInt32() : null),
+            "shareChunk" => new RecapShareChunkMessage(
+                RecapBridge.RequireString(el, "requestId"), RecapBridge.RequireString(el, "filename"),
+                RecapBridge.RequireInt32(el, "offset"), RecapBridge.RequireBool(el, "last"),
+                RecapBridge.RequireString(el, "base64")),
             "seen" => new RecapSeenMessage(RecapBridge.RequireString(el, "periodId")),
             "playbackPaused" => new RecapPlaybackPausedMessage(RecapBridge.RequireBool(el, "paused")),
             "requestMotionArt" => new RecapRequestMotionArtMessage(
@@ -803,6 +815,15 @@ internal sealed class RecapPlayerToHostMessageConverter : JsonConverter<RecapPla
                 else writer.WriteString("trackKey", slide.TrackKey);
                 writer.WriteNumber("contiguousDwellMs", slide.ContiguousDwellMs);
                 writer.WriteString("announcement", slide.Announcement);
+                if (slide.Cue is int cue) writer.WriteNumber("cue", cue);
+                if (slide.PositionMs is int pos) writer.WriteNumber("positionMs", pos);
+                break;
+            case RecapShareChunkMessage part:
+                writer.WriteString("requestId", part.RequestId);
+                writer.WriteString("filename", part.Filename);
+                writer.WriteNumber("offset", part.Offset);
+                writer.WriteBoolean("last", part.Last);
+                writer.WriteString("base64", part.Base64);
                 break;
             case RecapSeenMessage seen:
                 writer.WriteString("periodId", seen.PeriodId);

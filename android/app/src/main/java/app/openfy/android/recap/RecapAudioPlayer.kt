@@ -50,6 +50,8 @@ internal class RecapAudioPlayer(
 
     private enum class Status { Idle, Pending, Playing, Failed }
 
+    private var ratio = OFFSET_RATIO
+    private var position = 0L
     private var player: ExoPlayer? = null
     private var muted = initialMuted
     private var pausedMainPlayer = false
@@ -178,7 +180,7 @@ internal class RecapAudioPlayer(
             ?: currentSong?.duration?.takeIf { it > 0L }
             ?: return
         seekApplied = true
-        val target = (dur * OFFSET_RATIO).roundToLong().coerceIn(0L, (dur - 1_000L).coerceAtLeast(0L))
+        val target = (dur * ratio).roundToLong().coerceIn(0L, (dur - lastRequestedDurationMs).coerceAtLeast(0L)) + position
         if (target > 0L) {
             engine.seekTo(target)
         }
@@ -245,6 +247,13 @@ internal class RecapAudioPlayer(
         }
     }
 
+    @OptIn(UnstableApi::class)
+    fun exportSource(key: String, song: Song?): java.io.InputStream? {
+        val media = resolveMediaItem(key, song)?.localConfiguration ?: return null
+        val spec = androidx.media3.datasource.DataSpec.Builder().setUri(media.uri).setKey(media.customCacheKey).build()
+        return androidx.media3.datasource.DataSourceInputStream(app.audioFactory.createDataSource(), spec)
+    }
+
     private fun resolveMediaItem(trackKey: String, song: Song?): MediaItem? {
         if (song == null) return null
         if (song.source == "local") {
@@ -283,7 +292,7 @@ internal class RecapAudioPlayer(
         val knownDuration = song?.duration?.takeIf { it > 0L }
         val initialPos = if (knownDuration != null) {
             seekApplied = true
-            (knownDuration * OFFSET_RATIO).roundToLong().coerceIn(0L, (knownDuration - 1_000L).coerceAtLeast(0L))
+            (knownDuration * ratio).roundToLong().coerceIn(0L, (knownDuration - lastRequestedDurationMs).coerceAtLeast(0L)) + position
         } else 0L
         engine.setMediaItem(item, initialPos)
         engine.prepare()
@@ -309,8 +318,10 @@ internal class RecapAudioPlayer(
         status = Status.Idle
     }
 
-    fun play(trackKey: String?, song: Song?, durationMs: Long?) {
-        if (trackKey != null && trackKey == currentTrackKey && (status == Status.Pending || status == Status.Playing)) {
+    fun play(trackKey: String?, song: Song?, durationMs: Long?, cue: Int? = null, positionMs: Int? = null) {
+        ratio = (cue ?: 350).coerceIn(0, 950) / 1000.0
+        position = (positionMs ?: 0).coerceIn(0, 12000).toLong()
+        if (cue == null && trackKey != null && trackKey == currentTrackKey && (status == Status.Pending || status == Status.Playing)) {
             if (durationMs != null) {
                 lastRequestedDurationMs = maxOf(lastRequestedDurationMs, durationMs)
                 if (status == Status.Pending) {

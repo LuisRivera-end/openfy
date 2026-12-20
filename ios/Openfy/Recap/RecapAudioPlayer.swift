@@ -40,6 +40,8 @@ final class RecapAudioPlayer {
     private let disabled: Bool
     private weak var mainPlayback: PlaybackController?
 
+    private var ratio = RecapAudioPlayer.startOffsetRatio
+    private var position: Double = 0
     private var player: AVPlayer?
     private var itemStatusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
@@ -96,10 +98,12 @@ final class RecapAudioPlayer {
 
     // MARK: - Public API
 
-    func play(trackKey: String?, song: SongRecord?, durationSeconds: TimeInterval?) {
+    func play(trackKey: String?, song: SongRecord?, durationSeconds: TimeInterval?, cue: Int? = nil, positionMs: Int? = nil) {
         guard !disabled else { return }
 
-        if let trackKey, trackKey == currentTrackKey, status == .pending || status == .playing {
+        ratio = Double(max(0, min(950, cue ?? 350))) / 1000
+        position = Double(max(0, min(12000, positionMs ?? 0))) / 1000
+        if cue == nil, let trackKey, trackKey == currentTrackKey, status == .pending || status == .playing {
             if let durationSeconds, durationSeconds > 0 {
                 lastRequestedDuration = max(lastRequestedDuration, durationSeconds)
                 if status == .pending {
@@ -342,6 +346,29 @@ final class RecapAudioPlayer {
         return asset
     }
 
+    func exportClip(key: String, song: SongRecord?, cue: Int, durationMs: Int) async throws -> Data {
+        guard let asset = resolveAsset(trackKey: key, song: song),
+              let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw URLError(.fileDoesNotExist)
+        }
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else { throw URLError(.cannotDecodeContentData) }
+        let length = Double(durationMs) / 1000
+        let start = min(max(0, duration - length), duration * Double(cue) / 1000)
+        session.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48000),
+                                        duration: CMTime(seconds: length, preferredTimescale: 48000))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        if #available(iOS 18, *) {
+            try await session.export(to: url, as: .m4a)
+        } else {
+            session.outputURL = url
+            session.outputFileType = .m4a
+            await session.export()
+        }
+        return try Data(contentsOf: url)
+    }
+
     private func startTrackPlayback(trackKey: String, song: SongRecord?, token: UInt64) {
         guard !disabled, !muted else { return }
         guard let asset = resolveAsset(trackKey: trackKey, song: song) else {
@@ -428,8 +455,8 @@ final class RecapAudioPlayer {
     }
 
     private func clampedStartOffset(for durationSeconds: Double) -> Double {
-        let maxOffset = max(0, durationSeconds - 1.0)
-        return min(maxOffset, max(0, durationSeconds * Self.startOffsetRatio))
+        let maxOffset = max(0, durationSeconds - lastRequestedDuration)
+        return min(maxOffset, max(0, durationSeconds * ratio)) + position
     }
 
     private func handleTimeControlStatus(_ controlStatus: AVPlayer.TimeControlStatus) {

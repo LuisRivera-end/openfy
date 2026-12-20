@@ -96,6 +96,8 @@ sealed interface RecapPlayerToHostMessage {
         val trackKey: String?,
         val contiguousDwellMs: Long,
         val announcement: String,
+        val cue: Int? = null,
+        val positionMs: Int? = null,
     ) : RecapPlayerToHostMessage
 
     data class Seen(val periodId: String) : RecapPlayerToHostMessage
@@ -105,6 +107,8 @@ sealed interface RecapPlayerToHostMessage {
         val slideId: String,
         val trackKey: String?,
     ) : RecapPlayerToHostMessage
+
+    data class ShareChunk(val requestId: String, val filename: String, val offset: Int, val last: Boolean, val base64: String) : RecapPlayerToHostMessage
 
     data class SharePng(
         val requestId: String,
@@ -142,6 +146,24 @@ object RecapBridge {
         summary: RecapSummary,
         artistPortraits: Map<String, String> = emptyMap(),
     ): JsonObject = buildJsonObject {
+        summary.decemberDiscoveries?.let { december ->
+            put("decemberDiscoveries", buildJsonObject {
+                put("newTracks", december.newTracks)
+                put("newArtists", december.newArtists)
+                put("topNew", buildJsonArray { december.topNew.forEach { add(trackToJson(it)) } })
+            })
+        }
+        summary.artistTracks?.let { put("artistTracks", it) }
+        if (summary.soundtrack.isNotEmpty()) put("soundtrack", buildJsonArray {
+            summary.soundtrack.forEach { song -> add(buildJsonObject {
+                put("key", song.key)
+                put("title", song.title)
+                put("artist", song.artist)
+                put("album", song.album)
+                put("plays", song.plays)
+                put("genres", buildJsonArray { song.genres.forEach { add(JsonPrimitive(it)) } })
+            }) }
+        })
         put("version", summary.version)
         put("periodId", summary.periodId)
         put("kind", if (summary.kind == RecapKind.Month) "month" else "year")
@@ -350,6 +372,16 @@ object RecapBridge {
                 putNullableString("trackKey", msg.trackKey)
                 put("contiguousDwellMs", msg.contiguousDwellMs)
                 put("announcement", msg.announcement)
+                msg.cue?.let { put("cue", it) }
+                msg.positionMs?.let { put("positionMs", it) }
+            }
+            is RecapPlayerToHostMessage.ShareChunk -> {
+                put("type", "shareChunk")
+                put("requestId", msg.requestId)
+                put("filename", msg.filename)
+                put("offset", msg.offset)
+                put("last", msg.last)
+                put("base64", msg.base64)
             }
 
             is RecapPlayerToHostMessage.Seen -> {
@@ -412,7 +444,14 @@ object RecapBridge {
                 val trackKey = obj.nullableStrictString("trackKey") ?: return null
                 val dwellMs = obj.strictLong("contiguousDwellMs") ?: return null
                 val announcement = obj.strictString("announcement") ?: return null
-                RecapPlayerToHostMessage.SlideChanged(index, total, slideId, trackKey.value, dwellMs, announcement)
+                RecapPlayerToHostMessage.SlideChanged(index, total, slideId, trackKey.value, dwellMs, announcement, obj.strictInt("cue"), obj.strictInt("positionMs"))
+            }
+            "shareChunk" -> {
+                RecapPlayerToHostMessage.ShareChunk(
+                    obj.strictString("requestId") ?: return null, obj.strictString("filename") ?: return null,
+                    obj.strictInt("offset")?.takeIf { it >= 0 } ?: return null, obj.strictBoolean("last") ?: return null,
+                    obj.strictString("base64")?.takeIf { it.length <= 524288 } ?: return null,
+                )
             }
 
             "seen" -> {

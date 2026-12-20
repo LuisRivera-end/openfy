@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openfy.android.data.ListeningRow
+import app.openfy.android.data.ListeningSessionRow
 import app.openfy.android.data.Song
 import app.openfy.android.recap.RecapArtistPhotos
 import app.openfy.android.ui.LanguagePref
@@ -230,6 +231,12 @@ class RecapQaTest {
             ListeningRow("2026-08-30:youtube:m7T4bW9cQ8X", "youtube:m7T4bW9cQ8X", "2026-08-30", 3_300_000L, 20, 1788080000000L),
         )
         rows.forEach { dao.putListening(it) }
+        // Daily totals do not contain an hour. Seed one non-synthetic session for the clock.
+        dao.upsertSession(ListeningSessionRow(
+            id = "recap-qa-hour", deviceId = "recap-qa", sequence = 1, syncedSequence = 1,
+            trackKey = "youtube:6aP43B7N5yA", entryJson = "{}", startedAt = 1785750000000L,
+            updatedAt = 1785750180000L, listenedMs = 180000L, daysJson = """{"2026-08-03":180000}""",
+        ))
     }
 
     @Test
@@ -259,6 +266,10 @@ class RecapQaTest {
             compose.onAllNodesWithText("Tu resumen 2026").fetchSemanticsNodes().isNotEmpty()
         }
         settle(2_000)
+        if (compose.onAllNodesWithText("Entendido").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Entendido").performClick()
+            settle(600)
+        }
         compose.onNodeWithText("Tu resumen 2026").performScrollTo().assertExists()
         settle(500)
         capture(outDir, "01-home-new")
@@ -325,22 +336,13 @@ class RecapQaTest {
         )
 
         val slideSpecs = listOf(
-            "02-intro" to "Tu 2026 en Openfy",
-            "03-minutes" to "Tu tiempo con la música",
-            "04-topTrack" to "La que más repetiste",
-            "05-topTracks" to "Tus 5 canciones",
-            "06-topArtist" to "Tu artista del año",
-            "07-topArtists" to "Tus 5 artistas del año",
-            "08-topAlbum" to "Tu disco del año",
-            "09-topAlbums" to "Tus 5 discos del año",
-            "10-topGenres" to "marcó el tono",
-            "11-weekday" to "fueron tu día",
-            "12-streak" to "Tu racha sin pausa",
-            "13-discoveries" to "Lo nuevo que llegó",
-            "14-summary" to "Así sonó 2026",
+            "02-intro", "03-minutes", "04-topTrack", "05-topTracks", "06-topArtist",
+            "07-topArtists", "08-topAlbum", "09-topAlbums", "10-topGenres", "11-hour",
+            "12-weekday", "13-streak", "14-discoveries", "15-summary",
         )
 
-        slideSpecs.forEachIndexed { idx, (name, expectedSub) ->
+        slideSpecs.forEachIndexed { idx, name ->
+            val expectedSub = name.substringAfter('-')
             evalJsString(
                 webView,
                 "window.__OPENFY_RECAP__.receive({protocol:1,type:'command',command:{type:'seekSlide',index:$idx,settled:true,animateEntrance:false}})",
@@ -350,9 +352,9 @@ class RecapQaTest {
             while (System.currentTimeMillis() < deadline) {
                 val sceneText = evalJsString(
                     webView,
-                    "(document.querySelector('.rc-scene-layer') || {}).innerText || ''",
+                    "document.querySelector('canvas[data-slide]')?.dataset.slide || ''",
                 )
-                if (sceneText.contains(expectedSub, ignoreCase = false)) {
+                if (sceneText == expectedSub) {
                     matched = true
                     break
                 }
@@ -363,17 +365,67 @@ class RecapQaTest {
             settle(waitMs)
             val visible = evalJsRaw(webView, """
                 (() => {
-                  const scene = document.querySelector('.rc-scene-layer')
+                  const scene = document.querySelector('canvas[data-slide]')
                   const rect = scene?.getBoundingClientRect()
-                  const title = scene?.querySelector('h1')
+                  const title = document.querySelector('.rc-scene-layer h1')
                   return Boolean(rect && rect.width > 0 && rect.height > 0 &&
                     rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight &&
                     getComputedStyle(scene).visibility === 'visible' &&
+                    scene.width === 1080 && scene.height === 1920 && scene.getAttribute('aria-label') &&
                     title && getComputedStyle(title).visibility === 'visible' && Number(getComputedStyle(title).opacity) > 0)
                 })()
             """.trimIndent())
             check(visible == "true") { "Slide $name had no visible area in WebView" }
             capture(outDir, name)
+        }
+
+        if (args.getString("recapExports") == "true") {
+            // Exercise the device codecs and Downloads bridge without streaming the fixture IDs.
+            evalJsRaw(webView, """
+                (() => {
+                  const original = window.fetch.bind(window)
+                  const wave = new ArrayBuffer(44 + 16000), view = new DataView(wave)
+                  const tag = (i, s) => [...s].forEach((c, j) => view.setUint8(i+j, c.charCodeAt(0)))
+                  tag(0,'RIFF'); tag(8,'WAVE'); tag(12,'fmt '); tag(36,'data')
+                  view.setUint32(4, wave.byteLength - 8, true); view.setUint32(16,16,true)
+                  view.setUint16(20,1,true); view.setUint16(22,1,true)
+                  view.setUint32(24,8000,true); view.setUint32(28,16000,true)
+                  view.setUint16(32,2,true); view.setUint16(34,16,true); view.setUint32(40,16000,true)
+                  for (let i=0; i<8000; i++) view.setInt16(44+i*2, 4096*Math.sin(i*440*Math.PI/4000), true)
+                  window.fetch = (url, ...rest) => String(url).startsWith('/audio?')
+                    ? Promise.resolve(new Response(wave)) : original(url, ...rest)
+                  document.querySelectorAll('.rowSave')[5].click()
+                  return true
+                })()
+            """.trimIndent())
+            waitForJs(webView, "document.querySelectorAll('#saveSheet[open] [data-format]').length === 5", 8_000L)
+            settle(400)
+            capture(outDir, "17-downloads")
+            evalJsRaw(webView, """
+                (async () => {
+                  const video = typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({
+                    codec:'avc1.42002a', width:1080, height:1920, bitrate:6300000, framerate:60, latencyMode:'quality'
+                  })).supported
+                  const audio = async codec => typeof AudioEncoder !== 'undefined' && (await AudioEncoder.isConfigSupported({
+                    codec, numberOfChannels:2, sampleRate:48000, bitrate:160000
+                  })).supported
+                  const vp9 = typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({
+                    codec:'vp09.00.41.08', width:1080, height:1920, bitrate:6300000, framerate:60, latencyMode:'quality'
+                  })).supported
+                  window.recapCodecs = JSON.stringify({video, vp9, aac:await audio('mp4a.40.2'), opus:await audio('opus')})
+                })()
+            """.trimIndent())
+            waitForJs(webView, "typeof window.recapCodecs === 'string'", 8_000L)
+            File(outDir, "codecs.json").writeText(evalJsString(webView, "window.recapCodecs"))
+            for (format in listOf("png", "gif", "mp4")) {
+                evalJsRaw(webView, "document.querySelector('[data-format=$format]').click()")
+                waitForJs(webView, "!document.querySelector('[data-format=$format]').disabled", 150_000L)
+                val status = evalJsString(webView, "document.querySelector('#saveStatus').textContent")
+                check(status.startsWith("Archivo preparado")) {
+                    "Failed to export $format in Android WebView: $status"
+                }
+            }
+            evalJsRaw(webView, "document.querySelector('#dismiss').click()")
         }
 
         // Close story via WebView close button -> home card should now show "Volver a ver"
@@ -403,20 +455,13 @@ class RecapQaTest {
     }
 
     private fun waitForWebView(timeoutMs: Long): WebView {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val found = AtomicReference<WebView?>(null)
-            val latch = CountDownLatch(1)
-            compose.activity.runOnUiThread {
-                found.set(findWebView(compose.activity.window.decorView))
-                latch.countDown()
-            }
-            latch.await(2, TimeUnit.SECONDS)
-            found.get()?.let { return it }
-            compose.waitForIdle()
-            Thread.sleep(100L)
+        val found = AtomicReference<WebView?>(null)
+        // Let Compose advance its frame clock while the AndroidView is being mounted.
+        compose.waitUntil(timeoutMs) {
+            main { found.set(findWebView(compose.activity.window.decorView)) }
+            found.get() != null
         }
-        error("Recap WebView did not attach within ${timeoutMs}ms")
+        return checkNotNull(found.get())
     }
 
     private fun findWebView(view: View): WebView? {

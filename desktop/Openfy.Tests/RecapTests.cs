@@ -237,6 +237,11 @@ public sealed class RecapTests
                 Assert.Equal("es-MX", init.Payload.Locale);
                 Assert.NotNull(init.Payload.SafeArea);
                 Assert.NotNull(init.Payload.Capabilities);
+                var bonus = init.Payload.Summary with { DecemberDiscoveries = parsedSummaryMsg.Summary.Discoveries };
+                var message = new RecapUpdateSummaryMessage(bonus);
+                var update = Assert.IsType<RecapUpdateSummaryMessage>(
+                    RecapBridge.ParseHostMessage(RecapBridge.SerializeHostMessage(message)));
+                Assert.Equal(parsedSummaryMsg.Summary.Discoveries.TopNew[0].Key, update.Summary.DecemberDiscoveries!.TopNew[0].Key);
             }
             if (parsed is RecapMotionResolvedMessage motion)
             {

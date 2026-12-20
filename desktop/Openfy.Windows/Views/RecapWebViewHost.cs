@@ -44,6 +44,9 @@ internal sealed partial class RecapWebViewHost : IDisposable
     private TaskCompletionSource<RecapSlideChangedMessage>? pendingSlideWaiter;
     private int pendingSlideExpectedIndex = -1;
     private bool disposed;
+    private readonly CancellationTokenSource lifetime = new();
+    private FileStream? export;
+    private string? exportName;
     private bool ready;
     private bool initialized;
 
@@ -256,6 +259,8 @@ internal sealed partial class RecapWebViewHost : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        lifetime.Cancel();
+        export?.Dispose();
         readyTcs.TrySetResult(false);
         pendingSlideWaiter?.TrySetCanceled();
         pendingSlideWaiter = null;
@@ -426,7 +431,7 @@ internal sealed partial class RecapWebViewHost : IDisposable
                 if (pendingSlideWaiter is { } waiter && (pendingSlideExpectedIndex < 0 || slide.Index == pendingSlideExpectedIndex))
                     waiter.TrySetResult(slide);
                 if (!checkMode)
-                    _ = model.RecapAudio.PlayAsync(slide.TrackKey, slide.ContiguousDwellMs > 0 ? slide.ContiguousDwellMs : null);
+                    _ = model.RecapAudio.PlayAsync(slide.TrackKey, slide.ContiguousDwellMs > 0 ? slide.ContiguousDwellMs : null, slide.Cue, slide.PositionMs);
                 break;
 
             case RecapPlaybackPausedMessage paused:
@@ -449,6 +454,9 @@ internal sealed partial class RecapWebViewHost : IDisposable
                 _ = ResolveMotionArtAsync(req);
                 break;
 
+            case RecapShareChunkMessage chunk:
+                _ = SaveChunkAsync(chunk);
+                break;
             case RecapSharePngMessage png:
                 _ = HandleSharePngAsync(png);
                 break;
@@ -516,7 +524,7 @@ internal sealed partial class RecapWebViewHost : IDisposable
     {
         if (trackKey.StartsWith("youtube:", StringComparison.Ordinal))
         {
-            var match = summary.Top.Tracks.Concat(summary.Discoveries.TopNew)
+            var match = summary.Top.Tracks.Concat(summary.Discoveries.TopNew).Concat(summary.DecemberDiscoveries?.TopNew ?? [])
                 .FirstOrDefault(t => t.Key == trackKey);
             if (match == null || string.IsNullOrWhiteSpace(match.Artist) || string.IsNullOrWhiteSpace(match.Album))
                 return null;
@@ -525,6 +533,48 @@ internal sealed partial class RecapWebViewHost : IDisposable
         if (Guid.TryParse(trackKey, out _))
             return new { source = "local", trackId = trackKey };
         return null;
+    }
+
+    private async Task SaveChunkAsync(RecapShareChunkMessage part)
+    {
+        try
+        {
+            if (!Regex.IsMatch(part.Filename, @"^Openfy-[a-zA-Z0-9-]{1,80}\.(mp4|gif|png)$"))
+                throw new InvalidDataException();
+            var bytes = Convert.FromBase64String(part.Base64);
+            if (part.Offset == 0)
+            {
+                export?.Dispose();
+                exportName = part.Filename;
+                export = new FileStream(Path.GetTempFileName(), FileMode.Truncate, FileAccess.ReadWrite, FileShare.None,
+                    65536, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+            }
+            if (export == null || exportName != part.Filename || export.Position != part.Offset ||
+                export.Position + bytes.Length > 192 * 1024 * 1024) throw new InvalidDataException();
+            await export.WriteAsync(bytes, lifetime.Token);
+            if (part.Last)
+            {
+                using var source = export;
+                export = null;
+                source.Position = 0;
+                var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(part.Filename) };
+                string ext = Path.GetExtension(part.Filename);
+                picker.FileTypeChoices.Add(ext[1..].ToUpperInvariant(), [ext]);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowsIntegration.Handle(window));
+                var file = await picker.PickSaveFileAsync();
+                if (file == null || disposed) throw new OperationCanceledException();
+                await using var output = await file.OpenStreamForWriteAsync();
+                output.SetLength(0);
+                await source.CopyToAsync(output, lifetime.Token);
+            }
+            PostMessage(new RecapShareResultMessage(part.RequestId, Ok: true));
+        }
+        catch (Exception)
+        {
+            export?.Dispose();
+            export = null;
+            if (!disposed) PostMessage(new RecapShareResultMessage(part.RequestId, Ok: false, Error: I18n.T("recap.states.shareError")));
+        }
     }
 
     private async Task HandleSharePngAsync(RecapSharePngMessage message)
@@ -576,6 +626,23 @@ internal sealed partial class RecapWebViewHost : IDisposable
             if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var uri))
             {
                 args.Response = core.Environment.CreateWebResourceResponse(null, 400, "Bad Request", "Content-Type: text/plain");
+                return;
+            }
+
+            if (uri.AbsolutePath == "/audio" && uri.Host == VirtualHost)
+            {
+                var query = ParseQuery(uri.Query);
+                if (!query.TryGetValue("key", out var key) ||
+                    !(summary.Top.Tracks.Concat(summary.Discoveries.TopNew).Concat(summary.DecemberDiscoveries?.TopNew ?? []).Any(t => t.Key == key) ||
+                      summary.Soundtrack?.Any(t => t.Key == key) == true ||
+                      summary.Top.Artists.Concat(summary.Top.Albums).Any(t => t.TrackKey == key)) ||
+                    !int.TryParse(query.GetValueOrDefault("cue"), out int cue) || cue is < 0 or > 950 ||
+                    !int.TryParse(query.GetValueOrDefault("ms"), out int ms) || ms is < 1 or > 12000)
+                    throw new InvalidDataException();
+                var data = await Task.Run(() => model.RecapAudio.ExportClipAsync(key, cue, ms, lifetime.Token));
+                var stream = await ToRandomAccessStreamAsync(data);
+                if (!disposed && core != null)
+                    args.Response = core.Environment.CreateWebResourceResponse(stream, 200, "OK", "Content-Type: audio/wav\r\nCache-Control: no-store");
                 return;
             }
 

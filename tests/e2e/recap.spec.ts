@@ -186,13 +186,13 @@ test('shows the artist and album stories in order', async ({ page }) => {
   await expect(dialog.locator('[aria-live="polite"]')).toContainText('Tu artista del año')
   await page.keyboard.press('ArrowRight')
   await expect(progress).toHaveAttribute('aria-valuenow', '6')
-  await expect(dialog.getByRole('heading', { level: 1 })).toHaveText('Tus 5 artistas del año')
+  await expect(dialog.locator('.announce')).toContainText('Tus 5 artistas del año')
   await page.keyboard.press('ArrowRight')
   await expect(progress).toHaveAttribute('aria-valuenow', '7')
   await expect(dialog.locator('[aria-live="polite"]')).toContainText('Tu disco del año')
   await page.keyboard.press('ArrowRight')
   await expect(progress).toHaveAttribute('aria-valuenow', '8')
-  await expect(dialog.getByRole('heading', { level: 1 })).toHaveText('Tus 5 discos del año')
+  await expect(dialog.locator('.announce')).toContainText('Tus 5 discos del año')
 })
 
 test('reduced motion shows the artist spotlight directly in its final state', async ({ page }) => {
@@ -202,11 +202,17 @@ test('reduced motion shows the artist spotlight directly in its final state', as
   await page.getByRole('button', { name: 'Ver historia' }).click()
   for (let index = 0; index < 4; index++) await page.keyboard.press('ArrowRight')
 
-  const spotlight = page.locator('.recap-spotlight.is-artist')
-  await expect(spotlight).toHaveClass(/is-settled/)
-  await expect(spotlight.locator('.spotlight-artist-hero')).toBeVisible()
-  await expect(spotlight.locator('.spotlight-final-copy')).toBeVisible()
-  await expect(spotlight.locator('.spotlight-lead-cluster')).toBeHidden()
+  const spotlight = page.locator('canvas[data-slide="topArtist"]')
+  await expect(spotlight).toBeVisible()
+  await expect(spotlight).toHaveAttribute('data-settled', 'true')
+  await expect(spotlight).toHaveAttribute('aria-label', /Tu artista del año/)
+  await page.locator('.rowSave').nth(5).click()
+  await expect(page.locator('#saveCount')).toContainText('06')
+  await expect(page.locator('#saveSheet button[data-format]')).toHaveCount(5)
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('[data-format="png"]').click()])
+  expect(file.suggestedFilename()).toMatch(/-06\.png$/)
+  await page.keyboard.press('Escape')
+  await expect(spotlight).toBeVisible()
 })
 
 test('links from most played to the recap list', async ({ page }) => {
