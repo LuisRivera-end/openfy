@@ -41,7 +41,7 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(mini.waitForExistence(timeout: 12))
             mini.tap()
             XCTAssertTrue(app.buttons["Cerrar reproductor"].waitForExistence(timeout: 10))
-            sleep(2)
+            sleep(7)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = playing ? "17-motion-playing-glass-dark" : "16-motion-paused-glass-dark"
             attachment.lifetime = .keepAlways

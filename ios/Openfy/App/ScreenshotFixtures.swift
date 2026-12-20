@@ -247,7 +247,7 @@ final class ScreenshotFixtures {
         let theme = ThemeStore(defaults: defaults)
         defaults.set("classic", forKey: "openfy.bigPictureStyle")
         // A deterministic still image avoids live Apple Music lookups in screenshot runs.
-        defaults.set(false, forKey: "openfy.animatedArtwork")
+        defaults.set(ProcessInfo.processInfo.arguments.contains("-motionCheck"), forKey: "openfy.animatedArtwork")
         theme.select(style: ThemeStyle(rawValue: argument("-openfyTheme", fallback: "glass")) ?? .glass)
         theme.select(mode: ThemeMode(rawValue: argument("-openfyMode", fallback: "light")) ?? .light)
         let recent = RecentSearchesStore(defaults: defaults)
