@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "nuxt dev --host 127.0.0.1",
     "build": "nuxt build",
+    "build:recap": "node scripts/build-recap-player.mjs",
     "start": "node --env-file-if-exists=.env scripts/serve.mjs",
     "postinstall": "nuxt prepare",
     "themes": "node scripts/generate-themes.mjs",

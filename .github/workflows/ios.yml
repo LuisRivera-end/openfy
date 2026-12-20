@@ -13,9 +13,12 @@ on:
       - 'server/utils/youtube-*'
       - 'server/utils/music-*'
       - 'shared/**'
+      - 'recap-player/**'
       - 'scripts/build-ios-provider.mjs'
+      - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
       - 'tests/fixtures/mix-contract.json'
+      - 'tests/fixtures/recap-bridge-contract.json'
       - '.github/workflows/ios.yml'
   pull_request:
     branches: [dev]
@@ -25,9 +28,12 @@ on:
       - 'server/utils/youtube-*'
       - 'server/utils/music-*'
       - 'shared/**'
+      - 'recap-player/**'
       - 'scripts/build-ios-provider.mjs'
+      - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
       - 'tests/fixtures/mix-contract.json'
+      - 'tests/fixtures/recap-bridge-contract.json'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
     inputs:
@@ -72,6 +78,8 @@ jobs:
         run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Paquete del proveedor
         run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Paquete de Recap
+        run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Generar el proyecto
         run: |
           brew install xcodegen
@@ -134,6 +142,8 @@ jobs:
         run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Paquete del proveedor
         run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Paquete de Recap
+        run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Generar el proyecto
         run: |
           brew install xcodegen
@@ -271,6 +281,8 @@ jobs:
         run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Paquete del proveedor
         run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Paquete de Recap
+        run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Generar el proyecto
         run: |
           brew install xcodegen
@@ -314,6 +326,9 @@ jobs:
           codesign --verify --strict "$app" || { echo "La firma ad-hoc no es válida" >&2; exit 1; }
           for file in openfy-provider.js polyfills.js ios-polyfills.js NOTICE.txt; do
             [ -s "$app/provider/$file" ] || { echo "Falta provider/$file" >&2; exit 1; }
+          done
+          for file in index.html recap-player.js recap-player.css "fonts/Rubik[wght].ttf"; do
+            [ -s "$app/recap-player/$file" ] || { echo "Falta recap-player/$file" >&2; exit 1; }
           done
           plutil -convert json -o Info.json "$plist"
       - name: Generar la entrada de la Source

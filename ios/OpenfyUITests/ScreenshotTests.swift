@@ -4,6 +4,7 @@ import UIKit
 final class ScreenshotTests: XCTestCase {
     private enum ShellID {
         static let tabBar = "openfy.shell.tabBar"
+        static let expandTabs = "openfy.shell.expandTabs"
         static let tabHome = "openfy.shell.tab.home"
         static let tabSearch = "openfy.shell.tab.search"
         static let tabLibrary = "openfy.shell.tab.library"
@@ -48,6 +49,70 @@ final class ScreenshotTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+    }
+
+    func testPlayerDetailNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotPlayerDetail",
+                               "-openfyTheme", "clay", "-openfyMode", "light",
+                               "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+
+        func tap(_ button: XCUIElement, line: UInt = #line) {
+            XCTAssertTrue(button.waitForExistence(timeout: 10), line: line)
+            XCTAssertTrue(button.isHittable, line: line)
+            button.tap()
+        }
+        let mini = app.buttons[ShellID.miniPlayer]
+        let search = app.buttons[ShellID.tabSearch]
+        let artist = app.staticTexts["openfy.artist.loadedTitle"]
+        let close = app.buttons["Cerrar reproductor"]
+        tap(search)
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        let originalSong = mini.label
+
+        func checkDock(_ name: String, line: UInt = #line) {
+            XCTAssertTrue(mini.waitForExistence(timeout: 8), line: line)
+            XCTAssertTrue(mini.isHittable, line: line)
+            XCTAssertEqual(mini.label, originalSong, line: line)
+            XCTAssertTrue(app.buttons["\(ShellID.miniPlayer).playPause"].isHittable, line: line)
+            XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            XCTAssertFalse(close.exists, line: line)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        tap(mini)
+        tap(app.buttons["Ir al artista Caminantes"])
+        XCTAssertTrue(artist.waitForExistence(timeout: 10))
+        checkDock("59-artista-reproductor")
+        app.swipeUp()
+        checkDock("60-artista-canciones")
+        app.swipeUp()
+        checkDock("61-artista-discografia")
+        tap(mini)
+        tap(close)
+        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        tap(app.navigationBars.buttons.firstMatch)
+        XCTAssertTrue(app.searchFields["openfy.search.field"].waitForExistence(timeout: 8))
+        XCTAssertFalse(artist.exists)
+        XCTAssertTrue(search.isSelected)
+
+        tap(mini)
+        tap(app.buttons["Opciones de la canción"])
+        tap(app.buttons["Ir al álbum"])
+        XCTAssertTrue(app.staticTexts["openfy.album.loadedTitle"].waitForExistence(timeout: 10))
+        checkDock("62-album-reproductor")
+
+        tap(mini)
+        tap(app.buttons["Big Picture"])
+        tap(app.buttons["Ir al artista Caminantes, Valeria"])
+        XCTAssertTrue(artist.waitForExistence(timeout: 10))
+        checkDock("63-artista-big-picture")
     }
 
     func testPlayerRotation() {
@@ -385,22 +450,48 @@ final class ScreenshotTests: XCTestCase {
         requireMiniPlayer(context: "Inicio")
         shot("01-inicio", anchor: pageTitle("Inicio", route: "home.root"))
         let bar = app.descendants(matching: .any).matching(identifier: ShellID.tabBar).firstMatch
-        var compact = false
-        for _ in 0..<3 {
+        let expand = app.buttons[ShellID.expandTabs]
+        let openMini = app.buttons[ShellID.miniPlayer]
+        let searchTab = app.buttons[ShellID.tabSearch]
+        if theme == "minimal" {
             app.swipeUp()
-            compact = waitUntil(timeout: 3) {
-                guard bar.exists else { return false }
-                let height = bar.frame.height
-                return height >= 44 && height <= 49
-            }
-            if compact { break }
-        }
-        if !compact {
-            failRequired("La barra no se compactó en Inicio. Altura: \(bar.exists ? bar.frame.height : 0)")
-        } else if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
-            failRequired("Falta la cabecera de Inicio tras desplazar")
-        } else {
+            XCTAssertTrue(searchTab.isHittable)
+            XCTAssertFalse(expand.exists)
+            XCTAssertLessThan(openMini.frame.maxY, bar.frame.minY)
             shot("02-inicio-desplazado", anchor: bar)
+        } else {
+            for _ in 0..<3 {
+                app.swipeUp()
+                if expand.waitForExistence(timeout: 3) { break }
+            }
+            guard waitUntil({
+                expand.exists && expand.isHittable && openMini.exists && openMini.isHittable
+                    && !searchTab.exists && abs(expand.frame.midY - openMini.frame.midY) < 8
+                    && expand.frame.maxX < openMini.frame.minX
+            }) else {
+                failRequired("La pestaña activa y el mini reproductor no comparten una fila en Inicio")
+                return
+            }
+            XCTAssertEqual(expand.frame.width, expand.frame.height, accuracy: 1)
+            XCTAssertEqual(expand.frame.height, 62, accuracy: 1)
+            XCTAssertEqual(expand.value as? String, "Inicio")
+            for id in ["favorite", "playPause", "next"] {
+                let control = app.buttons["\(ShellID.miniPlayer).\(id)"]
+                XCTAssertTrue(control.isHittable, id)
+                XCTAssertGreaterThanOrEqual(control.frame.width, 44, id)
+                XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, id)
+            }
+            shot("02-inicio-desplazado", anchor: expand)
+            guard tap(expand, named: "Mostrar pestañas"), waitUntil({
+                searchTab.exists && searchTab.isHittable && app.buttons[ShellID.tabHome].isSelected
+                    && openMini.frame.maxY < bar.frame.minY
+            }) else {
+                failRequired("No se recuperaron las pestañas y el mini reproductor sobre la barra")
+                return
+            }
+        }
+        if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
+            failRequired("Falta la cabecera de Inicio tras desplazar")
         }
         if tapTab(ShellID.tabSearch, named: "Buscar") {
             guard pageTitle("Buscar", route: "search.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Buscar"); return }
@@ -493,7 +584,12 @@ final class ScreenshotTests: XCTestCase {
                 for (index, card) in cards.enumerated() {
                     if index > 0 && !tap(app.buttons["openfy.recap.next"], named: "Avanzar a \(card)") { break }
                     let stage = app.descendants(matching: .any).matching(identifier: "openfy.recap.slide.\(card)").firstMatch
-                    guard stage.waitForExistence(timeout: 8), stage.frame.intersects(app.frame) else {
+                    // WebKit can render a slide before XCUITest receives the new accessibility tree.
+                    guard waitUntil(timeout: 45, {
+                        guard stage.exists else { return false }
+                        let frame = stage.frame
+                        return !frame.isEmpty && frame.intersects(app.frame)
+                    }) else {
                         failRequired("No se ve la tarjeta \(card) del Recap")
                         break
                     }

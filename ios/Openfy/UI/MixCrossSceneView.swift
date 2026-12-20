@@ -62,7 +62,6 @@ struct MixCrossSceneView: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
     @State private var clock = MixVisualClock()
     @State private var outTint: String?
     @State private var inTint: String?
@@ -100,8 +99,6 @@ struct MixCrossSceneView: View {
         let state = MixScene.frameFor(arrangement, portrait, elapsed, snapshot.duration,
                                       MixScene.Box(slot), MixScene.Box(stage), stage.width)
         let front = MixScene.incomingInFront(arrangement, state.outgoingGain, state.incomingGain)
-        beams(elapsed, state.beams)
-            .placed(in: MixScene.Box(stage))
         cover(snapshot.outgoing, state.outgoing, state.outgoingOpacity)
             .zIndex(front ? 1 : 2)
         cover(snapshot.incoming, state.incoming, state.incomingOpacity)
@@ -176,9 +173,11 @@ struct MixCrossSceneView: View {
                 .frame(width: width, height: proxy.size.height)
             }
             .frame(height: compact ? 16 : 22)
-            Text(figure(desc, seconds: snapshot.duration - elapsed))
-                .font(compact ? .title3.bold() : .title.bold()).monospacedDigit()
-            Text(note(desc)).font(.caption.weight(.medium)).opacity(0.9)
+            if desc.label != "automix" {
+                Text(figure(desc, seconds: snapshot.duration - elapsed))
+                    .font(compact ? .title3.bold() : .title.bold()).monospacedDigit()
+                Text(note(desc)).font(.caption.weight(.medium)).opacity(0.9)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.65)
@@ -214,6 +213,23 @@ struct MixCrossSceneView: View {
                       figure(desc, seconds: snapshot.duration, accessible: true), note(desc))
         return base + ", " + String(format: String(localized: "player.mix.a11yTracks"), snapshot.outgoing.title, snapshot.incoming.title)
     }
+}
+
+/// Render below the controls, independently of the artwork stage and its anchors.
+struct MixCrossBackground: View {
+    let snapshot: MixSceneSnapshot
+    let frozen: Double?
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var clock = MixVisualClock()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil)) { _ in
+            let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
+            beams(elapsed, MixScene.beamIntensity(elapsed, snapshot.duration))
+        }
+        .allowsHitTesting(false)
+    }
 
     private struct Beam {
         let anchor, angle, swing, drift, period, offset: Double
@@ -235,7 +251,8 @@ struct MixCrossSceneView: View {
             let glow = Color.white.opacity(MixScene.beamAlpha * intensity)
             let gradient = Gradient(colors: [.clear, glow, .clear])
             let half = size.width * 0.22
-            let rect = CGRect(x: -half, y: -size.height * 0.75, width: half * 2, height: size.height * 1.5)
+            let span = hypot(size.width, size.height)
+            let rect = CGRect(x: -half, y: -span, width: half * 2, height: span * 2)
             for beam in Self.lights {
                 let wave = sin(elapsed * (2 * Double.pi / beam.period) + beam.offset)
                 var layer = context

@@ -26,6 +26,7 @@ struct RootView: View {
     @State private var dockState = OpenfyDockState()
     @State private var headerCompactByTab: [OpenfyTab: Bool] = [:]
     @State private var scrollResetTokens: [OpenfyTab: Int] = [:]
+    @State private var dockExpansionTokens: [OpenfyTab: Int] = [:]
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
@@ -57,7 +58,7 @@ struct RootView: View {
                 tabStack(for: .home, path: $homePath) {
                     HomeView(
                         onOpenSearch: { selectTab(.search) },
-                        onOpenSettings: { openSettings(in: .home) }
+                        onOpenSettings: { push(OpenfyShellRoute.settings, in: .home) }
                     )
                 }
             }
@@ -87,7 +88,9 @@ struct RootView: View {
 
     private var shell: some View {
         tabContent
-            .environment(\.openfyDockHeight, isKeyboardVisible ? 0 : dockHeight)
+            .environment(\.openfyDockHeight, OpenfyShellMetrics.bottomInsetHeight(
+                dockHeight: dockHeight, isKeyboardVisible: isKeyboardVisible
+            ))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
                 bottomDock
@@ -107,7 +110,12 @@ struct RootView: View {
             }
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .fullScreenCover(isPresented: $isPlayerPresented) {
-            PlayerView(makeDetail: resolveDetail)
+            PlayerView(onOpenDetail: { target in
+                // Reveal the active tab's destination and its existing playback controls together.
+                guard isPlayerPresented else { return }
+                push(target, in: selectedTab)
+                isPlayerPresented = false
+            })
                 .interactiveDismissDisabled()
                 .preferredColorScheme(.dark)
                 .tint(colors.accentText)
@@ -221,11 +229,10 @@ struct RootView: View {
     ) -> some View {
         let observer = OpenfyScrollObserver(
             isActive: isRootVisible,
-            resetToken: scrollResetTokens[tab, default: 0]
+            resetToken: scrollResetTokens[tab, default: 0],
+            expansionToken: dockExpansionTokens[tab, default: 0]
         ) { tabCompact, headerCompact in
-            if dockState.isCompact(for: tab, atRoot: true) != tabCompact {
-                dockState.setCompact(tabCompact, for: tab)
-            }
+            dockState.setCompact(tabCompact, for: tab)
             if headerCompactByTab[tab, default: false] != headerCompact {
                 headerCompactByTab[tab] = headerCompact
             }
@@ -239,7 +246,7 @@ struct RootView: View {
                     tab: tab,
                     title: tab.title,
                     isCompact: headerCompactByTab[tab, default: false],
-                    onOpenSettings: { openSettings(in: tab) }
+                    onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )
             }
             .aboveOpenfyDock()
@@ -248,49 +255,29 @@ struct RootView: View {
 
     // MARK: - Bottom Dock (Mini Player + Floating Tab Bar)
 
-    private var isTabBarCompact: Bool {
-        let atRoot: Bool
+    private var isSelectedTabAtRoot: Bool {
         switch selectedTab {
-        case .home: atRoot = homePath.isEmpty
-        case .search: atRoot = searchPath.isEmpty
-        case .library: atRoot = libraryPath.isEmpty
-        case .downloads: atRoot = downloadsPath.isEmpty
+        case .home: homePath.isEmpty
+        case .search: searchPath.isEmpty
+        case .library: libraryPath.isEmpty
+        case .downloads: downloadsPath.isEmpty
         }
-        return dockState.isCompact(for: selectedTab, atRoot: atRoot)
     }
 
     @ViewBuilder
     private var bottomDock: some View {
         if !isKeyboardVisible {
-            OpenfyGlassGroup(spacing: OpenfyShellMetrics.miniPlayerGap) {
-                VStack(spacing: OpenfyShellMetrics.miniPlayerGap) {
-                    if playback.current != nil {
-                        MiniPlayerView {
-                            isPlayerPresented = true
-                        }
-                        .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    }
-
-                    OpenfyTabBar(
-                        selectedTab: $selectedTab,
-                        isCompact: isTabBarCompact,
-                        onReselect: { tab in
-                            resetTab(tab)
-                        }
-                    )
-                    .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
-                }
-            }
-            .padding(.top, OpenfyShellMetrics.dockTopPadding)
-            .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86),
-                value: isTabBarCompact
-            )
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.22),
-                value: playback.current != nil
+            OpenfyBottomDock(
+                state: dockState,
+                selectedTab: $selectedTab,
+                atRoot: isSelectedTabAtRoot,
+                hasPlayer: playback.current != nil,
+                onExpand: {
+                    dockState.setCompact(false, for: selectedTab)
+                    dockExpansionTokens[selectedTab, default: 0] += 1
+                },
+                onReselect: resetTab,
+                onOpenPlayer: { isPlayerPresented = true }
             )
         }
     }
@@ -314,16 +301,16 @@ struct RootView: View {
         scrollResetTokens[tab, default: 0] += 1
     }
 
-    private func openSettings(in tab: OpenfyTab) {
+    private func push(_ destination: some Hashable, in tab: OpenfyTab) {
         switch tab {
         case .home:
-            homePath.append(OpenfyShellRoute.settings)
+            homePath.append(destination)
         case .search:
-            searchPath.append(OpenfyShellRoute.settings)
+            searchPath.append(destination)
         case .library:
-            libraryPath.append(OpenfyShellRoute.settings)
+            libraryPath.append(destination)
         case .downloads:
-            downloadsPath.append(OpenfyShellRoute.settings)
+            downloadsPath.append(destination)
         }
     }
 
@@ -364,6 +351,46 @@ struct RootView: View {
 
     private var dockColors: OpenfyColors { detailSurfaces[selectedTab]?.colors ?? colors }
     private var dockBackground: Color { detailSurfaces[selectedTab]?.bottom ?? colors.bg }
+}
+
+// Read the observable compact state here so reversing a scroll does not invalidate
+// RootView and all four navigation stacks.
+private struct OpenfyBottomDock: View {
+    let state: OpenfyDockState
+    @Binding var selectedTab: OpenfyTab
+    let atRoot: Bool
+    let hasPlayer: Bool
+    let onExpand: () -> Void
+    let onReselect: (OpenfyTab) -> Void
+    let onOpenPlayer: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let compact = colors.style.hasFloatingDock && state.isCompact(for: selectedTab, atRoot: atRoot)
+        OpenfyGlassGroup(spacing: OpenfyShellMetrics.miniPlayerGap) {
+            OpenfyDockLayout(progress: compact ? 1 : 0) {
+                OpenfyTabBar(
+                    selectedTab: $selectedTab,
+                    isCompact: compact,
+                    onExpand: onExpand,
+                    onReselect: onReselect
+                )
+                if hasPlayer {
+                    MiniPlayerView(isCompact: compact, onTap: onOpenPlayer)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
+        }
+        .padding(.top, OpenfyShellMetrics.dockTopPadding)
+        .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
+        // A persistent, non-bouncy spring carries velocity through reversals.
+        // Only the timing changes. OpenfyDockLayout still owns the two-axis path.
+        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: compact)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: hasPlayer)
+    }
 }
 
 // NavigationStack destinations report their current palette to their own tab.

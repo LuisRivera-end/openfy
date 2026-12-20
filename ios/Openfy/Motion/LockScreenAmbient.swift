@@ -1,0 +1,173 @@
+import AVFoundation
+import UIKit
+
+/// MediaPlayer needs a file, and a locked device can't run Big Picture's MTKView.
+/// Sample its two blurred texture levels on a small CPU grid, then composite the
+/// original cover at full resolution. Only the background moves.
+struct LockScreenAmbient {
+    private typealias Point = SIMD2<Double>
+    private typealias RGB = SIMD3<Double>
+    private let detail: [UInt8]
+    private let blur: [UInt8]
+    private let gain: Double
+    private let cover: CGImage
+    private static let width = 720, height = 960, fps = 15, seconds = 8
+
+    init(cover: CGImage) throws {
+        guard let detail = AmbientCover.sample(cover, size: 16),
+              let blur = AmbientCover.sample(cover, size: 8) else { throw MotionFailure.invalid }
+        self.cover = cover
+        self.detail = detail
+        self.blur = blur
+        gain = 0.96 * (1 - Ambient.scrim(Ambient.meanLuma(detail)))
+    }
+
+    // CPU equivalent of AmbientShader.metal's smooth noise and rotating artwork taps.
+    private func noise(_ p: Point) -> Double {
+        let x = floor(p.x), y = floor(p.y)
+        func hash(_ a: Double, _ b: Double) -> Double {
+            let n = sin(a * 127.1 + b * 311.7) * 43758.5453
+            return n - floor(n)
+        }
+        let u = smooth(p.x - x), v = smooth(p.y - y)
+        let top = hash(x, y) * (1 - u) + hash(x + 1, y) * u
+        let bottom = hash(x, y + 1) * (1 - u) + hash(x + 1, y + 1) * u
+        return top * (1 - v) + bottom * v
+    }
+
+    private func smooth(_ x: Double) -> Double { x * x * (3 - 2 * x) }
+
+    private func fbm(_ p: Point) -> Double {
+        noise(p) * 0.65 + noise(p * 2.03 + Point(repeating: 17.1)) * 0.35
+    }
+
+    private func sample(_ pixels: [UInt8], size: Int, point: Point, angle: Double, scale: Double) -> RGB {
+        let s = sin(angle), c = cos(angle)
+        let rotated = Point(c * point.x - s * point.y, s * point.x + c * point.y)
+        let uv = rotated * (Double(size) / scale) + Point(repeating: Double(size - 1) / 2)
+        let x = Int(floor(uv.x)), y = Int(floor(uv.y))
+        func pixel(_ col: Int, _ row: Int) -> RGB {
+            let offset = (min(size - 1, max(0, row)) * size + min(size - 1, max(0, col))) * 4
+            return RGB(Double(pixels[offset]), Double(pixels[offset + 1]), Double(pixels[offset + 2]))
+        }
+        let u = smooth(uv.x - Double(x)), v = smooth(uv.y - Double(y))
+        let top = pixel(x, y) * (1 - u) + pixel(x + 1, y) * u
+        let bottom = pixel(x, y + 1) * (1 - u) + pixel(x + 1, y + 1) * u
+        return top * (1 - v) + bottom * v
+    }
+
+    private func background(_ t: Double) throws -> CGImage {
+        let width = 30, height = 40
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data?.assumingMemoryBound(to: UInt8.self) else { throw MotionFailure.invalid }
+        for y in 0..<height {
+            for x in 0..<width {
+                let p = Point(Double(x) + 0.5 - 15, Double(y) + 0.5 - 20) / 20
+                let a = fbm(p * 1.3 + Point(repeating: t * 0.11))
+                let b = fbm(p * 1.3 + Point(5.2, 1.3) - Point(repeating: t * 0.09))
+                var q = p + Point(a - 0.5, b - 0.5) * 0.62
+                let c = fbm(q * 2.1 + Point(repeating: 3.7 - t * 0.07))
+                let d = fbm(q * 2.1 + Point(repeating: 9.1 + t * 0.08))
+                q += Point(c - 0.5, d - 0.5) * 0.372
+                let first = sample(detail, size: 16, point: q, angle: t * 0.07, scale: 3.2)
+                let second = sample(blur, size: 8, point: q, angle: 1.7 - t * 0.05, scale: 4.4)
+                let rgb = Ambient.grade((first + second) / 510) * (gain * 255)
+                let i = (y * width + x) * 4
+                data[i] = UInt8(rgb.x)
+                data[i + 1] = UInt8(rgb.y)
+                data[i + 2] = UInt8(rgb.z)
+                data[i + 3] = 255
+            }
+        }
+        guard let image = context.makeImage() else { throw MotionFailure.invalid }
+        return image
+    }
+
+    private func foreground() throws -> CGImage {
+        let side: CGFloat = 592
+        guard let context = CGContext(data: nil, width: Self.width, height: Self.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw MotionFailure.invalid }
+        let rect = CGRect(x: 64, y: 184, width: side, height: side)
+        let path = CGPath(roundedRect: rect, cornerWidth: 36, cornerHeight: 36, transform: nil)
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: -12), blur: 32)
+        context.addPath(path)
+        context.fillPath()
+        context.restoreGState()
+        context.addPath(path)
+        context.clip()
+        let scale = side / CGFloat(min(cover.width, cover.height))
+        let w = CGFloat(cover.width) * scale, h = CGFloat(cover.height) * scale
+        context.interpolationQuality = .high
+        context.draw(cover, in: CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
+        guard let image = context.makeImage() else { throw MotionFailure.invalid }
+        return image
+    }
+
+    private func draw(_ buffer: CVPixelBuffer, from: CGImage, to: CGImage, mix: CGFloat, front: CGImage) throws {
+        guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw MotionFailure.invalid }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let address = CVPixelBufferGetBaseAddress(buffer),
+              let context = CGContext(data: address, width: Self.width, height: Self.height, bitsPerComponent: 8,
+                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: flags) else { throw MotionFailure.invalid }
+        let bounds = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
+        context.interpolationQuality = .medium
+        context.draw(from, in: bounds)
+        context.setAlpha(mix)
+        context.draw(to, in: bounds)
+        context.setAlpha(1)
+        context.draw(front, in: bounds)
+    }
+
+    func write(to url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 1_600_000]
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Self.width, kCVPixelBufferHeightKey as String: Self.height
+        ])
+        guard writer.canAdd(input) else { throw MotionFailure.unavailable }
+        writer.add(input)
+        guard writer.startWriting() else { throw MotionFailure.unavailable }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime: .zero)
+        guard let pool = adaptor.pixelBufferPool else { throw MotionFailure.unavailable }
+        let front = try foreground()
+        let count = Self.fps * Self.seconds
+        let step = 5
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        var next = try background(0)
+        var previous = next
+        for frame in 0..<count {
+            try Task.checkCancellation()
+            if frame % step == 0 {
+                previous = next
+                let angle = 2 * Double.pi * Double(frame + step) / Double(count)
+                next = try background((1 - cos(angle)) * Ambient.motionSpeed * 0.7 * Double(Self.seconds) / (2 * .pi))
+            }
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, ContinuousClock.now < deadline else { throw MotionFailure.unavailable }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try autoreleasepool {
+                var pixelBuffer: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess,
+                      let buffer = pixelBuffer else { throw MotionFailure.unavailable }
+                try draw(buffer, from: previous, to: next, mix: CGFloat(frame % step) / CGFloat(step), front: front)
+                let time = CMTime(value: Int64(frame), timescale: Int32(Self.fps))
+                guard adaptor.append(buffer, withPresentationTime: time) else { throw MotionFailure.unavailable }
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw MotionFailure.unavailable }
+    }
+}

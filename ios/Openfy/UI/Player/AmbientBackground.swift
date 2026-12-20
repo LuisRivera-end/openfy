@@ -35,7 +35,7 @@ struct AmbientBackground: View {
     }
 }
 
-private final class AmbientCover: Sendable {
+final class AmbientCover: Sendable {
     let pixels: [UInt8]
     let scrim: Double
     let fallbackRGB: SIMD3<Double>
@@ -83,8 +83,7 @@ private final class AmbientCover: Sendable {
         return sample(cgImage)
     }
 
-    private static func sample(_ image: CGImage) -> [UInt8]? {
-        let size = Ambient.textureSize
+    static func sample(_ image: CGImage, size: Int = Ambient.textureSize) -> [UInt8]? {
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
