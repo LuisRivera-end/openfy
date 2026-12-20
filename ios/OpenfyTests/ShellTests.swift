@@ -63,6 +63,36 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    func testDockMotionRoundsTheCornerWithoutResizingTheScrollViewport() throws {
+        for height: CGFloat in [62, 80, 110] {
+            for width: CGFloat in [296, 366, 406, 1024] {
+                var previous = CGPoint.zero
+                for step in 0...320 {
+                    let layout = OpenfyDockLayout(progress: CGFloat(step) / 320)
+                    let container = layout.containerHeight(playerHeight: height)
+                    XCTAssertEqual(container, height + 70)
+                    XCTAssertEqual(layout.containerHeight(playerHeight: nil), 62)
+                    let frames = layout.frames(width: width, playerHeight: height)
+                    let player = try XCTUnwrap(frames.player)
+                    let origin = CGPoint(x: player.minX, y: container - frames.tabs.maxY)
+                    XCTAssertFalse(player.intersects(frames.tabs))
+                    XCTAssertGreaterThanOrEqual(origin.x, previous.x)
+                    XCTAssertGreaterThanOrEqual(origin.y, previous.y)
+                    XCTAssertLessThan(hypot(origin.x - previous.x, origin.y - previous.y), 0.7)
+                    if step == 160 {
+                        XCTAssertGreaterThan(origin.y, 0)
+                        XCTAssertLessThan(origin.x, 70)
+                    }
+                    previous = origin
+                }
+                XCTAssertEqual(previous, CGPoint(x: 70, y: 70))
+            }
+        }
+        XCTAssertEqual(OpenfyShellMetrics.bottomInsetHeight(
+            dockHeight: 142, isKeyboardVisible: false, sharesRow: true
+        ), 72)
+    }
+
     func testExpandingTabsPreservesScrollPositionAndRearmsCompaction() {
         var scroll = OpenfyShellScrollState()
         scroll.update(scrollOffset: 150)

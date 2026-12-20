@@ -89,7 +89,8 @@ struct RootView: View {
     private var shell: some View {
         tabContent
             .environment(\.openfyDockHeight, OpenfyShellMetrics.bottomInsetHeight(
-                dockHeight: dockHeight, isKeyboardVisible: isKeyboardVisible
+                dockHeight: dockHeight, isKeyboardVisible: isKeyboardVisible,
+                sharesRow: isTabBarCompact && playback.current != nil
             ))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
@@ -295,7 +296,7 @@ struct RootView: View {
             .padding(.top, OpenfyShellMetrics.dockTopPadding)
             .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.32),
+                reduceMotion ? nil : .linear(duration: 0.32),
                 value: isTabBarCompact
             )
             .animation(

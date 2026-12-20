@@ -63,6 +63,7 @@ enum OpenfyShellMetrics {
     static let dockTopPadding: CGFloat = Theme.Spacing.xxs
     static let miniPlayerHeight: CGFloat = 60
     static let miniPlayerGap: CGFloat = Theme.Spacing.xs
+    static let dockRowSpacing = tabBarHeight + miniPlayerGap
     static let miniPlayerProgressHeight: CGFloat = 2.5
     static let headerHorizontalPadding: CGFloat = Theme.Spacing.md
     static let headerExpandedVerticalPadding: CGFloat = 10
@@ -71,12 +72,13 @@ enum OpenfyShellMetrics {
     static let scrollCompactionThreshold: CGFloat = 24
     static let scrollExpansionThreshold: CGFloat = 14
 
-    static func bottomInsetHeight(dockHeight: CGFloat, isKeyboardVisible: Bool) -> CGFloat {
-        isKeyboardVisible ? 0 : dockHeight
+    static func bottomInsetHeight(dockHeight: CGFloat, isKeyboardVisible: Bool, sharesRow: Bool = false) -> CGFloat {
+        guard !isKeyboardVisible else { return 0 }
+        return max(0, dockHeight - (sharesRow ? dockRowSpacing : 0))
     }
 }
 
-/// First shrink navigation and make room at the leading edge, then lower the player.
+/// Keep the outer measurement stable while moving both controls inside it.
 /// Both controls keep their identity and their hit regions follow the animated frames.
 struct OpenfyDockLayout: Layout {
     var progress: CGFloat
@@ -87,16 +89,24 @@ struct OpenfyDockLayout: Layout {
     }
 
     private var height: CGFloat { OpenfyShellMetrics.tabBarHeight }
-    private var stride: CGFloat { height + OpenfyShellMetrics.miniPlayerGap }
-    private var shrink: CGFloat { min(1, max(0, progress / 0.45)) }
-    private var drop: CGFloat { min(1, max(0, (progress - 0.45) / 0.55)) }
+    private var stride: CGFloat { OpenfyShellMetrics.dockRowSpacing }
+
+    // Ease each axis separately. The player starts descending within the vertical gap
+    // and finishes moving sideways after the tabs have cleared its leading edge.
+    private func eased(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    private var shrink: CGFloat { eased(progress / 0.63) }
+    private var drop: CGFloat { eased((progress - 0.45) / 0.55) }
 
     private func playerWidth(for width: CGFloat) -> CGFloat {
         max(0, width - stride * shrink)
     }
 
     func frames(width: CGFloat, playerHeight: CGFloat?) -> (tabs: CGRect, player: CGRect?) {
-        let fraction = playerHeight == nil ? min(1, max(0, progress)) : shrink
+        let fraction = playerHeight == nil ? eased(progress) : eased(progress / 0.55)
         let tabsWidth = width + (height - width) * fraction
         let tabsY = playerHeight.map { max(0, $0 + OpenfyShellMetrics.miniPlayerGap - stride * drop) } ?? 0
         let tabs = CGRect(x: 0, y: tabsY, width: tabsWidth, height: height)
@@ -106,22 +116,25 @@ struct OpenfyDockLayout: Layout {
         return (tabs, player)
     }
 
-    private func measure(width: CGFloat, subviews: Subviews) -> (tabs: CGRect, player: CGRect?) {
-        let proposal = ProposedViewSize(width: playerWidth(for: width), height: nil)
-        let playerHeight = subviews.dropFirst().first?.sizeThatFits(proposal).height
-        return frames(width: width, playerHeight: playerHeight)
+    func containerHeight(playerHeight: CGFloat?) -> CGFloat {
+        guard let playerHeight else { return height }
+        return max(height, playerHeight) + stride
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? subviews[0].sizeThatFits(.unspecified).width
-        let layout = measure(width: width, subviews: subviews)
-        return CGSize(width: width, height: layout.tabs.maxY)
+        // Single-line labels keep the same height throughout the width animation.
+        let player = subviews.dropFirst().first
+        let playerHeight = player?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: containerHeight(playerHeight: playerHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let layout = measure(width: bounds.width, subviews: subviews)
+        let playerHeight = subviews.count > 1 ? bounds.height - stride : nil
+        let layout = frames(width: bounds.width, playerHeight: playerHeight)
+        let top = bounds.maxY - layout.tabs.maxY
         func place(_ index: Int, in rect: CGRect) {
-            let origin = CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY)
+            let origin = CGPoint(x: bounds.minX + rect.minX, y: top + rect.minY)
             subviews[index].place(at: origin, anchor: .topLeading, proposal: ProposedViewSize(rect.size))
         }
         place(0, in: layout.tabs)
