@@ -10,8 +10,8 @@ struct LyricsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var anchorPosition: Double = 0
-    @State private var anchorDate: Date = Date()
+    @State private var clock: LyricsClock?
+    @State private var lastBoundary = Date.distantPast
     @State private var autoScrollPaused = false
 
     var body: some View {
@@ -31,7 +31,7 @@ struct LyricsView: View {
             syncClockAnchor(position: playback.position)
         }
         .onChange(of: playback.position) { _, newPosition in
-            syncClockAnchor(position: newPosition)
+            syncClockAnchor(position: newPosition, smooth: true)
         }
         .onChange(of: playback.status) { _, _ in
             syncClockAnchor(position: playback.position)
@@ -156,54 +156,63 @@ struct LyricsView: View {
     // MARK: - Synchronized lyrics
 
     private func syncedContent(lines: [LyricsLine], source: LyricsSource) -> some View {
-        let isPlaying = playback.status == .playing
-        let hasWordTiming = lines.contains { !$0.words.isEmpty }
-        let interval: TimeInterval = hasWordTiming ? 0.05 : 0.1
+        let clock = self.clock ?? LyricsClock(position: playback.position, playing: playback.status == .playing)
+        let time = clock.time(at: lastBoundary)
+        let activeIndex = resolvedActiveIndex(lines: lines, time: time, isPlaying: clock.playing)
 
-        return TimelineView(.animation(minimumInterval: interval, paused: !isPlaying)) { context in
-            let currentTime = livePosition(at: context.date)
-            let activeIndex = resolvedActiveIndex(lines: lines, time: currentTime, isPlaying: isPlaying)
-
-            ZStack(alignment: .bottom) {
-                SyncedLyricsListView(
-                    lines: lines,
-                    activeIndex: activeIndex,
-                    currentTime: currentTime,
-                    credit: sourceCredit(for: source),
-                    colors: colors,
-                    reduceMotion: reduceMotion,
-                    autoScrollPaused: autoScrollPaused,
-                    onManualScrollStarted: {
-                        if !autoScrollPaused {
-                            autoScrollPaused = true
-                        }
-                    },
-                    onSelectLine: { time in
-                        playback.seek(to: time)
-                        syncClockAnchor(position: time)
-                        autoScrollPaused = false
+        return ZStack(alignment: .bottom) {
+            SyncedLyricsListView(
+                lines: lines,
+                activeIndex: activeIndex,
+                clock: clock,
+                credit: sourceCredit(for: source),
+                colors: colors,
+                reduceMotion: reduceMotion,
+                autoScrollPaused: autoScrollPaused,
+                onManualScrollStarted: {
+                    if !autoScrollPaused {
+                        autoScrollPaused = true
                     }
-                )
-
-                if autoScrollPaused {
-                    Button {
-                        autoScrollPaused = false
-                    } label: {
-                        Label("Seguir reproducción", systemImage: "arrow.down.circle.fill")
-                            .openfyFont(.labelLarge)
-                            .foregroundStyle(colors.onAccent)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .frame(minHeight: Theme.Size.minTouchTarget)
-                            .background(colors.accent, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(OpenfyPressButtonStyle())
-                    .padding(.bottom, Theme.Spacing.md)
-                    .accessibilityLabel("Seguir reproducción")
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
+                },
+                onSelectLine: { time in
+                    playback.seek(to: time)
+                    syncClockAnchor(position: time)
+                    autoScrollPaused = false
                 }
+            )
+
+            if autoScrollPaused {
+                Button {
+                    autoScrollPaused = false
+                } label: {
+                    Label("Seguir reproducción", systemImage: "arrow.down.circle.fill")
+                        .openfyFont(.labelLarge)
+                        .foregroundStyle(colors.onAccent)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: Theme.Size.minTouchTarget)
+                        .background(colors.accent, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .padding(.bottom, Theme.Spacing.md)
+                .accessibilityLabel("Seguir reproducción")
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: autoScrollPaused)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: autoScrollPaused)
+        .task(id: clock) {
+            // The player supplies a fresh clock twice a second. Wake between samples
+            // only when a line starts, including several short lines in one sample.
+            guard clock.playing else { return }
+            var index = (activeIndex ?? -1) + 1
+            while index < lines.count, let wake = clock.wakeDate(for: lines[index].time) {
+                do {
+                    try await Task.sleep(for: .seconds(max(0, wake.timeIntervalSinceNow)))
+                } catch { return }
+                guard !Task.isCancelled else { return }
+                lastBoundary = Date()
+                index += 1
+            }
         }
     }
 
@@ -286,17 +295,8 @@ struct LyricsView: View {
 
     // MARK: - Helpers
 
-    private func syncClockAnchor(position: Double) {
-        anchorPosition = position
-        anchorDate = Date()
-    }
-
-    private func livePosition(at date: Date) -> Double {
-        guard playback.status == .playing else {
-            return playback.position
-        }
-        let elapsed = max(0, min(date.timeIntervalSince(anchorDate), 0.75))
-        return anchorPosition + elapsed
+    private func syncClockAnchor(position: Double, smooth: Bool = false) {
+        clock = LyricsClock(position: position, playing: playback.status == .playing, previous: smooth ? clock : nil)
     }
 
     /// Keeps the current line highlighted while paused, including paused playback before the first timed line.
@@ -337,7 +337,7 @@ private func lyricsEdgeFadeMask(_ opaque: Color) -> some View {
 private struct SyncedLyricsListView: View {
     let lines: [LyricsLine]
     let activeIndex: Int?
-    let currentTime: Double
+    let clock: LyricsClock
     let credit: String?
     let colors: OpenfyColors
     let reduceMotion: Bool
@@ -353,8 +353,8 @@ private struct SyncedLyricsListView: View {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            lineRow(index: index, line: line)
+                        ForEach(lines.indices, id: \.self) { index in
+                            lineRow(index: index, line: lines[index])
                                 .id(index)
                         }
 
@@ -421,7 +421,7 @@ private struct SyncedLyricsListView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isActive)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: isActive)
             .accessibilityLabel(line.text)
             .accessibilityHint("Toca dos veces para ir a este momento")
             .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -432,62 +432,23 @@ private struct SyncedLyricsListView: View {
     private func lineText(index: Int, line: LyricsLine, isActive: Bool, isPast: Bool) -> some View {
         if isActive && !line.words.isEmpty {
             let next = lines[(index + 1)...].first(where: { $0.time > line.time })?.time
-            if let word = activeLyricsWord(line: line, nextLineTime: next, time: currentTime), word.index >= 0 {
-                let layers = highlightedWords(line, current: word)
-                Text(layers.text)
-                    .background(alignment: .leading) {
-                        if !reduceMotion {
-                            Text(layers.glow)
-                                .blur(radius: 5)
-                                .accessibilityHidden(true)
-                        }
-                    }
-            } else {
-                Text(line.text).foregroundStyle(colors.text)
-            }
+            TimedLyricsText(
+                line: line, nextTime: next, clock: clock,
+                ink: colors.isDark ? .white : colors.text, reduceMotion: reduceMotion
+            )
         } else {
             Text(line.text)
                 .foregroundStyle(isActive ? colors.text : colors.text.opacity(isPast ? 0.64 : 0.68))
         }
     }
 
-    // Keep identical line breaks in both layers. Only the sung part casts a glow.
-    private func highlightedWords(_ line: LyricsLine, current: ActiveLyricsWord)
-        -> (text: AttributedString, glow: AttributedString) {
-        let ink = colors.isDark ? Color.white : colors.text
-        var text = AttributedString()
-        var glow = AttributedString()
-        func append(_ string: String, light: Double, halo: Double) {
-            var part = AttributedString(string)
-            part.foregroundColor = ink.opacity(light)
-            text.append(part)
-            if !reduceMotion {
-                part.foregroundColor = ink.opacity(halo)
-                glow.append(part)
-            }
-        }
-        for (index, word) in line.words.enumerated() {
-            if index == current.index && !reduceMotion {
-                let length = max(1, word.text.trimmingCharacters(in: .whitespaces).count)
-                let cursor = current.progress * Double(length)
-                for (offset, character) in word.text.enumerated() {
-                    let amount = min(1, max(0, cursor - Double(offset)))
-                    append(String(character), light: 0.64 + 0.36 * amount, halo: 0.72 * amount)
-                }
-            } else if index <= current.index {
-                append(word.text, light: 1, halo: 0.24)
-            } else {
-                append(word.text, light: 0.60, halo: 0)
-            }
-        }
-        return (text, glow)
-    }
-
     private func scrollToActive(using proxy: ScrollViewProxy, animated: Bool) {
         guard let target = activeIndex else { return }
         let anchor = UnitPoint(x: 0.5, y: 0.30)
         if animated {
-            withAnimation(.easeInOut(duration: 0.3)) {
+            let line = lines[target]
+            let next = lines[(target + 1)...].first { $0.time > line.time }?.time
+            withAnimation(.smooth(duration: LyricsMotion.scrollDuration(line: line, nextTime: next))) {
                 proxy.scrollTo(target, anchor: anchor)
             }
         } else {
