@@ -278,7 +278,7 @@ internal fun RecapStoryOverlay(
             }
 
             is RecapPlayerToHostMessage.RequestMotionArt -> {
-                scope.launch {
+                scope.launch(Dispatchers.Main.immediate) {
                     val url = withContext(Dispatchers.IO) { assetHandler.resolveMotionUrl(msg.trackKey) }
                     if (!closing.get()) {
                         webHolder.send(
@@ -295,7 +295,7 @@ internal fun RecapStoryOverlay(
             is RecapPlayerToHostMessage.SharePng -> {
                 val chooserTitle = latestStrings.t("recap.actions.share")
                 val fallbackError = latestStrings.t("recap.states.shareError")
-                scope.launch {
+                scope.launch(Dispatchers.Main.immediate) {
                     val result = RecapShareSheet.sharePng(
                         context = context,
                         filename = msg.filename,
@@ -352,8 +352,9 @@ internal fun RecapStoryOverlay(
         }
     }
 
-    LaunchedEffect(webReady, summary, artistPortraits) {
-        if (!webReady) return@LaunchedEffect
+    LaunchedEffect(webReady, summary, artistPortraits, playerPaused, lifecyclePaused) {
+        // A portrait refresh remounts the scene. Defer it while its entrance would be frozen.
+        if (!webReady || playerPaused || lifecyclePaused) return@LaunchedEffect
         val signature = Triple(summary.periodId, summary.generatedAt, artistPortraits)
         if (signature == lastSentSummarySignature) return@LaunchedEffect
         lastSentSummarySignature = signature
@@ -404,6 +405,11 @@ internal fun RecapStoryOverlay(
             factory = { viewContext ->
                 WebView(viewContext).apply {
                     webHolder.webView = this
+                    // Keep WebView's percentage-based document height tied to the viewport.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     setBackgroundColor(AndroidColor.parseColor(RECAP_BG_COLOR))
                     overScrollMode = View.OVER_SCROLL_NEVER

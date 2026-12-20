@@ -8,11 +8,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.Song
+import app.openfy.android.recap.RecapArtistPhotos
 import app.openfy.android.ui.LanguagePref
 import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.OpenfyViewModel
@@ -257,12 +259,19 @@ class RecapQaTest {
             compose.onAllNodesWithText("Tu resumen 2026").fetchSemanticsNodes().isNotEmpty()
         }
         settle(2_000)
+        compose.onNodeWithText("Tu resumen 2026").performScrollTo().assertExists()
+        settle(500)
         capture(outDir, "01-home-new")
+
+        // Warm the production cache before pausing the story for the captures.
+        val artists = compose.runOnIdle { model.homeRecapSummary.value?.top?.artists.orEmpty() }
+        runBlocking { RecapArtistPhotos.resolveTopArtists(app, app.provider, artists) }
 
         // Open recap story from home card
         compose.onNodeWithText("Tu resumen 2026").performClick()
 
-        val webView = waitForWebView(10_000L)
+        compose.waitUntil(10_000) { model.activeRecapSummary.value != null }
+        val webView = waitForWebView(15_000L)
         waitForJs(
             webView,
             "Boolean(window.__OPENFY_RECAP__ && document.querySelector('.story-controls button') && document.querySelector('.rc-scene-layer'))",
@@ -351,7 +360,19 @@ class RecapQaTest {
             }
             check(matched) { "Slide $name ($expectedSub) did not become visible in WebView" }
             val waitMs = if (name == "06-topArtist" || name == "08-topAlbum") 1_450L else 600L
-            Thread.sleep(waitMs)
+            settle(waitMs)
+            val visible = evalJsRaw(webView, """
+                (() => {
+                  const scene = document.querySelector('.rc-scene-layer')
+                  const rect = scene?.getBoundingClientRect()
+                  const title = scene?.querySelector('h1')
+                  return Boolean(rect && rect.width > 0 && rect.height > 0 &&
+                    rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight &&
+                    getComputedStyle(scene).visibility === 'visible' &&
+                    title && getComputedStyle(title).visibility === 'visible' && Number(getComputedStyle(title).opacity) > 0)
+                })()
+            """.trimIndent())
+            check(visible == "true") { "Slide $name had no visible area in WebView" }
             capture(outDir, name)
         }
 
@@ -392,6 +413,7 @@ class RecapQaTest {
             }
             latch.await(2, TimeUnit.SECONDS)
             found.get()?.let { return it }
+            compose.waitForIdle()
             Thread.sleep(100L)
         }
         error("Recap WebView did not attach within ${timeoutMs}ms")

@@ -584,7 +584,12 @@ final class ScreenshotTests: XCTestCase {
                 for (index, card) in cards.enumerated() {
                     if index > 0 && !tap(app.buttons["openfy.recap.next"], named: "Avanzar a \(card)") { break }
                     let stage = app.descendants(matching: .any).matching(identifier: "openfy.recap.slide.\(card)").firstMatch
-                    guard stage.waitForExistence(timeout: 8), stage.frame.intersects(app.frame) else {
+                    // WebKit can render a slide before XCUITest receives the new accessibility tree.
+                    guard waitUntil(timeout: 45, {
+                        guard stage.exists else { return false }
+                        let frame = stage.frame
+                        return !frame.isEmpty && frame.intersects(app.frame)
+                    }) else {
                         failRequired("No se ve la tarjeta \(card) del Recap")
                         break
                     }
