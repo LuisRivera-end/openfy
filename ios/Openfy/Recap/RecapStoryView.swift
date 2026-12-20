@@ -22,6 +22,7 @@ struct RecapStoryView: View {
     @AppStorage(RecapSeenStore.storageKey) private var seenPeriods = ""
 
     @StateObject private var webController = RecapWebController()
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @State private var audioPlayer: RecapAudioPlayer?
     @State private var safeArea = RecapSafeAreaInsets(top: 0, bottom: 0, left: 0, right: 0)
     @State private var activeSlideId: String?
@@ -116,6 +117,14 @@ struct RecapStoryView: View {
                 isPaused: isPaused,
                 checkMode: checkMode,
                 allowFixtureArtwork: checkMode,
+                exportAudio: { key, cue, ms in
+                    let allowed = (summary.top.tracks + summary.discoveries.topNew).contains { $0.key == key }
+                        || summary.decemberDiscoveries?.topNew.contains { $0.key == key } == true
+                        || summary.soundtrack?.contains { $0.key == key } == true
+                        || (summary.top.artists + summary.top.albums).contains { $0.trackKey == key }
+                    guard allowed, let audioPlayer else { throw URLError(.noPermissionsToReadFile) }
+                    return try await audioPlayer.exportClip(key: key, song: resolveSongRecord(for: key), cue: cue, durationMs: ms)
+                },
                 onMessage: handlePlayerMessage,
                 onFailure: handleWebViewFailure
             )
@@ -123,9 +132,41 @@ struct RecapStoryView: View {
 
             if let loadError {
                 errorFallbackView(message: loadError)
+            } else if activeSlideId == nil {
+                VStack(spacing: 20) {
+                    ProgressView("Preparando tu resumen…")
+                        .tint(Color(red: 0.82, green: 1, blue: 0.22))
+                        .foregroundStyle(.white)
+                    Button("Cerrar") { dismiss() }
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 80, minHeight: 44)
+                        .accessibilityIdentifier("openfy.recap.cancelLoading")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(backdropColor.ignoresSafeArea())
+            } else {
+                edgeAccessibilityControls
             }
-
-            edgeAccessibilityControls
+        }
+        .task(id: isReady) {
+            guard isReady, !checkMode, NetworkReachability.shared.isOnline else { return }
+            var copy = summary
+            for i in copy.top.artists.indices {
+                let artist = copy.top.artists[i]
+                guard artist.artwork == nil else { continue }
+                var photo: String?
+                if let id = artist.id {
+                    photo = try? await musicVideo.catalog.artist(id).artwork
+                }
+                if photo == nil, let results = try? await musicVideo.catalog.searchArtists(artist.name) {
+                    photo = results.artists.first { $0.name.localizedCaseInsensitiveCompare(artist.name) == .orderedSame }?.artwork
+                }
+                if Task.isCancelled { return }
+                if let photo {
+                    copy.top.artists[i].artwork = photo
+                    webController.send(.updateSummary(copy))
+                }
+            }
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
@@ -218,9 +259,10 @@ struct RecapStoryView: View {
         case .ready:
             sendInitPayload()
 
-        case let .slideChanged(index, total, slideId, trackKey, contiguousDwellMs, announcement):
+        case let .slideChanged(index, total, slideId, trackKey, contiguousDwellMs, announcement, cue, positionMs):
             currentSlideIndex = max(0, index)
             totalSlides = max(1, total)
+            loadError = nil
             activeSlideId = slideId
             currentAnnouncement = announcement
             if !announcement.isEmpty {
@@ -232,7 +274,7 @@ struct RecapStoryView: View {
             if !checkMode, let audioPlayer {
                 let song = trackKey.flatMap(resolveSongRecord(for:))
                 let duration = contiguousDwellMs > 0 ? contiguousDwellMs / 1000.0 : nil
-                audioPlayer.play(trackKey: trackKey, song: song, durationSeconds: duration)
+                audioPlayer.play(trackKey: trackKey, song: song, durationSeconds: duration, cue: cue, positionMs: positionMs)
             }
 
         case let .seen(periodId):
@@ -253,6 +295,8 @@ struct RecapStoryView: View {
         case let .requestMotionArt(slideId, trackKey):
             webController.send(.motionResolved(slideId: slideId, trackKey: trackKey, url: nil))
 
+        case let .shareChunk(requestId, filename, offset, last, base64):
+            appendExport(requestId, filename, offset, last, base64)
         case let .sharePng(requestId, _, filename, _, mime, base64):
             presentSharePNG(requestId: requestId, filename: filename, mime: mime, base64: base64)
 
@@ -345,7 +389,7 @@ struct RecapStoryView: View {
         if let track = summary.top.tracks.first(where: { $0.key == trackKey }), let item = track.item {
             return item
         }
-        if let track = summary.discoveries.topNew.first(where: { $0.key == trackKey }), let item = track.item {
+        if let track = ((summary.decemberDiscoveries?.topNew ?? []) + summary.discoveries.topNew).first(where: { $0.key == trackKey }), let item = track.item {
             return item
         }
         if let direct = library.songsById[trackKey] {
@@ -407,6 +451,36 @@ struct RecapStoryView: View {
             return
         }
 
+        presentFile(tempURL, requestId: requestId)
+    }
+
+    private func appendExport(_ requestId: String, _ name: String, _ offset: Int, _ last: Bool, _ encoded: String) {
+        do {
+            guard name.range(of: #"^Openfy-[A-Za-z0-9-]{1,80}\.(mp4|gif|png)$"#, options: .regularExpression) != nil,
+                  offset >= 0, offset <= 192 * 1024 * 1024, encoded.utf8.count <= 524288,
+                  let part = Data(base64Encoded: encoded) else { throw URLError(.badURL) }
+            if offset == 0 {
+                cleanupShareTempFile()
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-recap-share", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let file = dir.appendingPathComponent(name)
+                try Data().write(to: file, options: .atomic)
+                activeShareTempURL = file
+            }
+            guard let file = activeShareTempURL, file.lastPathComponent == name else { throw URLError(.badURL) }
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            guard try handle.seekToEnd() == UInt64(offset) else { throw URLError(.cannotWriteToFile) }
+            try handle.write(contentsOf: part)
+            if last { presentFile(file, requestId: requestId) }
+            else { webController.send(.shareResult(requestId: requestId, ok: true)) }
+        } catch {
+            cleanupShareTempFile()
+            webController.send(.shareResult(requestId: requestId, ok: false, error: "No se pudo guardar el archivo."))
+        }
+    }
+
+    private func presentFile(_ tempURL: URL, requestId: String) {
         guard let presenter = Self.topViewController(), !presenter.isBeingDismissed else {
             cleanupShareTempFile()
             webController.send(.shareResult(requestId: requestId, ok: false, error: "No se pudo abrir la hoja para compartir."))

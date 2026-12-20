@@ -12,6 +12,7 @@ const outDir = path.resolve(repoRoot, outArg)
 const fontsOutDir = path.join(outDir, 'fonts')
 
 const fontCopies = [
+  { src: path.join(repoRoot, 'node_modules', '@fontsource', 'anton', 'files', 'anton-latin-400-normal.woff2'), dest: 'anton.woff2' },
   { src: path.join(repoRoot, 'shared', 'fonts', 'rubik', 'Rubik[wght].ttf'), dest: 'Rubik[wght].ttf' },
   { src: path.join(repoRoot, 'android', 'app', 'src', 'main', 'res', 'font', 'inter_regular.ttf'), dest: 'inter_regular.ttf' },
   { src: path.join(repoRoot, 'android', 'app', 'src', 'main', 'res', 'font', 'inter_medium.ttf'), dest: 'inter_medium.ttf' },
@@ -74,6 +75,8 @@ async function buildNotice() {
     '4. Nunito Font (nunito-900-latin.woff2, nunito-900-latin-ext.woff2)',
     '-------------------------------------------------------------------',
     nunitoOfl.trim(),
+    ...await Promise.all(['@fontsource/anton/LICENSE', 'gifenc/LICENSE.md', 'mp4-muxer/LICENSE'].map(async file =>
+      file + '\n' + await readFile(path.join(repoRoot, 'node_modules', file), 'utf8'))),
     '',
   ].join('\n')
 }

@@ -92,6 +92,7 @@ struct RecapWebView: UIViewRepresentable {
     let isPaused: Bool
     let checkMode: Bool
     let allowFixtureArtwork: Bool
+    let exportAudio: @MainActor (String, Int, Int) async throws -> Data
     let onMessage: (RecapPlayerToHostMessage) -> Void
     let onFailure: (String) -> Void
 
@@ -110,6 +111,7 @@ struct RecapWebView: UIViewRepresentable {
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
+        schemeHandler.exportAudio = exportAudio
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
@@ -143,7 +145,7 @@ struct RecapWebView: UIViewRepresentable {
         coordinator.lastPaused = isPaused
         coordinator.lastCheckMode = checkMode
         controller.attach(webView)
-        webView.load(URLRequest(url: RecapBridgeConstants.entryURL))
+        coordinator.loadPlayer(in: webView)
         return webView
     }
 
@@ -176,6 +178,7 @@ struct RecapWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.startup?.cancel()
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
@@ -194,6 +197,19 @@ struct RecapWebView: UIViewRepresentable {
         var lastCheckMode: Bool?
         var hasReceivedReady = false
         var currentSlideIndex = 0
+        var startup: Task<Void, Never>?
+
+        func loadPlayer(in webView: WKWebView) {
+            startup?.cancel()
+            webView.load(URLRequest(url: RecapBridgeConstants.entryURL, cachePolicy: .reloadIgnoringLocalCacheData))
+            // A cold WebContent process can pause before delivering the first script message.
+            // Keep the original navigation alive so a late first frame can still recover.
+            startup = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 40_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.onFailure("No se pudo iniciar el reproductor de tu resumen.")
+            }
+        }
 
         init(
             controller: RecapWebController,
@@ -217,7 +233,9 @@ struct RecapWebView: UIViewRepresentable {
             if case .ready = parsed {
                 hasReceivedReady = true
                 controller.markReady()
-            } else if case let .slideChanged(index, _, _, _, _, _) = parsed {
+            } else if case let .slideChanged(index, _, _, _, _, _, _, _) = parsed {
+                startup?.cancel()
+                startup = nil
                 currentSlideIndex = index
             }
             onMessage(parsed)

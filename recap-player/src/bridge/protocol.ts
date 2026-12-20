@@ -67,7 +67,10 @@ export type RecapPlayerToHostMessage =
       trackKey: string | null
       contiguousDwellMs: number
       announcement: string
+      cue?: number
+      positionMs?: number
     }
+  | { protocol: typeof RECAP_BRIDGE_PROTOCOL; type: 'shareChunk'; requestId: string; filename: string; offset: number; last: boolean; base64: string }
   | { protocol: typeof RECAP_BRIDGE_PROTOCOL; type: 'seen'; periodId: string }
   | { protocol: typeof RECAP_BRIDGE_PROTOCOL; type: 'playbackPaused'; paused: boolean }
   | { protocol: typeof RECAP_BRIDGE_PROTOCOL; type: 'toggleMute' }
@@ -86,6 +89,7 @@ export type RecapPlayerToHostMessage =
   | { protocol: typeof RECAP_BRIDGE_PROTOCOL; type: 'error'; code: string; message: string }
 
 export interface RecapHostAdapter {
+  audioUrl?(key: string): string | null
   send(msg: RecapPlayerToHostMessage): void
   resolveArtworkUrl(raw: string, size: RecapArtworkSize): string
   loadArtworkImage?(raw: string, size: RecapArtworkSize): Promise<HTMLImageElement>
@@ -337,8 +341,12 @@ export function isPlayerMessage(value: unknown): value is RecapPlayerToHostMessa
         && isString(value.slideId)
         && isNullableString(value.trackKey)
         && isFiniteNumber(value.contiguousDwellMs)
-        && isString(value.announcement)
+        && isString(value.announcement) && isOptionalFiniteNumber(value.cue) && isOptionalFiniteNumber(value.positionMs)
       )
+    case 'shareChunk':
+      return isString(value.requestId) && isString(value.filename) && isBoolean(value.last)
+        && isFiniteNumber(value.offset) && Number.isInteger(value.offset) && value.offset >= 0
+        && isString(value.base64) && value.base64.length <= 524288
     case 'seen':
       return isString(value.periodId)
     case 'playbackPaused':
