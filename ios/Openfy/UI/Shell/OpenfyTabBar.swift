@@ -46,6 +46,36 @@ enum OpenfyTab: String, CaseIterable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// Physical coordinates inside the expanded capsule, including right-to-left layouts.
+struct TabStripGeometry {
+    let width: CGFloat
+    let rtl: Bool
+    private var tabs: [OpenfyTab] { OpenfyTab.allCases }
+    var slot: CGFloat { max(1, width / CGFloat(tabs.count)) }
+
+    func center(_ tab: OpenfyTab) -> CGFloat {
+        let x = (CGFloat(tabs.firstIndex(of: tab) ?? 0) + 0.5) * slot
+        return rtl ? width - x : x
+    }
+
+    func clamped(_ x: CGFloat) -> CGFloat { min(width - slot / 2, max(slot / 2, x)) }
+
+    func tab(at x: CGFloat) -> OpenfyTab {
+        let physical = clamped(x)
+        let logical = rtl ? width - physical : physical
+        return tabs[min(tabs.count - 1, max(0, Int(logical / slot)))]
+    }
+
+    func target(start: CGPoint, location: CGPoint, selected: OpenfyTab) -> CGFloat? {
+        let dx = location.x - start.x
+        let dy = location.y - start.y
+        guard abs(dx) >= 6, abs(location.y - OpenfyShellMetrics.tabBarHeight / 2) <= 62,
+              abs(dy) < max(24, abs(dx)) else { return nil }
+        // Preserve the initial grab point when sliding the selected pill.
+        return clamped(tab(at: start.x) == selected ? center(selected) + dx : location.x)
+    }
+}
+
 /// Floating four-destination Openfy navigation capsule identical across iOS 17-26 and all themes.
 /// Classic and Glass render with glass material; Clay renders an opaque molded capsule with a
 /// recessed selection pill and clay shadow; Minimal renders a flat capsule with a crisp hairline.
@@ -59,7 +89,8 @@ struct OpenfyTabBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @Namespace private var selectionNamespace
+    @Environment(\.layoutDirection) private var layoutDirection
+    @GestureState private var dragX: CGFloat?
 
     private var hairline: CGFloat {
         1.0 / max(displayScale, 1.0)
@@ -82,11 +113,7 @@ struct OpenfyTabBar: View {
                 .accessibilityValue(selectedTab.title)
                 .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
             } else {
-                HStack(spacing: 2) {
-                    ForEach(OpenfyTab.allCases) { tab in
-                        tabButton(for: tab)
-                    }
-                }
+                expandedTabs
                 .padding(4)
             }
         }
@@ -98,48 +125,75 @@ struct OpenfyTabBar: View {
         .accessibilityIdentifier(OpenfyShellIdentifiers.tabBar)
     }
 
-    private func tabButton(for tab: OpenfyTab) -> some View {
+    private var expandedTabs: some View {
+        GeometryReader { proxy in
+            let strip = TabStripGeometry(width: proxy.size.width, rtl: layoutDirection == .rightToLeft)
+            let preview = dragX.map { strip.tab(at: $0) } ?? selectedTab
+            let x = reduceMotion ? strip.center(preview) : (dragX ?? strip.center(selectedTab))
+            ZStack {
+                selectionPill
+                    .frame(width: max(1, strip.slot - 2), height: proxy.size.height)
+                    .scaleEffect(x: dragX == nil || reduceMotion ? 1 : 1.07, y: 1)
+                    .position(x: x, y: proxy.size.height / 2)
+                    .animation(dragX == nil && !reduceMotion ? .spring(response: 0.28, dampingFraction: 0.84) : nil, value: x)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    ForEach(OpenfyTab.allCases) { tab in
+                        tabButton(for: tab, highlighted: preview == tab)
+                            .frame(width: strip.slot)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .local)
+                    .updating($dragX) { value, x, transaction in
+                        transaction.animation = nil
+                        x = strip.target(start: value.startLocation, location: value.location, selected: selectedTab)
+                    }
+                    .onEnded { value in
+                        guard let x = strip.target(start: value.startLocation, location: value.location,
+                                                   selected: selectedTab) else { return }
+                        let target = strip.tab(at: x)
+                        if target != selectedTab { select(target) }
+                    }
+            )
+            .sensoryFeedback(.selection, trigger: preview) { _, _ in dragX != nil }
+        }
+    }
+
+    private func select(_ tab: OpenfyTab) {
+        if selectedTab == tab {
+            onReselect(tab)
+        } else {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
+                selectedTab = tab
+            }
+        }
+    }
+
+    private func tabButton(for tab: OpenfyTab, highlighted: Bool) -> some View {
         let isSelected = selectedTab == tab
-        let foreground = isSelected ? selectedForeground : colors.tabInactiveForeground
+        let foreground = highlighted ? selectedForeground : colors.tabInactiveForeground
 
         return Button {
-            if isSelected {
-                onReselect(tab)
-            } else {
-                if reduceMotion {
-                    selectedTab = tab
-                } else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        selectedTab = tab
-                    }
-                }
-            }
+            select(tab)
         } label: {
-            ZStack {
-                if isSelected {
-                    selectionPill
-                        .matchedGeometryEffect(
-                            id: "openfy-tab-selection",
-                            in: selectionNamespace,
-                            isSource: true
-                        )
-                }
+            VStack(spacing: showsLabels ? 3 : 0) {
+                Image(systemName: highlighted ? tab.selectedIcon : tab.icon)
+                    .font(.system(size: showsLabels ? 18 : 20, weight: highlighted ? .semibold : .regular))
+                    .imageScale(.medium)
 
-                VStack(spacing: showsLabels ? 3 : 0) {
-                    Image(systemName: isSelected ? tab.selectedIcon : tab.icon)
-                        .font(.system(size: showsLabels ? 18 : 20, weight: isSelected ? .semibold : .regular))
-                        .imageScale(.medium)
-
-                    if showsLabels {
-                        Text(tab.title)
-                            .appFont(.caption2.weight(isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
+                if showsLabels {
+                    Text(tab.title)
+                        .appFont(.caption2.weight(highlighted ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .foregroundStyle(foreground)
-                .padding(.horizontal, Theme.Spacing.xxs)
             }
+            .foregroundStyle(foreground)
+            .padding(.horizontal, Theme.Spacing.xxs)
             .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, maxHeight: .infinity)
             .contentShape(Capsule())
         }

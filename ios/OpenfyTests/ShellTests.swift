@@ -4,6 +4,27 @@ import XCTest
 @testable import Openfy
 
 final class ShellTests: XCTestCase {
+    func testTabStripTracksGrabPointAndCancelsVerticalEscapes() {
+        let strip = TabStripGeometry(width: 360, rtl: false)
+        let start = CGPoint(x: 30, y: 27)
+        func target(_ x: CGFloat, _ y: CGFloat = 27) -> CGFloat? {
+            strip.target(start: start, location: CGPoint(x: x, y: y), selected: .home)
+        }
+        XCTAssertNil(target(34))
+        XCTAssertNil(target(48, 62))
+        XCTAssertNil(target(240, -90))
+        XCTAssertEqual(target(201), 216)
+        XCTAssertEqual(target(201).map { strip.tab(at: $0) }, .library)
+        XCTAssertEqual(target(-100), strip.center(.home))
+        XCTAssertEqual(target(430), strip.center(.downloads))
+        XCTAssertEqual(strip.target(start: start, location: CGPoint(x: 225, y: 27), selected: .search), 225)
+        let mirrored = TabStripGeometry(width: 360, rtl: true)
+        for tab in OpenfyTab.allCases {
+            XCTAssertEqual(mirrored.center(tab), 360 - strip.center(tab))
+            XCTAssertEqual(mirrored.tab(at: mirrored.center(tab)), tab)
+        }
+    }
+
     func testDockFloatsIndependentlyOfCapsuleMaterial() {
         for style in ThemeStyle.allCases {
             XCTAssertEqual(style.hasFloatingDock, [.classic, .glass, .clay].contains(style))
