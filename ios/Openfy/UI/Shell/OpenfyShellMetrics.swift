@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UIKit
 
@@ -72,9 +73,10 @@ enum OpenfyShellMetrics {
     static let scrollCompactionThreshold: CGFloat = 24
     static let scrollExpansionThreshold: CGFloat = 14
 
-    static func bottomInsetHeight(dockHeight: CGFloat, isKeyboardVisible: Bool, sharesRow: Bool = false) -> CGFloat {
-        guard !isKeyboardVisible else { return 0 }
-        return max(0, dockHeight - (sharesRow ? dockRowSpacing : 0))
+    static func bottomInsetHeight(dockHeight: CGFloat, isKeyboardVisible: Bool) -> CGFloat {
+        // Reserve the expanded footprint even when the controls share a row. Changing
+        // safeAreaPadding mid-gesture relays out the list and moves its scroll limit.
+        isKeyboardVisible ? 0 : max(0, dockHeight)
     }
 }
 
@@ -143,10 +145,12 @@ struct OpenfyDockLayout: Layout {
 }
 
 /// Routes temporarily expand the dock without changing the source tab's scroll state.
-struct OpenfyDockState: Sendable {
+@Observable
+final class OpenfyDockState {
     private var compactTabs: Set<OpenfyTab> = []
 
-    mutating func setCompact(_ compact: Bool, for tab: OpenfyTab) {
+    func setCompact(_ compact: Bool, for tab: OpenfyTab) {
+        guard compactTabs.contains(tab) != compact else { return }
         if compact {
             compactTabs.insert(tab)
         } else {
