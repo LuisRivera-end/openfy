@@ -313,7 +313,7 @@ final class PlaybackController: ObservableObject {
             next: { [weak self] in MainActor.assumeIsolated { self?.next() } },
             previous: { [weak self] in MainActor.assumeIsolated { self?.previous() } },
             seek: { [weak self] seconds in MainActor.assumeIsolated { self?.seek(to: seconds) } }
-        ))
+        ), library: library)
 
         controlObservationA = deckA.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let control = player.timeControlStatus

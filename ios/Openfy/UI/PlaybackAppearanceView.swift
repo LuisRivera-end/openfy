@@ -35,7 +35,11 @@ struct PlaybackAppearanceView: View {
                 .accessibilityIdentifier("openfy.settings.ambientMotion")
 
                 Toggle(isOn: $animatedArtwork) {
-                    toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                    if #available(iOS 26.0, *) {
+                        toggleLabel("Portada animada", detail: "Descarga vídeos con Wi-Fi. En la pantalla de bloqueo, usa el movimiento ambiente si la portada es fija.")
+                    } else {
+                        toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                    }
                 }
                 .accessibilityIdentifier("openfy.settings.animatedArtwork")
 

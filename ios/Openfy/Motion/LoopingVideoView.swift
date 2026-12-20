@@ -3,7 +3,7 @@ import Network
 import SwiftUI
 
 @MainActor
-private final class MotionNetwork: ObservableObject {
+final class MotionNetwork: ObservableObject {
     static let shared = MotionNetwork()
     @Published private(set) var allowed = false
     private let monitor = NWPathMonitor()
