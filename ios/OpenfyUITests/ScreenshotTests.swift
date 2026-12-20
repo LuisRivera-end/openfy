@@ -335,7 +335,10 @@ final class ScreenshotTests: XCTestCase {
                 for (index, card) in cards.enumerated() {
                     if index > 0 && !tap(app.buttons["openfy.recap.next"], named: "Avanzar a \(card)") { break }
                     let stage = app.descendants(matching: .any).matching(identifier: "openfy.recap.slide.\(card)").firstMatch
-                    guard stage.waitForExistence(timeout: 8), stage.frame.intersects(app.frame) else {
+                    // WKWebView starts a separate process on the first slide. Wait for layout as well as existence.
+                    guard waitUntil(timeout: index == 0 ? 45 : 8, {
+                        stage.exists && !stage.frame.isEmpty && stage.frame.intersects(app.frame)
+                    }) else {
                         failRequired("No se ve la tarjeta \(card) del Recap")
                         break
                     }
