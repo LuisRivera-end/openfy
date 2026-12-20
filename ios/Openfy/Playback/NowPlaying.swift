@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MediaPlayer
 import UIKit
@@ -18,8 +19,25 @@ final class NowPlaying {
     private var artworkSource: String?
     private var artwork: MPMediaItemArtwork?
     private var info: [String: Any] = [:]
+    private weak var library: LibraryRepository?
+    private var current: Track?
+    private var motion: NowPlayingMotion?
+    private var settings: AnyCancellable?
 
-    func configure(_ commands: Commands) {
+    func configure(_ commands: Commands, library: LibraryRepository? = nil) {
+        self.library = library
+        if #available(iOS 26.0, *) {
+            let notifications = NotificationCenter.default
+            settings = notifications.publisher(for: UserDefaults.didChangeNotification)
+                .merge(with: notifications.publisher(for: UIAccessibility.reduceMotionStatusDidChangeNotification))
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, self.current != nil, self.updateMotion() else { return }
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+                }
+            // Start monitoring before MediaPlayer can ask for its first frame.
+            _ = MotionNetwork.shared
+        }
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { _ in commands.play(); return .success }
         center.pauseCommand.addTarget { _ in commands.pause(); return .success }
@@ -40,7 +58,12 @@ final class NowPlaying {
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = hasNext
         center.previousTrackCommand.isEnabled = track != nil
+        current = track
+        if #available(iOS 26.0, *) { _ = updateMotion() }
         guard let track else {
+            artworkTask?.cancel()
+            artworkSource = nil
+            artwork = nil
             info = [:]
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -58,6 +81,29 @@ final class NowPlaying {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         loadArtwork(for: track)
+    }
+
+    @available(iOS 26.0, *)
+    private func updateMotion() -> Bool {
+        let enabled = (UserDefaults.standard.object(forKey: "openfy.animatedArtwork") as? Bool ?? true)
+            && !UIAccessibility.isReduceMotionEnabled
+        let request = current.flatMap {
+            NowPlayingMotion.selection(track: $0, enabled: enabled,
+                                       supported: Set(MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys))
+        }
+        guard request != motion?.request else { return false }
+        motion?.cancel()
+        motion = nil
+        info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = nil
+        info[MPNowPlayingInfoProperty1x1AnimatedArtwork] = nil
+        if let request {
+            let source = NowPlayingMotion(request: request, library: library)
+            motion = source
+            let key = request.format == .tall ? MPNowPlayingInfoProperty3x4AnimatedArtwork
+                                              : MPNowPlayingInfoProperty1x1AnimatedArtwork
+            info[key] = source.artwork()
+        }
+        return true
     }
 
     private func loadArtwork(for track: Track) {

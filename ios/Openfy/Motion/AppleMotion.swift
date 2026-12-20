@@ -3,11 +3,14 @@ import CryptoKit
 
 /// Names are sent only to Apple. Disk keys contain neither search terms nor signed URLs.
 struct MotionRequest: Hashable, Sendable {
+    enum Format: Sendable { case square, tall }
     let artist: String
     let album: String?
     let artistAlbums: Set<String>
+    let format: Format
 
-    init(artist: String, album: String?, artistAlbums: [String] = []) {
+    init(artist: String, album: String?, artistAlbums: [String] = [], format: Format = .square) {
+        self.format = format
         self.artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         self.album = album?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.artistAlbums = Set(artistAlbums.map(Self.albumKey).filter { !$0.isEmpty })
@@ -46,7 +49,8 @@ struct MotionRequest: Hashable, Sendable {
         // Keep namesakes separate even if they have the same display name.
         let text = album.map { name + "\n" + Self.albumKey($0) }
             ?? "artist\n" + name + "\n" + artistAlbums.sorted().joined(separator: "\n")
-        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        return format == .tall ? hash + "-3x4" : hash
     }
 }
 
@@ -75,7 +79,7 @@ enum MotionPlaylist {
         return result
     }
 
-    static func variant(_ text: String, base: URL, artist: Bool) throws -> URL {
+    static func variant(_ text: String, base: URL, artist: Bool, format: MotionRequest.Format = .square) throws -> URL {
         var info: [String: String]?
         var options: [(size: Int, rate: Int, url: URL)] = []
         for raw in text.split(whereSeparator: \.isNewline) {
@@ -87,7 +91,15 @@ enum MotionPlaylist {
             guard size.count == 2, let width = Int(size[0]), let height = Int(size[1]),
                   width > 0, height > 0, let rate = Int(entry["BANDWIDTH"] ?? ""), rate > 0,
                   entry["CODECS"]?.range(of: #"(^|,)\s*avc1\."#, options: .regularExpression) != nil,
-                  artist ? width <= 1920 : (height <= 1080 && width <= 2160) else { continue }
+                  width <= 2160 else { continue }
+            if artist {
+                guard width <= 1920 else { continue }
+            } else if format == .tall {
+                guard height <= 1440, width * 4 == height * 3,
+                      (Double(entry["FRAME-RATE"] ?? "30") ?? 0) <= 60 else { continue }
+            } else {
+                guard height <= 1080 else { continue }
+            }
             options.append((artist ? width : height, rate, try appleURL(line, base: base)))
         }
         guard let size = options.map(\.size).max() else { throw MotionFailure.invalid }
@@ -330,6 +342,15 @@ actor AppleMotion: MotionProvider {
             let name: String
             let artistName: String?
             let editorialVideo: [String: Video]?
+
+            func albumVideo(_ format: MotionRequest.Format) -> String? {
+                switch format {
+                case .tall:
+                    return editorialVideo?["motionDetailTall"]?.video ?? editorialVideo?["motionTallVideo3x4"]?.video
+                case .square:
+                    return editorialVideo?["motionDetailSquare"]?.video ?? editorialVideo?["motionSquareVideo1x1"]?.video
+                }
+            }
         }
         let results: Results?
         let data: [Row]?
@@ -416,8 +437,7 @@ actor AppleMotion: MotionProvider {
                             let wide = videos?["motionArtistWide16x9"] ?? videos?["motionArtistFullscreen16x9"]
                             if let link = wide?.video { source = try MotionPlaylist.appleURL(link) }
                         } else if query.matches(artist: attrs.artistName ?? "", album: attrs.name) {
-                            let square = videos?["motionDetailSquare"] ?? videos?["motionSquareVideo1x1"]
-                            if let link = square?.video { return try MotionPlaylist.appleURL(link) }
+                            if let link = attrs.albumVideo(query.format) { return try MotionPlaylist.appleURL(link) }
                         }
                     } catch { try Task.checkCancellation(); failed = true }
                 }
@@ -431,7 +451,7 @@ actor AppleMotion: MotionProvider {
     func video(for request: MotionRequest) async throws -> Data? {
         guard request.valid, let master = try await master(request) else { return nil }
         let index = try await text(master)
-        let rendition = try MotionPlaylist.variant(index, base: master, artist: request.album == nil)
+        let rendition = try MotionPlaylist.variant(index, base: master, artist: request.album == nil, format: request.format)
         let playlist = try await text(rendition)
         let parts = try MotionPlaylist.parts(playlist, base: rendition)
         var output = Data()

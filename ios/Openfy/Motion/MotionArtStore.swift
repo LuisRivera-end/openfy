@@ -2,6 +2,12 @@ import Foundation
 
 /// The streaming budget excludes local and downloaded albums, matching the desktop cache.
 actor MotionArtStore {
+    /// MediaPlayer needs the local URL to stay readable until its artwork is replaced.
+    final class Lease: Sendable {
+        let key: String
+        init(_ request: MotionRequest) { key = request.cacheKey }
+    }
+    private weak var nowPlaying: Lease?
     static let shared = MotionArtStore()
     private let root: URL
     private let limit: Int
@@ -17,9 +23,10 @@ actor MotionArtStore {
     }
 
     func resolve(_ request: MotionRequest, wifi: Bool, isDownloaded: Bool = false,
-                 songs: [SongRecord] = []) async -> URL? {
+                 songs: [SongRecord] = [], lease: Lease? = nil) async -> URL? {
         guard request.valid, !Task.isCancelled else { return nil }
         let key = request.cacheKey
+        if let lease, lease.key == key { nowPlaying = lease }
         let url = root.appendingPathComponent(key + ".mp4")
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
             try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
@@ -66,10 +73,13 @@ actor MotionArtStore {
         guard total > limit else { return }
         var protected = Set<String>()
         if let currentDownload { protected.insert(currentDownload) }
+        if let nowPlaying { protected.insert(nowPlaying.key) }
         for song in songs where song.offlineReady || song.isLocal {
             guard let album = song.album else { continue }
             for artist in Set([song.artist] + song.artists) {
-                protected.insert(MotionRequest(artist: artist, album: album).cacheKey)
+                let key = MotionRequest(artist: artist, album: album).cacheKey
+                protected.insert(key)
+                protected.insert(key + "-3x4")
             }
         }
         for record in records where protected.contains(record.key) { total -= record.size }

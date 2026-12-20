@@ -1,7 +1,98 @@
+import AVFoundation
+import MediaPlayer
 import XCTest
 @testable import Openfy
 
 final class MotionArtTests: XCTestCase {
+    func testTallCatalogAndPlaylistOnlySelectPortraitArtwork() throws {
+        let json = """
+        {"name":"Album","editorialVideo":{"motionDetailSquare":{"video":"square"},
+        "motionTallVideo3x4":{"video":"portrait"}}}
+        """
+        let attributes = try JSONDecoder().decode(AppleMotion.Catalog.Attributes.self, from: Data(json.utf8))
+        XCTAssertEqual(attributes.albumVideo(.tall), "portrait")
+        XCTAssertEqual(attributes.albumVideo(.square), "square")
+        let url = try MotionPlaylist.appleURL("https://mvod.itunes.apple.com/master.m3u8")
+        let master = """
+        #EXT-X-STREAM-INF:BANDWIDTH=2200000,CODECS="avc1.640028",RESOLUTION=664x886
+        rounded.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=9900000,CODECS="avc1.640028",RESOLUTION=1080x1440,FRAME-RATE=30.000
+        portrait.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=3200000,CODECS="avc1.640028",RESOLUTION=1080x1440,FRAME-RATE=120
+        fast.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=5000000,CODECS="avc1.640028",RESOLUTION=1080x1080
+        square.m3u8
+        """
+        XCTAssertEqual(try MotionPlaylist.variant(master, base: url, artist: false, format: .tall).lastPathComponent, "portrait.m3u8")
+        XCTAssertEqual(try MotionPlaylist.variant(master, base: url, artist: false).lastPathComponent, "square.m3u8")
+        XCTAssertThrowsError(try MotionPlaylist.variant(master.replacingOccurrences(of: "1080x1440", with: "1080x1080"),
+                                                         base: url, artist: false, format: .tall))
+    }
+
+    @MainActor
+    func testLockScreenUsesSupportedArtworkAndRespectsPreference() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Requires MediaPlayer on iOS 26") }
+        let track = Track(videoId: "one", title: "Song", artists: ["A", "B"], album: "Album", artwork: nil, duration: 10)
+        let tall = MPNowPlayingInfoProperty3x4AnimatedArtwork
+        let square = MPNowPlayingInfoProperty1x1AnimatedArtwork
+        let request = try XCTUnwrap(NowPlayingMotion.selection(track: track, enabled: true, supported: [square, tall]))
+        XCTAssertEqual(request, MotionRequest(artist: "A", album: "Album", format: .tall))
+        XCTAssertNotEqual(request.cacheKey, MotionRequest(artist: "A", album: "Album").cacheKey)
+        XCTAssertEqual(NowPlayingMotion.selection(track: track, enabled: true, supported: [square])?.format, .square)
+        XCTAssertNil(NowPlayingMotion.selection(track: track, enabled: false, supported: [tall]))
+        XCTAssertNil(NowPlayingMotion.selection(track: track, enabled: true, supported: []))
+        let missing = Track(videoId: "two", title: "Song", artists: ["A"], album: nil, artwork: nil, duration: 10)
+        XCTAssertNil(NowPlayingMotion.selection(track: missing, enabled: true, supported: [tall]))
+        let source = NowPlayingMotion(request: request, library: nil)
+        XCTAssertNotNil(source.artwork())
+    }
+
+    @MainActor
+    func testLockScreenReadsPortraitFrameOfflineAndCancelsOldAlbum() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = MotionRequest(artist: "A", album: "One", format: .tall)
+        let url = root.appendingPathComponent(request.cacheKey + ".mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 192, AVVideoHeightKey: 256
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 192, kCVPixelBufferHeightKey as String: 256
+        ])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        let pool = try XCTUnwrap(adaptor.pixelBufferPool)
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer), kCVReturnSuccess)
+        let frame = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(frame, [])
+        memset(try XCTUnwrap(CVPixelBufferGetBaseAddress(frame)), 255, CVPixelBufferGetDataSize(frame))
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        XCTAssertTrue(adaptor.append(frame, withPresentationTime: .zero))
+        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 1))
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+
+        let provider = Provider()
+        let store = MotionArtStore(root: root, limit: 4, provider: provider)
+        let source = NowPlayingMotion(request: request, library: nil, store: store)
+        let asset = await source.asset(wifi: false)
+        XCTAssertEqual(asset?.url, url)
+        XCTAssertEqual(asset?.preview.size, CGSize(width: 192, height: 256))
+        let calls = await provider.calls
+        XCTAssertEqual(calls, 0)
+        _ = await store.resolve(MotionRequest(artist: "A", album: "Two"), wifi: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        source.cancel()
+        let cancelled = await source.asset(wifi: true)
+        XCTAssertNil(cancelled)
+    }
+
     private actor Provider: MotionProvider {
         private(set) var calls = 0
 
