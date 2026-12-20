@@ -38,7 +38,7 @@ struct EqualizerCurve: View {
                         Text(label).frame(height: height / 2)
                     }
                 }
-                .font(.caption.monospacedDigit())
+                .appFont(.caption.monospacedDigit())
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(colors.secondaryForeground)
                 .offset(y: 22 - height / 4)
@@ -55,7 +55,7 @@ struct EqualizerCurve: View {
                             handle(i, width: step)
                                 .position(x: x, y: height / 2 + 22)
                             Text(labels[i])
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2.monospacedDigit())
                                 .foregroundStyle(colors.secondaryForeground)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.3)
@@ -75,7 +75,7 @@ struct EqualizerCurve: View {
     }
 
     private var title: some View {
-        Text("Bandas").font(.headline).accessibilityAddTraits(.isHeader)
+        Text("Bandas").appFont(.headline).accessibilityAddTraits(.isHeader)
     }
 
     private var readout: some View {
@@ -86,7 +86,7 @@ struct EqualizerCurve: View {
                 Text(settings.enabled ? "Activado" : "Desactivado")
             }
         }
-        .font(.subheadline.monospacedDigit())
+        .appFont(.subheadline.monospacedDigit())
         .foregroundStyle(ink)
         .fixedSize(horizontal: false, vertical: true)
     }

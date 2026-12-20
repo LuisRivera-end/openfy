@@ -233,14 +233,14 @@ struct RecapStoryView: View {
     private func errorFallbackView(message: String) -> some View {
         VStack(spacing: 16) {
             Text(message)
-                .font(.headline)
+                .appFont(.headline)
                 .foregroundStyle(Color.white)
                 .multilineTextAlignment(.center)
 
             Button("Cerrar") {
                 closeStory()
             }
-            .font(.subheadline.weight(.semibold))
+            .appFont(.subheadline.weight(.semibold))
             .foregroundStyle(Color(red: 6.0 / 255.0, green: 34.0 / 255.0, blue: 22.0 / 255.0))
             .padding(.horizontal, 24)
             .padding(.vertical, 12)

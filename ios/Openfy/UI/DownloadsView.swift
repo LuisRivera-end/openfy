@@ -113,6 +113,7 @@ struct DownloadsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OpenfyScreenBackground())
         .navigationTitle("Descargas")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .alert("No se pudo actualizar la lista", isPresented: Binding(
@@ -153,12 +154,12 @@ struct DownloadsView: View {
                 .accessibilityHidden(true)
 
             Text("Aún no hay descargas")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Descarga canciones desde su menú para escucharlas sin conexión.")
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
 
@@ -276,7 +277,7 @@ struct DownloadsView: View {
 
     private func maintainedRow(_ title: String, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(title).font(Theme.Typography.rowTitle).foregroundStyle(colors.text)
+            Text(title).appFont(.rowTitle).foregroundStyle(colors.text)
             Button(action: action) {
                 Text("Dejar de actualizar")
                     .frame(minHeight: Theme.Size.minTouchTarget)
@@ -292,7 +293,7 @@ struct DownloadsView: View {
     private var downloadsHeader: some View {
         let summary = VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text("\(songCountText(readySongs.count)) · \(usedSpaceText)")
-                .font(Theme.Typography.rowTitle)
+                .appFont(.rowTitle)
                 .foregroundStyle(colors.text)
         }
         .accessibilityElement(children: .combine)
@@ -408,7 +409,7 @@ struct DownloadsView: View {
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(statusText)
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(state == .error ? colors.danger : colors.textMuted)
                 .lineLimit(2)
 

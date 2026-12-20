@@ -258,7 +258,7 @@ struct LibraryView: View {
                     selectedSection = section
                 } label: {
                     Text(LocalizedStringKey(section.title))
-                        .font(.footnote.weight(selected ? .bold : .medium))
+                        .appFont(.footnote.weight(selected ? .bold : .medium))
                         .lineLimit(1)
                         .padding(.horizontal, Theme.Spacing.xs)
                         .padding(.vertical, Theme.Spacing.xs)
@@ -331,7 +331,7 @@ struct LibraryView: View {
             if hasSearchOrFilters {
                 Section {
                     Text(matchCountText(songs.count))
-                        .font(Theme.Typography.caption.weight(.medium))
+                        .appFont(.caption.weight(.medium))
                         .foregroundStyle(colors.textMuted)
                         .listRowInsets(EdgeInsets(
                             top: Theme.Spacing.xs,
@@ -518,7 +518,7 @@ struct LibraryView: View {
 
                 if !library.favorites.isEmpty {
                     Text("\(library.favorites.count)")
-                        .font(Theme.Typography.duration)
+                        .appFont(.duration)
                         .foregroundStyle(colors.textMuted)
                         .accessibilityHidden(true)
                 }
@@ -821,7 +821,7 @@ struct LibraryPlaybackActions: View {
                 playback.playShuffled(tracks, context: context)
             } label: {
                 Label("Aleatorio", systemImage: "shuffle")
-                    .font(Theme.Typography.buttonLabel)
+                    .appFont(.buttonLabel)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(colors.accentText)

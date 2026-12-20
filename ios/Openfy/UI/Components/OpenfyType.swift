@@ -309,26 +309,35 @@ private struct OpenfyTextRoleModifier: ViewModifier {
     let monospacedDigits: Bool
 
     @Environment(\.openfyColors) private var colors
-    @Environment(\.openfyFontChoice) private var fontChoice
-
     func body(content: Content) -> some View {
         let style = styleOverride ?? colors.style
-        let font = fontChoice == .openfy
-            ? OpenfyType.font(role, style: style)
-            : AppearancePreferences.font(fontChoice, role: role, style: style)
-        let baseFont = monospacedDigits ? font.monospacedDigit() : font
-        if role.tracking != 0 {
-            content
-                .font(baseFont)
-                .tracking(role.tracking)
-        } else {
-            content
-                .font(baseFont)
-        }
+        content.appFont(.init(size: role.pointSize(for: style), relativeTo: role.relativeTextStyle,
+                              emphasis: role.weight(for: style), digits: monospacedDigits))
+            .tracking(role.tracking)
+    }
+}
+
+private struct SelectedFontModifier: ViewModifier {
+    @Environment(\.openfyFontChoice) private var choice
+    @ScaledMetric private var size: CGFloat
+    let style: Theme.Typography
+
+    init(style: Theme.Typography) {
+        self.style = style
+        _size = ScaledMetric(wrappedValue: style.size, relativeTo: style.relativeTo)
+    }
+
+    func body(content: Content) -> some View {
+        let font = Font(AppearancePreferences.uiFont(choice, size: size, weight: style.emphasis))
+        content.font(style.digits ? font.monospacedDigit() : font)
     }
 }
 
 extension View {
+    func appFont(_ style: Theme.Typography) -> some View {
+        modifier(SelectedFontModifier(style: style))
+    }
+
     /// Applies an `OpenfyType` semantic role tuned to the active `@Environment(\.openfyColors)` style.
     func openfyFont(
         _ role: OpenfyTextRole,

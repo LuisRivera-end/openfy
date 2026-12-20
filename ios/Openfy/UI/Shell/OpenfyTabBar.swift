@@ -132,7 +132,7 @@ struct OpenfyTabBar: View {
 
                     if showsLabels {
                         Text(tab.title)
-                            .font(.caption2.weight(isSelected ? .semibold : .medium))
+                            .appFont(.caption2.weight(isSelected ? .semibold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }

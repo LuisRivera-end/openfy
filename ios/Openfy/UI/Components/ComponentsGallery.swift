@@ -103,6 +103,7 @@ struct ComponentsGallery: View {
             items: sampleSheetItems
         )
         .navigationTitle("Componentes")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
     }
 

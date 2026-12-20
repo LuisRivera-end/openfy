@@ -49,17 +49,40 @@ enum Theme {
         static let miniArtwork: CGFloat = 44
     }
 
-    /// Dynamic Type semantic text styles; no fixed point sizes.
-    enum Typography {
-        static let screenTitle: Font = .title2.weight(.bold)
-        static let sectionTitle: Font = .title3.weight(.semibold)
-        static let rowTitle: Font = .body.weight(.medium)
-        static let rowSubtitle: Font = .subheadline
-        static let caption: Font = .caption
-        static let duration: Font = .caption.monospacedDigit()
-        static let buttonLabel: Font = .headline
-        static let playerTitle: Font = .title2.weight(.bold)
-        static let playerArtist: Font = .body
+    /// Store metrics only. Resolve the selected face in the view's environment.
+    struct Typography {
+        let size: CGFloat
+        let relativeTo: Font.TextStyle
+        var emphasis: OpenfyFontWeight = .regular
+        var digits = false
+
+        static let largeTitle = Self(size: 34, relativeTo: .largeTitle)
+        static let title = Self(size: 28, relativeTo: .title)
+        static let title2 = Self(size: 22, relativeTo: .title2)
+        static let title3 = Self(size: 20, relativeTo: .title3)
+        static let headline = Self(size: 17, relativeTo: .headline, emphasis: .semibold)
+        static let body = Self(size: 17, relativeTo: .body)
+        static let subheadline = Self(size: 15, relativeTo: .subheadline)
+        static let footnote = Self(size: 13, relativeTo: .footnote)
+        static let caption = Self(size: 12, relativeTo: .caption)
+        static let caption2 = Self(size: 11, relativeTo: .caption2)
+        static let sectionTitle = title3.weight(.semibold)
+        static let rowTitle = body.weight(.medium)
+        static let rowSubtitle = subheadline
+        static let duration = caption.monospacedDigit()
+        static let buttonLabel = headline
+
+        func weight(_ value: OpenfyFontWeight) -> Self {
+            var copy = self
+            copy.emphasis = value
+            return copy
+        }
+
+        func monospacedDigit() -> Self {
+            var copy = self
+            copy.digits = true
+            return copy
+        }
     }
 
     enum TimeFormat {
@@ -102,7 +125,7 @@ struct AccentPillButtonStyle: ButtonStyle {
         }()
 
         configuration.label
-            .font(Theme.Typography.buttonLabel)
+            .appFont(.buttonLabel)
             .foregroundStyle(foreground)
             .padding(.horizontal, Theme.Spacing.lg)
             .frame(minHeight: Theme.Size.minTouchTarget)

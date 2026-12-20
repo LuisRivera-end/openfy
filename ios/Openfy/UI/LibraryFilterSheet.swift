@@ -65,12 +65,8 @@ struct LibraryFilterSheet: View {
                 }
 
                 Section("Origen") {
-                    Picker("Origen", selection: $draft.source) {
-                        ForEach(LibrarySourceFilter.allCases) { option in
-                            Text(LocalizedStringKey(option.title)).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    FontAwareSegments(selection: $draft.source, values: LibrarySourceFilter.allCases) { $0.title }
+                    .accessibilityLabel("Origen")
                     .listRowBackground(colors.surface)
                 }
 
@@ -111,6 +107,7 @@ struct LibraryFilterSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .background(OpenfyScreenBackground())
             .navigationTitle("Filtros y orden")
+            .background(NavigationTitleFont().frame(width: 0, height: 0))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

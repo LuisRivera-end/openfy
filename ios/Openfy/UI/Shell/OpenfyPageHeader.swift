@@ -39,7 +39,7 @@ struct OpenfyPageHeader<Trailing: View>: View {
                 }
 
                 Text(title)
-                    .font(titleFont)
+                    .appFont(titleFont)
                     .foregroundStyle(colors.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -73,7 +73,7 @@ struct OpenfyPageHeader<Trailing: View>: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isCompact)
     }
 
-    private var titleFont: Font {
+    private var titleFont: Theme.Typography {
         if backAction != nil {
             return .title3.weight(.bold)
         }

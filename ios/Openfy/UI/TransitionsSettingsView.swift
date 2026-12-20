@@ -87,7 +87,7 @@ struct TransitionsSettingsView: View {
                         } label: {
                             HStack {
                                 Text(Self.modeTitle(for: mode))
-                                    .font(Theme.Typography.rowTitle)
+                                    .appFont(.rowTitle)
                                     .foregroundStyle(colors.text)
                                 Spacer(minLength: Theme.Spacing.xs)
                                 if mixSettings.transitionMode == mode {
@@ -113,13 +113,8 @@ struct TransitionsSettingsView: View {
                         )
                     }
                 } else {
-                    Picker("Modo de mezcla", selection: modeBinding) {
-                        ForEach(TransitionMode.allCases, id: \.self) { mode in
-                            Text(Self.modeTitle(for: mode))
-                                .tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    FontAwareSegments(selection: modeBinding, values: TransitionMode.allCases) { Self.modeTitle(for: $0) }
+                    .accessibilityLabel("Modo de mezcla")
                     .padding(.vertical, Theme.Spacing.xxs)
                     .listRowBackground(colors.surface)
                     .listRowSeparatorTint(colors.line)
@@ -139,7 +134,7 @@ struct TransitionsSettingsView: View {
             Section {
                 Toggle(isOn: smartDurationBinding) {
                     Text("Duración inteligente")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                 }
                 .tint(colors.accent)
@@ -157,13 +152,13 @@ struct TransitionsSettingsView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                         Text("Duración manual")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
 
                         Spacer(minLength: Theme.Spacing.xs)
 
                         Text(durationReadout)
-                            .font(Theme.Typography.rowSubtitle.weight(.semibold).monospacedDigit())
+                            .appFont(.rowSubtitle.weight(.semibold).monospacedDigit())
                             .foregroundStyle(sliderEnabled ? colors.accentText : colors.secondaryForeground)
                     }
 
@@ -190,7 +185,7 @@ struct TransitionsSettingsView: View {
                         Spacer()
                         Text(MixSettings.formatSecondsShort(MixConstants.maxCrossfadeSeconds))
                     }
-                    .font(Theme.Typography.duration)
+                    .appFont(.duration)
                     .foregroundStyle(colors.secondaryForeground)
                     .accessibilityHidden(true)
                 }
@@ -203,7 +198,7 @@ struct TransitionsSettingsView: View {
             Section {
                 Toggle(isOn: cellularBinding) {
                     Text("Analizar también con datos móviles")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                 }
                 .tint(colors.accent)
@@ -222,6 +217,7 @@ struct TransitionsSettingsView: View {
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Transiciones")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }

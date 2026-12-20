@@ -159,6 +159,7 @@ private struct ThemeHostView<Content: View>: View {
     var body: some View {
         let colors = themeStore.palette(for: systemColorScheme)
         content()
+            .appFont(.body)
             .environmentObject(themeStore)
             .environment(\.openfyColors, colors)
             .environment(\.locale, AppearancePreferences.locale(language, system: systemLocale))

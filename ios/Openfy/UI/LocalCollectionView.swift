@@ -157,6 +157,7 @@ struct LocalCollectionView: View {
         }
         .aboveOpenfyDock()
         .navigationTitle(title)
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: active,

@@ -222,7 +222,7 @@ struct LyricsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 Text(text)
-                    .font(OpenfyType.font(size: 26, weight: .bold, relativeTo: .title2))
+                    .appFont(.init(size: 26, relativeTo: .title2, emphasis: .bold))
                     .foregroundStyle(colors.text)
                     .lineSpacing(6)
                     .multilineTextAlignment(.leading)
@@ -258,7 +258,7 @@ struct LyricsView: View {
                 .accessibilityHidden(true)
 
             Text(title)
-                .font(OpenfyType.font(size: 24, weight: .bold, relativeTo: .title2))
+                .appFont(.init(size: 24, relativeTo: .title2, emphasis: .bold))
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -398,7 +398,7 @@ private struct SyncedLyricsListView: View {
 
         if trimmed.isEmpty {
             Text("···")
-                .font(OpenfyType.font(size: 22, weight: .bold, relativeTo: .title3))
+                .appFont(.init(size: 22, relativeTo: .title3, emphasis: .bold))
                 .foregroundStyle(isActive ? colors.text : colors.text.opacity(0.36))
                 .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                 .accessibilityHidden(true)
@@ -407,7 +407,7 @@ private struct SyncedLyricsListView: View {
                 onSelectLine(line.time)
             } label: {
                 lineText(index: index, line: line, isActive: isActive, isPast: isPast)
-                    .font(OpenfyType.font(size: 26, weight: .bold, relativeTo: .title2))
+                    .appFont(.init(size: 26, relativeTo: .title2, emphasis: .bold))
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
                     .shadow(

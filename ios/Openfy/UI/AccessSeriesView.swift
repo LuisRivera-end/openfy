@@ -63,6 +63,7 @@ struct AccessSeriesView: View {
                 }
             }
             .navigationTitle("Prueba de YouTube")
+            .background(NavigationTitleFont().frame(width: 0, height: 0))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { dismiss() } } }
         }

@@ -52,6 +52,7 @@ struct SyncSettingsView: View {
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Openfy en tu PC")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .sheet(isPresented: $showPairing) {
@@ -96,11 +97,11 @@ struct SyncSettingsView: View {
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text("Sincroniza en tu red local")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
 
                         Text("Mantén tus favoritos y listas al día entre tu iPhone y Openfy en Windows por Wi-Fi, sin cuentas ni nube.")
-                            .font(Theme.Typography.rowSubtitle)
+                            .appFont(.rowSubtitle)
                             .foregroundStyle(colors.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -141,7 +142,7 @@ struct SyncSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(sync.linkedPCName)
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
 
                         HStack(spacing: Theme.Spacing.xs) {
@@ -151,7 +152,7 @@ struct SyncSettingsView: View {
                                 .accessibilityHidden(true)
 
                             Text(sync.statusSummary)
-                                .font(Theme.Typography.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(colors.textMuted)
                         }
                     }
@@ -170,7 +171,7 @@ struct SyncSettingsView: View {
 
                 if let lastSync = formattedLastSync {
                     Text("Última sincronización: \(lastSync)")
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                 }
 
@@ -189,7 +190,7 @@ struct SyncSettingsView: View {
             } label: {
                 HStack {
                     Text(sync.isSyncing ? "Sincronizando…" : "Sincronizar ahora")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(sync.isSyncing ? colors.textMuted : colors.accent)
                     Spacer()
                     if sync.isSyncing {
@@ -213,10 +214,10 @@ struct SyncSettingsView: View {
             Toggle(isOn: librarySyncBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sincronizar biblioteca")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                     Text("Mantiene tus favoritos y listas al día con tu PC.")
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                 }
             }
@@ -228,10 +229,10 @@ struct SyncSettingsView: View {
             Toggle(isOn: telemetryBinding) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Compartir escuchas")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                     Text("Combina tu historial de reproducción con tu PC.")
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                 }
             }
@@ -243,7 +244,7 @@ struct SyncSettingsView: View {
             Text("Opciones")
         } footer: {
             Text("Desactivado por defecto. Si lo desactivas después, se quitarán de este iPhone las escuchas recibidas de tu PC.")
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.textMuted)
         }
 
@@ -253,7 +254,7 @@ struct SyncSettingsView: View {
             } label: {
                 HStack {
                     Text("Desvincular")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.danger)
                     Spacer()
                 }
@@ -283,7 +284,7 @@ struct SyncSettingsView: View {
                 .accessibilityHidden(true)
 
             Text(message)
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.danger)
                 .fixedSize(horizontal: false, vertical: true)
         }

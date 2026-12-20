@@ -143,6 +143,7 @@ struct FavoritesView: View {
         .detailSurface(active, darkChrome: false)
         .aboveOpenfyDock()
         .navigationTitle("Tus favoritas")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: active,

@@ -54,7 +54,7 @@ struct EqualizerView: View {
                 Toggle("Ecualizador", isOn: $settings.enabled).frame(minHeight: 44)
             } header: {
                 Text("Ajusta graves, medios y agudos con un preajuste o a tu gusto.")
-                    .textCase(nil).font(.subheadline).foregroundStyle(colors.text)
+                    .textCase(nil).appFont(.subheadline).foregroundStyle(colors.text)
             } footer: {
                 Text("Se aplica a todo lo que suena en este dispositivo.")
             }
@@ -119,6 +119,7 @@ struct EqualizerView: View {
         .background(colors.bg)
         .foregroundStyle(colors.text)
         .navigationTitle("Ecualizador")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
         .sheet(item: $sheet, onDismiss: {
@@ -181,7 +182,7 @@ struct EqualizerView: View {
                 Spacer()
                 Text("+12 dB")
             }
-            .font(.caption.monospacedDigit())
+            .appFont(.caption.monospacedDigit())
             .foregroundStyle(colors.secondaryForeground)
             .accessibilityHidden(true)
         }
@@ -197,6 +198,7 @@ struct EqualizerView: View {
         .scrollContentBackground(.hidden)
         .background(colors.bg)
         .navigationTitle("Preajuste")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
     }
 
     private func rows(_ presets: [EqualizerPreset]) -> some View {
@@ -244,6 +246,7 @@ struct EqualizerView: View {
         .scrollContentBackground(.hidden)
         .background(colors.bg)
         .navigationTitle(id == nil ? "Guardar preajuste" : "Cambiar nombre del preajuste")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .interactiveDismissDisabled(!draft.isEmpty)
     }
 

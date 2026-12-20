@@ -36,6 +36,7 @@ struct QRScannerView: View {
                 }
             }
             .navigationTitle("Escanear código QR")
+            .background(NavigationTitleFont().frame(width: 0, height: 0))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -88,7 +89,7 @@ struct QRScannerView: View {
 
                 VStack(spacing: Theme.Spacing.xs) {
                     Text("Apunta al código QR que aparece en Openfy para Windows.")
-                        .font(Theme.Typography.rowSubtitle)
+                        .appFont(.rowSubtitle)
                         .foregroundStyle(colors.text)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, Theme.Spacing.md)
@@ -97,7 +98,7 @@ struct QRScannerView: View {
 
                     if let invalidNotice {
                         Text(invalidNotice)
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.danger)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, Theme.Spacing.md)
@@ -120,7 +121,7 @@ struct QRScannerView: View {
             ProgressView()
                 .tint(colors.accent)
             Text("Solicitando permiso de cámara…")
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
         }
         .padding(Theme.Spacing.lg)
@@ -134,12 +135,12 @@ struct QRScannerView: View {
                 .accessibilityHidden(true)
 
             Text("Acceso a la cámara desactivado")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Permite el acceso a la cámara en Ajustes para escanear el código QR de tu PC, o vuelve atrás para vincular con el código.")
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
 
@@ -165,12 +166,12 @@ struct QRScannerView: View {
                 .accessibilityHidden(true)
 
             Text("Cámara no disponible")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Este dispositivo no tiene cámara disponible para escanear códigos QR. Vuelve atrás para elegir tu PC en la red local o introducir su dirección IP y código.")
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
 

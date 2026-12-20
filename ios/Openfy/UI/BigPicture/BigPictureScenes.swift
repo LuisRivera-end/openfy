@@ -298,16 +298,11 @@ final class ScenesTintCache {
 enum ScenesTypography {
     static let postScriptName = "Nunito-Black"
 
-    static func font(size: CGFloat) -> Font {
+    static func uiFont(size: CGFloat, choice: AppearancePreferences.FontChoice) -> UIFont {
         let clamped = max(1, size)
-        if UIFont(name: postScriptName, size: clamped) != nil {
-            return .custom(postScriptName, fixedSize: clamped)
+        if choice != .openfy {
+            return AppearancePreferences.uiFont(choice, size: clamped, weight: .bold)
         }
-        return .system(size: clamped, weight: .black, design: .rounded)
-    }
-
-    static func uiFont(size: CGFloat) -> UIFont {
-        let clamped = max(1, size)
         return UIFont(name: postScriptName, size: clamped)
             ?? UIFont.systemFont(ofSize: clamped, weight: .black)
     }
@@ -1010,6 +1005,7 @@ private final class ScenesMetalCanvas: MTKView {
 // MARK: - Kinetic Word Stack (3-row stack, Nunito Black, WCAG-verified contrast)
 
 struct BigPictureScenesStack: View {
+    @Environment(\.openfyFontChoice) private var fontChoice
     let stack: KineticStack
     let fullLine: String?
     let palette: ScenesPalette
@@ -1172,7 +1168,7 @@ struct BigPictureScenesStack: View {
         trackingRatio: CGFloat
     ) -> WordFit {
         guard !text.isEmpty else { return WordFit(fontSize: baseSize, totalWidth: 0) }
-        let uiFont = ScenesTypography.uiFont(size: baseSize)
+        let uiFont = ScenesTypography.uiFont(size: baseSize, choice: fontChoice)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: uiFont,
             .kern: baseSize * trackingRatio,
@@ -1192,6 +1188,7 @@ struct BigPictureScenesStack: View {
 }
 
 private struct KineticNeighborWordView: View {
+    @Environment(\.openfyFontChoice) private var fontChoice
     let word: KineticWord
     let fontSize: CGFloat
     let isPrev: Bool
@@ -1202,7 +1199,7 @@ private struct KineticNeighborWordView: View {
 
     var body: some View {
         Text(word.text)
-            .font(ScenesTypography.font(size: fontSize))
+            .font(Font(ScenesTypography.uiFont(size: fontSize, choice: fontChoice)))
             .tracking(fontSize * -0.015)
             .foregroundStyle(colors.overlay.opacity(0.90))
             .lineLimit(1)
@@ -1242,6 +1239,7 @@ private struct KineticNeighborWordView: View {
 }
 
 private struct KineticCurrentWordView: View {
+    @Environment(\.openfyFontChoice) private var fontChoice
     let word: KineticWord
     let fontSize: CGFloat
     let accentColor: Color
@@ -1281,7 +1279,7 @@ private struct KineticCurrentWordView: View {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
             Text(word.text)
-                .font(ScenesTypography.font(size: fontSize))
+                .font(Font(ScenesTypography.uiFont(size: fontSize, choice: fontChoice)))
                 .tracking(fontSize * -0.025)
                 .foregroundStyle(colors.scrim)
                 .lineLimit(1)
@@ -1301,7 +1299,7 @@ private struct KineticCurrentWordView: View {
                     color: accentColor
                 )
                 Text(word.text)
-                    .font(ScenesTypography.font(size: fontSize))
+                    .font(Font(ScenesTypography.uiFont(size: fontSize, choice: fontChoice)))
                     .tracking(fontSize * -0.025)
                     .foregroundStyle(accentColor)
                     .lineLimit(1)
@@ -1310,7 +1308,7 @@ private struct KineticCurrentWordView: View {
 
         case .accent:
             Text(word.text)
-                .font(ScenesTypography.font(size: fontSize))
+                .font(Font(ScenesTypography.uiFont(size: fontSize, choice: fontChoice)))
                 .tracking(fontSize * -0.025)
                 .foregroundStyle(accentColor)
                 .lineLimit(1)
@@ -1318,7 +1316,7 @@ private struct KineticCurrentWordView: View {
 
         case .plain:
             Text(word.text)
-                .font(ScenesTypography.font(size: fontSize))
+                .font(Font(ScenesTypography.uiFont(size: fontSize, choice: fontChoice)))
                 .tracking(fontSize * -0.025)
                 .foregroundStyle(colors.overlay)
                 .lineLimit(1)
@@ -1372,7 +1370,7 @@ struct ScenesCompactSongBlock: View {
             HStack(alignment: .center, spacing: Theme.Spacing.xs) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(OpenfyType.font(size: 17, weight: .semibold, relativeTo: .headline))
+                        .appFont(.init(size: 17, relativeTo: .headline, emphasis: .semibold))
                         .foregroundStyle(colors.text)
                         .lineLimit(2)
                         .accessibilityIdentifier("openfy.bigPicture.scenes.songTitle")
@@ -1391,7 +1389,7 @@ struct ScenesCompactSongBlock: View {
                                 Text(track.artistLine)
                             }
                         }
-                            .font(OpenfyType.font(size: 13, weight: .regular, relativeTo: .footnote))
+                            .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .regular))
                             .foregroundStyle(colors.text.opacity(0.78))
                             .lineLimit(1)
                             .accessibilityIdentifier("openfy.bigPicture.scenes.songArtist")

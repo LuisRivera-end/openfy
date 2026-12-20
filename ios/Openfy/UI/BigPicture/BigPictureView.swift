@@ -246,6 +246,7 @@ struct BigPictureView: View {
                     .padding(.horizontal, OpenfyLayout.gutter)
                     .background(playerColors.bg.ignoresSafeArea())
                     .navigationTitle("Cola")
+                    .background(NavigationTitleFont().frame(width: 0, height: 0))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
@@ -867,11 +868,7 @@ struct BigPictureView: View {
         return HStack(alignment: .center, spacing: Theme.Spacing.xs) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(OpenfyType.font(
-                        size: typeSize.isAccessibilitySize ? 20 : 18,
-                        weight: .bold,
-                        relativeTo: .headline
-                    ))
+                    .appFont(.init(size: typeSize.isAccessibilitySize ? 20 : 18, relativeTo: .headline, emphasis: .bold))
                     .foregroundStyle(playerColors.text)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                     .minimumScaleFactor(0.85)
@@ -1623,7 +1620,7 @@ private struct BigPictureNextCard: View {
                         .openfyFont(.labelSmall)
                         .foregroundStyle(colors.text.opacity(0.72))
                     Text(track.title)
-                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
                     if !track.artistLine.isEmpty {
@@ -1681,7 +1678,7 @@ private struct BigPictureFixtureLyricsList: View {
                                 onSelectLine(line.time)
                             } label: {
                                 Text(line.text)
-                                    .font(OpenfyType.font(size: 24, weight: .bold, relativeTo: .title2))
+                                    .appFont(.init(size: 24, relativeTo: .title2, emphasis: .bold))
                                     .foregroundStyle(isActive ? colors.text : colors.text.opacity(isPast ? 0.70 : 0.76))
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)

@@ -129,14 +129,14 @@ struct MixCrossSceneView: View {
         let edge: HorizontalAlignment = align == .center ? .center : (align == .start ? .leading : .trailing)
         return VStack(alignment: edge, spacing: role == nil ? 0 : 3) {
             if let role {
-                Text(role).font(.caption2.weight(.semibold)).opacity(0.8)
+                Text(role).appFont(.caption2.weight(.semibold)).opacity(0.8)
             }
             Text(track.title)
-                .font(.subheadline.bold())
+                .appFont(.subheadline.weight(.bold))
                 .lineLimit(role == nil ? 1 : 2)
                 .truncationMode(.tail)
                 .layoutPriority(1)
-            Text(track.artistLine).font(.caption).lineLimit(1).opacity(0.85)
+            Text(track.artistLine).appFont(.caption).lineLimit(1).opacity(0.85)
         }
         .multilineTextAlignment(text)
         .minimumScaleFactor(0.75)
@@ -149,7 +149,7 @@ struct MixCrossSceneView: View {
         return VStack(spacing: compact ? 1 : 4) {
             Text(desc.label == "automix" ? String(localized: "player.mix.labelAutomix")
                                          : String(localized: "player.mix.labelCrossfade"))
-                .font(.caption.bold()).tracking(1.4).opacity(0.9)
+                .appFont(.caption.weight(.bold)).tracking(1.4).opacity(0.9)
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let start = outTint.map { Color(openfyHex: $0) } ?? .pink
@@ -175,8 +175,8 @@ struct MixCrossSceneView: View {
             .frame(height: compact ? 16 : 22)
             if desc.label != "automix" {
                 Text(figure(desc, seconds: snapshot.duration - elapsed))
-                    .font(compact ? .title3.bold() : .title.bold()).monospacedDigit()
-                Text(note(desc)).font(.caption.weight(.medium)).opacity(0.9)
+                    .appFont(compact ? .title3.weight(.bold) : .title.weight(.bold)).monospacedDigit()
+                Text(note(desc)).appFont(.caption.weight(.medium)).opacity(0.9)
             }
         }
         .lineLimit(1)

@@ -66,18 +66,13 @@ struct PersonalizationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 Text("Elige el tema visual y el modo de color de Openfy.")
-                    .font(Theme.Typography.rowSubtitle)
+                    .appFont(.rowSubtitle)
                     .foregroundStyle(colors.secondaryForeground)
 
                 chromePreviewSection
 
-                Picker("Personalización", selection: $selectedSection) {
-                    Text("Tema").tag("Tema")
-                    Text("Logotipo").tag("Logotipo")
-                    Text("Fuente").tag("Fuente")
-                    Text("Idioma").tag("Idioma")
-                }
-                .pickerStyle(.segmented)
+                FontAwareSegments(selection: $selectedSection, values: ["Tema", "Logotipo", "Fuente", "Idioma"]) { $0 }
+                    .accessibilityLabel("Personalización")
 
                 if selectedSection == "Tema" {
                     styleSection
@@ -104,11 +99,11 @@ struct PersonalizationView: View {
                 if selectedSection == "Tema" {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text("settings.playbackAndAppearance.mixLayout")
-                        .font(Theme.Typography.sectionTitle)
+                        .appFont(.sectionTitle)
                         .foregroundStyle(colors.text)
                         .accessibilityAddTraits(.isHeader)
                     Text("settings.playbackAndAppearance.mixLayoutDesc")
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.secondaryForeground)
                     Picker("settings.playbackAndAppearance.mixLayout", selection: Binding(
                         get: { mixSettings.layout }, set: { mixSettings.setLayout($0) }
@@ -122,7 +117,7 @@ struct PersonalizationView: View {
                 }
 
                 Text("Colorful nació de una idea de Mía Rodriz")
-                    .font(Theme.Typography.caption)
+                    .appFont(.caption)
                     .foregroundStyle(colors.textMuted)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, Theme.Spacing.xs)
@@ -135,6 +130,7 @@ struct PersonalizationView: View {
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Personalización")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onDisappear {
@@ -153,7 +149,7 @@ struct PersonalizationView: View {
                 } label: {
                     HStack {
                         Text(LocalizedStringKey(title))
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
                         Spacer()
                         if selection.wrappedValue == value {
@@ -228,21 +224,21 @@ struct PersonalizationView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                 Text("Color")
-                    .font(Theme.Typography.sectionTitle)
+                    .appFont(.sectionTitle)
                     .foregroundStyle(colors.text)
                     .accessibilityAddTraits(.isHeader)
 
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(headerDetail)
-                    .font(Theme.Typography.caption.weight(.medium))
+                    .appFont(.caption.weight(.medium))
                     .foregroundStyle(colors.textMuted)
                     .multilineTextAlignment(.trailing)
             }
 
             if !supportsColor {
                 Text("Clásico usa su paleta fija de zinc y verde. Elige Glass, Clay o Minimal para cambiar el color.")
-                    .font(Theme.Typography.caption)
+                    .appFont(.caption)
                     .foregroundStyle(colors.textMuted)
             }
 
@@ -291,11 +287,11 @@ struct PersonalizationView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Personalizado")
-                                .font(Theme.Typography.rowTitle)
+                                .appFont(.rowTitle)
                                 .foregroundStyle(colors.text)
 
                             Text(isCustomSelected ? activeSelection.seed : "Elige cualquier color")
-                                .font(Theme.Typography.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(colors.textMuted)
                         }
                     }
@@ -315,7 +311,7 @@ struct PersonalizationView: View {
                             .accessibilityHidden(true)
 
                         Text("Ajustamos el tono para que todo se lea bien")
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -348,12 +344,12 @@ struct PersonalizationView: View {
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Modo")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
                 .accessibilityAddTraits(.isHeader)
 
             Text("Elige entre claro, oscuro o seguir la configuración del sistema.")
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.textMuted)
                 .padding(.bottom, Theme.Spacing.xxs)
 
@@ -432,7 +428,7 @@ struct PersonalizationView: View {
                 }
 
                 Text(LocalizedStringKey(mode.displayName))
-                    .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+                    .appFont(.rowSubtitle.weight(isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -537,7 +533,7 @@ private struct ThemeChromePreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Vista previa")
-                .font(Theme.Typography.caption.weight(.semibold))
+                .appFont(.caption.weight(.semibold))
                 .foregroundStyle(colors.secondaryForeground)
 
             VStack(spacing: Theme.Spacing.xs) {
@@ -586,11 +582,11 @@ private struct ThemeChromePreview: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sonando ahora")
-                        .font(.caption.weight(.semibold))
+                        .appFont(.caption.weight(.semibold))
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
                     Text("Openfy · \(colors.style.displayName)")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
                 }
@@ -660,7 +656,7 @@ private struct ThemeChromePreview: View {
             Image(systemName: icon)
                 .font(.caption.weight(active ? .semibold : .regular))
             Text(LocalizedStringKey(title))
-                .font(.system(size: 9, weight: active ? .semibold : .regular))
+                .appFont(.init(size: 9, relativeTo: .caption2, emphasis: active ? .semibold : .regular))
                 .lineLimit(1)
         }
         .foregroundStyle(active ? colors.accentText : colors.tabInactiveForeground)
@@ -700,7 +696,7 @@ private struct ThemeStyleCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xxs) {
                         Text(LocalizedStringKey(style.displayName))
-                            .font(Theme.Typography.rowTitle.weight(.semibold))
+                            .appFont(.rowTitle.weight(.semibold))
                             .foregroundStyle(isClayActive && isSelected ? activeColors.accentText : activeColors.text)
                             .lineLimit(1)
 
@@ -715,7 +711,7 @@ private struct ThemeStyleCard: View {
                     }
 
                     Text(LocalizedStringKey(style.description))
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(activeColors.textMuted)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -735,7 +731,7 @@ private struct ThemeStyleCard: View {
                                         )
                                 )
                             Text(colorTag.1)
-                                .font(.caption2.weight(.medium))
+                                .appFont(.caption2.weight(.medium))
                                 .foregroundStyle(activeColors.textMuted)
                                 .lineLimit(1)
                         }

@@ -61,6 +61,7 @@ struct PlaybackAppearanceView: View {
         }
         .background(OpenfyScreenBackground())
         .navigationTitle("Reproducción y apariencia")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .openfySheetMenu(
@@ -114,10 +115,10 @@ struct PlaybackAppearanceView: View {
     private func toggleLabel(_ title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(LocalizedStringKey(title))
-                .font(Theme.Typography.rowTitle)
+                .appFont(.rowTitle)
                 .foregroundStyle(colors.text)
             Text(LocalizedStringKey(detail))
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.secondaryForeground)
         }
         .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)

@@ -113,6 +113,7 @@ struct SpotifyImportView: View {
         }
         .background(OpenfyScreenBackground())
         .navigationTitle("Importar desde Spotify")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
@@ -158,7 +159,7 @@ struct SpotifyImportView: View {
     private var instructionsCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text("Cómo obtener tus datos")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -177,7 +178,7 @@ struct SpotifyImportView: View {
                             .font(.body)
                             .accessibilityHidden(true)
                         Text("Abrir privacidad de Spotify")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                     }
                     .foregroundStyle(colors.accent)
                     .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
@@ -195,7 +196,7 @@ struct SpotifyImportView: View {
                             .font(.body)
                             .accessibilityHidden(true)
                         Text("Elegir archivo de Spotify")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                     }
                     .foregroundStyle(controlsDisabled ? colors.textMuted : colors.text)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
@@ -216,12 +217,12 @@ struct SpotifyImportView: View {
     private func instructionStep(number: Int, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
             Text("\(number).")
-                .font(Theme.Typography.rowSubtitle.weight(.semibold).monospacedDigit())
+                .appFont(.rowSubtitle.weight(.semibold).monospacedDigit())
                 .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text(text)
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -236,7 +237,7 @@ struct SpotifyImportView: View {
             ProgressView()
                 .tint(colors.accent)
             Text(importer.phase == .loading ? "Comprobando importación anterior…" : "Leyendo archivo…")
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,7 +254,7 @@ struct SpotifyImportView: View {
                 .accessibilityHidden(true)
 
             Text(message)
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.danger)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -290,12 +291,12 @@ struct SpotifyImportView: View {
     private func previewCard(_ library: SpotifyLibrary) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(library.summary)
-                .font(Theme.Typography.rowTitle)
+                .appFont(.rowTitle)
                 .foregroundStyle(colors.text)
 
             if library.tracks.isEmpty && library.playlists.isEmpty {
                 Text("El archivo no contiene canciones ni playlists para importar.")
-                    .font(Theme.Typography.rowSubtitle)
+                    .appFont(.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
             } else {
                 HStack(spacing: Theme.Spacing.sm) {
@@ -312,7 +313,7 @@ struct SpotifyImportView: View {
                         importer.dismissPreview()
                     } label: {
                         Text("Cancelar")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.textMuted)
                             .padding(.horizontal, Theme.Spacing.md)
                             .frame(minHeight: Theme.Size.minTouchTarget)
@@ -332,7 +333,7 @@ struct SpotifyImportView: View {
         let clamped = min(max(processed, 0), total)
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(waitingRetry ? "Esperando para reintentar" : "Importando canciones")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
 
             if total > 0 {
@@ -348,14 +349,14 @@ struct SpotifyImportView: View {
             }
 
             Text("\(clamped) de \(total) canciones procesadas")
-                .font(Theme.Typography.rowSubtitle.monospacedDigit())
+                .appFont(.rowSubtitle.monospacedDigit())
                 .foregroundStyle(colors.textMuted)
 
             Button(role: .destructive) {
                 showDiscardConfirmation = true
             } label: {
                 Text("Cancelar importación")
-                    .font(Theme.Typography.rowTitle)
+                    .appFont(.rowTitle)
                     .foregroundStyle(colors.danger)
                     .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                     .contentShape(Rectangle())
@@ -371,12 +372,12 @@ struct SpotifyImportView: View {
         let clamped = min(max(processed, 0), total)
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text("La importación está en pausa. Se conservaron las coincidencias.")
-                .font(Theme.Typography.rowTitle)
+                .appFont(.rowTitle)
                 .foregroundStyle(colors.text)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("\(clamped) de \(total) canciones procesadas")
-                .font(Theme.Typography.rowSubtitle.monospacedDigit())
+                .appFont(.rowSubtitle.monospacedDigit())
                 .foregroundStyle(colors.textMuted)
 
             HStack(spacing: Theme.Spacing.sm) {
@@ -390,7 +391,7 @@ struct SpotifyImportView: View {
                     showDiscardConfirmation = true
                 } label: {
                     Text("Descartar")
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.danger)
                         .padding(.horizontal, Theme.Spacing.md)
                         .frame(minHeight: Theme.Size.minTouchTarget)
@@ -410,21 +411,21 @@ struct SpotifyImportView: View {
     private func completedSection(plan: SpotifyImportPlan) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(plan.library.summary)
-                .font(Theme.Typography.rowSubtitle)
+                .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
 
             resultTabBar
 
             if importer.omittedCount > 0 {
                 Text("Omitidas: \(importer.omittedCount)")
-                    .font(Theme.Typography.caption)
+                    .appFont(.caption)
                     .foregroundStyle(colors.textMuted)
             }
 
             let indices = indicesForSelectedTab
             if indices.isEmpty {
                 Text(selectedTab.emptyMessage)
-                    .font(Theme.Typography.rowSubtitle)
+                    .appFont(.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, Theme.Spacing.md)
@@ -447,7 +448,7 @@ struct SpotifyImportView: View {
                 showDiscardConfirmation = true
             } label: {
                 Text("Borrar resultado")
-                    .font(Theme.Typography.rowSubtitle)
+                    .appFont(.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
                     .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                     .contentShape(Rectangle())
@@ -520,7 +521,7 @@ struct SpotifyImportView: View {
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+                .appFont(.rowSubtitle.weight(isSelected ? .semibold : .medium))
                 .fixedSize(horizontal: true, vertical: false)
         }
         .foregroundStyle(textColor)
@@ -562,7 +563,7 @@ struct SpotifyImportView: View {
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(heading)
-                .font(Theme.Typography.rowTitle)
+                .appFont(.rowTitle)
                 .foregroundStyle(colors.text)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -570,7 +571,7 @@ struct SpotifyImportView: View {
             if result.status == .review {
                 if let album = track.album, !album.isEmpty {
                     Text(album)
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                         .lineLimit(2)
                 }
@@ -592,7 +593,7 @@ struct SpotifyImportView: View {
                     }
                 } label: {
                     Text("Omitir")
-                        .font(Theme.Typography.rowSubtitle.weight(.medium))
+                        .appFont(.rowSubtitle.weight(.medium))
                         .foregroundStyle(colors.textMuted)
                         .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                         .contentShape(Rectangle())
@@ -605,7 +606,7 @@ struct SpotifyImportView: View {
                     triggerManualSearch(for: track)
                 } label: {
                     Text("Buscar manualmente")
-                        .font(Theme.Typography.rowSubtitle.weight(.medium))
+                        .appFont(.rowSubtitle.weight(.medium))
                         .foregroundStyle(colors.accent)
                         .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                         .contentShape(Rectangle())
@@ -637,13 +638,13 @@ struct SpotifyImportView: View {
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(candidate.title.isEmpty ? "Canción de YouTube Music" : candidate.title)
-                    .font(Theme.Typography.rowTitle)
+                    .appFont(.rowTitle)
                     .foregroundStyle(colors.text)
                     .multilineTextAlignment(.leading)
 
                 if !details.isEmpty {
                     Text(details)
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                         .multilineTextAlignment(.leading)
                 }

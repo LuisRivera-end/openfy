@@ -68,7 +68,7 @@ struct MiniPlayerView: View {
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track.title)
-                                .font((isCompact ? Font.footnote : Font.subheadline).weight(.semibold))
+                                .appFont((isCompact ? Theme.Typography.footnote : .subheadline).weight(.semibold))
                                 .foregroundStyle(colors.text)
                                 .lineLimit(1)
 
@@ -114,13 +114,13 @@ struct MiniPlayerView: View {
                     .font(.caption2)
                     .accessibilityHidden(true)
                 Text(errorMessage)
-                    .font(Theme.Typography.caption)
+                    .appFont(.caption)
                     .lineLimit(1)
             }
             .foregroundStyle(colors.danger)
         } else if !track.artistLine.isEmpty {
             Text(track.artistLine)
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
         }

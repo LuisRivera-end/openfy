@@ -143,7 +143,7 @@ struct SettingsView: View {
                             libraryStatus = "Biblioteca importada."
                         } catch { libraryStatus = "No se pudo importar la biblioteca. Revisa el archivo." }
                     }
-                    if !libraryStatus.isEmpty { Text(libraryStatus).font(.footnote) }
+                    if !libraryStatus.isEmpty { Text(libraryStatus).appFont(.footnote) }
                     NavigationLink {
                         SpotifyImportView(onOpenSearch: onOpenSearch)
                             .aboveOpenfyDock()
@@ -221,6 +221,7 @@ struct SettingsView: View {
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Ajustes")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .modifier(DownloadStorageUsage(bytes: $usedBytes))
@@ -313,6 +314,7 @@ struct SettingsView: View {
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Novedades")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }
 

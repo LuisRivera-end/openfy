@@ -39,7 +39,7 @@ struct QueueView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("A continuación")
-                        .font(OpenfyType.font(size: 16, weight: .bold, relativeTo: .subheadline))
+                        .appFont(.init(size: 16, relativeTo: .subheadline, emphasis: .bold))
                         .foregroundStyle(colors.text)
                         .accessibilityAddTraits(.isHeader)
 
@@ -203,7 +203,7 @@ struct QueueView: View {
 
     private func sectionHeading(_ title: String) -> some View {
         Text(title)
-            .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+            .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
             .foregroundStyle(colors.text.opacity(0.72))
             .accessibilityAddTraits(.isHeader)
     }
@@ -334,7 +334,7 @@ struct QueueView: View {
                         )
                     }
                     Text(track.title)
-                        .font(OpenfyType.font(size: 15, weight: .semibold, relativeTo: .subheadline))
+                        .appFont(.init(size: 15, relativeTo: .subheadline, emphasis: .semibold))
                         .foregroundStyle(isClay && active ? colors.accentText : colors.text)
                         .lineLimit(1)
                 }

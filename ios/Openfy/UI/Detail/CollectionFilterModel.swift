@@ -503,6 +503,7 @@ struct CollectionFilterSheet: View {
             }
             .background(sheetBackground.ignoresSafeArea())
             .navigationTitle("Filtros y orden")
+            .background(NavigationTitleFont().frame(width: 0, height: 0))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if state.hasActiveFilters {

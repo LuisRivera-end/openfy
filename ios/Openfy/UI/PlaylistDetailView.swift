@@ -125,6 +125,7 @@ struct PlaylistDetailView: View {
         .background(OpenfyScreenBackground())
         .aboveOpenfyDock()
         .navigationTitle(playlistName)
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: colors,

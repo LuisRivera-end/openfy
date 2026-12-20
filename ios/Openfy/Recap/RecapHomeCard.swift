@@ -257,20 +257,20 @@ struct RecapHomeCard: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             Text(headline)
-                .font(OpenfyType.font(size: 16, weight: .bold, relativeTo: .headline))
+                .appFont(.init(size: 16, relativeTo: .headline, emphasis: .bold))
                 .foregroundStyle(Color.white)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .multilineTextAlignment(.leading)
 
             HStack(alignment: .center, spacing: 8) {
                 Text(subtitle)
-                    .font(OpenfyType.font(size: 12, weight: .semibold, relativeTo: .caption).monospacedDigit())
+                    .appFont(.init(size: 12, relativeTo: .caption, emphasis: .semibold, digits: true))
                     .foregroundStyle(Self.subtitleInk)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(ctaLabel)
-                    .font(OpenfyType.font(size: 12, weight: .bold, relativeTo: .caption))
+                    .appFont(.init(size: 12, relativeTo: .caption, emphasis: .bold))
                     .foregroundStyle(seen ? Color.white : Self.onAccent)
                     .lineLimit(1)
                     .padding(.horizontal, 11)

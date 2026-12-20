@@ -544,7 +544,7 @@ struct AddToPlaylistSheet: View {
                         showNewPlaylistAlert = true
                     } label: {
                         Label("Nueva playlist", systemImage: "plus.circle.fill")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.accentText)
                     }
                     .listRowBackground(colors.surface)
@@ -566,12 +566,12 @@ struct AddToPlaylistSheet: View {
 
                                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                         Text(playlist.name)
-                                            .font(Theme.Typography.rowTitle)
+                                            .appFont(.rowTitle)
                                             .foregroundStyle(colors.text)
                                             .lineLimit(1)
 
                                         Text(songCountText(playlist.entryIds.count))
-                                            .font(Theme.Typography.rowSubtitle)
+                                            .appFont(.rowSubtitle)
                                             .foregroundStyle(colors.textMuted)
                                             .lineLimit(1)
                                     }
@@ -592,6 +592,7 @@ struct AddToPlaylistSheet: View {
             .scrollContentBackground(.hidden)
             .background(colors.bg.ignoresSafeArea())
             .navigationTitle("Añadir a una playlist")
+            .background(NavigationTitleFont().frame(width: 0, height: 0))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

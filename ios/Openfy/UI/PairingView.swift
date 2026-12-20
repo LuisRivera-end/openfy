@@ -35,7 +35,7 @@ struct PairingView: View {
                             .foregroundStyle(colors.danger)
                             .accessibilityHidden(true)
                         Text(error)
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.danger)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -55,6 +55,7 @@ struct PairingView: View {
         .scrollContentBackground(.hidden)
         .background(OpenfyScreenBackground())
         .navigationTitle("Vincular con tu PC")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
@@ -101,7 +102,7 @@ struct PairingView: View {
         Section {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text("Abre Openfy en Windows, entra en Ajustes → Vincular dispositivo y escanea el código QR.")
-                    .font(Theme.Typography.rowSubtitle)
+                    .appFont(.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -135,7 +136,7 @@ struct PairingView: View {
             if sync.localNetworkDenied {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text(sync.localNetworkPermissionMessage ?? LanDiscovery.localNetworkDeniedMessage)
-                        .font(Theme.Typography.rowSubtitle)
+                        .appFont(.rowSubtitle)
                         .foregroundStyle(colors.text)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -143,7 +144,7 @@ struct PairingView: View {
                         openAppSettings()
                     } label: {
                         Text("Abrir Ajustes")
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.accent)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(minHeight: Theme.Size.minTouchTarget)
@@ -163,7 +164,7 @@ struct PairingView: View {
                     Text(sync.isDiscovering
                          ? "Buscando tu PC en la red local…"
                          : "No se encontró ningún PC con Openfy en esta red.")
-                        .font(Theme.Typography.rowSubtitle)
+                        .appFont(.rowSubtitle)
                         .foregroundStyle(colors.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -191,10 +192,10 @@ struct PairingView: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(pc.name)
-                                    .font(Theme.Typography.rowTitle)
+                                    .appFont(.rowTitle)
                                     .foregroundStyle(colors.text)
                                 Text("\(pc.host):\(pc.port)")
-                                    .font(Theme.Typography.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(colors.textMuted)
                             }
 
@@ -220,7 +221,7 @@ struct PairingView: View {
                 if let pc = selectedService {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Text("Código mostrado en \(pc.name)")
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.textMuted)
 
                         pairingCodeField(
@@ -262,20 +263,20 @@ struct PairingView: View {
             DisclosureGroup(isExpanded: $manualExpanded) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text("Si tu PC no aparece arriba, escribe su dirección IP y el código de 8 caracteres.")
-                        .font(Theme.Typography.caption)
+                        .appFont(.caption)
                         .foregroundStyle(colors.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text("Dirección del PC")
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.textMuted)
 
                         TextField("192.168.1.20:37421", text: $manualAddress)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(Theme.Typography.rowTitle)
+                            .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
                             .padding(.horizontal, Theme.Spacing.sm)
                             .frame(minHeight: Theme.Size.minTouchTarget)
@@ -285,7 +286,7 @@ struct PairingView: View {
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text("Código de vinculación")
-                            .font(Theme.Typography.caption)
+                            .appFont(.caption)
                             .foregroundStyle(colors.textMuted)
 
                         pairingCodeField(
@@ -313,7 +314,7 @@ struct PairingView: View {
                 .padding(.vertical, Theme.Spacing.xs)
             } label: {
                 Text("Conectar con dirección IP")
-                    .font(Theme.Typography.rowTitle)
+                    .appFont(.rowTitle)
                     .foregroundStyle(colors.text)
                     .frame(minHeight: Theme.Size.minTouchTarget)
             }

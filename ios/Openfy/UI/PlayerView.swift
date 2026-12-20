@@ -368,13 +368,13 @@ struct PlayerView: View {
             VStack(spacing: 1) {
                 if playback.isTransitionActive, scene == nil, let incoming = playback.current {
                     Text(playback.transitionLabel)
-                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(playerColors.text)
                         .accessibilityLabel(Text("Mezclando con \(incoming.title)"))
                         .transition(reduceMotion ? .identity : .opacity)
                 } else if trimmedContext.isEmpty {
                     Text("Sonando ahora")
-                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(playerColors.text)
                         .transition(reduceMotion ? .identity : .opacity)
                 } else {
@@ -383,7 +383,7 @@ struct PlayerView: View {
                         .foregroundStyle(playerColors.text.opacity(0.72))
                         .transition(reduceMotion ? .identity : .opacity)
                     Text(trimmedContext)
-                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(playerColors.text)
                 }
             }
@@ -427,7 +427,7 @@ struct PlayerView: View {
 
             if let notice {
                 Text(notice)
-                    .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                    .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                     .foregroundStyle(playerColors.text)
                     .padding(.horizontal, Theme.Spacing.md)
                     .padding(.vertical, Theme.Spacing.xs)
@@ -534,11 +534,7 @@ struct PlayerView: View {
         return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(OpenfyType.font(
-                        size: compact ? 18 : 22,
-                        weight: .bold,
-                        relativeTo: compact ? .headline : .title2
-                    ))
+                    .appFont(.init(size: compact ? 18 : 22, relativeTo: compact ? .headline : .title2, emphasis: .bold))
                     .foregroundStyle(playerColors.text)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
@@ -1194,7 +1190,7 @@ struct PlayerControlLabel: View {
                 Image(systemName: symbol)
                     .font(.system(size: 14, weight: .semibold))
                 Text(title)
-                    .font(OpenfyType.font(size: 12, weight: .semibold, relativeTo: .caption))
+                    .appFont(.init(size: 12, relativeTo: .caption, emphasis: .semibold))
             }
             .fixedSize()
             Image(systemName: symbol)

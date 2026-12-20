@@ -125,7 +125,7 @@ struct SongRowView: View {
                                     .accessibilityHidden(true)
                             }
                             Text(target.title)
-                                .font(isCurrent ? Theme.Typography.rowTitle.weight(.semibold) : Theme.Typography.rowTitle)
+                                .appFont(.rowTitle.weight(isCurrent ? .semibold : .medium))
                                 .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
@@ -134,7 +134,7 @@ struct SongRowView: View {
                         let artists = target.artistLine
                         if !artists.isEmpty {
                             Text(artists)
-                                .font(Theme.Typography.rowSubtitle)
+                                .appFont(.rowSubtitle)
                                 .foregroundStyle(colors.textMuted)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
@@ -150,7 +150,7 @@ struct SongRowView: View {
 
                     if let duration = target.durationSeconds, duration > 0 {
                         Text(Theme.TimeFormat.mmss(duration))
-                            .font(Theme.Typography.duration)
+                            .appFont(.duration)
                             .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
                             .fixedSize()
                             .collectionSwipeAccessory()
@@ -260,7 +260,7 @@ struct SongRowView: View {
                         .foregroundStyle(colors.accent)
                 } else {
                     Text("\(index)")
-                        .font(.subheadline.monospacedDigit())
+                        .appFont(.subheadline.monospacedDigit())
                         .foregroundStyle(colors.textMuted)
                 }
             }

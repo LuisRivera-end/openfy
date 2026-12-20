@@ -1160,7 +1160,6 @@ struct OpenfySearchField: UIViewRepresentable {
         bar.delegate = context.coordinator
         bar.searchTextField.accessibilityLabel = placeholder
         bar.searchTextField.accessibilityIdentifier = identifier
-        bar.searchTextField.font = .preferredFont(forTextStyle: .body)
         bar.searchTextField.adjustsFontForContentSizeCategory = true
         bar.autocapitalizationType = .none
         return bar
@@ -1168,6 +1167,14 @@ struct OpenfySearchField: UIViewRepresentable {
 
     func updateUIView(_ bar: UISearchBar, context: Context) {
         context.coordinator.parent = self
+        let base = AppearancePreferences.uiFont(context.environment.openfyFontChoice, size: 17, weight: .regular)
+        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: base, compatibleWith: bar.traitCollection)
+        if bar.searchTextField.font != font || bar.searchTextField.attributedPlaceholder?.string != placeholder {
+            bar.searchTextField.font = font
+            bar.searchTextField.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [
+                .font: font, .foregroundColor: UIColor.placeholderText
+            ])
+        }
         if bar.text != text { bar.text = text }
     }
 

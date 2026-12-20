@@ -223,6 +223,7 @@ struct MostPlayedView: View {
         .background(OpenfyScreenBackground())
         .aboveOpenfyDock()
         .navigationTitle("Más reproducidas")
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: colors,
@@ -398,7 +399,7 @@ struct MostPlayedView: View {
         }()
 
         let label = Text(title)
-            .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+            .appFont(.rowSubtitle.weight(isSelected ? .semibold : .medium))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .fixedSize(horizontal: !compact, vertical: false)
@@ -643,13 +644,13 @@ struct MostPlayedView: View {
     private func statColumn(value: String, label: String) -> some View {
         VStack(spacing: Theme.Spacing.xxs) {
             Text(value)
-                .font(.title2.weight(.bold).monospacedDigit())
+                .appFont(.title2.weight(.bold).monospacedDigit())
                 .foregroundStyle(colors.text)
                 .minimumScaleFactor(0.8)
                 .lineLimit(1)
 
             Text(label)
-                .font(Theme.Typography.caption)
+                .appFont(.caption)
                 .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
         }
@@ -781,13 +782,13 @@ struct MostPlayedView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Canciones más escuchadas")
-                    .font(Theme.Typography.sectionTitle)
+                    .appFont(.sectionTitle)
                     .foregroundStyle(colors.text)
 
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(sortMetric.columnHeader)
-                    .font(Theme.Typography.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(colors.secondaryForeground)
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -850,7 +851,7 @@ struct MostPlayedView: View {
                 VStack(spacing: Theme.Spacing.xs) {
                     HStack(spacing: Theme.Spacing.sm) {
                         Text("\(rank)")
-                            .font(.headline.monospacedDigit())
+                            .appFont(.headline.monospacedDigit())
                             .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
                             .frame(width: 28, alignment: .center)
 
@@ -863,14 +864,14 @@ struct MostPlayedView: View {
 
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             Text(item.song.title)
-                                .font(isCurrent ? Theme.Typography.rowTitle.weight(.semibold) : Theme.Typography.rowTitle)
+                                .appFont(.rowTitle.weight(isCurrent ? .semibold : .medium))
                                 .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
 
                             if !target.artistLine.isEmpty {
                                 Text(target.artistLine)
-                                    .font(Theme.Typography.rowSubtitle)
+                                    .appFont(.rowSubtitle)
                                     .foregroundStyle(colors.secondaryForeground)
                                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                     .multilineTextAlignment(.leading)
@@ -882,7 +883,7 @@ struct MostPlayedView: View {
                         Spacer(minLength: Theme.Spacing.xs)
 
                         Text(primaryMetricText)
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .appFont(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
                             .fixedSize()
                             .collectionSwipeAccessory()
@@ -930,13 +931,13 @@ struct MostPlayedView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Artistas más escuchados")
-                    .font(Theme.Typography.sectionTitle)
+                    .appFont(.sectionTitle)
                     .foregroundStyle(colors.text)
 
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(sortMetric.columnHeader)
-                    .font(Theme.Typography.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(colors.secondaryForeground)
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -996,7 +997,7 @@ struct MostPlayedView: View {
         return VStack(spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.sm) {
                 Text("\(rank)")
-                    .font(.headline.monospacedDigit())
+                    .appFont(.headline.monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                     .frame(width: 28, alignment: .center)
 
@@ -1010,13 +1011,13 @@ struct MostPlayedView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(artist.name)
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
 
                     Text(secondaryText)
-                        .font(Theme.Typography.rowSubtitle.monospacedDigit())
+                        .appFont(.rowSubtitle.monospacedDigit())
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
                 }
@@ -1025,7 +1026,7 @@ struct MostPlayedView: View {
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(primaryText)
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .appFont(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                     .fixedSize()
             }
@@ -1050,13 +1051,13 @@ struct MostPlayedView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Álbumes más escuchados")
-                    .font(Theme.Typography.sectionTitle)
+                    .appFont(.sectionTitle)
                     .foregroundStyle(colors.text)
 
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(sortMetric.columnHeader)
-                    .font(Theme.Typography.caption.weight(.semibold))
+                    .appFont(.caption.weight(.semibold))
                     .foregroundStyle(colors.secondaryForeground)
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -1113,7 +1114,7 @@ struct MostPlayedView: View {
         return VStack(spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.sm) {
                 Text("\(rank)")
-                    .font(.headline.monospacedDigit())
+                    .appFont(.headline.monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                     .frame(width: 28, alignment: .center)
 
@@ -1126,14 +1127,14 @@ struct MostPlayedView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(album.title)
-                        .font(Theme.Typography.rowTitle)
+                        .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
 
                     if !album.artist.isEmpty {
                         Text(album.artist)
-                            .font(Theme.Typography.rowSubtitle)
+                            .appFont(.rowSubtitle)
                             .foregroundStyle(colors.secondaryForeground)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                             .multilineTextAlignment(.leading)
@@ -1144,7 +1145,7 @@ struct MostPlayedView: View {
                 Spacer(minLength: Theme.Spacing.xs)
 
                 Text(primaryText)
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .appFont(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                     .fixedSize()
             }
@@ -1202,7 +1203,7 @@ struct MostPlayedView: View {
                 .accessibilityHidden(true)
 
             Text("Sin escuchas en este período")
-                .font(Theme.Typography.sectionTitle)
+                .appFont(.sectionTitle)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 

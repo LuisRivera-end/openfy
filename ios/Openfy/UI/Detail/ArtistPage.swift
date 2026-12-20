@@ -313,7 +313,7 @@ struct ArtistDetailPage: View {
 
             Text(model.title)
                 .accessibilityIdentifier(model.hasLoaded ? "openfy.artist.loadedTitle" : "openfy.artist.pendingTitle")
-                .font(OpenfyType.font(size: 32, weight: .bold, relativeTo: .largeTitle))
+                .appFont(.init(size: 32, relativeTo: .largeTitle, emphasis: .bold))
                 .foregroundStyle(active.text)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)

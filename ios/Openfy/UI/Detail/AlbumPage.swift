@@ -142,6 +142,7 @@ struct AlbumDetailPage: View {
         .background(active.bg.ignoresSafeArea())
         .detailSurface(active)
         .navigationTitle(model.title)
+        .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: active,

@@ -1,7 +1,44 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Openfy
 
 final class AppearancePreferencesTests: XCTestCase {
+    @MainActor
+    func testEveryChoiceResolvesForRowsAndKineticWordMeasurement() {
+        let system = AppearancePreferences.uiFont(.system, size: 23, weight: .bold)
+        for choice in AppearancePreferences.FontChoice.allCases {
+            let font = AppearancePreferences.uiFont(choice, size: 23, weight: .bold)
+            XCTAssertEqual(font.pointSize, 23, accuracy: 0.01)
+            if choice != .system {
+                XCTAssertNotEqual(font.fontDescriptor, system.fontDescriptor, choice.rawValue)
+            }
+            if choice != .openfy {
+                let measured = ScenesTypography.uiFont(size: 23, choice: choice)
+                XCTAssertEqual(measured.fontDescriptor, font.fontDescriptor, choice.rawValue)
+            }
+        }
+    }
+
+    @MainActor
+    func testFontEnvironmentAffectsHeadersRowsAndRolesWithDynamicType() {
+        func size(_ choice: AppearancePreferences.FontChoice, _ type: DynamicTypeSize) -> CGSize {
+            let sample = VStack {
+                Text("iiiiiiiiiiii").appFont(.largeTitle.weight(.bold))
+                Text("iiiiiiiiiiii").appFont(.rowTitle)
+                Text("iiiiiiiiiiii").openfyFont(.bodyLarge)
+            }
+            .fixedSize()
+            .environment(\.openfyFontChoice, choice)
+            .environment(\.dynamicTypeSize, type)
+            return UIHostingController(rootView: sample).sizeThatFits(in: CGSize(width: 1024, height: 1024))
+        }
+        let regular = size(.system, .large)
+        let mono = size(.mono, .large)
+        XCTAssertGreaterThan(mono.width, regular.width)
+        XCTAssertGreaterThan(size(.mono, .accessibility1).height, mono.height)
+    }
+
     func testLanguageUsesSelectedLocaleOrSystemFallback() {
         let system = Locale(identifier: "fr-FR")
         XCTAssertEqual(AppearancePreferences.locale("system", system: system), system)

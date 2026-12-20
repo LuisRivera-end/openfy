@@ -1,8 +1,9 @@
+import CoreText
 import SwiftUI
 import UIKit
 
 enum AppearancePreferences {
-    enum FontChoice: String {
+    enum FontChoice: String, CaseIterable, Sendable {
         case openfy, system, condensed, serif, mono, typewriter, casual, script, smallcaps
     }
 
@@ -21,34 +22,36 @@ enum AppearancePreferences {
         }
     }
 
-    static func font(_ choice: FontChoice, role: OpenfyTextRole, style: ThemeStyle) -> Font {
-        let size = role.pointSize(for: style)
-        let weight = role.weight(for: style)
-        let textStyle = role.relativeTextStyle
+    /// The caller owns scaling, so UIKit, SwiftUI and the kinetic lyrics measurer
+    /// can all use the same face without scaling twice.
+    static func uiFont(_ choice: FontChoice, size: CGFloat, weight: OpenfyFontWeight) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         switch choice {
         case .openfy:
-            return OpenfyType.font(role, style: style)
+            return OpenfyType.uiFont(weight: weight, size: size, scaled: false)
         case .system:
-            return .system(textStyle, design: .default, weight: weight.swiftUIWeight)
-        case .serif:
-            return .system(textStyle, design: .serif, weight: weight.swiftUIWeight)
+            return base
         case .mono:
-            return .system(textStyle, design: .monospaced, weight: weight.swiftUIWeight)
+            return .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
         case .condensed:
-            return .system(textStyle, design: .default, weight: weight.swiftUIWeight).width(.condensed)
+            return .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
+        case .serif:
+            guard let serif = base.fontDescriptor.withDesign(.serif) else { return base }
+            return UIFont(descriptor: serif, size: size)
         case .smallcaps:
-            return Font.system(textStyle, design: .default, weight: weight.swiftUIWeight).smallCaps()
+            let features: [[UIFontDescriptor.FeatureKey: Int]] = [
+                [.type: kLowerCaseType, .selector: kLowerCaseSmallCapsSelector]
+            ]
+            return UIFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size)
         case .typewriter, .casual, .script:
-            let name: String
+            let names: [String]
             switch choice {
-            case .typewriter: name = "CourierNewPSMT"
-            case .casual: name = "ChalkboardSE-Regular"
-            default: name = "SnellRoundhand"
+            case .typewriter: names = ["CourierNewPSMT", "CourierNewPS-BoldMT"]
+            case .casual: names = ["ChalkboardSE-Regular", "ChalkboardSE-Bold"]
+            default: names = ["SnellRoundhand", "SnellRoundhand-Bold"]
             }
-            guard UIFont(name: name, size: size) != nil else {
-                return .system(textStyle, design: .default, weight: weight.swiftUIWeight)
-            }
-            return .custom(name, size: size, relativeTo: textStyle).weight(weight.swiftUIWeight)
+            let bold = weight == .bold || weight == .semibold
+            return UIFont(name: names[bold ? 1 : 0], size: size) ?? UIFont(name: names[0], size: size) ?? base
         }
     }
 }
