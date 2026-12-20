@@ -210,6 +210,19 @@ final class RecapContractTests: XCTestCase {
         await fulfillment(of: [export], timeout: 15)
         let png = try XCTUnwrap(UIImage(data: image))
         XCTAssertEqual(png.size, CGSize(width: 1080, height: 1920))
+
+        // The last chunk is delivered before WebKit processes the native shareResult.
+        // Finish that round trip and release the renderer while its window is still visible.
+        let finished = try await web.evaluateJavaScript("""
+        (() => {
+            const button = document.querySelector('#saveSheet [data-format=png]');
+            const acknowledged = !!button && !button.disabled && document.querySelector('progress').hidden;
+            window.dispatchEvent(new PageTransitionEvent('pagehide'));
+            return acknowledged && !window.__OPENFY_RECAP__;
+        })()
+        """)
+        XCTAssertEqual(finished as? Bool, true)
+        await web.setAllMediaPlaybackSuspended(true)
     }
 
     func testPreviewRestoresOnlyItsOwnPause() {
