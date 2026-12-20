@@ -176,9 +176,11 @@ struct MixCrossSceneView: View {
                 .frame(width: width, height: proxy.size.height)
             }
             .frame(height: compact ? 16 : 22)
-            Text(figure(desc, seconds: snapshot.duration - elapsed))
-                .font(compact ? .title3.bold() : .title.bold()).monospacedDigit()
-            Text(note(desc)).font(.caption.weight(.medium)).opacity(0.9)
+            if desc.label != "automix" {
+                Text(figure(desc, seconds: snapshot.duration - elapsed))
+                    .font(compact ? .title3.bold() : .title.bold()).monospacedDigit()
+                Text(note(desc)).font(.caption.weight(.medium)).opacity(0.9)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.65)
