@@ -493,6 +493,16 @@ final class ScreenshotTests: XCTestCase {
         if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
             failRequired("Falta la cabecera de Inicio tras desplazar")
         }
+        if theme == "clay" && mode == "light" {
+            app.swipeUp()
+            XCTAssertTrue(expand.waitForExistence(timeout: 4))
+            app.swipeDown()
+            XCTAssertTrue(waitUntil({
+                searchTab.exists && searchTab.isHittable && openMini.frame.maxY < bar.frame.minY
+            }))
+            shot("03-inicio-expandido", anchor: bar)
+            return
+        }
         if tapTab(ShellID.tabSearch, named: "Buscar") {
             guard pageTitle("Buscar", route: "search.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Buscar"); return }
             shot("03-buscar-recientes", anchor: containing("Junior H"))
