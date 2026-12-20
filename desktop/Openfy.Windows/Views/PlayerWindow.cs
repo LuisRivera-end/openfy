@@ -446,7 +446,12 @@ public sealed partial class PlayerWindow : Window
         }
         else infoPlace.VerticalAlignment = VerticalAlignment.Stretch;
         if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
-        else layoutSlide = false;
+        else
+        {
+            layoutSlide = false;
+            // The first fullscreen resize can stay in split after rows were built at the initial width.
+            if (split && model.Lyrics is { Status: "synced" } && lyricLineSize != LineSize) BuildLyrics();
+        }
         if (scenesLyrics) LayoutScenesStack();
         QueuePresentation();
         return changed;
@@ -700,7 +705,7 @@ public sealed partial class PlayerWindow : Window
     }
     private void ArtworkChanged() { if (hidden) { artworkStale = true; return; } if (!HoldingBigPicture) Ui.Cover(artwork, model.Cover); }
 
-    private double LineSize => layout == Immersive.Split ? Math.Clamp((Content as FrameworkElement)?.ActualWidth * .026 ?? 34, 28, 42) : 24;
+    private double LineSize => layout == Immersive.Split ? Math.Clamp(layoutWidth * .026, 28, 42) : 24;
 
     private void ClearLyricsPanel()
     {

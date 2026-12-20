@@ -33,6 +33,16 @@ public sealed partial class PlayerWindow
         // Fixtures with synced lyrics use split; the rest keep the song alone in the centre over the same dock.
         bool split = model.Lyrics is { Status: "synced" };
         Require(layout == (split ? Immersive.Split : Immersive.Cover), $"Big Picture eligió {layout} para una letra {model.Lyrics?.Status ?? "ausente"}.");
+        if (split) {
+            // Fullscreen can settle at a second width without leaving split or changing tracks.
+            double originalWidth = layoutWidth, originalHeight = layoutHeight;
+            ApplyLayout(1000, 720);
+            Require(Math.Abs(lyricLineSize - 28) < .01, $"Tamaño incorrecto al iniciar Big Picture ({lyricLineSize:0.##} px).");
+            ApplyLayout(1600, 900);
+            Require(Math.Abs(lyricLineSize - 41.6) < .01, $"La letra conservó el tamaño inicial ({lyricLineSize:0.##} px) al ampliar Big Picture.");
+            ApplyLayout(originalWidth, originalHeight);
+            await Task.Delay(250);
+        }
         bool LyricsAligned() {
             if (activeIndex < 0 || lyricsPanel.Children[activeIndex] is not Microsoft.UI.Xaml.Controls.Button row || row.Content is not FrameworkElement content) return false;
             double center = row.TransformToVisual(lyricsPanel).TransformPoint(default).Y + row.ActualHeight / 2 - lyricsScroll.VerticalOffset;
