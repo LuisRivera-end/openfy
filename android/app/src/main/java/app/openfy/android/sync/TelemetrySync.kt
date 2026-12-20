@@ -533,6 +533,9 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
             val deviceId = ensureDeviceIdLocked()
             val songsById = store.songs().associateBy { it.id }
             val existingSessions = store.ownSessions() + store.remoteSessions()
+            val repairing = store.meta("telemetry:backfill:v1") != null
+            val syntheticByDay = existingSessions.filter { it.synthetic && !it.remote && it.deviceId == deviceId }
+                .groupBy { it.trackKey to TelemetryCodec.listeningDay(it.startedAt) }
 
             val coveredMs = HashMap<Pair<String, String>, Long>()
             val coveredPlays = HashMap<Pair<String, String>, Int>()
@@ -551,12 +554,31 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
             val rows = store.listeningRows().sortedWith(compareBy({ it.day }, { it.songId }))
             for (row in rows) {
                 if (row.songId.startsWith("portable:")) continue
-                val song = songsById[row.songId] ?: continue
+                val song = songsById[row.songId] ?: if (row.songId.startsWith("youtube:")) {
+                    // A deleted track can still have history. Never insert this placeholder into the library.
+                    Song(id = row.songId, title = row.songId.removePrefix("youtube:"))
+                } else continue
                 val (trackKey, entryObj) = TelemetryCodec.trackEntryForSong(song) ?: continue
                 val date = runCatching { LocalDate.parse(row.day) }.getOrNull() ?: continue
                 val key = trackKey to row.day
                 val remMs = (row.listenedMs - (coveredMs[key] ?: 0L)).coerceAtLeast(0L)
-                val remPlays = (row.plays - (coveredPlays[key] ?: 0)).coerceAtLeast(0)
+                var remPlays = (row.plays - (coveredPlays[key] ?: 0)).coerceAtLeast(0)
+                val previous = syntheticByDay[key].orEmpty()
+                if (repairing) {
+                    // Upgrade the same snapshots so a paired PC applies only the missing play delta.
+                    for (session in previous.sortedBy { it.startedAt }) {
+                        if (remPlays == 0) break
+                        if (session.qualifiedAt != null || session.listenedMs <= 0) continue
+                        store.upsertSession(session.copy(
+                            sequence = session.sequence + 1,
+                            durationMs = historicalDuration(session.durationMs, session.listenedMs),
+                            qualifiedAt = session.updatedAt,
+                        ))
+                        remPlays--
+                    }
+                    // v1 already processed known tracks. Never replay newer, live listening data.
+                    if (previous.isNotEmpty() || songsById.containsKey(row.songId)) continue
+                }
                 if (remMs <= 0L) continue
 
                 val durationMs = song.duration.takeIf { it in 1L..86_400_000L }
@@ -581,7 +603,12 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
 
     companion object {
         internal const val DEVICE_ID_KEY = "listeningDeviceId"
-        internal const val BACKFILL_META_KEY = "telemetry:backfill:v1"
+        internal const val BACKFILL_META_KEY = "telemetry:backfill:v2"
+
+        // Legacy daily totals preserve the play count but not the duration at playback time.
+        // Only synthetic snapshots need an estimate. Keep the catalog duration in entryJson.
+        private fun historicalDuration(durationMs: Long?, listenedMs: Long): Long =
+            durationMs?.takeIf { listenedMs >= it * 0.9 } ?: listenedMs
 
         internal fun synthesizeDaySessions(
             day: String,
@@ -598,8 +625,7 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
             val cappedTotal = totalListenedMs.coerceIn(0L, dayEnd - dayStart)
             if (cappedTotal <= 0L) return emptyList()
 
-            val count = if (plays >= 1 && durationMs != null && durationMs > 0L) plays else 1
-            val canQualify = plays >= 1 && durationMs != null && durationMs > 0L
+            val count = plays.coerceIn(1, cappedTotal.toInt())
             val base = cappedTotal / count
             val rem = (cappedTotal % count).toInt()
             var cursor = dayStart
@@ -609,11 +635,7 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
                 val startedAt = cursor
                 val updatedAt = startedAt + ms
                 cursor = updatedAt
-                val qualifiedAt = if (canQualify && ms.toDouble() >= durationMs * 0.9) {
-                    updatedAt
-                } else {
-                    null
-                }
+                val qualifiedAt = updatedAt.takeIf { plays > 0 }
                 val id = UUID.nameUUIDFromBytes(
                     "openfy:backfill:$day:$trackKey:$index".toByteArray(Charsets.UTF_8)
                 ).toString()
@@ -625,7 +647,7 @@ class TelemetrySync internal constructor(private val store: TelemetryStore) {
                     entryJson = entryJson,
                     startedAt = startedAt,
                     updatedAt = updatedAt,
-                    durationMs = durationMs,
+                    durationMs = if (qualifiedAt != null) historicalDuration(durationMs, ms) else durationMs,
                     listenedMs = ms,
                     daysJson = TelemetryCodec.encodeDays(mapOf(day to ms)),
                     qualifiedAt = qualifiedAt,

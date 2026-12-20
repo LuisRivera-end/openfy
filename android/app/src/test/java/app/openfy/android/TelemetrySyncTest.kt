@@ -413,7 +413,8 @@ class TelemetrySyncTest {
 
         val unknownSessions = store.ownSessions().filter { it.trackKey == "portable:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
         assertEquals(1, unknownSessions.size)
-        assertNull(unknownSessions[0].qualifiedAt)
+        assertNotNull(unknownSessions[0].qualifiedAt)
+        assertEquals(120_000L, unknownSessions[0].durationMs)
         assertEquals(120_000L, unknownSessions[0].listenedMs)
 
         // All backfilled sessions pass wire validation.
@@ -427,6 +428,48 @@ class TelemetrySyncTest {
         sync.ensureBackfill()
         assertEquals(3, store.ownSessions().size)
         assertEquals(snapshotIds, store.ownSessions().filter { it.trackKey == ytId }.sortedBy { it.startedAt }.map { it.id })
+    }
+
+    @Test
+    fun legacyPlayCountsSurviveRepairAndRelinkingWithoutExtraTime() = runBlocking {
+        val store = FakeTelemetryStore()
+        val sync = TelemetrySync(store)
+        val day = "2026-11-10"
+        val known = "youtube:dQw4w9WgXcQ"
+        val deleted = "youtube:abcdefghijk"
+        store.songsMap[known] = Song(id = known, title = "Known", duration = 200_000L)
+        fun add(id: String, ms: Long, plays: Int) {
+            store.listeningMap[id] = ListeningRow("$day:$id", id, day, ms, plays, 1L)
+        }
+        add(known, 44 * 150_000L, 44)
+        add(deleted, 30 * 120_000L, 30)
+        add("youtube:12345678901", 7_000L, 0)
+        add("youtube:invalid", 7_000L, 1)
+        sync.ensureBackfill()
+        val expected = store.ownSessions().associateBy { it.id }
+        assertEquals(74, expected.values.count { it.qualifiedAt != null })
+        assertEquals(10_207_000L, expected.values.sumOf { it.listenedMs })
+        assertEquals(1, store.songsMap.size)
+
+        // Reproduce v1: known sessions were acknowledged but unqualified, deleted songs omitted.
+        store.metaMap.remove(TelemetrySync.BACKFILL_META_KEY)
+        store.metaMap["telemetry:backfill:v1"] = "1"
+        store.sessions.entries.removeIf { it.value.trackKey != known }
+        store.sessions.replaceAll { _, row -> row.copy(durationMs = 200_000L, qualifiedAt = null, syncedSequence = 1) }
+        sync.ensureBackfill()
+        assertEquals(expected.keys, store.sessions.keys)
+        for ((id, row) in store.sessions) {
+            val version = if (row.trackKey == known) 2 else 1
+            assertEquals(expected.getValue(id).copy(sequence = version, syncedSequence = version - 1), row)
+        }
+        val pending = sync.pending()
+        assertEquals(75, pending.size)
+        pending.forEach(::assertValidServerWireSession)
+        sync.acknowledge(store.ownSessions().map { it.id to it.sequence })
+        sync.ensureBackfill()
+        assertTrue(sync.pending().isEmpty())
+        sync.resetSent()
+        assertEquals(pending, sync.pending())
     }
 
     @Test
