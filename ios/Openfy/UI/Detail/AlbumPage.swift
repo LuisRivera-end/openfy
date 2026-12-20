@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Remote album detail page with always-dark artwork tinting, large cover art,
-/// left-aligned title, separately linked wrapping artists, expandable description,
+/// centered title, separately linked artists, expandable description,
 /// unified collection action bar with persistent "Mantener descargado", in-collection
 /// search/filter, and non-clipping Openfy swipe rows.
 struct AlbumDetailPage: View {
@@ -144,6 +144,15 @@ struct AlbumDetailPage: View {
         .navigationTitle(model.title)
         .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            DetailOptionsToolbar(
+                label: "Opciones del álbum",
+                identifier: "openfy.album.options",
+                tint: active.text,
+                isLoading: !model.hasLoaded && model.errorMessage == nil,
+                isPresented: $showOptionsSheet
+            )
+        }
         .modifier(DetailNavigationBarChrome(
             colors: active,
             isTransparentHero: false,
@@ -307,12 +316,12 @@ struct AlbumDetailPage: View {
             }
             .padding(.top, 12)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(spacing: 6) {
                 Text(model.title)
                     .accessibilityIdentifier(model.hasLoaded ? "openfy.album.loadedTitle" : "openfy.album.pendingTitle")
                     .openfyFont(.headlineMedium)
                     .foregroundStyle(active.text)
-                    .multilineTextAlignment(.leading)
+                    .multilineTextAlignment(.center)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -357,10 +366,20 @@ struct AlbumDetailPage: View {
                     .padding(.top, 4)
                 }
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, OpenfyLayout.gutter)
 
-            // Action bar: PlayCircleButton, Aleatorio, Descargar, and More sheet menu.
-            HStack(spacing: 12) {
+            HStack(spacing: 16) {
+                IconCircleButton(
+                    systemImage: "shuffle",
+                    accessibilityLabel: "Aleatorio",
+                    style: secondaryStyle,
+                    size: 44
+                ) {
+                    playShuffled()
+                }
+                .disabled(filteredSongs.isEmpty || isPlaceholder)
+
                 PlayCircleButton(
                     isPlaying: isAlbumPlaying,
                     size: 56,
@@ -370,28 +389,6 @@ struct AlbumDetailPage: View {
                 }
                 .disabled(filteredSongs.isEmpty || isPlaceholder)
 
-                if dynamicTypeSize.isAccessibilitySize {
-                    IconCircleButton(
-                        systemImage: "shuffle",
-                        accessibilityLabel: "Aleatorio",
-                        style: secondaryStyle,
-                        size: 44
-                    ) {
-                        playShuffled()
-                    }
-                    .disabled(filteredSongs.isEmpty || isPlaceholder)
-                } else {
-                    OpenfyPill(
-                        "Aleatorio",
-                        systemImage: "shuffle",
-                        variant: active.style == .clay || active.style == .minimal ? .secondary : .glass,
-                        accessibilityLabel: "Aleatorio"
-                    ) {
-                        playShuffled()
-                    }
-                    .disabled(filteredSongs.isEmpty || isPlaceholder)
-                }
-
                 CollectionDownloadButton(
                     state: downloadState,
                     style: secondaryStyle
@@ -399,25 +396,16 @@ struct AlbumDetailPage: View {
                     handleAlbumDownloadButtonTap()
                 }
                 .disabled(model.songs.isEmpty || isPlaceholder)
-
-                Spacer(minLength: 4)
-
-                IconCircleButton(
-                    systemImage: "ellipsis",
-                    accessibilityLabel: "Opciones del álbum",
-                    style: secondaryStyle,
-                    size: 44
-                ) {
-                    showOptionsSheet = true
-                }
-                .disabled(isPlaceholder)
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, OpenfyLayout.gutter)
             .allowsHitTesting(!isPlaceholder)
             .opacity(isPlaceholder ? 0.65 : 1)
 
             if model.hasLoaded && !albumTrackSummary.isEmpty {
                 Text(albumTrackSummary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
                     .openfyFont(.bodyMedium, monospacedDigits: true)
                     .foregroundStyle(active.secondaryForeground)
                     .padding(.horizontal, OpenfyLayout.gutter)
@@ -437,38 +425,37 @@ struct AlbumDetailPage: View {
     }
 
     private func albumArtistsFlow(colors active: OpenfyColors) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
-                let trailingComma = index < model.albumArtists.count - 1 ? "," : ""
+        VStack(spacing: 4) {
+            ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { _, artist in
                 if let artistId = artist.id, !artistId.isEmpty {
                     NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
                         HStack(spacing: 2) {
-                            Text(artist.name + trailingComma)
+                            Text(artist.name)
                                 .openfyFont(.titleSmall)
                                 .foregroundStyle(active.text)
-                                .multilineTextAlignment(.leading)
+                                .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(active.secondaryForeground)
                                 .accessibilityHidden(true)
                         }
-                        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .center)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Artista: \(artist.name)")
                     .accessibilityHint("Abre el perfil del artista")
                 } else {
-                    Text(artist.name + trailingComma)
+                    Text(artist.name)
                         .openfyFont(.titleSmall)
                         .foregroundStyle(active.secondaryForeground)
-                        .multilineTextAlignment(.leading)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     // MARK: - Tracks List

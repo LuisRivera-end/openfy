@@ -114,19 +114,13 @@ struct ArtistDetailPage: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showOptionsSheet = true
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
-                        .contentShape(Rectangle())
-                }
-                .tint(active.text)
-                .disabled(!model.hasLoaded && model.errorMessage == nil)
-                .accessibilityLabel("Opciones del artista")
-                .accessibilityIdentifier("openfy.artist.options")
-            }
+            DetailOptionsToolbar(
+                label: "Opciones del artista",
+                identifier: "openfy.artist.options",
+                tint: active.text,
+                isLoading: !model.hasLoaded && model.errorMessage == nil,
+                isPresented: $showOptionsSheet
+            )
         }
         .modifier(DetailNavigationBarChrome(
             colors: active,

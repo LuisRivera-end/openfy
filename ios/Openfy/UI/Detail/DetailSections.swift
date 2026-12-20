@@ -356,6 +356,30 @@ struct DetailDescriptionSheet: View {
 
 // MARK: - Navigation Bar Chrome
 
+struct DetailOptionsToolbar: ToolbarContent {
+    let label: String
+    let identifier: String
+    let tint: Color
+    let isLoading: Bool
+    @Binding var isPresented: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isPresented = true
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .tint(tint)
+            .disabled(isLoading)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
 /// Unified navigation bar modifier for tinted detail pages (always dark) and standard collections
 /// (preventing blurred artwork bleed behind the navigation bar).
 struct DetailNavigationBarChrome: ViewModifier {
