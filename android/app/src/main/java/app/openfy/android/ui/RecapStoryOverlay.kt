@@ -220,7 +220,7 @@ internal fun RecapStoryOverlay(
     }
 
     val assetHandler = remember(app, summary) {
-        val allowed = (summary.top.tracks + summary.discoveries.topNew + summary.decemberDiscoveries?.topNew.orEmpty()).map { it.key }.toSet() +
+        val allowed = (summary.top.tracks + summary.discoveries.topNew + listOfNotNull(summary.highlight?.track)).map { it.key }.toSet() +
             summary.soundtrack.map { it.key } + (summary.top.artists + summary.top.albums).mapNotNull { it.trackKey }
         RecapWebAssetHandler(app, app.http, audioProvider = { key ->
             if (key in allowed) audioPlayer.exportSource(key, latestSongMap[key]) else null

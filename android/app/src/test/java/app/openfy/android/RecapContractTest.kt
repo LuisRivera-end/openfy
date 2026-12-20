@@ -265,11 +265,46 @@ class RecapContractTest {
     }
 
     @Test
+    fun selectWeeklyGainOrVerifiedRunAcrossDecemberCutoff() {
+        val meta = loadContractMeta(fixture("recap-contract.json"))
+        val keys = meta.keys.sorted()
+        val now = parseEpochMs("2026-12-25T18:00:00Z")
+        fun play(i: Int, day: String, qualified: Boolean = true): RecapSessionInput {
+            val at = parseEpochMs(day + "T15:00:00Z")
+            return RecapSessionInput(keys[i], at, if (qualified) at else null,
+                mapOf(day to if (qualified) 180000L else 2035L))
+        }
+        val rows = mutableListOf(play(1, "2026-12-09"), play(0, "2026-12-10", false),
+            play(0, "2026-12-17"), play(0, "2026-12-18"), play(1, "2026-12-19", false),
+            play(0, "2026-12-23"), play(0, "2026-12-24"))
+        fun build() = buildRecap(rows.reversed(), "2026", { meta[it] }, now)
+        val gain = requireNotNull(build().highlight)
+        assertEquals("obsession", gain.kind)
+        assertEquals(2035L, gain.firstListenMs)
+        assertEquals(3, gain.plays)
+        assertEquals("2026-12-17", gain.from)
+        assertEquals("2026-12-23", gain.to)
+        rows.removeAt(4)
+        val loop = build()
+        assertEquals("loop", loop.highlight?.kind)
+        assertEquals(3, loop.highlight?.plays)
+        assertEquals(keys[0], buildStorySlides(loop).first { it.id == RecapSlideKind.Discoveries }.trackKey)
+        assertEquals("loop", RecapBridge.toCanonicalSummaryJson(loop).getValue("highlight").jsonObject.getValue("kind").jsonPrimitive.content)
+        val daily = rows.map { it.copy(startedAt = null, qualifiedAt = null,
+            playsByDay = it.days.mapValues { _ -> if (it.qualifiedAt == null) 0 else 1 }) }
+        val fallback = buildRecap(daily, "2026", { meta[it] }, now)
+        assertEquals("obsession", fallback.highlight?.kind)
+        assertEquals(null, fallback.highlight?.firstListenMs)
+    }
+
+    @Test
     fun annualSeasonBoundsHomeEligibilityAndSlideAudioContinuityMatchWeb() {
         val bounds = periodBounds("2026")
         assertEquals(RecapKind.Year, bounds.kind)
         assertEquals("2025-12-01", bounds.from)
-        assertEquals("2026-11-30", bounds.to)
+        assertEquals("2026-12-23", bounds.to)
+        assertEquals("2026-12-01", periodBounds("2027").from)
+        assertEquals("2027-11-30", periodBounds("2027").to)
 
         // Opens on December 1 in America/Mexico_City (UTC-6).
         assertFalse(isPeriodAvailable("2026", parseEpochMs("2026-12-01T05:59:59Z")))

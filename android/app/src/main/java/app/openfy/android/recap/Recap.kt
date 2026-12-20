@@ -149,7 +149,7 @@ data class RecapSummary(
     val discoveries: RecapDiscoveries,
     val soundtrack: List<RecapSong> = emptyList(),
     val artistTracks: Int? = null,
-    val decemberDiscoveries: RecapDiscoveries? = null,
+    val highlight: RecapHighlight? = null,
 )
 
 data class RecapPeriod(
@@ -219,7 +219,7 @@ fun periodBounds(periodId: String): RecapPeriodBounds {
         return RecapPeriodBounds(
             kind = RecapKind.Year,
             from = "${year - 1}-12-01",
-            to = "$year-11-30",
+            to = if (year == 2026) "2026-12-23" else "$year-11-30",
         )
     }
     val m = month.toInt()
@@ -319,6 +319,7 @@ fun availablePeriods(
             if (ms > 0L && day.length >= 7) {
                 months.add(day.substring(0, 7))
                 seasons.add(seasonOf(day))
+                if (day in "2026-12-01".."2026-12-23") seasons.add("2026")
             }
         }
     }
@@ -459,6 +460,7 @@ fun buildRecap(
     periodId: String,
     resolve: (String) -> RecapTrackMeta?,
     now: Long = System.currentTimeMillis(),
+    orderedSessions: List<RecapSessionInput> = sessions,
 ): RecapSummary {
     val bounds = periodBounds(periodId)
     val from = bounds.from
@@ -647,6 +649,7 @@ fun buildRecap(
         candidates.filter { it.album == albumGroups.firstOrNull()?.name }.take(3) +
         candidates.sortedByDescending { it.plays }.take(2)).map { it.key }.toSet()
     return RecapSummary(
+        highlight = annualHighlight(sessions, orderedSessions, ranked, firstDay, bounds, now),
         artistTracks = artistSongs.size,
         soundtrack = candidates.filter { it.key in selected }.map {
             RecapSong(it.key, it.title, it.artist, it.album.orEmpty(), resolvedMeta[it.key]?.genres.orEmpty(), it.plays)
@@ -762,21 +765,16 @@ fun buildRecapFromLibrary(
         }
     }
     val resolve: (String) -> RecapTrackMeta? = { key -> songMap[key]?.let(::songToRecapMeta) ?: fallbackMeta[key] }
-    val december = if (periodId.length == 4) {
-        buildRecap(inputs, "$periodId-12", resolve, now).discoveries.takeIf { it.topNew.isNotEmpty() }
-    } else null
-    val base = buildRecap(
-        sessions = inputs,
-        periodId = periodId,
-        resolve = resolve,
-        now = now,
-    ).copy(decemberDiscoveries = december)
-    val realSessions = sessions.filter { !it.synthetic }
+    // Room daily totals include legacy listens. Only individual events can prove a run.
+    val realSessions = sessions.filterNot { it.synthetic }.map {
+        RecapSessionInput(it.trackKey, it.startedAt, it.qualifiedAt, TelemetryCodec.decodeDays(it.daysJson))
+    }
+    val base = buildRecap(inputs, periodId, resolve, now, orderedSessions = realSessions)
     if (realSessions.isEmpty()) return base
     val bounds = periodBounds(periodId)
     val hoursMs = LongArray(24)
     for (session in realSessions) {
-        val days = TelemetryCodec.decodeDays(session.daysJson)
+        val days = session.days
         var ms = 0L
         for ((day, value) in days) {
             if (value > 0L && inRange(day, bounds.from, bounds.to)) {
@@ -784,7 +782,7 @@ fun buildRecapFromLibrary(
             }
         }
         if (ms > 0L) {
-            hoursMs[listeningHour(session.startedAt)] += ms
+            hoursMs[listeningHour(requireNotNull(session.startedAt))] += ms
         }
     }
     val favoriteHour = argmaxLong(hoursMs) ?: return base
@@ -846,7 +844,7 @@ fun isFirstHistoryPeriod(summary: RecapSummary): Boolean =
     summary.dataFrom != null && summary.dataFrom >= summary.from
 
 fun hasDiscoveries(summary: RecapSummary): Boolean {
-    if (summary.decemberDiscoveries?.topNew?.isNotEmpty() == true) return true
+    if (summary.highlight != null) return true
     if (isFirstHistoryPeriod(summary)) return false
     val d = summary.discoveries
     return d.newTracks > 0 || d.newArtists > 0 || d.topNew.isNotEmpty()
@@ -891,7 +889,8 @@ fun buildStorySlides(summary: RecapSummary): List<RecapSlideSpec> {
         slides += RecapSlideSpec(RecapSlideKind.Streak, StoryTone.Forest, 6_000L, null)
     }
     if (hasDiscoveries(summary)) {
-        slides += RecapSlideSpec(RecapSlideKind.Discoveries, StoryTone.Amber, 6_000L, null)
+        slides += RecapSlideSpec(RecapSlideKind.Discoveries, StoryTone.Amber,
+            if (summary.highlight != null) 8_500L else 6_000L, summary.highlight?.track?.key)
     }
     slides += RecapSlideSpec(RecapSlideKind.Summary, StoryTone.Signature, null, leadKey)
     return slides

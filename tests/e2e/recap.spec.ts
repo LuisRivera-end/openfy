@@ -4,7 +4,7 @@ import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { generateAudio } from '../helpers/audio'
-import type { RecapPeriods } from '../../shared/types/recap'
+import type { RecapPeriods, RecapSummary } from '../../shared/types/recap'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -41,18 +41,6 @@ async function seedRecap(request: APIRequestContext) {
       })
     }
   }
-  // The shared E2E server can already have December plays from other specs.
-  // Always include a fresh discovery so both isolated and full runs have 14 stories.
-  const start = Date.UTC(2026, 11, 2, 17)
-  sessions.push({
-    id: randomUUID(), deviceId: randomUUID(), sequence: 1,
-    entry: { source: 'youtube', song: {
-      videoId: 'r' + token + '08', title: 'Nieve', artists: ['Sol'], album: 'Diciembre',
-      albumId: 'winter-' + token, artwork: null, duration: 1800, genres: ['Pop'],
-    } },
-    startedAt: start, updatedAt: start + 1_800_000, qualifiedAt: start + 1_800_000,
-    durationMs: 1_800_000, listenedMs: 1_800_000, days: { '2026-12-02': 1_800_000 },
-  })
   for (let offset = 0; offset < sessions.length; offset += 100) {
     const response = await request.post('/api/telemetry/listening', { data: { sessions: sessions.slice(offset, offset + 100) } })
     expect(response.ok(), await response.text()).toBeTruthy()
@@ -134,6 +122,7 @@ test('the list offers annual seasons only, opens the story and marks it seen', a
   const progress = dialog.getByRole('progressbar')
   const shownSlides = dialog.locator('.story-seg')
   await expect(shownSlides).toHaveCount(14)
+  await expect(dialog.locator('.rowSave').nth(12).locator('..')).toContainText(/Tu mayor obsesión|Tu canción en bucle/)
   await expect(progress).toHaveAttribute('aria-valuemax', '14')
   await page.keyboard.press('ArrowRight')
   await expect(progress).toHaveAttribute('aria-valuenow', '2')
@@ -251,6 +240,37 @@ test('reduced motion shows the artist spotlight and allows saving even if a font
   await page.keyboard.press('Escape')
   await expect(spotlight).toBeVisible()
 })
+
+for (const kind of ['obsession', 'loop'] as const) {
+  test('shows and saves the personal highlight for ' + kind, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.route('**/api/recap/2026', async route => {
+      const response = await route.fetch()
+      const summary: RecapSummary = await response.json()
+      summary.highlight = {
+        kind, track: { ...summary.top.tracks[0]!, title: 'Satélites' },
+        from: '2026-11-25', to: '2026-12-01', plays: 5, previousPlays: 0,
+        ...(kind === 'obsession' ? { firstListenMs: 2035 } : {}),
+      }
+      await route.fulfill({ response, json: summary })
+    })
+    await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
+    await openSummary(page)
+    await page.getByRole('button', { name: 'Ver historia' }).click()
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
+    const canvas = page.locator('canvas[data-slide="discoveries"]')
+    await expect(canvas).toBeVisible()
+    await expect(canvas).toHaveAttribute('aria-label', kind === 'loop'
+      ? /Tu canción en bucle.*Satélites.*5 veces seguidas/
+      : /Tu mayor obsesión.*Satélites.*De 0 a 5/)
+    await page.locator('.rowSave').nth(12).click()
+    await expect(page.locator('#saveCount')).toContainText('13')
+    const [file] = await Promise.all([page.waitForEvent('download'), page.locator('[data-format="png"]').click()])
+    expect(file.suggestedFilename()).toMatch(/-13\.png$/)
+    await page.keyboard.press('Escape')
+    await expect(canvas).toBeVisible()
+  })
+}
 
 test('links from most played to the recap list', async ({ page }) => {
   await page.goto('/most-played')

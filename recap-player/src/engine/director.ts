@@ -61,9 +61,11 @@ export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,
   })
   const t=(es:string,en:string)=>config?.locale==='en-US'?en:es
   const isPaused=()=>paused||host||held||document.hidden||panel.sheet.open||ended
+  // Highlight counters finish after the entrance. Choose a settled point for static playback.
+  const settledTime=(part?:Chapter)=>part?.slot===12 && config?.summary.highlight ? part.duration*.68 : 2.55
   function draw(){
     if(!ready||!film||panel.sheet.open)return
-    film.paint(index,reduced?2.55:elapsed,false,reduced)
+    film.paint(index,reduced?settledTime(parts[index]):elapsed,false,reduced)
     const pos=parts[index]!.start+elapsed
     slider.value=String(pos)
     slider.style.setProperty('--done',(100*pos/total)+'%')
@@ -169,9 +171,6 @@ export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,
   function prepare(payload:RecapInitPayload,update=false){
     if(panel.sheet.open){pendingUpdate=payload;return}
     const gen=++generation
-    if(payload.summary.decemberDiscoveries?.topNew.length){
-      payload={...payload,summary:{...payload.summary,discoveries:payload.summary.decemberDiscoveries}}
-    }
     config=payload
     const {summary,safeArea}=payload,english=payload.locale==='en-US'
     const next=score(summary,english)
@@ -263,7 +262,7 @@ export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,
         case 'command':{
           const cmd=msg.command
           switch(cmd.type){
-            case 'seekSlide':seek(cmd.index,cmd.settled?2.55:0);break
+            case 'seekSlide':seek(cmd.index,cmd.settled?settledTime(parts[cmd.index]):0);break
             case 'next':next();break
             case 'prev':prev();break
             case 'togglePause':toggle();break

@@ -190,7 +190,14 @@ public static class RecapBridge
         if (summary.Habits.Hours is null || summary.Habits.Weekdays is null) return false;
         if (summary.Discoveries.TopNew is null) return false;
 
-        foreach (var track in summary.Top.Tracks.Concat(summary.Discoveries.TopNew))
+        if (summary.Highlight is { } h &&
+            (h.Kind is not ("loop" or "obsession") || h.From is null || h.To is null ||
+             string.CompareOrdinal(h.From, summary.From) < 0 || string.CompareOrdinal(h.To, summary.To) > 0 ||
+             string.CompareOrdinal(h.From, h.To) > 0 || h.PreviousPlays < 0 ||
+             (h.Kind == "loop" ? h.Plays < 3 : h.Plays <= h.PreviousPlays) ||
+             h.FirstListenMs is < 1000 or >= 30000)) return false;
+
+        foreach (var track in summary.StoryTracks)
         {
             if (track is null || track.Key is null || track.Title is null || track.Artist is null) return false;
             if (track.Source is not ("local" or "youtube")) return false;
@@ -306,7 +313,7 @@ public static class RecapBridge
         var summary = new RecapSummary(version, periodId, kind, from, to, timezone, partial, dataFrom, totals, top, habits, discoveries, generatedAt,
             el.TryGetProperty("soundtrack", out var songs) ? songs.Deserialize<RecapSong[]>(Json) : null,
             el.TryGetProperty("artistTracks", out var count) ? count.GetInt32() : null,
-            el.TryGetProperty("decemberDiscoveries", out var december) ? december.Deserialize<RecapDiscoveries>(Json) : null);
+            el.TryGetProperty("highlight", out var highlight) ? highlight.Deserialize<RecapHighlight>(Json) : null);
         if (!IsValidSummary(summary))
             throw new JsonException("RecapSummary failed contract validation.");
         return summary;

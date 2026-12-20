@@ -49,13 +49,50 @@ final class RecapContractTests: XCTestCase {
         XCTAssertEqual(summary, expected)
         XCTAssertTrue(summary.totals.qualifies)
         XCTAssertEqual(Recap.availablePeriods(sessions, now: fixture.now), [
-            .init(id: "2026", kind: "year", partial: true, listenedMs: 3_460_000, activeDays: 8),
+            .init(id: "2026", kind: "year", partial: true, listenedMs: 3_760_000, activeDays: 9),
             .init(id: "2026-11", kind: "month", partial: false, listenedMs: 3_260_000, activeDays: 7)
         ])
         let annual = RecapRepository.annual(sessions: sessions, metadata: metadata, now: fixture.now)
         XCTAssertEqual(annual.summary?.from, "2025-12-01")
-        XCTAssertEqual(annual.summary?.to, "2026-11-30")
-        XCTAssertEqual(annual.summary?.totals.listenedMs, 3_460_000)
+        XCTAssertEqual(annual.summary?.to, "2026-12-23")
+        XCTAssertEqual(annual.summary?.totals.listenedMs, 3_760_000)
+    }
+
+    func testAnnualHighlightSelectionAndCutoff() throws {
+        let (fixture, _) = try fixture()
+        let keys = fixture.tracks.keys.sorted()
+        let period = try XCTUnwrap(Recap.period("2026"))
+        let formatter = ISO8601DateFormatter()
+        func play(_ i: Int, _ day: String, _ hour: Int, _ qualified: Bool = true) throws -> RecapSession {
+            let start = try XCTUnwrap(formatter.date(from: "\(day)T\(hour):00:00Z"))
+            return RecapSession(key: keys[i], startedAt: start, qualifiedAt: qualified ? start : nil,
+                                days: [day: qualified ? 180_000 : 2035])
+        }
+        let now = try XCTUnwrap(formatter.date(from: "2026-12-25T18:00:00Z"))
+        func build(_ rows: [RecapSession]) -> RecapSummary {
+            Recap.build(rows.reversed(), period: period, metadata: fixture.tracks, now: now)
+        }
+        var rows = try [play(1, "2026-12-09", 12), play(0, "2026-12-10", 12, false),
+                        play(0, "2026-12-17", 12), play(0, "2026-12-18", 12),
+                        play(1, "2026-12-19", 12, false), play(0, "2026-12-23", 12),
+                        play(0, "2026-12-24", 12)]
+        let growth = build(rows)
+        XCTAssertEqual(growth.highlight?.kind, .obsession)
+        XCTAssertEqual(growth.highlight?.firstListenMs, 2035)
+        XCTAssertEqual(growth.highlight?.plays, 3)
+        XCTAssertEqual(growth.highlight?.from, "2026-12-17")
+        XCTAssertEqual(growth.highlight?.to, "2026-12-23")
+        XCTAssertEqual(Recap.period("2027")?.from, "2026-12-01")
+        XCTAssertEqual(Recap.period("2027")?.to, "2027-11-30")
+        rows.remove(at: 4)
+        let loop = build(rows)
+        XCTAssertEqual(loop.highlight?.kind, .loop)
+        XCTAssertEqual(loop.highlight?.plays, 3)
+        XCTAssertEqual(RecapStoryFormat.buildSlides(for: loop).dropLast().last?.trackKey, keys[0])
+        let wire = try JSONEncoder().encode(RecapWireSummary(loop))
+        XCTAssertEqual(try JSONDecoder().decode(RecapWireSummary.self, from: wire).asSummary().highlight, loop.highlight)
+        rows[2].synthetic = true
+        XCTAssertEqual(build(rows).highlight?.kind, .obsession)
     }
 
     func testRankingPeriodsAndFullStoryOrder() throws {

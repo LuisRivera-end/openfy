@@ -49,7 +49,7 @@ describe('recap API helpers', () => {
     expect(summary.top.albums.map(album => album.name)).toEqual(['Órbita', 'Mareas'])
     expect(summary.discoveries.newArtists).toBe(2)
   })
-  it('keeps December discoveries separate from the closed season', () => {
+  it('updates the live recap after a December ingest', () => {
     vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
     ingestListening(sessions())
     const before = recapSummary('2026', now)!
@@ -59,9 +59,10 @@ describe('recap API helpers', () => {
       entry: { source: 'youtube', song }, startedAt, updatedAt: startedAt + 200000, qualifiedAt: startedAt + 200000,
       listenedMs: 200000, days: { '2026-12-02': 200000 } }])
     const after = recapSummary('2026', now)!
-    expect(after.totals).toEqual(before.totals)
-    expect(after.decemberDiscoveries?.topNew.map(t => t.title)).toContain('Diciembre')
-    expect(after.discoveries.topNew.map(t => t.title)).not.toContain('Diciembre')
+    expect(after.totals.listenedMs).toBe(before.totals.listenedMs + 200000)
+    expect(after.totals.plays).toBe(before.totals.plays + 1)
+    expect(after.highlight?.track.key).toBeTruthy()
+    expect(after.to).toBe('2026-12-23')
   })
 
   it('returns null for open or thin periods and refreshes after an ingest', () => {

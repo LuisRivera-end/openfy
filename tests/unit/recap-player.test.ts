@@ -130,13 +130,20 @@ describe('Recap soundtrack and chapter timing', () => {
     summary.habits.favoriteHour = null
     summary.dataFrom = summary.from
     expect(score(summary).some(p => p.id === 'discoveries' || p.id === 'hour')).toBe(false)
-    summary.decemberDiscoveries = { ...summary.discoveries, topNew: [{ ...summary.top.tracks[0]!, key: 'dec' }] }
+    const track = { ...summary.top.tracks[0]!, key: 'outside-the-top', title: 'Giro', artist: 'Sol' }
+    summary.highlight = { kind: 'obsession', track, previousPlays: 0, plays: 5, from: '2026-12-17', to: '2026-12-23' }
     const chapters = score(summary)
-    expect(chapters.find(p => p.id === 'discoveries')).toMatchObject({ slot: 12, cue: 430, trackKey: 'dec' })
+    expect(chapters.at(-2)).toMatchObject({ slot: 12, cue: 430, trackKey: track.key, label: 'Tu mayor obsesión' })
     expect(chapters.at(-1)).toMatchObject({ slot: 13, start: 89.65 })
-    const bonus = { ...summary.decemberDiscoveries, newTracks: 1 }
-    expect(buildSlideAnnouncement({ ...summary, discoveries: bonus }, chapters.at(-2)!, createRecapI18n('es-MX')))
-      .toBe('Lo nuevo de diciembre · 1 canción nueva')
+    expect(buildSlideAnnouncement(summary, chapters.at(-2)!, createRecapI18n('es-MX')))
+      .toBe('Tu mayor obsesión · Giro · Sol · De 0 a 5 reproducciones en una semana')
+    summary.highlight.kind = 'loop'
+    expect(score(summary).at(-2)).toMatchObject({ slot: 12, cue: 620, trackKey: track.key, label: 'Tu canción en bucle' })
+    expect(buildSlideAnnouncement(summary, chapters.at(-2)!, createRecapI18n('es-MX')))
+      .toBe('Tu canción en bucle · Giro · Sol · 5 veces seguidas')
+    expect(isHostMessage({ protocol: 1, type: 'updateSummary', summary })).toBe(true)
+    summary.highlight.plays = 2
+    expect(isHostMessage({ protocol: 1, type: 'updateSummary', summary })).toBe(false)
   })
 })
 

@@ -524,7 +524,7 @@ internal sealed partial class RecapWebViewHost : IDisposable
     {
         if (trackKey.StartsWith("youtube:", StringComparison.Ordinal))
         {
-            var match = summary.Top.Tracks.Concat(summary.Discoveries.TopNew).Concat(summary.DecemberDiscoveries?.TopNew ?? [])
+            var match = summary.StoryTracks
                 .FirstOrDefault(t => t.Key == trackKey);
             if (match == null || string.IsNullOrWhiteSpace(match.Artist) || string.IsNullOrWhiteSpace(match.Album))
                 return null;
@@ -633,7 +633,7 @@ internal sealed partial class RecapWebViewHost : IDisposable
             {
                 var query = ParseQuery(uri.Query);
                 if (!query.TryGetValue("key", out var key) ||
-                    !(summary.Top.Tracks.Concat(summary.Discoveries.TopNew).Concat(summary.DecemberDiscoveries?.TopNew ?? []).Any(t => t.Key == key) ||
+                    !(summary.StoryTracks.Any(t => t.Key == key) ||
                       summary.Soundtrack?.Any(t => t.Key == key) == true ||
                       summary.Top.Artists.Concat(summary.Top.Albums).Any(t => t.TrackKey == key)) ||
                     !int.TryParse(query.GetValueOrDefault("cue"), out int cue) || cue is < 0 or > 950 ||

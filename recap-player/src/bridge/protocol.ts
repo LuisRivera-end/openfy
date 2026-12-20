@@ -243,6 +243,16 @@ function isRecapSummary(value: unknown): value is RecapSummary {
     return false
   }
 
+  const h = value.highlight
+  if (h !== undefined) {
+    if (!isRecord(h) || !isRecapTrack(h.track) || !isString(h.from) || !isString(h.to)
+      || h.from < value.from || h.to > value.to || h.from > h.to
+      || !isFiniteNumber(h.plays) || !Number.isInteger(h.plays)
+      || !isFiniteNumber(h.previousPlays) || !Number.isInteger(h.previousPlays) || h.previousPlays < 0
+      || (h.kind === 'loop' ? h.plays < 3 : h.kind !== 'obsession' || h.plays <= h.previousPlays)
+      || (h.firstListenMs !== undefined && (!isFiniteNumber(h.firstListenMs) || h.firstListenMs < 1000 || h.firstListenMs >= 30000))
+    ) return false
+  }
   const discoveries = value.discoveries
   if (!isRecord(discoveries)) return false
   return (

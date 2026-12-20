@@ -83,7 +83,7 @@ public sealed class RecapTests
             RecapRules.BuildStorySlides(summary).Select(s => s.Id).ToArray());
 
         // When dataFrom >= from (first history period), discoveries are omitted.
-        var firstPeriod = summary with { PeriodId = "2026", Kind = "year", From = "2025-12-01", To = "2026-11-30", DataFrom = "2026-10-20" };
+        var firstPeriod = summary with { PeriodId = "2026", Kind = "year", From = "2025-12-01", To = "2026-12-23", DataFrom = "2026-10-20" };
         var slides = RecapRules.BuildStorySlides(firstPeriod);
         Assert.Equal(
             ["intro", "minutes", "topTrack", "topTracks", "topArtist", "topArtists", "topAlbum", "topAlbums",
@@ -132,7 +132,7 @@ public sealed class RecapTests
             PeriodId = "2026",
             Kind = "year",
             From = "2025-12-01",
-            To = "2026-11-30",
+            To = "2026-12-23",
             Habits = summary.Habits with
             {
                 LongestStreak = new RecapStreak(5, "2025-12-10", "2025-12-14"),
@@ -237,11 +237,15 @@ public sealed class RecapTests
                 Assert.Equal("es-MX", init.Payload.Locale);
                 Assert.NotNull(init.Payload.SafeArea);
                 Assert.NotNull(init.Payload.Capabilities);
-                var bonus = init.Payload.Summary with { DecemberDiscoveries = parsedSummaryMsg.Summary.Discoveries };
+                var track = parsedSummaryMsg.Summary.Discoveries.TopNew[0] with { Key = "outside-top" };
+                var highlight = new RecapHighlight("loop", track, 3, 0, "2026-12-22", "2026-12-23");
+                var bonus = init.Payload.Summary with { Highlight = highlight };
                 var message = new RecapUpdateSummaryMessage(bonus);
                 var update = Assert.IsType<RecapUpdateSummaryMessage>(
                     RecapBridge.ParseHostMessage(RecapBridge.SerializeHostMessage(message)));
-                Assert.Equal(parsedSummaryMsg.Summary.Discoveries.TopNew[0].Key, update.Summary.DecemberDiscoveries!.TopNew[0].Key);
+                Assert.Equal(track.Key, update.Summary.Highlight!.Track.Key);
+                Assert.Contains(update.Summary.StoryTracks, song => song.Key == track.Key);
+                Assert.False(RecapBridge.IsValidSummary(bonus with { Highlight = highlight with { Plays = 2 } }));
             }
             if (parsed is RecapMotionResolvedMessage motion)
             {

@@ -72,7 +72,7 @@ struct RecapSummary: Codable, Equatable, Identifiable, Sendable {
     let discoveries: Discoveries
     var soundtrack: [RecapSong]? = nil
     var artistTracks: Int? = nil
-    var decemberDiscoveries: Discoveries? = nil
+    var highlight: RecapHighlight? = nil
     var id: String { periodId }
 }
 
@@ -102,6 +102,7 @@ struct RecapSession: Sendable {
     let qualifiedAt: Date?
     let days: [String: Int64]
     var plays = 1
+    var synthetic = false
 }
 
 struct RecapMeta: Decodable, Sendable {
@@ -119,7 +120,10 @@ enum Recap {
     struct Period: Equatable, Sendable {
         let id, kind, from, to: String
         func contains(_ day: String) -> Bool { day >= from && day <= to }
-        func available(on date: Date) -> Bool { ListeningClock.dayString(for: date) > to }
+        func available(on date: Date) -> Bool {
+            let today = ListeningClock.dayString(for: date)
+            return kind == "year" ? today >= "\(id)-12-01" : today > to
+        }
     }
 
     static var calendar: Calendar {
@@ -132,7 +136,7 @@ enum Recap {
         guard id.range(of: #"^[0-9]{4}(-(0[1-9]|1[0-2]))?$"#, options: .regularExpression) != nil,
               let year = Int(id.prefix(4)) else { return nil }
         if id.count == 4 {
-            return Period(id: id, kind: "year", from: "\(year - 1)-12-01", to: "\(id)-11-30")
+            return Period(id: id, kind: "year", from: "\(year - 1)-12-01", to: id == "2026" ? "2026-12-23" : "\(id)-11-30")
         }
         guard let month = Int(id.suffix(2)),
               let date = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
@@ -153,6 +157,7 @@ enum Recap {
             for (day, value) in session.days where value > 0 {
                 guard let year = Int(day.prefix(4)) else { continue }
                 ids.insert(String(day.prefix(7)))
+                if day >= "2026-12-01" && day <= "2026-12-23" { ids.insert("2026") }
                 ids.insert(String(year + (day.prefix(7).hasSuffix("-12") ? 1 : 0)))
             }
         }
@@ -283,7 +288,8 @@ enum Recap {
             discoveries: .init(newTracks: newTracks.count,
                                newArtists: activeArtists.filter { (firstArtist[$0.name] ?? period.from) >= period.from }.count,
                                topNew: Array(tracks.filter { newTracks.contains($0.key) }.prefix(3))),
-            soundtrack: songs, artistTracks: artistSongs.count
+            soundtrack: songs, artistTracks: artistSongs.count,
+            highlight: highlight(sessions, tracks: tracks, first: first, period: period, now: now)
         )
     }
 

@@ -1,6 +1,6 @@
 import type { LibraryItem } from './music'
 
-/** `YYYY-MM` for a month; `YYYY` for the annual season, December 1 of YYYY-1 to November 30 of YYYY. Days are America/Mexico_City listening days. */
+/** `YYYY-MM` for a month; `YYYY` for the annual season, December 1 of YYYY-1 to November 30 of YYYY (December 23 for 2026). Days are America/Mexico_City listening days. */
 export type RecapPeriodId = string
 export type RecapKind = 'month' | 'year'
 
@@ -24,6 +24,16 @@ export interface RecapHabits {
 }
 export interface RecapDiscoveries { newTracks: number; newArtists: number; topNew: RecapTrack[] }
 
+export interface RecapHighlight {
+  kind: 'loop' | 'obsession'
+  track: RecapTrack
+  plays: number
+  previousPlays: number
+  from: string
+  to: string
+  firstListenMs?: number
+}
+
 export interface RecapSong {
   key: string
   title: string
@@ -36,7 +46,7 @@ export interface RecapSong {
 export interface RecapSummary {
   soundtrack?: RecapSong[]
   artistTracks?: number
-  decemberDiscoveries?: RecapDiscoveries
+  highlight?: RecapHighlight
   version: 1
   periodId: RecapPeriodId
   kind: RecapKind

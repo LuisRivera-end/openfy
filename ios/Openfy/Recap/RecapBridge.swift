@@ -123,7 +123,7 @@ enum RecapStoryFormat {
             slides.append(RecapStorySlide(kind: .streak, tone: .forest, dwellSeconds: 6.0, trackKey: nil))
         }
         if hasDiscoveries(summary) {
-            slides.append(RecapStorySlide(kind: .discoveries, tone: .amber, dwellSeconds: 6.0, trackKey: nil))
+            slides.append(RecapStorySlide(kind: .discoveries, tone: .amber, dwellSeconds: summary.highlight == nil ? 6 : 8.5, trackKey: summary.highlight?.track.key))
         }
         slides.append(RecapStorySlide(kind: .summary, tone: .signature, dwellSeconds: nil, trackKey: leadKey))
         return slides
@@ -147,7 +147,7 @@ enum RecapStoryFormat {
     }
 
     static func hasDiscoveries(_ summary: RecapSummary) -> Bool {
-        if summary.decemberDiscoveries?.topNew.isEmpty == false { return true }
+        if summary.highlight != nil { return true }
         if let dataFrom = summary.dataFrom, dataFrom >= summary.from {
             return false
         }
@@ -1102,11 +1102,33 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
     let discoveries: Discoveries
     let soundtrack: [RecapSong]?
     let artistTracks: Int?
-    let decemberDiscoveries: Discoveries?
+    struct Highlight: Codable, Equatable, Sendable {
+        let kind: RecapHighlight.Kind
+        let track: Track
+        let plays, previousPlays: Int
+        let from, to: String
+        let firstListenMs: Int64?
+
+        init(_ value: RecapHighlight) {
+            kind = value.kind
+            track = Track(value.track)
+            plays = value.plays
+            previousPlays = value.previousPlays
+            from = value.from
+            to = value.to
+            firstListenMs = value.firstListenMs
+        }
+
+        func asHighlight() -> RecapHighlight {
+            .init(kind: kind, track: track.asTrack(), plays: plays, previousPlays: previousPlays,
+                  from: from, to: to, firstListenMs: firstListenMs)
+        }
+    }
+    let highlight: Highlight?
 
     private enum CodingKeys: String, CodingKey {
         case version, periodId, kind, from, to, timezone, partial, dataFrom, generatedAt
-        case totals, top, habits, discoveries, soundtrack, artistTracks, decemberDiscoveries
+        case totals, top, habits, discoveries, soundtrack, artistTracks, highlight
     }
 
     init(_ summary: RecapSummary) {
@@ -1125,7 +1147,7 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         self.discoveries = Discoveries(summary.discoveries)
         self.soundtrack = summary.soundtrack
         self.artistTracks = summary.artistTracks
-        self.decemberDiscoveries = summary.decemberDiscoveries.map(Discoveries.init)
+        self.highlight = summary.highlight.map(Highlight.init)
     }
 
     init(from decoder: any Decoder) throws {
@@ -1145,7 +1167,7 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         self.discoveries = try c.decode(Discoveries.self, forKey: .discoveries)
         soundtrack = try c.decodeIfPresent([RecapSong].self, forKey: .soundtrack)
         artistTracks = try c.decodeIfPresent(Int.self, forKey: .artistTracks)
-        decemberDiscoveries = try c.decodeIfPresent(Discoveries.self, forKey: .decemberDiscoveries)
+        highlight = try c.decodeIfPresent(Highlight.self, forKey: .highlight)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -1165,7 +1187,7 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         try c.encode(discoveries, forKey: .discoveries)
         try c.encodeIfPresent(soundtrack, forKey: .soundtrack)
         try c.encodeIfPresent(artistTracks, forKey: .artistTracks)
-        try c.encodeIfPresent(decemberDiscoveries, forKey: .decemberDiscoveries)
+        try c.encodeIfPresent(highlight, forKey: .highlight)
     }
 
     func asSummary() -> RecapSummary {
@@ -1183,7 +1205,7 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
             top: top.asTop(),
             habits: habits.asHabits(),
             discoveries: discoveries.asDiscoveries(), soundtrack: soundtrack, artistTracks: artistTracks,
-            decemberDiscoveries: decemberDiscoveries?.asDiscoveries()
+            highlight: highlight?.asHighlight()
         )
     }
 }

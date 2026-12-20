@@ -132,7 +132,7 @@ public sealed partial class MainViewModel
     public PlaybackEntry? PlaybackEntryForRecapGroup(RecapGroup? group, RecapSummary summary)
     {
         if (group == null) return null;
-        var match = summary.Top.Tracks.Concat(summary.Discoveries.TopNew)
+        var match = summary.StoryTracks
             .FirstOrDefault(tr => tr.Key == group.TrackKey);
         if (match != null) return PlaybackEntryForRecapTrack(match);
 
