@@ -119,7 +119,7 @@ struct RecapStoryView: View {
                 allowFixtureArtwork: checkMode,
                 exportAudio: { key, cue, ms in
                     let allowed = (summary.top.tracks + summary.discoveries.topNew).contains { $0.key == key }
-                        || summary.decemberDiscoveries?.topNew.contains { $0.key == key } == true
+                        || summary.highlight?.track.key == key
                         || summary.soundtrack?.contains { $0.key == key } == true
                         || (summary.top.artists + summary.top.albums).contains { $0.trackKey == key }
                     guard allowed, let audioPlayer else { throw URLError(.noPermissionsToReadFile) }
@@ -389,7 +389,7 @@ struct RecapStoryView: View {
         if let track = summary.top.tracks.first(where: { $0.key == trackKey }), let item = track.item {
             return item
         }
-        if let track = ((summary.decemberDiscoveries?.topNew ?? []) + summary.discoveries.topNew).first(where: { $0.key == trackKey }), let item = track.item {
+        if let track = ([summary.highlight?.track].compactMap { $0 } + summary.discoveries.topNew).first(where: { $0.key == trackKey }), let item = track.item {
             return item
         }
         if let direct = library.songsById[trackKey] {

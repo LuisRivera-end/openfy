@@ -82,7 +82,7 @@ export function isFirstHistoryPeriod(summary: RecapSummary): boolean {
 }
 
 export function hasDiscoveries(summary: RecapSummary): boolean {
-  if (summary.decemberDiscoveries?.topNew.length) return true
+  if (summary.highlight) return true
   if (isFirstHistoryPeriod(summary)) return false
   const d = summary.discoveries
   return d.newTracks > 0 || d.newArtists > 0 || d.topNew.length > 0
@@ -282,7 +282,7 @@ export function buildStorySlides(summary: RecapSummary): RecapSlideSpec[] {
     slides.push(slide('streak', 'forest', 6000))
   }
   if (hasDiscoveries(summary)) {
-    slides.push(slide('discoveries', 'amber', 6000))
+    slides.push(slide('discoveries', 'amber', summary.highlight ? 8500 : 6000, summary.highlight?.track.key))
   }
   slides.push(slide('summary', 'signature', null, leadKey))
   return slides

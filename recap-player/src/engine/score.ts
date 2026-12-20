@@ -10,7 +10,7 @@ const en = ['Your sound','Minutes','Your song','Top songs','Your artist','Top ar
 export function score(summary: RecapSummary, english = false) {
   const { tracks, artists, albums, genres } = summary.top
   const pool = summary.soundtrack?.length ? summary.soundtrack : tracks.map(t => ({ ...t, genres: t.item?.genres ?? [] }))
-  const discovery = (summary.decemberDiscoveries ?? summary.discoveries).topNew[0]
+  const discovery = summary.highlight?.track ?? summary.discoveries.topNew[0]
   const lead = tracks[0]
   const lookup = (key?: string | null) => pool.find(t => t.key === key) ?? tracks.find(t => t.key === key)
   const artist = pool.find(t => t.key !== lead?.key && t.artist.split(', ').includes(artists[0]?.name ?? ''))
@@ -32,7 +32,11 @@ export function score(summary: RecapSummary, english = false) {
   return buildStorySlides(summary).map(slide => {
     const slot = order.indexOf(slide.id), song = songs[slot] ?? lead
     const duration = seconds[slot]!
-    const part = { ...slide, slot, start, duration, cue: cuts[slot]!, label: (english ? en : es)[slot]!,
+    const highlight = slot === 12 ? summary.highlight : undefined
+    const label = highlight ? (highlight.kind === 'loop'
+      ? (english ? 'On repeat' : 'Tu canción en bucle')
+      : (english ? 'Your biggest obsession' : 'Tu mayor obsesión')) : (english ? en : es)[slot]!
+    const part = { ...slide, slot, start, duration, cue: highlight?.kind === 'loop' ? 620 : cuts[slot]!, label,
       title: song?.title ?? 'Openfy', artist: song?.artist ?? '', trackKey: song?.key ?? null }
     start = Math.round((start+duration)*100)/100
     return part
