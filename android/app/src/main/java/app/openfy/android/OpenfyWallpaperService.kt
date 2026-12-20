@@ -34,6 +34,7 @@ import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.ArtworkUrls
 import app.openfy.android.ui.LightTexture
 import app.openfy.android.ui.MotionVideo
+import app.openfy.android.ui.MotionRepository
 import app.openfy.android.ui.WallpaperFallbackStore
 import app.openfy.android.ui.WallpaperFpsPref
 import app.openfy.android.ui.PlayerSurface
@@ -178,6 +179,7 @@ class OpenfyWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             setOffsetNotificationsEnabled(false)
             engines += this
+            if (!isPreview) app.wallpaperAttached.value = true
             keyguardLocked = keyguard.isKeyguardLocked
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
@@ -186,6 +188,14 @@ class OpenfyWallpaperService : WallpaperService() {
             }
             ContextCompat.registerReceiver(this@OpenfyWallpaperService, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             coordinator.addOwnerListener(ownerListener)
+            scope.launch {
+                app.wallpaperVideoReady.collect { id ->
+                    if (song?.id == id && sessionActive) {
+                        videoLookup?.cancel()
+                        videoLookup = scope.launch { resolveVideo() }
+                    }
+                }
+            }
             // (active, songId) as one distinct pair: play/pause publishes keep the pair and do not
             // reload the cover, while session stop or a cleared queue drops straight to the fallback.
             scope.launch {
@@ -284,6 +294,7 @@ class OpenfyWallpaperService : WallpaperService() {
         override fun onDestroy() {
             destroyed = true
             engines -= this
+            app.wallpaperAttached.value = engines.any { !it.isPreview }
             main.removeCallbacksAndMessages(null)
             stopLoop()
             scope.cancel()
@@ -301,6 +312,7 @@ class OpenfyWallpaperService : WallpaperService() {
             videoLookup?.cancel()
             song = next
             video = null
+            coordinator.detach(lease, releaseVideo)
             failedVideo = null
             decoderRetries = 0
             val bitmap = next?.artwork?.let { loadCover(it) }
@@ -322,11 +334,12 @@ class OpenfyWallpaperService : WallpaperService() {
             }
         }
 
-        private suspend fun resolveVideo() {
+        private suspend fun resolveVideo(squareOnly: Boolean = false) {
             val song = song ?: return
             if (song.album.isBlank() || song.artist.isBlank()) return
             val found = try {
-                app.motion.resolve(song.motionArtist(), song.album, allowNetwork = false).video
+                if (squareOnly) app.motion.resolve(song.motionArtist(), song.album, allowNetwork = false).video
+                else app.motion.resolveWallpaper(song.motionArtist(), song.album)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -334,6 +347,8 @@ class OpenfyWallpaperService : WallpaperService() {
             }
             if (this.song === song && found != video) {
                 video = found
+                decoderRetries = 0
+                coordinator.detach(lease, releaseVideo)
                 update()
             }
         }
@@ -553,7 +568,8 @@ class OpenfyWallpaperService : WallpaperService() {
             val video = video ?: return
             if (holder?.surface?.takeIf { it.isValid } == null || width <= 0 || height <= 0) return
             if (!coordinator.prepareReplacement(lease)) return
-            val coverSide = WallpaperScene.coverBounds(width, height, density).width()
+            val coverSide = if (MotionRepository.isPortrait(video.width, video.height)) height
+                else WallpaperScene.coverBounds(width, height, density).width()
             var createdBridge: WallpaperVideoBridge? = null
             createdBridge = WallpaperVideoBridge.create(
                 video = video,
@@ -595,16 +611,13 @@ class OpenfyWallpaperService : WallpaperService() {
             engine.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() { videoShowing = true }
                 override fun onPlayerError(error: PlaybackException) {
+                    if (player !== engine) return
                     // Stay still until another decoder is known to exist; release outside the player's callback.
                     failedVideo = video.url
-                    main.post { coordinator.detach(lease, releaseVideo) }
-                    if (error.isMotionDecodingError && decoderRetries < MaxDecoderRetries) scope.launch {
-                        decoderRetries++
-                        // Shares the app's learned decoder policy, so both skip a decoder that failed here.
-                        if (app.motion.retryWithAnotherDecoder(video, selector, error) && this@OpenfyEngine.video == video) {
-                            failedVideo = null
-                            update()
-                        }
+                    main.post {
+                        if (player !== engine) return@post
+                        coordinator.detach(lease, releaseVideo)
+                        recoverVideo(error, video, selector)
                     }
                 }
             })
@@ -623,6 +636,24 @@ class OpenfyWallpaperService : WallpaperService() {
                 .createMediaSource(MediaItem.fromUri(video.url)))
             engine.playWhenReady = true
             engine.prepare()
+        }
+
+        private fun recoverVideo(error: PlaybackException, video: MotionVideo,
+                                 selector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector) {
+            scope.launch {
+                if (error.isMotionDecodingError && decoderRetries < MaxDecoderRetries) {
+                    decoderRetries++
+                    // Shares the app's learned decoder policy, so both skip a decoder that failed here.
+                    if (app.motion.retryWithAnotherDecoder(video, selector, error) && this@OpenfyEngine.video == video) {
+                        failedVideo = null
+                        update()
+                        return@launch
+                    }
+                }
+                if (this@OpenfyEngine.video == video && MotionRepository.isPortrait(video.width, video.height)) {
+                    resolveVideo(squareOnly = true)
+                }
+            }
         }
 
         private fun stopVideo() {
@@ -653,7 +684,7 @@ class OpenfyWallpaperService : WallpaperService() {
                 "song=${song != null} cover=${cover != null} fallback=${fallbackBitmap != null} " +
                 "fallbackLock=${WallpaperFallbackStore.hasImage(this@OpenfyWallpaperService, WallpaperScreen.LOCK)} " +
                 "fallbackHome=${WallpaperFallbackStore.hasImage(this@OpenfyWallpaperService, WallpaperScreen.HOME)} " +
-                "video=${video != null} decoder=${player != null} " +
+                "video=${video != null} videoSize=${video?.width}x${video?.height} decoder=${player != null} " +
                 "videoShowing=$videoShowing shader=${scene.usesShader} " +
                 "frames=${scene.framesDrawn} videoFrames=$decoded")
         }

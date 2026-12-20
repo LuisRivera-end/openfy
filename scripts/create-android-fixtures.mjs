@@ -23,3 +23,8 @@ ff(['-f','lavfi','-i',`gradients=s=720x720:${gradient}:speed=0.05:r=30`,'-t','4'
   '-vf',"hue=h=t*90,drawbox=x='(iw-120)*(0.5+0.4*sin(t*PI/2))':y=300:w=120:h=120:color=white@0.85:t=fill",
   '-c:v','libx264','-profile:v','main','-pix_fmt','yuv420p','-g','30','-f','hls','-hls_time','2','-hls_playlist_type','vod',
   '-hls_segment_filename',resolve(out,'motion','motion%d.ts'),resolve(out,'motion','motion.m3u8')])
+// Distinct top and bottom markers expose accidental square crops in the wallpaper.
+ff(['-f','lavfi','-i',`gradients=s=720x960:${gradient}:speed=0.05:r=30`,'-t','4',
+  '-vf',"hue=h=t*90,drawbox=x=36:y=105:w=648:h=750:color=white@0.85:t=6,drawbox=x=330:y=125:w=60:h=60:color=yellow:t=fill,drawbox=x=330:y=775:w=60:h=60:color=cyan:t=fill",
+  '-c:v','libx264','-profile:v','main','-pix_fmt','yuv420p','-g','30','-f','hls','-hls_time','2','-hls_playlist_type','vod',
+  '-hls_segment_filename',resolve(out,'motion','portrait%d.ts'),resolve(out,'motion','portrait.m3u8')])

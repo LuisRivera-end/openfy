@@ -1,10 +1,32 @@
 package app.openfy.android
 
 import app.openfy.android.ui.MotionVideo
+import app.openfy.android.ui.MotionRepository
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WallpaperPolicyTest {
+    @Test fun portraitUsesSeparateCacheAndNeverReplacesPlayerArtwork() {
+        assertNotEquals(MotionRepository.key("A", "Album"), MotionRepository.wallpaperKey("A", "Album"))
+        assertEquals(listOf("motionDetailTall", "motionTallVideo3x4", "motionDetailSquare", "motionSquareVideo1x1"),
+            MotionRepository.albumVideoFields(true))
+        assertEquals(listOf("motionDetailSquare", "motionSquareVideo1x1"), MotionRepository.albumVideoFields(false))
+        assertEquals(true, MotionRepository.isPortrait(1080, 1440))
+        assertEquals(true, MotionRepository.isPortrait(664, 886))
+        assertEquals(false, MotionRepository.isPortrait(720, 720))
+        assertEquals(false, MotionRepository.isPortrait(720, 1280))
+    }
+
+    @Test fun portraitFitsTallAndLandscapeSurfacesWithoutCropping() {
+        assertArrayEquals(floatArrayOf(0f, 432f, 1080f, 1872f),
+            WallpaperScene.portraitBounds(1080, 1440, 1080, 2400), 0.01f)
+        assertArrayEquals(floatArrayOf(795f, 0f, 1605f, 1080f),
+            WallpaperScene.portraitBounds(720, 960, 2400, 1080), 0.01f)
+        assertEquals(1080 to 1440, WallpaperVideoBridge.bridgeSize(MotionVideo("https://x", 1080, 1440), 2400))
+    }
+
     private val activeWithCover = WallpaperInputs(visible = true, active = true, hasCover = true, hasVideo = false)
 
     @Test fun liveFlagsWinOverTheStoredDescription() {

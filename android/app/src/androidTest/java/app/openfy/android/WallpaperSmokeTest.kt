@@ -18,7 +18,7 @@ class WallpaperSmokeTest {
         // WallpaperInfo parses the same metadata the system picker reads.
         val info = WallpaperInfo(context, services.single())
         assertEquals(ComponentName(context, OpenfyWallpaperService::class.java), info.component)
-        assertEquals("Fondo animado de Openfy", info.loadLabel(context.packageManager).toString())
+        assertEquals(context.getString(R.string.wallpaper_label), info.loadLabel(context.packageManager).toString())
         assertNotNull(info.loadThumbnail(context.packageManager))
         assertEquals(android.Manifest.permission.BIND_WALLPAPER, services.single().serviceInfo.permission)
     }

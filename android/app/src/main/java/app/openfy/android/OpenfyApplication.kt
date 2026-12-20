@@ -29,6 +29,12 @@ import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.sync.SyncClient
 import app.openfy.android.sync.TelemetrySync
 import app.openfy.android.ui.MotionRepository
+import app.openfy.android.ui.Motion
+import app.openfy.android.ui.motionArtist
+import app.openfy.android.ui.motionNetworkChanges
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,6 +114,29 @@ class OpenfyApplication : Application() {
     internal val motion by lazy { MotionRepository(this) }
     /** Published by PlaybackService, read by the live wallpaper. */
     internal val nowPlaying = MutableStateFlow(NowPlaying())
+    internal val wallpaperAttached = MutableStateFlow(false)
+    internal val wallpaperVideoReady = MutableSharedFlow<String>()
+
+    /** One transfer for both destinations, cancelled on track, network or preference changes. */
+    private suspend fun prepareWallpaperArt() {
+        wallpaperAttached.collectLatest { attached ->
+            if (!attached) return@collectLatest
+            combine(nowPlaying, motionNetworkChanges(this), preferences.data) { playback, allowed, prefs ->
+                playback.songId?.takeIf { playback.active && allowed && prefs[Motion] != false }
+            }.distinctUntilChanged().collectLatest prepare@{ id ->
+                if (id == null) return@prepare
+                delay(1500) // Skip tracks the listener immediately advances past.
+                try {
+                    val song = database.library().song(id) ?: return@prepare
+                    if (motion.prepareWallpaper(song.motionArtist(), song.album)) wallpaperVideoReady.emit(id)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // An optional artwork failure must not interrupt audio or the next lookup.
+                }
+            }
+        }
+    }
     /** Current 3-state Shuffle mode (`Off`, `Shuffle`, `Smart`), published by [PlaybackService]. */
     val shuffleMode = MutableStateFlow(ShuffleMode.Off)
     /** Repeat-all preview of the round after the current one, in the order [PlaybackService] will play it; empty otherwise. */
@@ -171,6 +200,7 @@ class OpenfyApplication : Application() {
         scope.launch { runCatching { telemetry.ensureBackfill() } }
         scope.launch { downloads.reconcile(); sync.schedule() }
         scope.launch { downloads.upgradeArtwork() }
+        scope.launch { prepareWallpaperArt() }
         // Parsing the ~2 MB provider bundle dominated the first tap-to-play; do it before the user asks.
         // It stays local: YouTube is still contacted only when playback is requested.
         scope.launch { delay(1500); runCatching { audioProvider.warm() } }

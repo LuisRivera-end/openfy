@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.HardwareRenderer
+import android.graphics.BlendMode
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.RenderEffect
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
@@ -17,6 +21,7 @@ import app.openfy.android.ui.AmbientLightLayers
 import app.openfy.android.ui.AmbientShader
 import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.LightTexture
+import app.openfy.android.ui.MotionRepository
 import app.openfy.android.ui.ambientRenderScale
 import app.openfy.android.ui.ambientVeil
 import kotlin.math.roundToInt
@@ -45,6 +50,16 @@ internal class WallpaperScene(private val density: Float) {
     private val root = RenderNode("wallpaper")
     private val ambient = RenderNode("ambient")
     private val card = RenderNode("cover")
+    private val backdrop = RenderNode("portrait-backdrop").apply {
+        setUseCompositingLayer(true, null)
+        pivotX = 0f
+        pivotY = 0f
+        if (Build.VERSION.SDK_INT >= 31) {
+            setRenderEffect(RenderEffect.createBlurEffect(4f, 4f, Shader.TileMode.CLAMP))
+        }
+    }
+    private val feather = Paint().apply { blendMode = BlendMode.DST_IN }
+    private var portraitLayout: PortraitLayout? = null
     private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         runCatching { AmbientShader() }.getOrNull()
     } else null
@@ -97,13 +112,14 @@ internal class WallpaperScene(private val density: Float) {
             root.setPosition(0, 0, width, height)
             if (frame.fallback != null) {
                 drawFallback(canvas, frame.fallback)
-                if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
+            } else if (frame.videoFrame != null && MotionRepository.isPortrait(frame.videoFrame.width, frame.videoFrame.height)) {
+                drawPortrait(canvas, frame.videoFrame)
             } else {
                 drawAmbient(canvas, frame)
                 canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
                 drawCover(canvas, frame)
-                if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
             }
+            if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
         } finally {
             root.endRecording()
         }
@@ -158,6 +174,47 @@ internal class WallpaperScene(private val density: Float) {
         canvas.drawBitmap(bitmap, coverSrcRect, targetRectF, coverPaint)
     }
 
+    /** Extend only the outer colors so motifs and lettering don't repeat behind the clock. */
+    private fun drawPortrait(canvas: Canvas, bitmap: Bitmap) {
+        val layout = portraitLayout?.takeIf { it.w == width && it.h == height &&
+            it.vw == bitmap.width && it.vh == bitmap.height }
+            ?: PortraitLayout(width, height, bitmap.width, bitmap.height).also { portraitLayout = it }
+        coverPaint.alpha = 255
+        backdrop.setPosition(0, 0, layout.smallWidth, layout.smallHeight)
+        backdrop.scaleX = width.toFloat() / layout.smallWidth
+        backdrop.scaleY = height.toFloat() / layout.smallHeight
+        val layer = backdrop.beginRecording(layout.smallWidth, layout.smallHeight)
+        try {
+            layer.drawBitmap(bitmap, layout.startEdge, layout.startFill, coverPaint)
+            layer.drawBitmap(bitmap, layout.endEdge, layout.endFill, coverPaint)
+        } finally { backdrop.endRecording() }
+        canvas.drawRenderNode(backdrop)
+        canvas.drawColor(0x44000000)
+        val saved = canvas.saveLayer(layout.bounds, null)
+        try {
+            canvas.drawBitmap(bitmap, null, layout.bounds, coverPaint)
+            feather.shader = layout.mask
+            canvas.drawRect(layout.bounds, feather)
+        } finally { canvas.restoreToCount(saved) }
+    }
+
+    private class PortraitLayout(val w: Int, val h: Int, val vw: Int, val vh: Int) {
+        val smallWidth = (w / 16).coerceAtLeast(1)
+        val smallHeight = (h / 16).coerceAtLeast(1)
+        val bounds = portraitBounds(vw, vh, w, h).let { RectF(it[0], it[1], it[2], it[3]) }
+        private val vertical = w.toLong() * vh <= h.toLong() * vw
+        private val band = ((if (vertical) vh else vw) / 16).coerceAtLeast(1)
+        val startEdge = if (vertical) Rect(0, 0, vw, band) else Rect(0, 0, band, vh)
+        val endEdge = if (vertical) Rect(0, vh - band, vw, vh) else Rect(vw - band, 0, vw, vh)
+        val startFill = if (vertical) Rect(0, 0, smallWidth, smallHeight / 2) else Rect(0, 0, smallWidth / 2, smallHeight)
+        val endFill = if (vertical) Rect(0, smallHeight / 2, smallWidth, smallHeight)
+            else Rect(smallWidth / 2, 0, smallWidth, smallHeight)
+        val mask = LinearGradient(bounds.left, bounds.top,
+            if (vertical) bounds.left else bounds.right, if (vertical) bounds.bottom else bounds.top,
+            intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.12f, 0.88f, 1f), Shader.TileMode.CLAMP)
+    }
+
     private fun drawCover(canvas: Canvas, frame: WallpaperFrame) {
         val foreground = frame.videoFrame ?: frame.cover ?: return
         coverBounds(width, height, density, coverBoundsRect)
@@ -194,6 +251,7 @@ internal class WallpaperScene(private val density: Float) {
         renderer.destroy()
         root.discardDisplayList()
         ambient.discardDisplayList()
+        backdrop.discardDisplayList()
         card.discardDisplayList()
     }
 
@@ -203,6 +261,13 @@ internal class WallpaperScene(private val density: Float) {
         private const val CoverRadiusDp = 16f
         private const val CoverElevationDp = 24f
         private const val GutterDp = 24f
+
+        internal fun portraitBounds(vw: Int, vh: Int, w: Int, h: Int): FloatArray {
+            val scale = minOf(w.toFloat() / vw, h.toFloat() / vh)
+            val left = (w - vw * scale) / 2f
+            val top = (h - vh * scale) * 0.45f
+            return floatArrayOf(left, top, left + vw * scale, top + vh * scale)
+        }
 
         /** The whole cover, as large as the width allows, slightly above center to clear the shortcuts. */
         fun coverBounds(width: Int, height: Int, density: Float): Rect =

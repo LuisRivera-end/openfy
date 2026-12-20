@@ -365,7 +365,7 @@ internal class WallpaperVideoBridge private constructor(
         }
 
         fun bridgeSize(video: MotionVideo, coverSidePx: Int): Pair<Int, Int> {
-            val maxEdge = coverSidePx.coerceIn(2, MaxBridgeEdge)
+            val maxEdge = coverSidePx.coerceIn(2, if (video.height > video.width) 1440 else MaxBridgeEdge)
             val vw = video.width
             val vh = video.height
             if (vw <= 0 || vh <= 0) {
