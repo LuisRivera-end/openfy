@@ -1,7 +1,7 @@
 {
   "name": "openfy",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.19.0",
   "type": "module",
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
@@ -23,6 +23,7 @@
     "test:mix": "node scripts/verify-mix-transitions.mjs"
   },
   "dependencies": {
+    "@fontsource/anton": "5.2.6",
     "@lucide/vue": "^1.72.0",
     "@noble/hashes": "^2.0.1",
     "@pinia/nuxt": "^0.11.3",
@@ -32,7 +33,9 @@
     "dexie": "^4.2.1",
     "drizzle-orm": "^0.45.1",
     "ffmpeg-static": "^5.3.0",
+    "gifenc": "1.0.3",
     "gsap": "3.15.1",
+    "mp4-muxer": "5.2.2",
     "music-metadata": "^11.12.3",
     "nuxt": "4.6.4",
     "pinia": "^3.0.4",

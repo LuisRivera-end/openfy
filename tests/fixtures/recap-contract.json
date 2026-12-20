@@ -179,6 +179,68 @@
     }
   ],
   "expected": {
+    "artistTracks": 3,
+    "soundtrack": [
+      {
+        "key": "youtube:ccccccccccc",
+        "title": "Cometa",
+        "artist": "Rayo, Luz Norte",
+        "album": "Órbita",
+        "plays": 2,
+        "genres": [
+          "Electrónica"
+        ]
+      },
+      {
+        "key": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "title": "Brisa",
+        "artist": "Luz Norte",
+        "album": "Mareas",
+        "plays": 1,
+        "genres": [
+          "Pop",
+          "Indie"
+        ]
+      },
+      {
+        "key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "title": "Alba",
+        "artist": "Luz Norte",
+        "album": "Mareas",
+        "plays": 1,
+        "genres": [
+          "Pop"
+        ]
+      },
+      {
+        "key": "youtube:ddddddddddd",
+        "title": "Duna",
+        "artist": "Rayo",
+        "album": "Órbita",
+        "plays": 0,
+        "genres": [
+          "Electrónica"
+        ]
+      },
+      {
+        "key": "youtube:eeeeeeeeeee",
+        "title": "Eco",
+        "artist": "Sal",
+        "album": "",
+        "plays": 1,
+        "genres": []
+      },
+      {
+        "key": "youtube:fffffffffff",
+        "title": "Faro",
+        "artist": "Sal",
+        "album": "",
+        "plays": 1,
+        "genres": [
+          "Indie"
+        ]
+      }
+    ],
     "version": 1,
     "periodId": "2026-11",
     "kind": "month",

@@ -181,7 +181,19 @@ export function buildRecap(sessions: readonly ListeningSession[], periodId: Reca
   for (const day of activeDays) if (!biggestDay || perDay.get(day)! > biggestDay.listenedMs) biggestDay = { day, listenedMs: perDay.get(day)! }
 
   const totals = periodTotals(sessions, periodId)
+  const leader = artistList.sort(groupOrder)[0]?.name
+  const candidates = ranked.filter(track => track.listenedMs > 0)
+  const artistSongs = candidates.filter(track => leader && resolve(track.key)?.artists.includes(leader))
+  const bestGenre = [...genres].sort((a,b) => b[1]-a[1])[0]?.[0]
+  const bestAlbum = [...albums.values()].sort(groupOrder)[0]
+  const selected = new Set([...candidates.slice(0, 24), ...artistSongs.slice(0, 3),
+    ...candidates.filter(t => bestGenre && resolve(t.key)?.genres.includes(bestGenre)).slice(0, 3),
+    ...candidates.filter(t => t.album === bestAlbum?.name).slice(0, 3),
+    ...[...candidates].sort((a,b) => b.plays-a.plays).slice(0, 2)])
   return {
+    artistTracks: artistSongs.length,
+    soundtrack: candidates.filter(t => selected.has(t)).map(({ key, title, artist, album, plays }) =>
+      ({ key, title, artist, album: album ?? '', plays, genres: resolve(key)?.genres ?? [] })),
     version: 1, periodId, kind, from, to, timezone: LISTENING_TIMEZONE,
     partial: isPartial(periodId, firstListeningDay(sessions)), dataFrom: firstListeningDay(sessions), generatedAt: now,
     totals: { listenedMs: totals.listenedMs, plays: totals.plays, distinctTracks: totals.distinctTracks, distinctArtists: artistList.filter(group => group.listenedMs > 0).length, activeDays: totals.activeDays },
