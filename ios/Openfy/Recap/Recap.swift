@@ -45,10 +45,16 @@ struct RecapHabits: Codable, Equatable, Sendable {
     let biggestDay: Day?
 }
 
+struct RecapSong: Codable, Equatable, Sendable {
+    let key, title, artist, album: String
+    let genres: [String]
+    let plays: Int
+}
+
 struct RecapSummary: Codable, Equatable, Identifiable, Sendable {
     struct Top: Codable, Equatable, Sendable {
         let tracks: [RecapTrack]
-        let artists, albums: [RecapGroup]
+        var artists, albums: [RecapGroup]
         let genres: [RecapGenre]
     }
     struct Discoveries: Codable, Equatable, Sendable {
@@ -61,9 +67,11 @@ struct RecapSummary: Codable, Equatable, Identifiable, Sendable {
     let dataFrom: String?
     let generatedAt: Int64
     let totals: RecapTotals
-    let top: Top
+    var top: Top
     let habits: RecapHabits
     let discoveries: Discoveries
+    var soundtrack: [RecapSong]? = nil
+    var artistTracks: Int? = nil
     var id: String { periodId }
 }
 
@@ -249,6 +257,20 @@ enum Recap {
             distinctTracks: stats.values.filter { $0.ms > 0 }.count,
             distinctArtists: activeArtists.count, activeDays: perDay.count
         )
+        let candidates = tracks.filter { $0.listenedMs > 0 }
+        let leader = topGroups(artists).first?.name ?? ""
+        let artistSongs = candidates.filter { metadata[$0.key]?.artists.contains(leader) == true }
+        let genre = rankedGenres.first?.name ?? ""
+        let album = topGroups(albums).first?.name
+        var keys = Set(candidates.prefix(24).map(\.key))
+        keys.formUnion(artistSongs.prefix(3).map(\.key))
+        keys.formUnion(candidates.filter { metadata[$0.key]?.genres.contains(genre) == true }.prefix(3).map(\.key))
+        keys.formUnion(candidates.filter { $0.album == album }.prefix(3).map(\.key))
+        keys.formUnion(candidates.sorted { $0.plays > $1.plays }.prefix(2).map(\.key))
+        let songs = candidates.filter { keys.contains($0.key) }.map { track in
+            RecapSong(key: track.key, title: track.title, artist: track.artist, album: track.album ?? "",
+                      genres: metadata[track.key]?.genres ?? [], plays: track.plays)
+        }
         let start = first.values.min()
         return RecapSummary(
             version: 1, periodId: period.id, kind: period.kind, from: period.from, to: period.to,
@@ -259,7 +281,8 @@ enum Recap {
             habits: habits(hours: hours, days: perDay),
             discoveries: .init(newTracks: newTracks.count,
                                newArtists: activeArtists.filter { (firstArtist[$0.name] ?? period.from) >= period.from }.count,
-                               topNew: Array(tracks.filter { newTracks.contains($0.key) }.prefix(3)))
+                               topNew: Array(tracks.filter { newTracks.contains($0.key) }.prefix(3))),
+            soundtrack: songs, artistTracks: artistSongs.count
         )
     }
 

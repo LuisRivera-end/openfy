@@ -92,6 +92,7 @@ struct RecapWebView: UIViewRepresentable {
     let isPaused: Bool
     let checkMode: Bool
     let allowFixtureArtwork: Bool
+    let exportAudio: @MainActor (String, Int, Int) async throws -> Data
     let onMessage: (RecapPlayerToHostMessage) -> Void
     let onFailure: (String) -> Void
 
@@ -110,6 +111,7 @@ struct RecapWebView: UIViewRepresentable {
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
+        schemeHandler.exportAudio = exportAudio
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
@@ -217,7 +219,7 @@ struct RecapWebView: UIViewRepresentable {
             if case .ready = parsed {
                 hasReceivedReady = true
                 controller.markReady()
-            } else if case let .slideChanged(index, _, _, _, _, _) = parsed {
+            } else if case let .slideChanged(index, _, _, _, _, _, _, _) = parsed {
                 currentSlideIndex = index
             }
             onMessage(parsed)

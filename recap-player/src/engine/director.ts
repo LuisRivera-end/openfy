@@ -1,1180 +1,280 @@
-import gsap from 'gsap'
-import type { RecapSummary } from '../../../shared/types/recap'
-import {
-  RECAP_BRIDGE_PROTOCOL,
-  type RecapArtworkSize,
-  type RecapCloseReason,
-  type RecapHostAdapter,
-  type RecapHostToPlayerMessage,
-  type RecapInitPayload,
-  type RecapPlatform,
-} from '../bridge/protocol'
-import { resolveTopTracksGradient } from '../core/artwork'
-import {
-  buildStorySlides,
-  contiguousTrackDwellMs,
-  formatPeriodLabel,
-  formatPeriodLower,
-  type RecapSlideSpec,
-} from '../core/format'
-import { createRecapI18n, type RecapI18n, type RecapLocale } from '../core/i18n'
-import { buildSlideAnnouncement, createScene } from '../scenes'
-import type { SceneHandle } from '../scenes/types'
-import { blobToBase64, renderStorySlideCardBlob } from '../share/card-renderer'
-import { createBackdropController, type BackdropController } from './backdrop'
-import { createBrandMarkSvg } from './brand'
+import type { RecapHostAdapter, RecapHostToPlayerMessage, RecapInitPayload } from '../bridge/protocol'
+import { createRecapI18n } from '../core/i18n'
+import { loadImageElement } from '../core/artwork'
+import { buildSlideAnnouncement } from '../scenes'
 import { attachKeyboardShortcuts, attachStageGestures } from './gestures'
-import { applyToneVars } from './palettes'
-
-const SVG_NS = 'http://www.w3.org/2000/svg'
+import { createFilm, type Film } from './film'
+import { score, type Chapter } from './score'
+import { layout } from './layout'
+import { downloads, downloadIcon } from '../share/downloads'
 
 export interface RecapPlayerState {
-  index: number
-  total: number
-  slideId: string
-  paused: boolean
-  muted: boolean
-  reduced: boolean
+  index:number
+  total:number
+  slideId:string
+  paused:boolean
+  muted:boolean
+  reduced:boolean
 }
-
 export interface RecapPlayerController {
-  receive(msg: RecapHostToPlayerMessage): void
-  getState(): RecapPlayerState
-  dispose(): void
+  receive(msg:RecapHostToPlayerMessage):void
+  getState():RecapPlayerState
+  dispose():void
+}
+const number=(n:number)=>String(n).padStart(2,'0')
+const clock=(s:number)=>Math.floor(s/60)+':'+number(Math.floor(s%60))
+function node(tag:string,content:string){
+  const item=document.createElement(tag)
+  item.textContent=content
+  return item
 }
 
-function makeSvgIcon(paths: Array<{ tag: 'path' | 'line' | 'polygon' | 'polyline'; attrs: Record<string, string> }>, size = 19): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('width', String(size))
-  svg.setAttribute('height', String(size))
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '2')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  svg.setAttribute('aria-hidden', 'true')
-  for (const spec of paths) {
-    const node = document.createElementNS(SVG_NS, spec.tag)
-    for (const [k, v] of Object.entries(spec.attrs)) {
-      node.setAttribute(k, v)
+export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,init?:RecapInitPayload):RecapPlayerController {
+  const root=document.createElement('div')
+  root.className='recap-cinema-root'
+  root.innerHTML=layout
+  container.append(root)
+  const get=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s)!
+  const stage=get<HTMLCanvasElement>('.screen canvas'),slider=get<HTMLInputElement>('input')
+  const list=get('.list'),progress=get('.story-progress'),screen=get('.screen')
+  const buttons:HTMLButtonElement[]=[]
+  const images=new Map<string,Promise<HTMLImageElement>>()
+  const loader=(src:string)=>{
+    if(!images.has(src)){
+      const artwork=adapter.loadArtworkImage?.(src,1024)??loadImageElement(adapter.resolveArtworkUrl(src,1024))
+      images.set(src,new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Artwork timeout')),4500)
+        artwork.then(resolve,reject).finally(()=>clearTimeout(timer))
+      }))
     }
-    svg.appendChild(node)
+    return images.get(src)!
   }
-  return svg
-}
-
-function chevronLeftSvg(): SVGSVGElement {
-  return makeSvgIcon([{ tag: 'path', attrs: { d: 'm15 18-6-6 6-6' } }], 22)
-}
-
-function chevronRightSvg(): SVGSVGElement {
-  return makeSvgIcon([{ tag: 'path', attrs: { d: 'm9 18 6-6-6-6' } }], 22)
-}
-
-function volumeSvg(muted: boolean): SVGSVGElement {
-  if (muted) {
-    return makeSvgIcon([
-      { tag: 'polygon', attrs: { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' } },
-      { tag: 'line', attrs: { x1: '22', y1: '9', x2: '16', y2: '15' } },
-      { tag: 'line', attrs: { x1: '16', y1: '9', x2: '22', y2: '15' } },
-    ], 19)
-  }
-  return makeSvgIcon([
-    { tag: 'polygon', attrs: { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' } },
-    { tag: 'path', attrs: { d: 'M15.54 8.46a5 5 0 0 1 0 7.07' } },
-    { tag: 'path', attrs: { d: 'M19.07 4.93a10 10 0 0 1 0 14.14' } },
-  ], 19)
-}
-
-function shareSvg(): SVGSVGElement {
-  return makeSvgIcon([
-    { tag: 'path', attrs: { d: 'M12 3v12' } },
-    { tag: 'path', attrs: { d: 'm7 8 5-5 5 5' } },
-    { tag: 'path', attrs: { d: 'M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' } },
-  ], 19)
-}
-
-function closeSvg(): SVGSVGElement {
-  return makeSvgIcon([
-    { tag: 'path', attrs: { d: 'M18 6 6 18' } },
-    { tag: 'path', attrs: { d: 'm6 6 12 12' } },
-  ], 20)
-}
-
-function isFocusableVisible(el: HTMLElement, alwaysAllow: HTMLElement | null): boolean {
-  if (el === alwaysAllow) return true
-  const style = window.getComputedStyle(el)
-  return style.display !== 'none' && style.visibility !== 'hidden'
-}
-
-function getHeroArtworkRaw(summary: RecapSummary, slide: RecapSlideSpec): string | null {
-  switch (slide.id) {
-    case 'topTrack':
-    case 'topTracks':
-      return summary.top.tracks[0]?.artwork ?? null
-    case 'topArtist':
-    case 'topArtists':
-      return summary.top.artists[0]?.artwork ?? null
-    case 'topAlbum':
-    case 'topAlbums':
-      return summary.top.albums[0]?.artwork ?? null
-    case 'discoveries':
-      return summary.discoveries.topNew[0]?.artwork ?? null
-    default:
-      return summary.top.tracks[0]?.artwork ?? null
-  }
-}
-
-function makeRequestId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `share-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-/**
- * Mounts the standalone GSAP Recap Cinema 2026 player into `container`.
- * Callers route host messages via `controller.receive(msg)` and clean up via `controller.dispose()`.
- */
-export function mountRecapPlayer(
-  container: HTMLElement,
-  adapter: RecapHostAdapter,
-  init?: RecapInitPayload,
-): RecapPlayerController {
-  let disposed = false
-  let initialized = false
-  let summary: RecapSummary | null = null
-  let slides: RecapSlideSpec[] = []
-  let locale: RecapLocale = 'es-MX'
-  let i18n: RecapI18n = createRecapI18n(locale)
-  let platform: RecapPlatform = 'web'
-  let shareCapable = true
-  let motionArtCapable = true
-  let audioCapable = true
-  let keyboardHintsCapable = true
-  let explicitReducedMotion: boolean | undefined
-  let systemReducedMotion = false
-
-  let currentIndex = 0
-  let manualPaused = false
-  let holdPaused = false
-  let hiddenPaused = typeof document !== 'undefined' ? document.hidden : false
-  let hostPaused = false
-  let sharePaused = false
-  let lastEmittedPaused: boolean | null = null
-
-  let audioStarted = false
-  let audioMuted = false
-
-  let sharing = false
-  let activeShareRequestId: string | null = null
-  let shareStatusText = ''
-  let lastSeenPeriodId: string | null = null
-  let motionRequestedForMount = false
-  let gradientGen = 0
-  let sceneMountGen = 0
-  let manualSeekLock = false
-
-  // Active animation & timer state
-  let activeScene: SceneHandle | null = null
-  let activeEnterTl: gsap.core.Timeline | null = null
-  let activeAmbientAnim: gsap.core.Animation | null = null
-  let outgoingEl: HTMLElement | null = null
-  let outgoingExitTl: gsap.core.Timeline | null = null
-  let rafId = 0
-  let lastTick = 0
-  let elapsedMs = 0
-  let progressRatio = 0
-  let segmentFills: HTMLElement[] = []
-  let segmentNodes: HTMLSpanElement[] = []
-
-  // Build persistent multi-layer stage DOM
-  const root = document.createElement('div')
-  root.className = 'recap-cinema-root'
-
-  // Layer 0: ambient WebGL2 / CSS fallback backdrop
-  const backdropEl = document.createElement('div')
-  backdropEl.className = 'recap-cinema-backdrop'
-  backdropEl.setAttribute('aria-hidden', 'true')
-  root.appendChild(backdropEl)
-  const backdrop: BackdropController = createBackdropController(backdropEl)
-
-  // Layer 1: desktop corner meta + carousel with flanking nav buttons
-  const cornerMeta = document.createElement('div')
-  cornerMeta.className = 'rc-corner-meta'
-  cornerMeta.setAttribute('aria-hidden', 'true')
-  const cornerTitle = document.createElement('strong')
-  const cornerPeriod = document.createElement('span')
-  const cornerCount = document.createElement('span')
-  cornerCount.className = 'rc-tabular'
-  cornerMeta.append(cornerTitle, cornerPeriod, cornerCount)
-  root.appendChild(cornerMeta)
-
-  const carousel = document.createElement('div')
-  carousel.className = 'rc-desktop-carousel'
-
-  const prevNavBtn = document.createElement('button')
-  prevNavBtn.type = 'button'
-  prevNavBtn.className = 'rc-desktop-nav is-prev'
-  prevNavBtn.appendChild(chevronLeftSvg())
-
-  const nextNavBtn = document.createElement('button')
-  nextNavBtn.type = 'button'
-  nextNavBtn.className = 'rc-desktop-nav is-next'
-  nextNavBtn.appendChild(chevronRightSvg())
-
-  // Layer 2: 9:16 cinema frame
-  const storyShell = document.createElement('div')
-  storyShell.className = 'rc-story-shell'
-
-  const stage = document.createElement('div')
-  stage.className = 'rc-story-stage'
-
-  const grainLayer = document.createElement('div')
-  grainLayer.className = 'rc-cinema-grain'
-  grainLayer.setAttribute('aria-hidden', 'true')
-
-  const vignetteLayer = document.createElement('div')
-  vignetteLayer.className = 'rc-cinema-vignette'
-  vignetteLayer.setAttribute('aria-hidden', 'true')
-
-  // Layer 3: scenes
-  const sceneLayer = document.createElement('div')
-  sceneLayer.className = 'rc-scene-layer'
-
-  // Layer 4: HUD chrome
-  const chrome = document.createElement('header')
-  chrome.className = 'rc-story-chrome'
-
-  const progressBar = document.createElement('div')
-  progressBar.className = 'story-progress'
-  progressBar.setAttribute('role', 'progressbar')
-  progressBar.setAttribute('aria-valuemin', '1')
-
-  const topbar = document.createElement('div')
-  topbar.className = 'rc-topbar'
-
-  const brand = document.createElement('div')
-  brand.className = 'rc-brand'
-  const brandMark = document.createElement('div')
-  brandMark.className = 'rc-brand-mark'
-  brandMark.appendChild(createBrandMarkSvg('#1ed760'))
-  const brandCopy = document.createElement('div')
-  brandCopy.className = 'rc-brand-copy'
-  const brandStrong = document.createElement('strong')
-  const brandSpan = document.createElement('span')
-  brandCopy.append(brandStrong, brandSpan)
-  brand.append(brandMark, brandCopy)
-
-  const controls = document.createElement('div')
-  controls.className = 'story-controls'
-
-  // First button inside `.story-controls` MUST remain mute (aria-pressed).
-  const muteBtn = document.createElement('button')
-  muteBtn.type = 'button'
-  muteBtn.className = 'rc-icon-btn'
-  muteBtn.setAttribute('aria-pressed', 'false')
-  muteBtn.appendChild(volumeSvg(false))
-
-  const shareBtn = document.createElement('button')
-  shareBtn.type = 'button'
-  shareBtn.className = 'rc-icon-btn'
-  shareBtn.appendChild(shareSvg())
-
-  const closeBtn = document.createElement('button')
-  closeBtn.type = 'button'
-  closeBtn.className = 'rc-icon-btn'
-  closeBtn.appendChild(closeSvg())
-
-  controls.append(muteBtn, shareBtn, closeBtn)
-  topbar.append(brand, controls)
-
-  const shareStatusEl = document.createElement('p')
-  shareStatusEl.className = 'rc-share-status'
-  shareStatusEl.setAttribute('role', 'status')
-  shareStatusEl.hidden = true
-
-  chrome.append(progressBar, topbar, shareStatusEl)
-
-  const liveRegion = document.createElement('div')
-  liveRegion.className = 'sr-only'
-  liveRegion.setAttribute('aria-live', 'polite')
-  liveRegion.setAttribute('aria-atomic', 'true')
-
-  stage.append(grainLayer, vignetteLayer, sceneLayer, chrome, liveRegion)
-  storyShell.appendChild(stage)
-  carousel.append(prevNavBtn, storyShell, nextNavBtn)
-  root.appendChild(carousel)
-
-  // Desktop keyboard hints bar
-  const kbdBar = document.createElement('div')
-  kbdBar.className = 'rc-kbd-bar'
-  kbdBar.setAttribute('aria-hidden', 'true')
-  const kbdChangePair = document.createElement('span')
-  kbdChangePair.className = 'rc-kbd-pair'
-  const kbdLeft = document.createElement('kbd')
-  kbdLeft.textContent = '←'
-  const kbdRight = document.createElement('kbd')
-  kbdRight.textContent = '→'
-  const kbdChangeText = document.createElement('span')
-  kbdChangePair.append(kbdLeft, kbdRight, kbdChangeText)
-
-  const kbdPausePair = document.createElement('span')
-  kbdPausePair.className = 'rc-kbd-pair'
-  const kbdSpace = document.createElement('kbd')
-  const kbdPauseText = document.createElement('span')
-  kbdPausePair.append(kbdSpace, kbdPauseText)
-
-  const kbdClosePair = document.createElement('span')
-  kbdClosePair.className = 'rc-kbd-pair'
-  const kbdEsc = document.createElement('kbd')
-  const kbdCloseText = document.createElement('span')
-  kbdClosePair.append(kbdEsc, kbdCloseText)
-
-  kbdBar.append(kbdChangePair, kbdPausePair, kbdClosePair)
-  root.appendChild(kbdBar)
-
-  container.appendChild(root)
-
-  const isReduced = () => Boolean(explicitReducedMotion ?? systemReducedMotion)
-  const isPaused = () => manualPaused || holdPaused || hiddenPaused || hostPaused || sharePaused
-  const isEffectivelyMuted = () => !audioCapable || !audioStarted || audioMuted
-  const currentSlide = (): RecapSlideSpec | null => slides[currentIndex] ?? slides[0] ?? null
-
-  const safeArtworkUrl = (raw: string | null | undefined, size: RecapArtworkSize): string | undefined => {
-    if (!raw) return undefined
-    const resolved = adapter.resolveArtworkUrl(raw, size)
-    return resolved || undefined
-  }
-
-  const mm = gsap.matchMedia()
-  mm.add('(prefers-reduced-motion: reduce)', () => {
-    systemReducedMotion = true
-    syncReducedState()
-    return () => {
-      systemReducedMotion = false
-      syncReducedState()
-    }
+  let config:RecapInitPayload|undefined,parts:Chapter[]=[],film:Film|undefined
+  let index=0,elapsed=0,total=0,last=0,frame=0,generation=0
+  let paused=false,held=false,host=false,muted=false,reduced=false,ended=false,disposed=false,ready=false
+  let reported:boolean|undefined
+  let pendingUpdate:RecapInitPayload|undefined
+  const panel=downloads(root,adapter,()=>{
+    if(!panel.sheet.open&&pendingUpdate){const update=pendingUpdate;pendingUpdate=undefined;prepare(update,true)}
+    refresh()
   })
-
-  function applySafeArea(insets?: { top: number; bottom: number; left: number; right: number }): void {
-    if (!insets) {
-      root.style.removeProperty('--safe-top')
-      root.style.removeProperty('--safe-bottom')
-      root.style.removeProperty('--safe-left')
-      root.style.removeProperty('--safe-right')
+  const t=(es:string,en:string)=>config?.locale==='en-US'?en:es
+  const isPaused=()=>paused||host||held||document.hidden||panel.sheet.open||ended
+  function draw(){
+    if(!ready||!film||panel.sheet.open)return
+    film.paint(index,reduced?2.55:elapsed,false,reduced)
+    const pos=parts[index]!.start+elapsed
+    slider.value=String(pos)
+    slider.style.setProperty('--done',(100*pos/total)+'%')
+    get('#elapsed').textContent=clock(ended?Math.round(pos):pos)
+  }
+  function tick(now:number){
+    frame=0
+    if(!ready||disposed||isPaused()||reduced)return
+    elapsed+=last?Math.min(.25,(now-last)/1000):0
+    last=now
+    if(elapsed>=parts[index]!.duration){
+      if(index===parts.length-1){ended=true;elapsed=parts[index]!.duration;refresh();return}
+      seek(index+1)
       return
     }
-    root.style.setProperty('--safe-top', `${Math.max(0, Math.round(insets.top))}px`)
-    root.style.setProperty('--safe-bottom', `${Math.max(0, Math.round(insets.bottom))}px`)
-    root.style.setProperty('--safe-left', `${Math.max(0, Math.round(insets.left))}px`)
-    root.style.setProperty('--safe-right', `${Math.max(0, Math.round(insets.right))}px`)
+    draw()
+    frame=requestAnimationFrame(tick)
   }
-
-  function syncSummaryShareButton(): void {
-    const summaryShareBtn = activeScene?.root.querySelector<HTMLButtonElement>('.rc-summary-share-btn')
-    if (!summaryShareBtn) return
-    summaryShareBtn.hidden = !shareCapable
-    summaryShareBtn.disabled = !shareCapable || sharing
-    summaryShareBtn.textContent = sharing
-      ? i18n.t('recap.actions.preparingImage')
-      : i18n.t('recap.actions.share')
-  }
-
-  function updateShareStatus(text: string): void {
-    shareStatusText = text
-    shareStatusEl.textContent = text
-    shareStatusEl.hidden = text.length === 0
-    syncSummaryShareButton()
-  }
-
-  function syncChromeLabels(): void {
-    prevNavBtn.setAttribute('aria-label', i18n.t('recap.actions.previousCard'))
-    nextNavBtn.setAttribute('aria-label', i18n.t('recap.actions.nextCard'))
-    muteBtn.setAttribute('aria-label', i18n.t('recap.actions.mute'))
-    shareBtn.setAttribute('aria-label', i18n.t('recap.actions.shareCard'))
-    closeBtn.setAttribute('aria-label', i18n.t('common.close'))
-
-    const muted = isEffectivelyMuted()
-    muteBtn.setAttribute('aria-pressed', String(muted))
-    muteBtn.disabled = !audioCapable
-    muteBtn.replaceChildren(volumeSvg(muted))
-
-    shareBtn.disabled = !shareCapable || sharing
-    shareBtn.hidden = !shareCapable
-
-    kbdBar.hidden = !keyboardHintsCapable
-    kbdChangeText.textContent = i18n.t('recap.story.kbdHintChange')
-    kbdSpace.textContent = i18n.t('recap.story.kbdSpace')
-    kbdPauseText.textContent = isPaused()
-      ? i18n.t('recap.story.kbdHintResume')
-      : i18n.t('recap.story.kbdHintPause')
-    kbdEsc.textContent = i18n.t('recap.story.kbdEsc')
-    kbdCloseText.textContent = i18n.t('recap.story.kbdHintClose')
-
-    const slide = currentSlide()
-    if (!summary || !slide) return
-
-    const periodLabel = formatPeriodLabel(summary.periodId, summary.partial, locale, i18n.t)
-    const pausedState = isPaused()
-    cornerTitle.textContent = i18n.t('recap.title')
-    cornerPeriod.textContent = periodLabel
-    cornerCount.textContent = i18n.t('recap.meta.cardOfTotal', { current: currentIndex + 1, total: slides.length })
-
-    const brandSubtitle = pausedState && !isReduced()
-      ? i18n.t('recap.story.pausedPrefix', { period: periodLabel })
-      : periodLabel
-
-    brandStrong.textContent = slide.id === 'intro' ? 'Openfy' : i18n.t('recap.title')
-    brandSpan.textContent = slide.id === 'intro' && !pausedState
-      ? i18n.t('recap.title')
-      : brandSubtitle
-
-    progressBar.setAttribute('aria-valuemax', String(slides.length))
-    progressBar.setAttribute('aria-valuenow', String(currentIndex + 1))
-    progressBar.setAttribute(
-      'aria-label',
-      pausedState
-        ? i18n.t('recap.story.progressPausedAria', { current: currentIndex + 1, total: slides.length })
-        : i18n.t('recap.story.progressAria'),
-    )
-
-    prevNavBtn.disabled = currentIndex <= 0
-    nextNavBtn.disabled = currentIndex >= slides.length - 1
-  }
-
-  function rebuildProgressSegments(): void {
-    progressBar.style.setProperty('--seg-count', String(Math.max(1, slides.length)))
-    progressBar.replaceChildren()
-    segmentNodes = []
-    segmentFills = []
-    for (let i = 0; i < slides.length; i++) {
-      const seg = document.createElement('span')
-      seg.className = 'story-seg'
-      const fill = document.createElement('span')
-      fill.className = 'rc-seg-fill'
-      seg.appendChild(fill)
-      progressBar.appendChild(seg)
-      segmentNodes.push(seg)
-      segmentFills.push(fill)
+  function refresh(){
+    if(disposed)return
+    const stop=isPaused()
+    if(reported!==stop&&ready){
+      reported=stop
+      adapter.send({protocol:1,type:'playbackPaused',paused:stop})
     }
-    paintProgressSegments()
+    const toggle=get('#toggle'),volume=get('#volume')
+    toggle.setAttribute('aria-label',stop?t('Reproducir','Play'):t('Pausar','Pause'))
+    toggle.innerHTML='<svg viewBox="0 0 24 24"><path d="'+(stop?'M6 3 21 12 6 21Z':'M5 4h5v16H5zM14 4h5v16h-5z')+'"/></svg>'
+    volume.setAttribute('aria-label',muted?t('Activar sonido','Unmute'):t('Silenciar','Mute'))
+    volume.setAttribute('aria-pressed',String(muted))
+    volume.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path d="'+(muted?'m16 10 5 5m0-5-5 5':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>'
+    last=0
+    cancelAnimationFrame(frame)
+    draw()
+    if(ready&&!stop&&!reduced)frame=requestAnimationFrame(tick)
   }
-
-  function paintProgressSegments(): void {
-    const clamped = Math.max(0, Math.min(1, progressRatio))
-    for (let i = 0; i < segmentNodes.length; i++) {
-      const seg = segmentNodes[i]!
-      const fill = segmentFills[i]!
-      if (i < currentIndex) {
-        seg.className = 'story-seg done'
-        fill.style.transform = 'scaleX(1)'
-      } else if (i === currentIndex) {
-        seg.className = 'story-seg active'
-        fill.style.transform = `scaleX(${clamped.toFixed(4)})`
-      } else {
-        seg.className = 'story-seg'
-        fill.style.transform = 'scaleX(0)'
-      }
+  function seek(target:number,local=0,emit=true){
+    if(!config||!parts.length||panel.sheet.open)return
+    index=Math.max(0,Math.min(parts.length-1,target))
+    const part=parts[index]!
+    ended=false
+    elapsed=Math.min(local,part.duration)
+    const i18n=createRecapI18n(config.locale)
+    const announcement=buildSlideAnnouncement(config.summary,part,i18n)
+    stage.dataset.slide=part.id
+    stage.dataset.settled=String(reduced||elapsed>=2)
+    stage.setAttribute('aria-label',announcement)
+    get('.announce').textContent=announcement
+    get('#where').textContent=number(index+1)+' / '+parts.length+' · '+part.label
+    get('#clip').textContent=part.duration+' s'
+    get('#name').textContent=part.title
+    get('#who').textContent=part.artist
+    get('#why').textContent=announcement
+    progress.setAttribute('aria-valuenow',String(index+1))
+    buttons.forEach((b,i)=>{
+      b.setAttribute('aria-current',String(i===index))
+      progress.children[i]!.classList.toggle('current',i<=index)
+    })
+    const row=list.children[index] as HTMLElement
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight*.38
+    if(ready&&emit){
+      adapter.send({protocol:1,type:'slideChanged',index,total:parts.length,slideId:part.id,trackKey:part.trackKey,
+        contiguousDwellMs:Math.round(part.duration*1000),announcement,cue:part.cue,positionMs:Math.round(elapsed*1000)})
+      if(isPaused())reported=undefined
+      if(part.id==='summary')adapter.send({protocol:1,type:'seen',periodId:config.summary.periodId})
     }
+    refresh()
   }
-
-  function stopTimer(): void {
-    if (rafId) {
-      cancelAnimationFrame(rafId)
-      rafId = 0
-    }
+  function openSave(i:number){
+    if(ready&&film&&config)panel.open({canvas:stage,film,parts,index:i,platform:config.platform},config.summary.periodId,config.locale==='en-US')
   }
-
-  function tick(now: number): void {
-    rafId = 0
-    if (disposed || !initialized || manualSeekLock) return
-    const slide = currentSlide()
-    const dwell = slide?.dwellMs ?? null
-    if (isReduced() || dwell === null) {
-      progressRatio = 1
-      paintProgressSegments()
-      return
-    }
-    if (!isPaused()) {
-      if (lastTick > 0) {
-        elapsedMs += now - lastTick
-      }
-      progressRatio = Math.min(1, elapsedMs / dwell)
-      paintProgressSegments()
-      if (progressRatio >= 1) {
-        lastTick = 0
-        nextSlide(false)
-        return
-      }
-    }
-    lastTick = now
-    rafId = requestAnimationFrame(tick)
-  }
-
-  function startTimer(): void {
-    stopTimer()
-    elapsedMs = 0
-    lastTick = 0
-    if (disposed || !initialized || manualSeekLock) return
-    const slide = currentSlide()
-    const dwell = slide?.dwellMs ?? null
-    if (isReduced() || dwell === null) {
-      progressRatio = 1
-      paintProgressSegments()
-      return
-    }
-    progressRatio = 0
-    paintProgressSegments()
-    rafId = requestAnimationFrame(tick)
-  }
-
-  function emitPausedIfChanged(): void {
-    const paused = isPaused()
-    if (lastEmittedPaused === paused) return
-    lastEmittedPaused = paused
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'playbackPaused',
-      paused,
+  function rows(){
+    list.replaceChildren()
+    progress.replaceChildren()
+    buttons.length=0
+    progress.setAttribute('aria-valuemax',String(parts.length))
+    progress.setAttribute('aria-label',t('Historia','Story'))
+    parts.forEach((p,i)=>{
+      const pair=document.createElement('div'),row=document.createElement('button'),save=document.createElement('button')
+      const col=document.createElement('span')
+      pair.className='pair'
+      row.className='row'
+      row.dataset.chapter=String(i+1)
+      col.append(node('strong',p.label),node('small',p.title+' · '+p.artist))
+      row.append(node('b',number(i+1)),col,node('time',clock(p.start)))
+      row.onclick=()=>{paused=false;seek(i);root.scrollTop=0}
+      save.className='rowSave'
+      save.innerHTML=downloadIcon
+      save.title=t('Descargar historia ','Download story ')+number(i+1)+' · '+p.label
+      save.setAttribute('aria-label',save.title)
+      save.setAttribute('aria-haspopup','dialog')
+      save.onclick=()=>openSave(i)
+      pair.append(row,save)
+      list.append(pair)
+      buttons.push(row)
+      const segment=document.createElement('span')
+      segment.className='story-seg'
+      progress.append(segment)
     })
   }
-
-  function syncPauseConsumers(): void {
-    const paused = isPaused()
-    const activePlayback = !paused && !isReduced()
-    if (activeEnterTl) {
-      if (paused) activeEnterTl.pause()
-      else activeEnterTl.resume()
+  function prepare(payload:RecapInitPayload,update=false){
+    if(panel.sheet.open){pendingUpdate=payload;return}
+    const gen=++generation
+    config=payload
+    const {summary,safeArea}=payload,english=payload.locale==='en-US'
+    const next=score(summary,english)
+    if(!update){
+      ready=false
+      index=payload.initialSlideIndex??0
+      elapsed=0
+      host=!!payload.initialPaused
+      muted=!payload.audioStarted||!!payload.audioMuted
+      reduced=payload.reducedMotion??matchMedia('(prefers-reduced-motion: reduce)').matches
+      if(safeArea)for(const [k,v] of Object.entries(safeArea))root.style.setProperty('--safe-'+k,v+'px')
     }
-    if (activeAmbientAnim) {
-      if (activePlayback) activeAmbientAnim.resume()
-      else activeAmbientAnim.pause()
+    function install(){
+      parts=next
+      total=Math.round(parts.reduce((s,p)=>s+p.duration,0)*100)/100
+      slider.max=String(total)
+      get('#end').textContent=clock(Math.round(total))
+      get('.dates span').textContent=summary.from+' — '+summary.to
+      get('.trackTitle').firstChild!.textContent=t('Historias','Stories')
+      get('.trackTitle span').textContent=parts.length+t(' historias · ',' stories · ')+new Set(parts.map(p=>p.trackKey)).size+t(' canciones',' songs')
+      get('#openSave').lastChild!.textContent=t('Descargar','Download')
+      get('#closeRecap').setAttribute('aria-label',t('Cerrar','Close'))
+      rows()
     }
-    activeScene?.setPlaying?.(activePlayback)
-    backdrop.setPlaying(activePlayback)
-    syncChromeLabels()
-    emitPausedIfChanged()
-  }
-
-  function syncReducedState(): void {
-    const reduced = isReduced()
-    root.classList.toggle('is-reduced', reduced)
-    backdrop.setReduced(reduced)
-    if (!initialized) return
-    if (reduced) {
-      stopTimer()
-      holdPaused = false
-      progressRatio = 1
-      paintProgressSegments()
-      killAnimations(false)
-      activeScene?.applySettled()
-      activeScene?.setPlaying?.(false)
-      backdrop.setPlaying(false)
-      syncChromeLabels()
-    } else {
-      syncPauseConsumers()
-      if (!manualSeekLock) startTimer()
-    }
-  }
-
-  function killOutgoing(): void {
-    if (outgoingExitTl) {
-      outgoingExitTl.kill()
-      outgoingExitTl = null
-    }
-    if (outgoingEl) {
-      outgoingEl.remove()
-      outgoingEl = null
-    }
-  }
-
-  function killAnimations(disposeScene = false): void {
-    if (activeEnterTl) {
-      activeEnterTl.kill()
-      activeEnterTl = null
-    }
-    if (activeAmbientAnim) {
-      activeAmbientAnim.kill()
-      activeAmbientAnim = null
-    }
-    killOutgoing()
-    if (disposeScene && activeScene) {
-      activeScene.dispose?.()
-      activeScene.root.remove()
-      activeScene = null
-    }
-  }
-
-  function markSeenOnce(): void {
-    if (!summary || lastSeenPeriodId === summary.periodId) return
-    lastSeenPeriodId = summary.periodId
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'seen',
-      periodId: summary.periodId,
+    if(!ready){install();seek(index,elapsed,false)}
+    const replacement=createFilm(stage,summary,next,loader,english)
+    replacement.ready.then(()=>{
+      if(disposed||generation!==gen){replacement.dispose();return}
+      if(panel.sheet.open){replacement.dispose();pendingUpdate=payload;return}
+      const initial=!ready
+      const before=parts[index]?.trackKey
+      film?.dispose()
+      film=replacement
+      ready=true
+      if(!initial)install()
+      seek(index,elapsed,initial||before!==parts[index]?.trackKey)
+    }).catch(()=>{
+      if(!disposed&&gen===generation)get('#fail').textContent=t('No se pudo mostrar la historia.','Could not display the story.')
     })
   }
-
-  function requestMotionArtOnce(slide: RecapSlideSpec): void {
-    if (motionRequestedForMount || !motionArtCapable || isReduced()) return
-    if (slide.id !== 'topTrack' && slide.id !== 'topAlbum') return
-    motionRequestedForMount = true
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'requestMotionArt',
-      slideId: slide.id,
-      trackKey: slide.trackKey,
-    })
+  const next=()=>seek(index+1===parts.length?0:index+1)
+  const prev=()=>seek(index-1)
+  const toggle=()=>{if(ended){paused=false;seek(0)}else{paused=!paused;refresh()}}
+  const mute=()=>adapter.send({protocol:1,type:'toggleMute'})
+  function close(){
+    if(panel.sheet.open){panel.sheet.close();return}
+    if(screen.classList.contains('is-large')){screen.classList.remove('is-large');return}
+    adapter.send({protocol:1,type:'close',reason:'user'})
   }
-
-  function emitSlideChanged(slide: RecapSlideSpec): void {
-    if (!summary) return
-    const announcement = buildSlideAnnouncement(summary, slide, i18n)
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'slideChanged',
-      index: currentIndex,
-      total: slides.length,
-      slideId: slide.id,
-      trackKey: slide.trackKey,
-      contiguousDwellMs: contiguousTrackDwellMs(slides, currentIndex),
-      announcement,
-    })
+  get('#volume').onclick=mute
+  get('#prev').onclick=prev
+  get('#next').onclick=next
+  get('#toggle').onclick=toggle
+  get('#expand').onclick=()=>screen.classList.add('is-large')
+  get('.leave').onclick=close
+  get('#openSave').onclick=()=>openSave(index)
+  get('#closeRecap').onclick=close
+  slider.oninput=()=>{
+    const value=Number(slider.value)
+    const target=parts.reduce((n,p,i)=>value>=p.start?i:n,0)
+    seek(target,value-parts[target]!.start,false)
   }
-
-  function announceCurrentSlide(): void {
-    const slide = currentSlide()
-    if (!summary || !slide) return
-    liveRegion.textContent = buildSlideAnnouncement(summary, slide, i18n)
-  }
-
-  function startAmbient(scene: SceneHandle): void {
-    if (isReduced() || !scene.buildAmbient) return
-    const anim = scene.buildAmbient()
-    if (!anim) return
-    activeAmbientAnim = anim
-    if (isPaused()) anim.pause()
-  }
-
-  async function triggerShare(): Promise<void> {
-    if (disposed || !summary || !shareCapable || sharing) return
-    const slide = currentSlide()
-    if (!slide) return
-    const requestId = makeRequestId()
-    activeShareRequestId = requestId
-    sharing = true
-    sharePaused = true
-    updateShareStatus(i18n.t('recap.actions.preparingImage'))
-    syncPauseConsumers()
-
-    try {
-      const blob = await renderStorySlideCardBlob(
-        summary,
-        slide.id,
-        { locale, t: i18n.t, tp: i18n.tp },
-        (raw, size) => adapter.resolveArtworkUrl(raw, size),
-      )
-      if (disposed || activeShareRequestId !== requestId) return
-      const base64 = await blobToBase64(blob)
-      if (disposed || activeShareRequestId !== requestId) return
-      const periodLabel = formatPeriodLabel(summary.periodId, summary.partial, locale, i18n.t)
-      const suffix = slide.id === 'summary' ? '' : `-${slide.id}`
-      const filename = `${i18n.t('recap.story.summaryShareFilePrefix')}-${summary.periodId}${suffix}.png`
-      const title = `${i18n.t('recap.title')} · ${periodLabel}`
-      adapter.send({
-        protocol: RECAP_BRIDGE_PROTOCOL,
-        type: 'sharePng',
-        requestId,
-        slideId: slide.id,
-        filename,
-        title,
-        mime: 'image/png',
-        base64,
-      })
-    } catch (err) {
-      if (disposed || activeShareRequestId !== requestId) return
-      activeShareRequestId = null
-      sharing = false
-      sharePaused = false
-      updateShareStatus(i18n.t('recap.states.shareError'))
-      adapter.send({
-        protocol: RECAP_BRIDGE_PROTOCOL,
-        type: 'error',
-        code: 'share-render-failed',
-        message: err instanceof Error ? err.message : String(err),
-      })
-      syncPauseConsumers()
-    }
-  }
-
-  function closePlayer(reason: RecapCloseReason): void {
-    markSeenOnce()
-    stopTimer()
-    killAnimations(false)
-    activeScene?.setPlaying?.(false)
-    backdrop.setPlaying(false)
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'close',
-      reason,
-    })
-  }
-
-  function mountCurrentSlide(options: {
-    manual: boolean
-    settled?: boolean
-    animateEntrance?: boolean
-    crossfade?: boolean
-  }): void {
-    if (disposed || !summary) return
-    const slide = currentSlide()
-    if (!slide) return
-
-    const ownMount = ++sceneMountGen
-    motionRequestedForMount = false
-
-    if (activeEnterTl) {
-      activeEnterTl.kill()
-      activeEnterTl = null
-    }
-    if (activeAmbientAnim) {
-      activeAmbientAnim.kill()
-      activeAmbientAnim = null
-    }
-    killOutgoing()
-
-    const previousScene = activeScene
-    activeScene = null
-
-    const shouldInstantSettle = Boolean(options.settled) || isReduced()
-    const shouldTransition = Boolean(options.crossfade && previousScene && !shouldInstantSettle)
-
-    if (previousScene) {
-      previousScene.setPlaying?.(false)
-      if (shouldTransition) {
-        outgoingEl = previousScene.root
-        outgoingEl.classList.add('is-exiting')
-        outgoingEl.setAttribute('aria-hidden', 'true')
-        const exitTl = gsap.timeline({
-          onComplete: () => {
-            if (outgoingExitTl === exitTl) {
-              previousScene.dispose?.()
-              previousScene.root.remove()
-              outgoingEl = null
-              outgoingExitTl = null
-            }
-          },
-        })
-        outgoingExitTl = exitTl
-        if (previousScene.buildExit) {
-          previousScene.buildExit(exitTl)
-        } else {
-          exitTl.to(previousScene.root, {
-            autoAlpha: 0,
-            scale: 0.985,
-            y: -12,
-            duration: 0.24,
-            ease: 'power2.in',
-          }, 0)
-        }
-      } else {
-        previousScene.dispose?.()
-        previousScene.root.remove()
-      }
-    }
-
-    applyToneVars(root, slide.tone)
-    const heroRaw = getHeroArtworkRaw(summary, slide)
-    if (heroRaw) {
-      backdrop.setArtwork(safeArtworkUrl(heroRaw, 128) ?? null, slide.tone)
-    } else {
-      backdrop.setTone(slide.tone)
-    }
-
-    stage.classList.toggle('is-ambient-stage', slide.id === 'topTrack' && Boolean(summary.top.tracks[0]?.artwork))
-    stage.classList.toggle('is-tracks-stage', slide.id === 'topTracks')
-    stage.classList.toggle('is-spotlight-stage', slide.id === 'topArtist' || slide.id === 'topAlbum')
-
-    const handle = createScene({
-      summary,
-      slide,
-      index: currentIndex,
-      total: slides.length,
-      locale,
-      i18n,
-      resolveArtwork: safeArtworkUrl,
-      reduced: isReduced(),
-      capabilities: {
-        share: shareCapable,
-        motionArt: motionArtCapable,
-      },
-      onAction(action, payload) {
-        if (disposed || ownMount !== sceneMountGen) return
-        if (action === 'share') {
-          void triggerShare()
-        } else if (action === 'done') {
-          closePlayer('done')
-        } else if (action === 'settled') {
-          if (slide.id === 'topTrack' || slide.id === 'topAlbum') {
-            requestMotionArtOnce(slide)
-          }
-        } else if (action === 'requestMotionArt') {
-          const targetSlide = payload?.slideId ?? (slide.id === 'topTrack' || slide.id === 'topAlbum' ? slide.id : undefined)
-          if (targetSlide && motionArtCapable && !isReduced() && !motionRequestedForMount) {
-            motionRequestedForMount = true
-            adapter.send({
-              protocol: RECAP_BRIDGE_PROTOCOL,
-              type: 'requestMotionArt',
-              slideId: targetSlide,
-              trackKey: payload?.trackKey ?? slide.trackKey,
-            })
-          }
-        }
-      },
-    })
-
-    activeScene = handle
-    sceneLayer.appendChild(handle.root)
-    syncSummaryShareButton()
-
-    if (slide.id === 'topTracks' && handle.setTrackGradient) {
-      const ownGrad = ++gradientGen
-      void resolveTopTracksGradient(
-        summary.top.tracks,
-        (raw, size) => adapter.resolveArtworkUrl(raw, size),
-        adapter.loadArtworkImage,
-      ).then((result) => {
-        if (disposed || ownGrad !== gradientGen || ownMount !== sceneMountGen) return
-        if (result.cssGradient) {
-          handle.setTrackGradient?.(result.cssGradient)
-        }
-      })
-    }
-
-    if (shouldInstantSettle) {
-      handle.applySettled()
-      handle.setPlaying?.(false)
-      if (slide.id === 'topTrack' || slide.id === 'topAlbum') {
-        requestMotionArtOnce(slide)
-      }
-      progressRatio = 1
-      paintProgressSegments()
-    } else {
-      const tl = gsap.timeline({
-        onComplete: () => {
-          if (disposed || ownMount !== sceneMountGen) return
-          if (activeEnterTl === tl) activeEnterTl = null
-          startAmbient(handle)
-          if (slide.id === 'topTrack') {
-            requestMotionArtOnce(slide)
-          }
-        },
-      })
-      activeEnterTl = tl
-      if (shouldTransition) {
-        gsap.set(handle.root, { autoAlpha: 0 })
-        tl.to(handle.root, { autoAlpha: 1, duration: 0.22, ease: 'power2.out' }, 0.04)
-      }
-      handle.buildEnter(tl)
-      if (isPaused() && !options.animateEntrance) {
-        tl.pause()
-      } else {
-        tl.play(0)
-      }
-      handle.setPlaying?.(!isPaused() && !isReduced())
-    }
-
-    if (currentIndex >= slides.length - 1 || slide.id === 'summary') {
-      markSeenOnce()
-    }
-
-    syncChromeLabels()
-    if (options.manual) {
-      announceCurrentSlide()
-    }
-    emitSlideChanged(slide)
-
-    if (!manualSeekLock) {
-      startTimer()
-    }
-  }
-
-  function goToSlide(index: number, manual: boolean): void {
-    if (!initialized || !slides.length) return
-    const bounded = Math.max(0, Math.min(slides.length - 1, Math.trunc(index)))
-    manualSeekLock = false
-    sharePaused = false
-    manualPaused = false
-    if (shareStatusText) updateShareStatus('')
-    currentIndex = bounded
-    mountCurrentSlide({ manual, crossfade: true })
-    syncPauseConsumers()
-  }
-
-  function prevSlide(): void {
-    if (!initialized || !slides.length) return
-    if (currentIndex <= 0) {
-      manualSeekLock = false
-      manualPaused = false
-      sharePaused = false
-      mountCurrentSlide({ manual: true, crossfade: false })
-      syncPauseConsumers()
-      return
-    }
-    goToSlide(currentIndex - 1, true)
-  }
-
-  function nextSlide(manual: boolean): void {
-    if (!initialized || !slides.length) return
-    if (currentIndex >= slides.length - 1) return
-    goToSlide(currentIndex + 1, manual)
-  }
-
-  function togglePause(): void {
-    if (sharePaused) {
-      sharePaused = false
-    } else {
-      manualPaused = !manualPaused
-    }
-    syncPauseConsumers()
-  }
-
-  function toggleMute(): void {
-    if (!audioCapable) return
-    adapter.send({
-      protocol: RECAP_BRIDGE_PROTOCOL,
-      type: 'toggleMute',
-    })
-  }
-
-  function seekSlide(index: number, settled: boolean, animateEntrance = false): void {
-    if (!initialized || !slides.length) return
-    const bounded = Math.max(0, Math.min(slides.length - 1, Math.trunc(index)))
-    manualSeekLock = true
-    stopTimer()
-    currentIndex = bounded
-    mountCurrentSlide({
-      manual: true,
-      settled,
-      animateEntrance,
-      crossfade: false,
-    })
-    if (settled) {
-      progressRatio = 1
-      paintProgressSegments()
-    } else if (animateEntrance) {
-      progressRatio = 0.25
-      paintProgressSegments()
-    }
-  }
-
-  function applyInit(payload: RecapInitPayload): void {
-    summary = payload.summary
-    locale = payload.locale
-    i18n = createRecapI18n(locale)
-    platform = payload.platform
-    explicitReducedMotion = payload.reducedMotion
-    shareCapable = payload.capabilities?.share !== false
-    motionArtCapable = payload.capabilities?.motionArt !== false
-    audioCapable = payload.capabilities?.audio !== false
-    keyboardHintsCapable = payload.capabilities?.keyboardHints ?? (platform === 'web' || platform === 'windows')
-    audioStarted = Boolean(payload.audioStarted)
-    audioMuted = Boolean(payload.audioMuted)
-    hostPaused = Boolean(payload.initialPaused)
-    manualPaused = false
-    holdPaused = false
-    sharePaused = false
-    manualSeekLock = false
-    hiddenPaused = typeof document !== 'undefined' ? document.hidden : false
-    lastSeenPeriodId = null
-    lastEmittedPaused = null
-    sharing = false
-    activeShareRequestId = null
-    updateShareStatus('')
-
-    applySafeArea(payload.safeArea)
-    slides = buildStorySlides(summary)
-    currentIndex = Math.max(
-      0,
-      Math.min(slides.length - 1, Math.trunc(payload.initialSlideIndex ?? 0)),
-    )
-    initialized = true
-    root.classList.toggle('is-reduced', isReduced())
-    backdrop.setReduced(isReduced())
-    rebuildProgressSegments()
-    mountCurrentSlide({ manual: false, crossfade: false })
-    syncPauseConsumers()
-  }
-
-  function receive(msg: RecapHostToPlayerMessage): void {
-    if (disposed) return
-    if (msg.protocol !== RECAP_BRIDGE_PROTOCOL) return
-
-    switch (msg.type) {
-      case 'init':
-        applyInit(msg.payload)
-        break
-      case 'updateSummary': {
-        if (!initialized) break
-        const prevPeriod = summary?.periodId
-        const prevSlideId = currentSlide()?.id
-        summary = msg.summary
-        slides = buildStorySlides(summary)
-        if (prevPeriod !== summary.periodId) {
-          currentIndex = 0
-          lastSeenPeriodId = null
-        } else {
-          const keptIdx = prevSlideId ? slides.findIndex(s => s.id === prevSlideId) : -1
-          currentIndex = keptIdx >= 0 ? keptIdx : Math.min(currentIndex, slides.length - 1)
-        }
-        rebuildProgressSegments()
-        mountCurrentSlide({ manual: false, crossfade: false })
-        break
-      }
-      case 'audioState':
-        audioStarted = msg.started
-        audioMuted = msg.muted
-        syncChromeLabels()
-        break
-      case 'setPaused':
-        hostPaused = msg.paused
-        syncPauseConsumers()
-        break
-      case 'motionResolved': {
-        const slide = currentSlide()
-        if (!slide || slide.id !== msg.slideId) break
-        if (msg.trackKey !== null && slide.trackKey !== null && msg.trackKey !== slide.trackKey) break
-        if (!isReduced() && motionArtCapable) {
-          activeScene?.setMotionArt?.(msg.url)
-        }
-        break
-      }
-      case 'shareResult': {
-        if (activeShareRequestId && msg.requestId !== activeShareRequestId) break
-        activeShareRequestId = null
-        sharing = false
-        sharePaused = false
-        updateShareStatus(msg.ok ? '' : (msg.error || i18n.t('recap.states.shareError')))
-        syncPauseConsumers()
-        break
-      }
-      case 'command': {
-        const cmd = msg.command
-        if (cmd.type === 'next') nextSlide(true)
-        else if (cmd.type === 'prev') prevSlide()
-        else if (cmd.type === 'togglePause') togglePause()
-        else if (cmd.type === 'toggleMute') toggleMute()
-        else if (cmd.type === 'share') void triggerShare()
-        else if (cmd.type === 'close') closePlayer('user')
-        else if (cmd.type === 'seekSlide') seekSlide(cmd.index, cmd.settled, cmd.animateEntrance)
-        break
-      }
-    }
-  }
-
-  // Wire UI button clicks
-  const onPrevClick = () => prevSlide()
-  const onNextClick = () => nextSlide(true)
-  const onMuteClick = () => toggleMute()
-  const onShareClick = () => {
-    void triggerShare()
-  }
-  const onCloseClick = () => closePlayer('user')
-
-  prevNavBtn.addEventListener('click', onPrevClick)
-  nextNavBtn.addEventListener('click', onNextClick)
-  muteBtn.addEventListener('click', onMuteClick)
-  shareBtn.addEventListener('click', onShareClick)
-  closeBtn.addEventListener('click', onCloseClick)
-
-  const detachGestures = attachStageGestures(stage, {
-    onPrev: () => prevSlide(),
-    onNext: () => nextSlide(true),
-    onHoldStart: () => {
-      holdPaused = true
-      syncPauseConsumers()
-    },
-    onHoldEnd: () => {
-      holdPaused = false
-      syncPauseConsumers()
-    },
-    isReduced,
-    consumeTapPause: () => {
-      if (sharePaused) {
-        sharePaused = false
-        syncPauseConsumers()
-        return true
-      }
-      return false
+  slider.onchange=()=>seek(index,elapsed)
+  const detach=attachStageGestures(stage,{onPrev:prev,onNext:next,onHoldStart(){held=true;refresh()},onHoldEnd(){held=false;refresh()}})
+  const keys=attachKeyboardShortcuts(document,{
+    isEnabled:()=>!panel.sheet.open&&document.activeElement!==slider,
+    onNext:next,onPrev:prev,onClose:close,onToggleMute:mute,onTogglePause:toggle,
+    onTab(e){
+      const nodes=Array.from(root.querySelectorAll<HTMLElement>('button,input')).filter(n=>n.getClientRects().length)
+      if(!nodes.length)return
+      const i=nodes.indexOf(document.activeElement as HTMLElement)
+      e.preventDefault()
+      nodes[(i+(e.shiftKey?-1:1)+nodes.length)%nodes.length]?.focus()
     },
   })
-
-  const detachKeyboard = attachKeyboardShortcuts(window, {
-    isEnabled: () => !disposed && initialized,
-    onPrev: () => prevSlide(),
-    onNext: () => nextSlide(true),
-    onTogglePause: () => togglePause(),
-    onClose: () => closePlayer('escape'),
-    onToggleMute: () => toggleMute(),
-    onTab: (event) => {
-      const list = Array.from(
-        root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'),
-      ).filter(el => isFocusableVisible(el, closeBtn))
-      if (!list.length) return
-      event.preventDefault()
-      const activeIdx = list.indexOf(document.activeElement as HTMLElement)
-      const delta = event.shiftKey ? -1 : 1
-      const nextIdx = activeIdx === -1 ? 0 : (activeIdx + delta + list.length) % list.length
-      list[nextIdx]?.focus({ preventScroll: true })
-    },
-  })
-
-  const onVisibilityChange = () => {
-    hiddenPaused = document.hidden
-    syncPauseConsumers()
-  }
-  document.addEventListener('visibilitychange', onVisibilityChange)
-
-  if (init) {
-    applyInit(init)
-  } else {
-    syncChromeLabels()
-  }
-
+  slider.onkeydown=e=>{if(e.key==='Escape')close()}
+  document.addEventListener('visibilitychange',refresh)
+  if(init)prepare(init)
   return {
-    receive,
-    getState(): RecapPlayerState {
-      const slide = currentSlide()
-      return {
-        index: currentIndex,
-        total: slides.length,
-        slideId: slide?.id ?? 'intro',
-        paused: isPaused(),
-        muted: isEffectivelyMuted(),
-        reduced: isReduced(),
+    receive(msg){
+      if(disposed)return
+      switch(msg.type){
+        case 'init':prepare(msg.payload);break
+        case 'updateSummary':if(config)prepare({...config,summary:msg.summary},true);break
+        case 'audioState':muted=!msg.started||msg.muted;refresh();break
+        case 'setPaused':host=msg.paused;refresh();break
+        case 'shareResult':panel.confirm(msg.requestId,msg.ok);break
+        case 'command':{
+          const cmd=msg.command
+          switch(cmd.type){
+            case 'seekSlide':seek(cmd.index,cmd.settled?2.55:0);break
+            case 'next':next();break
+            case 'prev':prev();break
+            case 'togglePause':toggle();break
+            case 'toggleMute':mute();break
+            case 'close':close();break
+            case 'share':openSave(index);break
+          }
+        }
       }
     },
-    dispose(): void {
-      if (disposed) return
-      disposed = true
-      sceneMountGen++
-      gradientGen++
-      activeShareRequestId = null
-      stopTimer()
-      detachGestures()
-      detachKeyboard()
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      prevNavBtn.removeEventListener('click', onPrevClick)
-      nextNavBtn.removeEventListener('click', onNextClick)
-      muteBtn.removeEventListener('click', onMuteClick)
-      shareBtn.removeEventListener('click', onShareClick)
-      closeBtn.removeEventListener('click', onCloseClick)
-      killAnimations(true)
-      mm.revert()
-      backdrop.dispose()
-      root.remove()
-    },
+    getState:()=>({index,total:parts.length,slideId:parts[index]?.id??'intro',paused:isPaused(),muted,reduced}),
+    dispose(){
+      disposed=true
+      panel.cancel()
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange',refresh)
+      detach();keys();film?.dispose();images.clear();root.remove()
+    }
   }
 }
