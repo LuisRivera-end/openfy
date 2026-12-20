@@ -1,8 +1,28 @@
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Openfy
 
 final class PlaybackReadinessTests: XCTestCase {
+    @MainActor
+    func testLoadingRingNeverResizesTheTransportButton() {
+        for style in ThemeStyle.allCases {
+            let colors = OpenfyColors.resolve(style: style, mode: .dark, colorScheme: .dark, selection: nil)
+            for size: CGFloat in [52, 54, 60, 72] {
+                for (playing, loading) in [(false, false), (true, true), (true, false)] {
+                    let button = PlayerTransportButton(
+                        size: size, isPlaying: playing, isLoading: loading, action: {}
+                    )
+                    .environment(\.openfyColors, colors)
+                    let measured = UIHostingController(rootView: button)
+                        .sizeThatFits(in: CGSize(width: 390, height: 844))
+                    XCTAssertEqual(measured, CGSize(width: size, height: size),
+                                   "\(style), playing=\(playing), loading=\(loading)")
+                }
+            }
+        }
+    }
+
     func testRapidSkipsPersistInOrderAndClearingWins() throws {
         let suite = "PlaybackReadinessTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

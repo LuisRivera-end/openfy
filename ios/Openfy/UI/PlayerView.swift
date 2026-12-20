@@ -651,7 +651,12 @@ struct PlayerView: View {
 
             Spacer(minLength: 0)
 
-            primaryPlayPauseButton(size: size)
+            PlayerTransportButton(
+                size: size,
+                isPlaying: playback.isPlaying,
+                isLoading: playback.status == .loading,
+                action: playback.togglePlayPause
+            )
 
             Spacer(minLength: 0)
 
@@ -671,38 +676,6 @@ struct PlayerView: View {
 
             Spacer(minLength: 0)
             PlayerModeButton(shuffle: false)
-        }
-    }
-
-    @ViewBuilder
-    private func primaryPlayPauseButton(size: CGFloat) -> some View {
-        ZStack {
-            if playback.status == .loading && !reduceMotion {
-                PlayerLoadingRing(color: playerColors.overlay, diameter: size + 8)
-            }
-
-            if playerColors.style == .clay {
-                PlayCircleButton(
-                    isPlaying: playback.isPlaying,
-                    size: size,
-                    useClayPebble: true,
-                    action: playback.togglePlayPause
-                )
-            } else {
-                Button {
-                    playback.togglePlayPause()
-                } label: {
-                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(playerColors.scrim)
-                        .offset(x: playback.isPlaying ? 0 : 1.5)
-                        .frame(width: size, height: size)
-                        .background(Circle().fill(playerColors.overlay))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(OpenfyPressButtonStyle())
-                .accessibilityLabel(playback.isPlaying ? "Pausar" : "Reproducir")
-            }
         }
     }
 
@@ -1264,6 +1237,51 @@ struct PlayerModeButton: View {
         .accessibilityLabel(shuffle ? "Reproducción aleatoria" : "Repetir en reproductor ampliado")
         .accessibilityValue(shuffle ? playback.shuffleMode.playerValue : playback.repeatMode.playerValue)
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+struct PlayerTransportButton: View {
+    let size: CGFloat
+    let isPlaying: Bool
+    let isLoading: Bool
+    let action: () -> Void
+
+    @Environment(\.openfyColors) private var playerColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if playerColors.style == .clay {
+                PlayCircleButton(
+                    isPlaying: isPlaying,
+                    size: size,
+                    useClayPebble: true,
+                    action: action
+                )
+            } else {
+                Button {
+                    action()
+                } label: {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .foregroundStyle(playerColors.scrim)
+                        .offset(x: isPlaying ? 0 : 1.5)
+                        .frame(width: size, height: size)
+                        .background(Circle().fill(playerColors.overlay))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityLabel(isPlaying ? "Pausar" : "Reproducir")
+            }
+        }
+        // The ring can extend beyond the button without affecting transport layout or taps.
+        .background {
+            if isLoading && !reduceMotion {
+                PlayerLoadingRing(color: playerColors.overlay, diameter: size + 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityValue(isLoading ? "Cargando" : "")
     }
 }
 
