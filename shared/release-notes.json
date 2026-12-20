@@ -1,6 +1,91 @@
 {
   "releases": [
     {
+      "version": "0.18.8",
+      "date": "2026-12-20",
+      "summary": "Portadas animadas y fondo ambiente en la pantalla de bloqueo para iOS 26 y Android.",
+      "items": [
+        { "type": "improved", "text": "Android: el fondo animado de inicio y bloqueo prioriza portadas animadas verticales (hasta 1080 × 1440 y 30 FPS), las ajusta sin recortes en pantallas verticales y horizontales y usa una caché propia sin reemplazar la portada del reproductor; solo las prepara en redes sin tarifa medida, sin datos móviles ni ahorro de datos cuando el fondo y «Portadas animadas» están activos." },
+        { "type": "improved", "text": "iOS 26: la pantalla de bloqueo muestra portadas animadas (con descarga por Wi-Fi) y usa el movimiento ambiente de Big Picture cuando la portada es fija; se omite en modo de bajo consumo o con temperatura elevada." }
+      ]
+    },
+    {
+      "version": "0.18.7",
+      "date": "2026-12-20",
+      "summary": "Ajustes finos de desplazamiento en iOS y de tamaño de letra en Big Picture en Windows.",
+      "items": [
+        { "type": "fixed", "text": "iOS: suaviza la transición del minirreproductor al desplazar y evita saltos al invertir el sentido del desplazamiento." },
+        { "type": "fixed", "text": "Windows: reajusta el tamaño de la letra al abrir Big Picture y terminar el redimensionado inicial en pantalla completa." }
+      ]
+    },
+    {
+      "version": "0.18.6",
+      "date": "2026-12-20",
+      "summary": "Unificación de «Tu resumen» entre todas las plataformas y limpieza de la presentación antigua de Colorful.",
+      "items": [
+        { "type": "improved", "text": "Tu resumen unifica la reproducción de historias entre web, Windows, Android e iOS con la misma presentación y animaciones." },
+        { "type": "improved", "text": "Se elimina la animación de presentación antigua de Colorful exclusiva de la versión 0.9.0." },
+        { "type": "fixed", "text": "Tu resumen: corrige la altura de la vista y aplaza el refresco de retratos mientras está pausada en Android, y ajusta los márgenes de área segura en iOS." }
+      ]
+    },
+    {
+      "version": "0.18.5",
+      "date": "2026-12-19",
+      "summary": "Pulido visual del reproductor, las barras flotantes, las letras y los iconos en iOS y Android.",
+      "items": [
+        { "type": "improved", "text": "iOS: extiende el reproductor y los fondos de detalle a los bordes, deja pasar el contenido detrás de las barras flotantes con margen correcto en cada destino y compacta el minirreproductor junto a la pestaña activa." },
+        { "type": "improved", "text": "iOS: añade iluminación blanca progresiva a la letra cantada y mejora el contraste de la barra de estado de detalle y del corazón de Favoritas." },
+        { "type": "improved", "text": "iOS: difumina la sombra de la portada, extiende AutoMix a todo el reproductor (ocultando las dos líneas de detalle bajo el deslizador) y abre perfiles de artista y álbumes desde el reproductor en la pestaña activa conservando las sombras del artista." },
+        { "type": "improved", "text": "Android: unifica los iconos de navegación y ajustes, y añade una vista previa en Personalización." }
+      ]
+    },
+    {
+      "version": "0.18.4",
+      "date": "2026-12-19",
+      "summary": "Mejoras de rendimiento, inicio de audio, recuperación de la cola, diagnóstico y copias de biblioteca.",
+      "items": [
+        { "type": "improved", "text": "Android: agiliza el streaming con caché del SDK e inicio directo de audio AAC cuando está disponible, mejora la recuperación de la cola ante errores (reintentos ante fallos temporales o de red y pausa con diálogo cuando YouTube pide iniciar sesión o verificar la cuenta) y guarda el progreso por separado cada 5 segundos." },
+        { "type": "improved", "text": "Windows: reduce el uso de memoria al permanecer oculto en la bandeja (libera ventanas cerradas, vistas inactivas y caché de imágenes tras unos 8 segundos), aplaza actualizaciones de estadísticas, historial y resumen hasta volver, carga las portadas de Inicio al desplazarse, agiliza la reapertura y guarda la posición de reproducción por separado cada 10 segundos." },
+        { "type": "improved", "text": "iOS: evita cargar el reproductor web cuando no es necesario, reutiliza la cabecera de audio con descarga en paralelo e inicio AAC por segmentos indexados, y aísla las actualizaciones de descargas, biblioteca y reproducción con indicadores por canción y portadas y menús bajo demanda." },
+        { "type": "improved", "text": "Copias de biblioteca (web, Windows, Android e iOS): exportar e importar ahora incluye favoritas y playlists (además de cola y preferencias en web y Windows) y combina bibliotecas sin copiar archivos de audio." },
+        { "type": "new", "text": "iOS: añade en Ajustes una prueba opcional de diagnóstico de YouTube sin sustituir la app ni modificar la cola." }
+      ]
+    },
+    {
+      "version": "0.18.3",
+      "date": "2026-12-18",
+      "summary": "Pulido visual, vídeos musicales, Big Picture y Recap anual en iOS.",
+      "items": [
+        { "type": "improved", "text": "iOS: renueva Inicio, Buscar, Biblioteca, Ajustes, Descargas, artista, álbum y colecciones con filtros, cabeceras unificadas, foto panorámica ajustada al ancho y ordenación precisa por fecha de biblioteca en playlists." },
+        { "type": "improved", "text": "iOS: mejora el reproductor inmersivo con ambiente Metal, letras cinéticas con mayor contraste, portadas animadas con caché local y controles de Big Picture y Escenas más legibles (incluyendo espacio para el título en horizontal)." },
+        { "type": "improved", "text": "iOS: integra vídeos musicales en Buscar, Artista, reproductor y Big Picture con carga inicial en el carrusel, miniaturas panorámicas y botones accesibles." },
+        { "type": "improved", "text": "iOS: añade el Recap anual con clasificación por periodos y facetas, respetando la pausa manual, VoiceOver y la carga del ranking." },
+        { "type": "fixed", "text": "iOS: corrige el estado de álbum, la expansión vertical del botón de Descargas y el desplazamiento en las categorías de Buscar." }
+      ]
+    },
+    {
+      "version": "0.18.2",
+      "date": "2026-12-17",
+      "summary": "Estabilidad de descargas y diagnóstico en Android; navegación, búsqueda y descargas por lotes en iOS.",
+      "items": [
+        { "type": "improved", "text": "Android: refuerza la base de datos SQLite de descargas, acelera el streaming y añade en Ajustes la descarga y compartición de logs de diagnóstico (sin enlaces privados ni tokens)." },
+        { "type": "improved", "text": "iOS: incorpora descarga de colecciones, opción para mantener Favoritas descargadas y gestión de la cola por lotes, conservando el origen de pistas locales aunque ya no estén en Biblioteca." },
+        { "type": "improved", "text": "iOS: unifica la navegación y el minirreproductor con la barra por pestaña, incorpora la tipografía Inter y mejora el contraste del nombre del artista." },
+        { "type": "fixed", "text": "iOS: estabiliza Buscar conservando secciones visibles al reintentar búsquedas parciales y reserva correctamente el espacio del reproductor y los límites de desplazamiento." }
+      ]
+    },
+    {
+      "version": "0.18.1",
+      "date": "2026-12-14",
+      "summary": "Correcciones inmediatas tras la 0.18.0 en búsqueda, sugerencias, gestos y la escena «Cruce».",
+      "items": [
+        { "type": "fixed", "text": "Windows: escribir rápido o incluir espacios ya no cancela la búsqueda ni las sugerencias, y las sugerencias se anclan correctamente." },
+        { "type": "fixed", "text": "Android: deslizar filas las mantiene fijas, opacas y sin encogerse, y la pulsación se suelta al arrastrar." },
+        { "type": "fixed", "text": "Android: los avisos nuevos respetan el idioma elegido en la app y se corrigen detalles en sugerencias, temporizador y playlists." },
+        { "type": "fixed", "text": "iOS: corrige el ancla del escenario «Cruce» para que no oculte la portada y la mezcla vuelva a dibujarse." }
+      ]
+    },
+    {
       "version": "0.18.0",
       "date": "2026-12-14",
       "summary": "Android y Windows reciben funciones que ya tenía el iPhone: temporizador de apagado, sugerencias al buscar, compartir canciones y nuevos menús.",
