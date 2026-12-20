@@ -31,6 +31,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
@@ -54,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -480,6 +488,7 @@ private fun SettingsHubPage(
             val dividerColor = if (material) MaterialTheme.colorScheme.outlineVariant else colors.line.copy(alpha = 0.55f)
             SettingsSectionCard(colors) {
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.Palette,
                     title = strings.t("settings.personalization.title"),
                     subtitle = strings.t("android.settings.personalizationDesc"),
                     summary = personalizationSummary,
@@ -488,12 +497,14 @@ private fun SettingsHubPage(
                 )
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.MusicNote,
                     title = strings.t("android.settings.yourMusic"),
                     subtitle = strings.t("android.settings.yourMusicDesc"),
                     onClick = { onOpenPage(SettingsPage.Music) },
                 )
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Outlined.SmartDisplay,
                     title = strings.t("settings.playbackAndAppearance.title"),
                     subtitle = strings.t("android.settings.playbackDesc"),
                     onClick = { onOpenPage(SettingsPage.PlaybackAndAppearance) },
@@ -508,6 +519,7 @@ private fun SettingsHubPage(
                 SyncHubRow(vm = vm, onOpen = { onOpenPage(SettingsPage.Sync) })
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.Storage,
                     title = strings.t("android.settings.storageCategoryTitle"),
                     subtitle = strings.t("android.settings.storageDesc"),
                     onClick = { onOpenPage(SettingsPage.Storage) },
@@ -627,6 +639,7 @@ private fun EqualizerHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
         else strings.t("settings.equalizer.off")
     }
     SettingsCategoryRow(
+        icon = Icons.Rounded.Tune,
         title = strings.t("settings.equalizer.title"),
         subtitle = strings.t("settings.equalizer.description"),
         summary = statusText,
@@ -645,6 +658,7 @@ private fun WallpaperHubRow(onOpen: () -> Unit) {
     }
     val summary = status?.let { strings.t(it.labelKey) }
     SettingsCategoryRow(
+        icon = Icons.Outlined.Wallpaper,
         title = strings.t("android.settings.wallpaper"),
         subtitle = strings.t("android.settings.wallpaperDesc"),
         summary = summary,
@@ -666,6 +680,7 @@ private fun SyncHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
         else -> status
     }
     SettingsCategoryRow(
+        icon = Icons.Rounded.Sync,
         title = strings.t("android.settings.syncWithPc"),
         subtitle = strings.t("lanSync.sectionDesc"),
         summary = summary,
@@ -676,6 +691,7 @@ private fun SyncHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
 
 @Composable
 internal fun SettingsCategoryRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     summary: String? = null,
@@ -687,15 +703,13 @@ internal fun SettingsCategoryRow(
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
     val typography = MaterialTheme.typography
-    val summaryColor = when {
-        !summaryAccent -> colors.textMuted
-        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
-        else -> colors.accent
-    }
+    val accent = glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
+    val summaryColor = if (summaryAccent) accent else colors.textMuted
 
     if (material) {
         val scheme = MaterialTheme.colorScheme
         ListItem(
+            leadingContent = { Icon(icon, null, Modifier.size(22.dp), tint = scheme.primary) },
             headlineContent = {
                 Text(title, style = typography.bodyMedium, fontWeight = FontWeight.Medium)
             },
@@ -763,6 +777,7 @@ internal fun SettingsCategoryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = accent)
         Column(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -860,6 +875,9 @@ private fun PersonalizationSettingsPage(
             }
         },
     ) {
+        item(key = "pers:preview") {
+            ThemeDockPreview(themeDisplayName(theme, strings))
+        }
         when (selectedTab) {
             PersonalizationTab.Theme -> {
                 item(key = "pers:theme") {

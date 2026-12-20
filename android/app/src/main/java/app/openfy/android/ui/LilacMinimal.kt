@@ -830,11 +830,12 @@ internal fun minimalCheckboxColors(
 internal fun MinimalBottomBar(
     tab: Int,
     selectTab: (Int) -> Unit,
-    destinations: List<Pair<String, ImageVector>>,
     chromeSurface: State<Color>,
     chromeMuted: State<Color>,
     isTintedPage: Boolean
 ) {
+    val destinations = DockTab.entries
+    val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val darkColors = OpenfyTheme.darkColors
     val motion = LocalMotionUiConfig.current
@@ -907,7 +908,8 @@ internal fun MinimalBottomBar(
                 .then(slidingBarModifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            destinations.forEachIndexed { index, (label, icon) ->
+            destinations.forEachIndexed { index, destination ->
+                val label = strings.t(destination.labelKey)
                 val selected = tab == index
                 val itemColor = remember(selected, isTintedPage, activeInk, chromeMuted, colors.textMuted) {
                     ColorProducer {
@@ -918,7 +920,7 @@ internal fun MinimalBottomBar(
                         }
                     }
                 }
-                val iconPainter = rememberVectorPainter(icon)
+                val iconPainter = rememberVectorPainter(destination.icon(selected))
                 Box(
                     Modifier
                         .weight(1f)

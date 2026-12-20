@@ -38,9 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -1119,58 +1116,13 @@ internal fun ColorfulIntroOverlay(
                                         .padding(horizontal = 4.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    listOf(
-                                        Icons.Filled.Home to strings.t("nav.home"),
-                                        Icons.Filled.Search to strings.t("nav.search"),
-                                        Icons.Filled.LibraryMusic to strings.t("nav.library"),
-                                        Icons.Filled.Download to strings.t("nav.downloads"),
-                                    ).forEachIndexed { ti, (icon, label) ->
-                                        val active = ti == 0
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                                .clip(RoundedCornerShape(if (isMinimal) 0.dp else 999.dp))
-                                                .background(
-                                                    when {
-                                                        !active || isMinimal -> Color.Transparent
-                                                        isClay -> pal.well
-                                                        else -> pal.navIndicator
-                                                    },
-                                                )
-                                                .then(
-                                                    if (active && isClay) Modifier.border(1.dp, pal.clayBoundary, RoundedCornerShape(999.dp))
-                                                    else Modifier,
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (active && isMinimal) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopCenter)
-                                                        .fillMaxWidth(0.55f)
-                                                        .height(2.dp)
-                                                        .background(pal.accent),
-                                                )
-                                            }
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Icon(
-                                                    icon,
-                                                    contentDescription = null,
-                                                    tint = if (active) (if (isMinimal || isClay) pal.accent else pal.textStrong) else pal.textMuted,
-                                                    modifier = Modifier.size(15.dp),
-                                                )
-                                                Text(
-                                                    text = label,
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (active) (if (isMinimal || isClay) pal.accent else pal.textStrong) else pal.textMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
+                                    DockPreviewItems(
+                                        active = if (isMinimal || isClay) pal.accent else pal.textStrong,
+                                        inactive = pal.textMuted,
+                                        indicator = if (isClay) pal.well else pal.navIndicator,
+                                        minimal = isMinimal,
+                                        clayBorder = if (isClay) pal.clayBoundary else null,
+                                    )
                                 }
                             }
                         }

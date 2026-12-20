@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -109,6 +111,7 @@ internal fun TransitionsHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
         transitionsHubSummary(effects, strings)
     }
     SettingsCategoryRow(
+        icon = Icons.Rounded.GraphicEq,
         title = strings.t("settings.hub.transitionsTitle"),
         subtitle = strings.t("settings.hub.transitionsDesc"),
         summary = summary,

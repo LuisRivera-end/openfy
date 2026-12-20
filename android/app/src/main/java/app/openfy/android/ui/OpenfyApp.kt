@@ -179,14 +179,6 @@ import kotlin.math.abs
     ) {
     OpenfyTheme(theme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy) {
         val strings = LocalStrings.current
-    val dockDestinations = remember(strings) {
-        listOf(
-            strings.t("nav.home") to Icons.Default.Home,
-            strings.t("nav.search") to Icons.Default.Search,
-            strings.t("nav.library") to Icons.Default.LibraryMusic,
-            strings.t("nav.downloads") to Icons.Default.Download
-        )
-    }
     val colors = OpenfyTheme.colors
         val activity = LocalActivity.current
         LaunchedEffect(activity, colors.bg) { activity?.window?.decorView?.setBackgroundColor(colors.bg.toArgb()) }
@@ -661,7 +653,7 @@ import kotlin.math.abs
                             ) { expanded = true }
                         }
                     }
-                    MaterialDock(tab, vm::selectTab, dockDestinations)
+                    MaterialDock(tab, vm::selectTab)
                 }
                 return@bottom
             }
@@ -690,7 +682,6 @@ import kotlin.math.abs
                     MinimalBottomBar(
                         tab = tab,
                         selectTab = vm::selectTab,
-                        destinations = dockDestinations,
                         chromeSurface = animatedChromeSurface,
                         chromeMuted = animatedChromeMuted,
                         isTintedPage = isTintedPage
@@ -1410,13 +1401,6 @@ internal fun detailTopBarTargetFill(
     }
 }
 
-private val dockIcons = listOf(
-    Icons.Default.Home,
-    Icons.Default.Search,
-    Icons.Default.LibraryMusic,
-    Icons.Default.Download
-)
-
 @Composable private fun OpenfyBottomBar(
     tab: Int,
     selectTab: (Int) -> Unit,
@@ -1430,12 +1414,7 @@ private val dockIcons = listOf(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val dockLabels = listOf(
-        strings.t("nav.home"),
-        strings.t("nav.search"),
-        strings.t("nav.library"),
-        strings.t("nav.downloads")
-    )
+    val destinations = DockTab.entries
     val colors = OpenfyTheme.colors
     val motion = LocalMotionUiConfig.current
     val view = LocalView.current
@@ -1557,7 +1536,7 @@ private val dockIcons = listOf(
             val dragModifier = Modifier.motionDockTabDrag(
                 enabled = draggableIndicator,
                 tab = tab,
-                tabCount = dockIcons.size,
+                tabCount = destinations.size,
                 horizontalPadding = 6.dp,
                 layoutDirection = layoutDirection,
                 position = pillPosition,
@@ -1572,7 +1551,7 @@ private val dockIcons = listOf(
             val pillIndicatorModifier = if (liquidDroplet || slidingIndicator) {
                 Modifier.drawBehind {
                     val gapPx = tabGap.toPx()
-                    val count = dockIcons.size
+                    val count = destinations.size
                     val slotWidth = ((size.width - gapPx * (count - 1)) / count.toFloat()).coerceAtLeast(1f)
                     val pos = pillPosition.value.coerceIn(0f, (count - 1).toFloat())
                     val visualPos = if (this.layoutDirection == LayoutDirection.Rtl) (count - 1).toFloat() - pos else pos
@@ -1629,7 +1608,7 @@ private val dockIcons = listOf(
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (slidingClayIndicator) {
-                    val tabCount = dockIcons.size
+                    val tabCount = destinations.size
                     val innerWidth = (expandedWidth - 12.dp).coerceAtLeast(1.dp)
                     val slotWidth = ((innerWidth - tabGap * (tabCount - 1)) / tabCount).coerceAtLeast(1.dp)
                     Box(
@@ -1638,7 +1617,7 @@ private val dockIcons = listOf(
                             .fillMaxHeight()
                             .graphicsLayer {
                                 val stepPx = size.width + tabGap.toPx()
-                                val pos = pillPosition.value.coerceIn(0f, dockIcons.lastIndex.toFloat())
+                                val pos = pillPosition.value.coerceIn(0f, destinations.lastIndex.toFloat())
                                 val dirSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
                                 translationX = dirSign * pos * stepPx
                             }
@@ -1670,9 +1649,10 @@ private val dockIcons = listOf(
                     horizontalArrangement = Arrangement.spacedBy(tabGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    dockIcons.forEachIndexed { index, icon ->
-                        val label = dockLabels[index]
+                    destinations.forEachIndexed { index, destination ->
+                        val label = strings.t(destination.labelKey)
                         val selected = tab == index
+                        val icon = destination.icon(selected)
                         val unselectedTint = if (clayDock) dockColors.textMuted else if (isTintedPage) mutedColor.value else colors.textMuted
                         val iconTint = if (selected) selectedIconTint else unselectedTint
                         val labelTint = if (selected) selectedLabelTint else unselectedTint
@@ -1787,7 +1767,8 @@ private val dockIcons = listOf(
                                     label,
                                     color = labelTint,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1813,8 +1794,8 @@ private val dockIcons = listOf(
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                    val currentIcon = dockIcons[tab.coerceIn(0, dockIcons.lastIndex)]
-                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (clayDock) dockColors.accent else selectedIconTint)
+                    val current = destinations[tab.coerceIn(0, destinations.lastIndex)]
+                    Icon(current.icon(true), contentDescription = strings.t(current.labelKey), modifier = Modifier.size(24.dp), tint = selectedIconTint)
                 }
             }
         }

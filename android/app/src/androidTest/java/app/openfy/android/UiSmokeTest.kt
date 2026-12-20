@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
@@ -55,10 +56,12 @@ class UiSmokeTest {
         }
     }
     @get:Rule(order = 1) val compose=createAndroidComposeRule<MainActivity>()
-    private fun capture(name: String) {
+    private fun capture(name: String, composeRoot: Boolean = false) {
         compose.waitForIdle()
         val directory=File(compose.activity.filesDir,"qa").apply { mkdirs() }
-        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let { bitmap ->
+        val screenshot = if (composeRoot) compose.onRoot().captureToImage().asAndroidBitmap()
+            else InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        screenshot.let { bitmap ->
             File(directory,"$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }; bitmap.recycle()
         }
     }
@@ -110,6 +113,36 @@ class UiSmokeTest {
             inst.removeMonitor(monitor)
         }
     }
+    @Test fun dockSelectionAndPersonalizationPreview() {
+        // Finish the transition on the Compose clock before reading the rendered window.
+        fun capturePage(name: String) {
+            compose.mainClock.advanceTimeBy(500)
+            capture(name, composeRoot = true)
+        }
+        val selectable = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)
+        for (label in listOf("Inicio", "Buscar", "Biblioteca", "Descargas")) {
+            val tab = hasText(label) and selectable
+            compose.waitUntil(10000) { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(tab).assertIsDisplayed().performClick()
+            compose.onNode(tab).assertIsSelected()
+            capture("dock-$label")
+        }
+        compose.onNodeWithContentDescription("Ajustes").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Personalización").fetchSemanticsNodes().isNotEmpty() }
+        capturePage("dock-settings")
+        compose.onNodeWithText("Personalización").performScrollTo().performClick()
+        val preview = hasContentDescription("Vista previa en ", substring = true)
+        compose.waitUntil(5000) { compose.onAllNodes(preview).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(preview).assertIsDisplayed().assertHasNoClickAction()
+        capturePage("dock-preview")
+        compose.onNodeWithText("Fuente").performClick()
+        compose.onNode(preview).assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Personalización").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNode(hasText("Descargas") and selectable).assertIsSelected()
+    }
+
     @Test fun nativeNavigationSettingsAndPlaylistCreation() {
         compose.waitForIdle()
         compose.onAllNodesWithText("Inicio",useUnmergedTree=true).onFirst().assertExists()
