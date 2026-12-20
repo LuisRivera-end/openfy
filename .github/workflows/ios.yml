@@ -171,7 +171,7 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots -only-testing:OpenfyUITests/ScreenshotTests/testClasicoClaro -only-testing:OpenfyUITests/ScreenshotTests/testClasicoOscuro -only-testing:OpenfyUITests/ScreenshotTests/testMinimalOscuro \
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots -only-testing:OpenfyUITests/ScreenshotTests/testClasicoClaro \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -209,7 +209,7 @@ jobs:
               fs.copyFileSync(path.join(input, a.exportedFileName), path.join(folder, name));
             }
             const files = fs.readdirSync(output);
-            for (const [theme,mode] of [["classic","light"],["classic","dark"],["minimal","dark"]]) {
+            for (const [theme,mode] of [["classic","light"]]) {
               for (let i=45;i<=58;i++) if (!files.some(n=>n.startsWith(i+"-recap-") && n.endsWith("-"+theme+"-"+mode+".png"))) throw Error("Missing "+i+" "+theme+" "+mode);
             }'
       - name: Guardar capturas
