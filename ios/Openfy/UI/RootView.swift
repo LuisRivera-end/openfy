@@ -58,7 +58,7 @@ struct RootView: View {
                 tabStack(for: .home, path: $homePath) {
                     HomeView(
                         onOpenSearch: { selectTab(.search) },
-                        onOpenSettings: { openSettings(in: .home) }
+                        onOpenSettings: { push(OpenfyShellRoute.settings, in: .home) }
                     )
                 }
             }
@@ -110,7 +110,12 @@ struct RootView: View {
             }
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .fullScreenCover(isPresented: $isPlayerPresented) {
-            PlayerView(makeDetail: resolveDetail)
+            PlayerView(onOpenDetail: { target in
+                // Reveal the active tab's destination and its existing playback controls together.
+                guard isPlayerPresented else { return }
+                push(target, in: selectedTab)
+                isPlayerPresented = false
+            })
                 .interactiveDismissDisabled()
                 .preferredColorScheme(.dark)
                 .tint(colors.accentText)
@@ -243,7 +248,7 @@ struct RootView: View {
                     tab: tab,
                     title: tab.title,
                     isCompact: headerCompactByTab[tab, default: false],
-                    onOpenSettings: { openSettings(in: tab) }
+                    onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )
             }
             .aboveOpenfyDock()
@@ -319,16 +324,16 @@ struct RootView: View {
         scrollResetTokens[tab, default: 0] += 1
     }
 
-    private func openSettings(in tab: OpenfyTab) {
+    private func push(_ destination: some Hashable, in tab: OpenfyTab) {
         switch tab {
         case .home:
-            homePath.append(OpenfyShellRoute.settings)
+            homePath.append(destination)
         case .search:
-            searchPath.append(OpenfyShellRoute.settings)
+            searchPath.append(destination)
         case .library:
-            libraryPath.append(OpenfyShellRoute.settings)
+            libraryPath.append(destination)
         case .downloads:
-            downloadsPath.append(OpenfyShellRoute.settings)
+            downloadsPath.append(destination)
         }
     }
 

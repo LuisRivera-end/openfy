@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct PlayerView: View {
-    var makeDetail: (@MainActor (DetailModel.Target) -> DetailModel)? = nil
+    let onOpenDetail: (DetailModel.Target) -> Void
     var onOpenBigPicture: (() -> Void)? = nil
     var initialBigPicture: Bool = false
     var initialBigPictureStyle: BigPictureStyle? = nil
@@ -20,7 +20,7 @@ struct PlayerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var mode: Mode = .art
-    @State private var navigationPath: [DetailModel.Target] = []
+    @State private var pendingBigPictureDetail: DetailModel.Target?
     @State private var showOptionsMenu = false
     @State private var menuPage: MenuPage = .main
     @State private var pendingSheetAction: PendingSheetAction?
@@ -89,7 +89,7 @@ struct PlayerView: View {
     private var replacesInfo: Bool { scene != nil && !reduceMotion }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
+        NavigationStack {
             GeometryReader { proxy in
                 if let track = playback.current {
                     let target = actionTarget(track)
@@ -140,13 +140,6 @@ struct PlayerView: View {
                 && !bigPictureHasOverlay
             )
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: DetailModel.Target.self) { destination in
-                if let makeDetail {
-                    DetailView(model: makeDetail(destination))
-                        .environment(\.openfyColors, colors)
-                        .toolbar(.visible, for: .navigationBar)
-                }
-            }
         }
         .sheet(isPresented: $showOptionsMenu, onDismiss: performPendingSheetAction) {
             if let track = playback.current {
@@ -181,9 +174,16 @@ struct PlayerView: View {
         } message: {
             Text(actionError ?? "")
         }
-        .fullScreenCover(isPresented: $showBigPicture) {
+        .fullScreenCover(isPresented: $showBigPicture, onDismiss: {
+            guard let target = pendingBigPictureDetail else { return }
+            pendingBigPictureDetail = nil
+            onOpenDetail(target)
+        }) {
             BigPictureView(
-                makeDetail: makeDetail,
+                onOpenDetail: { target in
+                    pendingBigPictureDetail = target
+                    showBigPicture = false
+                },
                 onDismiss: { showBigPicture = false },
                 initialStyle: initialBigPictureStyle,
                 fixtureLyrics: fixtureBigPictureLyrics,
@@ -198,7 +198,7 @@ struct PlayerView: View {
             }
         }
         .onChange(of: musicVideo.presentationID) { _, _ in
-            navigationPath.removeAll()
+            pendingBigPictureDetail = nil
             mode = .art
         }
         .onChange(of: musicVideo.isEnabled) { _, enabled in
@@ -455,7 +455,7 @@ struct PlayerView: View {
 
     @ViewBuilder
     private func artworkStage(_ track: Track) -> some View {
-        if musicVideo.isEnabled && !showBigPicture && navigationPath.isEmpty && !track.isLocal {
+        if musicVideo.isEnabled && !showBigPicture && !track.isLocal {
             MusicVideoStage()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -558,13 +558,13 @@ struct PlayerView: View {
     @ViewBuilder
     private func artistLinksRow(track: Track, target: SongActionTarget) -> some View {
         let refs = artistRefs(target)
-        if makeDetail != nil, refs.count > 1 {
+        if refs.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(Array(refs.enumerated()), id: \.offset) { index, ref in
                         if let id = ref.id, !id.isEmpty {
                             Button {
-                                navigationPath.append(.artist(id: id, name: ref.name))
+                                onOpenDetail(.artist(id: id, name: ref.name))
                             } label: {
                                 HStack(spacing: 2) {
                                     Text(ref.name)
@@ -598,9 +598,9 @@ struct PlayerView: View {
             }
             .frame(height: Theme.Size.minTouchTarget)
             .padding(.vertical, -8)
-        } else if makeDetail != nil, let artist = target.artistTarget {
+        } else if let artist = target.artistTarget {
             Button {
-                navigationPath.append(artist)
+                onOpenDetail(artist)
             } label: {
                 HStack(spacing: 3) {
                     Text(track.artistLine)
@@ -857,7 +857,7 @@ struct PlayerView: View {
             items.append(contentsOf: downloadMenuItems(target: target))
         }
 
-        if makeDetail != nil, let album = target.albumTarget {
+        if let album = target.albumTarget {
             items.append(
                 OpenfySheetMenuItem(
                     id: "go-album",
@@ -869,31 +869,29 @@ struct PlayerView: View {
             )
         }
 
-        if makeDetail != nil {
-            let refs = artistRefs(target)
-            if refs.count > 1 {
-                items.append(
-                    OpenfySheetMenuItem(
-                        id: "go-artist",
-                        title: "Ir al artista",
-                        systemImage: "person.circle",
-                        hasSubmenu: true,
-                        dismissOnTap: false
-                    ) {
-                        menuPage = .artists
-                    }
-                )
-            } else if let artist = target.artistTarget {
-                items.append(
-                    OpenfySheetMenuItem(
-                        id: "go-artist",
-                        title: "Ir al artista",
-                        systemImage: "person.circle"
-                    ) {
-                        pendingSheetAction = .navigate(artist)
-                    }
-                )
-            }
+        let refs = artistRefs(target)
+        if refs.count > 1 {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "go-artist",
+                    title: "Ir al artista",
+                    systemImage: "person.circle",
+                    hasSubmenu: true,
+                    dismissOnTap: false
+                ) {
+                    menuPage = .artists
+                }
+            )
+        } else if let artist = target.artistTarget {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "go-artist",
+                    title: "Ir al artista",
+                    systemImage: "person.circle"
+                ) {
+                    pendingSheetAction = .navigate(artist)
+                }
+            )
         }
 
         items.append(
@@ -1106,7 +1104,7 @@ struct PlayerView: View {
         case .airPlay:
             AirPlayRoutePicker.present()
         case let .navigate(destination):
-            navigationPath.append(destination)
+            onOpenDetail(destination)
         }
     }
 

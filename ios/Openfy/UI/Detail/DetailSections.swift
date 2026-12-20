@@ -366,22 +366,11 @@ struct DetailNavigationBarChrome: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isTransparentHero {
-            content
-                .toolbarBackground(Color.clear, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(isAlwaysDark ? .dark : .light, for: .navigationBar)
-        } else if isAlwaysDark {
-            content
-                .toolbarBackground(AnyShapeStyle(colors.bg), for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(.dark, for: .navigationBar)
-        } else {
-            content
-                .toolbarBackground(AnyShapeStyle(colors.bg), for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(colors.isDark ? .dark : .light, for: .navigationBar)
-        }
+        // Keep the scroll view alive when a hero moves behind the navigation bar.
+        content
+            .toolbarBackground(isTransparentHero ? Color.clear : colors.bg, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(isAlwaysDark || colors.isDark ? .dark : .light, for: .navigationBar)
     }
 }
 

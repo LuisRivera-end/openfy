@@ -18,6 +18,7 @@ struct ArtistDetailPage: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var artistTheme: ArtistThemeColors = ArtistTheme.neutral
+    @State private var isHeaderScrolled = false
     @State private var showBiographySheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
@@ -85,7 +86,7 @@ struct ArtistDetailPage: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
-                    artistHeader(colors: active, viewportWidth: viewportWidth)
+                    artistHeader(colors: active, viewportWidth: viewportWidth, topInset: proxy.safeAreaInsets.top)
 
                     if model.isLoading && !model.hasLoaded {
                         DetailLoadingSkeleton(kind: .artist)
@@ -103,8 +104,8 @@ struct ArtistDetailPage: View {
                 .accessibilityIdentifier("openfy.artist.content")
             }
             .clipped()
+            .ignoresSafeArea(edges: .top)
         }
-        .ignoresSafeArea(edges: .top)
         .background {
             artistPageBackground(colors: active)
                 .ignoresSafeArea()
@@ -114,7 +115,7 @@ struct ArtistDetailPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(DetailNavigationBarChrome(
             colors: active,
-            isTransparentHero: true,
+            isTransparentHero: !isHeaderScrolled && !reduceTransparency,
             isAlwaysDark: true,
             reduceTransparency: reduceTransparency
         ))
@@ -209,7 +210,7 @@ struct ArtistDetailPage: View {
 
     // MARK: - Artist Header (Wide Faded Banner or Portrait, Centered Name, Circular Actions)
 
-    private func artistHeader(colors active: OpenfyColors, viewportWidth: CGFloat) -> some View {
+    private func artistHeader(colors active: OpenfyColors, viewportWidth: CGFloat, topInset: CGFloat) -> some View {
         let usesWideBanner = !model.hasLoaded || model.banner != nil
         let baseFadeColor = active.style == .clay ? active.bg : artistTheme.baseColor
 
@@ -321,6 +322,11 @@ struct ArtistDetailPage: View {
                 .padding(.horizontal, OpenfyLayout.gutter)
                 .frame(width: viewportWidth, alignment: .center)
                 .accessibilityAddTraits(.isHeader)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.frame(in: .scrollView).minY <= topInset
+                } action: { underBar in
+                    isHeaderScrolled = underBar
+                }
 
             artistCircularActions(colors: active)
                 .padding(.horizontal, OpenfyLayout.gutter)
@@ -626,6 +632,7 @@ struct ArtistDetailPage: View {
                     .padding(.horizontal, OpenfyLayout.gutter)
                     .scrollTargetLayout()
                 }
+                .scrollClipDisabled()
                 .scrollTargetBehavior(.viewAligned)
                 .frame(width: viewportWidth)
             }
@@ -671,6 +678,7 @@ struct ArtistDetailPage: View {
                 .padding(.horizontal, OpenfyLayout.gutter)
                 .scrollTargetLayout()
             }
+            .scrollClipDisabled()
             .scrollTargetBehavior(.viewAligned)
             .frame(width: viewportWidth)
         }
