@@ -169,9 +169,6 @@ export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,
   function prepare(payload:RecapInitPayload,update=false){
     if(panel.sheet.open){pendingUpdate=payload;return}
     const gen=++generation
-    if(payload.summary.decemberDiscoveries?.topNew.length){
-      payload={...payload,summary:{...payload.summary,discoveries:payload.summary.decemberDiscoveries}}
-    }
     config=payload
     const {summary,safeArea}=payload,english=payload.locale==='en-US'
     const next=score(summary,english)

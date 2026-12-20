@@ -6,6 +6,7 @@
       "summary": "Tu Recap se convierte en una historia con la música que escuchaste.",
       "items": [
         { "type": "improved", "text": "Recorre tu año con tus canciones, artistas, discos y hábitos de escucha. Puedes ver las historias seguidas o saltar a tu favorita." },
+        { "type": "improved", "text": "Descubre cuál fue tu mayor obsesión o qué canción pusiste en bucle. Este año, tu Recap se actualiza con las escuchas hasta el 23 de diciembre inclusive." },
         { "type": "improved", "text": "Guarda una historia como imagen, GIF o vídeo con música. Elige entre dos tamaños de vídeo para guardar el Recap completo." }
       ]
     },

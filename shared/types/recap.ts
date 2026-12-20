@@ -24,6 +24,16 @@ export interface RecapHabits {
 }
 export interface RecapDiscoveries { newTracks: number; newArtists: number; topNew: RecapTrack[] }
 
+export interface RecapHighlight {
+  kind: 'loop' | 'obsession'
+  track: RecapTrack
+  plays: number
+  previousPlays: number
+  from: string
+  to: string
+  firstListenMs?: number
+}
+
 export interface RecapSong {
   key: string
   title: string
@@ -36,7 +46,7 @@ export interface RecapSong {
 export interface RecapSummary {
   soundtrack?: RecapSong[]
   artistTracks?: number
-  decemberDiscoveries?: RecapDiscoveries
+  highlight?: RecapHighlight
   version: 1
   periodId: RecapPeriodId
   kind: RecapKind
