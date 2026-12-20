@@ -50,6 +50,70 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    func testPlayerDetailNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotPlayerDetail",
+                               "-openfyTheme", "clay", "-openfyMode", "light",
+                               "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+
+        func tap(_ button: XCUIElement, line: UInt = #line) {
+            XCTAssertTrue(button.waitForExistence(timeout: 10), line: line)
+            XCTAssertTrue(button.isHittable, line: line)
+            button.tap()
+        }
+        let mini = app.buttons[ShellID.miniPlayer]
+        let search = app.buttons[ShellID.tabSearch]
+        let artist = app.staticTexts["openfy.artist.loadedTitle"]
+        let close = app.buttons["Cerrar reproductor"]
+        tap(search)
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        let originalSong = mini.label
+
+        func checkDock(_ name: String, line: UInt = #line) {
+            XCTAssertTrue(mini.waitForExistence(timeout: 8), line: line)
+            XCTAssertTrue(mini.isHittable, line: line)
+            XCTAssertEqual(mini.label, originalSong, line: line)
+            XCTAssertTrue(app.buttons["\(ShellID.miniPlayer).playPause"].isHittable, line: line)
+            XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            XCTAssertFalse(close.exists, line: line)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        tap(mini)
+        tap(app.buttons["Ir al artista Caminantes"])
+        XCTAssertTrue(artist.waitForExistence(timeout: 10))
+        checkDock("59-artista-reproductor")
+        app.swipeUp()
+        checkDock("60-artista-canciones")
+        app.swipeUp()
+        checkDock("61-artista-discografia")
+        tap(mini)
+        tap(close)
+        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        tap(app.navigationBars.buttons.firstMatch)
+        XCTAssertTrue(app.searchFields["openfy.search.field"].waitForExistence(timeout: 8))
+        XCTAssertFalse(artist.exists)
+        XCTAssertTrue(search.isSelected)
+
+        tap(mini)
+        tap(app.buttons["Opciones de la canción"])
+        tap(app.buttons["Ir al álbum"])
+        XCTAssertTrue(app.staticTexts["openfy.album.loadedTitle"].waitForExistence(timeout: 10))
+        checkDock("62-album-reproductor")
+
+        tap(mini)
+        tap(app.buttons["Big Picture"])
+        tap(app.buttons["Ir al artista Caminantes, Valeria"])
+        XCTAssertTrue(artist.waitForExistence(timeout: 10))
+        checkDock("63-artista-big-picture")
+    }
+
     func testPlayerRotation() {
         let app = XCUIApplication()
         let device = XCUIDevice.shared

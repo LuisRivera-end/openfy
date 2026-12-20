@@ -5,7 +5,7 @@ import UIKit
 /// portrait and landscape orientations, auto-hiding controls, motion artwork, gestures,
 /// and integration hooks for screenshot fixtures and Phase 7 music video playback.
 struct BigPictureView: View {
-    var makeDetail: (@MainActor (DetailModel.Target) -> DetailModel)? = nil
+    let onOpenDetail: (DetailModel.Target) -> Void
     var onDismiss: (() -> Void)? = nil
     /// Optional style override for screenshot fixtures or deep links; defaults to `@AppStorage("openfy.bigPictureStyle")`.
     var initialStyle: BigPictureStyle? = nil
@@ -62,7 +62,6 @@ struct BigPictureView: View {
     @State private var playlistTarget: SongActionTarget?
     @State private var shareTarget: BigPictureShareItem?
     @State private var showEqualizer = false
-    @State private var detailDestination: BigPictureDetailItem?
     @State private var actionError: String?
     @State private var favoriteChanges = 0
 
@@ -112,7 +111,7 @@ struct BigPictureView: View {
     }
 
     private var hasPresentedOverlay: Bool {
-        showQueueSheet || showOptionsMenu || playlistTarget != nil || shareTarget != nil || showEqualizer || detailDestination != nil
+        showQueueSheet || showOptionsMenu || playlistTarget != nil || shareTarget != nil || showEqualizer
     }
 
     private var effectiveIdle: Bool {
@@ -175,7 +174,6 @@ struct BigPictureView: View {
             onOverlayChange?(false)
         }
         .onChange(of: musicVideo.presentationID) { _, _ in
-            detailDestination = nil
             bumpControlsActivity()
         }
         .onChange(of: hasPresentedOverlay) { _, presented in
@@ -286,20 +284,6 @@ struct BigPictureView: View {
             }
             .environment(\.openfyColors, colors)
             .tint(colors.accentText)
-        }
-        .sheet(item: $detailDestination) { item in
-            if let makeDetail {
-                NavigationStack {
-                    DetailView(model: makeDetail(item.target))
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cerrar") { detailDestination = nil }
-                            }
-                        }
-                }
-                .environment(\.openfyColors, colors)
-                .tint(colors.accentText)
-            }
         }
         .alert("No se pudo guardar", isPresented: Binding(
             get: { actionError != nil },
@@ -632,10 +616,10 @@ struct BigPictureView: View {
                     duration: playback.duration,
                     isIdle: idle,
                     reducedMotion: !allowMotion,
-                    onOpenArtist: makeDetail == nil ? nil : target.artistTarget.map { artist in
+                    onOpenArtist: target.artistTarget.map { artist in
                         {
                             bumpControlsActivity()
-                            detailDestination = BigPictureDetailItem(target: artist)
+                            onOpenDetail(artist)
                         }
                     },
                     onToggleFavorite: {
@@ -895,10 +879,10 @@ struct BigPictureView: View {
                     .multilineTextAlignment(.leading)
 
                 if !track.artistLine.isEmpty {
-                    if makeDetail != nil, let artist = target.artistTarget {
+                    if let artist = target.artistTarget {
                         Button {
                             bumpControlsActivity()
-                            detailDestination = BigPictureDetailItem(target: artist)
+                            onOpenDetail(artist)
                         } label: {
                             HStack(spacing: 3) {
                                 Text(track.artistLine)
@@ -1294,7 +1278,7 @@ struct BigPictureView: View {
             items.append(contentsOf: downloadMenuItems(target: target))
         }
 
-        if makeDetail != nil, let album = target.albumTarget {
+        if let album = target.albumTarget {
             items.append(
                 OpenfySheetMenuItem(
                     id: "go-album",
@@ -1306,31 +1290,29 @@ struct BigPictureView: View {
             )
         }
 
-        if makeDetail != nil {
-            let refs = artistRefs(target)
-            if refs.count > 1 {
-                items.append(
-                    OpenfySheetMenuItem(
-                        id: "go-artist",
-                        title: "Ir al artista",
-                        systemImage: "person.circle",
-                        hasSubmenu: true,
-                        dismissOnTap: false
-                    ) {
-                        menuPage = .artists
-                    }
-                )
-            } else if let artist = target.artistTarget {
-                items.append(
-                    OpenfySheetMenuItem(
-                        id: "go-artist",
-                        title: "Ir al artista",
-                        systemImage: "person.circle"
-                    ) {
-                        pendingSheetAction = .navigate(artist)
-                    }
-                )
-            }
+        let refs = artistRefs(target)
+        if refs.count > 1 {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "go-artist",
+                    title: "Ir al artista",
+                    systemImage: "person.circle",
+                    hasSubmenu: true,
+                    dismissOnTap: false
+                ) {
+                    menuPage = .artists
+                }
+            )
+        } else if let artist = target.artistTarget {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "go-artist",
+                    title: "Ir al artista",
+                    systemImage: "person.circle"
+                ) {
+                    pendingSheetAction = .navigate(artist)
+                }
+            )
         }
 
         items.append(
@@ -1538,7 +1520,7 @@ struct BigPictureView: View {
         case .airPlay:
             AirPlayRoutePicker.present()
         case let .navigate(destination):
-            detailDestination = BigPictureDetailItem(target: destination)
+            onOpenDetail(destination)
         }
     }
 
@@ -1745,15 +1727,4 @@ private struct BigPictureShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-private struct BigPictureDetailItem: Identifiable {
-    let target: DetailModel.Target
-
-    var id: String {
-        switch target {
-        case let .album(id, _): return "album:\(id)"
-        case let .artist(id, _): return "artist:\(id)"
-        }
-    }
 }

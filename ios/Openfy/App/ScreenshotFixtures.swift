@@ -293,15 +293,22 @@ final class ScreenshotFixtures {
             let collections = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotCollections")
             let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
             let recap = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotRecap")
-            let localCovers = longTitle || recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
+            let playerDetail = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotPlayerDetail")
+            let localCovers = playerDetail || longTitle || recap || collections || ProcessInfo.processInfo.arguments.contains("-openfyScreenshotFavorites")
             if localCovers { ScreenshotFixtureImages.registerIfNeeded() }
             for (index, item) in catalog.enumerated() {
                 let artwork = localCovers || item.2 == "dQw4w9WgXcQ"
                     ? (index.isMultiple(of: 2) ? Self.wideAlbumCoverURL : Self.wideAvatarURL)
                     : "https://i.ytimg.com/vi/\(item.2)/hqdefault.jpg"
+                let credits = playerDetail && index == 0 ? [
+                    YouTubeArtistRef(id: Self.wideArtistId, name: "Caminantes"),
+                    YouTubeArtistRef(id: "fixture-guest", name: "Valeria"),
+                ] : nil
                 let song = YouTubeSong(
-                    videoId: item.2, title: item.0, artists: [item.1],
-                    album: (collections || recap) ? item.0 : "Favoritas", artwork: artwork, duration: 210 + Double(index)
+                    videoId: item.2, title: item.0, artists: credits?.map(\.name) ?? [item.1],
+                    album: credits != nil ? Self.albumTitle : ((collections || recap) ? item.0 : "Favoritas"),
+                    artwork: artwork, duration: 210 + Double(index),
+                    artistRefs: credits, albumId: credits != nil ? Self.albumId : nil
                 )
                 let record = try library.saveRemote(song)
                 if index % 3 == 0 { try library.toggleFavorite(id: record.id) }
