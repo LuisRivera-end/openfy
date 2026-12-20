@@ -129,10 +129,17 @@ struct OpenfySettingsGearButton: View {
         Button(action: action) {
             iconBadge
                 .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .overlay(alignment: .topTrailing) {
+                    if IOSUpdateCenter.shared.update != nil {
+                        Circle().fill(colors.accent).frame(width: 10, height: 10)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Ajustes")
+        .accessibilityValue(IOSUpdateCenter.shared.update == nil ? Text("") : Text("Actualización disponible"))
         .accessibilityIdentifier(OpenfyShellIdentifiers.settingsButton(for: tab))
     }
 

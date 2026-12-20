@@ -74,6 +74,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         LSRequiresIPhoneOS: true
+        LSApplicationQueriesSchemes: [altstore-classic, sidestore]
         UIBackgroundModes: [audio]
         NSAppTransportSecurity:
           NSExceptionDomains:

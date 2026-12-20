@@ -205,6 +205,15 @@ struct SettingsView: View {
                 }
 
                 settingsSection("Acerca de") {
+                    NavigationLink {
+                        GitHubUpdatesView()
+                            .aboveOpenfyDock()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Actualizaciones de GitHub", description: IOSUpdateCenter.shared.status,
+                                    icon: "arrow.down.circle")
+                    }
+                    .accessibilityIdentifier("openfy.settings.updates")
                     Button { showAudioTest = true } label: {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
                     }

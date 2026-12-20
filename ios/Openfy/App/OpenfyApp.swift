@@ -129,6 +129,13 @@ struct OpenfyApp: App {
                     .environmentObject(services.home)
                     .environmentObject(services.sync)
                     .environmentObject(services.spotifyImporter)
+                    .task(id: scenePhase) {
+                        guard scenePhase == .active, !ScreenshotFixtures.active,
+                              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+                        // Keep the release check out of the launch and playback paths.
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        await IOSUpdateCenter.shared.check(automatic: true)
+                    }
             }
             .defaultAppStorage(services.preferencesDefaults)
         }
