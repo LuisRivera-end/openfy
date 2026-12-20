@@ -256,6 +256,12 @@ enum MixScene {
         frameFor(.pair, true, elapsed, duration, slot, stage, width)
     }
 
+    static func beamIntensity(_ elapsed: Double, _ duration: Double) -> Double {
+        let phase = phaseSeconds(duration)
+        guard phase > 0, elapsed.isFinite else { return 0 }
+        return smoothStep(clamp(min(elapsed, duration - elapsed) / phase))
+    }
+
     static func frameFor(_ arrangement: Arrangement, _ portrait: Bool, _ elapsed: Double, _ d: Double,
                          _ slot: Box, _ stage: Box, _ width: Double) -> State {
         guard d.isFinite, d > 0 else {
@@ -296,10 +302,9 @@ enum MixScene {
             incomingOpacity = mix(inDim, 1, u)
         }
 
-        let beams = e > 0 ? clamp(min(t / e, (d - t) / e)) : 0
         let captions = e > 0 ? clamp(min((t - 0.4 * e) / (0.6 * e), (growStart - t) / (0.3 * e))) : 0
         return State(outgoing: outgoing, outgoingOpacity: outgoingOpacity, incoming: incoming,
-                     incomingOpacity: incomingOpacity, beams: smoothStep(beams), captions: captions,
+                     incomingOpacity: incomingOpacity, beams: beamIntensity(t, d), captions: captions,
                      fader: unit(t, 0, exitStart), outgoingGain: outGain, incomingGain: inGain)
     }
 
