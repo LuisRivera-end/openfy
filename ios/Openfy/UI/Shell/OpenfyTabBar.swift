@@ -68,34 +68,27 @@ struct OpenfyTabBar: View {
     private var showsLabels: Bool { !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        // Keep both sets of controls alive across rapid direction changes. Only
-        // the destination participates in accessibility and hit testing.
         ZStack {
-            HStack(spacing: 2) {
-                ForEach(OpenfyTab.allCases) { tab in
-                    tabButton(for: tab)
+            if isCompact {
+                Button(action: onExpand) {
+                    Image(systemName: selectedTab.selectedIcon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(selectedForeground)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mostrar pestañas")
+                .accessibilityValue(selectedTab.title)
+                .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(OpenfyTab.allCases) { tab in
+                        tabButton(for: tab)
+                    }
+                }
+                .padding(4)
             }
-            .padding(4)
-            .frame(minWidth: 0, maxWidth: .infinity)
-            .opacity(isCompact ? 0 : 1)
-            .allowsHitTesting(!isCompact)
-            .accessibilityHidden(isCompact)
-
-            Button(action: onExpand) {
-                Image(systemName: selectedTab.selectedIcon)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(selectedForeground)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Mostrar pestañas")
-            .accessibilityValue(selectedTab.title)
-            .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
-            .opacity(isCompact ? 1 : 0)
-            .allowsHitTesting(isCompact)
-            .accessibilityHidden(!isCompact)
         }
         .frame(maxWidth: .infinity)
         .frame(height: OpenfyShellMetrics.tabBarHeight)
