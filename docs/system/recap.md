@@ -12,6 +12,7 @@ Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tab
 
 - **Días:** los días naturales se delimitan en `America/Mexico_City`, igual que las estadísticas de [telemetry.md](telemetry.md).
 - **Temporada:** `YYYY` cubre del 1 de diciembre de `YYYY-1` al 30 de noviembre de `YYYY`. Está disponible desde el 1 de diciembre de `YYYY`.
+- **Excepción de 2026.** Se puede abrir desde el 1 de diciembre y sigue incorporando escuchas hasta el 23 de diciembre de 2026 inclusive, en hora de Ciudad de México. A las 00:00 del día 24 termina el período. La temporada 2027 conserva sus fechas habituales, del 1 de diciembre de 2026 al 30 de noviembre de 2027. Los 23 días compartidos cuentan una vez en cada temporada. El límite también se aplica a quienes empezaron a escuchar en diciembre.
 - **Meses:** `YYYY-MM` se sigue calculando y responde en la API, pero la lista y las historias de la interfaz solo ofrecen temporadas anuales.
 - **Parcial:** un período es `partial` solo cuando los datos empiezan después de su inicio (el historial no cubre toda la temporada). Que la temporada siga en curso no la marca como parcial.
 - **Umbral:** un período solo tiene resumen si cumple al menos 3 días activos, 30 minutos de escucha y 5 canciones distintas.
@@ -54,7 +55,10 @@ El resumen de cada usuario aporta los temas principales y una selección acotada
 
 - Las dos primeras historias usan fragmentos distintos de una canción de apertura. La tercera y cuarta reproducen el tema principal.
 - Las historias de artistas eligen otro tema del artista principal cuando hay uno disponible. Las de álbumes usan una pista del álbum destacado. Las siguientes buscan música del género favorito y varían los temas según el historial.
-- Cuando hay descubrimientos en diciembre, la historia 13 usa ese mes y su canción nueva más escuchada. El campo opcional «decemberDiscoveries» se calcula por separado y no altera los totales de la temporada que cerró en noviembre. Sin ese dato se conservan las reglas anuales de descubrimientos. El cierre vuelve a la canción principal desde otro punto.
+- La historia 13 conserva el identificador `discoveries`. El campo opcional `highlight` lleva la canción ganadora, su portada, el intervalo y los recuentos. Suena esa canción incluso si queda fuera de los cinco primeros puestos. El cierre vuelve a la canción principal desde otro punto.
+  - **Tu canción en bucle** tiene prioridad a partir de tres reproducciones válidas seguidas. Se ordenan las sesiones reales por hora de inicio. Si llegó a sonar otro tema, incluso brevemente, la racha termina. Gana la racha más larga y, en empate, la primera en alcanzar el récord. Los totales diarios por sí solos no prueban el orden.
+  - **Tu mayor obsesión** compara las reproducciones de siete días con las de los siete anteriores. Las dos semanas deben caber en el historial de la temporada, sin contar días futuros. Gana el mayor aumento positivo. En empate se elige el mayor recuento reciente, luego el final más temprano y por último la clave de la canción. Si la primera sesión registrada duró entre 1 y menos de 30 segundos, fue anterior a la semana ganadora y no contó como reproducción, la animación muestra esa escucha breve.
+  - Si no hay una racha ni un aumento comprobable, se mantienen los descubrimientos anuales cuando hay historial previo. En caso contrario se omite la historia.
 - Cada cliente usa su reproductor de audio y las reglas locales de conexión y descargas. El mensaje «slideChanged» incluye la posición relativa del fragmento en milésimas y el desplazamiento en milisegundos dentro de la historia.
 
 ### Descargas

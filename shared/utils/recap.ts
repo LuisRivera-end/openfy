@@ -1,6 +1,6 @@
 import type { LibraryItem } from '../types/music'
 import type { ListeningSession } from '../types/telemetry'
-import type { RecapGroup, RecapKind, RecapPeriodId, RecapSummary, RecapTrack } from '../types/recap'
+import type { RecapGroup, RecapHighlight, RecapKind, RecapPeriodId, RecapSummary, RecapTrack } from '../types/recap'
 import { LISTENING_TIMEZONE, listeningDay } from './telemetry'
 import { playbackKey } from './playback'
 
@@ -19,12 +19,12 @@ export type RecapResolver = (key: string) => RecapTrackMeta | null
 const periodPattern = /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/
 export function isRecapPeriodId(value: string): value is RecapPeriodId { return periodPattern.test(value) }
 
-/** A year is the annual season: December 1 of YYYY-1 through November 30 of YYYY. */
+/** A year is the annual season: December 1 of YYYY-1 through November 30 of YYYY, extended once through December 23 in 2026. */
 export function periodBounds(periodId: RecapPeriodId): { kind: RecapKind; from: string; to: string } {
   const match = periodPattern.exec(periodId)
   if (!match) throw new Error('Período de resumen no válido.')
   const [, year, month] = match
-  if (!month) return { kind: 'year', from: `${Number(year) - 1}-12-01`, to: `${year}-11-30` }
+  if (!month) return { kind: 'year', from: `${Number(year) - 1}-12-01`, to: year === '2026' ? '2026-12-23' : `${year}-11-30` }
   const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
   return { kind: 'month', from: `${year}-${month}-01`, to: `${year}-${month}-${String(last).padStart(2, '0')}` }
 }
@@ -60,7 +60,13 @@ export function meetsThreshold(totals: RecapTotalsLite) {
 /** Every period (closed months, December-onward years) that currently qualifies, newest first. */
 export function availablePeriods(sessions: readonly ListeningSession[], now = Date.now()) {
   const months = new Set<string>(); const seasons = new Set<string>()
-  for (const session of sessions) for (const [day, ms] of Object.entries(session.days)) if (ms > 0) { months.add(day.slice(0, 7)); seasons.add(seasonOf(day)) }
+  for (const session of sessions) for (const [day, ms] of Object.entries(session.days)) {
+    if (ms <= 0) continue
+    months.add(day.slice(0, 7))
+    seasons.add(seasonOf(day))
+    // The extended season overlaps the normal opening of 2027.
+    if (day >= '2026-12-01' && day <= '2026-12-23') seasons.add('2026')
+  }
   const candidates = new Set<string>([...months, ...seasons])
   const first = firstListeningDay(sessions)
   return [...candidates].filter(id => isPeriodAvailable(id, now)).map(id => {
@@ -98,6 +104,67 @@ function byListening<T extends { listenedMs: number; plays?: number }>(name: (va
   return (a: T, b: T) => b.listenedMs - a.listenedMs || (b.plays || 0) - (a.plays || 0) || name(a).localeCompare(name(b), 'es') || key(a).localeCompare(key(b))
 }
 const argmax = (values: number[]) => values.some(value => value > 0) ? values.indexOf(Math.max(...values)) : null
+
+/** Rank real consecutive plays first, then the largest gain over the preceding seven days. */
+function annualHighlight(sessions: readonly ListeningSession[], tracks: RecapTrack[], first: Map<string, string>,
+  from: string, to: string, now: number): RecapHighlight | undefined {
+  const byKey = new Map(tracks.map(track => [track.key, track]))
+  const firstDay = [...first.values()].sort()[0]
+  if (!firstDay || !tracks.length) return
+  const dayIndex = (day: string) => Date.parse(day) / 86400000
+  const date = (day: number) => new Date(day * 86400000).toISOString().slice(0, 10)
+  const end = Math.min(dayIndex(to), dayIndex(listeningDay(now)))
+  const earliest = Math.max(dayIndex(from), dayIndex(firstDay))
+  const daily = new Map<string, Map<number, number>>()
+  const initial = new Map<string, ListeningSession>()
+  let best: RecapHighlight | undefined
+  let runKey = '', runFrom = '', count = 0
+  const events = sessions.filter(s => Object.entries(s.days).some(([day, ms]) => ms > 0 && inRange(day, from, to))
+      || (s.qualifiedAt !== null && inRange(listeningDay(s.qualifiedAt), from, to)))
+    .map(session => ({ session, key: playbackKey(session.entry) }))
+    .sort((a, b) => a.session.startedAt - b.session.startedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  for (const { session, key } of events) {
+    if (!initial.has(key)) initial.set(key, session)
+    // A skipped different track still interrupts a run.
+    if (runKey !== key) { runKey = key; count = 0 }
+    const track = byKey.get(key)
+    if (!track || session.qualifiedAt === null) continue
+    const day = listeningDay(session.qualifiedAt)
+    const n = dayIndex(day)
+    if (n < earliest || n > end) continue
+    const counts = daily.get(key) ?? new Map<number, number>()
+    counts.set(n, (counts.get(n) ?? 0) + 1)
+    daily.set(key, counts)
+    if (!count) runFrom = day
+    count++
+    if (count >= 3 && count > (best?.plays ?? 0)) {
+      best = { kind: 'loop', track, plays: count, previousPlays: 0, from: runFrom, to: day }
+    }
+  }
+  if (best || end < earliest + 13) return best
+  for (const [key, counts] of daily) {
+    let plays = 0, previousPlays = 0
+    const days = [...counts.keys()]
+    const last = Math.min(Math.max(...days) + 6, end)
+    for (let i = Math.min(...days); i <= last; i++) {
+      const outgoing = counts.get(i - 7) ?? 0
+      plays += (counts.get(i) ?? 0) - outgoing
+      previousPlays += outgoing - (counts.get(i - 14) ?? 0)
+      if (i < earliest + 13 || plays <= previousPlays) continue
+      if (best) {
+        const gain = plays - previousPlays, prior = best.plays - best.previousPlays
+        if (gain < prior || (gain === prior && (plays < best.plays
+          || (plays === best.plays && (i > dayIndex(best.to) || (i === dayIndex(best.to) && key >= best.track.key)))))) continue
+      }
+      best = { kind: 'obsession', track: byKey.get(key)!, plays, previousPlays, from: date(i - 6), to: date(i) }
+      const firstSession = initial.get(key)!
+      const start = listeningDay(firstSession.startedAt)
+      if (firstSession.qualifiedAt === null && first.get(key) === start && start < best.from
+        && firstSession.listenedMs >= 1000 && firstSession.listenedMs < 30000) best.firstListenMs = firstSession.listenedMs
+    }
+  }
+  return best
+}
 
 export function buildRecap(sessions: readonly ListeningSession[], periodId: RecapPeriodId, resolve: RecapResolver, now = Date.now()): RecapSummary {
   const { kind, from, to } = periodBounds(periodId)
@@ -191,6 +258,7 @@ export function buildRecap(sessions: readonly ListeningSession[], periodId: Reca
     ...candidates.filter(t => t.album === bestAlbum?.name).slice(0, 3),
     ...[...candidates].sort((a,b) => b.plays-a.plays).slice(0, 2)])
   return {
+    highlight: kind === 'year' ? annualHighlight(sessions, ranked, firstDay, from, to, now) : undefined,
     artistTracks: artistSongs.length,
     soundtrack: candidates.filter(t => selected.has(t)).map(({ key, title, artist, album, plays }) =>
       ({ key, title, artist, album: album ?? '', plays, genres: resolve(key)?.genres ?? [] })),

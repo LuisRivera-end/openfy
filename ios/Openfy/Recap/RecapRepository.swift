@@ -25,20 +25,18 @@ enum RecapRepository {
         let year = Recap.calendar.component(.year, from: now)
         let december = Recap.calendar.component(.month, from: now) == 12
         let lastClosed = december ? year : year - 1
-        let years = Set(sessions.flatMap { session in
+        var years = Set(sessions.flatMap { session in
             session.days.keys.compactMap { day -> Int? in
                 guard let y = Int(day.prefix(4)) else { return nil }
                 return y + (day.prefix(7).hasSuffix("-12") ? 1 : 0)
             }
         })
+        // December 2026 also opens the 2027 season.
+        if lastClosed >= 2026 { years.insert(2026) }
         for candidate in years.filter({ $0 <= lastClosed }).sorted(by: >) {
             guard let period = Recap.period(String(candidate)) else { continue }
-            var summary = Recap.build(sessions, period: period, metadata: metadata, now: now)
+            let summary = Recap.build(sessions, period: period, metadata: metadata, now: now)
             if summary.totals.qualifies {
-                if let extra = Recap.period("\(candidate)-12") {
-                    let discoveries = Recap.build(sessions, period: extra, metadata: metadata, now: now).discoveries
-                    if !discoveries.topNew.isEmpty { summary.decemberDiscoveries = discoveries }
-                }
                 return RecapAnnual(summary: summary, remainingMinutes: 0, remainingDays: 0, remainingTracks: 0, year: candidate)
             }
         }
@@ -85,7 +83,7 @@ enum RecapRepository {
             let days = (try? decoder.decode([String: Int64].self, from: Data(row.daysJson.utf8))) ?? [:]
             let qualified = row.qualifiedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
             let start = Date(timeIntervalSince1970: Double(row.startedAt) / 1000)
-            history.sessions.append(RecapSession(key: key, startedAt: start, qualifiedAt: qualified, days: days))
+            history.sessions.append(RecapSession(key: key, startedAt: start, qualifiedAt: qualified, days: days, synthetic: row.synthetic))
             for (day, ms) in days where ms > 0 { covered["\(day):\(key)", default: (0, 0)].ms += ms }
             if let qualified {
                 covered["\(ListeningClock.dayString(for: qualified)):\(key)", default: (0, 0)].plays += 1
@@ -106,7 +104,7 @@ enum RecapRepository {
             let hour = row.lastPlayedAt > 0 ? Recap.calendar.component(.hour, from: last) : 12
             guard let date = Recap.calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: hour)) else { continue }
             history.sessions.append(RecapSession(
-                key: key, startedAt: date, qualifiedAt: plays > 0 ? date : nil, days: [row.day: ms], plays: plays
+                key: key, startedAt: date, qualifiedAt: plays > 0 ? date : nil, days: [row.day: ms], plays: plays, synthetic: true
             ))
         }
         return history

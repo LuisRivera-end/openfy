@@ -68,8 +68,30 @@ class RecapQaTest {
 
     private val capturePool = Executors.newFixedThreadPool(2)
 
-    private fun capture(dir: File, name: String) {
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+    private var lastFrame: IntArray? = null
+
+    private fun capture(dir: File, name: String, webView: WebView? = null) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = System.currentTimeMillis() + 6_000
+        var frame = checkNotNull(automation.takeScreenshot())
+        if (webView != null) {
+            // The emulator can return the preceding composition even after the DOM has changed.
+            while (true) {
+                val sample = IntArray(144) { i ->
+                    frame.getPixel(frame.width * (i % 12 + 1) / 13, frame.height * (i / 12 + 2) / 18)
+                }
+                if (!sample.contentEquals(lastFrame)) {
+                    lastFrame = sample
+                    break
+                }
+                frame.recycle()
+                check(System.currentTimeMillis() < deadline) { "Previous frame still visible for $name" }
+                webView.postInvalidate()
+                Thread.sleep(250)
+                frame = checkNotNull(automation.takeScreenshot())
+            }
+        }
+        val bitmap = frame
         capturePool.execute {
             try {
                 FileOutputStream(File(dir, "$name.png")).use { out ->
@@ -219,7 +241,7 @@ class RecapQaTest {
         )
         songs.forEach { dao.putSong(it) }
 
-        // Prior season row (Oct 2025) so season 2026 is not first-history period and shows Discoveries!
+        // Prior history ensures the weekly winner can also be a previously known song.
         val rows = listOf(
             ListeningRow("2025-10-15:youtube:6aP43B7N5yA", "youtube:6aP43B7N5yA", "2025-10-15", 1_200_000L, 4, 1760540000000L),
             ListeningRow("2026-08-01:youtube:a1b2c3d4e5f", "youtube:a1b2c3d4e5f", "2026-08-01", 6_240_000L, 18, 1785580000000L),
@@ -376,10 +398,17 @@ class RecapQaTest {
                 })()
             """.trimIndent())
             check(visible == "true") { "Slide $name had no visible area in WebView" }
-            capture(outDir, name)
+            if (expectedSub == "discoveries") {
+                val label = evalJsString(webView, "document.querySelector('canvas[data-slide]').getAttribute('aria-label')")
+                check(label.contains("Tu mayor obsesión") && label.contains("Moscow Mule") && label.contains("0 a 57")) {
+                    "Unexpected weekly winner: $label"
+                }
+            }
+            capture(outDir, name, webView)
         }
 
         if (args.getString("recapExports") == "true") {
+            val exportIndex = if (args.getString("recapExportSlide") == "13") 12 else 5
             // Exercise the device codecs and Downloads bridge without streaming the fixture IDs.
             evalJsRaw(webView, """
                 (() => {
@@ -394,7 +423,7 @@ class RecapQaTest {
                   for (let i=0; i<8000; i++) view.setInt16(44+i*2, 4096*Math.sin(i*440*Math.PI/4000), true)
                   window.fetch = (url, ...rest) => String(url).startsWith('/audio?')
                     ? Promise.resolve(new Response(wave)) : original(url, ...rest)
-                  document.querySelectorAll('.rowSave')[5].click()
+                  document.querySelectorAll('.rowSave')[$exportIndex].click()
                   return true
                 })()
             """.trimIndent())

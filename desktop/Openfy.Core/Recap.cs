@@ -43,6 +43,10 @@ public sealed record RecapHabits(
 
 public sealed record RecapDiscoveries(int NewTracks, int NewArtists, RecapTrack[] TopNew);
 
+public sealed record RecapHighlight(
+    string Kind, RecapTrack Track, int Plays, int PreviousPlays, string From, string To,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? FirstListenMs = null);
+
 public sealed record RecapTop(
     RecapTrack[] Tracks,
     RecapGroup[] Artists,
@@ -67,7 +71,13 @@ public sealed record RecapSummary(
     long GeneratedAt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecapSong[]? Soundtrack = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ArtistTracks = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecapDiscoveries? DecemberDiscoveries = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecapHighlight? Highlight = null)
+{
+    [JsonIgnore]
+    public IEnumerable<RecapTrack> StoryTracks => Highlight is null
+        ? Top.Tracks.Concat(Discoveries.TopNew)
+        : Top.Tracks.Concat(Discoveries.TopNew).Append(Highlight.Track);
+}
 
 public sealed record RecapPeriod(string Id, string Kind, bool Partial, long ListenedMs, int ActiveDays);
 
@@ -187,7 +197,7 @@ public static partial class RecapRules
 
     public static bool HasDiscoveries(RecapSummary summary)
     {
-        if (summary.DecemberDiscoveries?.TopNew.Length > 0) return true;
+        if (summary.Highlight is not null) return true;
         if (IsFirstHistoryPeriod(summary)) return false;
         var d = summary.Discoveries;
         return d.NewTracks > 0 || d.NewArtists > 0 || d.TopNew.Length > 0;
@@ -225,7 +235,7 @@ public static partial class RecapRules
         if (summary.Habits.LongestStreak is not null || summary.Habits.BiggestDay is not null)
             slides.Add(new("streak", "forest", 6000, null));
         if (HasDiscoveries(summary))
-            slides.Add(new("discoveries", "amber", 6000, null));
+            slides.Add(new("discoveries", "amber", summary.Highlight is null ? 6000 : 8500, summary.Highlight?.Track.Key));
 
         slides.Add(new("summary", "signature", null, leadKey));
         return slides;

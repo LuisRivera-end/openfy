@@ -201,7 +201,7 @@ async function ready(){
     ctx.fillText((row.name||row.title||'♪').split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase(),240,305,420)
     return canvas
   }))
-  const imgs=await Promise.all([batch(B.tracks),batch(B.albums),batch(D.discoveries.topNew),batch(B.artists,true)])
+  const imgs=await Promise.all([batch(B.tracks),batch(B.albums),batch(D.highlight?[D.highlight.track]:D.discoveries.topNew),batch(B.artists,true)])
   art.push(...imgs[0]);sleeves.push(...imgs[1]);novel.push(...imgs[2]);portrait.push(...imgs[3])
   // A single unavailable font in a native WebView must not block the first slide.
   const fonts=['700 40px Inter','500 40px Inter','900 48px Rubik','260px Anton']
@@ -571,10 +571,102 @@ function streak(a){
   rule(52,1794,1028,1794,ink,2)
   text(english?'You listened on '+T.activeDays+' of '+span+' days':'Escuchaste música '+T.activeDays+' de '+span+' días.',50,1863,51,ink,'left',500,-.042,972)
 }
+// Both variations use the film clock so seeking, reduced motion and export agree.
+function highlightCredit(a,h,fg,accent){
+  const {title,artist}=h.track
+  const when=stamp(h.from)+(h.from===h.to?'':' — '+stamp(h.to))
+  rule(52,1540,1028,1540,fg,3)
+  fade(a.late,()=>{
+    tab(when.toUpperCase(),52,1610,39,fg)
+    mark(998,1595,30,accent,7,9,a.t*2)
+    text(title,47,1751,131,fg,'left',850,-.062,980,'Rubik')
+    text(artist,52,1852,64,fg,'left',600,-.038,976)
+  })
+}
+function obsession(a,h){
+  const {t,items}=a
+  clear(ink);folio(12,ivory,ink,t)
+  text(trLabel('Tu mayor','Your biggest'),51,238,74,ivory)
+  reveal(trLabel('OBSESIÓN','OBSESSION'),49,266,980,235,lime,items[0].p)
+  const open=ramp(t,.14,1.01,spring),rise=ramp(t,.47,1.82,swing)
+  crop(0,522,1080,672,()=>{
+    // Offset parallel chevrons travel up the sleeve like a climbing equalizer.
+    tr(541,904,-.17,1,1,()=>{
+      for(let j=-6;j<=11;j++){
+        const y=105*j+(1-rise)*364-315*((t*.23)%1)
+        c.beginPath();c.moveTo(-740,y+254);c.lineTo(0,y-293);c.lineTo(740,y+254)
+        path(j%3===0?pink:iris,52)
+      }
+    })
+    tr(540,858+535*(1-open),-.13+.045*sin(t*2.8),open,open,()=>{
+      box(-271,-266,574,574,ink);box(-288,-288,576,576,ivory)
+      square(novel[0],0,0,551)
+    })
+    if(h.firstListenMs){
+      const n=floor(h.firstListenMs/1000),p=ramp(t,.62,1.05,spring)
+      tr(724,1090,.076,p,p,()=>{
+        box(-306,-53,612,106,lime)
+        text(trLabel('Al principio, solo '+n+' s','Just '+n+' s at first'),0,19,54,ink,'center',800,-.045,560)
+      })
+    }
+  })
+  const count=Math.round(lerp(h.previousPlays,h.plays,rise))
+  const left=String(h.previousPlays),right=String(count)
+  const width=s=>min(340,134*s.length+9)
+  reveal(left,244-width(left)/2,1222,width(left),187,ivory,items[3].p)
+  type(right,835-width(right)/2,1222,width(right),187,lime)
+  tr(544,1317,-.20*rise,rise,rise,()=>{
+    rule(-111,0,104,0,lime,23);rule(26,-71,109,4,lime,23);rule(26,71,109,-4,lime,23)
+  })
+  text(trLabel('Reproducciones de una semana a otra','Plays from one week to the next'),540,1495,54,ivory,'center',600,-.04,970)
+  highlightCredit(a,h,ivory,lime)
+}
+function onRepeat(a,h){
+  const {t,items}=a
+  clear(pink);folio(12,ink,pink,t)
+  text(trLabel('Tu canción','Your song'),51,238,74,ink)
+  reveal(trLabel('EN BUCLE','ON REPEAT'),49,274,980,224,ink,items[0].p)
+  const arc=ramp(t,.02,.95),progress=ramp(t,.19,1.95,soft)
+  const point=p=>[540+391*sin(p),878+198*sin(2*p)]
+  crop(0,514,1080,704,()=>{
+    for(const [col,sw] of [[ink,184],[blue,166],[pink,5]]){
+      scoped(()=>{
+        c.lineCap='round';c.beginPath()
+        for(let j=0;j<=192;j++)c.lineTo(...point(j/192*TAU*arc))
+        path(col,sw)
+      })
+    }
+    const phase=TAU*(progress-1)+.16*sin(t*3)
+    for(let j=6;j>=0;j--){
+      const [x,y]=point(phase-j*.28)
+      const scale=(1-.119*j)*ramp(t,.06+j*.058,.64+j*.058,spring)
+      tr(x,y,.09*sin(t*3)-j*.105,scale,scale,()=>{
+        box(-244,-244,488,488,ink);box(-237,-237,474,474,j%2?lime:ivory)
+        square(novel[0],0,0,450)
+      })
+    }
+    const p=ramp(t,1.29,1.87,spring)
+    tr(780,1067,.12,p,p,()=>{
+      dot(0,0,128,ink);dot(0,0,120,lime)
+      for(let i=0;i<2;i++)tr(0,0,PI*i,1,1,()=>{
+        oval(0,0,64,54,ink,13,0,.06,2.72)
+        rule(23,11,65,4,ink,13);rule(58,2,69,41,ink,13)
+      })
+    })
+  })
+  const count=String(max(1,Math.round(h.plays*progress)))
+  const width=min(421,209*count.length)
+  type(count,260-width/2,1243,width,229,blue)
+  ovalPen(260,1357,width/2+37,143,-.1,ramp(t,1.52,2.14),blue,6)
+  reveal(trLabel('VECES','TIMES'),514,1245,510,102,ink,items[4].p)
+  reveal(trLabel('SEGUIDAS','IN A ROW'),514,1370,510,102,ink,items[5].p)
+  highlightCredit(a,h,ink,blue)
+}
 function found(a){
+  if(D.highlight)return D.highlight.kind==='loop'?onRepeat(a,D.highlight):obsession(a,D.highlight)
   const {t,items,drift}=a
   clear(lime);folio(12,ink,lime,t)
-  text(D.decemberDiscoveries?trLabel('Lo nuevo de diciembre','New in December'):trLabel('Tus descubrimientos','Your discoveries'),50,246,70,ink)
+  text(trLabel('Tus descubrimientos','Your discoveries'),50,246,70,ink)
   reveal(String(D.discoveries.newTracks),47,322,497,415,ink,items[0].p)
   reveal(String(D.discoveries.newArtists),649,322,382,415,ink,items[2].p)
   fade(a.late,()=>{

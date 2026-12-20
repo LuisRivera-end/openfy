@@ -127,21 +127,14 @@ export function recapSummary(periodId: RecapPeriodId, now = Date.now()): RecapSu
     }
     const sessions = resolvePortableSessions(rows.map(row => row.snapshot), byHash)
     if (!meetsThreshold(periodTotals(sessions, periodId))) return null
-    const { kind, from, to } = periodBounds(periodId)
-    const through = kind === 'year' ? periodId + '-12-31' : to
+    const { from, to } = periodBounds(periodId)
     const keys = new Set<string>()
-    for (const session of sessions) if (Object.entries(session.days).some(([day, ms]) => ms > 0 && day >= from && day <= through)) keys.add(playbackKey(session.entry))
+    for (const session of sessions) if (Object.entries(session.days).some(([day, ms]) => ms > 0 && day >= from && day <= to)) keys.add(playbackKey(session.entry))
     const items = listeningItems(library, rows, keys)
     const resolve = (key: string) => {
       const item = items.get(key)
       return item ? meta(item) : null
     }
-    const summary = buildRecap(sessions, periodId, resolve, now)
-    // December is an independent bonus chapter. Never double-count it in the season.
-    if (kind === 'year') {
-      const december = buildRecap(sessions, periodId + '-12', resolve, now)
-      if (december.discoveries.topNew.length) summary.decemberDiscoveries = december.discoveries
-    }
-    return summary
+    return buildRecap(sessions, periodId, resolve, now)
   })
 }

@@ -146,11 +146,15 @@ object RecapBridge {
         summary: RecapSummary,
         artistPortraits: Map<String, String> = emptyMap(),
     ): JsonObject = buildJsonObject {
-        summary.decemberDiscoveries?.let { december ->
-            put("decemberDiscoveries", buildJsonObject {
-                put("newTracks", december.newTracks)
-                put("newArtists", december.newArtists)
-                put("topNew", buildJsonArray { december.topNew.forEach { add(trackToJson(it)) } })
+        summary.highlight?.let { h ->
+            put("highlight", buildJsonObject {
+                put("kind", h.kind)
+                put("track", trackToJson(h.track))
+                put("plays", h.plays)
+                put("previousPlays", h.previousPlays)
+                put("from", h.from)
+                put("to", h.to)
+                h.firstListenMs?.let { put("firstListenMs", it) }
             })
         }
         summary.artistTracks?.let { put("artistTracks", it) }
