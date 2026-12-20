@@ -29,41 +29,50 @@ final class ShellTests: XCTestCase {
     }
 
     func testShellMetricsRespectTouchTargetsProgressVisibilityAndKeyboardInset() {
-        XCTAssertGreaterThanOrEqual(OpenfyShellMetrics.tabBarCompactHeight, Theme.Size.minTouchTarget)
-        XCTAssertGreaterThan(OpenfyShellMetrics.tabBarExpandedHeight, OpenfyShellMetrics.tabBarCompactHeight)
+        XCTAssertGreaterThanOrEqual(OpenfyShellMetrics.tabBarHeight, Theme.Size.minTouchTarget)
         XCTAssertGreaterThanOrEqual(OpenfyShellMetrics.miniPlayerProgressHeight, 2.0)
+        XCTAssertEqual(OpenfyShellMetrics.bottomInsetHeight(dockHeight: 140, isKeyboardVisible: true), 0)
+        XCTAssertEqual(OpenfyShellMetrics.bottomInsetHeight(dockHeight: 72, isKeyboardVisible: false), 72)
+    }
 
-        XCTAssertEqual(
-            OpenfyShellMetrics.bottomInsetHeight(hasMiniPlayer: true, isCompact: false, isKeyboardVisible: true),
-            0
-        )
+    func testCompactDockAlignsPlayerAndActiveTabWithoutOverlappingDuringTransition() throws {
+        for width: CGFloat in [320, 375, 390, 430] {
+            let available = width - 2 * OpenfyShellMetrics.tabBarHorizontalPadding
+            let expanded = OpenfyDockLayout(progress: 0).frames(width: available, playerHeight: 60)
+            let fullPlayer = try XCTUnwrap(expanded.player)
+            XCTAssertEqual(fullPlayer.width, available)
+            XCTAssertEqual(expanded.tabs.width, available)
+            XCTAssertEqual(expanded.tabs.minY - fullPlayer.maxY, 8)
 
-        let expandedWithoutMini = OpenfyShellMetrics.bottomInsetHeight(
-            hasMiniPlayer: false,
-            isCompact: false,
-            isKeyboardVisible: false
-        )
-        let expandedWithMini = OpenfyShellMetrics.bottomInsetHeight(
-            hasMiniPlayer: true,
-            isCompact: false,
-            isKeyboardVisible: false
-        )
-        let compactWithMini = OpenfyShellMetrics.bottomInsetHeight(
-            hasMiniPlayer: true,
-            isCompact: true,
-            isKeyboardVisible: false
-        )
+            for step in 0...20 {
+                let layout = OpenfyDockLayout(progress: CGFloat(step) / 20)
+                let frames = layout.frames(width: available, playerHeight: 62)
+                let player = try XCTUnwrap(frames.player)
+                XCTAssertFalse(player.intersects(frames.tabs))
+                XCTAssertEqual(player.maxX, available, accuracy: 0.01)
+            }
 
-        XCTAssertEqual(
-            expandedWithMini - expandedWithoutMini,
-            OpenfyShellMetrics.miniPlayerHeight + OpenfyShellMetrics.miniPlayerGap,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            expandedWithMini - compactWithMini,
-            OpenfyShellMetrics.tabBarExpandedHeight - OpenfyShellMetrics.tabBarCompactHeight,
-            accuracy: 0.01
-        )
+            let compact = OpenfyDockLayout(progress: 1)
+            let row = compact.frames(width: available, playerHeight: 62)
+            let player = try XCTUnwrap(row.player)
+            XCTAssertEqual(row.tabs, CGRect(x: 0, y: 0, width: 62, height: 62))
+            XCTAssertEqual(player.minX - row.tabs.maxX, 8)
+            XCTAssertEqual(player.midY, row.tabs.midY)
+            XCTAssertEqual(compact.frames(width: available, playerHeight: nil).tabs, row.tabs)
+            XCTAssertEqual(compact.frames(width: available, playerHeight: 80).tabs.maxY, 80)
+        }
+    }
+
+    func testExpandingTabsPreservesScrollPositionAndRearmsCompaction() {
+        var scroll = OpenfyShellScrollState()
+        scroll.update(scrollOffset: 150)
+        XCTAssertTrue(scroll.isTabBarCompact)
+        scroll.expandDock()
+        XCTAssertTrue(scroll.isHeaderCompact)
+        scroll.update(scrollOffset: 152)
+        XCTAssertFalse(scroll.isTabBarCompact)
+        scroll.update(scrollOffset: 174)
+        XCTAssertTrue(scroll.isTabBarCompact)
     }
 
     func testDockRestoresCompactionAfterSwitchingTabsAndPoppingRoutes() {

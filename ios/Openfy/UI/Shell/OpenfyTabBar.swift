@@ -52,6 +52,7 @@ enum OpenfyTab: String, CaseIterable, Hashable, Identifiable, Sendable {
 struct OpenfyTabBar: View {
     @Binding var selectedTab: OpenfyTab
     let isCompact: Bool
+    let onExpand: () -> Void
     let onReselect: (OpenfyTab) -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -64,26 +65,34 @@ struct OpenfyTabBar: View {
         1.0 / max(displayScale, 1.0)
     }
 
-    /// Drops visible labels when scrolling down or under large accessibility Dynamic Type sizes
-    /// while preserving full spoken labels for VoiceOver.
-    private var showsLabels: Bool {
-        !isCompact && !dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var barHeight: CGFloat {
-        showsLabels
-            ? OpenfyShellMetrics.tabBarExpandedHeight
-            : OpenfyShellMetrics.tabBarCompactHeight
-    }
+    private var showsLabels: Bool { !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(OpenfyTab.allCases) { tab in
-                tabButton(for: tab)
+        ZStack {
+            if isCompact {
+                Button(action: onExpand) {
+                    Image(systemName: selectedTab.selectedIcon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(selectedForeground)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mostrar pestañas")
+                .accessibilityValue(selectedTab.title)
+                .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(OpenfyTab.allCases) { tab in
+                        tabButton(for: tab)
+                    }
+                }
+                .padding(4)
             }
         }
-        .padding(4)
-        .frame(height: barHeight)
+        .frame(maxWidth: .infinity)
+        .frame(height: OpenfyShellMetrics.tabBarHeight)
+        .clipShape(Capsule())
         .openfyShellChrome(Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(OpenfyShellIdentifiers.tabBar)
