@@ -159,7 +159,6 @@ struct LockScreenAmbient {
         let front = try foreground()
         let count = Self.fps * Self.seconds
         let step = 5
-        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         var next = try background(0)
         var previous = next
         for frame in 0..<count {
@@ -169,7 +168,11 @@ struct LockScreenAmbient {
                 let angle = 2 * Double.pi * Double(frame + step) / Double(count)
                 next = try background((1 - cos(angle)) * Ambient.motionSpeed * 0.7 * Double(Self.seconds) / (2 * .pi))
             }
+            // Only time out a stalled encoder. Progress on earlier frames must
+            // not consume the timeout for the next buffer on a busy device.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(15))
             while !input.isReadyForMoreMediaData {
+                try Task.checkCancellation()
                 guard writer.status == .writing, ContinuousClock.now < deadline else { throw MotionFailure.unavailable }
                 try await Task.sleep(for: .milliseconds(5))
             }
