@@ -33,6 +33,8 @@ El repositorio de GitHub (`LuisRivera-end/openfy`, público) usa dos ramas perma
 
 Trabaja localmente en `dev` (siguiendo `origin/dev`) y nunca hagas push a `main`. Para publicar una versión usa `gh pr create --base main --head dev`. No modifiques los rulesets, la rama por defecto ni ese workflow salvo que el usuario lo pida.
 
+Si trabajas en una rama o worktree diferente, al terminar tus pruebas, capturas, implementaciones, etc. Implementa el commit en Dev, no termines tu trabajo solamente en una rama aislada, hay que realizar el merge correspondiente en `dev` local o push directamente al repositorio dependiendo lo que el administrado u orquestador te diga
+
 # Pruebas obligatorias tras cada cambio
 
 Al editar o modificar cualquier elemento (componente, estilo, store, servidor, script, dependencia de npm o código nativo), ejecuta las pruebas que lo cubren y confirma que todo funciona antes de entregar.
