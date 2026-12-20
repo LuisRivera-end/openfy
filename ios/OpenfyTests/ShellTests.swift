@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import Openfy
 
@@ -88,9 +89,39 @@ final class ShellTests: XCTestCase {
                 XCTAssertEqual(previous, CGPoint(x: 70, y: 70))
             }
         }
-        XCTAssertEqual(OpenfyShellMetrics.bottomInsetHeight(
-            dockHeight: 142, isKeyboardVisible: false, sharesRow: true
-        ), 72)
+    }
+
+    func testRapidScrollReversalsKeepTheSameBottomInsetAndRespectThresholds() {
+        var scroll = OpenfyShellScrollState()
+        let dock = OpenfyDockState()
+        let steps: [(CGFloat, Bool)] = [
+            (100, true), (87, true), (86, false), (109, false), (110, true),
+            (96, false), (120, true), (106, false), (130, true), (0, false)
+        ]
+        for (offset, expected) in steps {
+            scroll.update(scrollOffset: offset)
+            dock.setCompact(scroll.isTabBarCompact, for: .home)
+            let compact = dock.isCompact(for: .home, atRoot: true)
+            XCTAssertEqual(compact, expected, "Offset: \(offset)")
+            let layout = OpenfyDockLayout(progress: compact ? 1 : 0)
+            let height = layout.containerHeight(playerHeight: compact ? 62 : 60)
+                + OpenfyShellMetrics.dockTopPadding + OpenfyShellMetrics.tabBarBottomPadding
+            XCTAssertEqual(OpenfyShellMetrics.bottomInsetHeight(dockHeight: height, isKeyboardVisible: false), 142)
+        }
+    }
+
+    func testRepeatedDockTargetDoesNotInvalidateTheOverlay() {
+        for compact in [true, false] {
+            let dock = OpenfyDockState()
+            dock.setCompact(compact, for: .home)
+            let current = withObservationTracking {
+                dock.isCompact(for: .home, atRoot: true)
+            } onChange: {
+                XCTFail("Redundant dock update")
+            }
+            XCTAssertEqual(current, compact)
+            dock.setCompact(compact, for: .home)
+        }
     }
 
     func testExpandingTabsPreservesScrollPositionAndRearmsCompaction() {
@@ -106,7 +137,7 @@ final class ShellTests: XCTestCase {
     }
 
     func testDockRestoresCompactionAfterSwitchingTabsAndPoppingRoutes() {
-        var dock = OpenfyDockState()
+        let dock = OpenfyDockState()
         var home = OpenfyShellScrollState()
         home.update(scrollOffset: 65)
         dock.setCompact(home.isTabBarCompact, for: .home)
