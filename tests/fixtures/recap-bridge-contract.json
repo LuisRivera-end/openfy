@@ -1,0 +1,456 @@
+{
+  "protocolVersion": 1,
+  "summary": {
+    "version": 1,
+    "periodId": "2026",
+    "kind": "year",
+    "from": "2025-12-01",
+    "to": "2026-11-30",
+    "timezone": "America/Mexico_City",
+    "partial": false,
+    "dataFrom": "2024-06-10",
+    "generatedAt": 1796100000000,
+    "totals": {
+      "listenedMs": 14400000,
+      "plays": 86,
+      "distinctTracks": 24,
+      "distinctArtists": 11,
+      "activeDays": 42
+    },
+    "top": {
+      "tracks": [
+        {
+          "key": "local-track-1",
+          "title": "Noche de Neón",
+          "artist": "Aura Solar",
+          "album": "Horizonte",
+          "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+          "source": "local",
+          "listenedMs": 3600000,
+          "plays": 18,
+          "item": null
+        },
+        {
+          "key": "youtube:dQw4w9WgXcQ",
+          "title": "Pulso Nocturno",
+          "artist": "Viento Sur",
+          "album": "Estación 4",
+          "artwork": "https://lh3.googleusercontent.com/sample-cover=w512-h512",
+          "source": "youtube",
+          "listenedMs": 2700000,
+          "plays": 14,
+          "item": null
+        },
+        {
+          "key": "local-track-3",
+          "title": "Cielo de Cobre",
+          "artist": "Marea Alta",
+          "album": "Eco",
+          "artwork": null,
+          "source": "local",
+          "listenedMs": 1800000,
+          "plays": 9,
+          "item": null
+        }
+      ],
+      "artists": [
+        {
+          "name": "Aura Solar",
+          "subtitle": "Synth pop",
+          "id": "artist-aura-solar",
+          "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+          "listenedMs": 5400000,
+          "plays": 28,
+          "trackKey": "local-track-1"
+        },
+        {
+          "name": "Viento Sur",
+          "subtitle": "Indie",
+          "id": "artist-viento-sur",
+          "artwork": "https://lh3.googleusercontent.com/sample-cover=w512-h512",
+          "listenedMs": 3900000,
+          "plays": 21,
+          "trackKey": "youtube:dQw4w9WgXcQ"
+        }
+      ],
+      "albums": [
+        {
+          "name": "Horizonte",
+          "subtitle": "Aura Solar",
+          "id": "album-horizonte",
+          "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+          "listenedMs": 4200000,
+          "plays": 22,
+          "trackKey": "local-track-1"
+        },
+        {
+          "name": "Estación 4",
+          "subtitle": "Viento Sur",
+          "id": "album-estacion-4",
+          "artwork": "https://lh3.googleusercontent.com/sample-cover=w512-h512",
+          "listenedMs": 3000000,
+          "plays": 16,
+          "trackKey": "youtube:dQw4w9WgXcQ"
+        }
+      ],
+      "genres": [
+        {
+          "name": "Synth pop",
+          "listenedMs": 6000000
+        },
+        {
+          "name": "Indie",
+          "listenedMs": 4200000
+        },
+        {
+          "name": "Electrónica",
+          "listenedMs": 2400000
+        }
+      ]
+    },
+    "habits": {
+      "hours": [
+        2, 0, 0, 0, 0, 0,
+        4, 8, 12, 16, 10, 8,
+        14, 12, 10, 14, 18, 20,
+        24, 28, 36, 42, 30, 12
+      ],
+      "weekdays": [
+        1500000,
+        1800000,
+        1600000,
+        2100000,
+        2400000,
+        3000000,
+        2000000
+      ],
+      "favoriteHour": 21,
+      "favoriteWeekday": 5,
+      "longestStreak": {
+        "days": 9,
+        "from": "2026-03-04",
+        "to": "2026-03-12"
+      },
+      "biggestDay": {
+        "day": "2026-03-08",
+        "listenedMs": 4800000
+      }
+    },
+    "discoveries": {
+      "newTracks": 7,
+      "newArtists": 3,
+      "topNew": [
+        {
+          "key": "youtube:dQw4w9WgXcQ",
+          "title": "Pulso Nocturno",
+          "artist": "Viento Sur",
+          "album": "Estación 4",
+          "artwork": "https://lh3.googleusercontent.com/sample-cover=w512-h512",
+          "source": "youtube",
+          "listenedMs": 2700000,
+          "plays": 14,
+          "item": null
+        }
+      ]
+    }
+  },
+  "hostToPlayer": [
+    {
+      "protocol": 1,
+      "type": "init",
+      "payload": {
+        "summary": {
+          "version": 1,
+          "periodId": "2026",
+          "kind": "year",
+          "from": "2025-12-01",
+          "to": "2026-11-30",
+          "timezone": "America/Mexico_City",
+          "partial": false,
+          "dataFrom": "2024-06-10",
+          "generatedAt": 1796100000000,
+          "totals": {
+            "listenedMs": 14400000,
+            "plays": 86,
+            "distinctTracks": 24,
+            "distinctArtists": 11,
+            "activeDays": 42
+          },
+          "top": {
+            "tracks": [
+              {
+                "key": "local-track-1",
+                "title": "Noche de Neón",
+                "artist": "Aura Solar",
+                "album": "Horizonte",
+                "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+                "source": "local",
+                "listenedMs": 3600000,
+                "plays": 18,
+                "item": null
+              }
+            ],
+            "artists": [
+              {
+                "name": "Aura Solar",
+                "subtitle": "Synth pop",
+                "id": "artist-aura-solar",
+                "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+                "listenedMs": 5400000,
+                "plays": 28,
+                "trackKey": "local-track-1"
+              }
+            ],
+            "albums": [
+              {
+                "name": "Horizonte",
+                "subtitle": "Aura Solar",
+                "id": "album-horizonte",
+                "artwork": "/api/artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.webp",
+                "listenedMs": 4200000,
+                "plays": 22,
+                "trackKey": "local-track-1"
+              }
+            ],
+            "genres": [
+              {
+                "name": "Synth pop",
+                "listenedMs": 6000000
+              }
+            ]
+          },
+          "habits": {
+            "hours": [
+              2, 0, 0, 0, 0, 0,
+              4, 8, 12, 16, 10, 8,
+              14, 12, 10, 14, 18, 20,
+              24, 28, 36, 42, 30, 12
+            ],
+            "weekdays": [
+              1500000,
+              1800000,
+              1600000,
+              2100000,
+              2400000,
+              3000000,
+              2000000
+            ],
+            "favoriteHour": 21,
+            "favoriteWeekday": 5,
+            "longestStreak": {
+              "days": 9,
+              "from": "2026-03-04",
+              "to": "2026-03-12"
+            },
+            "biggestDay": {
+              "day": "2026-03-08",
+              "listenedMs": 4800000
+            }
+          },
+          "discoveries": {
+            "newTracks": 7,
+            "newArtists": 3,
+            "topNew": []
+          }
+        },
+        "locale": "es-MX",
+        "platform": "windows",
+        "reducedMotion": false,
+        "safeArea": {
+          "top": 0,
+          "bottom": 0,
+          "left": 0,
+          "right": 0
+        },
+        "initialSlideIndex": 0,
+        "initialPaused": false,
+        "audioStarted": true,
+        "audioMuted": false,
+        "capabilities": {
+          "share": true,
+          "motionArt": true,
+          "audio": true,
+          "keyboardHints": true
+        }
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "updateSummary",
+      "summary": {
+        "version": 1,
+        "periodId": "2026",
+        "kind": "year",
+        "from": "2025-12-01",
+        "to": "2026-11-30",
+        "timezone": "America/Mexico_City",
+        "partial": true,
+        "dataFrom": "2024-06-10",
+        "generatedAt": 1796100100000,
+        "totals": {
+          "listenedMs": 14400000,
+          "plays": 86,
+          "distinctTracks": 24,
+          "distinctArtists": 11,
+          "activeDays": 42
+        },
+        "top": {
+          "tracks": [],
+          "artists": [],
+          "albums": [],
+          "genres": []
+        },
+        "habits": {
+          "hours": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          "weekdays": [0, 0, 0, 0, 0, 0, 0],
+          "favoriteHour": null,
+          "favoriteWeekday": null,
+          "longestStreak": null,
+          "biggestDay": null
+        },
+        "discoveries": {
+          "newTracks": 0,
+          "newArtists": 0,
+          "topNew": []
+        }
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "audioState",
+      "started": true,
+      "muted": false,
+      "playing": true
+    },
+    {
+      "protocol": 1,
+      "type": "setPaused",
+      "paused": true,
+      "reason": "background"
+    },
+    {
+      "protocol": 1,
+      "type": "motionResolved",
+      "slideId": "topTrack",
+      "trackKey": "local-track-1",
+      "url": "https://video.example/motion.mp4",
+      "width": 1080,
+      "height": 1080
+    },
+    {
+      "protocol": 1,
+      "type": "shareResult",
+      "requestId": "share-req-1",
+      "ok": true
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "next"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "prev"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "togglePause"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "toggleMute"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "share"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "close"
+      }
+    },
+    {
+      "protocol": 1,
+      "type": "command",
+      "command": {
+        "type": "seekSlide",
+        "index": 3,
+        "settled": true,
+        "animateEntrance": false
+      }
+    }
+  ],
+  "playerToHost": [
+    {
+      "protocol": 1,
+      "type": "ready"
+    },
+    {
+      "protocol": 1,
+      "type": "slideChanged",
+      "index": 2,
+      "total": 14,
+      "slideId": "topTrack",
+      "trackKey": "local-track-1",
+      "contiguousDwellMs": 12000,
+      "announcement": "La que más repetiste: Noche de Neón, Aura Solar"
+    },
+    {
+      "protocol": 1,
+      "type": "seen",
+      "periodId": "2026"
+    },
+    {
+      "protocol": 1,
+      "type": "playbackPaused",
+      "paused": true
+    },
+    {
+      "protocol": 1,
+      "type": "toggleMute"
+    },
+    {
+      "protocol": 1,
+      "type": "requestMotionArt",
+      "slideId": "topTrack",
+      "trackKey": "local-track-1"
+    },
+    {
+      "protocol": 1,
+      "type": "sharePng",
+      "requestId": "share-req-1",
+      "slideId": "summary",
+      "filename": "openfy-resumen-2026.png",
+      "title": "Tu resumen · 2026",
+      "mime": "image/png",
+      "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    },
+    {
+      "protocol": 1,
+      "type": "close",
+      "reason": "user"
+    },
+    {
+      "protocol": 1,
+      "type": "error",
+      "code": "SHARE_RENDER_FAILED",
+      "message": "No se pudo generar la imagen para compartir."
+    }
+  ]
+}

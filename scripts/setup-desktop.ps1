@@ -19,6 +19,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'No se pudieron preparar los iconos nativos.' }
   & $openfyNode node_modules/nuxt/bin/nuxt.mjs build
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del backend.' }
+  & $openfyNode scripts/build-recap-player.mjs desktop/Openfy.Windows/Assets/RecapPlayer
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del reproductor de Tu resumen.' }
   & $sdk build desktop/Openfy.Windows/Openfy.Windows.csproj -c Release
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación nativa.' }
   Write-Host 'Openfy nativo está preparado. Ejecuta .\scripts\start-desktop.ps1'

@@ -153,11 +153,147 @@ final class RecapContractTests: XCTestCase {
         XCTAssertEqual(LibraryQuery.recapRanking(snapshot, byMinutes: false).songs.first?.id, "54")
     }
 
-    @MainActor
-    func testShareCanvas() throws {
-        let (_, summary) = try fixture()
-        let image = RecapShare.image(for: summary)
-        XCTAssertEqual(image.size, CGSize(width: 1080, height: 1350))
-        XCTAssertNotNil(image.pngData())
+    func testBridgeContractRoundTrip() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "recap-bridge-contract", withExtension: "json", subdirectory: "fixtures"
+        ))
+        let data = try Data(contentsOf: url)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(root["protocolVersion"] as? Int, RecapBridgeConstants.protocolVersion)
+
+        let decoder = JSONDecoder()
+
+        let summaryObject = try XCTUnwrap(root["summary"])
+        let summaryData = try JSONSerialization.data(withJSONObject: summaryObject)
+        let wireSummary = try decoder.decode(RecapWireSummary.self, from: summaryData)
+        let reencodedSummary = try JSONSerialization.jsonObject(with: RecapBridge.encodeJSON(wireSummary))
+        assertJSONEqual(reencodedSummary, summaryObject, path: "summary")
+        XCTAssertEqual(wireSummary.asSummary().top.tracks.count, 3)
+
+        let hostMessages = try XCTUnwrap(root["hostToPlayer"] as? [Any])
+        XCTAssertFalse(hostMessages.isEmpty)
+        for (index, rawMessage) in hostMessages.enumerated() {
+            let messageData = try JSONSerialization.data(withJSONObject: rawMessage)
+            let decoded = try decoder.decode(RecapHostToPlayerMessage.self, from: messageData)
+            let encodedData = try RecapBridge.encodeJSON(decoded)
+            let reencoded = try JSONSerialization.jsonObject(with: encodedData)
+            assertJSONEqual(reencoded, rawMessage, path: "hostToPlayer[\(index)]")
+            let jsLiteral = try RecapBridge.encodeForJavaScript(decoded)
+            XCTAssertFalse(jsLiteral.contains("\u{2028}"))
+            XCTAssertFalse(jsLiteral.contains("\u{2029}"))
+        }
+
+        let playerMessages = try XCTUnwrap(root["playerToHost"] as? [Any])
+        XCTAssertFalse(playerMessages.isEmpty)
+        for (index, rawMessage) in playerMessages.enumerated() {
+            let messageData = try JSONSerialization.data(withJSONObject: rawMessage)
+            let decoded = try decoder.decode(RecapPlayerToHostMessage.self, from: messageData)
+            let encodedData = try RecapBridge.encodeJSON(decoded)
+            let reencoded = try JSONSerialization.jsonObject(with: encodedData)
+            assertJSONEqual(reencoded, rawMessage, path: "playerToHost[\(index)]")
+            XCTAssertEqual(RecapBridge.decodePlayerMessage(from: rawMessage), decoded)
+            let rawText = try XCTUnwrap(String(data: messageData, encoding: .utf8))
+            XCTAssertEqual(RecapBridge.decodePlayerMessage(from: rawText), decoded)
+        }
+    }
+
+    func testBridgeRejectsMissingRequiredNullableKeys() throws {
+        let missingTrackKey = #"{"protocol":1,"type":"motionResolved","slideId":"topTrack","url":null}"#
+        XCTAssertNil(RecapBridge.decodePlayerMessage(from: missingTrackKey))
+        XCTAssertThrowsError(try JSONDecoder().decode(RecapHostToPlayerMessage.self, from: Data(missingTrackKey.utf8)))
+    }
+
+    func testSchemeHandlerArtworkValidation() throws {
+        let allowed = [
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            "https://lh3.googleusercontent.com/sample=w512-h512",
+            "https://yt3.ggpht.com/avatar=s512",
+            "https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg",
+        ]
+        for raw in allowed {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertTrue(RecapSchemeHandler.isAllowedArtworkURL(url, allowFixtureHost: false), raw)
+        }
+
+        let blocked = [
+            "http://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            "https://ytimg.com.evil.example/cover.jpg",
+            "https://evil.example/cover.jpg",
+            "https://user:pass@i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            "https://i.ytimg.com:8443/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        ]
+        for raw in blocked {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertFalse(RecapSchemeHandler.isAllowedArtworkURL(url, allowFixtureHost: false), raw)
+        }
+
+        let fixtureURL = try XCTUnwrap(URL(string: "https://openfy-fixture.invalid/artist-album.png"))
+        XCTAssertFalse(RecapSchemeHandler.isAllowedArtworkURL(fixtureURL, allowFixtureHost: false))
+        XCTAssertTrue(RecapSchemeHandler.isAllowedArtworkURL(fixtureURL, allowFixtureHost: true))
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-recap-scheme-test-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("artwork", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+        XCTAssertEqual(
+            RecapSchemeHandler.resolveLocalArtworkURL(src: "artwork/cover.jpg", artworkRoot: root)?.lastPathComponent,
+            "cover.jpg"
+        )
+        XCTAssertEqual(
+            RecapSchemeHandler.resolveLocalArtworkURL(src: "/api/artwork/deadbeef.webp", artworkRoot: root)?.lastPathComponent,
+            "deadbeef.webp"
+        )
+        XCTAssertNil(RecapSchemeHandler.resolveLocalArtworkURL(src: "../secret.jpg", artworkRoot: root))
+        XCTAssertNil(RecapSchemeHandler.resolveLocalArtworkURL(src: "artwork/../../etc/passwd.jpg", artworkRoot: root))
+        XCTAssertNil(RecapSchemeHandler.resolveLocalArtworkURL(src: "file:///etc/passwd.jpg", artworkRoot: root))
+        XCTAssertNil(RecapSchemeHandler.resolveLocalArtworkURL(src: "artwork/vector.svg", artworkRoot: root))
+    }
+
+    private func assertJSONEqual(_ actual: Any, _ expected: Any, path: String, file: StaticString = #filePath, line: UInt = #line) {
+        if expected is NSNull {
+            XCTAssertTrue(actual is NSNull, "Expected null at \(path), got \(actual)", file: file, line: line)
+            return
+        }
+        if let expectedDict = expected as? [String: Any] {
+            guard let actualDict = actual as? [String: Any] else {
+                XCTFail("Expected object at \(path), got \(actual)", file: file, line: line)
+                return
+            }
+            XCTAssertEqual(Set(actualDict.keys), Set(expectedDict.keys), "Key mismatch at \(path)", file: file, line: line)
+            for (key, expectedValue) in expectedDict {
+                guard let actualValue = actualDict[key] else { continue }
+                assertJSONEqual(actualValue, expectedValue, path: "\(path).\(key)", file: file, line: line)
+            }
+            return
+        }
+        if let expectedArray = expected as? [Any] {
+            guard let actualArray = actual as? [Any] else {
+                XCTFail("Expected array at \(path), got \(actual)", file: file, line: line)
+                return
+            }
+            XCTAssertEqual(actualArray.count, expectedArray.count, "Array length mismatch at \(path)", file: file, line: line)
+            for (idx, expectedItem) in expectedArray.enumerated() where idx < actualArray.count {
+                assertJSONEqual(actualArray[idx], expectedItem, path: "\(path)[\(idx)]", file: file, line: line)
+            }
+            return
+        }
+        if let expectedNumber = expected as? NSNumber, let actualNumber = actual as? NSNumber {
+            let expectedIsBool = CFGetTypeID(expectedNumber) == CFBooleanGetTypeID()
+            let actualIsBool = CFGetTypeID(actualNumber) == CFBooleanGetTypeID()
+            XCTAssertEqual(actualIsBool, expectedIsBool, "Bool/number mismatch at \(path)", file: file, line: line)
+            if expectedIsBool {
+                XCTAssertEqual(actualNumber.boolValue, expectedNumber.boolValue, "Bool mismatch at \(path)", file: file, line: line)
+            } else {
+                XCTAssertEqual(actualNumber.doubleValue, expectedNumber.doubleValue, accuracy: 0.0001, "Number mismatch at \(path)", file: file, line: line)
+            }
+            return
+        }
+        if let expectedString = expected as? String {
+            XCTAssertEqual(actual as? String, expectedString, "String mismatch at \(path)", file: file, line: line)
+            return
+        }
+        XCTFail("Unhandled JSON value at \(path)", file: file, line: line)
     }
 }

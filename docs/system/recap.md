@@ -1,12 +1,12 @@
 # Tu resumen
 
-> **Categoría:** Sistema general · Resúmenes de escucha | **Plataformas:** Backend, Web/PWA (Windows y Android pendientes) | **Tipo:** Reglas, API y validación | **Estado:** Vigente (pendiente iPhone físico) | **Código:** `shared/utils/recap.ts`, `server/utils/recap.ts`, `server/api/recap/`, `shared/types/recap.ts`, `app/pages/recap/[[period]].vue`, `app/components/recap/`, `app/composables/useRecapAudio.ts`, `app/stores/recap.ts`, `app/lib/recap-card.ts`, `app/lib/recap-format.ts`, `app/assets/recap.css`
+> **Categoría:** Sistema general · Resúmenes de escucha | **Plataformas:** Backend, Web/PWA, Windows, Android, iOS | **Tipo:** Reglas, API y validación | **Estado:** Vigente (pendiente CI macOS/Xcode, iPhone físico y validación Android en dispositivo/emulador) | **Código:** `recap-player/`, `scripts/build-recap-player.mjs`, `tests/fixtures/recap-bridge-contract.json`, `shared/utils/recap.ts`, `server/utils/recap.ts`, `server/api/recap/`, `shared/types/recap.ts`, `app/pages/recap/[[period]].vue`, `app/components/recap/RecapStoryModal.vue`, `app/components/recap/RecapSummaryView.vue`, `app/composables/useRecapAudio.ts`, `app/stores/recap.ts`, `app/lib/recap-format.ts`, `app/assets/recap.css`, `desktop/Openfy.Core/Recap.cs`, `desktop/Openfy.Core/RecapBridge.cs`, `desktop/Openfy.Windows/Views/RecapWebViewHost.cs`, `desktop/Openfy.Windows/Views/MainWindow.Recap.cs`, `desktop/Openfy.Windows/Views/MainWindow.RecapCheck.cs`, `desktop/Openfy.Windows/Audio/RecapAudioPlayer.cs`, `android/app/src/main/java/app/openfy/android/recap/`, `android/app/src/main/java/app/openfy/android/ui/RecapStoryOverlay.kt`, `ios/Openfy/Recap/`
 
 ## Qué es
 
 «Tu resumen» es el resumen anual de la escucha, al estilo de los retrospectivos de fin de año. Muestra cuánto escuchaste, qué canciones, artistas, álbumes y géneros dominaron, a qué hora y qué día de la semana sueles escuchar, tu racha más larga y los descubrimientos del período. Se presenta como una historia de hasta catorce pantallas y como una página de resumen con una imagen para compartir.
 
-Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tablas ni migraciones: `PRAGMA user_version` sigue en 9. La API sigue calculando también los meses, pero la interfaz no los muestra. La primera fase es solo web/PWA; Windows y Android consumirán la misma API más adelante.
+Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tablas ni migraciones: `PRAGMA user_version` sigue en 9. La API sigue calculando también los meses, pero la interfaz no los muestra. Web/PWA, Windows, Android e iOS comparten el motor visual unificado `recap-player/` para las historias y la tarjeta PNG, mientras que el cálculo de `RecapSummary`, las tarjetas de Inicio, la vista de lista/resumen y `RecapAudioPlayer` siguen siendo nativos en cada plataforma.
 
 ## Reglas
 
@@ -25,7 +25,7 @@ Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tab
 - **Álbumes:** se agrupan por `albumId` o, si falta, por `álbum|primer artista`. Cada grupo usa la portada de su mejor canción.
 - **`RecapGroup.trackKey`:** clave de la canción mejor posicionada de cada artista o álbum. Permite al cliente reproducir esa canción desde la historia.
 
-Las fixtures de `tests/fixtures/recap-contract.json` fijan estas reglas. Hoy las ejecuta Vitest; cuando se porten a .NET, las ejecutará también xUnit.
+Las fixtures de `tests/fixtures/recap-contract.json` fijan estas reglas en Vitest, xUnit, JUnit y XCTest. El contrato del reproductor compartido se fija aparte en `tests/fixtures/recap-bridge-contract.json`.
 
 ## API
 
@@ -44,14 +44,34 @@ Las fixtures de `tests/fixtures/recap-contract.json` fijan estas reglas. Hoy las
 - Caché en memoria: los aciertos se conservan mientras dura el proceso (hasta 512 entradas); los fallos caducan a la hora.
 - `OPENFY_ARTIST_PHOTOS=off` desactiva la búsqueda y devuelve el resumen sin cambios. Las pruebas la usan para no salir a la red.
 
+## Motor unificado (`recap-player/`)
+
+Las historias cinematográficas («Recap Cinema 2026») se ejecutan en un motor compartido ubicado en `recap-player/` (HTML, CSS, **GSAP 3.15.1**, fondo WebGL2 y Canvas2D). Empaqueta tres tipografías locales para no depender de CDNs ni red externa: `Rubik` (`Rubik[wght].ttf`, variable 300–900), `Inter` (`inter_regular.ttf`, `inter_medium.ttf`, `inter_semibold.ttf`, `inter_bold.ttf`) y `Nunito` (`nunito-900-latin.woff2`, `nunito-900-latin-ext.woff2`).
+
+- **Empaquetado (`scripts/build-recap-player.mjs`, `npm run build:recap`):** genera con esbuild un bundle IIFE minificado con `index.html`, `recap-player.js`, `recap-player.css`, `NOTICE-recap.txt` y `fonts/` (7 archivos). Valida tamaños no vacíos y rechaza URLs externas salvo namespaces W3C (`http://www.w3.org/2000/svg`, `http://www.w3.org/1999/xhtml`), `https://recap.openfy.local` y el literal estático `https://gsap.com` del aviso interno de GSAP.
+- **Protocolo `RecapBridge` v1 (`RECAP_BRIDGE_PROTOCOL = 1`):** definido en `recap-player/src/bridge/protocol.ts` y fijado por `tests/fixtures/recap-bridge-contract.json` (`protocolVersion: 1`, `summary` completo de 14 escenas, 13 mensajes `hostToPlayer` y 9 `playerToHost`). Exige nulos explícitos en campos nullable (`item: null` en C#, `encodeNil` en Swift y `compactNumber` en `safeArea` en Kotlin).
+- **Portadas de mismo origen sin *CORS taint*:** los clientes nativos proxifican las portadas desde el propio origen virtual del reproductor (`/artwork?src=...&size=...` bajo `https://recap.openfy.local/` en Windows y Android, o `openfy-recap://app/` en iOS), validando rutas locales contra *path traversal* y aplicando allowlist HTTPS para hosts remotos (`ytimg.com`, `googleusercontent.com`, `ggpht.com`; `img.youtube.com` también en iOS). Así el canvas de compartir puede leer píxeles sin contaminación CORS.
+- **Renderizador PNG compartido (`recap-player/src/share/card-renderer.ts`):** dibuja las historias en `1080 × 1920` px y el resumen en `1080 × 1350` px usando las fuentes embebidas y una sonda anti-taint que recurre a un degradado si una portada falla.
+
+### Integración por plataforma
+
+| Plataforma | Anfitrión de historias | Origen / bundle | Notas nativas |
+| --- | --- | --- | --- |
+| **Web/PWA** | `app/components/recap/RecapStoryModal.vue` (464 líneas) | *Inline* con `mountRecapPlayer` (sin `iframe`) | `RecapSummaryView.vue` reutiliza `recap-player/src/share/card-renderer.ts`; `app/lib/recap-format.ts` reexporta `recap-player/src/core/format.ts`. Eliminados `RecapSpotlight.vue` y `app/lib/recap-card.ts`. |
+| **Windows** | `desktop/Openfy.Windows/Views/RecapWebViewHost.cs` (`MainWindow.Recap.cs`, 106 líneas) | `WebView2` efímero (Windows App SDK 2.6.5), `Assets/RecapPlayer/`, `https://recap.openfy.local/` | Instanciado solo al abrir Recap (`webView.Close()` al cerrar), carpeta de datos aislada `<stateDir>/recap-webview`, `Openfy.Core/RecapBridge.cs`, `/motion` por loopback con `Range`, `FileSavePicker` para PNG, `MainWindow.RecapCheck.cs` (`--recap-check`) y `Audio/RecapAudioPlayer.cs`. |
+| **Android** | `android/app/src/main/java/app/openfy/android/ui/RecapStoryOverlay.kt` (450 líneas) | `WebView` (`LAYER_TYPE_HARDWARE`), `assets/recap-player/` (`:app:buildRecapPlayer`), `https://recap.openfy.local/` | Servido por `recap/RecapWebAssetHandler.kt` sin red externa directa; `RecapBridge.kt`, `RecapShareSheet.kt` (`FileProvider` reutilizando `${applicationId}.updates`) y `RecapAudioPlayer.kt`. Eliminados `RecapSpotlight.kt` y `RecapShareRenderer.kt`. |
+| **iOS** | `ios/Openfy/Recap/RecapStoryView.swift` (467 líneas) | `WKWebView` (`RecapWebView.swift`) + `WKURLSchemeHandler` (`RecapSchemeHandler.swift`), `ios/build/recap-player/`, `openfy-recap://app/` | Bundle generado en `.github/workflows/ios.yml` con `scripts/build-recap-player.mjs`; `RecapBridge.swift`, `UIActivityViewController` para PNG y `RecapAudioPlayer.swift`. Eliminados `RecapSpotlight.swift` y `RecapShare.swift`. |
+
+En las cuatro plataformas el cálculo de `RecapSummary`, las tarjetas de Inicio, las pantallas de lista/resumen y `RecapAudioPlayer` permanecen nativos.
+
 ## Web/PWA
 
 - **`/recap`** lista las temporadas disponibles. **`/recap/<id>`** muestra el resumen de una temporada.
 - **Historias:** en este orden, `intro`, `minutes`, `topTrack`, `topTracks`, `topArtist`, `topArtists`, `topAlbum`, `topAlbums`, `topGenres`, `hour`, `weekday`, `streak`, `discoveries` y `summary`. Las historias se abren solas cuando hay un resumen sin ver. Las historias de fuentes (local frente a YouTube) y «De dónde vino tu música» se han quitado.
-- **Controles:** tocar el tercio izquierdo retrocede, el derecho avanza. Mantener pulsado o ocultar la pestaña pausa. Con teclado: ← → para moverse, Espacio para pausar y Esc para cerrar. Cada pantalla dura unos 6 s. Con movimiento reducido no hay avance automático.
+- **Controles:** tocar el tercio izquierdo retrocede, el derecho avanza. Mantener pulsado o ocultar la pestaña pausa. Con teclado: ← → para moverse, Espacio para pausar, M para silenciar y Esc para cerrar. Cada pantalla dura unos 6 s. Con movimiento reducido no hay avance automático.
 - **Audio por historia:** `app/composables/useRecapAudio.ts` reproduce unos 20 s de la canción de cada historia, desde el 35 % de su duración, con fundidos de entrada (600 ms) y salida (400 ms). Al abrir una historia pausa el reproductor principal y, al cerrar, lo reanuda (fundido de 200 ms). El botón silencia; el estado se guarda en `localStorage` con la clave `openfy-recap-muted`. Esta reproducción nunca se registra en la telemetría.
-- **Historia final (`RecapSpotlight`):** animada con GSAP (`gsap.matchMedia`). La portada animada (motion art) y el fondo `AmbientCanvas` de Big Picture solo se activan en la pantalla final, cuando la animación ha terminado. Con movimiento reducido se muestra directamente el estado final.
-- **Compartir:** cada pantalla se dibuja en un canvas 2D de 1080 × 1920 px (el resumen, de 1080 × 1350 px). En iPhone se usa Web Share con archivos; en otros navegadores se descarga el PNG. Si una portada de otro origen no permite dibujarse, se usa un degradado.
+- **Escenas y movimiento:** `RecapStoryModal.vue` monta `recap-player/src/engine/director.ts` (GSAP con `gsap.matchMedia`, fondo WebGL2 con respaldo CSS y estados finales deterministas con movimiento reducido). La portada animada (motion art) solo se solicita en `topTrack` y `topAlbum` cuando está permitida por el anfitrión y sin movimiento reducido.
+- **Compartir:** usa `recap-player/src/share/card-renderer.ts` (1080 × 1920 px para pantallas, 1080 × 1350 px para el resumen). En iPhone se usa Web Share con archivos; en otros navegadores se descarga el PNG. Si una portada de otro origen no permite dibujarse, se usa un degradado.
 - **Accesos:**
   - Una tarjeta en la primera posición de «Sugerencias para ti» en Inicio. Aparece durante todo diciembre para la temporada del año en curso (días de escucha en `America/Mexico_City`). Tiene el tamaño de una tarjeta de sugerencia, no es un banner (ver [home-design.md](../general/home-design.md)).
   - El estado «visto» solo cambia la variante de la tarjeta («Volver a ver»); la tarjeta no desaparece.
@@ -66,11 +86,20 @@ Las fixtures de `tests/fixtures/recap-contract.json` fijan estas reglas. Hoy las
 ## Pruebas
 
 - `tests/unit/recap.test.ts`: reglas puras de `shared/utils/recap.ts` y fixture `recap-contract.json`.
+- `tests/unit/recap-player.test.ts`: protocolo `RecapBridge` v1 (`recap-bridge-contract.json`), i18n (`es-MX`/`en-US`), anuncios de escena, `buildStorySlides`, `contiguousTrackDwellMs` y salida de `scripts/build-recap-player.mjs`.
 - `tests/unit/recap-api.test.ts`: rutas `/api/recap`, códigos 400 y 404, caché y fotos de artista.
 - `tests/unit/recap-audio.test.ts`: fragmento de audio de cada historia (fundidos, pausa y reanudación del reproductor principal).
-- `tests/e2e/recap.spec.ts`: recorridos E2E de la experiencia web.
+- `tests/e2e/recap.spec.ts`: recorridos E2E de la experiencia web (Chromium y Mobile WebKit), comprobando el montaje visible de `.recap-cinema-root`.
+- `desktop/Openfy.Tests/RecapTests.cs`: xUnit contra `recap-contract.json` y `recap-bridge-contract.json` (`item: null`, opcionales omitidos frente a nulos explícitos y rechazos de tipos/protocolo).
+- `--recap-check` (`desktop/Openfy.Windows/Views/MainWindow.RecapCheck.cs`): captura Inicio (nuevo/visto) y diapositivas del `WebView2` con `CapturePreviewPngAsync`, verifica persistencia de `seen` y escribe `recap-check.json`.
+- `android/app/src/test/java/app/openfy/android/RecapContractTest.kt`: pruebas unitarias JVM sobre `recap-contract.json`, `recap-bridge-contract.json`, normalización `portable → local`, escaping JS, sanitización PNG y allowlist de hosts/rutas.
+- `android/app/src/androidTest/java/app/openfy/android/RecapQaTest.kt`: prueba instrumentada sobre `WebView` (mute, recorrido de 13 diapositivas vía `seekSlide`, capturas y cierre).
+- `ios/OpenfyTests/RecapContractTests.swift`: pruebas XCTest sobre `recap-contract.json`, round-trip de `recap-bridge-contract.json`, rechazo de claves nullable faltantes y validación de `RecapSchemeHandler` (ejecución en macOS CI).
 
 ## Pendientes
 
-- **Windows y Android:** consumirán la misma API en una fase posterior. Hasta entonces no tienen resumen ni accesos.
-- **iPhone físico:** la experiencia de compartir con la hoja nativa, la pausa con la pantalla bloqueada y el funcionamiento sin conexión deben comprobarse en un iPhone real. Las pruebas de WebKit emulado no sustituyen esa comprobación.
+- **Compilación y pruebas Xcode en CI macOS:** validar Swift (`SWIFT_STRICT_CONCURRENCY: targeted`), `RecapContractTests` y las capturas de `RecapStoryView` mediante `.github/workflows/ios.yml`.
+- **iPhone físico:** comprobar `WKWebView`, la hoja nativa de compartir PNG, la pausa con la pantalla bloqueada y el funcionamiento sin conexión en hardware real. Las pruebas de simulador y WebKit emulado no sustituyen esa comprobación.
+- **Android en emulador/teléfono ARM64:** ejecutar `RecapQaTest` y validar `WebView` acelerado por hardware, audio y compartir PNG en dispositivo real (la tarea `:app:buildRecapPlayer` ya empaqueta `assets/recap-player/` en `app-debug.apk`).
+- **Windows `--recap-check` en vivo:** ejecutar la captura automatizada sobre `WebView2` con una biblioteca temporal sembrada para la temporada 2026.
+- **Motion Art en Android e iOS:** en Android `MotionRepository` almacena HLS (`.m3u8`/spans `.v3.exo`) en Media3 `SimpleCache` y no archivos MP4 independientes, por lo que `/motion?key=...` y `requestMotionArt` responden `404`/`url = null` cuando no hay archivo suelto en caché; en iOS `capabilities.motionArt` está fijado en `false` y `requestMotionArt` responde `url: nil`.

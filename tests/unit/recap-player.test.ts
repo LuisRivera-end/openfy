@@ -1,0 +1,162 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { RecapSummary } from '../../shared/types/recap'
+import bridgeFixture from '../fixtures/recap-bridge-contract.json'
+import { isHostMessage, isPlayerMessage } from '../../recap-player/src/bridge/protocol'
+import { buildStorySlides, contiguousTrackDwellMs } from '../../recap-player/src/core/format'
+import { createRecapI18n } from '../../recap-player/src/core/i18n'
+import { buildSlideAnnouncement } from '../../recap-player/src/scenes'
+
+const fixtureSummary = bridgeFixture.summary as unknown as RecapSummary
+
+const REQUIRED_FONTS = [
+  'Rubik[wght].ttf',
+  'inter_regular.ttf',
+  'inter_medium.ttf',
+  'inter_semibold.ttf',
+  'inter_bold.ttf',
+  'nunito-900-latin.woff2',
+  'nunito-900-latin-ext.woff2',
+]
+
+const ALLOWED_EXTERNAL_URL_PREFIXES = [
+  'http://www.w3.org/2000/svg',
+  'http://www.w3.org/1999/xhtml',
+  'https://recap.openfy.local',
+  // Static warning link bundled inside GSAP's nullTargetWarn helper (never fetched).
+  'https://gsap.com',
+]
+
+describe('recap bridge protocol contract', () => {
+  it('accepts every canonical hostToPlayer message from the fixture', () => {
+    expect(bridgeFixture.protocolVersion).toBe(1)
+    expect(bridgeFixture.hostToPlayer.length).toBeGreaterThan(0)
+    for (const msg of bridgeFixture.hostToPlayer) {
+      expect(isHostMessage(msg), JSON.stringify(msg)).toBe(true)
+    }
+  })
+
+  it('accepts every canonical playerToHost message from the fixture', () => {
+    expect(bridgeFixture.playerToHost.length).toBeGreaterThan(0)
+    for (const msg of bridgeFixture.playerToHost) {
+      expect(isPlayerMessage(msg), JSON.stringify(msg)).toBe(true)
+    }
+  })
+
+  it('rejects malformed protocol payloads', () => {
+    expect(isHostMessage({ protocol: 2, type: 'command', command: { type: 'next' } })).toBe(false)
+    expect(isHostMessage({ protocol: 1, type: 'command', command: { type: 'seekSlide', index: '0', settled: true } })).toBe(false)
+    expect(isHostMessage({ protocol: 1, type: 'audioState', started: true })).toBe(false)
+    expect(isPlayerMessage({ protocol: 1, type: 'sharePng', requestId: 'x', mime: 'image/jpeg' })).toBe(false)
+    expect(isPlayerMessage({ protocol: 1, type: 'close', reason: 'unknown' })).toBe(false)
+    expect(isPlayerMessage(null)).toBe(false)
+  })
+})
+
+describe('recap-player i18n and slide announcements', () => {
+  it('interpolates and pluralizes for es-MX and en-US', () => {
+    const es = createRecapI18n('es-MX')
+    const en = createRecapI18n('en-US')
+
+    expect(es.locale).toBe('es-MX')
+    expect(en.locale).toBe('en-US')
+    expect(es.t('recap.story.topArtistTitle')).toBe('Tu artista del año')
+    expect(en.t('recap.story.topArtistTitle').length).toBeGreaterThan(0)
+    expect(en.t('recap.story.topArtistTitle')).not.toBe('recap.story.topArtistTitle')
+
+    expect(es.t('recap.story.topGenresTitle', { genre: 'Synth pop' })).toContain('Synth pop')
+    expect(en.t('recap.story.topGenresTitle', { genre: 'Synth pop' })).toContain('Synth pop')
+
+    expect(es.tp('recap.meta.day', 1)).not.toBe(es.tp('recap.meta.day', 5))
+    expect(en.tp('recap.meta.day', 1)).not.toBe(en.tp('recap.meta.day', 5))
+    expect(es.t('common.close')).not.toBe('common.close')
+    expect(en.t('common.close')).not.toBe('common.close')
+  })
+
+  it('builds localized slide announcements for key scenes', () => {
+    const i18n = createRecapI18n('es-MX')
+    const slides = buildStorySlides(fixtureSummary)
+    const byId = new Map(slides.map(slide => [slide.id, slide]))
+
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('intro')!, i18n)).toContain('2026')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('minutes')!, i18n)).toContain('240')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topTrack')!, i18n)).toContain('Noche de Neón')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topTracks')!, i18n)).toContain('Noche de Neón')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topArtist')!, i18n)).toContain('Tu artista del año')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topArtists')!, i18n)).toContain('Tus 5 artistas del año')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topAlbum')!, i18n)).toContain('Tu disco del año')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topAlbums')!, i18n)).toContain('Tus 5 discos del año')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('topGenres')!, i18n)).toContain('Synth pop')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('hour')!, i18n)).toContain('21:00')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('streak')!, i18n)).toContain('9')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('discoveries')!, i18n)).toContain('7')
+    expect(buildSlideAnnouncement(fixtureSummary, byId.get('summary')!, i18n)).toContain('2026')
+  })
+})
+
+describe('recap-player format helpers', () => {
+  it('builds all 14 slides including discoveries and sums contiguous track dwell', () => {
+    const slides = buildStorySlides(fixtureSummary)
+    expect(slides.map(slide => slide.id)).toEqual([
+      'intro',
+      'minutes',
+      'topTrack',
+      'topTracks',
+      'topArtist',
+      'topArtists',
+      'topAlbum',
+      'topAlbums',
+      'topGenres',
+      'hour',
+      'weekday',
+      'streak',
+      'discoveries',
+      'summary',
+    ])
+
+    const firstKey = slides[0]!.trackKey
+    const firstBreak = slides.findIndex(slide => slide.trackKey !== firstKey || slide.dwellMs === null)
+    const expectedContiguous = slides
+      .slice(0, firstBreak)
+      .reduce((sum, slide) => sum + (slide.dwellMs ?? 0), 0)
+    expect(contiguousTrackDwellMs(slides, 0)).toBe(expectedContiguous)
+    expect(contiguousTrackDwellMs(slides, slides.length - 1)).toBe(0)
+  })
+})
+
+describe('build-recap-player standalone bundle', () => {
+  it('builds self-contained assets, copies all fonts, and emits no external CDN URLs', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'openfy-recap-build-'))
+    try {
+      const scriptPath = resolve('scripts/build-recap-player.mjs')
+      execFileSync(process.execPath, [scriptPath, tempDir], { stdio: 'pipe' })
+
+      for (const file of ['index.html', 'recap-player.js', 'recap-player.css', 'NOTICE-recap.txt']) {
+        const full = join(tempDir, file)
+        expect(existsSync(full), `missing ${file}`).toBe(true)
+        expect(statSync(full).size, `empty ${file}`).toBeGreaterThan(0)
+      }
+
+      for (const font of REQUIRED_FONTS) {
+        const fontPath = join(tempDir, 'fonts', font)
+        expect(existsSync(fontPath), `missing font ${font}`).toBe(true)
+        expect(statSync(fontPath).size, `empty font ${font}`).toBeGreaterThan(0)
+      }
+
+      const urlPattern = /https?:\/\/[^\s"'`)<>]+/g
+      for (const file of ['index.html', 'recap-player.css', 'recap-player.js']) {
+        const contents = readFileSync(join(tempDir, file), 'utf8')
+        const matches = contents.match(urlPattern) ?? []
+        const disallowed = matches.filter(
+          url => !ALLOWED_EXTERNAL_URL_PREFIXES.some(prefix => url.startsWith(prefix)),
+        )
+        expect(disallowed, `disallowed external URLs in ${file}`).toEqual([])
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+})

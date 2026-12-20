@@ -17,6 +17,7 @@ output/
 **/bin/
 **/obj/
 desktop/artifacts/
+desktop/Openfy.Windows/Assets/RecapPlayer/
 .vs/
 
 # Android: source schemas and Gradle wrapper are kept; local SDK/signing/builds are not.

@@ -182,4 +182,110 @@ public sealed class RecapTests
         foreach (string gray in new[] { "#ffffff", "#808080", "#000000", "#121212", "#6e7275", "#e8e6e4" })
             Assert.Equal(expectedAccent, RecapRules.NormalizeTrackGradientColor(gray));
     }
+
+    private static JsonElement LoadBridgeContractFixture()
+    {
+        string direct = Path.Combine(AppContext.BaseDirectory, "recap-bridge-contract.json");
+        if (File.Exists(direct))
+            return JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(direct));
+
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = Path.Combine(dir.FullName, "tests", "fixtures", "recap-bridge-contract.json");
+            if (File.Exists(candidate))
+                return JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(candidate));
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException("Could not locate tests/fixtures/recap-bridge-contract.json");
+    }
+
+    [Fact]
+    public void RecapBridgeRoundTripsFixtureHostAndPlayerMessages()
+    {
+        var fixture = LoadBridgeContractFixture();
+        Assert.Equal(RecapBridge.Protocol, fixture.GetProperty("protocolVersion").GetInt32());
+
+        // Canonical summary round-trip preserves explicit item: null required by TypeScript isRecapTrack.
+        var summaryEl = fixture.GetProperty("summary");
+        var initWrapper = JsonSerializer.Serialize(new
+        {
+            protocol = RecapBridge.Protocol,
+            type = "updateSummary",
+            summary = summaryEl,
+        });
+        var parsedSummaryMsg = Assert.IsType<RecapUpdateSummaryMessage>(RecapBridge.ParseHostMessage(initWrapper));
+        Assert.True(RecapBridge.IsValidSummary(parsedSummaryMsg.Summary));
+        string reserializedSummaryMsg = RecapBridge.SerializeHostMessage(parsedSummaryMsg);
+        Assert.Contains("\"item\":null", reserializedSummaryMsg);
+        Assert.Contains("\"generatedAt\":1796100000000", reserializedSummaryMsg);
+
+        foreach (var hostEl in fixture.GetProperty("hostToPlayer").EnumerateArray())
+        {
+            string raw = hostEl.GetRawText();
+            var parsed = RecapBridge.ParseHostMessage(raw);
+            Assert.Equal(RecapBridge.Protocol, parsed.Protocol);
+            Assert.True(RecapBridge.IsValidHostMessage(parsed));
+            string reencoded = RecapBridge.SerializeHostMessage(parsed);
+            var reparsed = RecapBridge.ParseHostMessage(reencoded);
+            Assert.Equal(parsed.Type, reparsed.Type);
+
+            if (parsed is RecapInitMessage init)
+            {
+                Assert.Contains("\"item\":null", reencoded);
+                Assert.Equal("windows", init.Payload.Platform);
+                Assert.Equal("es-MX", init.Payload.Locale);
+                Assert.NotNull(init.Payload.SafeArea);
+                Assert.NotNull(init.Payload.Capabilities);
+            }
+            if (parsed is RecapMotionResolvedMessage motion)
+            {
+                Assert.Equal("topTrack", motion.SlideId);
+                Assert.Equal("local-track-1", motion.TrackKey);
+                Assert.Equal("https://video.example/motion.mp4", motion.Url);
+            }
+        }
+
+        foreach (var playerEl in fixture.GetProperty("playerToHost").EnumerateArray())
+        {
+            string raw = playerEl.GetRawText();
+            var parsed = RecapBridge.ParsePlayerMessage(raw);
+            Assert.Equal(RecapBridge.Protocol, parsed.Protocol);
+            Assert.True(RecapBridge.IsValidPlayerMessage(parsed));
+            string reencoded = RecapBridge.SerializePlayerMessage(parsed);
+            var reparsed = RecapBridge.ParsePlayerMessage(reencoded);
+            Assert.Equal(parsed.Type, reparsed.Type);
+
+            if (parsed is RecapSharePngMessage png)
+            {
+                Assert.Equal("image/png", png.Mime);
+                Assert.NotEmpty(Convert.FromBase64String(png.Base64));
+            }
+        }
+    }
+
+    [Fact]
+    public void RecapBridgeRejectsInvalidMessagesAndPreservesNullableVsOptionalFields()
+    {
+        Assert.False(RecapBridge.TryParseHostMessage("""{"protocol":2,"type":"command","command":{"type":"next"}}""", out _));
+        Assert.False(RecapBridge.TryParsePlayerMessage("""{"protocol":2,"type":"ready"}""", out _));
+        Assert.False(RecapBridge.TryParsePlayerMessage("""{"protocol":1,"type":"close","reason":"bogus"}""", out _));
+        Assert.False(RecapBridge.TryParsePlayerMessage("""{"protocol":1,"type":"sharePng","requestId":"r","slideId":"s","filename":"a.png","title":"t","mime":"image/jpeg","base64":"AA=="}""", out _));
+
+        // Optional fields are omitted when null; nullable fields (trackKey, url) are serialized as null.
+        string motionJson = RecapBridge.SerializeHostMessage(new RecapMotionResolvedMessage("topTrack", null, null));
+        using (var doc = JsonDocument.Parse(motionJson))
+        {
+            Assert.True(doc.RootElement.TryGetProperty("trackKey", out var tk) && tk.ValueKind == JsonValueKind.Null);
+            Assert.True(doc.RootElement.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.Null);
+            Assert.False(doc.RootElement.TryGetProperty("width", out _));
+            Assert.False(doc.RootElement.TryGetProperty("height", out _));
+        }
+
+        string shareJson = RecapBridge.SerializeHostMessage(new RecapShareResultMessage("req-1", true));
+        using (var doc = JsonDocument.Parse(shareJson))
+        {
+            Assert.False(doc.RootElement.TryGetProperty("error", out _));
+        }
+    }
 }

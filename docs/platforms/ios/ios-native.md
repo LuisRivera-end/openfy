@@ -4,7 +4,7 @@
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
 
-Todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
+Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; pendiente de ejecución en CI macOS/Xcode; ver [Tu resumen](../../system/recap.md)).
 
 ## Arquitectura
 
@@ -89,6 +89,11 @@ Todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
 | `ios/Openfy/Playback/AudioSessionCoordinator.swift` | Categoría de audio en segundo plano, interrupciones y rutas |
 | `ios/Openfy/Playback/NowPlaying.swift` | Metadatos de pantalla de bloqueo y comandos remotos |
 | `ios/Openfy/Shared/ArtworkUrls.swift` | Normalización de portadas alineada con `tests/fixtures/artwork-contract.json` |
+| `scripts/build-recap-player.mjs` | Empaquetado de `recap-player/` hacia `ios/build/recap-player/` en CI |
+| `ios/Openfy/Recap/RecapBridge.swift` | Protocolo `RecapBridge` v1 (`RECAP_BRIDGE_PROTOCOL = 1`) y codificación canónica |
+| `ios/Openfy/Recap/RecapSchemeHandler.swift` | `WKURLSchemeHandler` (`openfy-recap://app/`), assets locales y proxy `/artwork` de mismo origen |
+| `ios/Openfy/Recap/RecapWebView.swift` | Contenedor `WKWebView` (`UIViewRepresentable`) con bloqueo de navegación externa |
+| `ios/Openfy/Recap/RecapStoryView.swift` | Historias de «Tu resumen», `safeAreaInsets`, audio nativo y `UIActivityViewController` para PNG |
 | `ios/scripts/source-entry.mjs` | Genera `openfy-ios-source-entry.json` a partir del `.ipa` validado |
 | `site/scripts/build-altstore-source.mjs` | Construye `source.json` para GitHub Pages a partir de los lanzamientos |
 | `ios/OpenfyUITests/` | Arnés de capturas UI en simulador (`-openfyScreenshots YES`, `-openfyMixScene <modo>:<progreso>`, biblioteca en memoria) |
@@ -101,7 +106,7 @@ El proyecto Xcode (`ios/Openfy.xcodeproj`) se genera con **XcodeGen** desde `ios
 - **En cada `push` o PR hacia `dev`** que toque `ios/`, `android/provider-js/`, `scripts/build-ios-provider.mjs` o el propio workflow: genera el paquete JS, crea el `.xcodeproj` con XcodeGen, compila la app para el simulador de iOS y ejecuta `ios/OpenfyTests`.
 - **Job «Capturas iOS» (`macos-26`, Xcode 26.6):** ejecuta el arnés `ios/OpenfyUITests` lanzando la app con `-openfyScreenshots YES` y una biblioteca en memoria para generar y verificar capturas del simulador de iOS 26.
 - **Cobertura de `ios/OpenfyTests`:**
-  - Contratos compartidos contra `tests/fixtures/*-contract.json`: `ArtworkContractTests.swift`, `ListeningContractTests.swift`, `LyricsContractTests.swift`, `PaletteContractTests.swift`, `ClayTintContractTests.swift`, `LanSyncContractTests.swift`, `MixContractTests.swift` y `MixSceneContractTests.swift`.
+  - Contratos compartidos contra `tests/fixtures/*-contract.json`: `ArtworkContractTests.swift`, `ListeningContractTests.swift`, `LyricsContractTests.swift`, `PaletteContractTests.swift`, `ClayTintContractTests.swift`, `LanSyncContractTests.swift`, `MixContractTests.swift`, `MixSceneContractTests.swift` y `RecapContractTests.swift`.
   - Proveedor y reproducción: `ProviderHostTests.swift` (hosts HTTPS, límite de 16 MiB y timeout del sandbox QuickJS-ng `≤ 1,5 s`), `ProviderRuntimeTests.swift`, `ResourceLoaderTests.swift` y `TrackCodingTests.swift`.
   - Biblioteca, descargas, letras, temas e Inicio: `LibraryRepositoryTests.swift`, `CollectionRulesTests.swift`, `DownloadManagerTests.swift`, `LyricsCacheTests.swift`, `LyricsRepositoryTests.swift`, `ThemeStoreTests.swift`, `DiscoveryTests.swift` y `HomeModelTests.swift`.
   - Sincronización LAN, Spotify y Mixup: `SQLiteSyncStoreTests.swift`, `OutboxTests.swift`, `SyncClientTests.swift`, `SpotifyExportTests.swift`, `SpotifyImportStoreTests.swift`, `FragmentedAACTests.swift`, `MixScanTests.swift`, `MixStoreTests.swift` y `MixPlaybackTests.swift`.
@@ -170,9 +175,9 @@ La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible co
 - **Firma gratuita de 7 días:** las cuentas gratuitas de Apple firman las apps por 7 días. SideStore permite renovar la firma desde el propio iPhone sin PC mientras LocalDevVPN esté activo.
 - **Una sola VPN activa en iOS:** iOS no permite mantener dos túneles VPN activos al mismo tiempo. Si usas **Tailscale** para otros servicios, tendrás que desactivarlo brevemente al activar **LocalDevVPN** para firmar o renovar con SideStore.
 - **Audio en segundo plano dentro de LiveContainer:** el soporte de audio con pantalla bloqueada dentro de LiveContainer depende de las claves declaradas en el `Info.plist` de LiveContainer. Si el audio se detiene al bloquear el iPhone dentro de LiveContainer, instala Openfy directamente con **SideStore**.
-- **Fuera de alcance en la versión 0.15.0:** todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
+- **Fuera de alcance en la versión 0.15.0:** todavía no incluye vídeos musicales. El resumen anual («Tu resumen») se integra sobre `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`), pendiente de compilación y pruebas en CI macOS/Xcode y validación en iPhone físico.
 
 ## Fases futuras
 
 - Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
-- **Pendiente para fases posteriores:** vídeos musicales y resumen anual («Tu resumen»).
+- **Pendiente para fases posteriores:** vídeos musicales, y validación en CI macOS/Xcode y en iPhone físico del reproductor de «Tu resumen» sobre `WKWebView`.

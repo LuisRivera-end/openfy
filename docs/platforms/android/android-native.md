@@ -17,7 +17,7 @@ $env:ANDROID_HOME='D:\SDK'
 .\scripts\package-android.ps1
 ```
 
-La interfaz, importación, datos, servicios y audio son Kotlin. YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node, WebView ni el PC en el teléfono. Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
+La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose nativo). YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node ni el PC en el teléfono, y solo la experiencia de historias de «Tu resumen» usa un `WebView` acelerado por hardware con el bundle local `assets/recap-player/` (generado por `:app:buildRecapPlayer`, servido en `https://recap.openfy.local/` por `recap/RecapWebAssetHandler.kt`, sin acceso a red externa directa; ver [Tu resumen](../../system/recap.md)). Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
 
 Catálogo y audio utilizan máquinas independientes para que una búsqueda no bloquee la renovación de audio. Una cancelación descarta la máquina afectada; una continuación caducada ofrece actualizar. El evaluador de firmas usa otra máquina, con límite de un segundo y sin acceso a red o archivos. Las respuestas de metadatos tienen tamaño limitado. La prueba JVM de búsqueda/rangos no sustituye la decodificación real en Android.
 

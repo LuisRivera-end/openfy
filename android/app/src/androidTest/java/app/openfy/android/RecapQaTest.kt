@@ -1,21 +1,13 @@
 package app.openfy.android
 
 import android.graphics.Bitmap
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertWidthIsEqualTo
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -28,14 +20,16 @@ import app.openfy.android.ui.ThemeClassic
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -44,8 +38,10 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Instrumented QA & visual capture runner for «Tu resumen» on Android.
@@ -265,18 +261,59 @@ class RecapQaTest {
 
         // Open recap story from home card
         compose.onNodeWithText("Tu resumen 2026").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithContentDescription("Silenciar").fetchSemanticsNodes().isNotEmpty()
+
+        val webView = waitForWebView(10_000L)
+        waitForJs(
+            webView,
+            "Boolean(window.__OPENFY_RECAP__ && document.querySelector('.story-controls button') && document.querySelector('.rc-scene-layer'))",
+            15_000L,
+        )
+
+        // Verify Mute button in WebView controls (aria-label, rendered touch area, aria-pressed toggle)
+        val muteInfoJson = evalJsString(
+            webView,
+            """
+            (function(){
+              var btn = document.querySelector('.story-controls button');
+              if (!btn) return '';
+              var r = btn.getBoundingClientRect();
+              return JSON.stringify({
+                label: btn.getAttribute('aria-label') || '',
+                pressed: btn.getAttribute('aria-pressed') || '',
+                w: r.width,
+                h: r.height
+              });
+            })()
+            """.trimIndent(),
+        )
+        val muteInfo = Json.parseToJsonElement(muteInfoJson).jsonObject
+        check(muteInfo["label"]?.jsonPrimitive?.contentOrNull == "Silenciar") {
+            "Unexpected mute aria-label: $muteInfoJson"
+        }
+        val muteW = muteInfo["w"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val muteH = muteInfo["h"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        check(muteW >= 36.0 && muteH >= 36.0) {
+            "Unexpected mute button size: ${muteW}x${muteH}"
+        }
+        check(muteInfo["pressed"]?.jsonPrimitive?.contentOrNull == "false") {
+            "Expected mute aria-pressed=false initially, got: $muteInfoJson"
         }
 
-        // Verify Mute button size (44 dp), contentDescription («Silenciar»), and semantic toggle state
-        val muteBtn = compose.onNodeWithContentDescription("Silenciar")
-        muteBtn.assertWidthIsEqualTo(44.dp)
-        muteBtn.assertHeightIsEqualTo(44.dp)
-        muteBtn.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
-        muteBtn.performClick()
-        settle(300)
-        muteBtn.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        evalJsString(webView, "document.querySelector('.story-controls button').click(); 'ok'")
+        Thread.sleep(300L)
+        val muteAfter = evalJsString(
+            webView,
+            "document.querySelector('.story-controls button').getAttribute('aria-pressed') || ''",
+        )
+        check(muteAfter == "true") {
+            "Expected mute aria-pressed=true after click, got: $muteAfter"
+        }
+
+        // Pause auto-advance timer so each slide capture is deterministic.
+        evalJsString(
+            webView,
+            "window.__OPENFY_RECAP__.receive({protocol:1,type:'setPaused',paused:true,reason:'host'})",
+        )
 
         val slideSpecs = listOf(
             "02-intro" to "Tu 2026 en Openfy",
@@ -293,61 +330,34 @@ class RecapQaTest {
             "13-discoveries" to "Lo nuevo que llegó",
             "14-summary" to "Así sonó 2026",
         )
-        val rootBounds = compose.onRootBoundsWidthHeight()
-        val tapNext = Offset(rootBounds.first * 0.85f, rootBounds.second * 0.55f)
-        val tapPrev = Offset(rootBounds.first * 0.15f, rootBounds.second * 0.55f)
 
-        fun pumpFrames(ms: Long) {
-            val steps = (ms / 32L).toInt().coerceAtLeast(1)
-            repeat(steps) {
-                compose.mainClock.advanceTimeByFrame()
-                Thread.sleep(32L)
+        slideSpecs.forEachIndexed { idx, (name, expectedSub) ->
+            evalJsString(
+                webView,
+                "window.__OPENFY_RECAP__.receive({protocol:1,type:'command',command:{type:'seekSlide',index:$idx,settled:true,animateEntrance:false}})",
+            )
+            val deadline = System.currentTimeMillis() + 6_000L
+            var matched = false
+            while (System.currentTimeMillis() < deadline) {
+                val sceneText = evalJsString(
+                    webView,
+                    "(document.querySelector('.rc-scene-layer') || {}).innerText || ''",
+                )
+                if (sceneText.contains(expectedSub, ignoreCase = false)) {
+                    matched = true
+                    break
+                }
+                Thread.sleep(120L)
             }
+            check(matched) { "Slide $name ($expectedSub) did not become visible in WebView" }
+            val waitMs = if (name == "06-topArtist" || name == "08-topAlbum") 1_450L else 600L
+            Thread.sleep(waitMs)
+            capture(outDir, name)
         }
 
-        // Disable autoAdvance so infinite withFrameNanos loops (AmbientBackground) never starve waitForIdle().
-        compose.mainClock.autoAdvance = false
-        try {
-            slideSpecs.forEachIndexed { idx, (name, expectedSub) ->
-                var found = false
-                repeat(40) {
-                    if (compose.onAllNodesWithText(expectedSub, substring = true).fetchSemanticsNodes().isNotEmpty()) {
-                        found = true
-                        return@repeat
-                    }
-                    pumpFrames(64L)
-                }
-                if (!found) {
-                    // If auto-dwell raced past while pumping, tap left to step back.
-                    compose.onNode(SemanticsMatcher("root") { it.isRoot }).performTouchInput {
-                        down(tapPrev); up()
-                    }
-                    pumpFrames(320L)
-                }
-                check(compose.onAllNodesWithText(expectedSub, substring = true).fetchSemanticsNodes().isNotEmpty()) {
-                    "Slide $name ($expectedSub) did not become visible"
-                }
-                val waitMs = if (name == "06-topArtist" || name == "08-topAlbum") 1_450L else 550L
-                pumpFrames(waitMs)
-                compose.waitForIdle()
-                capture(outDir, name)
-                if (idx < slideSpecs.lastIndex) {
-                    val nextSub = slideSpecs[idx + 1].second
-                    if (compose.onAllNodesWithText(nextSub, substring = true).fetchSemanticsNodes().isEmpty()) {
-                        compose.onNode(SemanticsMatcher("root") { it.isRoot }).performTouchInput {
-                            down(tapNext); up()
-                        }
-                        pumpFrames(320L)
-                    }
-                }
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-
-        // Close story -> home card should now show "Volver a ver"
-        compose.onNodeWithContentDescription("Cerrar").performClick()
-        compose.waitUntil(5_000) {
+        // Close story via WebView close button -> home card should now show "Volver a ver"
+        evalJsString(webView, "var b = document.querySelector('button[aria-label=\"Cerrar\"]'); if (b) b.click(); Boolean(b)")
+        compose.waitUntil(8_000) {
             compose.onAllNodesWithText("Volver a ver").fetchSemanticsNodes().isNotEmpty()
         }
         settle(1_200)
@@ -371,8 +381,63 @@ class RecapQaTest {
         }
     }
 
-    private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.onRootBoundsWidthHeight(): Pair<Float, Float> {
-        val node = onNode(SemanticsMatcher("root") { it.isRoot }).fetchSemanticsNode()
-        return node.size.width.toFloat() to node.size.height.toFloat()
+    private fun waitForWebView(timeoutMs: Long): WebView {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val found = AtomicReference<WebView?>(null)
+            val latch = CountDownLatch(1)
+            compose.activity.runOnUiThread {
+                found.set(findWebView(compose.activity.window.decorView))
+                latch.countDown()
+            }
+            latch.await(2, TimeUnit.SECONDS)
+            found.get()?.let { return it }
+            Thread.sleep(100L)
+        }
+        error("Recap WebView did not attach within ${timeoutMs}ms")
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findWebView(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun waitForJs(webView: WebView, expr: String, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val raw = evalJsRaw(webView, expr)
+            val ok = runCatching {
+                (Json.parseToJsonElement(raw) as? JsonPrimitive)?.booleanOrNull == true
+            }.getOrDefault(false)
+            if (ok) return
+            Thread.sleep(150L)
+        }
+        error("Timed out waiting for WebView JS condition: $expr")
+    }
+
+    private fun evalJsString(webView: WebView, expr: String): String {
+        val raw = evalJsRaw(webView, expr)
+        if (raw.isBlank() || raw == "null") return ""
+        return runCatching {
+            Json.parseToJsonElement(raw).jsonPrimitive.contentOrNull.orEmpty()
+        }.getOrDefault(raw)
+    }
+
+    private fun evalJsRaw(webView: WebView, expr: String): String {
+        val out = AtomicReference("null")
+        val latch = CountDownLatch(1)
+        compose.activity.runOnUiThread {
+            webView.evaluateJavascript(expr) { value ->
+                out.set(value ?: "null")
+                latch.countDown()
+            }
+        }
+        latch.await(5, TimeUnit.SECONDS)
+        return out.get()
     }
 }
