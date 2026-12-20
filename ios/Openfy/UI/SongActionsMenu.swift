@@ -230,7 +230,7 @@ struct SongActionsMenuContent: View {
                 if item.id == "share", let url = shareURL {
                     ShareLink(item: url) { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "equalizer" {
-                    NavigationLink { EqualizerView() } label: { Label(item.title, systemImage: item.systemImage) }
+                    NavigationLink { EqualizerView().aboveOpenfyDock() } label: { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "album", let album = target.albumTarget {
                     NavigationLink(value: album) { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "artist", let artist = target.artistTarget {

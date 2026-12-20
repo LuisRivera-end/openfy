@@ -1,4 +1,5 @@
 import Observation
+import UIKit
 import XCTest
 @testable import Openfy
 
@@ -100,7 +101,7 @@ final class ShellTests: XCTestCase {
         ]
         for (offset, expected) in steps {
             scroll.update(scrollOffset: offset)
-            dock.setCompact(scroll.isTabBarCompact, for: .home)
+            dock.root(for: .home).setCompact(scroll.isTabBarCompact)
             let compact = dock.isCompact(for: .home, atRoot: true)
             XCTAssertEqual(compact, expected, "Offset: \(offset)")
             let layout = OpenfyDockLayout(progress: compact ? 1 : 0)
@@ -113,14 +114,14 @@ final class ShellTests: XCTestCase {
     func testRepeatedDockTargetDoesNotInvalidateTheOverlay() {
         for compact in [true, false] {
             let dock = OpenfyDockState()
-            dock.setCompact(compact, for: .home)
+            dock.root(for: .home).setCompact(compact)
             let current = withObservationTracking {
                 dock.isCompact(for: .home, atRoot: true)
             } onChange: {
                 XCTFail("Redundant dock update")
             }
             XCTAssertEqual(current, compact)
-            dock.setCompact(compact, for: .home)
+            dock.root(for: .home).setCompact(compact)
         }
     }
 
@@ -140,37 +141,115 @@ final class ShellTests: XCTestCase {
         let dock = OpenfyDockState()
         var home = OpenfyShellScrollState()
         home.update(scrollOffset: 65)
-        dock.setCompact(home.isTabBarCompact, for: .home)
+        dock.root(for: .home).setCompact(home.isTabBarCompact)
         XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
         XCTAssertFalse(dock.isCompact(for: .library, atRoot: true))
         XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
 
         // Push a route, switch tabs and return before popping the route.
         XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
-        dock.setCompact(true, for: .library)
+        dock.root(for: .library).setCompact(true)
         XCTAssertTrue(dock.isCompact(for: .library, atRoot: true))
         XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
         XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
 
         home.reset()
-        dock.setCompact(home.isTabBarCompact, for: .home)
+        dock.root(for: .home).setCompact(home.isTabBarCompact)
         XCTAssertFalse(dock.isCompact(for: .home, atRoot: true))
         XCTAssertTrue(dock.isCompact(for: .library, atRoot: true))
     }
 
-    func testBottomBounceAndChangingViewportKeepDockCompactUntilUserScrollsBack() {
+    func testDockExpandsAtBottomAndStaysOpenDuringBounceAndResizing() {
         var state = OpenfyShellScrollState()
         state.update(scrollOffset: 90, maximumOffset: 100)
         XCTAssertTrue(state.isTabBarCompact)
         state.update(scrollOffset: 155, maximumOffset: 100)
+        XCTAssertFalse(state.isTabBarCompact)
         state.update(scrollOffset: 100, maximumOffset: 100)
-        XCTAssertTrue(state.isTabBarCompact)
+        XCTAssertFalse(state.isTabBarCompact)
+        XCTAssertTrue(state.isHeaderCompact)
         state.update(scrollOffset: 86, maximumOffset: 86)
-        XCTAssertTrue(state.isTabBarCompact)
+        XCTAssertFalse(state.isTabBarCompact)
         state.update(scrollOffset: 70, maximumOffset: 86)
         XCTAssertFalse(state.isTabBarCompact)
         state.update(scrollOffset: 50, maximumOffset: 0)
         XCTAssertFalse(state.isHeaderCompact)
+    }
+
+    func testDockExpandsWhenFilteringReachesEndAndRearmsAfterScrollingAway() {
+        var state = OpenfyShellScrollState()
+        state.update(scrollOffset: 220, maximumOffset: 900)
+        XCTAssertTrue(state.isTabBarCompact)
+        state.update(scrollOffset: 220, maximumOffset: 222, isUserDriven: false)
+        XCTAssertFalse(state.isTabBarCompact)
+        state.update(scrollOffset: 90, maximumOffset: 222)
+        state.update(scrollOffset: 115, maximumOffset: 222)
+        XCTAssertTrue(state.isTabBarCompact)
+        state.update(scrollOffset: 222, maximumOffset: 222)
+        XCTAssertFalse(state.isTabBarCompact)
+    }
+
+    func testPushedPagesRestoreIndependentCompactionAcrossTabSwitchAndPop() {
+        let dock = OpenfyDockState()
+        let artist = OpenfyDockPage(), album = OpenfyDockPage(), favorites = OpenfyDockPage()
+        dock.show(artist, for: .home)
+        artist.setCompact(true)
+        XCTAssertTrue(dock.isCompact(for: .home, atRoot: false))
+        dock.show(album, for: .home)
+        dock.hide(artist, for: .home)
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
+        album.setCompact(true)
+        dock.show(favorites, for: .library)
+        favorites.setCompact(true)
+        dock.expand(for: .home, atRoot: false)
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
+        XCTAssertTrue(dock.isCompact(for: .library, atRoot: false))
+        dock.show(artist, for: .home)
+        dock.hide(album, for: .home)
+        XCTAssertTrue(dock.isCompact(for: .home, atRoot: false))
+        dock.hide(artist, for: .home)
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: true))
+    }
+
+    @MainActor
+    func testDockObserverTracksVerticalDestinationAndItsBottomInset() async {
+        final class DraggingList: UIScrollView {
+            override var isDragging: Bool { true }
+        }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) }
+            ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let host = UIViewController()
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let list = DraggingList(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        list.contentInsetAdjustmentBehavior = .never
+        list.contentInset.bottom = 142
+        list.contentSize = CGSize(width: 390, height: 1200)
+        host.view.addSubview(list)
+        let marker = UIView()
+        host.view.addSubview(marker)
+        let page = OpenfyDockPage()
+        let observer = OpenfyScrollObserver.Coordinator(page: page)
+        defer { observer.invalidate() }
+        observer.attach(to: marker)
+        func scroll(to y: CGFloat) async {
+            list.contentOffset = CGPoint(x: 0, y: y)
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        await scroll(to: 600)
+        XCTAssertTrue(page.compact)
+        await scroll(to: 742)
+        XCTAssertFalse(page.compact)
+        await scroll(to: 300)
+        await scroll(to: 340)
+        XCTAssertTrue(page.compact)
+        observer.isActive = false
+        await scroll(to: 0)
+        XCTAssertTrue(page.compact)
     }
 
     func testScrollStateCompactsOnScrollDownAndExpandsOnScrollUpOrTop() {

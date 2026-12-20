@@ -47,8 +47,49 @@ private struct DockClearance: ViewModifier {
     }
 }
 
+struct DockNavigation {
+    let state: OpenfyDockState
+    let tab: OpenfyTab
+    let isSelected: Bool
+}
+
+private enum DockNavigationKey: EnvironmentKey {
+    static let defaultValue: DockNavigation? = nil
+}
+
+extension EnvironmentValues {
+    var dockNavigation: DockNavigation? {
+        get { self[DockNavigationKey.self] }
+        set { self[DockNavigationKey.self] = newValue }
+    }
+}
+
+private struct DockDestinationObserver: ViewModifier {
+    @Environment(\.dockNavigation) private var navigation
+    @State private var page = OpenfyDockPage()
+
+    func body(content: Content) -> some View {
+        content.background {
+            if let navigation {
+                OpenfyScrollObserver(
+                    isActive: navigation.isSelected && navigation.state.isVisible(page, for: navigation.tab),
+                    page: page
+                )
+                .onAppear { navigation.state.show(page, for: navigation.tab) }
+                .onDisappear { navigation.state.hide(page, for: navigation.tab) }
+            }
+        }
+    }
+}
+
 extension View {
-    func aboveOpenfyDock() -> some View { modifier(DockClearance()) }
+    func aboveOpenfyDock() -> some View {
+        modifier(DockClearance()).observeDockDestination()
+    }
+
+    func observeDockDestination() -> some View { modifier(DockDestinationObserver()) }
+
+    func aboveRootDock() -> some View { modifier(DockClearance()) }
 }
 
 extension ThemeStyle {
@@ -144,22 +185,54 @@ struct OpenfyDockLayout: Layout {
     }
 }
 
-/// Routes temporarily expand the dock without changing the source tab's scroll state.
+/// A pushed page keeps its own scroll history even when its UIKit host is recreated.
+@Observable
+final class OpenfyDockPage {
+    @ObservationIgnored var scroll = OpenfyShellScrollState()
+    private(set) var compact = false
+
+    func setCompact(_ value: Bool) {
+        if compact != value { compact = value }
+    }
+
+    func expand() {
+        scroll.expandDock()
+        setCompact(false)
+    }
+}
+
 @Observable
 final class OpenfyDockState {
-    private var compactTabs: Set<OpenfyTab> = []
+    private let roots = Dictionary(uniqueKeysWithValues: OpenfyTab.allCases.map { ($0, OpenfyDockPage()) })
+    private var destinations: [OpenfyTab: OpenfyDockPage] = [:]
 
-    func setCompact(_ compact: Bool, for tab: OpenfyTab) {
-        guard compactTabs.contains(tab) != compact else { return }
-        if compact {
-            compactTabs.insert(tab)
-        } else {
-            compactTabs.remove(tab)
-        }
+    func show(_ page: OpenfyDockPage, for tab: OpenfyTab) {
+        if !isVisible(page, for: tab) { destinations[tab] = page }
+    }
+
+    func isVisible(_ page: OpenfyDockPage, for tab: OpenfyTab) -> Bool {
+        destinations[tab] === page
+    }
+
+    func hide(_ page: OpenfyDockPage, for tab: OpenfyTab) {
+        // Outgoing and incoming pages can overlap during interactive navigation.
+        if isVisible(page, for: tab) { destinations[tab] = nil }
+    }
+
+    func root(for tab: OpenfyTab) -> OpenfyDockPage { roots[tab]! }
+
+    func expand(for tab: OpenfyTab, atRoot: Bool) {
+        (atRoot ? roots[tab] : destinations[tab])?.expand()
+    }
+
+    func resetRoot(for tab: OpenfyTab) {
+        let page = root(for: tab)
+        page.scroll.reset()
+        page.setCompact(false)
     }
 
     func isCompact(for tab: OpenfyTab, atRoot: Bool) -> Bool {
-        atRoot && compactTabs.contains(tab)
+        (atRoot ? roots[tab] : destinations[tab])?.compact == true
     }
 }
 
@@ -192,7 +265,7 @@ struct OpenfyShellScrollState: Equatable, Sendable {
         let clampedOffset = min(limit, max(0, scrollOffset))
         isHeaderCompact = clampedOffset >= OpenfyShellMetrics.headerCompactOffset
 
-        if clampedOffset <= 4 {
+        if clampedOffset <= 4 || limit - clampedOffset <= 4 {
             isTabBarCompact = false
             accumulatedDelta = 0
             lastOffset = clampedOffset
@@ -223,12 +296,11 @@ struct OpenfyShellScrollState: Equatable, Sendable {
 /// and `List`) on iOS 17-26 without modifying child views or causing per-frame SwiftUI updates.
 struct OpenfyScrollObserver: UIViewRepresentable {
     let isActive: Bool
-    let resetToken: Int
-    let expansionToken: Int
-    let onStateChange: (Bool, Bool) -> Void
+    let page: OpenfyDockPage
+    var onHeaderChange: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onStateChange: onStateChange)
+        Coordinator(page: page, onHeaderChange: onHeaderChange)
     }
 
     func makeUIView(context: Context) -> ObserverHostView {
@@ -242,8 +314,8 @@ struct OpenfyScrollObserver: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ObserverHostView, context: Context) {
-        context.coordinator.onStateChange = onStateChange
-        context.coordinator.setActive(isActive, resetToken: resetToken, expansionToken: expansionToken)
+        context.coordinator.onHeaderChange = onHeaderChange
+        context.coordinator.isActive = isActive
         context.coordinator.attach(to: uiView)
     }
 
@@ -273,38 +345,25 @@ struct OpenfyScrollObserver: UIViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        var onStateChange: (Bool, Bool) -> Void
-        private var isActive = true
-        private var lastResetToken = -1
-        private var lastExpansionToken = 0
-        private var state = OpenfyShellScrollState()
-        private var observations: [ObjectIdentifier: NSKeyValueObservation] = [:]
+        var onHeaderChange: (Bool) -> Void
+        var isActive = true {
+            didSet {
+                if oldValue && !isActive { invalidate() }
+            }
+        }
+        private let page: OpenfyDockPage
+        private var observations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
         private weak var trackedRoot: UIView?
 
-        init(onStateChange: @escaping (Bool, Bool) -> Void) {
-            self.onStateChange = onStateChange
+        init(page: OpenfyDockPage, onHeaderChange: @escaping (Bool) -> Void = { _ in }) {
+            self.page = page
+            self.onHeaderChange = onHeaderChange
         }
 
         func invalidate() {
-            observations.values.forEach { $0.invalidate() }
+            observations.values.forEach { $0.forEach { $0.invalidate() } }
             observations.removeAll()
             trackedRoot = nil
-        }
-
-        func setActive(_ active: Bool, resetToken: Int, expansionToken: Int) {
-            isActive = active
-            if expansionToken != lastExpansionToken {
-                lastExpansionToken = expansionToken
-                state.expandDock()
-            }
-            if resetToken != lastResetToken {
-                lastResetToken = resetToken
-                let previous = state
-                state.reset()
-                if previous != state {
-                    onStateChange(state.isTabBarCompact, state.isHeaderCompact)
-                }
-            }
         }
 
         func attach(to host: UIView) {
@@ -334,37 +393,50 @@ struct OpenfyScrollObserver: UIViewRepresentable {
                 let id = ObjectIdentifier(scrollView)
                 liveIdentifiers.insert(id)
                 guard observations[id] == nil else { return }
-                observations[id] = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] sv, change in
-                    guard let oldOffset = change.oldValue, let newOffset = change.newValue else { return }
-                    guard newOffset.y != oldOffset.y else { return }
-                    // UIKit delivers offset changes on the main thread. Snapshot the gesture
-                    // immediately so a quick flick cannot finish before we process its samples.
-                    MainActor.assumeIsolated {
-                        guard let self, self.isActive, sv.window != nil else { return }
-                        let insets = sv.adjustedContentInset
-                        let limit = sv.contentSize.height + insets.top + insets.bottom - sv.bounds.height
-                        guard sv.bounds.height >= 220, limit > 1 || sv.alwaysBounceVertical else { return }
-                        let previous = self.state
-                        self.state.update(
-                            scrollOffset: newOffset.y + insets.top,
-                            maximumOffset: limit,
-                            isUserDriven: sv.isDragging || sv.isDecelerating || sv.isTracking
-                        )
-                        guard self.state.isTabBarCompact != previous.isTabBarCompact
-                            || self.state.isHeaderCompact != previous.isHeaderCompact else { return }
-                        // Defer SwiftUI writes until the current UIKit layout pass finishes.
-                        DispatchQueue.main.async { [weak self] in
-                            guard let self, self.isActive else { return }
-                            self.onStateChange(self.state.isTabBarCompact, self.state.isHeaderCompact)
-                        }
+                observations[id] = [
+                    scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] sv, change in
+                        guard change.oldValue?.y != change.newValue?.y else { return }
+                        MainActor.assumeIsolated { self?.sample(sv, moved: true) }
+                    },
+                    scrollView.observe(\.contentSize, options: [.old, .new]) { [weak self] sv, change in
+                        guard change.oldValue?.height != change.newValue?.height else { return }
+                        MainActor.assumeIsolated { self?.sample(sv, moved: false) }
+                    },
+                    scrollView.observe(\.bounds, options: [.old, .new]) { [weak self] sv, change in
+                        guard change.oldValue?.height != change.newValue?.height else { return }
+                        MainActor.assumeIsolated { self?.sample(sv, moved: false) }
                     }
-                }
+                ]
+                sample(scrollView, moved: false)
             }
 
             // Drop observers for scroll views that were removed from the view hierarchy.
             let staleIds = observations.keys.filter { !liveIdentifiers.contains($0) }
             for id in staleIds {
-                observations.removeValue(forKey: id)?.invalidate()
+                observations.removeValue(forKey: id)?.forEach { $0.invalidate() }
+            }
+        }
+
+        private func sample(_ sv: UIScrollView, moved: Bool) {
+            guard isActive, sv.window != nil, sv.bounds.height > 0 else { return }
+            let insets = sv.adjustedContentInset
+            let limit = sv.contentSize.height + insets.top + insets.bottom - sv.bounds.height
+            // Ignore horizontal shelves inside the artist page and other nested controls.
+            guard sv.alwaysBounceVertical || (limit > 1 && !sv.alwaysBounceHorizontal
+                    && sv.contentSize.width <= sv.bounds.width + 1) else { return }
+            let previous = page.scroll
+            page.scroll.update(
+                scrollOffset: sv.contentOffset.y + insets.top,
+                maximumOffset: limit,
+                isUserDriven: moved && (sv.isDragging || sv.isDecelerating || sv.isTracking)
+            )
+            guard page.scroll.isTabBarCompact != previous.isTabBarCompact
+                || page.scroll.isHeaderCompact != previous.isHeaderCompact else { return }
+            // Defer SwiftUI writes until the current UIKit layout pass finishes.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isActive else { return }
+                self.page.setCompact(self.page.scroll.isTabBarCompact)
+                self.onHeaderChange(self.page.scroll.isHeaderCompact)
             }
         }
 

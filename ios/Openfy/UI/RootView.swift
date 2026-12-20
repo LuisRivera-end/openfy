@@ -25,8 +25,6 @@ struct RootView: View {
     @State private var downloadsPath = NavigationPath()
     @State private var dockState = OpenfyDockState()
     @State private var headerCompactByTab: [OpenfyTab: Bool] = [:]
-    @State private var scrollResetTokens: [OpenfyTab: Int] = [:]
-    @State private var dockExpansionTokens: [OpenfyTab: Int] = [:]
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
@@ -170,6 +168,7 @@ struct RootView: View {
     ) -> some View {
         let isSelected = selectedTab == tab
         content()
+            .environment(\.dockNavigation, DockNavigation(state: dockState, tab: tab, isSelected: isSelected))
             .environment(\.reportDetailSurface, { id, surface in
                 if let surface {
                     detailSurfaces[tab] = surface
@@ -197,6 +196,7 @@ struct RootView: View {
             )
             .navigationDestination(for: DetailModel.Target.self) { target in
                 DetailView(model: resolveDetail(target))
+                    .observeDockDestination()
             }
             .navigationDestination(for: OpenfyShellRoute.self) { route in
                 switch route {
@@ -229,10 +229,8 @@ struct RootView: View {
     ) -> some View {
         let observer = OpenfyScrollObserver(
             isActive: isRootVisible,
-            resetToken: scrollResetTokens[tab, default: 0],
-            expansionToken: dockExpansionTokens[tab, default: 0]
-        ) { tabCompact, headerCompact in
-            dockState.setCompact(tabCompact, for: tab)
+            page: dockState.root(for: tab)
+        ) { headerCompact in
             if headerCompactByTab[tab, default: false] != headerCompact {
                 headerCompactByTab[tab] = headerCompact
             }
@@ -249,7 +247,7 @@ struct RootView: View {
                     onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )
             }
-            .aboveOpenfyDock()
+            .aboveRootDock()
             .background(observer)
     }
 
@@ -272,10 +270,7 @@ struct RootView: View {
                 selectedTab: $selectedTab,
                 atRoot: isSelectedTabAtRoot,
                 hasPlayer: playback.current != nil,
-                onExpand: {
-                    dockState.setCompact(false, for: selectedTab)
-                    dockExpansionTokens[selectedTab, default: 0] += 1
-                },
+                onExpand: { dockState.expand(for: selectedTab, atRoot: isSelectedTabAtRoot) },
                 onReselect: resetTab,
                 onOpenPlayer: { isPlayerPresented = true }
             )
@@ -296,9 +291,8 @@ struct RootView: View {
 
     private func resetTab(_ tab: OpenfyTab) {
         popAll(in: tab)
-        dockState.setCompact(false, for: tab)
+        dockState.resetRoot(for: tab)
         headerCompactByTab[tab] = false
-        scrollResetTokens[tab, default: 0] += 1
     }
 
     private func push(_ destination: some Hashable, in tab: OpenfyTab) {
