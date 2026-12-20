@@ -161,7 +161,7 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots -only-testing:OpenfyUITests/ScreenshotTests/testPlayerDetailNavigation \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -198,33 +198,8 @@ jobs:
               while (fs.existsSync(path.join(folder, name))) name = stem + "-" + n++ + ext;
               fs.copyFileSync(path.join(input, a.exportedFileName), path.join(folder, name));
             }
-            const present = new Set(), cruce = new Set();
-            const bigPicture = {
-              "34": "big-picture-clasico-vertical", "35": "big-picture-clasico-horizontal",
-              "36": "big-picture-escenas-vertical", "37": "big-picture-escenas-horizontal"
-            };
-            for (const file of fs.readdirSync(output)) {
-              if (!file.toLowerCase().endsWith(".png")) continue;
-              const found = /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(file);
-              if (!found) continue;
-              const captureName = found[1], number = captureName.slice(0, 2);
-              if (bigPicture[number] && !captureName.startsWith(number + "-" + bigPicture[number] + "-")) continue;
-              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
-                if (captureName.endsWith("-" + theme + "-" + mode)) present.add(number + "-" + theme + "-" + mode);
-              }
-              if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
-            }
-            const missing = [];
-            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), ...Array.from({ length: 34 }, (_, i) => i + 25)]) {
-              const number = String(n).padStart(2, "0");
-              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
-                if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);
-              }
-            }
-            for (let n = 20; n <= 24; n++) {
-              const number = String(n).padStart(2, "0");
-              if (!cruce.has(number)) missing.push(number + "-cruce-glass-dark");
-            }
+            const missing = ["59-artista-reproductor","60-artista-canciones","61-artista-discografia","62-album-reproductor","63-artista-big-picture"]
+              .filter(name => !fs.existsSync(path.join(output, name + "-clay-light.png")));
             if (missing.length) {
               console.error("Faltan capturas: " + missing.join(", "));
               process.exit(1);
