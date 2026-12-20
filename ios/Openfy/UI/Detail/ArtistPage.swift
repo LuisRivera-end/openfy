@@ -113,6 +113,21 @@ struct ArtistDetailPage: View {
         .detailSurface(active, bottom: active.style == .clay || active.style == .minimal ? active.bg : artistTheme.deepColor)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showOptionsSheet = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .tint(active.text)
+                .disabled(!model.hasLoaded && model.errorMessage == nil)
+                .accessibilityLabel("Opciones del artista")
+                .accessibilityIdentifier("openfy.artist.options")
+            }
+        }
         .modifier(DetailNavigationBarChrome(
             colors: active,
             isTransparentHero: !isHeaderScrolled && !reduceTransparency,
@@ -352,6 +367,9 @@ struct ArtistDetailPage: View {
                 ) {
                     showBiographySheet = true
                 }
+            } else {
+                // Keep play on the title's center line even without a biography.
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
 
             artistPlayCircleButton(colors: active, isEnabled: canPlay && !isPlaceholder)
@@ -365,16 +383,6 @@ struct ArtistDetailPage: View {
                 playShuffled()
             }
             .disabled(!canShuffle || isPlaceholder)
-
-            IconCircleButton(
-                systemImage: "ellipsis",
-                accessibilityLabel: "Opciones del artista",
-                style: secondaryStyle,
-                size: 44
-            ) {
-                showOptionsSheet = true
-            }
-            .disabled(isPlaceholder)
         }
         .allowsHitTesting(!isPlaceholder)
         .opacity(isPlaceholder ? 0.65 : 1)
