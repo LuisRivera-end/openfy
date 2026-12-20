@@ -338,7 +338,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             CollectionSwipeDecision.evaluate(
                 translation: CGSize(width: 24, height: 50),
                 canLeading: true,
-                canTrailing: true
+                canTrailing: true, width: 260
             )
         )
 
@@ -347,7 +347,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             CollectionSwipeDecision.evaluate(
                 translation: CGSize(width: 10, height: 0),
                 canLeading: true,
-                canTrailing: true
+                canTrailing: true, width: 260
             )
         )
 
@@ -355,7 +355,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         let leadingArmed = CollectionSwipeDecision.evaluate(
             translation: CGSize(width: 80, height: 6),
             canLeading: true,
-            canTrailing: true
+            canTrailing: true, width: 260
         )
         XCTAssertEqual(leadingArmed?.direction, .leading)
         XCTAssertEqual(leadingArmed?.isArmed, true)
@@ -365,7 +365,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             CollectionSwipeDecision.evaluate(
                 translation: CGSize(width: 80, height: 0),
                 canLeading: false,
-                canTrailing: true
+                canTrailing: true, width: 260
             )
         )
 
@@ -373,10 +373,34 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         let trailingArmed = CollectionSwipeDecision.evaluate(
             translation: CGSize(width: -84, height: 4),
             canLeading: true,
-            canTrailing: true
+            canTrailing: true, width: 260
         )
         XCTAssertEqual(trailingArmed?.direction, .trailing)
         XCTAssertEqual(trailingArmed?.isArmed, true)
+    }
+
+    func testSwipeProgressTracksWidthAndDisarmsOnRetreat() {
+        XCTAssertEqual(CollectionSwipeDecision.threshold(width: 200), 60)
+        XCTAssertEqual(CollectionSwipeDecision.threshold(width: 430), 96)
+        var gesture = CollectionSwipeDrag()
+        gesture.update(CGSize(width: 48, height: 2), width: 375, rtl: false, canEnqueue: true)
+        XCTAssertEqual(gesture.decision?.progress, 0.5)
+        gesture.update(CGSize(width: 96, height: 4), width: 375, rtl: false, canEnqueue: true)
+        XCTAssertEqual(gesture.decision?.isArmed, true)
+        gesture.update(CGSize(width: 55, height: 2), width: 375, rtl: false, canEnqueue: true)
+        XCTAssertEqual(gesture.decision?.isArmed, false)
+        gesture.update(.zero, width: 375, rtl: false, canEnqueue: true)
+        XCTAssertNil(gesture.decision)
+        gesture.update(CGSize(width: -110, height: 0), width: 375, rtl: true, canEnqueue: true)
+        XCTAssertEqual(gesture.decision?.direction, .leading)
+    }
+
+    func testVerticalScrollCannotTurnIntoRemoval() {
+        var gesture = CollectionSwipeDrag()
+        gesture.update(CGSize(width: -5, height: 22), width: 375, rtl: false, canEnqueue: true)
+        gesture.update(CGSize(width: -120, height: 28), width: 375, rtl: false, canEnqueue: true)
+        XCTAssertTrue(gesture.rejected)
+        XCTAssertNil(gesture.decision)
     }
 
     // MARK: - Layout Bounds Test (Wide Artist Photo & Long Name Never Overflow Screen Width)

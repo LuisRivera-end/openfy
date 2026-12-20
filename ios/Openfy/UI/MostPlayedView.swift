@@ -877,6 +877,7 @@ struct MostPlayedView: View {
                             }
                         }
                         .layoutPriority(1)
+                        .collectionSwipeText()
 
                         Spacer(minLength: Theme.Spacing.xs)
 
@@ -884,6 +885,7 @@ struct MostPlayedView: View {
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
                             .fixedSize()
+                            .collectionSwipeAccessory()
                     }
 
                     metricProgressBar(fraction: fraction)

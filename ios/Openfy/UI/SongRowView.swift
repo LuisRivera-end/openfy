@@ -141,16 +141,19 @@ struct SongRowView: View {
                         }
                     }
                     .layoutPriority(1)
+                    .collectionSwipeText()
 
                     Spacer(minLength: Theme.Spacing.xs)
 
                     compactDownloadStatus
+                        .collectionSwipeAccessory()
 
                     if let duration = target.durationSeconds, duration > 0 {
                         Text(Theme.TimeFormat.mmss(duration))
                             .font(Theme.Typography.duration)
                             .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
                             .fixedSize()
+                            .collectionSwipeAccessory()
                             .accessibilityHidden(true)
                     }
                 }
@@ -188,6 +191,7 @@ struct SongRowView: View {
                 playlist: playlistContext
             )
             .padding(.trailing, Theme.Spacing.xxs)
+            .collectionSwipeAccessory()
         }
         .background(
             isCurrent && colors.style != .minimal && colors.style != .clay

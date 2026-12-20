@@ -1,7 +1,4 @@
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
 /// Trailing swipe behavior for a collection row.
 enum CollectionSwipeTrailingAction {
@@ -15,54 +12,85 @@ enum CollectionSwipeDirection: Equatable, Sendable {
     case trailing
 }
 
-/// Pure, unit-testable swipe recognizer state machine guaranteeing horizontal-only activation
-/// (never hijacking vertical scroll) and a stable trigger threshold.
 struct CollectionSwipeDecision: Equatable, Sendable {
-    static let activationSlop: CGFloat = 18
-    static let triggerThreshold: CGFloat = 72
-    static let horizontalDominanceRatio: CGFloat = 1.4
+    static let activationSlop: CGFloat = 14
+    static let horizontalDominanceRatio: CGFloat = 1.25
 
     let direction: CollectionSwipeDirection
     let progress: Double
-    let isArmed: Bool
+    var isArmed: Bool { progress >= 1 }
+
+    static func threshold(width: CGFloat) -> CGFloat {
+        min(96, max(54, width * 0.30))
+    }
 
     static func evaluate(
-        translation: CGSize,
-        canLeading: Bool,
-        canTrailing: Bool
+        translation: CGSize, canLeading: Bool, canTrailing: Bool,
+        width: CGFloat, rtl: Bool = false
     ) -> CollectionSwipeDecision? {
-        let dx = translation.width
-        let dy = translation.height
-        let absX = abs(dx)
-        let absY = abs(dy)
-
-        guard absX >= activationSlop, absX >= absY * horizontalDominanceRatio else {
-            return nil
-        }
-
-        if dx > 0 {
-            guard canLeading else { return nil }
-            let progress = min(1.0, Double(absX / triggerThreshold))
-            return CollectionSwipeDecision(
-                direction: .leading,
-                progress: progress,
-                isArmed: absX >= triggerThreshold
-            )
-        } else {
-            guard canTrailing else { return nil }
-            let progress = min(1.0, Double(absX / triggerThreshold))
-            return CollectionSwipeDecision(
-                direction: .trailing,
-                progress: progress,
-                isArmed: absX >= triggerThreshold
-            )
-        }
+        let dx = rtl ? -translation.width : translation.width
+        let distance = abs(dx)
+        guard distance >= activationSlop, distance >= abs(translation.height) * horizontalDominanceRatio,
+              dx > 0 ? canLeading : canTrailing else { return nil }
+        return CollectionSwipeDecision(direction: dx > 0 ? .leading : .trailing,
+                                       progress: min(1, Double(distance / threshold(width: width))))
     }
 }
 
-/// Openfy-styled non-clipping swipe wrapper for song rows inside collection screens.
-/// Unlike native `List.swipeActions`, the song title and artwork stay stationary (0 pt offset)
-/// while a themed color sweep and opaque action pill indicate the action, avoiding any clipping.
+/// Once a scroll wins, moving diagonally cannot turn it into a row action.
+struct CollectionSwipeDrag: Equatable {
+    private(set) var rejected = false
+    private(set) var decision: CollectionSwipeDecision?
+
+    mutating func update(_ translation: CGSize, width: CGFloat, rtl: Bool, canEnqueue: Bool) {
+        guard !rejected else { return }
+        if abs(translation.height) >= CollectionSwipeDecision.activationSlop,
+           abs(translation.width) < abs(translation.height) * CollectionSwipeDecision.horizontalDominanceRatio {
+            rejected = true
+            decision = nil
+            return
+        }
+        decision = CollectionSwipeDecision.evaluate(translation: translation, canLeading: canEnqueue,
+                                                    canTrailing: true, width: width, rtl: rtl)
+    }
+}
+
+private struct SwipeTextBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct SwipeActive: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var swipeActive: Bool {
+        get { self[SwipeActive.self] }
+        set { self[SwipeActive.self] = newValue }
+    }
+}
+
+private struct SwipeAccessory: ViewModifier {
+    @Environment(\.swipeActive) private var active
+    func body(content: Content) -> some View {
+        content.opacity(active ? 0 : 1).allowsHitTesting(!active)
+    }
+}
+
+extension View {
+    func collectionSwipeText() -> some View {
+        anchorPreference(key: SwipeTextBounds.self, value: .bounds) { $0 }
+    }
+
+    func collectionSwipeAccessory() -> some View {
+        modifier(SwipeAccessory())
+    }
+}
+
+/// The sweep follows the finger without shifting the song or covering its title.
 struct CollectionSwipeRow<Content: View>: View {
     let isEnabled: Bool
     let canEnqueue: Bool
@@ -73,8 +101,9 @@ struct CollectionSwipeRow<Content: View>: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var activeDecision: CollectionSwipeDecision?
-    @State private var didFireThresholdHaptic = false
+    @Environment(\.layoutDirection) private var layout
+    @State private var width: CGFloat = 0
+    @GestureState private var drag = CollectionSwipeDrag()
 
     init(
         isEnabled: Bool = true,
@@ -127,58 +156,43 @@ struct CollectionSwipeRow<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            if let decision = activeDecision {
-                swipeWash(for: decision)
+        let decision = isEnabled ? drag.decision : nil
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.swipeActive, decision != nil)
+            .overlayPreferenceValue(SwipeTextBounds.self) { bounds in
+                GeometryReader { proxy in
+                    if let decision {
+                        let space = bounds.map {
+                            layout == .rightToLeft ? proxy[$0].minX : proxy.size.width - proxy[$0].maxX
+                        } ?? 52
+                        feedback(decision, width: proxy.size.width, available: space)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: reduceMotion ? 0.08 : 0.16), value: decision == nil)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let decision = activeDecision {
-                swipeChipOverlay(for: decision)
-                    .allowsHitTesting(false)
-            }
-        }
-        .clipped()
-        .simultaneousGesture(dragGesture, including: isEnabled ? .all : .none)
-        .modifier(PlaylistRemoveAccessibilityAction(trailingAction: trailingAction))
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .simultaneousGesture(dragGesture, including: isEnabled ? .all : .none)
+            .sensoryFeedback(.impact(weight: .medium), trigger: decision?.isArmed == true) { _, armed in armed }
+            .modifier(PlaylistRemoveAccessibilityAction(trailingAction: trailingAction))
     }
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: CollectionSwipeDecision.activationSlop, coordinateSpace: .local)
-            .onChanged { value in
-                guard isEnabled else { return }
-                let decision = CollectionSwipeDecision.evaluate(
-                    translation: value.translation,
-                    canLeading: canEnqueue,
-                    canTrailing: true
-                )
-                activeDecision = decision
-                if let decision, decision.isArmed {
-                    if !didFireThresholdHaptic {
-                        didFireThresholdHaptic = true
-                        triggerImpactHaptic()
-                    }
-                } else {
-                    didFireThresholdHaptic = false
-                }
+            .updating($drag) { value, state, transaction in
+                transaction.animation = nil
+                state.update(value.translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
             }
             .onEnded { value in
-                guard isEnabled else {
-                    resetState()
-                    return
-                }
-                let finalDecision = CollectionSwipeDecision.evaluate(
-                    translation: value.translation,
-                    canLeading: canEnqueue,
-                    canTrailing: true
-                )
-                if let finalDecision, finalDecision.isArmed {
-                    triggerCompletionHaptic()
-                    perform(direction: finalDecision.direction)
-                }
-                resetState()
+                guard isEnabled, !drag.rejected, let final = CollectionSwipeDecision.evaluate(
+                    translation: value.translation, canLeading: canEnqueue, canTrailing: true,
+                    width: width, rtl: layout == .rightToLeft
+                ), final.isArmed else { return }
+                perform(direction: final.direction)
             }
     }
 
@@ -197,89 +211,61 @@ struct CollectionSwipeRow<Content: View>: View {
         }
     }
 
-    private func resetState() {
-        didFireThresholdHaptic = false
-        if reduceMotion {
-            activeDecision = nil
-        } else {
-            withAnimation(.easeOut(duration: 0.16)) {
-                activeDecision = nil
+    private func feedback(_ decision: CollectionSwipeDecision, width: CGFloat, available: CGFloat) -> some View {
+        let leading = decision.direction == .leading
+        let armed = decision.isArmed
+        let tint = leading ? colors.accent : trailingTint
+        let shape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+        let progress = decision.progress
+        let slot = max(0, available - 16)
+
+        return ZStack(alignment: .trailing) {
+            shape.fill(tint.opacity(armed ? 0.22 : 0.12))
+                .mask(alignment: leading ? .leading : .trailing) {
+                    Rectangle().frame(width: reduceMotion ? width : width * progress)
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: armed)
+
+            if slot >= 32 {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        actionIcon(leading, progress: progress)
+                        Text(leading ? "A la cola" : trailingTitle)
+                            .openfyFont(.labelMedium)
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 3)
+                    .padding(.trailing, 12)
+                    .fixedSize()
+                    actionIcon(leading, progress: progress)
+                }
+                .foregroundStyle(armed ? (leading ? colors.onAccent : trailingForeground) : colors.text)
+                .background {
+                    Capsule().fill(colors.bg)
+                    Capsule().fill(tint.opacity(armed ? 1 : 0.18))
+                    Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1)
+                }
+                .scaleEffect(reduceMotion || armed ? 1 : 0.88 + 0.10 * progress, anchor: .trailing)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: armed)
+                .frame(width: slot, alignment: .trailing)
+                .padding(.trailing, 8)
             }
         }
     }
 
-    private func swipeWash(for decision: CollectionSwipeDecision) -> some View {
-        let tint: Color = decision.direction == .leading ? colors.accent : trailingTint
-        let opacity = (decision.isArmed ? 0.24 : 0.14) * max(0.35, decision.progress)
-        let startPoint: UnitPoint = decision.direction == .leading ? .leading : .trailing
-        let endPoint: UnitPoint = decision.direction == .leading ? .trailing : .leading
-
-        return LinearGradient(
-            colors: [tint.opacity(opacity), tint.opacity(opacity * 0.15)],
-            startPoint: startPoint,
-            endPoint: endPoint
-        )
-        .accessibilityHidden(true)
-    }
-
-    private func swipeChipOverlay(for decision: CollectionSwipeDecision) -> some View {
-        let isLeading = decision.direction == .leading
-        let label = isLeading ? "A la cola" : trailingTitle
-        let icon = isLeading ? "text.badge.plus" : trailingIcon
-        let chipBackground = isLeading ? colors.accent : trailingTint
-        let chipForeground = isLeading ? colors.onAccent : trailingForeground
-        let shape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
-
-        return HStack {
-            if !isLeading {
-                Spacer(minLength: 0)
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                Text(label)
-                    .openfyFont(.labelMedium)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(chipForeground)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(shape.fill(chipBackground))
+    private func actionIcon(_ leading: Bool, progress: Double) -> some View {
+        Image(systemName: leading ? "text.badge.plus" : trailingIcon)
+            .font(.system(size: 15, weight: .semibold))
+            .frame(width: 32, height: 32)
             .overlay {
-                if colors.style == .minimal {
-                    shape.strokeBorder(colors.glassBorder, lineWidth: 1)
+                if progress < 1 && !reduceMotion {
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(2)
                 }
             }
-            .shadow(
-                color: colors.style == .minimal ? .clear : colors.scrim.opacity(0.28),
-                radius: 6,
-                x: 0,
-                y: 2
-            )
-            .scaleEffect(decision.isArmed && !reduceMotion ? 1.03 : 0.96)
-            .opacity(max(0.75, decision.progress))
-            .padding(.horizontal, OpenfyLayout.gutter)
-
-            if isLeading {
-                Spacer(minLength: 0)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func triggerImpactHaptic() {
-#if canImport(UIKit)
-        let generator = UIImpactFeedbackGenerator(style: .medium)
-        generator.impactOccurred()
-#endif
-    }
-
-    private func triggerCompletionHaptic() {
-#if canImport(UIKit)
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
-#endif
     }
 }
 
