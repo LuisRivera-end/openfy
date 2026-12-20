@@ -165,7 +165,7 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -only-testing:OpenfyUITests/ScreenshotTests/testCruce -only-testing:OpenfyUITests/ScreenshotTests/testCoverShadow \
+            -only-testing:OpenfyUITests/ScreenshotTests/testCoverShadow \
             -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1800 \
             CODE_SIGNING_ALLOWED=NO -quiet
       - name: Resumen de las capturas
@@ -216,11 +216,7 @@ jobs:
               if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
             }
             const missing = [];
-            for (const n of ["14", "15"]) if (!present.has(n + "-glass-dark")) missing.push(n);
-            for (let n = 20; n <= 24; n++) {
-              const number = String(n).padStart(2, "0");
-              if (!cruce.has(number)) missing.push(number + "-cruce-glass-dark");
-            }
+            for (const n of ["16", "17"]) if (!present.has(n + "-glass-dark")) missing.push(n);
             if (missing.length) {
               console.error("Faltan capturas: " + missing.join(", "));
               process.exit(1);

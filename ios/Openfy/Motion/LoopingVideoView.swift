@@ -60,6 +60,11 @@ struct MotionArtworkOverlay: View {
             .task(id: load) {
                 guard load.active else { loaded = nil; return }
                 if loaded?.request != request { loaded = nil }
+                if ProcessInfo.processInfo.arguments.contains("-motionCheck"),
+                   let clip = Bundle.main.url(forResource: "ScreenshotVideo", withExtension: "mp4") {
+                    loaded = (request, clip)
+                    return
+                }
                 let url = await MotionArtStore.shared.resolve(
                     request, wifi: load.wifi, isDownloaded: load.downloaded, songs: library.songs
                 )

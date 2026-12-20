@@ -33,7 +33,7 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         for playing in [false, true] {
             app.terminate()
-            app.launchArguments = ["-openfyScreenshots", "YES", "-coverCheck", "-openfyTheme", "glass",
+            app.launchArguments = ["-openfyScreenshots", "YES", "-coverCheck", "-motionCheck", "-openfyTheme", "glass",
                                    "-openfyMode", "dark", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
             if playing { app.launchArguments.append("-playingCheck") }
             app.launch()
@@ -43,7 +43,7 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["Cerrar reproductor"].waitForExistence(timeout: 10))
             sleep(2)
             let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = playing ? "15-playing-glass-dark" : "14-paused-glass-dark"
+            attachment.name = playing ? "17-motion-playing-glass-dark" : "16-motion-paused-glass-dark"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
