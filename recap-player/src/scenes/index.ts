@@ -101,7 +101,10 @@ export function buildSlideAnnouncement(
     return `${t('recap.story.streakTitle')}: ${tp('recap.meta.day', summary.habits.longestStreak?.days ?? 0)}`
   }
   if (id === 'discoveries') {
-    return `${t('recap.story.discoveriesTitle')}: ${summary.discoveries.newTracks} ${t('recap.story.discoveriesNewSongs')}`
+    const count = summary.discoveries.newTracks
+    const unit = count === 1 ? (locale === 'en-US' ? 'new song' : 'canción nueva') : t('recap.story.discoveriesNewSongs')
+    const title = summary.decemberDiscoveries ? (locale === 'en-US' ? 'New in December' : 'Lo nuevo de diciembre') : t('recap.story.discoveriesTitle')
+    return title + ' · ' + count + ' ' + unit
   }
   return t('recap.story.summaryTitle', { period: formatPeriodLower(summary.periodId, locale) })
 }

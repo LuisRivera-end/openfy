@@ -1,4 +1,6 @@
 import GRDB
+import SwiftUI
+import WebKit
 import XCTest
 @testable import Openfy
 
@@ -65,13 +67,16 @@ final class RecapContractTests: XCTestCase {
         ])
     }
 
-    func testArtistCoverIsPresentationOnly() throws {
-        let (_, summary) = try fixture()
+    func testArtistPortraitIsNeverReplacedByTheSongCover() throws {
+        var (_, summary) = try fixture()
         let artist = try XCTUnwrap(summary.top.artists.first)
         let cover = try XCTUnwrap(summary.top.tracks.first { $0.key == artist.trackKey }?.artwork)
-        XCTAssertNil(artist.artwork)
-        XCTAssertEqual(RecapStoryFormat.displayedArtists(for: summary).first?.artwork, cover)
-        XCTAssertNil(summary.top.artists.first?.artwork)
+        XCTAssertNil(RecapWireSummary(summary).top.artists.first?.artwork)
+        let portrait = "https://openfy-fixture.invalid/portrait.jpg"
+        summary.top.artists[0].artwork = portrait
+        let wire = RecapWireSummary(summary)
+        XCTAssertEqual(wire.top.artists.first?.artwork, portrait)
+        XCTAssertEqual(wire.top.tracks.first { $0.key == artist.trackKey }?.artwork, cover)
     }
 
     @MainActor
@@ -85,6 +90,85 @@ final class RecapContractTests: XCTestCase {
         } catch is DatabaseError {
             // Expected: a failed query must not be presented as zero listening time.
         }
+    }
+
+    @MainActor
+    func testBundledPlayerRendersAndExportsOnWebKit() async throws {
+        let (_, summary) = try fixture()
+        let controller = RecapWebController()
+        let firstSlide = expectation(description: "Native player rendered the first story")
+        let export = expectation(description: "WebKit fetched the audio cut and exported a PNG")
+        var image = Data()
+        var announced = false
+        let player = RecapWebView(
+            controller: controller,
+            safeAreaInsets: .init(top: 0, bottom: 0, left: 0, right: 0),
+            isPaused: true,
+            checkMode: true,
+            allowFixtureArtwork: true,
+            exportAudio: { key, cue, ms in
+                XCTAssertEqual(key, "fixture")
+                XCTAssertEqual(cue, 350)
+                XCTAssertEqual(ms, 5000)
+                return Data([7, 11, 13])
+            },
+            onMessage: { message in
+                switch message {
+                case .ready:
+                    controller.send(.initPlayer(.init(
+                        summary: summary, locale: .esMX, platform: .ios,
+                        reducedMotion: true, initialPaused: true
+                    )))
+                case let .slideChanged(index, _, slideId, _, _, _, _, _) where !announced:
+                    XCTAssertEqual(index, 0)
+                    XCTAssertEqual(slideId, "intro")
+                    announced = true
+                    firstSlide.fulfill()
+                case let .shareChunk(requestId, name, offset, last, base64):
+                    XCTAssertTrue(name.hasSuffix("-01.png"))
+                    XCTAssertEqual(offset, image.count)
+                    image.append(Data(base64Encoded: base64) ?? Data())
+                    controller.send(.shareResult(requestId: requestId, ok: true))
+                    if last { export.fulfill() }
+                default:
+                    break
+                }
+            },
+            onFailure: { XCTFail($0) }
+        )
+        let host = UIHostingController(rootView: player)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.view.layoutIfNeeded()
+        await fulfillment(of: [firstSlide], timeout: 28)
+        guard announced else { return }
+        func findWebView(_ view: UIView) -> WKWebView? {
+            if let web = view as? WKWebView { return web }
+            for child in view.subviews {
+                if let web = findWebView(child) { return web }
+            }
+            return nil
+        }
+        let web = try XCTUnwrap(findWebView(host.view))
+        let script = """
+        document.getElementById('openSave').click();
+        fetch('/audio?key=fixture&cue=350&ms=5000').then(r=>r.arrayBuffer()).then(buffer=>{
+            if (new Uint8Array(buffer).join(',')==='7,11,13') {
+                document.querySelector('#saveSheet [data-format=png]').click();
+            }
+        });
+        document.querySelectorAll('#saveSheet [data-format]').length
+        """
+        let count = try await web.evaluateJavaScript(script)
+        XCTAssertEqual(count as? Int, 5)
+        await fulfillment(of: [export], timeout: 15)
+        let png = try XCTUnwrap(UIImage(data: image))
+        XCTAssertEqual(png.size, CGSize(width: 1080, height: 1920))
     }
 
     func testPreviewRestoresOnlyItsOwnPause() {

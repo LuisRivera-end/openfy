@@ -83,18 +83,6 @@ enum RecapStoryFormat {
     private static let weekdayFull = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
     private static let weekdayPlural = ["domingos", "lunes", "martes", "miércoles", "jueves", "viernes", "sábados"]
 
-    // The shared contract keeps artist portraits separate from album artwork.
-    // Use the ranked track cover only as a presentation fallback on iPhone.
-    static func displayedArtists(for summary: RecapSummary) -> [RecapGroup] {
-        summary.top.artists.map { artist in
-            var display = artist
-            if display.artwork == nil, let key = artist.trackKey {
-                display.artwork = summary.top.tracks.first { $0.key == key }?.artwork
-            }
-            return display
-        }
-    }
-
     static func buildSlides(for summary: RecapSummary) -> [RecapStorySlide] {
         let leadKey = summary.top.tracks.first?.key
         let artist = summary.top.artists.first
@@ -159,6 +147,7 @@ enum RecapStoryFormat {
     }
 
     static func hasDiscoveries(_ summary: RecapSummary) -> Bool {
+        if summary.decemberDiscoveries?.topNew.isEmpty == false { return true }
         if let dataFrom = summary.dataFrom, dataFrom >= summary.from {
             return false
         }
@@ -701,8 +690,9 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
         slideId: String,
         trackKey: String?,
         contiguousDwellMs: Double,
-        announcement: String
+        announcement: String, cue: Int? = nil, positionMs: Int? = nil
     )
+    case shareChunk(requestId: String, filename: String, offset: Int, last: Bool, base64: String)
     case seen(periodId: String)
     case playbackPaused(paused: Bool)
     case toggleMute
@@ -726,7 +716,7 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
         case slideId
         case trackKey
         case contiguousDwellMs
-        case announcement
+        case announcement, cue, positionMs, offset, last
         case periodId
         case paused
         case requestId
@@ -760,7 +750,17 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
                 slideId: try container.decode(String.self, forKey: .slideId),
                 trackKey: try container.decodeNullable(String.self, forKey: .trackKey),
                 contiguousDwellMs: try container.decode(Double.self, forKey: .contiguousDwellMs),
-                announcement: try container.decode(String.self, forKey: .announcement)
+                announcement: try container.decode(String.self, forKey: .announcement),
+                cue: try container.decodeIfPresent(Int.self, forKey: .cue),
+                positionMs: try container.decodeIfPresent(Int.self, forKey: .positionMs)
+            )
+        case "shareChunk":
+            self = .shareChunk(
+                requestId: try container.decode(String.self, forKey: .requestId),
+                filename: try container.decode(String.self, forKey: .filename),
+                offset: try container.decode(Int.self, forKey: .offset),
+                last: try container.decode(Bool.self, forKey: .last),
+                base64: try container.decode(String.self, forKey: .base64)
             )
         case "seen":
             self = .seen(periodId: try container.decode(String.self, forKey: .periodId))
@@ -812,7 +812,7 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
         switch self {
         case .ready:
             try container.encode("ready", forKey: .type)
-        case let .slideChanged(index, total, slideId, trackKey, contiguousDwellMs, announcement):
+        case let .slideChanged(index, total, slideId, trackKey, contiguousDwellMs, announcement, cue, positionMs):
             try container.encode("slideChanged", forKey: .type)
             try container.encode(index, forKey: .index)
             try container.encode(total, forKey: .total)
@@ -820,6 +820,15 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
             try container.encodeNullable(trackKey, forKey: .trackKey)
             try container.encode(contiguousDwellMs, forKey: .contiguousDwellMs)
             try container.encode(announcement, forKey: .announcement)
+            try container.encodeIfPresent(cue, forKey: .cue)
+            try container.encodeIfPresent(positionMs, forKey: .positionMs)
+        case let .shareChunk(requestId, filename, offset, last, base64):
+            try container.encode("shareChunk", forKey: .type)
+            try container.encode(requestId, forKey: .requestId)
+            try container.encode(filename, forKey: .filename)
+            try container.encode(offset, forKey: .offset)
+            try container.encode(last, forKey: .last)
+            try container.encode(base64, forKey: .base64)
         case let .seen(periodId):
             try container.encode("seen", forKey: .type)
             try container.encode(periodId, forKey: .periodId)
@@ -1091,10 +1100,13 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
     let top: Top
     let habits: Habits
     let discoveries: Discoveries
+    let soundtrack: [RecapSong]?
+    let artistTracks: Int?
+    let decemberDiscoveries: Discoveries?
 
     private enum CodingKeys: String, CodingKey {
         case version, periodId, kind, from, to, timezone, partial, dataFrom, generatedAt
-        case totals, top, habits, discoveries
+        case totals, top, habits, discoveries, soundtrack, artistTracks, decemberDiscoveries
     }
 
     init(_ summary: RecapSummary) {
@@ -1111,6 +1123,9 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         self.top = Top(summary.top)
         self.habits = Habits(summary.habits)
         self.discoveries = Discoveries(summary.discoveries)
+        self.soundtrack = summary.soundtrack
+        self.artistTracks = summary.artistTracks
+        self.decemberDiscoveries = summary.decemberDiscoveries.map(Discoveries.init)
     }
 
     init(from decoder: any Decoder) throws {
@@ -1128,6 +1143,9 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         self.top = try c.decode(Top.self, forKey: .top)
         self.habits = try c.decode(Habits.self, forKey: .habits)
         self.discoveries = try c.decode(Discoveries.self, forKey: .discoveries)
+        soundtrack = try c.decodeIfPresent([RecapSong].self, forKey: .soundtrack)
+        artistTracks = try c.decodeIfPresent(Int.self, forKey: .artistTracks)
+        decemberDiscoveries = try c.decodeIfPresent(Discoveries.self, forKey: .decemberDiscoveries)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -1145,6 +1163,9 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
         try c.encode(top, forKey: .top)
         try c.encode(habits, forKey: .habits)
         try c.encode(discoveries, forKey: .discoveries)
+        try c.encodeIfPresent(soundtrack, forKey: .soundtrack)
+        try c.encodeIfPresent(artistTracks, forKey: .artistTracks)
+        try c.encodeIfPresent(decemberDiscoveries, forKey: .decemberDiscoveries)
     }
 
     func asSummary() -> RecapSummary {
@@ -1161,7 +1182,8 @@ struct RecapWireSummary: Codable, Equatable, Sendable {
             totals: totals,
             top: top.asTop(),
             habits: habits.asHabits(),
-            discoveries: discoveries.asDiscoveries()
+            discoveries: discoveries.asDiscoveries(), soundtrack: soundtrack, artistTracks: artistTracks,
+            decemberDiscoveries: decemberDiscoveries?.asDiscoveries()
         )
     }
 }
