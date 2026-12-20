@@ -16,6 +16,7 @@ final class NowPlaying {
     }
 
     private var artworkTask: Task<Void, Never>?
+    private var upcoming: (source: String, task: Task<UIImage?, Never>)?
     private var artworkSource: String?
     private var artwork: MPMediaItemArtwork?
     private var info: [String: Any] = [:]
@@ -62,6 +63,8 @@ final class NowPlaying {
         if #available(iOS 26.0, *) { _ = updateMotion() }
         guard let track else {
             artworkTask?.cancel()
+            upcoming?.task.cancel()
+            upcoming = nil
             artworkSource = nil
             artwork = nil
             info = [:]
@@ -77,10 +80,10 @@ final class NowPlaying {
         info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-        if let artwork, artworkSource == track.artwork { info[MPMediaItemPropertyArtwork] = artwork } else { info[MPMediaItemPropertyArtwork] = nil }
+        loadArtwork(for: track)
+        info[MPMediaItemPropertyArtwork] = artwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
-        loadArtwork(for: track)
     }
 
     @available(iOS 26.0, *)
@@ -113,48 +116,97 @@ final class NowPlaying {
         return true
     }
 
+    func prefetchArtwork(_ source: String?) {
+        guard source != upcoming?.source else { return }
+        upcoming?.task.cancel()
+        upcoming = nil
+        guard let source, !source.isEmpty, source != artworkSource,
+              let cover = PlaybackCover(source), cover.cached == nil else { return }
+        upcoming = (source, Task(priority: .utility) { await cover.load() })
+    }
+
     private func loadArtwork(for track: Track) {
         guard track.artwork != artworkSource else { return }
         artworkSource = track.artwork
         artwork = nil
         artworkTask?.cancel()
-        guard let source = track.artwork, !source.isEmpty else { return }
-        if !source.hasPrefix("https://") && !source.hasPrefix("http://") {
-            let localURL: URL?
-            if source.hasPrefix("file://"), let url = URL(string: source) {
-                localURL = url
-            } else if source.hasPrefix("/") {
-                localURL = URL(fileURLWithPath: source)
-            } else {
-                localURL = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source, isDirectory: false)
-            }
-            guard let filePath = localURL?.path else { return }
-            artworkTask = Task { [weak self] in
-                let image = await Task.detached(priority: .utility) {
-                    UIImage(contentsOfFile: filePath)
-                }.value
-                guard let image, !Task.isCancelled, let self, self.artworkSource == source else { return }
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.artwork = artwork
-                self.info[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
-            }
+        artworkTask = nil
+        guard let source = track.artwork, let cover = PlaybackCover(source) else { return }
+        let prefetched = upcoming?.source == source ? upcoming?.task : nil
+        if prefetched != nil { upcoming = nil }
+        // Publish a cached cover in the very same metadata update as the title.
+        if let image = cover.cached {
+            artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             return
         }
-        let candidates = [ArtworkUrls.large(source)] + [ArtworkUrls.fallback(ArtworkUrls.large(source))].compactMap { $0 }
-        artworkTask = Task { [weak self] in
-            for candidate in candidates {
-                guard let url = URL(string: candidate), ProviderHTTP.isAllowed(url) else { continue }
-                guard let (data, response) = try? await URLSession.shared.data(from: url),
-                      (response as? HTTPURLResponse)?.statusCode == 200,
-                      let image = UIImage(data: data) else { continue }
-                guard !Task.isCancelled, let self, self.artworkSource == source else { return }
-                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.artwork = artwork
-                self.info[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
-                return
-            }
+        if let thumbnail = cover.thumbnail {
+            artwork = MPMediaItemArtwork(boundsSize: thumbnail.size) { _ in thumbnail }
         }
+        artworkTask = Task { [weak self] in
+            var image = await prefetched?.value
+            if image == nil, !Task.isCancelled { image = await cover.load() }
+            guard let image, !Task.isCancelled, let self, self.artworkSource == source else { return }
+            let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.artwork = art
+            self.info[MPMediaItemPropertyArtwork] = art
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+        }
+    }
+}
+
+/// Use the same full-size and thumbnail keys as ArtworkView and AmbientCover.
+struct PlaybackCover: Sendable {
+    private let file: URL?
+    private let source: String
+    let key: String
+
+    init?(_ source: String) {
+        guard !source.isEmpty else { return nil }
+        self.source = source
+        if source.hasPrefix("https://") || source.hasPrefix("http://") {
+            file = nil
+            key = ArtworkUrls.large(source)
+        } else {
+            let url: URL?
+            if source.hasPrefix("file://") { url = URL(string: source) }
+            else if source.hasPrefix("/") { url = URL(fileURLWithPath: source) }
+            else { url = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source) }
+            guard let url else { return nil }
+            file = url
+            key = "file:" + url.path
+        }
+    }
+
+    var cached: UIImage? {
+        if let image = ArtworkImageCache.shared.image(forKey: key) { return image }
+        guard let file else { return nil }
+        return ArtworkImageCache.shared.image(forKey: "thumbnail:1536:" + file.path)
+    }
+
+    var thumbnail: UIImage? {
+        for size in [1024, 512, 256, 128] {
+            let candidate = file.map { "thumbnail:\(size):" + $0.path } ?? ArtworkUrls.sized(source, px: size)
+            if let candidate, let image = ArtworkImageCache.shared.image(forKey: candidate) { return image }
+        }
+        return nil
+    }
+
+    func load() async -> UIImage? {
+        if let cached { return cached }
+        if let file {
+            guard !Task.isCancelled, let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                  let image = ArtworkDecoder.image(data, maxPixelSize: 1536) else { return nil }
+            ArtworkImageCache.shared.insert(image, forKey: "thumbnail:1536:" + file.path)
+            return image
+        }
+        for candidate in [key, ArtworkUrls.fallback(key)].compactMap({ $0 }) {
+            guard !Task.isCancelled, let url = URL(string: candidate), ProviderHTTP.isAllowed(url) else { continue }
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
+                  let image = ArtworkDecoder.image(data) else { continue }
+            ArtworkImageCache.shared.insert(image, forKey: key)
+            return image
+        }
+        return nil
     }
 }

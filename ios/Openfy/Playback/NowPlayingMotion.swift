@@ -18,6 +18,7 @@ final class NowPlayingMotion {
     private weak var library: LibraryRepository?
     private var task: Task<Asset?, Never>?
     private var cancelled = false
+    private var still: UIImage?
 
     init(request: MotionRequest, library: LibraryRepository?, store: MotionArtStore = .shared,
          coverSource: String? = nil, loadCover: @escaping @MainActor () async -> CGImage? = { nil }) {
@@ -49,12 +50,32 @@ final class NowPlayingMotion {
     func artwork() -> MPMediaItemAnimatedArtwork {
         MPMediaItemAnimatedArtwork(
             artworkID: lease.key + (lease.ambientKey ?? ""),
-            previewImageRequestHandler: { [weak self] _ in await self?.asset()?.preview },
+            previewImageRequestHandler: { [weak self] _ in await self?.preview() },
             videoAssetFileURLRequestHandler: { [weak self] _ in await self?.asset()?.url }
         )
     }
 
+    /// A cached editorial video has its own first frame. Otherwise provide the
+    /// cover immediately, independently of catalog lookup and video encoding.
+    func preview() async -> UIImage? {
+        guard !cancelled else { return nil }
+        if let still { return still }
+        if lease.ambientKey != nil, request.format == .tall, !(await store.hasVideo(request)),
+           let cover = await loadCover(), !cancelled,
+           let frame = await Task.detached(priority: .userInitiated, operation: {
+               try? LockScreenAmbient(cover: cover).preview()
+           }).value {
+            guard !cancelled else { return nil }
+            if let still { return still }
+            let image = UIImage(cgImage: frame)
+            still = image
+            return image
+        }
+        return await asset()?.preview
+    }
+
     func cancel() {
+        still = nil
         cancelled = true
         task?.cancel()
         task = nil
@@ -79,7 +100,8 @@ final class NowPlayingMotion {
         }
         task = load
         let result = await load.value
-        if result == nil { task = nil }
+        guard !cancelled else { return nil }
+        if let result { still = result.preview } else { task = nil }
         return result
     }
 

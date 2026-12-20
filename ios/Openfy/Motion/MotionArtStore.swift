@@ -11,7 +11,7 @@ actor MotionArtStore {
         init(_ request: MotionRequest, cover: String? = nil) {
             key = request.cacheKey
             ambientKey = cover.map {
-                "ambient-v1-" + SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined()
+                "ambient-v2-" + SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined()
             }
         }
     }
@@ -28,6 +28,11 @@ actor MotionArtStore {
         self.root = root
         self.limit = limit
         self.provider = provider
+    }
+
+    func hasVideo(_ request: MotionRequest) -> Bool {
+        let url = root.appendingPathComponent(request.cacheKey + ".mp4")
+        return request.valid && ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
     }
 
     func resolve(_ request: MotionRequest, wifi: Bool, isDownloaded: Bool = false,

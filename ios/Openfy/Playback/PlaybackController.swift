@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import Observation
+import OSLog
 
 /// SwiftUI tracks the playhead only where it is read (progress, lyrics and video).
 @MainActor
@@ -91,6 +92,7 @@ struct PlaybackSession: Codable, Equatable {
 }
 
 struct PlaybackSessionStore {
+    private static let writer = DispatchQueue(label: "app.openfy.queue-persistence", qos: .utility)
     let defaults: UserDefaults
     let key: String
 
@@ -100,7 +102,7 @@ struct PlaybackSessionStore {
     }
 
     func load() -> PlaybackSession? {
-        guard let data = defaults.data(forKey: key),
+        guard let data = Self.writer.sync(execute: { defaults.data(forKey: key) }),
               let session = try? JSONDecoder().decode(PlaybackSession.self, from: data),
               session.queue.indices.contains(session.index)
         else { return nil }
@@ -108,6 +110,16 @@ struct PlaybackSessionStore {
     }
 
     func save(_ session: PlaybackSession?) {
+        Self.writer.sync { write(session) }
+    }
+
+    /// Serialize large queues away from remote commands and scene transitions.
+    /// The serial writer preserves order across rapid skips, clears and restores.
+    func enqueue(_ session: PlaybackSession?) {
+        Self.writer.async { write(session) }
+    }
+
+    private func write(_ session: PlaybackSession?) {
         guard let session, !session.queue.isEmpty else {
             defaults.removeObject(forKey: key)
             return
@@ -196,6 +208,10 @@ final class PlaybackController: ObservableObject {
     private let analysisScheduler: MixAnalysisScheduler
     private let audioSession = AudioSessionCoordinator()
     private let nowPlaying = NowPlaying()
+    private let audioLog = Logger(subsystem: "app.openfy.ios", category: "Playback")
+    private var requestedAt: Double?
+    private var upcomingFile: AVURLAsset?
+    private var upcomingFileTask: Task<Void, Never>?
 
     private var activeItemObservation: NSKeyValueObservation?
     private var standbyItemObservation: NSKeyValueObservation?
@@ -276,6 +292,8 @@ final class PlaybackController: ObservableObject {
 
         deckA.automaticallyWaitsToMinimizeStalling = true
         deckB.automaticallyWaitsToMinimizeStalling = true
+        deckA.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        deckB.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
 
         if let session = store.load() {
             queueContext = session.queueContext
@@ -577,14 +595,22 @@ final class PlaybackController: ObservableObject {
         playTask?.cancel()
         guard let item = activeDeck.currentItem else { return }
         guard let preparation = AudioEffects.shared.preparation(for: item) else {
-            activeDeck.play()
+            startPlayback(item)
             return
         }
         status = .loading
         playTask = Task { @MainActor [weak self] in
             await preparation.value
             guard !Task.isCancelled, let self, self.activeDeck.currentItem === item, !self.status.isFailure else { return }
-            self.activeDeck.play()
+            self.startPlayback(item)
+        }
+    }
+
+    private func startPlayback(_ item: AVPlayerItem) {
+        if (item.asset as? AVURLAsset)?.url.isFileURL == true {
+            activeDeck.playImmediately(atRate: activeDeck.defaultRate)
+        } else {
+            activeDeck.play()
         }
     }
 
@@ -764,15 +790,28 @@ final class PlaybackController: ObservableObject {
         return downloads?.fileURL(forSongId: track.songId)
     }
 
+    // Warm only the following file. No extra player, playback, or network stream.
+    private func prepareUpcomingFile(_ url: URL?) {
+        guard upcomingFile?.url != url else { return }
+        upcomingFileTask?.cancel()
+        upcomingFile = nil
+        guard let url, url.isFileURL else { return }
+        let asset = AVURLAsset(url: url)
+        upcomingFile = asset
+        upcomingFileTask = Task(priority: .utility) {
+            _ = try? await asset.load(.isPlayable, .duration)
+            guard !Task.isCancelled else { return }
+            _ = try? await asset.loadTracks(withMediaType: .audio)
+        }
+    }
+
     private func makeAsset(for track: Track) -> AVURLAsset? {
-        if track.isLocal {
-            guard let localURL = localAudioURL(for: track) else { return nil }
-            return AVURLAsset(url: URL(fileURLWithPath: localURL.path))
+        // Recheck the download before using the warmed asset. It may have been deleted.
+        if let url = localAudioURL(for: track) {
+            if let upcomingFile, upcomingFile.url == url { return upcomingFile }
+            return AVURLAsset(url: url)
         }
-        if let downloadedURL = downloads?.fileURL(forSongId: track.songId) {
-            return AVURLAsset(url: downloadedURL)
-        }
-        guard !track.videoId.isEmpty else { return nil }
+        guard !track.isLocal, !track.videoId.isEmpty else { return nil }
         let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return asset
@@ -780,7 +819,7 @@ final class PlaybackController: ObservableObject {
 
     private func makeItem(asset: AVURLAsset, track: Track, buffer: Double) -> AVPlayerItem {
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = buffer
+        if !asset.url.isFileURL { item.preferredForwardBufferDuration = buffer }
         item.audioTimePitchAlgorithm = .spectral
         if let end = track.playbackEndSeconds {
             // Catalog lengths are whole seconds; the margin keeps the real tail audible.
@@ -805,6 +844,7 @@ final class PlaybackController: ObservableObject {
 
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
+        requestedAt = autoplay ? Self.hostSeconds : nil
         playTask?.cancel()
         indexedOrigin?.stop()
         indexedOrigin = nil
@@ -868,6 +908,7 @@ final class PlaybackController: ObservableObject {
 
     private func install(_ asset: AVURLAsset, track: Track, autoplay: Bool, fallback: AVURLAsset? = nil) {
         needsItem = false
+        audioLog.info("Installing audio, local=\(asset.url.isFileURL), prepared=\(asset === self.upcomingFile)")
         let item = makeItem(asset: asset, track: track, buffer: 30)
         activeDeck.volume = 1.0
         activeDeck.defaultRate = 1.0
@@ -915,8 +956,8 @@ final class PlaybackController: ObservableObject {
         } else {
             status = .paused
         }
-        save(force: true)
         refreshNowPlaying()
+        save(force: true)
         scheduleUpcomingAnalysis()
     }
 
@@ -974,6 +1015,9 @@ final class PlaybackController: ObservableObject {
     // MARK: - Dual-deck Preload, Crossfade & AutoMix
 
     private func scheduleUpcomingAnalysis() {
+        let upcoming = nextIndex.map { queue[$0] }
+        prepareUpcomingFile(upcoming.flatMap { localAudioURL(for: $0) })
+        nowPlaying.prefetchArtwork(upcoming?.artwork)
         guard let currentTrack = current else {
             analysisScheduler.cancelAll()
             return
@@ -1442,12 +1486,21 @@ final class PlaybackController: ObservableObject {
         case .playing:
             let resumed = status != .playing
             status = .playing
+            if let requestedAt {
+                let elapsed = Int((Self.hostSeconds - requestedAt) * 1000)
+                audioLog.info("Player started after \(elapsed) ms")
+                self.requestedAt = nil
+            }
             if resumed {
                 sampleListening(forceFlush: false)
                 monitorTransition()
             }
-        case .waitingToPlayAtSpecifiedRate: status = .loading
-        case .paused: if status != .idle { status = .paused }
+        case .waitingToPlayAtSpecifiedRate:
+            audioLog.info("Player waiting, reason=\(deck.reasonForWaitingToPlay?.rawValue ?? "unknown", privacy: .public)")
+            status = .loading
+        case .paused:
+            audioLog.info("Player paused")
+            if status != .idle { status = .paused }
         @unknown default: break
         }
         refreshNowPlaying()
@@ -1469,6 +1522,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handle(_ event: AudioSessionCoordinator.Event) {
+        audioLog.info("Audio session event: \(String(describing: event), privacy: .public)")
         switch event {
         case .interruptionBegan:
             let wasPlaying = isPlaying
@@ -1708,7 +1762,7 @@ final class PlaybackController: ObservableObject {
         let now = Date()
         guard force || now.timeIntervalSince(lastSaved) >= 10 else { return }
         lastSaved = now
-        store.save(
+        store.enqueue(
             queue.isEmpty
                 ? nil
                 : PlaybackSession(

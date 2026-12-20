@@ -11,7 +11,7 @@ struct LockScreenAmbient {
     private let blur: [UInt8]
     private let gain: Double
     private let cover: CGImage
-    private static let width = 720, height = 960, fps = 15, seconds = 8
+    private static let width = 900, height = 1200, fps = 15, seconds = 8
 
     init(cover: CGImage) throws {
         guard let detail = AmbientCover.sample(cover, size: 16),
@@ -57,14 +57,15 @@ struct LockScreenAmbient {
     }
 
     private func background(_ t: Double) throws -> CGImage {
-        let width = 30, height = 40
+        let width = 60, height = 80
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let data = context.data?.assumingMemoryBound(to: UInt8.self) else { throw MotionFailure.invalid }
         for y in 0..<height {
             for x in 0..<width {
-                let p = Point(Double(x) + 0.5 - 15, Double(y) + 0.5 - 20) / 20
+                let p = Point(Double(x) + 0.5 - Double(width) / 2,
+                              Double(y) + 0.5 - Double(height) / 2) / (Double(height) / 2)
                 let a = fbm(p * 1.3 + Point(repeating: t * 0.11))
                 let b = fbm(p * 1.3 + Point(5.2, 1.3) - Point(repeating: t * 0.09))
                 var q = p + Point(a - 0.5, b - 0.5) * 0.62
@@ -90,6 +91,8 @@ struct LockScreenAmbient {
         guard let context = CGContext(data: nil, width: Self.width, height: Self.height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw MotionFailure.invalid }
+        // Preserve the album framing in the original 720 x 960 design space.
+        context.scaleBy(x: CGFloat(Self.width) / 720, y: CGFloat(Self.height) / 960)
         let rect = CGRect(x: 64, y: 184, width: side, height: side)
         let path = CGPath(roundedRect: rect, cornerWidth: 36, cornerHeight: 36, transform: nil)
         context.saveGState()
@@ -103,6 +106,19 @@ struct LockScreenAmbient {
         let w = CGFloat(cover.width) * scale, h = CGFloat(cover.height) * scale
         context.interpolationQuality = .high
         context.draw(cover, in: CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
+        guard let image = context.makeImage() else { throw MotionFailure.invalid }
+        return image
+    }
+
+    /// Deliver frame zero without waiting for the entire H.264 loop to encode.
+    func preview() throws -> CGImage {
+        guard let context = CGContext(data: nil, width: Self.width, height: Self.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw MotionFailure.invalid }
+        let bounds = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
+        context.interpolationQuality = .medium
+        context.draw(try background(0), in: bounds)
+        context.draw(try foreground(), in: bounds)
         guard let image = context.makeImage() else { throw MotionFailure.invalid }
         return image
     }
@@ -128,7 +144,7 @@ struct LockScreenAmbient {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 1_600_000]
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_500_000]
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,

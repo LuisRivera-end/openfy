@@ -132,8 +132,8 @@ struct OpenfyApp: App {
             }
             .defaultAppStorage(services.preferencesDefaults)
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { services.playback.save(force: true) }
+        .onChange(of: scenePhase) { previous, phase in
+            if previous == .active { services.playback.save(force: true) }
             if phase == .background { services.playback.flushListening() }
             if !ScreenshotFixtures.active { services.sync.handleScenePhase(phase) }
             services.spotifyImporter.handleScenePhase(phase)

@@ -12,6 +12,7 @@ struct AmbientBackground: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("openfy.ambientMotion") private var motionEnabled = true
     @State private var cover: AmbientCover?
+    @State private var loadedSource: String?
 
     private var palette: [String] {
         [colors.seed, colors.rawHex["accent"] ?? colors.seed, colors.rawHex["artworkFallback"] ?? colors.seed]
@@ -27,10 +28,16 @@ struct AmbientBackground: View {
         .background(colors.scrim)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: [artwork ?? ""] + palette) {
+        .task(id: [artwork ?? "", scenePhase == .active ? "active" : "inactive"] + palette) {
+            guard scenePhase == .active else {
+                if loadedSource != artwork { cover = nil }
+                return
+            }
             let pixels = await AmbientCover.load(artwork)
             guard !Task.isCancelled else { return }
-            cover = AmbientCover(pixels: pixels ?? Ambient.paletteTexture(palette))
+            let resolved = pixels ?? Ambient.paletteTexture(palette)
+            if resolved != cover?.pixels { cover = AmbientCover(pixels: resolved) }
+            loadedSource = artwork
         }
     }
 }
@@ -52,6 +59,7 @@ final class AmbientCover: Sendable {
 
     static func load(_ source: String?) async -> [UInt8]? {
         guard let source, !source.isEmpty else { return nil }
+        if let image = PlaybackCover(source)?.cached?.cgImage { return sample(image) }
         let cache = ArtworkImageCache.shared
         if source.hasPrefix("https://") || source.hasPrefix("http://") {
             guard let sized = ArtworkUrls.sized(source, px: 128) else { return nil }
@@ -154,9 +162,9 @@ private final class AmbientCanvas: MTKView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Match the phone WebGL budget in points rather than native Retina pixels.
-        let target = CGSize(width: max(1, (bounds.width * 0.75).rounded()),
-                            height: max(1, (bounds.height * 0.75).rounded()))
+        // One pixel per point keeps soft edges without paying the full Retina cost.
+        let target = CGSize(width: max(1, bounds.width.rounded()),
+                            height: max(1, bounds.height.rounded()))
         if drawableSize != target {
             drawableSize = target
             if isPaused && active { setNeedsDisplay() }
@@ -164,11 +172,25 @@ private final class AmbientCanvas: MTKView {
     }
 
     func update(cover next: AmbientCover?, animate: Bool, active: Bool, lyrics: Bool) {
-        let changed = next !== cover || self.active != active || self.lyrics != lyrics
+        let resumed = active && !self.active
+        let changed = next !== cover || resumed || self.lyrics != lyrics
         self.active = active
         self.lyrics = lyrics
-        if let next, next !== cover {
-            previous = animate && active ? current : nil
+        // Background command buffers can be rejected by Metal. Never mark a
+        // texture as uploaded until the scene can submit work again.
+        guard active else {
+            isPaused = true
+            enableSetNeedsDisplay = true
+            previous = nil
+            lastFrame = nil
+            return
+        }
+        if next == nil {
+            current = nil
+            previous = nil
+            cover = nil
+        } else if let next, next !== cover || resumed || current == nil {
+            previous = animate && !resumed ? current : nil
             previousScrim = cover?.scrim ?? next.scrim
             cover = next
             current = makeTexture(next.pixels)
@@ -176,7 +198,7 @@ private final class AmbientCanvas: MTKView {
             let rgb = next.fallbackRGB
             backgroundColor = UIColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1)
         }
-        let pause = !active || !animate || current == nil || pipeline == nil
+        let pause = !animate || current == nil || pipeline == nil
         let pauseChanged = pause != isPaused
         if !animate { previous = nil }
         if pauseChanged {

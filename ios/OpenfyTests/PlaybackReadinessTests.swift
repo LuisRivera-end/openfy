@@ -1,0 +1,57 @@
+import UIKit
+import XCTest
+@testable import Openfy
+
+final class PlaybackReadinessTests: XCTestCase {
+    func testRapidSkipsPersistInOrderAndClearingWins() throws {
+        let suite = "PlaybackReadinessTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSessionStore(defaults: defaults)
+        let queue = (0..<50).map { i in
+            Track(videoId: String(i), title: "Song", artists: ["A"], album: nil, artwork: nil, duration: 50)
+        }
+        for index in [0, 1, 2, 3, 2] {
+            store.enqueue(PlaybackSession(queue: queue, index: index, position: 0))
+        }
+        XCTAssertEqual(store.load()?.index, 2)
+        store.enqueue(nil)
+        XCTAssertNil(store.load())
+    }
+
+    @MainActor
+    func testNowPlayingAndAmbientShareCachedCoverWithoutNetwork() async throws {
+        let source = "https://lh3.googleusercontent.com/" + UUID().uuidString + "=s128"
+        let cover = try XCTUnwrap(PlaybackCover(source))
+        let size = CGSize(width: 40, height: 40)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        ArtworkImageCache.shared.insert(image, forKey: source)
+        XCTAssertTrue(cover.thumbnail === image)
+        XCTAssertNil(cover.cached)
+        ArtworkImageCache.shared.insert(image, forKey: ArtworkUrls.large(source))
+        let loaded = await cover.load()
+        XCTAssertTrue(loaded === image)
+        let pixels = await AmbientCover.load(source)
+        XCTAssertEqual(pixels, AmbientCover.sample(try XCTUnwrap(image.cgImage)))
+        XCTAssertNil(PlaybackCover(""))
+    }
+
+    @MainActor
+    func testLocalCoverPrefetchSharesFileAndPathKeys() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        try XCTUnwrap(image.pngData()).write(to: url)
+        let cover = try XCTUnwrap(PlaybackCover(url.path))
+        let loaded = await cover.load()
+        XCTAssertNotNil(loaded)
+        XCTAssertTrue(PlaybackCover(url.absoluteString)?.cached === loaded)
+        XCTAssertNil(ArtworkImageCache.shared.image(forKey: "file:" + url.path))
+    }
+}

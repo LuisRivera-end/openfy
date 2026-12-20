@@ -67,9 +67,14 @@ final class MotionArtTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 48, width: 48, height: 48))
         }
         let source = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
+        let preview = await source.preview()
+        XCTAssertEqual(preview?.size, CGSize(width: 900, height: 1200))
+        let beforeVideo = await provider.calls
+        XCTAssertEqual(beforeVideo, 0)
         let asset = await source.asset(wifi: true)
         let url = try XCTUnwrap(asset?.url)
-        XCTAssertEqual(asset?.preview.size, CGSize(width: 720, height: 960))
+        XCTAssertEqual(asset?.preview.size, CGSize(width: 900, height: 1200))
+        XCTAssertTrue(url.lastPathComponent.hasPrefix("ambient-v2-"))
         let movie = AVURLAsset(url: url)
         let duration = try await movie.load(.duration)
         XCTAssertEqual(duration.seconds, 8, accuracy: 0.1)
@@ -86,8 +91,15 @@ final class MotionArtTests: XCTestCase {
             let sum = zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
             return Double(sum) / Double(a.count)
         }
-        XCTAssertGreaterThan(try difference(in: CGRect(x: 0, y: 0, width: 720, height: 120)), 4)
-        XCTAssertLessThan(try difference(in: CGRect(x: 120, y: 240, width: 480, height: 480)), 2)
+        XCTAssertGreaterThan(try difference(in: CGRect(x: 0, y: 0, width: 900, height: 150)), 4)
+        XCTAssertLessThan(try difference(in: CGRect(x: 150, y: 300, width: 600, height: 600)), 2)
+        let initial = try XCTUnwrap(AmbientCover.sample(try XCTUnwrap(preview?.cgImage)))
+        let encoded = try XCTUnwrap(AmbientCover.sample(first))
+        let error = zip(initial, encoded).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        XCTAssertLessThan(Double(error) / Double(initial.count), 8)
+        source.cancel()
+        let cancelled = await source.preview()
+        XCTAssertNil(cancelled)
         let before = try url.resourceValues(forKeys: [.creationDateKey]).creationDate
         let offline = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
         let reused = await offline.asset(wifi: false)
