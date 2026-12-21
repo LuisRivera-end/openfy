@@ -1,3 +1,4 @@
+import Darwin
 import Photos
 import SwiftUI
 import UIKit
@@ -391,12 +392,12 @@ struct RecapStoryView: View {
     }
 
     private func configureAudioIfNeeded() {
-        guard !checkMode, audioPlayer == nil else { return }
+        guard audioPlayer == nil else { return }
         audioPlayer = RecapAudioPlayer(
             library: library,
             downloads: downloads,
             initialMuted: isMuted,
-            disabled: false,
+            disabled: checkMode,
             mainPlayback: playback
         )
     }
@@ -526,9 +527,12 @@ struct RecapStoryView: View {
                 try await RecapMovieExport.addSoundtrack(to: tempURL, clips: clips)
                 guard !Task.isCancelled else { return }
                 chooseDestination = true
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: "app.openfy.ios.qa.movieReady" as CFString), nil, nil, true)
             } catch {
                 guard !Task.isCancelled else { return }
+                print("QA: Failed native export", error)
                 finishExport(error: "audio")
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: "app.openfy.ios.qa.movieReady" as CFString), nil, nil, true)
             }
         }
     }
