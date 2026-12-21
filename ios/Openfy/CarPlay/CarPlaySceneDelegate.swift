@@ -16,7 +16,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         self.controller = controller
         let nowPlaying = CPNowPlayingTemplate.shared
         nowPlaying.add(self)
-        nowPlaying.upNextTitle = "Cola"
+        nowPlaying.upNextTitle = String(localized: "Cola")
         configureControls()
         controller.setRootTemplate(list(.home, title: "Openfy"), animated: false, completion: nil)
 
@@ -76,27 +76,34 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let favorite = library.isFavorite(track.songId)
         let shuffle = playback.shuffleMode
         let repeatMode = playback.repeatMode
-        func button(_ symbol: String, selected: Bool, action: @escaping (CarPlaySceneDelegate) -> Void) -> CPNowPlayingButton {
-            let button = CPNowPlayingImageButton(image: UIImage(systemName: symbol) ?? UIImage()) { [weak self] _ in
+        func button(_ symbol: String, label: String, selected: Bool,
+                    action: @escaping (CarPlaySceneDelegate) -> Void) -> CPNowPlayingButton {
+            let image = UIImage(systemName: symbol) ?? UIImage()
+            image.accessibilityLabel = label
+            let button = CPNowPlayingImageButton(image: image) { [weak self] _ in
                 if let self { action(self) }
             }
             button.isSelected = selected
             return button
         }
         template.updateNowPlayingButtons([
-            button(favorite ? "heart.fill" : "heart", selected: favorite) { scene in
+            button(favorite ? "heart.fill" : "heart",
+                   label: favorite ? String(localized: "Quitar de favoritas") : String(localized: "Añadir a favoritas"),
+                   selected: favorite) { scene in
                 guard let current = scene.playback.current else { return }
                 do {
                     try scene.library.setRemoteFavorite(!scene.library.isFavorite(current.songId), for: current)
-                } catch { scene.alert("No se pudieron actualizar las favoritas.") }
+                } catch { scene.alert(String(localized: "No se pudieron actualizar las favoritas.")) }
             },
-            button(shuffle == .smart ? "sparkles" : "shuffle", selected: shuffle != .off) { $0.playback.cycleShuffleMode() },
-            button(repeatMode == .one ? "repeat.1" : "repeat", selected: repeatMode != .off) { $0.playback.cycleRepeatMode() }
+            button(shuffle == .smart ? "sparkles" : "shuffle", label: String(localized: "Aleatorio"),
+                   selected: shuffle != .off) { $0.playback.cycleShuffleMode() },
+            button(repeatMode == .one ? "repeat.1" : "repeat", label: String(localized: "Repetir"),
+                   selected: repeatMode != .off) { $0.playback.cycleRepeatMode() }
         ])
     }
 
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        controller?.pushTemplate(list(.upcoming, title: "A continuación"), animated: true, completion: nil)
+        controller?.pushTemplate(list(.upcoming, title: String(localized: "A continuación")), animated: true, completion: nil)
     }
 
     private final class Page {
@@ -109,8 +116,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let template = CPListTemplate(title: title, sections: [])
         let page = Page(screen)
         template.userInfo = page
-        template.emptyViewTitleVariants = [screen == .playlists ? "No hay listas" : "No hay canciones"]
-        template.emptyViewSubtitleVariants = [screen == .upcoming ? "Fin de la cola" : "Añade música en el iPhone."]
+        template.emptyViewTitleVariants = [screen == .playlists ? String(localized: "No hay listas") : String(localized: "No hay canciones")]
+        template.emptyViewSubtitleVariants = [screen == .upcoming ? String(localized: "Fin de la cola") : String(localized: "Añade música en el iPhone.")]
         update(template, page: page)
         return template
     }
@@ -144,10 +151,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             rows.append(row)
         }
         rows += [
-            folder(.favorites, "Favoritas", "heart.fill"),
-            folder(.playlists, "Listas", "music.note.list"),
-            folder(.offline, "Sin conexión", "arrow.down.circle.fill"),
-            folder(.songs, "Canciones", "music.note")
+            folder(.favorites, String(localized: "Favoritas"), "heart.fill"),
+            folder(.playlists, String(localized: "Listas"), "music.note.list"),
+            folder(.offline, String(localized: "Sin conexión"), "arrow.down.circle.fill"),
+            folder(.songs, String(localized: "Canciones"), "music.note")
         ]
         return rows
     }
@@ -165,8 +172,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let slice = CarPlayPage(count: count, offset: page.offset, limit: limit)
             page.offset = slice.range.lowerBound
             var result = slice.range.map(makeItem)
-            if let previous = slice.previous { result.insert(pageButton("Anteriores", previous), at: 0) }
-            if let next = slice.next { result.append(pageButton("Siguientes", next)) }
+            if let previous = slice.previous { result.insert(pageButton(String(localized: "Anteriores"), previous), at: 0) }
+            if let next = slice.next { result.append(pageButton(String(localized: "Siguientes"), next)) }
             return result
         }
 
@@ -212,7 +219,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 CarPlayList.queue(songs, selected: index)
             }.value
             guard !Task.isCancelled, let self, self.controller != nil else { return }
-            guard let queue else { return self.alert("La canción ya no está disponible.") }
+            guard let queue else { return self.alert(String(localized: "La canción ya no está disponible.")) }
             self.playback.play(queue.tracks, startAt: queue.index, context: context)
             self.showPlayer()
         }
@@ -226,7 +233,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func alert(_ message: String) {
         guard let controller, controller.presentedTemplate == nil else { return }
-        let dismiss = CPAlertAction(title: "Aceptar", style: .default) { [weak controller] _ in
+        let dismiss = CPAlertAction(title: String(localized: "Aceptar"), style: .default) { [weak controller] _ in
             controller?.dismissTemplate(animated: true, completion: nil)
         }
         controller.presentTemplate(CPAlertTemplate(titleVariants: [message], actions: [dismiss]), animated: true, completion: nil)

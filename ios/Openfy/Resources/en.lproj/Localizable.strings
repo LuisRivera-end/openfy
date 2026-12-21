@@ -584,3 +584,12 @@
 "No se pudo abrir el instalador. Puedes guardar el IPA." = "Could not open the installer. You can save the IPA instead.";
 "Guardar o compartir IPA verificado" = "Save or share verified IPA";
 "Descargar y verificar IPA" = "Download and verify IPA";
+"Listas" = "Playlists";
+"No hay listas" = "No playlists";
+"No hay canciones" = "No songs";
+"Fin de la cola" = "End of queue";
+"Añade música en el iPhone." = "Add music on your iPhone.";
+"Anteriores" = "Previous";
+"Siguientes" = "Next";
+"La canción ya no está disponible." = "This song is no longer available.";
+"No se pudieron actualizar las favoritas." = "Could not update favorites.";

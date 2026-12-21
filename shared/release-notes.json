@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.19.2",
+      "date": "2026-12-21",
+      "summary": "Escucha tu biblioteca de Openfy desde la pantalla del coche.",
+      "items": [
+        { "type": "new", "text": "En Android Auto puedes explorar tus favoritas, listas y canciones, buscar en tu biblioteca y reproducir música sin conexión." },
+        { "type": "new", "text": "En iPhone, CarPlay permite elegir canciones, consultar la cola y controlar la reproducción. Requiere una instalación firmada con el permiso de CarPlay Audio de Apple." }
+      ]
+    },
+    {
       "version": "0.19.1",
       "date": "2026-12-21",
       "summary": "Ahora puedes reportar errores desde Ajustes.",
