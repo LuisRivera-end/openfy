@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RecapSummary } from '../../shared/types/recap'
 import bridgeFixture from '../fixtures/recap-bridge-contract.json'
 import { isHostMessage, isPlayerMessage } from '../../recap-player/src/bridge/protocol'
 import { buildStorySlides, contiguousTrackDwellMs } from '../../recap-player/src/core/format'
 import { createRecapI18n } from '../../recap-player/src/core/i18n'
+import { prepareIOSAudio } from '../../recap-player/src/share/media'
 import { score } from '../../recap-player/src/engine/score'
 import { buildSlideAnnouncement } from '../../recap-player/src/scenes'
 
@@ -104,6 +105,26 @@ describe('recap-player i18n and slide announcements', () => {
 })
 
 describe('Recap soundtrack and chapter timing', () => {
+  it('prepares the exact native iOS cuts in order and stops if one song is unavailable', async () => {
+    const parts = score(fixtureSummary).slice(0, 2)
+    const job = { exportId: '123', signal: new AbortController().signal, progress: vi.fn() }
+    const fetchClip = vi.fn(async (_url: string) => new Response('OK'))
+    vi.stubGlobal('fetch', fetchClip)
+    try {
+      await prepareIOSAudio(job, parts)
+      expect(fetchClip.mock.calls.map(([url]) => Object.fromEntries(new URL(url, 'https://app').searchParams)))
+        .toEqual(parts.map((part, index) => ({
+          key: part.trackKey, cue: String(part.cue), ms: String(Math.round(part.duration * 1000)),
+          exportId: '123', index: String(index), count: '2',
+        })))
+      fetchClip.mockClear().mockResolvedValueOnce(new Response(null, { status: 404 }))
+      await expect(prepareIOSAudio(job, parts)).rejects.toThrow('audio')
+      expect(fetchClip).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps the same songs across each pair but changes the start point', () => {
     const summary = structuredClone(fixtureSummary)
     const lead = summary.top.tracks[0]!

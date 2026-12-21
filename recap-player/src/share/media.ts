@@ -14,6 +14,7 @@ export interface Job {
   format: Format
   adapter: RecapHostAdapter
   platform: RecapPlatform
+  exportId: string
   signal: AbortSignal
   progress: (value:number) => void
 }
@@ -41,7 +42,21 @@ async function animated(job:Job) {
   return new Blob([gif.bytes()],{type:'image/gif'})
 }
 
-// The desktop and iOS hosts decode just the requested cut. Android and the web use
+// Keep the original AAC cuts in the host. A WebKit recorder may produce a
+// playable MP4 with a silent audio track even if Web Audio decoded the song.
+export async function prepareIOSAudio(job:Pick<Job,'exportId'|'signal'|'progress'>, parts:Chapter[]) {
+  for (const [index,part] of parts.entries()) {
+    job.signal.throwIfAborted()
+    if (!part.trackKey) throw Error('audio')
+    const params=new URLSearchParams({key:part.trackKey,cue:String(part.cue),ms:String(Math.round(part.duration*1000)),
+      exportId:job.exportId,index:String(index),count:String(parts.length)})
+    const response=await fetch('/audio?'+params,{signal:job.signal,cache:'no-store'})
+    if (!response.ok) throw Error('audio')
+    job.progress(.15*(index+1)/parts.length)
+  }
+}
+
+// The desktop host decodes just the requested cut. Android and the web use
 // their normal library URLs. Keep only one decoded song alive at a time.
 async function mix(job:Job, parts:Chapter[], duration:number) {
   const context = new OfflineAudioContext(2,1,rate)
@@ -58,7 +73,7 @@ async function mix(job:Job, parts:Chapter[], duration:number) {
     if (!response.ok) throw Error('audio')
     const audio = await context.decodeAudioData(await response.arrayBuffer())
     const count = Math.round(part.duration*rate)
-    const first = job.platform==='windows'||job.platform==='ios' ? 0 :
+    const first = job.platform==='windows' ? 0 :
       Math.max(0, Math.min(audio.length-count, Math.round(audio.length*part.cue/1000)))
     for (let ch=0;ch<2;ch++) {
       const from=audio.getChannelData(Math.min(audio.numberOfChannels-1,ch)), to=output.getChannelData(ch)
@@ -86,17 +101,21 @@ function cinema(job:Job) {
 }
 
 // WebKit can expose MP4 recording in contexts without WebCodecs.
-async function record(job:Job, movie:ReturnType<typeof cinema>, audio:AudioBuffer) {
+async function record(job:Job, movie:ReturnType<typeof cinema>, audio:AudioBuffer|null) {
   if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported('video/mp4')) throw Error('codec')
-  const ctx=new AudioContext({sampleRate:rate})
-  const source=ctx.createBufferSource(),dest=ctx.createMediaStreamDestination()
-  source.buffer=audio
-  source.connect(dest)
   movie.draw(0)
   const stream=movie.canvas.captureStream(60)
-  stream.addTrack(dest.stream.getAudioTracks()[0]!)
+  const ctx=audio?new AudioContext({sampleRate:rate}):null
+  const clock=()=>ctx?ctx.currentTime:performance.now()/1000
   try{
-    await ctx.resume()
+    const source=ctx?.createBufferSource()
+    if(ctx&&source&&audio){
+      const dest=ctx.createMediaStreamDestination()
+      source.buffer=audio
+      source.connect(dest)
+      stream.addTrack(dest.stream.getAudioTracks()[0]!)
+      await ctx.resume()
+    }
     const recorder=new MediaRecorder(stream,{mimeType:'video/mp4',videoBitsPerSecond:movie.bitrate,audioBitsPerSecond:160000})
     const chunks: Blob[]=[]
     return await new Promise<Blob>((resolve,reject)=>{
@@ -104,11 +123,11 @@ async function record(job:Job, movie:ReturnType<typeof cinema>, audio:AudioBuffe
       recorder.onerror=()=>reject(Error('codec'))
       recorder.onstop=()=>resolve(new Blob(chunks,{type:'video/mp4'}))
       recorder.start(1000)
-      const start=ctx.currentTime
-      source.start()
+      const start=clock()
+      source?.start()
       const step=()=>{
         if(recorder.state==='inactive')return
-        const t=ctx.currentTime-start
+        const t=clock()-start
         if(job.signal.aborted||t>=movie.duration){recorder.stop();return}
         movie.draw(t)
         requestAnimationFrame(step)
@@ -118,25 +137,30 @@ async function record(job:Job, movie:ReturnType<typeof cinema>, audio:AudioBuffe
     })
   }finally{
     stream.getTracks().forEach(t=>t.stop())
-    await ctx.close()
+    await ctx?.close()
   }
 }
 
 async function video(job:Job) {
   const movie=cinema(job), {canvas,duration,draw}=movie
-  const audio=await mix(job,movie.parts,duration).catch(()=>{throw Error('audio')})
+  let audio:AudioBuffer|null=null
+  try{
+    if(job.platform==='ios')await prepareIOSAudio(job,movie.parts)
+    else audio=await mix(job,movie.parts,duration)
+  }catch{throw Error('audio')}
   job.signal.throwIfAborted()
   let config:VideoEncoderConfig={codec:'avc1.42002a',width:canvas.width,height:canvas.height,
     bitrate:movie.bitrate,framerate:60,latencyMode:'quality',avc:{format:'avc'}}
   const sound:AudioEncoderConfig={codec:'mp4a.40.2',numberOfChannels:2,sampleRate:rate,bitrate:160000}
-  if(typeof VideoEncoder==='undefined'||typeof AudioEncoder==='undefined')return record(job,movie,audio)
+  if(typeof VideoEncoder==='undefined'||(audio&&typeof AudioEncoder==='undefined'))return record(job,movie,audio)
   if(!(await VideoEncoder.isConfigSupported(config)).supported){
+    if(!audio)return record(job,movie,audio)
     // Chromium on Android may expose only a software VP9 encoder to WebViews.
     config={codec:'vp09.00.41.08',width:canvas.width,height:canvas.height,bitrate:movie.bitrate,
       framerate:60,latencyMode:'quality'}
     if(!(await VideoEncoder.isConfigSupported(config)).supported)return record(job,movie,audio)
   }
-  if(!(await AudioEncoder.isConfigSupported(sound)).supported){
+  if(audio&&!(await AudioEncoder.isConfigSupported(sound)).supported){
     // Some Android WebViews only expose Opus. Keep the deterministic video clock.
     sound.codec='opus'
     if(!(await AudioEncoder.isConfigSupported(sound)).supported)return record(job,movie,audio)
@@ -144,14 +168,14 @@ async function video(job:Job) {
   const target=new ArrayBufferTarget()
   const muxer=new Muxer({target,fastStart:'in-memory',firstTimestampBehavior:'offset',
     video:{codec:config.codec.startsWith('vp09')?'vp9':'avc',width:canvas.width,height:canvas.height,frameRate:60},
-    audio:{codec:sound.codec==='opus'?'opus':'aac',numberOfChannels:2,sampleRate:rate}})
+    audio:audio?{codec:sound.codec==='opus'?'opus':'aac',numberOfChannels:2,sampleRate:rate}:undefined})
   let failed=false
   const error=()=>{failed=true}
   const ve=new VideoEncoder({output:(chunk,meta)=>muxer.addVideoChunk(chunk,meta),error})
-  const ae=new AudioEncoder({output:(chunk,meta)=>muxer.addAudioChunk(chunk,meta),error})
+  const ae=audio?new AudioEncoder({output:(chunk,meta)=>muxer.addAudioChunk(chunk,meta),error}):null
   try{
     ve.configure(config)
-    ae.configure(sound)
+    ae?.configure(sound)
     const frames=Math.round(duration*60)
     let sample=0
     for(let i=0;i<frames;i++){
@@ -161,7 +185,7 @@ async function video(job:Job) {
       const timestamp=Math.round(i*1e6/60)
       const frame=new VideoFrame(canvas,{timestamp,duration:Math.round((i+1)*1e6/60)-timestamp})
       try{ve.encode(frame,{keyFrame:i%120===0})}finally{frame.close()}
-      while(sample<(i+1)*800&&sample<audio.length){
+      while(audio&&ae&&sample<(i+1)*800&&sample<audio.length){
         const n=Math.min(audio.length-sample,960)
         const data=new Float32Array(n*2)
         for(let ch=0;ch<2;ch++)audio.copyFromChannel(data.subarray(ch*n,(ch+1)*n),ch,sample)
@@ -170,15 +194,15 @@ async function video(job:Job) {
         sample+=n
       }
       if(i%8===0)await wait()
-      while(!failed&&(ve.encodeQueueSize>5||ae.encodeQueueSize>12)){job.signal.throwIfAborted();await wait(4)}
+      while(!failed&&(ve.encodeQueueSize>5||(ae&&ae.encodeQueueSize>12))){job.signal.throwIfAborted();await wait(4)}
     }
-    await Promise.all([ve.flush(),ae.flush()])
+    await Promise.all([ve.flush(),ae?.flush()])
     if(failed)throw Error('codec')
     muxer.finalize()
     return new Blob([target.buffer],{type:'video/mp4'})
   }finally{
     if(ve.state!=='closed')ve.close()
-    if(ae.state!=='closed')ae.close()
+    if(ae&&ae.state!=='closed')ae.close()
   }
 }
 

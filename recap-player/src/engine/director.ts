@@ -258,7 +258,7 @@ export function mountRecapPlayer(container:HTMLElement,adapter:RecapHostAdapter,
         case 'updateSummary':if(config)prepare({...config,summary:msg.summary},true);break
         case 'audioState':muted=!msg.started||msg.muted;refresh();break
         case 'setPaused':host=msg.paused;refresh();break
-        case 'shareResult':panel.confirm(msg.requestId,msg.ok);break
+        case 'shareResult':panel.confirm(msg.requestId,msg.ok,msg.error);break
         case 'command':{
           const cmd=msg.command
           switch(cmd.type){
