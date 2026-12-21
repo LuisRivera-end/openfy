@@ -315,6 +315,9 @@ final class RecapAudioPlayer {
     }
 
     private func resolveAsset(trackKey: String, song: SongRecord?) -> AVURLAsset? {
+        if ScreenshotFixtures.active, let url = Bundle.main.url(forResource: "RecapTone", withExtension: "wav") {
+            return AVURLAsset(url: url)
+        }
         if let song, song.isLocal {
             guard let localURL = library.localFileURL(for: song),
                   FileManager.default.fileExists(atPath: localURL.path) else {
