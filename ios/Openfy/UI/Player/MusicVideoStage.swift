@@ -41,7 +41,30 @@ struct MusicVideoToggle: View {
     }
 }
 
+struct VideoCaptionsButton: View {
+    @EnvironmentObject private var lyrics: LyricsModel
+    @EnvironmentObject private var video: MusicVideoPlayer
+
+    var body: some View {
+        if case let .loaded(result) = lyrics.state, result.status == .synced, !result.lines.isEmpty {
+            Button {
+                video.captionsEnabled.toggle()
+            } label: {
+                Image(systemName: video.captionsEnabled ? "captions.bubble.fill" : "captions.bubble")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .accessibilityLabel("Subtítulos")
+            .accessibilityAddTraits(video.captionsEnabled ? .isSelected : [])
+        }
+    }
+}
+
 struct MusicVideoStage: View {
+    var captionInset: CGFloat = 12
+    @EnvironmentObject private var lyrics: LyricsModel
     @EnvironmentObject private var video: MusicVideoPlayer
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var phase
@@ -61,7 +84,7 @@ struct MusicVideoStage: View {
         let request = Request(active: phase == .active && video.isEnabled, track: playback.current,
                               access: video.access, presentation: video.presentationID, retry: retry)
         ZStack {
-            colors.surface
+            Color.black
             VideoSurface(playerLayer: renderer.layer)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Vídeo de \(playback.current?.title ?? "")")
@@ -88,12 +111,27 @@ struct MusicVideoStage: View {
                     case .unavailable: notice("Esta canción no tiene vídeo disponible.")
                     case .failed: notice("No se pudo cargar el vídeo.", action: "Reintentar") { retry += 1 }
                     case .displaying:
-                        EmptyView()
+                        if video.captionsEnabled, case let .loaded(result) = lyrics.state,
+                           result.status == .synced,
+                           let index = activeLyricsLine(lines: result.lines, time: playback.position),
+                           !result.lines[index].text.isEmpty {
+                            Text(result.lines[index].text)
+                                .openfyFont(.titleSmall)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 6))
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, captionInset)
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: colors.radii.player, style: .continuous))
+        .clipped()
         .task(id: request) {
             guard !Task.isCancelled else { return }
             guard request.active, let track = request.track, case .stream(let cellular) = request.access else {
@@ -114,7 +152,7 @@ struct MusicVideoStage: View {
             .tint(colors.accent)
             .foregroundStyle(colors.text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(colors.surface)
+            .background(Color.black)
     }
 
     private func notice(_ text: String, action: String? = nil, perform: @escaping () -> Void = {}) -> some View {
@@ -133,7 +171,7 @@ struct MusicVideoStage: View {
             ScrollView { content.frame(maxWidth: .infinity) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(colors.surface)
+        .background(Color.black)
     }
 }
 
@@ -160,6 +198,23 @@ private struct VideoSurface: UIViewRepresentable {
 }
 
 
+struct VideoCardMetadata {
+    let subtitle: String
+    let duration: String?
+
+    init(_ song: YouTubeSong, artistShelf: Bool) {
+        let artists = song.artists.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+        let views = song.views?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        subtitle = artistShelf && !views.isEmpty ? views
+            : [artists, views].filter { !$0.isEmpty }.joined(separator: " · ")
+        duration = song.duration.flatMap { seconds in
+            guard seconds >= 1, seconds < Double(Int.max) else { return nil }
+            return Theme.TimeFormat.mmss(seconds)
+        }
+    }
+}
+
 /// Identity is tied to the query or artist by the parent. Pagination never replaces existing rows.
 struct MusicVideoResults: View {
     enum Source {
@@ -184,9 +239,12 @@ struct MusicVideoResults: View {
         Group {
             switch source {
             case .search:
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    ForEach(clips) { song in
-                        card(song, prefix: "openfy.search.video")
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 400 : 232),
+                                                  spacing: Theme.Spacing.md, alignment: .top)], spacing: 18) {
+                        ForEach(clips) { song in
+                            card(song, artistShelf: false)
+                        }
                     }
                     if clips.isEmpty && !loading && error == nil {
                         Text("No se encontraron vídeos.")
@@ -198,13 +256,13 @@ struct MusicVideoResults: View {
             case .artist(_, let width):
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     if loading || !clips.isEmpty || error != nil {
-                        OpenfySectionHeader("Vídeos")
+                        OpenfySectionHeader("Vídeos musicales")
                             .padding(.horizontal, OpenfyLayout.gutter)
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
                                 ForEach(clips) { song in
-                                    card(song, prefix: "openfy.artist.video")
-                                        .frame(width: max(1, min(width - 2 * OpenfyLayout.gutter, typeSize.isAccessibilitySize ? 300 : 216)))
+                                    card(song, artistShelf: true)
+                                        .frame(width: max(1, min(width - 2 * OpenfyLayout.gutter, typeSize.isAccessibilitySize ? 300 : 224)))
                                 }
                                 footer
                             }
@@ -231,42 +289,69 @@ struct MusicVideoResults: View {
         }
     }
 
-    private func card(_ song: YouTubeSong, prefix: String) -> some View {
-        let byline = song.artists.joined(separator: ", ")
+    private func card(_ song: YouTubeSong, artistShelf: Bool) -> some View {
+        let prefix = artistShelf ? "openfy.artist.video" : "openfy.search.video"
+        let meta = VideoCardMetadata(song, artistShelf: artistShelf)
+        let current = playback.current?.songId == SongRecord.youtubeId(song.videoId)
+        let framed = colors.style == .glass || colors.style == .clay
+        let label = ["Reproducir vídeo de \(song.title)", meta.subtitle, meta.duration ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
         return Button {
             onOpen()
             video.open(song, playback: playback)
         } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Color.clear
-                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                    .overlay {
-                        ArtworkView(source: song.artwork, resolution: .sized(380), aspectRatio: 16.0 / 9.0)
+            let content = VStack(alignment: .leading, spacing: 8) {
+                ArtworkView(source: song.artwork, resolution: .large,
+                            cornerRadius: framed ? colors.radii.art : colors.radii.card, aspectRatio: 16.0 / 9.0)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let duration = meta.duration {
+                            Text(duration)
+                                .openfyFont(.labelSmall, monospacedDigits: true)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 6))
+                                .padding(artistShelf ? 6 : 8)
+                        }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: colors.radii.art))
-                    .overlay {
-                        Image(systemName: "play.fill")
-                            .foregroundStyle(colors.text)
-                            .frame(width: 44, height: 44)
-                            .background(colors.surface.opacity(0.9), in: Circle())
+                    .overlay(alignment: .topLeading) {
+                        if current {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(colors.onAccent)
+                                .frame(width: 32, height: 32)
+                                .background(colors.accent, in: Circle())
+                                .padding(10)
+                        }
                     }
-                Text(song.title)
-                    .openfyFont(.titleSmall)
-                    .foregroundStyle(colors.text)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                if !byline.isEmpty {
-                    Text(byline)
-                        .openfyFont(.bodyMedium)
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title)
+                        .openfyFont(.titleSmall)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(current ? colors.accentText : colors.text)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    if !meta.subtitle.isEmpty {
+                        Text(meta.subtitle)
+                            .openfyFont(.bodySmall)
+                            .foregroundStyle(colors.secondaryForeground)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .multilineTextAlignment(.leading)
-            .contentShape(Rectangle())
+            if framed {
+                content.padding(artistShelf ? 8 : 10)
+                    .openfySurface(.surface, cornerRadius: colors.radii.card)
+                    .contentShape(Rectangle())
+            } else {
+                content.contentShape(Rectangle())
+            }
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .accessibilityLabel("Reproducir vídeo de \(song.title), \(byline)")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(label)
+        .accessibilityValue(current ? "Sonando ahora" : "")
         .accessibilityIdentifier("\(prefix).\(song.videoId)")
         .disabled(video.access == .constrained)
         .accessibilityHint(video.access == .constrained ? "Modo de datos reducidos" : "")

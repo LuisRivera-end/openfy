@@ -66,7 +66,7 @@ struct PlayerView: View {
     }
 
     private var scene: MixSceneSnapshot? {
-        guard mode == .art else { return nil }
+        guard mode == .art, !showingVideo else { return nil }
         if ScreenshotFixtures.mixScene != nil, playback.queue.count >= 2 {
             let input = MixScene.DescribeInput(
                 mode: "crossfade",
@@ -88,6 +88,10 @@ struct PlayerView: View {
 
     private var replacesInfo: Bool { scene != nil && !reduceMotion }
 
+    private var showingVideo: Bool {
+        musicVideo.isEnabled && playback.current?.source == "youtube" && mode == .art
+    }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
@@ -103,7 +107,19 @@ struct PlayerView: View {
                     let wide = isSplit || proxy.size.width > proxy.size.height * 1.2
                     let compact = wide || proxy.size.height < 680 || typeSize.isAccessibilitySize
                     Group {
-                        if typeSize.isAccessibilitySize && mode == .art {
+                        if showingVideo {
+                            if showBigPicture {
+                                Color.black
+                            } else if proxy.size.width > proxy.size.height || bigPictureHasOverlay {
+                                // A portrait-only sheet must keep its landscape presenter alive during rotation.
+                                BigPictureView(onOpenDetail: onOpenDetail, onDismiss: { dismiss() },
+                                               managesOrientation: false,
+                                               onOverlayChange: { bigPictureHasOverlay = $0 },
+                                               inlineVideo: true)
+                            } else {
+                                portraitVideo(track, target: target, compact: compact, size: proxy.size)
+                            }
+                        } else if typeSize.isAccessibilitySize && mode == .art {
                             ScrollView {
                                 playerStage(
                                     track: track,
@@ -131,7 +147,11 @@ struct PlayerView: View {
                     }
                     .background {
                         ZStack {
-                            AmbientBackground(artwork: track.artwork, isPlaying: playback.isPlaying)
+                            if showingVideo {
+                                Color.black
+                            } else {
+                                AmbientBackground(artwork: track.artwork, isPlaying: playback.isPlaying)
+                            }
                             if let scene, !reduceMotion {
                                 MixCrossBackground(snapshot: scene, frozen: ScreenshotFixtures.mixScene?.progress)
                                     .id(scene.hostStart)
@@ -272,7 +292,7 @@ struct PlayerView: View {
 
                     HStack(spacing: Theme.Spacing.lg) {
                         VStack(spacing: Theme.Spacing.md) {
-                            artworkStage(track)
+                            coverStage(track)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .mixAnchor(.stage)
                             controls(track, target: target, compact: true, wide: true)
@@ -412,7 +432,7 @@ struct PlayerView: View {
         ZStack(alignment: .top) {
             switch mode {
             case .art:
-                artworkStage(track)
+                coverStage(track)
             case .lyrics:
                 LyricsView(embedded: true)
                     .clipped()
@@ -457,15 +477,36 @@ struct PlayerView: View {
         }
     }
 
-    @ViewBuilder
-    private func artworkStage(_ track: Track) -> some View {
-        if musicVideo.isEnabled && !showBigPicture && !track.isLocal {
-            MusicVideoStage()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-        } else {
-            coverStage(track)
+    private func portraitVideo(_ track: Track, target: SongActionTarget, compact: Bool, size: CGSize) -> some View {
+        let gutter: CGFloat = size.width < 360 ? 16 : 24
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                header(context: playback.queueContext)
+                    .padding(.horizontal, gutter)
+                    .padding(.top, 12)
+                Spacer(minLength: 12)
+                MusicVideoStage()
+                    .frame(width: size.width, height: size.width * 9 / 16)
+                    .overlay(alignment: .top) {
+                        if let notice {
+                            Text(notice)
+                                .openfyFont(.bodySmall)
+                                .padding(8)
+                                .background(.black.opacity(0.8), in: Capsule())
+                                .padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                Spacer(minLength: 20)
+                controls(track, target: target, compact: compact, wide: false)
+                    .padding(.horizontal, gutter)
+                    .padding(.bottom, compact ? 4 : 12)
+            }
+            .frame(minHeight: size.height)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(playerColors.text)
+        .buttonStyle(.plain)
     }
 
     private func coverStage(_ track: Track) -> some View {
@@ -682,16 +723,22 @@ struct PlayerView: View {
     private var actionRow: some View {
         HStack(spacing: Theme.Spacing.xs) {
             if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                MusicVideoToggle(compact: true)
+                MusicVideoToggle(compact: !showingVideo)
             }
 
-            AirPlayButton()
-                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                .accessibilityLabel("AirPlay")
+            if !showingVideo {
+                AirPlayButton()
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .accessibilityLabel("AirPlay")
+            }
 
             Spacer(minLength: 0)
 
-            actionToggleButton(.lyrics, title: "Letras", symbol: "quote.bubble")
+            if showingVideo {
+                VideoCaptionsButton()
+            } else {
+                actionToggleButton(.lyrics, title: "Letras", symbol: "quote.bubble")
+            }
 
             Button {
                 if let onOpenBigPicture {

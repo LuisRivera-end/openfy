@@ -2,6 +2,31 @@ import XCTest
 @testable import Openfy
 
 final class MusicVideoContractTests: XCTestCase {
+    func testVideoCardDecodesViewsAndFormatsMetadata() throws {
+        let json = """
+        {"videos":[{"videoId":"fixtureV001","title":"Mar","artists":[" A ","","B"],
+                    "duration":3723.8,"views":" 12 M de vistas "}]}
+        """
+        let page = try JSONDecoder().decode(VideoPage.self, from: Data(json.utf8))
+        let song = try XCTUnwrap(page.videos.first)
+        let search = VideoCardMetadata(song, artistShelf: false)
+        XCTAssertEqual(search.duration, "1:02:03")
+        XCTAssertEqual(search.subtitle, "A, B · 12 M de vistas")
+        XCTAssertEqual(VideoCardMetadata(song, artistShelf: true).subtitle, "12 M de vistas")
+    }
+
+    func testVideoCardsHandleMissingMetadata() {
+        for duration: Double? in [nil, 0, -4, .infinity, .nan, .greatestFiniteMagnitude] {
+            let song = YouTubeSong(videoId: "fixtureV002", title: "Mar", artists: ["A"], duration: duration)
+            let meta = VideoCardMetadata(song, artistShelf: true)
+            XCTAssertNil(meta.duration)
+            XCTAssertEqual(meta.subtitle, "A")
+        }
+        let song = YouTubeSong(videoId: "fixtureV003", title: "Mar", artists: [], duration: 210, views: "123 vistas")
+        XCTAssertEqual(VideoCardMetadata(song, artistShelf: false).subtitle, "123 vistas")
+        XCTAssertEqual(VideoCardMetadata(song, artistShelf: false).duration, "3:30")
+    }
+
     private struct Fixture: Decodable {
         struct Constants: Decodable {
             let retries: Int

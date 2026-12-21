@@ -390,6 +390,47 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
+        func landscapeShot(_ name: String) -> Bool {
+            let window = app.windows.firstMatch
+            Thread.sleep(forTimeInterval: 1.2)
+            let screenshot = XCUIScreen.main.screenshot()
+            let source = screenshot.image
+            let sourceSize = source.size
+            guard sourceSize.width > 0, sourceSize.height > 0 else {
+                failRequired("La captura de pantalla de \(name) está vacía")
+                return false
+            }
+            let rotated = sourceSize.height > sourceSize.width
+            let outputSize = rotated
+                ? CGSize(width: sourceSize.height, height: sourceSize.width)
+                : sourceSize
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = source.scale
+            let image = UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
+                if rotated {
+                    context.cgContext.translateBy(x: 0, y: outputSize.height)
+                    context.cgContext.rotate(by: -.pi / 2)
+                }
+                source.draw(in: CGRect(origin: .zero, size: sourceSize))
+            }
+            guard let pixels = image.cgImage,
+                  pixels.width > pixels.height,
+                  abs(CGFloat(pixels.width) / CGFloat(pixels.height)
+                      - window.frame.width / window.frame.height) < 0.08 else {
+                failRequired("Dimensiones inesperadas en \(name): \(outputSize), ventana: \(window.frame)")
+                return false
+            }
+            guard let png = image.pngData() else {
+                failRequired("No se pudo codificar la captura de \(name)")
+                return false
+            }
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            attachment.name = "\(name)-\(theme)-\(mode)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return true
+        }
+
         func captureBigPicture() {
             guard tapLabel("Big Picture") else { return }
             let device = XCUIDevice.shared
@@ -411,42 +452,7 @@ final class ScreenshotTests: XCTestCase {
                     return false
                 }
                 if landscape {
-                    Thread.sleep(forTimeInterval: 1.2)
-                    let screenshot = XCUIScreen.main.screenshot()
-                    let source = screenshot.image
-                    let sourceSize = source.size
-                    guard sourceSize.width > 0, sourceSize.height > 0 else {
-                        failRequired("La captura de pantalla de \(name) está vacía")
-                        return false
-                    }
-                    let rotated = sourceSize.height > sourceSize.width
-                    let outputSize = rotated
-                        ? CGSize(width: sourceSize.height, height: sourceSize.width)
-                        : sourceSize
-                    let format = UIGraphicsImageRendererFormat()
-                    format.scale = source.scale
-                    let image = UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
-                        if rotated {
-                            context.cgContext.translateBy(x: 0, y: outputSize.height)
-                            context.cgContext.rotate(by: -.pi / 2)
-                        }
-                        source.draw(in: CGRect(origin: .zero, size: sourceSize))
-                    }
-                    guard let pixels = image.cgImage,
-                          pixels.width > pixels.height,
-                          abs(CGFloat(pixels.width) / CGFloat(pixels.height)
-                              - window.frame.width / window.frame.height) < 0.08 else {
-                        failRequired("Dimensiones inesperadas en \(name): \(outputSize), ventana: \(window.frame)")
-                        return false
-                    }
-                    guard let png = image.pngData() else {
-                        failRequired("No se pudo codificar la captura de \(name)")
-                        return false
-                    }
-                    let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-                    attachment.name = "\(name)-\(theme)-\(mode)"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
+                    return landscapeShot(name)
                 } else {
                     shot(name, anchor: lyrics)
                 }
@@ -743,18 +749,23 @@ final class ScreenshotTests: XCTestCase {
         }
         let artistClip = app.buttons["openfy.artist.video.fixtureW001"]
         let viewport = app.windows.firstMatch.frame
-        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.72))
-        let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.40))
         func visibleArtistClip() -> Bool {
             guard artistClip.exists, artistClip.isHittable else { return false }
             let frame = artistClip.frame
             return !frame.isEmpty && frame.minY > viewport.minY + 60 && frame.maxY < viewport.maxY - 140
         }
-        for _ in 0..<12 {
+        // Vary the starting point to avoid repeating a drag on the same swipeable song row.
+        let starts: [CGFloat] = [0.80, 0.41, 0.72, 0.53, 0.76, 0.36]
+        for attempt in 0..<12 {
             if visibleArtistClip() { break }
-            dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.12)
+            let fromY = starts[attempt % starts.count]
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: fromY))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: max(0.16, fromY - 0.48)))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
         }
         if visibleArtistClip() {
+            XCTAssertTrue(artistClip.label.contains("2,4 M de vistas"))
+            XCTAssertTrue(artistClip.label.contains("4:08"))
             shot("39-artista-videos", anchor: artistClip)
         } else {
             failRequired("El carrusel de vídeos no quedó visible en la página de artista")
@@ -815,12 +826,31 @@ final class ScreenshotTests: XCTestCase {
                tapLabel("Buscar The Weeknd") {
                 let clip = app.buttons["openfy.search.video.4NRXx6U8ABQ"]
                 if waitUntil({ videos.exists && videos.isSelected && clip.exists && clip.isHittable }) {
+                    XCTAssertTrue(clip.label.contains("The Weeknd · 12 M de vistas"))
+                    XCTAssertTrue(clip.label.contains("3:30"))
                     shot("38-buscar-videos", anchor: clip)
                     if tap(clip, named: "Blinding Lights en Vídeos") {
                         let frame = app.descendants(matching: .any).matching(identifier: "openfy.video.playing").firstMatch
                         if waitUntil(timeout: 20, { frame.exists && !frame.frame.isEmpty }) {
                             shot("40-reproductor-video", anchor: frame)
                             requireWithinWidth(frame, named: "Fotograma del vídeo")
+                            XCTAssertEqual(frame.frame.width, app.windows.firstMatch.frame.width, accuracy: 2)
+                            XCTAssertEqual(frame.frame.height, frame.frame.width * 9 / 16, accuracy: 2)
+                            if theme == "glass", mode == "dark" {
+                                defer { XCUIDevice.shared.orientation = .portrait }
+                                let captions = app.buttons["Subtítulos"]
+                                XCTAssertTrue(tap(captions, named: "Activar subtítulos del vídeo"))
+                                XCTAssertTrue(app.staticTexts["Baila la ciudad"].waitForExistence(timeout: 5))
+                                XCUIDevice.shared.orientation = .landscapeLeft
+                                XCTAssertTrue(waitUntil(timeout: 20) {
+                                    let bounds = app.windows.firstMatch.frame
+                                    return bounds.width > bounds.height && frame.exists
+                                        && frame.frame.width >= bounds.width - 2 && frame.frame.height >= bounds.height - 2
+                                })
+                                XCTAssertTrue(landscapeShot("64-video-horizontal"))
+                                XCTAssertTrue(app.buttons["openfy.video.toggle"].isHittable)
+                                XCTAssertTrue(app.buttons["openfy.bigPicture.queue"].isHittable)
+                            }
                         } else {
                             failRequired("El vídeo elegido no mostró su primer fotograma")
                         }
