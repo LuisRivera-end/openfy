@@ -5,14 +5,24 @@ import AVFoundation
 private final class SampleCollector: @unchecked Sendable {
     let converter: AVAudioConverter
     let format: AVAudioFormat
-    var samples = [Int16]()
+    private let lock = NSLock()
+    private var samples = [Int16]()
     var next = 2 * 16_000
     init(_ converter: AVAudioConverter, format: AVAudioFormat) {
         self.converter = converter
         self.format = format
         samples.reserveCapacity(192_000)
     }
+    // Synchronize the timeout with any last callback already in flight.
+    func finalWindow() -> [Int16]? {
+        lock.withLock {
+            samples.count > 160_000 && samples.count < 192_000 ? samples : nil
+        }
+    }
+
     func append(_ buffer: AVAudioPCMBuffer, to stream: AsyncThrowingStream<[Int16], Error>.Continuation) {
+        lock.lock()
+        defer { lock.unlock() }
         guard samples.count < 192_000 else { return }
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / buffer.format.sampleRate)) + 128
         guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
@@ -82,8 +92,8 @@ final class RecognitionMicrophone {
         }
         // After the tap has stopped there may be slightly less than 12 s of PCM
         // due to input latency. Submit that last partial window only on timeout.
-        if flush, let collector, collector.samples.count > 160_000, collector.samples.count < 192_000 {
-            continuation?.yield(collector.samples)
+        if flush, let finalWindow = collector?.finalWindow() {
+            continuation?.yield(finalWindow)
         }
         collector = nil
         continuation?.finish()
