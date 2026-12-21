@@ -240,6 +240,18 @@ struct RecapWebView: UIViewRepresentable {
                 startup?.cancel()
                 startup = nil
                 currentSlideIndex = index
+                if lastCheckMode == true {
+                    message.webView?.evaluateJavaScript("""
+                    if (!window.startedMovieTest) {
+                        window.startedMovieTest=true
+                        document.getElementById('openSave').click()
+                        const poll=setInterval(()=>{
+                            const button = document.querySelector('#saveSheet [data-format=mp4]')
+                            if (button) {clearInterval(poll); button.click()}
+                        },300)
+                    }
+                    """, completionHandler: nil)
+                }
             }
             onMessage(parsed)
         }
