@@ -15,11 +15,16 @@ private struct LibraryDocument: FileDocument {
 }
 
 enum BugReport {
-    static func url(version: String, build: String) -> URL {
-        var parts = URLComponents(string: "https://github.com/LuisRivera-end/openfy/issues/new")!
+    static let address = "leliezerrivera@gmail.com"
+
+    static func url(version: String, build: String, title: String, questions: String) -> URL {
+        let release = "iOS · Openfy \(version) (\(build))"
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = address
         parts.queryItems = [
-            URLQueryItem(name: "template", value: "bug.yml"),
-            URLQueryItem(name: "environment", value: "iOS · Openfy \(version) (\(build))")
+            URLQueryItem(name: "subject", value: "[Openfy · iOS] \(title)"),
+            URLQueryItem(name: "body", value: "\(release)\n\n\(questions)".replacingOccurrences(of: "\n", with: "\r\n"))
         ]
         return parts.url!
     }
@@ -43,6 +48,9 @@ struct SettingsView: View {
     @State private var exportingLibrary = false
     @State private var importingLibrary = false
     @State private var libraryStatus = ""
+    @Environment(\.openURL) private var openURL
+    @Environment(\.locale) private var locale
+    @State private var mailUnavailable = false
     @State private var showAudioTest = false
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
@@ -216,11 +224,22 @@ struct SettingsView: View {
                 }
 
                 settingsSection("Acerca de") {
-                    Link(destination: BugReport.url(version: appVersion, build: buildNumber)) {
-                        settingsRow("Reportar un error", description: "Se abrirá un formulario público en GitHub. Necesitas una cuenta. Evita incluir datos personales.",
-                                    icon: "ladybug", showsChevron: false)
+                    Button {
+                        let url = BugReport.url(version: appVersion, build: buildNumber,
+                                                title: String(localized: "Reportar un error", locale: locale),
+                                                questions: String(localized: "bugReport.questions", locale: locale))
+                        openURL(url) { accepted in mailUnavailable = !accepted }
+                    } label: {
+                        settingsRow("Reportar un error", description: "bugReport.description",
+                                    icon: "envelope", showsChevron: false)
                     }
                     .accessibilityIdentifier("openfy.settings.bugReport")
+                    .alert("bugReport.openFailed", isPresented: $mailUnavailable) {
+                        Button("bugReport.copy") { UIPasteboard.general.string = BugReport.address }
+                        Button("Cancelar", role: .cancel) {}
+                    } message: {
+                        Text(verbatim: BugReport.address)
+                    }
                     Button { showAudioTest = true } label: {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
                     }
