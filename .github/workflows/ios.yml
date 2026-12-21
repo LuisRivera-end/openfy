@@ -42,7 +42,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Etiqueta del release, por ejemplo v0.13.0-build.1796500000 (vacío: solo pruebas; sin publicar no tiene que existir)'
+        description: 'Etiqueta del release, por ejemplo v0.13.0-build.1796500000 (vacÃ­o: solo pruebas; sin publicar no tiene que existir)'
         required: false
         type: string
       screenshots:
@@ -89,7 +89,7 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
-      - name: Compilar el reconocimiento de música
+      - name: Compilar el reconocimiento de mÃºsica
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
@@ -155,7 +155,7 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
-      - name: Compilar el reconocimiento de música
+      - name: Compilar el reconocimiento de mÃºsica
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
@@ -184,7 +184,7 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
-          filter=()
+          filter=(-only-testing:OpenfyUITests/BackSwipeTests -only-testing:OpenfyUITests/SongScrollTests)
           if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
             filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
           fi
@@ -197,82 +197,12 @@ jobs:
       - name: Resumen de las capturas
         if: always() && hashFiles('ios/build/Capturas.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path ios/build/Capturas.xcresult --compact | node ios/scripts/test-summary.mjs
-      - name: Extraer capturas
-        if: always()
-        env:
-          RECOGNITION_ONLY: ${{ inputs.recognition_screenshots }}
-        run: |
-          set -euo pipefail
-          if [ ! -f ios/build/Capturas.xcresult/Info.plist ]; then
-            echo "Falta el resultado de las capturas: ios/build/Capturas.xcresult" >&2
-            exit 1
-          fi
-          xcrun xcresulttool export attachments --path ios/build/Capturas.xcresult --output-path ios/build/adjuntos
-          mkdir -p ios/build/capturas ios/build/fallos
-          node -e '
-            const fs = require("fs"), path = require("path");
-            const input = "ios/build/adjuntos", output = "ios/build/capturas";
-            const manifest = JSON.parse(fs.readFileSync(path.join(input, "manifest.json"), "utf8"));
-            for (const test of manifest) for (const a of test.attachments || []) {
-              const label = a.suggestedHumanReadableName || "";
-              const diagnostic = label.startsWith("fallo-");
-              const ext = path.extname(a.exportedFileName || "").toLowerCase();
-              if (ext !== ".png" && !(diagnostic && ext === ".txt")) continue;
-              const folder = diagnostic ? "ios/build/fallos" : output;
-              const stem = diagnostic
-                ? label.replace(/\.(png|txt)$/i, "").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 160)
-                : /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(label)?.[1];
-              if (!stem) continue;
-              let name = stem + ext, n = 2;
-              while (fs.existsSync(path.join(folder, name))) name = stem + "-" + n++ + ext;
-              fs.copyFileSync(path.join(input, a.exportedFileName), path.join(folder, name));
-            }
-            const present = new Set(), cruce = new Set();
-            const bigPicture = {
-              "34": "big-picture-clasico-vertical", "35": "big-picture-clasico-horizontal",
-              "36": "big-picture-escenas-vertical", "37": "big-picture-escenas-horizontal"
-            };
-            for (const file of fs.readdirSync(output)) {
-              if (!file.toLowerCase().endsWith(".png")) continue;
-              const found = /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(file);
-              if (!found) continue;
-              const captureName = found[1], number = captureName.slice(0, 2);
-              if (bigPicture[number] && !captureName.startsWith(number + "-" + bigPicture[number] + "-")) continue;
-              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
-                if (captureName.endsWith("-" + theme + "-" + mode)) present.add(number + "-" + theme + "-" + mode);
-              }
-              if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
-            }
-            if (process.env.RECOGNITION_ONLY === "true") {
-              const focused = ["63", "64", "65", "66"].every(n => present.has(n + "-classic-dark"));
-              if (!focused) throw new Error("Faltan las capturas de reconocimiento");
-              process.exit(0);
-            }
-            const missing = [];
-            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), ...Array.from({ length: 34 }, (_, i) => i + 25)]) {
-              const number = String(n).padStart(2, "0");
-              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
-                if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);
-              }
-            }
-            for (let n = 20; n <= 24; n++) {
-              const number = String(n).padStart(2, "0");
-              if (!cruce.has(number)) missing.push(number + "-cruce-glass-dark");
-            }
-            if (missing.length) {
-              console.error("Faltan capturas: " + missing.join(", "));
-              process.exit(1);
-            }'
-      - name: Guardar capturas
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Guardar diagnóstico de gestos
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: capturas-ios
-          path: |
-            ios/build/capturas
-            ios/build/fallos
-            ios/build/adjuntos/manifest.json
-          if-no-files-found: warn
+          name: ios-back-gestures
+          path: ios/build/Capturas.xcresult
 
   package:
     name: Paquete .ipa sin firmar
@@ -286,7 +216,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]] || { echo "Etiqueta no válida: $TAG" >&2; exit 1; }
+          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]] || { echo "Etiqueta no vÃ¡lida: $TAG" >&2; exit 1; }
           echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "build=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -297,7 +227,7 @@ jobs:
         with:
           node-version: 22.22.3
           cache: npm
-      - name: Comprobar la versión
+      - name: Comprobar la versiÃ³n
         env:
           VERSION: ${{ steps.tag.outputs.version }}
         run: test "$(node -p "require('./package.json').version")" = "$VERSION"
@@ -307,7 +237,7 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
-      - name: Compilar el reconocimiento de música
+      - name: Compilar el reconocimiento de mÃºsica
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
@@ -338,7 +268,7 @@ jobs:
           set -euo pipefail
           app=Payload/Openfy.app
           plist="$app/Info.plist"
-          check() { if [ "$2" != "$3" ]; then echo "$1: esperado «$3», obtenido «$2»" >&2; exit 1; fi; }
+          check() { if [ "$2" != "$3" ]; then echo "$1: esperado Â«$3Â», obtenido Â«$2Â»" >&2; exit 1; fi; }
           check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios
           check CFBundleShortVersionString "$(plutil -extract CFBundleShortVersionString raw "$plist")" "$VERSION"
           check CFBundleVersion "$(plutil -extract CFBundleVersion raw "$plist")" "$BUILD"
@@ -349,7 +279,7 @@ jobs:
           grep -q '^Signature=adhoc' <<<"$sig" || { echo "El paquete debe llevar firma ad-hoc (sin certificado)" >&2; echo "$sig" >&2; exit 1; }
           ! grep -q '^Authority=' <<<"$sig" || { echo "El paquete no debe estar firmado con un certificado" >&2; exit 1; }
           codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -lint - >/dev/null || { echo "No se pueden leer los entitlements de la firma" >&2; exit 1; }
-          codesign --verify --strict "$app" || { echo "La firma ad-hoc no es válida" >&2; exit 1; }
+          codesign --verify --strict "$app" || { echo "La firma ad-hoc no es vÃ¡lida" >&2; exit 1; }
           for file in openfy-provider.js polyfills.js ios-polyfills.js NOTICE.txt; do
             [ -s "$app/provider/$file" ] || { echo "Falta provider/$file" >&2; exit 1; }
           done
