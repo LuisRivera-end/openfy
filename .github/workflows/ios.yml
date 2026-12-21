@@ -9,6 +9,8 @@ on:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'mobile/**'
+      - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
       - 'server/utils/youtube-*'
       - 'server/utils/music-*'
@@ -24,6 +26,8 @@ on:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'mobile/**'
+      - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
       - 'server/utils/youtube-*'
       - 'server/utils/music-*'
@@ -46,6 +50,11 @@ on:
         required: false
         type: boolean
         default: true
+      recognition_screenshots:
+        description: 'Capturar solo el reconocimiento de canciones en lugar de la suite completa'
+        required: false
+        type: boolean
+        default: false
       publish:
         description: 'Subir el .ipa al release y regenerar la Source'
         required: false
@@ -80,6 +89,8 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Compilar el reconocimiento de música
+        run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
           brew install xcodegen
@@ -126,7 +137,7 @@ jobs:
 
   capturas:
     name: Capturas iOS
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.screenshots)
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && (inputs.screenshots || inputs.recognition_screenshots))
     runs-on: macos-26
     timeout-minutes: 160
     steps:
@@ -144,6 +155,8 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Compilar el reconocimiento de música
+        run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
           brew install xcodegen
@@ -171,7 +184,11 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
+          filter=()
+          if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
+            filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
+          fi
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots "${filter[@]}" \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -182,6 +199,8 @@ jobs:
         run: xcrun xcresulttool get test-results summary --path ios/build/Capturas.xcresult --compact | node ios/scripts/test-summary.mjs
       - name: Extraer capturas
         if: always()
+        env:
+          RECOGNITION_ONLY: ${{ inputs.recognition_screenshots }}
         run: |
           set -euo pipefail
           if [ ! -f ios/build/Capturas.xcresult/Info.plist ]; then
@@ -223,6 +242,11 @@ jobs:
                 if (captureName.endsWith("-" + theme + "-" + mode)) present.add(number + "-" + theme + "-" + mode);
               }
               if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
+            }
+            if (process.env.RECOGNITION_ONLY === "true") {
+              const focused = ["63", "64"].every(n => present.has(n + "-classic-dark"));
+              if (!focused) throw new Error("Faltan las capturas de reconocimiento");
+              process.exit(0);
             }
             const missing = [];
             for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), ...Array.from({ length: 34 }, (_, i) => i + 25)]) {
@@ -283,6 +307,8 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Compilar el reconocimiento de música
+        run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
           brew install xcodegen

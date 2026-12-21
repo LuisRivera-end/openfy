@@ -56,6 +56,24 @@ final class AudioSessionCoordinator {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
+    func beginRecognition() throws {
+        let session = AVAudioSession.sharedInstance()
+        isActivated = false
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+            try session.setActive(true)
+        } catch {
+            endRecognition()
+            throw error
+        }
+    }
+
+    func endRecognition() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        isActivated = false
+    }
+
     func activate() {
         // Ordinary pauses keep the session active. Reconfiguring it on every tap
         // makes a synchronous round trip to the system audio service.

@@ -253,6 +253,19 @@ struct SettingsView: View {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
                     }
                     .sheet(isPresented: $showAudioTest) { AccessSeriesView() }
+                    NavigationLink {
+                        ScrollView {
+                            Text(verbatim: (Bundle.main.url(forResource: "NOTICE", withExtension: "txt", subdirectory: "provider")
+                                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? "Openfy para iOS · GPLv3")
+                                .font(.footnote).textSelection(.enabled).padding()
+                        }
+                        .navigationTitle("Avisos de terceros")
+                        .aboveOpenfyDock()
+                        .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("Avisos de terceros", description: "Openfy para iOS · GPLv3", icon: "doc.text")
+                    }
+                    settingsRow("Reconocer canción", description: "Se envía a Shazam una huella y un identificador de instalación. El audio se descarta.", icon: "mic", showsChevron: false)
                     settingsRow("Versión", description: appVersion, icon: "info.circle", showsChevron: false)
                         .accessibilityElement(children: .combine)
                     settingsRow("Compilación", description: buildNumber, icon: "number", showsChevron: false)

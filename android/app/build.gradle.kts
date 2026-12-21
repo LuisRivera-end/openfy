@@ -33,6 +33,7 @@ plugins {
 android {
     namespace = "app.openfy.android"
     compileSdk = 37
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "app.openfy.android"
         minSdk = 29
@@ -98,11 +99,20 @@ dependencies {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+val buildRecognition by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/recognition-jni"))
+    workingDir(rootProject.projectDir.parentFile.resolve("mobile/recognition"))
+    inputs.files(fileTree(workingDir) { include("Cargo.*", "src/**") })
+    environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk/${android.ndkVersion}"))
+    environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust-target").get().asFile)
+    environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+    commandLine("cargo", "ndk", "--platform", "29", "-t", "arm64-v8a", "-t", "x86_64", "-o", assetsDir.get().asFile, "build", "--release", "--locked", "--lib")
+}
 val buildProvider by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/provider-assets"))
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node", "scripts/build-android-provider.mjs", layout.buildDirectory.dir("generated/provider-assets/provider").get().asFile.absolutePath)
-    inputs.files(fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
+    inputs.files(file("../../mobile/recognition/NOTICE"), file("../../mobile/COPYING"), fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
 }
 val buildLocales by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/locale-assets"))
@@ -158,6 +168,7 @@ val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     inputs.file("../../scripts/create-android-fixtures.mjs")
 }
 androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildRecognition) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }

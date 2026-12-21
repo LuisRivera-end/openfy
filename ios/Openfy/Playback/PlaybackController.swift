@@ -216,6 +216,21 @@ final class PlaybackController: ObservableObject {
     let mixStore: MixStore
     private let analysisScheduler: MixAnalysisScheduler
     private let audioSession = AudioSessionCoordinator()
+    private var recognitionRevision: UInt64 = 0
+
+    func pauseForRecognition() -> (() -> Void)? {
+        guard isPlaying, let id = current?.songId else { return nil }
+        pause()
+        let revision = recognitionRevision
+        return { [weak self] in
+            guard let self, self.current?.songId == id, self.status == .paused,
+                  self.recognitionRevision == revision else { return }
+            self.play()
+        }
+    }
+
+    func beginRecognition() throws { try audioSession.beginRecognition() }
+    func endRecognition() { audioSession.endRecognition() }
     private let nowPlaying = NowPlaying()
     private let audioLog = Logger(subsystem: "app.openfy.ios", category: "Playback")
     private var requestedAt: Double?
@@ -604,6 +619,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func play() {
+        recognitionRevision &+= 1
         guard current != nil else { return }
         if activeTransition != nil { return }
         if needsItem || activeDeck.currentItem == nil || status.isFailure {
@@ -638,6 +654,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func pause() {
+        recognitionRevision &+= 1
         pauseRevision &+= 1
         playTask?.cancel()
         sampleListening(forceFlush: true)
@@ -669,6 +686,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        recognitionRevision &+= 1
         cancelTransitionAndPreload()
         if status == .playing {
             sampleListening(forceFlush: false)
@@ -868,6 +886,7 @@ final class PlaybackController: ObservableObject {
 
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
+        recognitionRevision &+= 1
         requestedAt = autoplay ? Self.hostSeconds : nil
         playTask?.cancel()
         indexedOrigin?.stop()

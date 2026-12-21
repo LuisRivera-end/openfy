@@ -19,7 +19,7 @@ await build({
 })
 await writeFile(resolve(dest, 'polyfills.js'), await readFile(resolve(root, 'android/provider-js/polyfills.js')))
 await writeFile(resolve(dest, 'LICENSE-youtubei.txt'), await readFile(resolve(root, 'node_modules/youtubei.js/LICENSE')))
-const notices=['Openfy para Android\n\n'+await readFile(resolve(root,'LICENSE'),'utf8')]
+const notices=['Openfy para Android · GPLv3\n\nCódigo reutilizado bajo MIT\n'+await readFile(resolve(root,'LICENSE'),'utf8')]
 for(const name of ['youtubei.js','core-js','web-streams-polyfill','fast-text-encoding','meriyah','@bufbuild/protobuf','fflate']) {
   const dir=resolve(root,'node_modules',name)
   const metadata=JSON.parse(await readFile(resolve(dir,'package.json'),'utf8'))
@@ -34,5 +34,6 @@ for(const name of ['youtubei.js','core-js','web-streams-polyfill','fast-text-enc
 for(const name of ['quickjs-kt-LICENSE.txt','quickjs-LICENSE.txt','Nunito-OFL.txt']) notices.push(await readFile(resolve(root,'android/third-party',name),'utf8'))
 notices.push('Rubik (SIL Open Font License 1.1)\n\n'+await readFile(resolve(root,'shared/fonts/rubik/OFL.txt'),'utf8'))
 notices.push('AndroidX / Media3 / Compose / Room / WorkManager / DataStore: https://android.googlesource.com/platform/frameworks/support/\nKotlin / kotlinx.coroutines / kotlinx.serialization: https://github.com/JetBrains/kotlin\nOkHttp: https://github.com/square/okhttp\nCoil: https://github.com/coil-kt/coil\nThese components are distributed under Apache License 2.0, reproduced above in the QuickJS-KT license. Their copyright notices and license metadata are also supplied by their published artifacts.')
+notices.splice(1, 0, await readFile(resolve(root, 'mobile/recognition/NOTICE'), 'utf8'), await readFile(resolve(root, 'mobile/COPYING'), 'utf8'))
 await writeFile(resolve(dest,'NOTICE.txt'),notices.join('\n\n'+'='.repeat(64)+'\n\n'))
 console.log('Android provider bundled (YouTube.js + existing Openfy catalog adapter).')

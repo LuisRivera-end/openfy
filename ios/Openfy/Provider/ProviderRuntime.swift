@@ -50,7 +50,7 @@ struct ProviderSources: Sendable {
 final class ProviderRuntime: @unchecked Sendable {
     static let allowedMethods: Set<String> = [
         "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
-        "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
+        "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch", "recognizeMatch",
         "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
     ]
     static let musicVideoTimeout: TimeInterval = 15

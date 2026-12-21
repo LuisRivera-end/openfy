@@ -1,4 +1,5 @@
 import { configureAudioCache, searchYouTubeMusic, resolveYouTubeAudio, youtubeSession } from '../../server/utils/youtube-music'
+import { recognizeMatch } from './recognize'
 import { spotifyMatch } from './spotify'
 import {
   searchYouTubeArtists,
@@ -99,4 +100,5 @@ globalThis.openfy = {
     return { plainText:result?.description.toString().trim() || '', attribution:result?.footer?.toString() || 'YouTube Music' }
   },
   spotifyMatch,
+  recognizeMatch,
 }

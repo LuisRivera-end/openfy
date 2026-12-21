@@ -257,6 +257,14 @@ final class SearchModel: ObservableObject {
     let recentSearches: RecentSearchesStore
 
     private let catalog: Catalog
+
+    func matchRecognition(_ track: RecognizedTrack) async throws -> SpotifyMatchResponse {
+        var values: [String: Any] = ["title": track.title, "artists": [track.artist]]
+        values["album"] = track.album
+        values["isrc"] = track.isrc
+        values["durationMs"] = track.durationMs
+        return try await catalog.runtime.call("recognizeMatch", params: values, as: SpotifyMatchResponse.self)
+    }
     private var cursors: [Kind: String] = [:]
     private var loaded: Set<Kind> = []
     private var debounceTask: Task<Void, Never>?

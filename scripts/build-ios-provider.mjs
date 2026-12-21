@@ -80,7 +80,7 @@ if (typeof globalThis.setTimeout !== 'function') {
 `
 await writeFile(resolve(dest, 'ios-polyfills.js'), iosPolyfills, 'utf8')
 
-const notices = ['Openfy para iOS\n\n' + await readFile(resolve(root, 'LICENSE'), 'utf8')]
+const notices = ['Openfy para iOS · GPLv3\n\nCódigo reutilizado bajo MIT\n' + await readFile(resolve(root, 'LICENSE'), 'utf8')]
 for (const name of ['youtubei.js', 'core-js', 'web-streams-polyfill', 'fast-text-encoding', 'meriyah', '@bufbuild/protobuf', 'fflate']) {
   const dir = resolve(root, 'node_modules', name)
   const metadata = JSON.parse(await readFile(resolve(dir, 'package.json'), 'utf8'))
@@ -107,5 +107,6 @@ const quickjsLicense = await readFile(resolve(root, 'ios/third-party/quickjs-ng/
 notices.push(`${quickjsVersion}\n\n${quickjsLicense}`)
 notices.push('Rubik (SIL Open Font License 1.1)\n\n' + await readFile(resolve(root, 'shared/fonts/rubik/OFL.txt'), 'utf8'))
 
+notices.splice(1, 0, await readFile(resolve(root, 'mobile/recognition/NOTICE'), 'utf8'), await readFile(resolve(root, 'mobile/COPYING'), 'utf8'))
 await writeFile(resolve(dest, 'NOTICE.txt'), notices.join('\n\n' + '='.repeat(64) + '\n\n'), 'utf8')
 console.log('iOS provider bundled (YouTube.js + existing Openfy catalog adapter).')

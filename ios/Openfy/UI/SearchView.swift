@@ -14,6 +14,8 @@ struct SearchView: View {
 
     @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var browsingVideos = false
+    @State private var recognizing = false
+    @StateObject private var recognition = RecognitionModel()
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
 
@@ -37,9 +39,26 @@ struct SearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OpenfySearchField(text: $search.query, placeholder: "¿Qué quieres escuchar?", identifier: "openfy.search.field", onSubmit: { search.submit() })
-                .frame(height: searchHeight)
-                .padding(.horizontal, Theme.Spacing.md)
+            HStack(spacing: 0) {
+                OpenfySearchField(text: $search.query, placeholder: "¿Qué quieres escuchar?", identifier: "openfy.search.field", onSubmit: { search.submit() })
+                    .frame(height: searchHeight)
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    recognizing = true
+                } label: {
+                    Image(systemName: "mic.fill").font(.title3)
+                        .frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .foregroundStyle(colors.accentText)
+                .accessibilityLabel("Reconocer canción")
+                .accessibilityIdentifier("openfy.search.recognize")
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .sheet(isPresented: $recognizing, onDismiss: { recognition.close() }) {
+                RecognitionSheet(model: recognition)
+                    .presentationDetents([.fraction(0.68), .large])
+                    .presentationDragIndicator(.visible)
+            }
             categoryChipsBar
 
             if !colors.usesSystemGlass {

@@ -1,2 +1,3 @@
+-keep class app.openfy.android.recognize.Fingerprint { *; }
 -keep class com.dokar.quickjs.** { *; }
 -keepclasseswithmembernames class * { native <methods>; }

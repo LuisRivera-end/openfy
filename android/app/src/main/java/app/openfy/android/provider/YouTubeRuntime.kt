@@ -99,7 +99,7 @@ data class ResolvedYouTubeVideo(
 
 private val ALLOWED_METHODS = setOf(
     "probe", "probeAudio", "prepareAudio", "search", "searchSuggestions", "resolve", "artist", "album",
-    "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
+    "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch", "recognizeMatch",
     "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
 )
 

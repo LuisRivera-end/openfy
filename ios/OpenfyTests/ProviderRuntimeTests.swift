@@ -40,7 +40,7 @@ final class ProviderRuntimeTests: XCTestCase {
     func testAllowListMatchesAndroid() {
         XCTAssertEqual(ProviderRuntime.allowedMethods, [
             "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album", "artistSongs", "artistReleases", "lyrics",
-            "recommendations", "spotifyMatch", "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
+            "recommendations", "spotifyMatch", "recognizeMatch", "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
         ])
         let runtime = makeRuntime()
         XCTAssertEqual(runtime.defaultTimeout(for: "search"), 60)

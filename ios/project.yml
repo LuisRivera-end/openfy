@@ -59,6 +59,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios
         PRODUCT_NAME: Openfy
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/build/recognition/device"
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/build/recognition/simulator"
+        OTHER_LDFLAGS: "$(inherited) -lopenfy_recognition"
         # Profile-signed builds only. The ad-hoc IPA uses Openfy.entitlements explicitly.
         CODE_SIGN_ENTITLEMENTS: Openfy/CarPlay.entitlements
         SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Native/include"
@@ -103,6 +106,7 @@ targets:
         NSLocalNetworkUsageDescription: Openfy busca tu PC con Openfy en la red local para sincronizar favoritos y listas.
         NSBonjourServices: [_openfy._tcp]
         NSPhotoLibraryAddUsageDescription: Openfy guarda las imágenes, los GIF y los vídeos de tu Recap en Fotos cuando tú lo eliges.
+        NSMicrophoneUsageDescription: Openfy escucha hasta 12 segundos para reconocer música. Solo envía una huella a Shazam. El audio se descarta en el iPhone.
         NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
     scheme:
       testTargets: [OpenfyTests]

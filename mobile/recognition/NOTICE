@@ -1,0 +1,8 @@
+Openfy for Android and iOS, including openfy-recognition, is distributed under
+GNU GPL version 3. Source and build instructions: https://github.com/LuisRivera-end/openfy
+The Shazam signature generator (src/fingerprinting) comes from SongRec by marin-m
+via shazam-signature-jni by alexmercerind, GPL-3.0-or-later.
+https://github.com/marin-m/SongRec
+https://github.com/alexmercerind/shazam-signature-jni/tree/d0fbc1f610319d318ebf3579f1c0633d052b5129
+Openfy, 2026-12-21: replaced Android-only entry point with bounded JNI and C bindings.
+See mobile/COPYING for the license. No affiliation with Shazam or Apple.

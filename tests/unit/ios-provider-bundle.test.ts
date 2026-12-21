@@ -24,6 +24,7 @@ const PROVIDER_METHODS = [
   'recommendations',
   'lyrics',
   'spotifyMatch',
+  'recognizeMatch',
 ] as const
 
 describe('iOS provider bundle', () => {
@@ -61,7 +62,7 @@ describe('iOS provider bundle', () => {
     }
   })
 
-  it('includes all 15 provider methods and strips process.env.OPENFY_MUSIC_VIDEO', () => {
+  it('includes all 16 provider methods and strips process.env.OPENFY_MUSIC_VIDEO', () => {
     for (const method of PROVIDER_METHODS) {
       expect(bundle).toContain(method)
     }
@@ -70,6 +71,8 @@ describe('iOS provider bundle', () => {
 
   it('generates an iOS NOTICE.txt with quickjs-ng and without Android-only components', () => {
     expect(notice.startsWith('Openfy para iOS')).toBe(true)
+    expect(notice).toContain('SongRec')
+    expect(notice).toContain('GNU GENERAL PUBLIC LICENSE')
     expect(notice).toContain('quickjs-ng v0.18.0')
     expect(notice).not.toContain('quickjs-kt')
     expect(notice).not.toContain('Nunito')
@@ -106,7 +109,7 @@ describe('iOS provider bundle', () => {
     expect(cleared).toEqual([cancelledId])
   })
 
-  it('evaluates polyfills.js + ios-polyfills.js + openfy-provider.js and exposes all 15 methods without calling __http', () => {
+  it('evaluates polyfills.js + ios-polyfills.js + openfy-provider.js and exposes all 16 methods without calling __http', () => {
     const httpStub = vi.fn(() => {
       throw new Error('Unexpected __http call during bundle evaluation')
     })

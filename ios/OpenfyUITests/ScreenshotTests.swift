@@ -29,6 +29,35 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testRecognition() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyTheme", "classic", "-openfyMode", "dark",
+                               "-openfyRecognize", "found", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+        let tab = app.buttons[ShellID.tabSearch]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let mic = app.buttons["openfy.search.recognize"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 8))
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        capture("63-buscar-microfono-classic-dark")
+        mic.tap()
+        let play = app.buttons["openfy.recognize.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        XCTAssertTrue(play.isHittable)
+        capture("64-reconocer-classic-dark")
+        app.buttons["openfy.recognize.close"].tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(mic.isHittable)
+    }
+
     func testReportSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
