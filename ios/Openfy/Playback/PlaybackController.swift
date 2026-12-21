@@ -736,6 +736,7 @@ final class PlaybackController: ObservableObject {
         recognitionRevision &+= 1
         pauseRevision &+= 1
         playTask?.cancel()
+        captureVideoPosition()
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false
         cancelTransitionAndPreload()
@@ -979,6 +980,13 @@ final class PlaybackController: ObservableObject {
         loadRecording(track, autoplay: autoplay)
     }
 
+    private func captureVideoPosition() {
+        guard musicVideo?.isEnabled == true || counterpart != nil,
+              status == .playing, activeDeck.timeControlStatus == .playing else { return }
+        let time = activeDeck.currentTime().seconds
+        if time.isFinite, let track = audibleTrack { position = track.playbackPosition(time) }
+    }
+
     func switchRecording(to match: MusicVideoMatch?) {
         guard let song = current else { return }
         cancelTransitionAndPreload()
@@ -989,6 +997,7 @@ final class PlaybackController: ObservableObject {
             return
         }
         let autoplay = isPlaying
+        captureVideoPosition()
         sampleListening(forceFlush: true)
         listeningClock.rebase()
         let recording = replacement ?? song
@@ -1674,7 +1683,8 @@ final class PlaybackController: ObservableObject {
             }
             if deck.rate != rate { deck.rate = rate }
         }
-        let seconds = time.seconds
+        // Queued observer samples may still reference the previous recording.
+        let seconds = musicVideo?.isEnabled == true || counterpart != nil ? deck.currentTime().seconds : time.seconds
         if seconds.isFinite { position = track.playbackPosition(seconds) }
         updateDuration(for: track, item: item)
         if library != nil {

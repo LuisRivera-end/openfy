@@ -20,6 +20,18 @@ enum MusicVideoSync {
     static let retryFrameTimeoutMs = 4000
     static let lateSwitchSeconds = 5.0
 
+    // Same scroll geometry as Android's VideoScroll and video-scroll-contract.json.
+    static let revealFraction = 0.62
+
+    static func queueRevealed(offset: Double, height: Double) -> Bool {
+        offset.isFinite && offset >= max(24, (height * 0.08).rounded())
+    }
+
+    static func columns(width: Double) -> Int {
+        guard width.isFinite else { return 1 }
+        return width >= 900 ? 3 : width >= 520 ? 2 : 1
+    }
+
     enum Drift: Equatable {
         case none
         case nudge(Double)

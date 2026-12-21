@@ -26,7 +26,7 @@ struct MusicVideoToggle: View {
 
     private var toggle: some View {
         let icon = video.isEnabled ? "music.note" : "play.rectangle"
-        let label = video.isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
+        let label = video.isEnabled ? String(localized: "Cambiar a canción") : String(localized: "Cambiar a vídeo")
         return Group {
             if compact || typeSize.isAccessibilitySize {
                 Button {
@@ -42,9 +42,20 @@ struct MusicVideoToggle: View {
                 .buttonStyle(OpenfyPressButtonStyle())
                 .accessibilityLabel(label)
             } else {
-                OpenfyPill(video.isEnabled ? "Canción" : "Vídeo", systemImage: icon, accessibilityLabel: label) {
-                    video.setEnabled(!video.isEnabled)
+                Button { video.setEnabled(!video.isEnabled) } label: {
+                    Label(label, systemImage: icon)
+                        .openfyFont(.labelSmall)
+                        .fontWeight(.semibold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .frame(minHeight: Theme.Size.minTouchTarget)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityLabel(label)
             }
         }
         .accessibilityIdentifier("openfy.video.toggle")
@@ -54,6 +65,7 @@ struct MusicVideoToggle: View {
 struct VideoCaptionsButton: View {
     @EnvironmentObject private var lyrics: LyricsModel
     @EnvironmentObject private var video: MusicVideoPlayer
+    @Environment(\.openfyColors) private var colors
 
     var body: some View {
         if case let .loaded(result) = lyrics.state, result.status == .synced, !result.lines.isEmpty {
@@ -62,6 +74,7 @@ struct VideoCaptionsButton: View {
             } label: {
                 Image(systemName: video.captionsEnabled ? "captions.bubble.fill" : "captions.bubble")
                     .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(video.captionsEnabled ? colors.accentText : .white)
                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                     .contentShape(Rectangle())
             }

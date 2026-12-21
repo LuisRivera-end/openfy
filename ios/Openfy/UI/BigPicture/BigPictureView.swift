@@ -58,6 +58,8 @@ struct BigPictureView: View {
 
     // Modal overlays & sheets.
     @State private var showQueueSheet = false
+    @State private var videoQueueToggle = 0
+    @State private var videoQueueRevealed = false
     @State private var showOptionsMenu = false
     @State private var menuPage: MenuPage = .main
     @State private var pendingSheetAction: PendingSheetAction?
@@ -120,7 +122,7 @@ struct BigPictureView: View {
         guard !hasPresentedOverlay, !UIAccessibility.isVoiceOverRunning else { return false }
         if isVideoMode {
             return MusicVideoSync.controlsHidden(overlay: true, idle: isIdle,
-                                                 playing: playback.status == .playing, queueOpen: showQueueSheet)
+                                                 playing: playback.status == .playing, queueOpen: videoQueueRevealed)
         }
         return isIdle
     }
@@ -182,6 +184,7 @@ struct BigPictureView: View {
         .onChange(of: musicVideo.presentationID) { _, _ in
             bumpControlsActivity()
         }
+        .onChange(of: videoQueueRevealed) { _, _ in bumpControlsActivity() }
         .onChange(of: hasPresentedOverlay) { _, presented in
             onOverlayChange?(presented)
             if presented {
@@ -226,7 +229,7 @@ struct BigPictureView: View {
                   !UIAccessibility.isVoiceOverRunning else { return }
             do {
                 if isVideoMode {
-                    guard playback.status == .playing else { return }
+                    guard playback.status == .playing, !videoQueueRevealed else { return }
                     try await Task.sleep(for: .milliseconds(MusicVideoSync.hideControlsMs))
                 } else {
                     try await Task.sleep(for: .seconds(Self.idleHideDelaySeconds))
@@ -318,7 +321,14 @@ struct BigPictureView: View {
             let idle = effectiveIdle
 
             if isVideoMode, let track = playback.current {
-                fullscreenVideo(track, landscape: isLandscape, idle: idle)
+                GeometryReader { screen in
+                    MusicVideoScroll(size: screen.size, insets: proxy.safeAreaInsets,
+                                     toggle: videoQueueToggle, revealed: $videoQueueRevealed) {
+                        fullscreenVideo(track, landscape: isLandscape, idle: idle, insets: proxy.safeAreaInsets)
+                            .frame(width: screen.size.width, height: screen.size.height)
+                    }
+                }
+                .ignoresSafeArea()
             } else if let track = playback.current {
                 let target = actionTarget(track)
                 let lines = resolvedSyncedLines
@@ -443,17 +453,17 @@ struct BigPictureView: View {
         }
     }
 
-    private func fullscreenVideo(_ track: Track, landscape: Bool, idle: Bool) -> some View {
+    private func fullscreenVideo(_ track: Track, landscape: Bool, idle: Bool, insets: EdgeInsets) -> some View {
         ZStack {
             MusicVideoStage(captionInset: idle ? 24 : (landscape ? 134 : 164))
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { toggleIdleControls() }
-                .gesture(dismissDragGesture)
+                .simultaneousGesture(dismissDragGesture)
 
             if !idle {
                 VStack(spacing: 0) {
-                    topBar(idle: false)
+                    topBar(idle: false, videoLandscape: landscape)
                         .padding(.horizontal, OpenfyLayout.gutter)
                         .padding(.top, 6)
                         .padding(.bottom, 28)
@@ -462,7 +472,13 @@ struct BigPictureView: View {
                                 .ignoresSafeArea()
                         }
                     Spacer(minLength: 0)
-                    bottomDock(track: track, idle: false, isLandscape: landscape, hasScenesLyrics: false)
+                    Group {
+                        if landscape {
+                            videoTransport(track)
+                        } else {
+                            bottomDock(track: track, idle: false, isLandscape: false, hasScenesLyrics: false)
+                        }
+                    }
                         .padding(.top, 24)
                         .padding(.bottom, 8)
                         .background {
@@ -470,6 +486,7 @@ struct BigPictureView: View {
                                 .ignoresSafeArea()
                         }
                 }
+                .padding(insets)
                 .transition(allowMotion ? .opacity : .identity)
             }
         }
@@ -528,7 +545,7 @@ struct BigPictureView: View {
 
     // MARK: - Top Bar
 
-    private func topBar(idle: Bool) -> some View {
+    private func topBar(idle: Bool, videoLandscape: Bool = false) -> some View {
         ZStack {
             if !idle {
                 HStack(spacing: Theme.Spacing.xs) {
@@ -554,32 +571,20 @@ struct BigPictureView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                        MusicVideoToggle(compact: isVideoMode)
+                        MusicVideoToggle(compact: isVideoMode && !videoLandscape)
                             .onChange(of: musicVideo.isEnabled) { _, _ in bumpControlsActivity() }
                     }
                     Spacer(minLength: 0)
 
                     HStack(spacing: 4) {
-                        if isVideoMode {
+                        if !isVideoMode {
+                            styleToggleButton
+                        } else if !videoLandscape {
                             VideoCaptionsButton()
                                 .simultaneousGesture(TapGesture().onEnded { bumpControlsActivity() })
-                        } else {
-                            styleToggleButton
                         }
 
-                        Button {
-                            bumpControlsActivity()
-                            showQueueSheet = true
-                        } label: {
-                            Image(systemName: "list.bullet")
-                                .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(playerColors.text)
-                                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(OpenfyPressButtonStyle())
-                        .accessibilityLabel("Cola de reproducción")
-                        .accessibilityIdentifier("openfy.bigPicture.queue")
+                        if !videoLandscape { queueButton }
 
                         Button {
                             bumpControlsActivity()
@@ -600,6 +605,80 @@ struct BigPictureView: View {
             }
         }
         .animation(allowMotion ? .easeInOut(duration: 0.28) : nil, value: idle)
+    }
+
+    private var queueButton: some View {
+        Button {
+            bumpControlsActivity()
+            if isVideoMode { videoQueueToggle += 1 }
+            else { showQueueSheet = true }
+        } label: {
+            Image(systemName: "list.bullet")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(videoQueueRevealed ? playerColors.accentText : playerColors.text)
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .contentShape(Circle())
+        }
+        .buttonStyle(OpenfyPressButtonStyle())
+        .accessibilityLabel(videoQueueRevealed ? Text("Cerrar cola") : Text("Cola de reproducción"))
+        .accessibilityIdentifier("openfy.bigPicture.queue")
+    }
+
+    private func videoTransport(_ track: Track) -> some View {
+        let favorite = library.favoriteIds.contains(track.songId)
+        return VStack(spacing: 0) {
+            WavyProgress(position: playback.position, duration: playback.duration, isPlaying: playback.isPlaying,
+                         compact: true, showTimestamps: false) { seconds in
+                bumpControlsActivity()
+                playback.seek(to: seconds)
+            }
+            .id(track.songId)
+            HStack(spacing: 2) {
+                Button { playback.previous() } label: {
+                    Image(systemName: "backward.end.fill").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Anterior")
+                Button { playback.togglePlayPause() } label: {
+                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(playback.isPlaying ? Text("Pausar") : Text("Reproducir"))
+                Button { playback.next() } label: {
+                    Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Siguiente")
+                .disabled(!playback.hasNext)
+                Text("\(Theme.TimeFormat.mmss(playback.position)) / \(Theme.TimeFormat.mmss(playback.duration))")
+                    .openfyFont(.labelSmall, monospacedDigits: true)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Button { videoQueueToggle += 1 } label: {
+                    Image(systemName: videoQueueRevealed ? "chevron.down" : "chevron.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(videoQueueRevealed ? Text("Cerrar cola") : Text("A continuación"))
+                Spacer(minLength: 0)
+                PlayerModeButton(shuffle: false)
+                VideoCaptionsButton()
+                queueButton
+                Button { toggleFavorite(actionTarget(track)) } label: {
+                    Image(systemName: favorite ? "heart.fill" : "heart")
+                        .foregroundStyle(favorite ? playerColors.accentText : playerColors.text)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(favorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
+                Button {
+                    if inlineVideo { OrientationLock.setVideoFullscreen(false) }
+                    else { closeBigPicture() }
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Salir de pantalla completa")
+                .accessibilityIdentifier("openfy.video.exitFullscreen")
+            }
+            .font(.system(size: 19, weight: .semibold))
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture().onEnded { bumpControlsActivity() })
+        }
+        .padding(.horizontal, OpenfyLayout.gutter)
     }
 
     private var styleToggleButton: some View {
@@ -1107,13 +1186,13 @@ struct BigPictureView: View {
     private var dismissDragGesture: some Gesture {
         DragGesture(minimumDistance: 28)
             .onChanged { drag in
-                guard !hasPresentedOverlay else { return }
+                guard !hasPresentedOverlay, !videoQueueRevealed else { return }
                 if drag.translation.height > 0 && drag.translation.height > abs(drag.translation.width) * 1.4 {
                     dragDismissOffset = min(140, drag.translation.height * 0.60)
                 }
             }
             .onEnded { drag in
-                let shouldDismiss = drag.translation.height > 90
+                let shouldDismiss = !videoQueueRevealed && dragDismissOffset > 0 && drag.translation.height > 90
                     && drag.translation.height > abs(drag.translation.width) * 1.4
                 if shouldDismiss {
                     dragDismissOffset = 0

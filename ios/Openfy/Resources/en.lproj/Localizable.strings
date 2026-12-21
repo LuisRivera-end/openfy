@@ -595,6 +595,15 @@
 "No se pudieron actualizar las favoritas." = "Could not update favorites.";
 
 "Vídeos" = "Videos";
+"Solo audio" = "Audio only";
+"Cerrar cola" = "Close queue";
+"Cambiar a canción" = "Switch to song";
+"Cambiar a vídeo" = "Switch to video";
+"Subtítulos" = "Captions";
+"Pantalla completa" = "Fullscreen";
+"Salir de pantalla completa" = "Exit fullscreen";
+"Cola de reproducción" = "Playback queue";
+"Cargando vídeo" = "Loading video";
 "search.clearRecent" = "Clear";
 
 /* Song recognition */

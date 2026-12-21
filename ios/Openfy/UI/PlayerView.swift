@@ -33,6 +33,8 @@ struct PlayerView: View {
     @State private var favoriteChanges = 0
     @State private var showBigPicture = false
     @State private var bigPictureHasOverlay = false
+    @State private var videoQueueToggle = 0
+    @State private var videoQueueRevealed = false
 
     private enum Mode { case art, lyrics, queue }
 
@@ -504,7 +506,7 @@ struct PlayerView: View {
 
     private func portraitVideo(_ track: Track, target: SongActionTarget, compact: Bool, size: CGSize) -> some View {
         let gutter: CGFloat = size.width < 360 ? 16 : 24
-        return ScrollView(showsIndicators: false) {
+        return MusicVideoScroll(size: size, toggle: videoQueueToggle, revealed: $videoQueueRevealed) {
             VStack(spacing: 0) {
                 header(context: playback.queueContext)
                     .padding(.horizontal, gutter)
@@ -748,7 +750,7 @@ struct PlayerView: View {
     private var actionRow: some View {
         HStack(spacing: Theme.Spacing.xs) {
             if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                MusicVideoToggle(compact: !showingVideo)
+                MusicVideoToggle()
             }
 
             if !showingVideo {
@@ -766,7 +768,9 @@ struct PlayerView: View {
             }
 
             Button {
-                if let onOpenBigPicture {
+                if showingVideo {
+                    OrientationLock.setVideoFullscreen(true)
+                } else if let onOpenBigPicture {
                     onOpenBigPicture()
                 } else {
                     showBigPicture = true
@@ -779,10 +783,22 @@ struct PlayerView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(OpenfyPressButtonStyle())
-            .accessibilityLabel("Big Picture")
+            .accessibilityLabel(showingVideo ? Text("Pantalla completa") : Text("Big Picture"))
             .accessibilityIdentifier("openfy.player.bigPicture")
 
-            actionToggleButton(.queue, title: "Cola", symbol: "list.bullet")
+            if showingVideo {
+                Button { videoQueueToggle += 1 } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(videoQueueRevealed ? playerColors.accentText : playerColors.text)
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(videoQueueRevealed ? Text("Cerrar cola") : Text("Cola"))
+                .accessibilityIdentifier("openfy.video.queue")
+            } else {
+                actionToggleButton(.queue, title: "Cola", symbol: "list.bullet")
+            }
         }
         .padding(.bottom, 2)
     }

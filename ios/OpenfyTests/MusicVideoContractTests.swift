@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import XCTest
 @testable import Openfy
 
@@ -83,6 +84,39 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(loader.stream(for: clip.videoId).current?.resource, clip.videoId)
         XCTAssertNil(loader.stream(for: song.videoId).current)
         XCTAssertEqual(playback.current, track)
+        XCTAssertEqual(video.queueCard(track).videoId, clip.videoId)
+        // This silent H.264 fixture is only six seconds long. Scaling to its
+        // container duration instead of reading the shared clock halves every seek.
+        playback.seek(to: 2)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ScreenshotVideo", withExtension: "mp4"))
+        let renderer = MusicVideoRenderer(localClip: url)
+        let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        renderer.layer.frame = surface.bounds
+        surface.layer.addSublayer(renderer.layer)
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(surface)
+        let task = Task { await renderer.run(id: clip.videoId, cellular: false, video: video, playback: playback) }
+        defer {
+            task.cancel()
+            renderer.stop()
+            surface.removeFromSuperview()
+        }
+        let picture = try XCTUnwrap(renderer.layer.player)
+        XCTAssertTrue(picture.isMuted)
+        try await waitUntil { renderer.state == .displaying && abs(picture.currentTime().seconds - 2) < 0.08 }
+        playback.seek(to: 3)
+        try await waitUntil { abs(picture.currentTime().seconds - 3) < 0.08 }
+        playback.play()
+        try await waitUntil {
+            guard let clock = playback.videoClock(for: self.clip.videoId) else { return false }
+            return clock.playing && clock.position > 3.4 && picture.rate > 0
+                && abs(clock.position - picture.currentTime().seconds) < 0.4
+        }
+        playback.pause()
+        try await waitUntil { picture.rate == 0 && abs(picture.currentTime().seconds - playback.position) < 0.08 }
+        task.cancel()
+        renderer.stop()
+        XCTAssertNil(picture.currentItem)
+        XCTAssertEqual(playback.audibleTrack?.videoId, clip.videoId)
         playback.seek(to: 9)
         XCTAssertEqual(playback.songPosition, 6, accuracy: 0.001)
         playback.save(force: true)
@@ -108,6 +142,7 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(video.clipID, clip.videoId)
         video.failedPlayback(of: clip.videoId)
         XCTAssertEqual(video.stage, .failed)
+        XCTAssertEqual(video.queueCard(track).kind, .audio)
         XCTAssertEqual(playback.audibleTrack, track)
         XCTAssertEqual(playback.status, .paused)
         video.retry()
@@ -116,6 +151,38 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(video.stage, .song)
         XCTAssertEqual(playback.audibleTrack, track)
         XCTAssertEqual(playback.status, .paused)
+    }
+
+    func testVideoQueueUsesSharedScrollGeometry() throws {
+        struct Offset: Decodable {
+            let scrollOffset, viewportHeight: Double
+            let expected: Bool
+        }
+        struct Columns: Decodable {
+            let containerWidth: Double
+            let expected: Int
+        }
+        struct Target: Decodable {
+            let viewportHeight, expected: Double
+        }
+        struct Scroll: Decodable {
+            let isRevealed: [Offset]
+            let gridColumns: [Columns]
+            let revealOffset: [Target]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "video-scroll-contract", withExtension: "json", subdirectory: "fixtures"
+        ))
+        let contract = try JSONDecoder().decode(Scroll.self, from: Data(contentsOf: url))
+        for item in contract.isRevealed {
+            XCTAssertEqual(MusicVideoSync.queueRevealed(offset: item.scrollOffset, height: item.viewportHeight), item.expected)
+        }
+        for item in contract.gridColumns {
+            XCTAssertEqual(MusicVideoSync.columns(width: item.containerWidth), item.expected)
+        }
+        for item in contract.revealOffset {
+            XCTAssertEqual((item.viewportHeight * MusicVideoSync.revealFraction).rounded(), item.expected)
+        }
     }
 
     @MainActor

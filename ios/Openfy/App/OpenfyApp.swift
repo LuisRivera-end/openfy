@@ -37,6 +37,7 @@ final class AppServices {
         musicVideo = MusicVideoPlayer(
             // Clip discovery must not hold up audio resolution on the serialized provider.
             catalog: fixtures == nil ? Catalog(runtime: ProviderRuntime()) : ScreenshotFixtures.fixtureCatalog(),
+            streamCatalog: catalog,
             defaults: fixtures?.defaults ?? .standard
         )
         preferencesDefaults = fixtures?.defaults ?? .standard

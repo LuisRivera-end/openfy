@@ -115,6 +115,8 @@ targets:
     platform: iOS
     sources:
       - path: OpenfyTests
+      - path: UITestAssets/ScreenshotVideo.mp4
+        buildPhase: resources
       - path: ../tests/fixtures
         type: folder
         buildPhase: resources
