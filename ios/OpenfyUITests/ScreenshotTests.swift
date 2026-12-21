@@ -212,7 +212,9 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    private func captureAll(theme: String, mode: String) {
+    func testVideoOnly() { captureAll(theme: "glass", mode: "dark", videoOnly: true) }
+
+    private func captureAll(theme: String, mode: String, videoOnly: Bool = false) {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         let baseArguments = [
@@ -514,6 +516,7 @@ final class ScreenshotTests: XCTestCase {
             _ = capture("36-big-picture-escenas-vertical", lyrics: scenes, landscape: false)
         }
 
+        if !videoOnly {
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
         requireMiniPlayer(context: "Inicio")
@@ -829,6 +832,7 @@ final class ScreenshotTests: XCTestCase {
             requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
         }
 
+        }
         // 11. Exercise the real search-to-player route, using the bundled simulator clip.
         launch(extraArguments: ["-openfyScreenshotVideos"])
         if tapTab(ShellID.tabSearch, named: "Buscar") {
