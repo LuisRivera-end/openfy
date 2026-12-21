@@ -102,8 +102,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         ])
     }
 
-    func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        controller?.pushTemplate(list(.upcoming, title: String(localized: "A continuación")), animated: true, completion: nil)
+    nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
+        Task { @MainActor [weak self] in
+            guard let self, let controller = self.controller else { return }
+            let queue = self.list(.upcoming, title: String(localized: "A continuación"))
+            controller.pushTemplate(queue, animated: true, completion: nil)
+        }
     }
 
     private final class Page {
