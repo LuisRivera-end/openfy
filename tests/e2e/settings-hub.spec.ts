@@ -2,6 +2,21 @@ import { test, expect } from '@playwright/test'
 import { isPhone } from '../helpers/ui'
 
 test.describe('Settings hub, subpages and personalization tabs', () => {
+  test('offers an editable email and a visible fallback address', async ({ page }) => {
+    await page.goto('/settings')
+    const report = page.getByRole('region', { name: 'Reportar un error' })
+    await expect(report.getByText('leliezerrivera@gmail.com')).toBeVisible()
+    const link = report.getByRole('link', { name: 'Abrir correo' })
+    const url = new URL((await link.getAttribute('href'))!)
+    expect(url.protocol).toEqual('mailto:')
+    expect(url.pathname).toEqual('leliezerrivera@gmail.com')
+    expect([...url.searchParams.keys()]).toEqual(['subject', 'body'])
+    expect(url.searchParams.get('subject')).toBe('[Openfy · Web] Reportar un error')
+    const release = await page.locator('.settings-version').innerText()
+    expect(url.searchParams.get('body')).toContain('Web · ' + release.replace(/ · (\d+)$/, ' ($1)'))
+    expect(url.searchParams.get('body')).toContain('¿Qué pasó?')
+  })
+
   test('shows version, dynamic summaries, and navigates hub <-> subpages with DetailBar and browser history', async ({ page }, info) => {
     await page.goto('/settings')
     await expect(page.getByRole('heading', { level: 1, name: 'Ajustes', exact: true })).toBeVisible()

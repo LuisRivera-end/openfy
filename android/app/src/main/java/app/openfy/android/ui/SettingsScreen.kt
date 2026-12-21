@@ -1,6 +1,9 @@
 package app.openfy.android.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.compose.PredictiveBackHandler
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.exportLibrary
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -524,6 +528,30 @@ private fun SettingsHubPage(
                     subtitle = strings.t("android.settings.storageDesc"),
                     onClick = { onOpenPage(SettingsPage.Storage) },
                 )
+            }
+        }
+        item(key = "bug-report") {
+            var unavailable by remember { mutableStateOf(false) }
+            SettingsSectionCard(colors) {
+                SettingsCategoryRow(
+                    icon = Icons.Default.Email,
+                    title = strings.t("settings.bugReport.title"),
+                    subtitle = strings.t("settings.bugReport.description"),
+                    onClick = {
+                        val url = bugReportUrl(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, strings)
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)))
+                        } catch (_: ActivityNotFoundException) {
+                            unavailable = true
+                        } catch (_: SecurityException) {
+                            unavailable = true
+                        }
+                    },
+                )
+                if (unavailable) {
+                    Text(strings.t("settings.bugReport.openFailed"), color = colors.textMuted)
+                    SelectionContainer { Text(BugReportAddress, color = colors.text) }
+                }
             }
         }
         item(key = "diagnostics") {

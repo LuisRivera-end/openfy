@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Mail } from '@lucide/vue'
+import { BUG_REPORT_ADDRESS, bugReportUrl } from '../../shared/utils/bug-report'
 import { MANUAL_PRESET_ID } from '../../shared/utils/equalizer'
 
 type SettingsSubpage =
@@ -38,6 +40,11 @@ const route = useRoute()
 const router = useRouter()
 const { t, tp, preference: localePreference, options: localeOptions, setLocale } = useI18n()
 const release = useRuntimeConfig().public.release
+const standalone = useMediaQuery('(display-mode: standalone)')
+const reportUrl = computed(() => bugReportUrl(
+  standalone.value ? 'PWA' : 'Web', release,
+  t('settings.bugReport.title'), t('settings.bugReport.questions'),
+))
 const library = useLibraryStore()
 const player = usePlayerStore()
 const downloads = useDownloadsStore()
@@ -308,6 +315,20 @@ function moveTab(event: KeyboardEvent) {
           </span>
         </NuxtLink>
       </nav>
+    </section>
+
+    <section class="settings-panel" aria-labelledby="bug-report-title">
+      <h2 id="bug-report-title">{{ t('settings.bugReport.title') }}</h2>
+      <div class="setting-row">
+        <div>
+          <p>{{ t('settings.bugReport.description') }}</p>
+          <p>{{ BUG_REPORT_ADDRESS }}</p>
+        </div>
+        <a class="button subtle" :href="reportUrl">
+          <Mail :size="17" aria-hidden="true" />
+          {{ t('settings.bugReport.open') }}
+        </a>
+      </div>
     </section>
   </template>
 

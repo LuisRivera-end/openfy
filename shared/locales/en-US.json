@@ -529,6 +529,13 @@
       "linkedCount_one": "{count} linked",
       "linkedCount_other": "{count} linked"
     },
+    "bugReport": {
+      "title": "Report a bug",
+      "description": "A draft will open with your Openfy version. Describe the problem without personal details and review the email before sending.",
+      "open": "Open email app",
+      "openFailed": "Could not open your email app.",
+      "questions": "What happened?\n\n\nHow can I reproduce it?\n\n\nWhat did you expect to happen?"
+    },
     "updates": {
       "title": "Updates",
       "githubTitle": "GitHub updates",

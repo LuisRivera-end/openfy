@@ -10,6 +10,12 @@ Biblioteca musical personal para Windows, Android e iPhone. Windows dispone de u
 
 **Estado:** primera implementación funcional. Importación, biblioteca, favoritos, playlists, cola, reproductor ampliado, letras, conversiones y descargas están implementados. **El usuario confirmó en su iPhone la descarga y la reproducción con pantalla bloqueada y en modo avión.** Las pruebas prolongadas, de controles e interrupciones y la aceptación física de letras permanecen en [el protocolo de validación](docs/platforms/web-pwa/iphone-validation.md). Consulta también el [índice completo de documentación](docs/README.md) organizado por plataforma, sistema general y elementos transversales.
 
+## Reportar un error
+
+Desde Openfy 0.19.1, abre **Ajustes → Reportar un error** en Windows, Android, iOS o la web y la PWA, incluida la instalación de Linux. Se preparará un correo para `leliezerrivera@gmail.com` con la plataforma, la versión y la compilación. Cuenta qué ocurrió, qué pasos seguiste y qué esperabas. Revisa el mensaje y envíalo desde tu aplicación de correo.
+
+Si usas correo web o no se abre el borrador, puedes escribir directamente a esa dirección. Openfy no adjunta registros, capturas ni tu biblioteca. Evita compartir códigos de vinculación, direcciones de red o datos privados. Al enviar el correo, el destinatario verá tu dirección de remitente.
+
 ## Servidor y PWA en Windows
 
 Con Node/npm ya disponibles en tu PC, desde PowerShell en la carpeta del proyecto:

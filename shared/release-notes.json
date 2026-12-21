@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.19.1",
+      "date": "2026-12-21",
+      "summary": "Ahora puedes reportar errores desde Ajustes.",
+      "items": [
+        { "type": "new", "text": "En «Reportar un error», Openfy prepara un correo con la plataforma, la versión y la compilación. Describe el fallo, revisa el borrador y envíalo desde tu aplicación de correo." }
+      ]
+    },
+    {
       "version": "0.19.0",
       "date": "2026-12-20",
       "summary": "Tu Recap se convierte en una historia con la música que escuchaste.",

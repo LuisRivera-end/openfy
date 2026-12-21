@@ -237,6 +237,18 @@ public sealed partial class MainWindow
             };
             catalog.Children.Add(shell);
         }
+
+        var report = SettingsSection();
+        var email = Ui.Muted(BugReport.Address, 13);
+        email.IsTextSelectionEnabled = true;
+        var openMail = Ui.AsyncButton(I18n.T("settings.bugReport.open"), model, async () =>
+        {
+            var draft = BugReport.Mailto(version, I18n.T("settings.bugReport.title"), I18n.T("settings.bugReport.questions"));
+            if (!await global::Windows.System.Launcher.LaunchUriAsync(draft))
+                throw new InvalidOperationException(I18n.T("settings.bugReport.openFailed"));
+        });
+        report.Children.Add(SettingRow(I18n.T("settings.bugReport.title"), I18n.T("settings.bugReport.description"), openMail));
+        report.Children.Add(email);
     }
 
     private static FrameworkElement HubDivider()
