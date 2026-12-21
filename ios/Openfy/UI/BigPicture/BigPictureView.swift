@@ -120,7 +120,7 @@ struct BigPictureView: View {
         guard !hasPresentedOverlay, !UIAccessibility.isVoiceOverRunning else { return false }
         if isVideoMode {
             return MusicVideoSync.controlsHidden(overlay: true, idle: isIdle,
-                                                 playing: playback.isPlaying, queueOpen: showQueueSheet)
+                                                 playing: playback.status == .playing, queueOpen: showQueueSheet)
         }
         return isIdle
     }
@@ -151,7 +151,7 @@ struct BigPictureView: View {
     }
 
     private var idleTaskKey: String {
-        "\(activityToken)-\(hasPresentedOverlay)-\(scenePhase == .active)-\(isIdle)-\(isVideoMode)-\(isVideoMode && playback.isPlaying)"
+        "\(activityToken)-\(hasPresentedOverlay)-\(scenePhase == .active)-\(isIdle)-\(isVideoMode)-\(isVideoMode && playback.status == .playing)"
     }
 
     var body: some View {
@@ -226,7 +226,7 @@ struct BigPictureView: View {
                   !UIAccessibility.isVoiceOverRunning else { return }
             do {
                 if isVideoMode {
-                    guard playback.isPlaying else { return }
+                    guard playback.status == .playing else { return }
                     try await Task.sleep(for: .milliseconds(MusicVideoSync.hideControlsMs))
                 } else {
                     try await Task.sleep(for: .seconds(Self.idleHideDelaySeconds))
@@ -1130,7 +1130,7 @@ struct BigPictureView: View {
 
     private func toggleIdleControls() {
         guard !ScreenshotFixtures.active, !hasPresentedOverlay else { return }
-        if isVideoMode && !playback.isPlaying { return }
+        if isVideoMode && playback.status != .playing { return }
         if UIAccessibility.isVoiceOverRunning {
             isIdle = false
             return
