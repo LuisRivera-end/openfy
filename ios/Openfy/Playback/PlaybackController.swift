@@ -496,6 +496,48 @@ final class PlaybackController: ObservableObject {
         editQueue { $0.removeUpcoming(id: id) }
     }
 
+    func removeLocalSong(id: String) {
+        let matches: (Track) -> Bool = { $0.isLocal && $0.songId == id }
+        guard queue.contains(where: matches) else { return }
+        shuffleTask?.cancel()
+        let currentRemoved = queue.indices.contains(index) && matches(queue[index])
+        let removedBefore = queue.prefix(max(0, index)).filter(matches).count
+        var keptTracks: [Track] = []
+        var keptKeys: [String] = []
+        var removedKeys = Set<String>()
+        for (offset, track) in queue.enumerated() {
+            let key = queueEntryKeys.indices.contains(offset) ? queueEntryKeys[offset] : ""
+            if matches(track) {
+                removedKeys.insert(key)
+            } else {
+                keptTracks.append(track)
+                keptKeys.append(key)
+            }
+        }
+        queue = keptTracks
+        queueEntryKeys = keptKeys
+        originalOrder.removeAll { removedKeys.contains($0) }
+        if queue.isEmpty {
+            cancelPreloadOnly()
+            clearDeck(activeDeck)
+            clearDeck(standbyDeck)
+            index = 0
+            status = .idle
+            position = 0
+            duration = 0
+            needsItem = false
+            refreshQueue()
+        } else if currentRemoved {
+            cancelPreloadOnly()
+            clearDeck(activeDeck)
+            index = min(max(0, index - removedBefore), queue.count - 1)
+            load(index: index, from: 0, autoplay: false)
+        } else {
+            index = max(0, index - removedBefore)
+            refreshQueue()
+        }
+    }
+
     func jump(toEntry id: String) {
         guard let target = queueEntryKeys.firstIndex(of: id) else { return }
         shuffleTask?.cancel()

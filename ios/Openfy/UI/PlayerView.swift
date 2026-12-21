@@ -26,6 +26,7 @@ struct PlayerView: View {
     @State private var pendingSheetAction: PendingSheetAction?
     @State private var playlistTarget: SongActionTarget?
     @State private var shareTarget: ShareURLItem?
+    @State private var deleteLocalTarget: SongActionTarget?
     @State private var showEqualizer = false
     @State private var actionError: String?
     @State private var notice: String?
@@ -43,6 +44,7 @@ struct PlayerView: View {
 
     private enum PendingSheetAction {
         case addToPlaylist(SongActionTarget)
+        case deleteLocal(SongActionTarget)
         case equalizer
         case share(URL)
         case airPlay
@@ -209,6 +211,27 @@ struct PlayerView: View {
             Button("Aceptar", role: .cancel) {}
         } message: {
             Text(actionError ?? "")
+        }
+        .alert(
+            "Eliminar «\(deleteLocalTarget?.title ?? "")»",
+            isPresented: Binding(
+                get: { deleteLocalTarget != nil },
+                set: { if !$0 { deleteLocalTarget = nil } }
+            )
+        ) {
+            Button("Cancelar", role: .cancel) { deleteLocalTarget = nil }
+            Button("Eliminar", role: .destructive) {
+                guard let target = deleteLocalTarget else { return }
+                deleteLocalTarget = nil
+                do {
+                    playback.removeLocalSong(id: target.songId)
+                    _ = try library.deleteLocalSong(id: target.songId)
+                } catch {
+                    actionError = libraryErrorMessage(error)
+                }
+            }
+        } message: {
+            Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
         }
         .fullScreenCover(isPresented: $showBigPicture, onDismiss: {
             guard let target = pendingBigPictureDetail else { return }
@@ -920,6 +943,19 @@ struct PlayerView: View {
             )
         }
 
+        if target.isLocal {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "delete-local",
+                    title: "Eliminar de la biblioteca",
+                    systemImage: "trash",
+                    role: .destructive
+                ) {
+                    pendingSheetAction = .deleteLocal(target)
+                }
+            )
+        }
+
         items.append(
             OpenfySheetMenuItem(
                 id: "add-playlist",
@@ -1123,6 +1159,8 @@ struct PlayerView: View {
         switch action {
         case let .addToPlaylist(target):
             playlistTarget = target
+        case let .deleteLocal(target):
+            deleteLocalTarget = target
         case .equalizer:
             showEqualizer = true
         case let .share(url):

@@ -363,4 +363,56 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertEqual(opsAfterSecond.count, 1)
         XCTAssertEqual(opsAfterSecond[0].operationId, opsAfterCreate[0].operationId)
     }
+
+    @MainActor
+    func testDeleteLocalSongRemovesSongPlaylistsAndOwnedFiles() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-ios-delete-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: root)
+        }
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: root)
+        let originals = root.appendingPathComponent("originals", isDirectory: true)
+        let artworkDir = root.appendingPathComponent("artwork", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: artworkDir, withIntermediateDirectories: true)
+
+        let audioURL = originals.appendingPathComponent("local-1.mp3")
+        let artURL = artworkDir.appendingPathComponent("local-1.jpg")
+        try Data("audio".utf8).write(to: audioURL)
+        try Data("art".utf8).write(to: artURL)
+
+        let local = SongRecord(
+            id: "local-1",
+            title: "Bang-Bang",
+            artist: "Artista",
+            album: "Álbum",
+            duration: 180_000,
+            artwork: "artwork/local-1.jpg",
+            source: "local",
+            path: "originals/local-1.mp3",
+            hash: "hash-local-1",
+            saved: true,
+            offlineReady: true
+        )
+        let remote = try repo.saveRemote(sampleSong(videoId: "33333333333", title: "Remota"))
+        try db.writer.write { db in
+            try local.save(db)
+        }
+        let playlist = try repo.createPlaylist(name: "Mixta")
+        try repo.addToPlaylist(id: playlist.id, songId: local.id)
+        try repo.addToPlaylist(id: playlist.id, songId: remote.id)
+
+        XCTAssertFalse(try repo.deleteLocalSong(id: remote.id))
+        XCTAssertFalse(try repo.deleteLocalSong(id: "missing"))
+        XCTAssertTrue(try repo.deleteLocalSong(id: local.id))
+
+        XCTAssertNil(repo.song(id: local.id))
+        XCTAssertNotNil(repo.song(id: remote.id))
+        XCTAssertEqual(repo.playlists.first(where: { $0.id == playlist.id })?.entryIds, [remote.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: artURL.path))
+    }
 }

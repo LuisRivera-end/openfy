@@ -189,6 +189,7 @@ struct SongActionsMenuContent: View {
     var present: ((OpenfySheetMenuItem) -> Void)? = nil
     var onEqualizer: () -> Void = {}
     var onShare: (URL) -> Void = { _ in }
+    var onDeleteLocal: (() -> Void)? = nil
     @Environment(\.openfyOpenSongDetail) private var openDetail
     @EnvironmentObject private var playback: PlaybackController
 
@@ -262,6 +263,9 @@ struct SongActionsMenuContent: View {
             for action in SongDownloadAction.available(for: downloadState) {
                 result.append(downloadItem(action))
             }
+        }
+        if target.isLocal, let onDeleteLocal {
+            result.append(.init(id: "delete-local", title: "Eliminar de la biblioteca", systemImage: "trash", role: .destructive, action: onDeleteLocal))
         }
         if canNavigate, let album = target.albumTarget {
             result.append(.init(id: "album", title: "Ir al álbum", systemImage: "opticaldisc") {
@@ -373,11 +377,14 @@ struct SongMoreButton: View {
     var playlist: PlaylistActionContext? = nil
 
     @Environment(\.openfyColors) private var colors
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var playback: PlaybackController
 
     @State private var showActions = false
     @State private var pendingAction: OpenfySheetMenuItem?
     @State private var showEqualizer = false
     @State private var sharedSong: SharedSong?
+    @State private var confirmDeleteLocal = false
 
     var body: some View {
         Button { showActions = true } label: {
@@ -397,13 +404,27 @@ struct SongMoreButton: View {
                 playlist: playlist,
                 present: { pendingAction = $0 },
                 onEqualizer: { showEqualizer = true },
-                onShare: { sharedSong = SharedSong(url: $0) }
+                onShare: { sharedSong = SharedSong(url: $0) },
+                onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: $showEqualizer) { EqualizerView(standalone: true) }
         .sheet(item: $sharedSong) { song in SongShareView(url: song.url) }
+        .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Eliminar", role: .destructive) {
+                do {
+                    playback.removeLocalSong(id: target.songId)
+                    _ = try library.deleteLocalSong(id: target.songId)
+                } catch {
+                    onError(libraryErrorMessage(error))
+                }
+            }
+        } message: {
+            Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
+        }
     }
 
     // Avoid pushing a destination or presenting a second sheet during the dismissal animation.

@@ -307,6 +307,58 @@ final class LibraryRepository: ObservableObject {
         return filesRoot.appendingPathComponent(path, isDirectory: false)
     }
 
+    @discardableResult
+    func deleteLocalSong(id: String) throws -> Bool {
+        let now = Self.nowMs()
+        let result = try database.writer.write { db -> (deleted: Bool, song: SongRecord?, removeArtwork: Bool) in
+            guard let song = try SongRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM songs WHERE id = ?",
+                arguments: [id]
+            ), song.source == "local" else {
+                return (false, nil, false)
+            }
+            try db.execute(sql: "DELETE FROM songs WHERE id = ?", arguments: [id])
+            let playlists = try PlaylistRecord.fetchAll(db, sql: "SELECT * FROM playlists")
+            for var playlist in playlists {
+                let entries = CollectionRules.entries(playlist.entries)
+                guard entries.contains(id) else { continue }
+                playlist.entries = CollectionRules.encode(entries.filter { $0 != id })
+                playlist.revision += 1
+                playlist.updatedAt = now
+                try playlist.save(db)
+            }
+            var removeArtwork = false
+            if let artwork = song.artwork, !artwork.isEmpty {
+                let remaining = try Int.fetchOne(
+                    db,
+                    sql: "SELECT COUNT(*) FROM songs WHERE artwork = ?",
+                    arguments: [artwork]
+                ) ?? 0
+                removeArtwork = remaining == 0
+            }
+            return (true, song, removeArtwork)
+        }
+        guard result.deleted, let song = result.song else { return false }
+
+        let rootPath = filesRoot.standardizedFileURL.path
+        func removeOwnedFile(_ url: URL?) {
+            guard let url else { return }
+            let standardized = url.standardizedFileURL
+            guard standardized.path.hasPrefix(rootPath + "/") else { return }
+            try? FileManager.default.removeItem(at: standardized)
+        }
+        removeOwnedFile(localFileURL(for: song))
+        if result.removeArtwork, let artwork = song.artwork, !artwork.isEmpty {
+            let artURL = artwork.hasPrefix("/")
+                ? URL(fileURLWithPath: artwork)
+                : filesRoot.appendingPathComponent(artwork, isDirectory: false)
+            removeOwnedFile(artURL)
+        }
+        reloadSnapshot()
+        return true
+    }
+
     // MARK: - Playlists
 
     func createPlaylist(name: String, localOnly: Bool = false) throws -> PlaylistRecord {
