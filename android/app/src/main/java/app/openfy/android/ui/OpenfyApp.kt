@@ -174,6 +174,7 @@ import kotlin.math.abs
     val rootMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, theme.liquid, theme.style)
     CompositionLocalProvider(
         LocalStrings provides strings,
+        LocalArtworkNetwork provides vm.networkOnline,
         LocalReducedMotion provides rootReducedMotion,
         LocalMotionUiConfig provides rootMotionConfig
     ) {
@@ -565,7 +566,6 @@ import kotlin.math.abs
         if (current != null) lastExpandedSong = current
 
         val detailBackStack = remember { mutableStateListOf<String>() }
-        val detailSnapshots = remember { mutableStateMapOf<String, DetailState>() }
         val navState = remember(tab, page?.kind, page?.id) {
             if (page == null) {
                 detailBackStack.clear()
@@ -579,14 +579,6 @@ import kotlin.math.abs
                     detailBackStack.add(key)
                 }
                 NavRouteState(tab = tab, detailKind = page.kind, detailId = page.id, depth = detailBackStack.size)
-            }
-        }
-        if (page != null) {
-            detailSnapshots["detail:${page.kind}:${page.id}"] = page
-        }
-        LaunchedEffect(navState.key) {
-            detailSnapshots.keys.toList().forEach { key ->
-                if (key !in detailBackStack) detailSnapshots.remove(key)
             }
         }
 
@@ -875,10 +867,13 @@ import kotlin.math.abs
                     },
                     label = "routeTransition"
                 ) { activeNav ->
+                    // A popped detail lives until its exit animation finishes. If it
+                    // renders the tab instead, two lists attach to the same LazyListState.
                     val activeDetail = activeNav.detailKind?.let { kind ->
-                        val k = "detail:$kind:${activeNav.detailId}"
-                        if (page != null && page.kind == kind && page.id == activeNav.detailId) page
-                        else detailSnapshots[k]
+                        val live = page?.takeIf { it.kind == kind && it.id == activeNav.detailId }
+                        var lastDetail by remember(activeNav.key) { mutableStateOf(live) }
+                        if (live != null) SideEffect { lastDetail = live }
+                        live ?: lastDetail ?: return@AnimatedContent
                     }
                     val activeRoute = activeDetail?.let { "${it.kind}:${it.id}" } ?: "tab:${activeNav.tab}:$libraryMode"
                     val activeScroll = if (activeRoute == route) scroll else scrolls.getOrPut(activeRoute) { LazyListState() }

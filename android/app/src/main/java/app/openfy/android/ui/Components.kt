@@ -71,6 +71,9 @@ import app.openfy.android.data.Song
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import java.io.File
 
@@ -181,6 +184,9 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     }
 }
 
+// Only failed requests observe the existing app-wide connectivity signal.
+internal val LocalArtworkNetwork = staticCompositionLocalOf<StateFlow<Boolean>?> { null }
+
 @Composable internal fun Cover(source: String?,modifier: Modifier,size: Dp,background: Color = OpenfyTheme.colors.surface) {
     Cover(source,modifier,with(LocalDensity.current) { size.roundToPx() },background)
 }
@@ -190,6 +196,17 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     var fallback by remember(source,url) { mutableStateOf<String?>(null) }
     val request=fallback ?: url
     var loaded by remember(request) { mutableStateOf(false) }
+    var attempt by remember(request) { mutableIntStateOf(0) }
+    var retryDelay by remember(request) { mutableStateOf<Long?>(null) }
+    retryDelay?.let { wait ->
+        val network = LocalArtworkNetwork.current
+        LaunchedEffect(request, attempt, network) {
+            delay(wait)
+            network?.first { it }
+            retryDelay = null
+            attempt++
+        }
+    }
     val context = LocalContext.current
     val reduced = LocalReducedMotion.current
     val model = remember(context, request, reduced) {
@@ -205,17 +222,22 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
         if(!loaded) {
             Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=OpenfyTheme.colors.textMuted)
         }
-        if(model!=null) AsyncImage(
-            model=model,
-            contentDescription=null,
-            modifier=Modifier.matchParentSize(),
-            contentScale=ContentScale.Crop,
-            onSuccess={ loaded = true },
-            onError={
-                loaded = false
-                if(request!=null && request==url && fallback==null) fallback=ArtworkUrls.fallback(request)?.takeUnless { it==request }
-            }
-        )
+        // Recreate only the failed painter, retaining Coil's original cache keys.
+        if (model != null && request != null) key(request, attempt) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true; retryDelay = null },
+                onError = { error ->
+                    loaded = false
+                    val next = if (fallback == null) ArtworkUrls.fallback(request) else null
+                    if (next != null) fallback = next
+                    else retryDelay = artworkRetryDelay(request, error.result.throwable, attempt)
+                }
+            )
+        }
     }
 }
 

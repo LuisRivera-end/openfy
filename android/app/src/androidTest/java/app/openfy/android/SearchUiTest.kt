@@ -1,6 +1,8 @@
 package app.openfy.android
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
@@ -19,6 +21,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -54,6 +57,54 @@ class SearchUiTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().let { bitmap ->
             File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
+        }
+    }
+
+    @Test fun artistsStillScrollAfterReversingDetailTransition() {
+        val model = ViewModelProvider(compose.activity)[OpenfyViewModel::class.java]
+        val artists = List(24) { artistCard("UC" + it.toString().padStart(22, '0'), "Artist $it") }
+        compose.runOnIdle {
+            model.selectTab(1)
+            model.search.value = SearchState(
+                query = "artist",
+                kind = "artists",
+                artistBucket = SearchBucket(items = artists, status = SearchBucketStatus.Success),
+            )
+        }
+        try {
+            compose.onNodeWithText("Artist 0").assertIsDisplayed()
+            // Reverse the navigation before AnimatedContent has disposed the search list.
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread { model.openLocal("artist", "fixture", "Artist detail", emptyList()) }
+            compose.mainClock.advanceTimeBy(96)
+            compose.waitForIdle()
+            compose.onAllNodesWithText("Artist detail").onFirst().assertExists()
+            compose.runOnUiThread { assertTrue(model.back()) }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            // A real drag has to cross a row boundary. A request to scroll by index
+            // would bypass touch handling and could hide a stale layout reference.
+            val list = compose.onAllNodes(hasScrollToIndexAction()).onFirst()
+            fun scrollPosition() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            repeat(2) {
+                val before = scrollPosition()
+                list.performTouchInput {
+                    down(Offset(width * 0.3f, height * 0.75f))
+                    repeat(25) { moveBy(Offset(0f, -height * 0.018f), delayMillis = 16) }
+                    advanceEventTime(150)
+                    up()
+                }
+                compose.waitForIdle()
+                val after = scrollPosition()
+                assertTrue("Artists stuck after back: $before -> $after", after > before)
+            }
+            compose.onNodeWithText("Artist 0").assertIsNotDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle {
+                model.selectTab(0)
+                model.search.value = SearchState()
+            }
         }
     }
 
