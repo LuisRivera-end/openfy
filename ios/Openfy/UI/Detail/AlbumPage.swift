@@ -3,7 +3,7 @@ import SwiftUI
 /// Remote album detail page with always-dark artwork tinting, large cover art,
 /// centered title, separately linked artists, expandable description,
 /// unified collection action bar with persistent "Mantener descargado", in-collection
-/// search/filter, and non-clipping Openfy swipe rows.
+/// search/filter, and native swipe actions.
 struct AlbumDetailPage: View {
     @ObservedObject var model: DetailModel
 
@@ -119,22 +119,19 @@ struct AlbumDetailPage: View {
         GeometryReader { proxy in
             let viewportWidth = max(1, proxy.size.width)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: OpenfyLayout.itemGap) {
-                    albumHeader(colors: active, viewportWidth: viewportWidth)
+            SongList(bottomInset: Theme.Spacing.xl + dockHeight) {
+                albumHeader(colors: active, viewportWidth: viewportWidth)
+                    .padding(.bottom, OpenfyLayout.itemGap)
 
-                    if model.isLoading && !model.hasLoaded {
-                        DetailLoadingSkeleton(kind: .album)
-                    } else if let error = model.errorMessage, !model.hasLoaded {
-                        DetailErrorState(message: error) {
-                            Task { await model.load() }
-                        }
-                    } else {
-                        albumTracksContent(colors: active, viewportWidth: viewportWidth)
+                if model.isLoading && !model.hasLoaded {
+                    DetailLoadingSkeleton(kind: .album)
+                } else if let error = model.errorMessage, !model.hasLoaded {
+                    DetailErrorState(message: error) {
+                        Task { await model.load() }
                     }
+                } else {
+                    albumTracksContent(colors: active, viewportWidth: viewportWidth)
                 }
-                .frame(width: viewportWidth, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.xl + dockHeight)
             }
             .scrollDismissesKeyboard(.interactively)
             .clipped()
@@ -477,22 +474,18 @@ struct AlbumDetailPage: View {
             }
             .frame(width: viewportWidth)
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(visible.enumerated()), id: \.element.videoId) { index, song in
-                    let trackNumber = numbers[song.videoId] ?? DetailModel.trackNumber(for: song, at: index)
+            ForEach(Array(visible.enumerated()), id: \.element.videoId) { index, song in
+                let trackNumber = numbers[song.videoId] ?? DetailModel.trackNumber(for: song, at: index)
 
-                    CollectionSongRow(
-                        target: .youtube(song),
+                VStack(spacing: 0) {
+                    SongRowView(
+                        song: song,
                         isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                         isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                         leading: .number(trackNumber),
-                        playlistContext: nil,
-                        swipeEnabled: true,
-                        onRemoveFromPlaylist: nil,
                         onSelect: {
                             playVisible(startingAt: index)
-                        },
-                        onError: { errorMessage = $0 }
+                        }
                     )
 
                     if index < visible.count - 1 {
@@ -500,7 +493,6 @@ struct AlbumDetailPage: View {
                     }
                 }
             }
-            .frame(width: viewportWidth, alignment: .leading)
         }
     }
 

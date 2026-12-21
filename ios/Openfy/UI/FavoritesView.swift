@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Dedicated live view for the user's favorite songs with a theme-aware tinted backdrop,
-/// unified `CollectionHeader` controls, in-collection search/filter, and non-clipping swipe actions.
+/// unified `CollectionHeader` controls, in-collection search/filter, and native swipe actions.
 struct FavoritesView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
@@ -65,71 +65,60 @@ struct FavoritesView: View {
         let active = activeColors
         let visible = filteredFavorites
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                CollectionHeader(
-                    artwork: .favorites,
-                    title: "Tus favoritas",
-                    meta: headerMeta,
-                    appearance: .standard,
-                    isPlaying: isFavoritesPlaying,
-                    canPlay: !visible.isEmpty,
-                    downloadState: downloadState,
-                    searchText: $filterState.query,
-                    hasActiveFilters: filterState.hasActiveFilters,
-                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                    onPlay: { if isFavoritesPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                    onShuffle: { playShuffled() },
-                    onDownload: { handleDownloadButtonTap() },
-                    onMore: { showOptionsSheet = true },
-                    onFilter: { showFilterSheet = true }
-                )
+        SongList {
+            CollectionHeader(
+                artwork: .favorites,
+                title: "Tus favoritas",
+                meta: headerMeta,
+                appearance: .standard,
+                isPlaying: isFavoritesPlaying,
+                canPlay: !visible.isEmpty,
+                downloadState: downloadState,
+                searchText: $filterState.query,
+                hasActiveFilters: filterState.hasActiveFilters,
+                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                onPlay: { if isFavoritesPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                onShuffle: { playShuffled() },
+                onDownload: { handleDownloadButtonTap() },
+                onMore: { showOptionsSheet = true },
+                onFilter: { showFilterSheet = true }
+            )
 
-                if library.favorites.isEmpty {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Text("Aquí van las que más te gustan.")
-                            .openfyFont(.titleMedium)
-                            .foregroundStyle(active.text)
-                            .multilineTextAlignment(.center)
+            if library.favorites.isEmpty {
+                VStack(spacing: Theme.Spacing.sm) {
+                    Text("Aquí van las que más te gustan.")
+                        .openfyFont(.titleMedium)
+                        .foregroundStyle(active.text)
+                        .multilineTextAlignment(.center)
 
-                        Text("Toca el corazón de cualquier canción para guardarla aquí.")
-                            .openfyFont(.bodyMedium)
-                            .foregroundStyle(active.secondaryForeground)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.xl)
-                } else if visible.isEmpty {
-                    DetailEmptyMatchesState {
-                        filterState.reset()
-                    }
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
-                            // Keep one stable lazy child per song, including its divider.
-                            VStack(spacing: 0) {
-                                CollectionSongRow(
-                                    target: .record(song),
-                                    isCurrent: playback.current?.songId == song.id,
-                                    isPlaying: playback.isPlaying(songId: song.id),
-                                    leading: .artwork,
-                                    playlistContext: nil,
-                                    swipeEnabled: true,
-                                    onRemoveFromPlaylist: nil,
-                                    onSelect: { playVisible(startingAt: index) },
-                                    onError: { errorMessage = $0 }
-                                )
+                    Text("Toca el corazón de cualquier canción para guardarla aquí.")
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(active.secondaryForeground)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(Theme.Spacing.xl)
+            } else if visible.isEmpty {
+                DetailEmptyMatchesState {
+                    filterState.reset()
+                }
+            } else {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
+                    VStack(spacing: 0) {
+                        SongRowView(
+                            record: song,
+                            isCurrent: playback.current?.songId == song.id,
+                            isPlaying: playback.isPlaying(songId: song.id),
+                            leading: .artwork,
+                            onSelect: { playVisible(startingAt: index) }
+                        )
 
-                                if index < visible.count - 1 {
-                                    OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
-                                }
-                            }
+                        if index < visible.count - 1 {
+                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
         .background {

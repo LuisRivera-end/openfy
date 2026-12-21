@@ -84,25 +84,22 @@ struct ArtistDetailPage: View {
         GeometryReader { proxy in
             let viewportWidth = max(1, proxy.size.width)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
-                    artistHeader(colors: active, viewportWidth: viewportWidth, topInset: proxy.safeAreaInsets.top)
+            SongList(bottomInset: Theme.Spacing.xl + dockHeight) {
+                artistHeader(colors: active, viewportWidth: viewportWidth, topInset: proxy.safeAreaInsets.top)
+                    .padding(.bottom, OpenfyLayout.sectionGap)
 
-                    if model.isLoading && !model.hasLoaded {
-                        DetailLoadingSkeleton(kind: .artist)
-                    } else if let error = model.errorMessage, !model.hasLoaded {
-                        DetailErrorState(message: error) {
-                            Task { await model.load() }
-                        }
-                    } else {
-                        artistContentSections(colors: active, viewportWidth: viewportWidth)
+                if model.isLoading && !model.hasLoaded {
+                    DetailLoadingSkeleton(kind: .artist)
+                } else if let error = model.errorMessage, !model.hasLoaded {
+                    DetailErrorState(message: error) {
+                        Task { await model.load() }
                     }
+                } else {
+                    artistContentSections(colors: active, viewportWidth: viewportWidth)
                 }
-                .frame(width: viewportWidth, alignment: .leading)
-                .padding(.bottom, Theme.Spacing.xl + dockHeight)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("openfy.artist.content")
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("openfy.artist.content")
             .clipped()
             .ignoresSafeArea(edges: .top)
         }
@@ -535,7 +532,7 @@ struct ArtistDetailPage: View {
 
         // 2. Canciones populares + Ver más
         if !model.songs.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            Group {
                 OpenfySectionHeader(
                     "Canciones populares",
                     action: model.hasMoreSongs
@@ -545,22 +542,19 @@ struct ArtistDetailPage: View {
                         : nil
                 )
                 .padding(.horizontal, OpenfyLayout.gutter)
+                .padding(.bottom, 8)
 
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(model.songs.enumerated()), id: \.element.videoId) { index, song in
-                        CollectionSongRow(
-                            target: .youtube(song),
+                ForEach(Array(model.songs.enumerated()), id: \.element.videoId) { index, song in
+                    VStack(spacing: 0) {
+                        SongRowView(
+                            song: song,
                             isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                             isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                             leading: .artwork,
-                            playlistContext: nil,
-                            swipeEnabled: true,
-                            onRemoveFromPlaylist: nil,
                             onSelect: {
                                 recordRecentContext()
                                 playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title)
-                            },
-                            onError: { errorMessage = $0 }
+                            }
                         )
 
                         if index < model.songs.count - 1 {
@@ -589,7 +583,6 @@ struct ArtistDetailPage: View {
                     .padding(.horizontal, OpenfyLayout.gutter)
                 }
             }
-            .frame(width: viewportWidth, alignment: .leading)
         }
 
         // 3. Álbumes

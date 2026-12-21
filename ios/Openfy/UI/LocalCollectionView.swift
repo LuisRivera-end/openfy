@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Local detail view for a grouped album or artist from the user's library,
-/// using `CollectionHeader`, in-collection search/filter, and non-clipping Openfy swipe rows.
+/// using `CollectionHeader`, in-collection search/filter, and native swipe actions.
 struct LocalCollectionView: View {
     let kind: LocalCollectionGroup.Kind
     let title: String
@@ -91,61 +91,53 @@ struct LocalCollectionView: View {
         let active = activeColors
         let visible = filteredSongs
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                CollectionHeader(
-                    artwork: .remote(artwork),
-                    title: title,
-                    meta: subtitle,
-                    appearance: isTintedAlbum ? .tinted(tintHex: dominantTintHex) : .standard,
-                    isPlaying: isCollectionPlaying,
-                    canPlay: !visible.isEmpty,
-                    downloadState: downloadState,
-                    searchText: $filterState.query,
-                    hasActiveFilters: filterState.hasActiveFilters,
-                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                    onPlay: { if isCollectionPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                    onShuffle: { playShuffled() },
-                    onDownload: downloadState != nil ? { requestDownloadAll() } : nil,
-                    onMore: !visible.isEmpty ? { showOptionsSheet = true } : nil,
-                    onFilter: { showFilterSheet = true }
-                )
+        SongList {
+            CollectionHeader(
+                artwork: .remote(artwork),
+                title: title,
+                meta: subtitle,
+                appearance: isTintedAlbum ? .tinted(tintHex: dominantTintHex) : .standard,
+                isPlaying: isCollectionPlaying,
+                canPlay: !visible.isEmpty,
+                downloadState: downloadState,
+                searchText: $filterState.query,
+                hasActiveFilters: filterState.hasActiveFilters,
+                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                onPlay: { if isCollectionPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                onShuffle: { playShuffled() },
+                onDownload: downloadState != nil ? { requestDownloadAll() } : nil,
+                onMore: !visible.isEmpty ? { showOptionsSheet = true } : nil,
+                onFilter: { showFilterSheet = true }
+            )
 
-                if songs.isEmpty {
-                    Text("No hay canciones en esta colección.")
-                        .openfyFont(.bodyMedium)
-                        .foregroundStyle(active.secondaryForeground)
-                        .frame(maxWidth: .infinity)
-                        .padding(Theme.Spacing.xl)
-                } else if visible.isEmpty {
-                    DetailEmptyMatchesState {
-                        filterState.reset()
-                    }
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
-                            CollectionSongRow(
-                                target: .record(song),
-                                isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying(songId: song.id),
-                                leading: kind == .album ? .number(index + 1) : .artwork,
-                                playlistContext: nil,
-                                swipeEnabled: true,
-                                onRemoveFromPlaylist: nil,
-                                onSelect: { playVisible(startingAt: index) },
-                                onError: { errorMessage = $0 }
-                            )
+            if songs.isEmpty {
+                Text("No hay canciones en esta colección.")
+                    .openfyFont(.bodyMedium)
+                    .foregroundStyle(active.secondaryForeground)
+                    .frame(maxWidth: .infinity)
+                    .padding(Theme.Spacing.xl)
+            } else if visible.isEmpty {
+                DetailEmptyMatchesState {
+                    filterState.reset()
+                }
+            } else {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
+                    VStack(spacing: 0) {
+                        SongRowView(
+                            record: song,
+                            isCurrent: playback.current?.songId == song.id,
+                            isPlaying: playback.isPlaying(songId: song.id),
+                            leading: kind == .album ? .number(index + 1) : .artwork,
+                            onSelect: { playVisible(startingAt: index) }
+                        )
 
-                            if index < visible.count - 1 {
-                                let leadingWidth: CGFloat = kind == .album ? 28 : Theme.Size.rowArtwork
-                                OpenfyDivider(leadingInset: Theme.Spacing.md + leadingWidth + Theme.Spacing.sm)
-                            }
+                        if index < visible.count - 1 {
+                            let leadingWidth: CGFloat = kind == .album ? 28 : Theme.Size.rowArtwork
+                            OpenfyDivider(leadingInset: Theme.Spacing.md + leadingWidth + Theme.Spacing.sm)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
         .background {
