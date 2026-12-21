@@ -248,7 +248,7 @@ jobs:
               if (!focused) throw new Error("Faltan las capturas de reconocimiento");
               process.exit(0);
             }
-            if (!["38", "40", "64", "67"].every(n => present.has(n + "-glass-dark"))) {
+            if (!["38", "40", "64", "67", "68", "69", "70"].every(n => present.has(n + "-glass-dark"))) {
               throw new Error("Faltan las capturas de vídeo");
             }
             process.exit(0);
