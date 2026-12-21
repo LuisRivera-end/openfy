@@ -28,6 +28,24 @@ class RecognitionUiTest {
         assertNull(Fingerprint.create(shortArrayOf(1)))
     }
 
+    @Test fun playlistActionsUseTheSelectedLanguage() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val creating = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalStrings provides LocaleManager.strings(app, LocaleEnUs)) {
+                OpenfyTheme {
+                    if (creating.value) PlaylistNameDialog(null, {}, {})
+                    else PlaylistPickerSheet(emptyList(), {}, {}, { creating.value = true })
+                }
+            }
+        }
+        compose.onNodeWithText("Add to playlist").assertIsDisplayed()
+        compose.onNodeWithText("Create playlist").performClick()
+        compose.onNodeWithText("Name").assertExists()
+        compose.onNodeWithText("Save").assertExists()
+        compose.onNodeWithText("Cancel").assertExists()
+    }
+
     @Test fun recognitionStatesAndActions() {
         val state = mutableStateOf<RecognitionState>(RecognitionState.Listening)
         val song = Song("youtube:sample", "Horizonte", "Luna del Sur")

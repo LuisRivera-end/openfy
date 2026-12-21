@@ -277,7 +277,7 @@ import java.util.Collections
                     Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
                 }
             }
-            Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
+            Text(LocalStrings.current.t("player.addToPlaylist"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
             if (isMinimal) MinimalHairlineDivider(colors.line)
             LazyColumn(Modifier.heightIn(max=440.dp)) {
                 items(playlists,key={ it.id }) { row ->
@@ -296,10 +296,10 @@ import java.util.Collections
                 item {
                     if (isMinimal) {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            MinimalSecondaryButton(onClick = { dismissAndRun(onCreate) }) { Text("Crear playlist") }
+                            MinimalSecondaryButton(onClick = { dismissAndRun(onCreate) }) { Text(LocalStrings.current.t("collection.createPlaylist")) }
                         }
                     } else {
-                        TextButton(onClick={ dismissAndRun(onCreate) },modifier=Modifier.heightIn(min=48.dp)) { Text("Crear playlist") }
+                        TextButton(onClick={ dismissAndRun(onCreate) },modifier=Modifier.heightIn(min=48.dp)) { Text(LocalStrings.current.t("collection.createPlaylist")) }
                     }
                 }
             }
@@ -328,12 +328,12 @@ import java.util.Collections
             else -> AlertDialogDefaults.containerColor
         },
         titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
-        title={ Text(if(playlist==null) "Crear playlist" else "Cambiar nombre") },
+        title={ Text(LocalStrings.current.t(if (playlist == null) "collection.createPlaylist" else "common.rename")) },
         text={
             OutlinedTextField(
                 name,
                 { name=it.take(100) },
-                label={ Text("Nombre") },
+                label={ Text(LocalStrings.current.t("collection.playlistNameLabel")) },
                 singleLine=true,
                 shape=when {
                     isMinimal -> MinimalControlShape
@@ -347,8 +347,8 @@ import java.util.Collections
                 }
             )
         },
-        confirmButton={ TextButton(enabled=name.isNotBlank(),onClick={ save(name) }) { Text("Guardar") } },
-        dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } }
+        confirmButton={ TextButton(enabled=name.isNotBlank(),onClick={ save(name) }) { Text(LocalStrings.current.t("common.save")) } },
+        dismissButton={ TextButton(onClick=dismiss) { Text(LocalStrings.current.t("common.cancel")) } }
     )
 }
 
