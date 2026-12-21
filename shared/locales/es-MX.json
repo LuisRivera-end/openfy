@@ -524,6 +524,13 @@
       "linkedCount_one": "{count} vinculado",
       "linkedCount_other": "{count} vinculados"
     },
+    "bugReport": {
+      "title": "Reportar un error",
+      "description": "Se abrirá un borrador con la versión de Openfy. Describe el fallo sin incluir datos privados y revisa el correo antes de enviarlo.",
+      "open": "Abrir correo",
+      "openFailed": "No se pudo abrir la aplicación de correo.",
+      "questions": "¿Qué pasó?\n\n\n¿Cómo puedo reproducirlo?\n\n\n¿Qué esperabas que pasara?"
+    },
     "updates": {
       "title": "Actualizaciones",
       "githubTitle": "Actualizaciones de GitHub",

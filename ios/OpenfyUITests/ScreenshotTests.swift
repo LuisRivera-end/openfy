@@ -29,6 +29,28 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testReportSettings() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyTheme", "classic", "-openfyMode", "light",
+                               "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+        let settings = app.buttons[ShellID.homeSettings]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let report = app.descendants(matching: .any).matching(identifier: "openfy.settings.bugReport").firstMatch
+        for _ in 0..<6 {
+            if report.exists && report.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(report.exists && report.isHittable)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "62-reporte-classic-light"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testCruce() {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
