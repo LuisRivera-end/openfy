@@ -66,10 +66,11 @@ struct TabStripGeometry {
         return tabs[min(tabs.count - 1, max(0, Int(logical / slot)))]
     }
 
-    func target(start: CGPoint, location: CGPoint, selected: OpenfyTab) -> CGFloat? {
+    func target(start: CGPoint, location: CGPoint, selected: OpenfyTab, tracking: Bool = false) -> CGFloat? {
         let dx = location.x - start.x
         let dy = location.y - start.y
-        guard abs(dx) >= 6, abs(location.y - OpenfyShellMetrics.tabBarHeight / 2) <= 62,
+        // Crossing the starting point must not reset an active drag to the selected tab.
+        guard tracking || abs(dx) >= 6, abs(location.y - OpenfyShellMetrics.tabBarHeight / 2) <= 62,
               abs(dy) < max(24, abs(dx)) else { return nil }
         // Preserve the initial grab point when sliding the selected pill.
         return clamped(tab(at: start.x) == selected ? center(selected) + dx : location.x)
@@ -150,11 +151,12 @@ struct OpenfyTabBar: View {
                 DragGesture(minimumDistance: 6, coordinateSpace: .local)
                     .updating($dragX) { value, x, transaction in
                         transaction.animation = nil
-                        x = strip.target(start: value.startLocation, location: value.location, selected: selectedTab)
+                        x = strip.target(start: value.startLocation, location: value.location,
+                                         selected: selectedTab, tracking: x != nil)
                     }
                     .onEnded { value in
                         guard let x = strip.target(start: value.startLocation, location: value.location,
-                                                   selected: selectedTab) else { return }
+                                                   selected: selectedTab, tracking: dragX != nil) else { return }
                         let target = strip.tab(at: x)
                         if target != selectedTab { select(target) }
                     }
