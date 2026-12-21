@@ -1,9 +1,10 @@
+import Photos
 import SwiftUI
 import UIKit
 
 /// Hosts the unified `recap-player` story engine inside a full-screen `WKWebView`,
 /// wiring native audio previews, seen state persistence, VoiceOver announcements,
-/// accessibility/XCUITest navigation controls, and `UIActivityViewController` PNG sharing.
+/// accessibility/XCUITest navigation controls, and native media export.
 struct RecapStoryView: View {
     let summary: RecapSummary
     let initialSlideKind: RecapStorySlideKind?
@@ -34,6 +35,12 @@ struct RecapStoryView: View {
     @State private var lifecyclePaused = false
     @State private var loadError: String?
     @State private var activeShareTempURL: URL?
+    @State private var exportTask: Task<Void, Never>?
+    @State private var exportRequest: String?
+    @State private var chooseDestination = false
+    @State private var showShareSheet = false
+    @State private var photoError: String?
+    @State private var savedToPhotos = false
     @State private var lastSyncedMuted: Bool?
 
     init(summary: RecapSummary, initialSlide: RecapStorySlideKind? = nil) {
@@ -175,6 +182,30 @@ struct RecapStoryView: View {
         .accessibilityValue("Tarjeta \(currentSlideIndex + 1) de \(max(1, totalSlides))")
         .accessibilityAction(named: "Tarjeta anterior") { navigateSlide(delta: -1) }
         .accessibilityAction(named: "Siguiente tarjeta") { navigateSlide(delta: 1) }
+        .alert("Tu Recap está listo", isPresented: $chooseDestination) {
+            Button("Guardar en Fotos") { saveToPhotos() }
+            Button("Compartir…") { showShareSheet = true }
+            Button("Cancelar", role: .cancel) { finishExport(error: "cancelled") }
+        }
+        .alert("Guardado en Fotos", isPresented: $savedToPhotos) {
+            Button("Aceptar", role: .cancel) {}
+        }
+        .alert("No se pudo guardar en Fotos", isPresented: Binding(
+            get: { photoError != nil }, set: { if !$0 { photoError = nil } }
+        )) {
+            Button("Compartir…") { showShareSheet = true }
+            Button("Cancelar", role: .cancel) { finishExport(error: "cancelled") }
+        } message: {
+            Text(photoError ?? "")
+        }
+        .sheet(isPresented: $showShareSheet, onDismiss: { finishExport(error: "cancelled") }) {
+            if let url = activeShareTempURL {
+                RecapShareSheet(file: url) { completed, error in
+                    showShareSheet = false
+                    finishExport(error: error?.localizedDescription ?? (completed ? nil : "cancelled"))
+                }
+            }
+        }
         .onAppear {
             configureAudioIfNeeded()
         }
@@ -438,7 +469,7 @@ struct RecapStoryView: View {
         }
 
         let shareDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("openfy-recap-share", isDirectory: true)
+            .appendingPathComponent("openfy-recap-" + UUID().uuidString, isDirectory: true)
         let safeName = Self.sanitizedShareFilename(filename)
         let tempURL = shareDir.appendingPathComponent(safeName, isDirectory: false)
         do {
@@ -461,7 +492,7 @@ struct RecapStoryView: View {
                   let part = Data(base64Encoded: encoded) else { throw URLError(.badURL) }
             if offset == 0 {
                 cleanupShareTempFile()
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-recap-share", isDirectory: true)
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-recap-" + UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let file = dir.appendingPathComponent(name)
                 try Data().write(to: file, options: .atomic)
@@ -469,9 +500,11 @@ struct RecapStoryView: View {
             }
             guard let file = activeShareTempURL, file.lastPathComponent == name else { throw URLError(.badURL) }
             let handle = try FileHandle(forWritingTo: file)
-            defer { try? handle.close() }
-            guard try handle.seekToEnd() == UInt64(offset) else { throw URLError(.cannotWriteToFile) }
-            try handle.write(contentsOf: part)
+            do {
+                defer { try? handle.close() }
+                guard try handle.seekToEnd() == UInt64(offset) else { throw URLError(.cannotWriteToFile) }
+                try handle.write(contentsOf: part)
+            }
             if last { presentFile(file, requestId: requestId) }
             else { webController.send(.shareResult(requestId: requestId, ok: true)) }
         } catch {
@@ -481,42 +514,63 @@ struct RecapStoryView: View {
     }
 
     private func presentFile(_ tempURL: URL, requestId: String) {
-        guard let presenter = Self.topViewController(), !presenter.isBeingDismissed else {
-            cleanupShareTempFile()
-            webController.send(.shareResult(requestId: requestId, ok: false, error: "No se pudo abrir la hoja para compartir."))
+        exportRequest = requestId
+        sharePaused = true
+        guard tempURL.pathExtension == "mp4" else {
+            chooseDestination = true
             return
         }
-
-        sharePaused = true
-        let activity = UIActivityViewController(activityItems: [tempURL], applicationActivities: nil)
-        if let popover = activity.popoverPresentationController {
-            popover.sourceView = presenter.view
-            popover.sourceRect = CGRect(
-                x: presenter.view.bounds.midX,
-                y: presenter.view.bounds.midY,
-                width: 1,
-                height: 1
-            )
-            popover.permittedArrowDirections = []
-        }
-        activity.completionWithItemsHandler = { _, _, _, error in
-            Task { @MainActor in
-                cleanupShareTempFile()
-                sharePaused = false
-                if let error {
-                    webController.send(.shareResult(requestId: requestId, ok: false, error: error.localizedDescription))
-                } else {
-                    webController.send(.shareResult(requestId: requestId, ok: true))
-                }
+        exportTask = Task { @MainActor in
+            do {
+                let clips = try webController.soundtrack.take(requestId: requestId)
+                try await RecapMovieExport.addSoundtrack(to: tempURL, clips: clips)
+                guard !Task.isCancelled else { return }
+                chooseDestination = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                finishExport(error: "audio")
             }
         }
-        presenter.present(activity, animated: true)
+    }
+
+    private func saveToPhotos() {
+        guard let file = activeShareTempURL else { return }
+        exportTask = Task { @MainActor in
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard !Task.isCancelled else { return }
+            guard status == .authorized || status == .limited else {
+                photoError = "Permite a Openfy añadir contenido a Fotos en Ajustes o comparte el archivo con otra app."
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: file.pathExtension == "mp4" ? .video : .photo, fileURL: file, options: nil)
+                }
+                guard !Task.isCancelled else { return }
+                finishExport()
+                savedToPhotos = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                photoError = "Comprueba el espacio disponible en tu dispositivo. También puedes compartir el archivo."
+            }
+        }
+    }
+
+    private func finishExport(error: String? = nil) {
+        guard let requestId = exportRequest else { return }
+        cleanupShareTempFile()
+        webController.send(.shareResult(requestId: requestId, ok: error == nil, error: error))
     }
 
     private func cleanupShareTempFile() {
+        exportTask?.cancel()
+        exportTask = nil
+        exportRequest = nil
+        sharePaused = false
         guard let url = activeShareTempURL else { return }
         activeShareTempURL = nil
-        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
     private static func sanitizedShareFilename(_ raw: String) -> String {
@@ -527,18 +581,19 @@ struct RecapStoryView: View {
         guard !stem.isEmpty else { return "openfy-resumen.png" }
         return stem.lowercased().hasSuffix(".png") ? stem : "\(stem).png"
     }
+}
 
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
-        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
-            ?? scenes.flatMap(\.windows).first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController {
-            if presented.isBeingDismissed { break }
-            top = presented
+private struct RecapShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let completion: (Bool, Error?) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, error in
+            DispatchQueue.main.async { completion(completed, error) }
         }
-        return top
+        return controller
     }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

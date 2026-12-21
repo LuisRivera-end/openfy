@@ -347,25 +347,18 @@ final class RecapAudioPlayer {
     }
 
     func exportClip(key: String, song: SongRecord?, cue: Int, durationMs: Int) async throws -> Data {
-        guard let asset = resolveAsset(trackKey: key, song: song),
-              let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+        guard let asset = resolveAsset(trackKey: key, song: song) else {
             throw URLError(.fileDoesNotExist)
         }
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { throw URLError(.cannotDecodeContentData) }
-        let length = Double(durationMs) / 1000
+        let length = min(duration, Double(durationMs) / 1000)
         let start = min(max(0, duration - length), duration * Double(cue) / 1000)
-        session.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48000),
-                                        duration: CMTime(seconds: length, preferredTimescale: 48000))
+        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48000),
+                                duration: CMTime(seconds: length, preferredTimescale: 48000))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
         defer { try? FileManager.default.removeItem(at: url) }
-        if #available(iOS 18, *) {
-            try await session.export(to: url, as: .m4a)
-        } else {
-            session.outputURL = url
-            session.outputFileType = .m4a
-            await session.export()
-        }
+        try await RecapMovieExport.export(asset, to: url, type: .m4a, preset: AVAssetExportPresetAppleM4A, range: range)
         return try Data(contentsOf: url)
     }
 

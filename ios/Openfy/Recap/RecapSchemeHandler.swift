@@ -39,6 +39,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         "woff2": "font/woff2",
     ]
 
+    weak var soundtrack: RecapSoundtrack?
     var exportAudio: (@MainActor (String, Int, Int) async throws -> Data)?
     private let bundle: Bundle
     private let artworkRootProvider: () -> URL?
@@ -125,10 +126,25 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                 return
             }
             let songKey = field("key")
+            let id = field("exportId")
+            let index = Int(field("index"))
+            let count = Int(field("count"))
             Task { @MainActor [weak self] in
-                let bytes = try? await exportAudio(songKey, cue, ms)
-                self?.finish(key: key, status: bytes == nil ? 404 : 200, mimeType: "audio/mp4",
-                             data: bytes ?? Data(), requestURL: requestURL)
+                guard let self else { return }
+                do {
+                    if id.isEmpty {
+                        let bytes = try await exportAudio(songKey, cue, ms)
+                        finish(key: key, status: 200, mimeType: "audio/mp4", data: bytes, requestURL: requestURL)
+                    } else {
+                        guard let soundtrack, let index, let count, !headOnly else { throw URLError(.badURL) }
+                        try await soundtrack.stage(id: id, index: index, count: count, ms: ms) {
+                            try await exportAudio(songKey, cue, ms)
+                        }
+                        finish(key: key, status: 200, mimeType: "text/plain", data: Data("OK".utf8), requestURL: requestURL)
+                    }
+                } catch {
+                    finish(key: key, status: 404, mimeType: "text/plain", data: Data(), requestURL: requestURL)
+                }
             }
             return
         }

@@ -6,6 +6,7 @@ import WebKit
 /// without recreating the view when state updates occur.
 @MainActor
 final class RecapWebController: ObservableObject {
+    let soundtrack = RecapSoundtrack()
     private weak var webView: WKWebView?
     private var isPlayerReady = false
     private var pendingMessages: [RecapHostToPlayerMessage] = []
@@ -17,6 +18,7 @@ final class RecapWebController: ObservableObject {
     fileprivate func detach(_ webView: WKWebView) {
         if self.webView === webView {
             self.webView = nil
+            soundtrack.reset()
         }
         isPlayerReady = false
         pendingMessages.removeAll()
@@ -112,6 +114,7 @@ struct RecapWebView: UIViewRepresentable {
 
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
         schemeHandler.exportAudio = exportAudio
+        schemeHandler.soundtrack = controller.soundtrack
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)

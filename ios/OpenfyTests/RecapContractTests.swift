@@ -198,8 +198,8 @@ final class RecapContractTests: XCTestCase {
         let web = try XCTUnwrap(findWebView(host.view))
         let script = """
         document.getElementById('openSave').click();
-        fetch('/audio?key=fixture&cue=350&ms=5000').then(r=>r.arrayBuffer()).then(buffer=>{
-            if (new Uint8Array(buffer).join(',')==='7,11,13') {
+        fetch('/audio?key=fixture&cue=350&ms=5000&exportId=42&index=0&count=1').then(r=>r.text()).then(result=>{
+            if (result==='OK') {
                 document.querySelector('#saveSheet [data-format=png]').click();
             }
         });
@@ -208,6 +208,9 @@ final class RecapContractTests: XCTestCase {
         let count = try await web.evaluateJavaScript(script)
         XCTAssertEqual(count as? Int, 5)
         await fulfillment(of: [export], timeout: 15)
+        let clips = try controller.soundtrack.take(requestId: "42-0")
+        XCTAssertEqual(clips.first?.data, Data([7, 11, 13]))
+        XCTAssertEqual(clips.first?.milliseconds, 5000)
         let png = try XCTUnwrap(UIImage(data: image))
         XCTAssertEqual(png.size, CGSize(width: 1080, height: 1920))
 

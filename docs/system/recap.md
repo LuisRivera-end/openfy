@@ -80,7 +80,15 @@ El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con conf
 | Web/PWA | RecapStoryModal.vue | Descargas del navegador |
 | Windows | RecapWebViewHost.cs y WebView2 | Selector de archivo |
 | Android | RecapStoryOverlay.kt y WebView | Descargas mediante MediaStore |
-| iOS | RecapStoryView.swift y WKWebView | Hoja del sistema para compartir o guardar |
+| iOS | RecapStoryView.swift y WKWebView | «Guardar en Fotos» o «Compartir…» |
+
+### Exportación de iOS
+
+Al preparar un MP4, el reproductor envía la clave de la canción, el punto de inicio y la duración de cada historia al origen local de Openfy. La app conserva los cortes de audio en orden y los vincula al identificador de esa exportación. Silenciar la vista previa no afecta a la música del archivo. Para las canciones en línea se mantienen los mismos límites de red que en la reproducción del Recap.
+
+WebKit genera el vídeo y AVFoundation mezcla los cortes con fundidos de entrada y salida. La app incorpora la pista AAC al MP4 sin volver a codificar el vídeo y comprueba la duración y la señal de audio de cada historia. Si falta un corte o hay una historia sin sonido, la exportación avisa del problema antes de ofrecer el archivo.
+
+Después de preparar un PNG, un GIF o un MP4 puedes elegir «Guardar en Fotos» o «Compartir…». Solo al guardar se solicita permiso para añadir contenido a Fotos. Si se deniega el permiso, se puede compartir el mismo archivo sin repetir la exportación.
 
 ## Web/PWA
 
@@ -110,6 +118,7 @@ El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con conf
 - `--recap-check` (`desktop/Openfy.Windows/Views/MainWindow.RecapCheck.cs`): captura Inicio (nuevo/visto) y diapositivas del `WebView2` con `CapturePreviewPngAsync`, verifica persistencia de `seen` y escribe `recap-check.json`.
 - `android/app/src/test/java/app/openfy/android/RecapContractTest.kt`: pruebas unitarias JVM sobre `recap-contract.json`, `recap-bridge-contract.json`, normalización `portable → local`, escaping JS, sanitización PNG y allowlist de hosts/rutas.
 - `android/app/src/androidTest/java/app/openfy/android/RecapQaTest.kt`: prueba instrumentada sobre `WebView` (mute, recorrido de 14 diapositivas vía `seekSlide`, capturas, descargas y cierre).
+- `ios/OpenfyTests/RecapMovieExportTests.swift` comprueba la asociación de cortes por exportación, un MP4 de una sola historia, la mezcla de dos frecuencias de muestreo y el rechazo de una historia silenciosa.
 - `ios/OpenfyTests/RecapContractTests.swift`: pruebas XCTest sobre `recap-contract.json`, round-trip de `recap-bridge-contract.json`, rechazo de claves nullable faltantes y validación de `RecapSchemeHandler` (ejecución en macOS CI).
 
 ## Comprobaciones de integración
