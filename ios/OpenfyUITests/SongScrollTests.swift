@@ -27,6 +27,14 @@ final class SongScrollTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Tus favoritas"].waitForExistence(timeout: 8))
     }
 
+    private func selectLibrarySection(_ title: String) {
+        openLibrary()
+        let sections = app.descendants(matching: .any)["openfy.library.sections"]
+        let chip = sections.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        if !chip.isHittable { sections.swipeLeft() }
+        chip.tap()
+    }
+
     private func scrollFromHeader() {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.39))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
@@ -34,14 +42,17 @@ final class SongScrollTests: XCTestCase {
     }
 
     // Track a song by its own menu, but touch the title area, well away from the menu.
-    private func visibleSong() throws -> XCUIElement {
-        let menus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Más opciones de "))
-        XCTAssertTrue(menus.firstMatch.waitForExistence(timeout: 8))
+    private func visibleSong(ranked: Bool = false) throws -> XCUIElement {
+        let predicate = ranked
+            ? NSPredicate(format: "label MATCHES %@", "^[0-9]+[.] .+")
+            : NSPredicate(format: "label BEGINSWITH %@", "Más opciones de ")
+        let anchors = app.buttons.matching(predicate)
+        XCTAssertTrue(anchors.firstMatch.waitForExistence(timeout: 8))
         let height = app.frame.height
-        let anchor = try XCTUnwrap(menus.allElementsBoundByIndex.first {
+        let anchor = try XCTUnwrap(anchors.allElementsBoundByIndex.first {
             (height * 0.36 ... height * 0.79).contains($0.frame.midY) && $0.isHittable
         })
-        return app.buttons[anchor.label]
+        return app.buttons.matching(NSPredicate(format: "label == %@", anchor.label)).firstMatch
     }
 
     private func drag(_ song: XCUIElement, dy: CGFloat, dx: CGFloat = 0, line: UInt = #line) {
@@ -74,6 +85,55 @@ final class SongScrollTests: XCTestCase {
     func testLibraryScrollsFromSong() throws {
         openLibrary()
         drag(try visibleSong(), dy: -100, dx: 8)
+    }
+
+    func testPlaylistResumesFromSongWithoutRemovingIt() throws {
+        selectLibrarySection("Playlists")
+        let playlist = app.buttons["openfy.library.playlist.screenshot-gym"]
+        XCTAssertTrue(playlist.waitForExistence(timeout: 8))
+        playlist.tap()
+        XCTAssertTrue(app.navigationBars["GYM"].waitForExistence(timeout: 8))
+        scrollFromHeader()
+        drag(try visibleSong(), dy: 90, dx: -9)
+    }
+
+    func testLocalAlbumResumesFromSong() throws {
+        selectLibrarySection("Álbumes")
+        let album = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Álbum · ")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 8))
+        album.tap()
+        XCTAssertTrue(app.navigationBars["Favoritas"].waitForExistence(timeout: 8))
+        scrollFromHeader()
+        drag(try visibleSong(), dy: 90)
+    }
+
+    func testArtistScrollsFromPopularSong() throws {
+        launch("-openfyScreenshotArtist")
+        XCTAssertTrue(app.staticTexts["openfy.artist.loadedTitle"].waitForExistence(timeout: 15))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.46))
+        start.press(forDuration: 0.03, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -240)),
+                    withVelocity: .slow, thenHoldForDuration: 0.25)
+        drag(try visibleSong(), dy: -95)
+    }
+
+    func testMostPlayedResumesFromRanking() throws {
+        openLibrary()
+        app.buttons["openfy.library.mostPlayed"].tap()
+        let ranking = app.descendants(matching: .any)["openfy.ranking.loaded.thirtyDays"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 8))
+        scrollFromHeader()
+        drag(try visibleSong(ranked: true), dy: 90)
+    }
+
+    func testSearchScrollsFromSongPreview() throws {
+        launch("-openfyScreenshotVideos")
+        let tab = app.buttons["openfy.shell.tab.search"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let recent = app.buttons["Buscar The Weeknd"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 8))
+        recent.tap()
+        drag(try visibleSong(), dy: -95)
     }
 
     func testHorizontalSwipeStillRemovesFavorite() throws {
