@@ -82,9 +82,12 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(playback.position, 6, accuracy: 0.001)
         XCTAssertEqual(playback.status, .paused)
         XCTAssertNil(playback.videoClock(for: song.videoId))
-        // Cold AVFoundation setup on the simulator can outlast a normal seek.
-        // Allow the UI test's startup budget only for the first audio and video items.
-        try await waitUntil(timeout: .seconds(20)) { playback.videoClock(for: self.clip.videoId) != nil }
+        // A still is available immediately, independently of the audio item's
+        // readiness. Check the actual audio request separately.
+        let still = try XCTUnwrap(playback.videoClock(for: clip.videoId))
+        XCTAssertFalse(still.playing)
+        XCTAssertEqual(still.position, 6, accuracy: 0.001)
+        try await waitUntil(timeout: .seconds(20)) { loader.stream(for: self.clip.videoId).current != nil }
         XCTAssertEqual(loader.stream(for: clip.videoId).current?.resource, clip.videoId)
         XCTAssertNil(loader.stream(for: song.videoId).current)
         XCTAssertEqual(playback.current, track)
@@ -92,6 +95,7 @@ final class MusicVideoContractTests: XCTestCase {
         // This silent H.264 fixture is only six seconds long. Scaling to its
         // container duration instead of reading the shared clock halves every seek.
         playback.seek(to: 2)
+        XCTAssertEqual(playback.videoClock(for: clip.videoId)?.position, 2)
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ScreenshotVideo", withExtension: "mp4"))
         let renderer = MusicVideoRenderer(localClip: url)
         let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
@@ -111,10 +115,13 @@ final class MusicVideoContractTests: XCTestCase {
         playback.seek(to: 3)
         try await waitUntil { abs(picture.currentTime().seconds - 3) < 0.08 }
         playback.play()
-        try await waitUntil {
+        try await waitUntil(timeout: .seconds(20)) {
             guard let clock = playback.videoClock(for: self.clip.videoId) else { return false }
             return clock.playing && clock.position > 3.4 && picture.rate > 0
-                && abs(clock.position - picture.currentTime().seconds) < 0.4
+        }
+        try await waitUntil {
+            guard let clock = playback.videoClock(for: self.clip.videoId) else { return false }
+            return clock.playing && abs(clock.position - picture.currentTime().seconds) < 0.4
         }
         playback.pause()
         try await waitUntil { picture.rate == 0 && abs(picture.currentTime().seconds - playback.position) < 0.08 }

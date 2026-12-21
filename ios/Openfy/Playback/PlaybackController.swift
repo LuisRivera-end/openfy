@@ -189,7 +189,10 @@ final class PlaybackController: ObservableObject {
     /// must never drive an image from the previous item.
     func videoClock(for id: String) -> (position: Double, playing: Bool, rate: Float)? {
         guard audibleTrack?.videoId == id, musicVideo?.clipID == id else { return nil }
-        if ScreenshotFixtures.active { return (position, false, 1) }
+        // A paused seek has a defined target even before AVFoundation finishes
+        // opening the new item. Pausing during indexed preparation can cancel
+        // that item entirely until play() resumes. Never wait on it to draw a still.
+        if status == .paused || ScreenshotFixtures.active { return (position, false, 1) }
         guard !needsItem, let item = activeDeck.currentItem, item.status == .readyToPlay else { return nil }
         let playing = status == .playing && activeDeck.timeControlStatus == .playing
         let time = activeDeck.currentTime().seconds
@@ -1677,6 +1680,9 @@ final class PlaybackController: ObservableObject {
 
     private func tick(_ time: CMTime, from deck: AVPlayer) {
         guard deck === activeDeck, !needsItem, let item = deck.currentItem, let track = audibleTrack else { return }
+        // A queued zero or a sample from a cancelled seek must not overwrite the
+        // paused position mapped by switchRecording or selected by the user.
+        if musicVideo?.clipID != nil, status == .paused { return }
         // Only retime a running deck. A delayed callback after a stall or screen
         // lock goes straight to the current step, never replaying missed changes.
         if activeTransition == nil, deck.timeControlStatus == .playing,
