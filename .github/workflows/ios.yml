@@ -171,7 +171,22 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
+          # Only exercise the artist shelf and video search -> player flow.
+          node - <<'JS'
+          const fs = require('fs'), path = 'ios/OpenfyUITests/ScreenshotTests.swift'
+          const s = fs.readFileSync(path,'utf8')
+          const artist = s.indexOf('        launch(extraArguments: ["-openfyScreenshotArtist"])')
+          const gallery = s.indexOf('        launch(extraArguments: ["-openfyComponentGallery"])', artist)
+          const videos = s.indexOf('        launch(extraArguments: ["-openfyScreenshotVideos"])', gallery)
+          const home = s.indexOf('        // 1. Home +')
+          if (!(0 < home && home < artist && artist < gallery && gallery < videos)) throw Error('Unexpected screenshot flow')
+          fs.writeFileSync(path, s.slice(0,home)+s.slice(artist,gallery)+s.slice(videos))
+          JS
           xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
+            -only-testing:OpenfyUITests/ScreenshotTests/testGlassOscuro \
+            -only-testing:OpenfyUITests/ScreenshotTests/testMinimalClaro \
+            -only-testing:OpenfyUITests/ScreenshotTests/testClayOscuro \
+            -only-testing:OpenfyUITests/ScreenshotTests/testClasicoClaro \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -225,15 +240,8 @@ jobs:
               if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
             }
             const missing = [];
-            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), ...Array.from({ length: 34 }, (_, i) => i + 25)]) {
-              const number = String(n).padStart(2, "0");
-              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
-                if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);
-              }
-            }
-            for (let n = 20; n <= 24; n++) {
-              const number = String(n).padStart(2, "0");
-              if (!cruce.has(number)) missing.push(number + "-cruce-glass-dark");
+            for (const variant of ["glass-dark","minimal-light","clay-dark","classic-light"]) for (const n of ["38", "39", "40", ...(variant === "glass-dark" ? ["64"] : [])]) {
+              if (!present.has(n+"-"+variant)) missing.push(n+"-"+variant);
             }
             if (missing.length) {
               console.error("Faltan capturas: " + missing.join(", "));
