@@ -23,27 +23,27 @@ export function downloads(root:HTMLElement,adapter:RecapHostAdapter,refresh:()=>
   const progress=get<HTMLProgressElement>('progress')
   const status=get('#saveStatus')
   let abort:AbortController|undefined
-  let pending:{id:string,done:(ok:boolean)=>void}|undefined
-  const confirm=(id:string,ok:boolean)=>{if(pending?.id===id) pending.done(ok)}
+  let pending:{id:string,done:(ok:boolean,reason?:string)=>void}|undefined
+  const confirm=(id:string,ok:boolean,reason?:string)=>{if(pending?.id===id) pending.done(ok,reason)}
 
-  async function save(blob:Blob,filename:string,platform:RecapPlatform,signal:AbortSignal) {
+  async function save(blob:Blob,filename:string,platform:RecapPlatform,signal:AbortSignal,token:string) {
     if(platform==='web'){download(blob,filename);return}
     const step=384*1024
-    const token=Date.now()
     for(let offset=0;offset<blob.size;offset+=step){
       const base64=await blobToBase64(blob.slice(offset,offset+step))
       signal.throwIfAborted()
       const id=token+'-'+offset
       await new Promise<void>((resolve,reject)=>{
-        const timer=setTimeout(()=>confirm(id,false),180000)
-        pending={id,done(ok){clearTimeout(timer);pending=undefined;if(ok)resolve();else reject(Error('save'))}}
+        // The final iOS response waits for the user's choice in the native sheet.
+        const timer=platform==='ios'&&offset+step>=blob.size?undefined:setTimeout(()=>confirm(id,false),180000)
+        pending={id,done(ok,reason){clearTimeout(timer);pending=undefined;if(ok)resolve();else reject(Error(reason||'save'))}}
         adapter.send({protocol:1,type:'shareChunk',requestId:id,filename,offset,last:offset+step>=blob.size,base64})
       })
       progress.value=.9+.1*Math.min(1,(offset+step)/blob.size)
     }
   }
 
-  function open(options:Omit<Job,'signal'|'progress'|'format'|'adapter'>,period:string,english:boolean) {
+  function open(options:Omit<Job,'exportId'|'signal'|'progress'|'format'|'adapter'>,period:string,english:boolean) {
     if(sheet.open)return
     const {parts,index,film,canvas,platform}=options,part=parts[index]!
     const t=(es:string,en:string)=>english?en:es
@@ -85,14 +85,18 @@ export function downloads(root:HTMLElement,adapter:RecapHostAdapter,refresh:()=>
         progress.hidden=false
         status.textContent=t('Preparando ','Preparing ')+label+'…'
         try{
-          const blob=await render({...options,format,adapter,signal,progress:v=>{progress.value=v*.9}})
+          const exportId=String(Date.now())
+          const blob=await render({...options,exportId,format,adapter,signal,progress:v=>{progress.value=v*.9}})
           signal.throwIfAborted()
-          size.textContent=blob.size<1e6?Math.ceil(blob.size/1000)+' KB':(blob.size/1e6).toFixed(1)+' MB'
-          status.textContent=t('Guardando…','Saving…')
-          await save(blob,filename,platform,signal)
-          if(!signal.aborted)status.textContent=t('Archivo preparado · ','File ready · ')+size.textContent
+          // The iOS host still needs to add AAC, so the video blob isn't the final file size.
+          const nativeAudio=platform==='ios'&&(format==='mp4'||full)
+          if(!nativeAudio)size.textContent=blob.size<1e6?Math.ceil(blob.size/1000)+' KB':(blob.size/1e6).toFixed(1)+' MB'
+          status.textContent=nativeAudio?t('Añadiendo música…','Adding music…'):t('Guardando…','Saving…')
+          await save(blob,filename,platform,signal,exportId)
+          if(!signal.aborted)status.textContent=nativeAudio?t('Vídeo con música listo','Video with music ready'):t('Archivo preparado · ','File ready · ')+size.textContent
         }catch(error){
-          if(!signal.aborted)status.textContent=error instanceof Error&&error.message==='audio'
+          if(!signal.aborted)status.textContent=error instanceof Error&&error.message==='cancelled'?''
+            : error instanceof Error&&error.message==='audio'
             ? t('No se pudo leer la música. Comprueba tu conexión o descarga las canciones.','Music unavailable. Check the connection or download the songs.')
             : t('No se pudo guardar este formato en este dispositivo.','Could not save this format on this device.')
         }finally{

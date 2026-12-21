@@ -95,6 +95,7 @@ targets:
         # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.
         NSLocalNetworkUsageDescription: Openfy busca tu PC con Openfy en la red local para sincronizar favoritos y listas.
         NSBonjourServices: [_openfy._tcp]
+        NSPhotoLibraryAddUsageDescription: Openfy guarda las imágenes, los GIF y los vídeos de tu Recap en Fotos cuando tú lo eliges.
         NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
     scheme:
       testTargets: [OpenfyTests]
