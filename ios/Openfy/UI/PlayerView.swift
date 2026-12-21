@@ -110,7 +110,8 @@ struct PlayerView: View {
                         if showingVideo {
                             if showBigPicture {
                                 Color.black
-                            } else if proxy.size.width > proxy.size.height {
+                            } else if proxy.size.width > proxy.size.height || bigPictureHasOverlay {
+                                // A portrait-only sheet must keep its landscape presenter alive during rotation.
                                 BigPictureView(onOpenDetail: onOpenDetail, onDismiss: { dismiss() },
                                                managesOrientation: false,
                                                onOverlayChange: { bigPictureHasOverlay = $0 },
