@@ -562,3 +562,5 @@
 "Personaliza los colores y la apariencia de Openfy." = "Customize Openfy’s colors and appearance.";
 "Añade %@ a esta playlist" = "Adds %@ to this playlist";
 "Se borrarán %lld canciones descargadas del iPhone. Las favoritas y las de tus listas seguirán en tu biblioteca." = "%lld downloaded songs will be deleted from this iPhone. Favorites and songs in your playlists will stay in your library.";
+"Reportar un error" = "Report a bug";
+"Se abrirá un formulario público en GitHub. Necesitas una cuenta. Evita incluir datos personales." = "Opens a public GitHub form. An account is required. Leave out personal information.";

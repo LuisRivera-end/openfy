@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.19.1",
+      "date": "2026-12-21",
+      "summary": "Ahora puedes reportar errores desde Ajustes.",
+      "items": [
+        { "type": "new", "text": "Abre «Reportar un error» para describir el problema en GitHub. Revisa la plataforma, la versión y la compilación antes de publicar el reporte." }
+      ]
+    },
+    {
       "version": "0.19.0",
       "date": "2026-12-20",
       "summary": "Tu Recap se convierte en una historia con la música que escuchaste.",

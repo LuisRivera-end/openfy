@@ -14,6 +14,17 @@ private struct LibraryDocument: FileDocument {
     }
 }
 
+enum BugReport {
+    static func url(version: String, build: String) -> URL {
+        var parts = URLComponents(string: "https://github.com/LuisRivera-end/openfy/issues/new")!
+        parts.queryItems = [
+            URLQueryItem(name: "template", value: "bug.yml"),
+            URLQueryItem(name: "environment", value: "iOS · Openfy \(version) (\(build))")
+        ]
+        return parts.url!
+    }
+}
+
 /// Settings screen showing offline storage usage, bulk clear action, and app version info.
 struct SettingsView: View {
     /// Switches to the Search tab (used by the Spotify import's "Buscar manualmente").
@@ -205,6 +216,11 @@ struct SettingsView: View {
                 }
 
                 settingsSection("Acerca de") {
+                    Link(destination: BugReport.url(version: appVersion, build: buildNumber)) {
+                        settingsRow("Reportar un error", description: "Se abrirá un formulario público en GitHub. Necesitas una cuenta. Evita incluir datos personales.",
+                                    icon: "ladybug", showsChevron: false)
+                    }
+                    .accessibilityIdentifier("openfy.settings.bugReport")
                     Button { showAudioTest = true } label: {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
                     }
