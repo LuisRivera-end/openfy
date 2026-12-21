@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -90,7 +91,7 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
         job = scope.launch {
             try {
                 val result = identifyFirst(microphoneSnapshots()) {
-                    if (it.size == MAX_SAMPLES) state = RecognitionState.Matching
+                    if (it.size > MAX_SAMPLES - CHUNK) state = RecognitionState.Matching
                     RecognitionClient.identify(vm.app, it)
                 }
                 ensureActive()
@@ -255,7 +256,7 @@ internal fun RecognitionContent(
                     }
                     TextButton({ onAdd(song) }, Modifier.weight(1f)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.PlaylistAdd, null, tint = colors.text)
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = colors.text)
                             Text("Añadir a lista", color = colors.text)
                         }
                     }

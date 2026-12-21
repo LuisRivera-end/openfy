@@ -43,6 +43,13 @@ class RecognitionTest {
         assertEquals(listOf(2, 4, 6, 8, 10, 12), requests)
     }
 
+    @Test fun finalWindowCanBeShortenedByInputLatency() = runBlocking {
+        val snapshots = flowOf(ShortArray(160000), ShortArray(189200))
+        val counts = mutableListOf<Int>()
+        assertNull(identifyFirst(snapshots) { counts += it.size; null })
+        assertEquals(listOf(160000, 189200), counts)
+    }
+
     @Test fun cancellationReleasesProducer() = runBlocking {
         var released = false
         val waiting = CompletableDeferred<Unit>()

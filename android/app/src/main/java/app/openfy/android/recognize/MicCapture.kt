@@ -26,8 +26,9 @@ internal fun microphoneSnapshots() = channelFlow {
     } catch (_: Exception) { throw MicrophoneError() }
     try {
         if (record.state != AudioRecord.STATE_INITIALIZED) throw MicrophoneError()
+        // Allow for the last read and the system's stop/release latency.
+        val deadline = SystemClock.elapsedRealtime() + 11_900
         record.startRecording()
-        val deadline = SystemClock.elapsedRealtime() + 12_000
         val samples = ShortArray(MAX_SAMPLES)
         var count = 0
         var next = CHUNK
@@ -43,6 +44,7 @@ internal fun microphoneSnapshots() = channelFlow {
             }
         }
         if (count < CHUNK) throw MicrophoneError()
+        if (count in (MAX_SAMPLES - CHUNK + 1) until MAX_SAMPLES) trySend(samples.copyOf(count))
     } catch (_: IllegalStateException) {
         currentCoroutineContext().ensureActive()
         throw MicrophoneError()

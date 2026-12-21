@@ -61,6 +61,6 @@ internal suspend fun identifyFirst(
     samples: Flow<ShortArray>,
     identify: suspend (ShortArray) -> IdentifiedTrack?
 ): IdentifiedTrack? = samples.mapNotNull {
-    require(it.size in CHUNK..MAX_SAMPLES && it.size % CHUNK == 0)
+    require(it.size in CHUNK..MAX_SAMPLES && (it.size % CHUNK == 0 || it.size > MAX_SAMPLES - CHUNK))
     identify(it)
 }.firstOrNull()
