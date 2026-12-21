@@ -25,7 +25,6 @@ struct RootView: View {
     @State private var libraryPath = NavigationPath()
     @State private var downloadsPath = NavigationPath()
     @State private var dockState = OpenfyDockState()
-    @State private var headerCompactByTab: [OpenfyTab: Bool] = [:]
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
@@ -212,7 +211,6 @@ struct RootView: View {
                         OpenfyPageHeader(
                             tab: tab,
                             title: "Ajustes",
-                            isCompact: false,
                             backAction: { popTop(in: tab) }
                         )
                     }
@@ -229,14 +227,8 @@ struct RootView: View {
         isRootVisible: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let observer = OpenfyScrollObserver(
-            isActive: isRootVisible,
-            page: dockState.root(for: tab)
-        ) { headerCompact in
-            if headerCompactByTab[tab, default: false] != headerCompact {
-                headerCompactByTab[tab] = headerCompact
-            }
-        }
+        let page = dockState.root(for: tab)
+        let observer = OpenfyScrollObserver(isActive: isRootVisible, page: page)
 
         // Each root uses the same header and hides the system navigation bar.
         content()
@@ -245,7 +237,7 @@ struct RootView: View {
                 OpenfyPageHeader(
                     tab: tab,
                     title: AppearancePreferences.localized(tab.title, locale: locale),
-                    isCompact: headerCompactByTab[tab, default: false],
+                    page: page,
                     onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )
             }
@@ -294,7 +286,6 @@ struct RootView: View {
     private func resetTab(_ tab: OpenfyTab) {
         popAll(in: tab)
         dockState.resetRoot(for: tab)
-        headerCompactByTab[tab] = false
     }
 
     private func push(_ destination: some Hashable, in tab: OpenfyTab) {

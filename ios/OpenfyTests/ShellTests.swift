@@ -281,6 +281,20 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(page.compact)
     }
 
+    @MainActor
+    func testHeaderTracksScrollInBothDirectionsWithoutChangingOtherTabs() {
+        let dock = OpenfyDockState()
+        let page = dock.root(for: .home)
+        for offset in [-4, 0, 6, 12, 23, 24, 25, 23, 12, 6, 0, 48] {
+            page.scroll.update(scrollOffset: CGFloat(offset))
+            page.publishScroll()
+            XCTAssertEqual(page.headerProgress, CGFloat(min(24, max(0, offset))) / 24)
+            XCTAssertEqual(dock.root(for: .search).headerProgress, 0)
+        }
+        dock.resetRoot(for: .home)
+        XCTAssertEqual(page.headerProgress, 0)
+    }
+
     func testScrollStateCompactsOnScrollDownAndExpandsOnScrollUpOrTop() {
         var state = OpenfyShellScrollState()
         XCTAssertFalse(state.isTabBarCompact)
