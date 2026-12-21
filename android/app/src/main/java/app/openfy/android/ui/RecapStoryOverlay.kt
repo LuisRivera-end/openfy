@@ -89,6 +89,10 @@ private class RecapJsBridge(
     }
 }
 
+private fun WebView.attachRecapBridge(bridge: RecapJsBridge) {
+    addJavascriptInterface(bridge, RECAP_JS_INTERFACE_NAME)
+}
+
 private class RecapWebViewHolder {
     var webView: WebView? = null
     private var destroyed = false
@@ -466,7 +470,7 @@ internal fun RecapStoryOverlay(
                             request: WebResourceRequest,
                         ): Boolean = true
                     }
-                    addJavascriptInterface(jsBridge, RECAP_JS_INTERFACE_NAME)
+                    attachRecapBridge(jsBridge)
                     loadUrl(RECAP_ENTRY_URL)
                 }
             },
