@@ -733,6 +733,8 @@ final class ScreenshotTests: XCTestCase {
             dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.12)
         }
         if visibleArtistClip() {
+            XCTAssertTrue(artistClip.label.contains("2,4 M de vistas"))
+            XCTAssertTrue(artistClip.label.contains("4:08"))
             shot("39-artista-videos", anchor: artistClip)
         } else {
             failRequired("El carrusel de vídeos no quedó visible en la página de artista")
@@ -793,12 +795,28 @@ final class ScreenshotTests: XCTestCase {
                tapLabel("Buscar The Weeknd") {
                 let clip = app.buttons["openfy.search.video.4NRXx6U8ABQ"]
                 if waitUntil({ videos.exists && videos.isSelected && clip.exists && clip.isHittable }) {
+                    XCTAssertTrue(clip.label.contains("The Weeknd · 12 M de vistas"))
+                    XCTAssertTrue(clip.label.contains("3:30"))
                     shot("38-buscar-videos", anchor: clip)
                     if tap(clip, named: "Blinding Lights en Vídeos") {
                         let frame = app.descendants(matching: .any).matching(identifier: "openfy.video.playing").firstMatch
                         if waitUntil(timeout: 20, { frame.exists && !frame.frame.isEmpty }) {
                             shot("40-reproductor-video", anchor: frame)
                             requireWithinWidth(frame, named: "Fotograma del vídeo")
+                            XCTAssertEqual(frame.frame.width, app.windows.firstMatch.frame.width, accuracy: 2)
+                            XCTAssertEqual(frame.frame.height, frame.frame.width * 9 / 16, accuracy: 2)
+                            if theme == "glass", mode == "dark" {
+                                defer { XCUIDevice.shared.orientation = .portrait }
+                                XCUIDevice.shared.orientation = .landscapeLeft
+                                XCTAssertTrue(waitUntil(timeout: 20) {
+                                    let bounds = app.windows.firstMatch.frame
+                                    return bounds.width > bounds.height && frame.exists
+                                        && frame.frame.width >= bounds.width - 2 && frame.frame.height >= bounds.height - 2
+                                })
+                                shot("64-video-horizontal", anchor: frame)
+                                XCTAssertTrue(app.buttons["openfy.video.toggle"].isHittable)
+                                XCTAssertTrue(app.buttons["openfy.bigPicture.queue"].isHittable)
+                            }
                         } else {
                             failRequired("El vídeo elegido no mostró su primer fotograma")
                         }

@@ -169,7 +169,7 @@ final class ScreenshotFixtures {
         let profile = makeWideArtistProfile()
         let searchVideos = [
             YouTubeSong(videoId: "4NRXx6U8ABQ", title: "Blinding Lights", artists: ["The Weeknd"],
-                        artwork: wideBannerURL, duration: 210, videoType: "OMV"),
+                        artwork: wideBannerURL, duration: 210, videoType: "OMV", views: "12 M de vistas"),
             YouTubeSong(videoId: "34Na4j8AVgA", title: "Starboy", artists: ["The Weeknd", "Daft Punk"],
                         artwork: wideAlbumCoverURL, duration: 230, videoType: "OMV"),
             YouTubeSong(videoId: "XXYlFuWEuKI", title: "Save Your Tears", artists: ["The Weeknd"],
@@ -212,7 +212,9 @@ final class ScreenshotFixtures {
                           : { videos: clips.slice(0, 3), nextCursor: "more" };
                       },
                       artistVideos: async function(p) {
-                        const videos = p.id === profile.id ? profile.topSongs.map(song => ({ ...song, videoType: "OMV" })) : [];
+                        const videos = p.id === profile.id ? profile.topSongs.map(song => ({
+                          ...song, videoType: "OMV", views: "2,4 M de vistas"
+                        })) : [];
                         return { videos, nextCursor: null };
                       },
                       album: async function() { return \(albumJSON); },

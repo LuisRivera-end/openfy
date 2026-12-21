@@ -17,6 +17,8 @@ struct BigPictureView: View {
     var managesOrientation: Bool = true
     /// Reports modal overlay presentation state so hosts that own orientation can coordinate rotation locks.
     var onOverlayChange: ((Bool) -> Void)? = nil
+    /// Landscape video opened by rotating the regular player.
+    var inlineVideo = false
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
     private var isVideoMode: Bool { musicVideo.isEnabled && playback.current?.source == "youtube" }
 
@@ -116,6 +118,10 @@ struct BigPictureView: View {
 
     private var effectiveIdle: Bool {
         guard !hasPresentedOverlay, !UIAccessibility.isVoiceOverRunning else { return false }
+        if isVideoMode {
+            return MusicVideoSync.controlsHidden(overlay: true, idle: isIdle,
+                                                 playing: playback.isPlaying, queueOpen: showQueueSheet)
+        }
         return isIdle
     }
 
@@ -145,7 +151,7 @@ struct BigPictureView: View {
     }
 
     private var idleTaskKey: String {
-        "\(activityToken)-\(hasPresentedOverlay)-\(scenePhase == .active)-\(isIdle)"
+        "\(activityToken)-\(hasPresentedOverlay)-\(scenePhase == .active)-\(isIdle)-\(isVideoMode)-\(isVideoMode && playback.isPlaying)"
     }
 
     var body: some View {
@@ -188,6 +194,7 @@ struct BigPictureView: View {
             syncClockAnchor(position: newPosition)
         }
         .onChange(of: playback.status) { _, _ in
+            if isVideoMode { bumpControlsActivity() }
             syncClockAnchor(position: playback.position)
             updateScreenAwake()
         }
@@ -218,7 +225,12 @@ struct BigPictureView: View {
                   scenePhase == .active,
                   !UIAccessibility.isVoiceOverRunning else { return }
             do {
-                try await Task.sleep(for: .seconds(Self.idleHideDelaySeconds))
+                if isVideoMode {
+                    guard playback.isPlaying else { return }
+                    try await Task.sleep(for: .milliseconds(MusicVideoSync.hideControlsMs))
+                } else {
+                    try await Task.sleep(for: .seconds(Self.idleHideDelaySeconds))
+                }
             } catch {
                 return
             }
@@ -305,7 +317,9 @@ struct BigPictureView: View {
             let isLandscape = size.width > size.height
             let idle = effectiveIdle
 
-            if let track = playback.current {
+            if isVideoMode, let track = playback.current {
+                fullscreenVideo(track, landscape: isLandscape, idle: idle)
+            } else if let track = playback.current {
                 let target = actionTarget(track)
                 let lines = resolvedSyncedLines
                 let hasSynced = lines != nil
@@ -389,12 +403,12 @@ struct BigPictureView: View {
                                 track: track,
                                 idle: idle,
                                 isLandscape: isLandscape,
-                                hasScenesLyrics: isScenes && hasSynced && !isVideoMode
+                                hasScenesLyrics: isScenes && hasSynced
                             )
                         }
                         .padding(.bottom, isLandscape ? 6 : 12)
 
-                        if let nextItem = previewNextItem(livePos: livePos), !isVideoMode {
+                        if let nextItem = previewNextItem(livePos: livePos) {
                             VStack {
                                 Spacer(minLength: 0)
                                 HStack {
@@ -429,6 +443,43 @@ struct BigPictureView: View {
         }
     }
 
+    private func fullscreenVideo(_ track: Track, landscape: Bool, idle: Bool) -> some View {
+        ZStack {
+            MusicVideoStage(captionInset: idle ? 24 : (landscape ? 134 : 164))
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { toggleIdleControls() }
+                .gesture(dismissDragGesture)
+
+            if !idle {
+                VStack(spacing: 0) {
+                    topBar(idle: false)
+                        .padding(.horizontal, OpenfyLayout.gutter)
+                        .padding(.top, 6)
+                        .padding(.bottom, 28)
+                        .background {
+                            LinearGradient(colors: [.black.opacity(0.88), .clear], startPoint: .top, endPoint: .bottom)
+                                .ignoresSafeArea()
+                        }
+                    Spacer(minLength: 0)
+                    bottomDock(track: track, idle: false, isLandscape: landscape, hasScenesLyrics: false)
+                        .padding(.top, 24)
+                        .padding(.bottom, 8)
+                        .background {
+                            LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                                .ignoresSafeArea()
+                        }
+                }
+                .transition(allowMotion ? .opacity : .identity)
+            }
+        }
+        .offset(y: dragDismissOffset)
+        .foregroundStyle(playerColors.text)
+        .environment(\.openfyColors, playerColors)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("openfy.bigPicture")
+    }
+
     private var emptyStage: some View {
         ZStack {
             playerColors.scrim.ignoresSafeArea()
@@ -455,9 +506,7 @@ struct BigPictureView: View {
         palette: ScenesPalette,
         scenesAnimating: Bool
     ) -> some View {
-        if isVideoMode {
-            playerColors.scrim
-        } else if isScenes {
+        if isScenes {
             BigPictureScenesBackground(
                 artwork: track.artwork,
                 scene: currentSection.scene,
@@ -486,24 +535,35 @@ struct BigPictureView: View {
                     Button {
                         closeBigPicture()
                     } label: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        Image(systemName: inlineVideo ? "chevron.down" : "arrow.down.right.and.arrow.up.left")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(playerColors.text)
                             .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                             .contentShape(Circle())
                     }
                     .buttonStyle(OpenfyPressButtonStyle())
-                    .accessibilityLabel("Salir de Big Picture")
+                    .accessibilityLabel(inlineVideo ? "Cerrar reproductor" : "Salir de Big Picture")
                     .accessibilityIdentifier("openfy.bigPicture.exit")
 
+                    if isVideoMode, let track = playback.current {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title).openfyFont(.titleSmall)
+                            Text(track.artistLine).openfyFont(.bodySmall).foregroundStyle(.white.opacity(0.8))
+                        }
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                        MusicVideoToggle()
+                        MusicVideoToggle(compact: isVideoMode)
                             .onChange(of: musicVideo.isEnabled) { _, _ in bumpControlsActivity() }
                     }
                     Spacer(minLength: 0)
 
                     HStack(spacing: 4) {
-                        if !isVideoMode {
+                        if isVideoMode {
+                            VideoCaptionsButton()
+                                .simultaneousGesture(TapGesture().onEnded { bumpControlsActivity() })
+                        } else {
                             styleToggleButton
                         }
 
@@ -586,12 +646,7 @@ struct BigPictureView: View {
         scenesReducedWords: Bool,
         size: CGSize
     ) -> some View {
-        if isVideoMode {
-            MusicVideoStage()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { toggleIdleControls() }
-        } else if isScenes, (lines != nil || isLyricsLoading) {
+        if isScenes, (lines != nil || isLyricsLoading) {
             // Scenes style with synced lyrics (or while lyrics are resolving): kinetic stack + compact song block.
             VStack(spacing: 6) {
                 if lines != nil {
@@ -957,14 +1012,15 @@ struct BigPictureView: View {
                     .id(track.songId)
 
                     transportRow(playButtonSize: isLandscape ? 50 : 58)
+                        .frame(maxWidth: 500)
                 }
-                .frame(maxWidth: 500)
+                .frame(maxWidth: isVideoMode ? .infinity : 500)
                 .padding(.horizontal, OpenfyLayout.gutter)
                 .transition(allowMotion ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: dockHeight)
+        .frame(height: isVideoMode ? nil : dockHeight)
         .clipped()
         .animation(allowMotion ? .easeInOut(duration: 0.28) : nil, value: idle)
     }
@@ -1074,6 +1130,7 @@ struct BigPictureView: View {
 
     private func toggleIdleControls() {
         guard !ScreenshotFixtures.active, !hasPresentedOverlay else { return }
+        if isVideoMode && !playback.isPlaying { return }
         if UIAccessibility.isVoiceOverRunning {
             isIdle = false
             return

@@ -11,6 +11,7 @@ final class MusicVideoPlayer: ObservableObject {
 
     let catalog: Catalog
     @Published private(set) var isEnabled = false
+    @Published var captionsEnabled = false
     @Published private(set) var presentationID = UUID()
     @Published private(set) var network: NetworkState = .checking
     @Published private(set) var allowsCellular: Bool

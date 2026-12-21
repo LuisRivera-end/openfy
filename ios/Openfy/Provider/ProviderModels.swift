@@ -20,10 +20,11 @@ struct YouTubeSong: Codable, Hashable, Identifiable, Sendable {
     let albumId: String?
     let videoType: String?
     let trackNumber: Int?
+    let views: String?
 
     init(videoId: String, title: String, artists: [String], album: String? = nil, artwork: String? = nil,
          duration: Double? = nil, artistRefs: [YouTubeArtistRef]? = nil, albumId: String? = nil, videoType: String? = nil,
-         trackNumber: Int? = nil) {
+         trackNumber: Int? = nil, views: String? = nil) {
         self.videoId = videoId
         self.title = title
         self.artists = artists
@@ -34,6 +35,7 @@ struct YouTubeSong: Codable, Hashable, Identifiable, Sendable {
         self.albumId = albumId
         self.videoType = videoType
         self.trackNumber = trackNumber
+        self.views = views
     }
 }
 
