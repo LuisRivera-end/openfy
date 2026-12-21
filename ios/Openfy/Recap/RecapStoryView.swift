@@ -391,12 +391,12 @@ struct RecapStoryView: View {
     }
 
     private func configureAudioIfNeeded() {
-        guard !checkMode, audioPlayer == nil else { return }
+        guard audioPlayer == nil else { return }
         audioPlayer = RecapAudioPlayer(
             library: library,
             downloads: downloads,
             initialMuted: isMuted,
-            disabled: false,
+            disabled: checkMode,
             mainPlayback: playback
         )
     }
