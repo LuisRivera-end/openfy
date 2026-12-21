@@ -179,6 +179,7 @@ struct PlayerView: View {
             )
             .toolbar(.hidden, for: .navigationBar)
         }
+        .backSwipe(enabled: !showBigPicture && !bigPictureHasOverlay) { dismiss() }
         .sheet(isPresented: $showOptionsMenu, onDismiss: performPendingSheetAction) {
             if let track = playback.current {
                 optionsSheet(track: track, target: actionTarget(track))
@@ -250,6 +251,7 @@ struct PlayerView: View {
                 onOverlayChange: { bigPictureHasOverlay = $0 }
             )
             .environment(\.openfyColors, colors)
+            .backSwipe(enabled: !bigPictureHasOverlay) { showBigPicture = false }
         }
         .onAppear {
             if initialBigPicture {

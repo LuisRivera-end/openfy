@@ -216,6 +216,7 @@ struct RootView: View {
                             backAction: { popTop(in: tab) }
                         )
                     }
+                    .backSwipe { popTop(in: tab) }
                 }
             }
         }

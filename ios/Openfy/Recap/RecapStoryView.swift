@@ -155,6 +155,7 @@ struct RecapStoryView: View {
                 edgeAccessibilityControls
             }
         }
+        .backSwipe(enabled: !sharePaused) { closeStory() }
         .task(id: isReady) {
             guard isReady, !checkMode, NetworkReachability.shared.isOnline else { return }
             var copy = summary

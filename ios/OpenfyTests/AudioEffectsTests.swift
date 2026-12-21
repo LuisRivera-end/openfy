@@ -222,6 +222,27 @@ final class AudioEffectsTests: XCTestCase {
         XCTAssertEqual(restored.preamp, 0)
     }
 
+    func testIncomingSignalSurvivesBassResetAndEightSecondsOfRecovery() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+        buffer.frameLength = 4800
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        let tap = AudioEffectsTap()
+        tap.prepare(format.streamDescription.pointee)
+        let tone = (0..<4800).map { Float(0.2 * sin(Double($0) * .pi / 24)) }
+        for block in 0..<170 {
+            var parameters = SIMD16<Float>.zero
+            if block < 80 {
+                parameters[13] = MixTransitionEvaluator.bassGains(progress: Double(block) / 80).incoming
+            }
+            tap.publish(parameters)
+            tone.withUnsafeBufferPointer { samples.update(from: $0.baseAddress!, count: 4800) }
+            tap.process(buffer.mutableAudioBufferList, frames: 4800)
+            let peak = (0..<4800).reduce(Float.zero) { max($0, abs(samples[$1])) }
+            XCTAssertGreaterThan(peak, 0.1, "Silent incoming block \(block)")
+        }
+    }
+
     func testBassShelfWithUserEffectsDisabledAndReturnToBypass() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
