@@ -145,6 +145,7 @@ final class SongScrollTests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -160, dy: 3)),
                     withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(song.waitForNonExistence(timeout: 4))
+        drag(try visibleSong(), dy: -90)
         XCTAssertEqual(mini.label, original)
     }
 }
