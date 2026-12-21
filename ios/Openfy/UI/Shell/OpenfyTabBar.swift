@@ -110,7 +110,7 @@ struct OpenfyTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mostrar pestañas")
-                .accessibilityValue(selectedTab.title)
+                .accessibilityValue(Text(LocalizedStringKey(selectedTab.title)))
                 .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
             } else {
                 expandedTabs
@@ -186,7 +186,7 @@ struct OpenfyTabBar: View {
                     .imageScale(.medium)
 
                 if showsLabels {
-                    Text(tab.title)
+                    Text(LocalizedStringKey(tab.title))
                         .appFont(.caption2.weight(highlighted ? .semibold : .medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -199,7 +199,7 @@ struct OpenfyTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.title)
+        .accessibilityLabel(Text(LocalizedStringKey(tab.title)))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(tab.accessibilityIdentifier)
     }

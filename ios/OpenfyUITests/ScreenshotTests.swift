@@ -53,6 +53,8 @@ final class ScreenshotTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        XCTAssertEqual(tab.label, english ? "Search" : "Buscar")
+        XCTAssertTrue(app.staticTexts[english ? "Recent searches" : "Búsquedas recientes"].waitForExistence(timeout: 5))
         XCTAssertEqual(mic.label, english ? "Recognize song" : "Reconocer canción")
         capture(english ? "65-search-microphone-classic-dark" : "63-buscar-microfono-classic-dark")
         mic.tap()

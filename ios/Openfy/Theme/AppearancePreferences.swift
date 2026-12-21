@@ -14,6 +14,14 @@ enum AppearancePreferences {
         }
     }
 
+    // UIKit and controls with String parameters do not resolve SwiftUI environment keys.
+    static func localized(_ key: String, locale: Locale) -> String {
+        let language = locale.language.languageCode?.identifier
+        let bundle = language.flatMap { Bundle.main.url(forResource: $0, withExtension: "lproj") }
+            .flatMap { Bundle(url: $0) } ?? .main
+        return bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
     static func iconName(_ value: String, isClassicTheme: Bool) -> String? {
         switch value {
         case "lilac": return "OpenfyLilac"

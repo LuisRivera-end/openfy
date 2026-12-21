@@ -594,6 +594,9 @@
 "La canción ya no está disponible." = "La canción ya no está disponible.";
 "No se pudieron actualizar las favoritas." = "No se pudieron actualizar las favoritas.";
 
+"Vídeos" = "Vídeos";
+"search.clearRecent" = "Borrar";
+
 /* Song recognition */
 "Reconocer canción" = "Reconocer canción";
 "Escuchando…" = "Escuchando…";

@@ -11,6 +11,7 @@ struct SearchView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
 
     @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var browsingVideos = false
@@ -18,6 +19,10 @@ struct SearchView: View {
     @StateObject private var recognition = RecognitionModel()
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
+
+    private func translated(_ key: String) -> String {
+        AppearancePreferences.localized(key, locale: locale)
+    }
 
     private var horizontalPadding: CGFloat {
         Theme.Spacing.md
@@ -40,7 +45,7 @@ struct SearchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                OpenfySearchField(text: $search.query, placeholder: "¿Qué quieres escuchar?", identifier: "openfy.search.field", onSubmit: { search.submit() })
+                OpenfySearchField(text: $search.query, placeholder: translated("¿Qué quieres escuchar?"), identifier: "openfy.search.field", onSubmit: { search.submit() })
                     .frame(height: searchHeight)
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -82,7 +87,7 @@ struct SearchView: View {
                 HStack(spacing: Theme.Spacing.xs) {
                     ForEach(SearchModel.Kind.allCases) { kind in
                         OpenfyPill(
-                            kind.title,
+                            translated(kind.title),
                             variant: .filter(isSelected: !browsingVideos && search.kind == kind)
                         ) {
                             browsingVideos = false
@@ -97,7 +102,7 @@ struct SearchView: View {
                             }
                         }
                     }
-                    OpenfyPill("Vídeos", variant: .filter(isSelected: browsingVideos)) {
+                    OpenfyPill(translated("Vídeos"), variant: .filter(isSelected: browsingVideos)) {
                         browsingVideos = true
                         if reduceMotion {
                             proxy.scrollTo("openfy.search.videos", anchor: .trailing)
@@ -189,8 +194,8 @@ struct SearchView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     OpenfySectionHeader(
-                        "Búsquedas recientes",
-                        action: .custom(title: "Borrar") {
+                        translated("Búsquedas recientes"),
+                        action: .custom(title: translated("search.clearRecent")) {
                             search.recentSearches.clear()
                         }
                     )
@@ -278,7 +283,7 @@ struct SearchView: View {
         let usesFramedContainer = colors.style == .glass || colors.style == .clay
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            OpenfySectionHeader("Sugerencias")
+            OpenfySectionHeader(translated("Sugerencias"))
                 .padding(.horizontal, horizontalPadding)
 
             let list = VStack(spacing: 0) {
@@ -349,7 +354,7 @@ struct SearchView: View {
         if search.topResult != nil || (search.isAnySectionLoading && !search.isRefreshingPreview)
             || search.allSectionsEmpty || search.submittedQuery.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                OpenfySectionHeader("Resultado más relevante")
+                OpenfySectionHeader(translated("Resultado más relevante"))
                     .padding(.horizontal, horizontalPadding)
 
                 if let top = search.topResult {
@@ -467,8 +472,8 @@ struct SearchView: View {
     private var songsPreviewSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             OpenfySectionHeader(
-                "Canciones",
-                action: search.songs.isEmpty ? nil : .seeAll(title: "Ver todas") {
+                translated("Canciones"),
+                action: search.songs.isEmpty ? nil : .seeAll(title: translated("Ver todas")) {
                     search.openCategory(.songs)
                 }
             )
@@ -515,8 +520,8 @@ struct SearchView: View {
     private var artistsPreviewSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             OpenfySectionHeader(
-                "Artistas",
-                action: search.artists.isEmpty ? nil : .seeAll(title: "Ver todos") {
+                translated("Artistas"),
+                action: search.artists.isEmpty ? nil : .seeAll(title: translated("Ver todos")) {
                     search.openCategory(.artists)
                 }
             )
@@ -551,8 +556,8 @@ struct SearchView: View {
     private var albumsPreviewSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             OpenfySectionHeader(
-                "Álbumes",
-                action: search.albums.isEmpty ? nil : .seeAll(title: "Ver todos") {
+                translated("Álbumes"),
+                action: search.albums.isEmpty ? nil : .seeAll(title: translated("Ver todos")) {
                     search.openCategory(.albums)
                 }
             )
@@ -1186,6 +1191,7 @@ struct OpenfySearchField: UIViewRepresentable {
 
     func updateUIView(_ bar: UISearchBar, context: Context) {
         context.coordinator.parent = self
+        bar.searchTextField.accessibilityLabel = placeholder
         let base = AppearancePreferences.uiFont(context.environment.openfyFontChoice, size: 17, weight: .regular)
         let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: base, compatibleWith: bar.traitCollection)
         if bar.searchTextField.font != font || bar.searchTextField.attributedPlaceholder?.string != placeholder {

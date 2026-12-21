@@ -15,6 +15,7 @@ struct RootView: View {
     @EnvironmentObject private var themeStore: ThemeStore
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
+    @Environment(\.locale) private var locale
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -242,7 +243,7 @@ struct RootView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 OpenfyPageHeader(
                     tab: tab,
-                    title: tab.title,
+                    title: AppearancePreferences.localized(tab.title, locale: locale),
                     isCompact: headerCompactByTab[tab, default: false],
                     onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )

@@ -42,6 +42,8 @@ final class LocalizationResourceTests: XCTestCase {
             XCTAssertEqual(english[key], value, key)
             XCTAssertEqual(spanish[key], key, key)
         }
+        XCTAssertEqual(AppearancePreferences.localized("Buscar", locale: Locale(identifier: "en-US")), "Search")
+        XCTAssertEqual(AppearancePreferences.localized("Buscar", locale: Locale(identifier: "es-MX")), "Buscar")
         let format = try XCTUnwrap(english["player.mix.a11yTracks"])
         XCTAssertEqual(String(format: format, "A", "B"), "from A to B")
         XCTAssertEqual(spanish["player.mix.a11yTracks"], "de %1$@ a %2$@")
