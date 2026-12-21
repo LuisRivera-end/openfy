@@ -20,6 +20,24 @@ final class ScreenshotTests: XCTestCase {
         static let miniPlayer = "openfy.shell.miniPlayer"
     }
 
+    func testHeaderScroll() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyTheme", "glass", "-openfyMode", "dark", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+        let gear = app.buttons[ShellID.homeSettings]
+        XCTAssertTrue(gear.waitForExistence(timeout: 15))
+        for name in ["01-inicio", "02-compacto", "03-regreso"] {
+            sleep(1)
+            XCTAssertTrue(gear.isHittable)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name + "-glass-dark"
+            shot.lifetime = .keepAlways
+            add(shot)
+            if name == "01-inicio" { app.swipeUp() }
+            if name == "02-compacto" { app.swipeDown() }
+        }
+    }
+
     func testClasicoClaro() { captureAll(theme: "classic", mode: "light") }
     func testClasicoOscuro() { captureAll(theme: "classic", mode: "dark") }
     func testGlassClaro() { captureAll(theme: "glass", mode: "light") }
