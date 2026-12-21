@@ -250,7 +250,9 @@ struct CollectionSwipeRow<Content: View>: View {
         if state == .ended {
             panDrag = CollectionSwipeDrag()
             guard isEnabled, let action = drag.decision, action.isArmed else { return }
-            perform(direction: action.direction)
+            // Removing a favorite or playlist entry destroys the recognizer's
+            // own row. Let UIKit finish delivering the ending touch first.
+            DispatchQueue.main.async { perform(direction: action.direction) }
         } else {
             panDrag = drag
         }
