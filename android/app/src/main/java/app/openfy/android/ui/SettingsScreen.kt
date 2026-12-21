@@ -1846,8 +1846,8 @@ private fun StorageSettingsPage(
         item(key = "storage:card") {
             SettingsSectionCard(colors) {
                 Text(strings.t("android.settings.storageDesc"), color = colors.textMuted, style = typography.bodyMedium)
-                Text("Openfy para Android · GPLv3 · SongRec · YouTube.js · QuickJS-KT · AndroidX Media3", style = typography.bodySmall, color = colors.textMuted)
-                Text("Al reconocer música se envía a Shazam una huella y un identificador de instalación. El audio se descarta.", style = typography.bodySmall, color = colors.textMuted)
+                Text(strings.t("android.recognition.credits"), style = typography.bodySmall, color = colors.textMuted)
+                Text(strings.t("android.recognition.notice"), style = typography.bodySmall, color = colors.textMuted)
                 TextButton(onClick = { licenses = true }) { Text(strings.t("android.settings.openSourceLicenses")) }
             }
         }

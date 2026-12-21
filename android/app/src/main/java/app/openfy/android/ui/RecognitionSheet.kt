@@ -5,7 +5,6 @@ package app.openfy.android.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.core.net.toUri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,7 +46,7 @@ internal sealed interface RecognitionState {
     data object Matching : RecognitionState
     data class Found(val song: Song) : RecognitionState
     data class Review(val songs: List<Song>) : RecognitionState
-    data class Failure(val reason: String) : RecognitionState
+    data class Failure(val messageKey: String) : RecognitionState
 }
 
 private suspend fun match(vm: OpenfyViewModel, track: IdentifiedTrack): RecognitionState {
@@ -56,7 +56,7 @@ private suspend fun match(vm: OpenfyViewModel, track: IdentifiedTrack): Recognit
         "review" -> RecognitionState.Review(result.getValue("candidates").jsonArray.take(3).map {
             OpenfyViewModel.remoteSong(it.jsonObject)
         })
-        else -> RecognitionState.Failure("Sin coincidencia en YouTube Music")
+        else -> RecognitionState.Failure("android.recognition.unmatched")
     }
 }
 
@@ -87,7 +87,7 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
             restore = null
             if (state == RecognitionState.Listening || state == RecognitionState.Matching) {
                 job?.cancel()
-                state = RecognitionState.Failure("Se interrumpió el reconocimiento.")
+                state = RecognitionState.Failure("android.recognition.interrupted")
             }
         }
         state = RecognitionState.Listening
@@ -100,7 +100,7 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
                 ensureActive()
                 track = result
                 if (result == null) {
-                    state = RecognitionState.Failure("No encontramos la canción")
+                    state = RecognitionState.Failure("android.recognition.missing")
                 } else {
                     state = RecognitionState.Matching
                     val found = match(vm, result)
@@ -113,10 +113,10 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
                 ensureActive()
                 state = when (e) {
                     is SecurityException -> RecognitionState.Denied
-                    is ServiceLimit -> RecognitionState.Failure("Se alcanzó el límite de consultas. Inténtalo más tarde.")
-                    is MicrophoneError -> RecognitionState.Failure("No se pudo usar el micrófono.")
-                    else -> RecognitionState.Failure(if (track == null) "No se pudo conectar con el servicio de reconocimiento."
-                        else "No se pudo buscar la canción en YouTube Music.")
+                    is ServiceLimit -> RecognitionState.Failure("android.recognition.limited")
+                    is MicrophoneError -> RecognitionState.Failure("android.recognition.microphone")
+                    else -> RecognitionState.Failure(if (track == null) "android.recognition.network"
+                        else "android.recognition.catalog")
                 }
             }
         }
@@ -189,41 +189,42 @@ internal fun RecognitionContent(
     onSelect: (Song) -> Unit, onPlay: (Song) -> Unit, onFavorite: (Song) -> Unit, onAdd: (Song) -> Unit
 ) {
     val colors = OpenfyTheme.colors
+    val strings = LocalStrings.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(48.dp))
-            Text("Reconocer canción", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Cerrar") }
+            Text(strings.t("android.recognition.title"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, strings.t("common.close")) }
         }
         when (state) {
             RecognitionState.Permission, RecognitionState.Listening, RecognitionState.Matching -> {
                 RecognitionWave(state == RecognitionState.Listening)
                 Text(when (state) {
-                    RecognitionState.Listening -> "Escuchando…"
-                    RecognitionState.Matching -> "Buscando…"
-                    else -> "Preparando el micrófono…"
+                    RecognitionState.Listening -> strings.t("android.recognition.listening")
+                    RecognitionState.Matching -> strings.t("common.searching")
+                    else -> strings.t("android.recognition.preparing")
                 }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.headlineSmall)
-                Text("El audio se descarta. Solo se envía una huella a Shazam.", color = colors.textMuted, textAlign = TextAlign.Center)
-                TextButton(onClick = onClose) { Text("Cancelar") }
+                Text(strings.t("android.recognition.privacy"), color = colors.textMuted, textAlign = TextAlign.Center)
+                TextButton(onClick = onClose) { Text(strings.t("common.cancel")) }
             }
             RecognitionState.Denied -> {
-                Text("Permite el acceso al micrófono para reconocer música.", textAlign = TextAlign.Center)
-                Button(onClick = onSettings) { Text("Abrir Ajustes") }
-                TextButton(onClick = onRetry) { Text("Intentar de nuevo") }
-                TextButton(onClick = onSearch) { Text("Buscar por texto") }
+                Text(strings.t("android.recognition.denied"), textAlign = TextAlign.Center)
+                Button(onClick = onSettings) { Text(strings.t("android.recognition.settings")) }
+                TextButton(onClick = onRetry) { Text(strings.t("android.recognition.tryAgain")) }
+                TextButton(onClick = onSearch) { Text(strings.t("android.recognition.manual")) }
             }
             is RecognitionState.Failure -> {
                 if (track != null) {
                     Text(track.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                     Text(track.artist, color = colors.textMuted)
                 }
-                Text(state.reason, textAlign = TextAlign.Center)
-                Button(onClick = onRetry) { Text("Intentar de nuevo") }
-                TextButton(onClick = onSearch) { Text("Buscar por texto") }
+                Text(strings.t(state.messageKey), textAlign = TextAlign.Center)
+                Button(onClick = onRetry) { Text(strings.t("android.recognition.tryAgain")) }
+                TextButton(onClick = onSearch) { Text(strings.t("android.recognition.manual")) }
             }
             is RecognitionState.Review -> {
-                Text("Elige la versión", style = MaterialTheme.typography.titleMedium)
+                Text(strings.t("android.recognition.choose"), style = MaterialTheme.typography.titleMedium)
                 state.songs.forEach { song ->
                     TextButton(onClick = { onSelect(song) }, modifier = Modifier.fillMaxWidth()) {
                         Cover(song.artwork, Modifier.size(48.dp), 48.dp)
@@ -234,7 +235,7 @@ internal fun RecognitionContent(
                         Icon(Icons.Rounded.ChevronRight, null, tint = colors.textMuted)
                     }
                 }
-                TextButton(onClick = onSearch) { Text("Buscar por texto") }
+                TextButton(onClick = onSearch) { Text(strings.t("android.recognition.manual")) }
             }
             is RecognitionState.Found -> {
                 val song = state.song
@@ -247,20 +248,20 @@ internal fun RecognitionContent(
                 Button(onClick = { onPlay(song) }, modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)) {
                     Icon(Icons.Rounded.PlayArrow, null)
-                    Text("Reproducir", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.t("player.play"), style = MaterialTheme.typography.titleMedium)
                 }
                 Row(Modifier.fillMaxWidth()) {
                     TextButton({ onFavorite(song) }, Modifier.weight(1f)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                if (favorite) "Quitar de favoritas" else "Añadir a favoritas", tint = if (favorite) colors.accent else colors.text)
-                            Text("Favorita", color = colors.text)
+                                if (favorite) strings.t("player.unfavorite") else strings.t("player.favorite"), tint = if (favorite) colors.accent else colors.text)
+                            Text(strings.t("android.recognition.favorite"), color = colors.text)
                         }
                     }
                     TextButton({ onAdd(song) }, Modifier.weight(1f)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = colors.text)
-                            Text("Añadir a lista", color = colors.text)
+                            Text(strings.t("android.recognition.add"), color = colors.text)
                         }
                     }
                 }

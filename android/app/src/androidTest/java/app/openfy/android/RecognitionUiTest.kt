@@ -3,6 +3,7 @@ package app.openfy.android
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -31,20 +32,33 @@ class RecognitionUiTest {
         val state = mutableStateOf<RecognitionState>(RecognitionState.Listening)
         val song = Song("youtube:sample", "Horizonte", "Luna del Sur")
         val actions = mutableListOf<String>()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val language = mutableStateOf(LocaleEsMx)
         compose.setContent {
-            OpenfyTheme {
-                Surface(Modifier.fillMaxWidth(), color = OpenfyTheme.colors.surface, contentColor = OpenfyTheme.colors.text) {
-                    RecognitionContent(state.value, null, emptyList(), { actions += "close" }, { actions += "retry" },
-                        { actions += "settings" }, { actions += "search" }, { state.value = RecognitionState.Found(it) },
-                        { actions += "play" }, { actions += "favorite" }, { actions += "add" })
+            CompositionLocalProvider(LocalStrings provides LocaleManager.strings(app, language.value)) {
+                OpenfyTheme {
+                    Surface(Modifier.fillMaxWidth(), color = OpenfyTheme.colors.surface, contentColor = OpenfyTheme.colors.text) {
+                        RecognitionContent(state.value, null, emptyList(), { actions += "close" }, { actions += "retry" },
+                            { actions += "settings" }, { actions += "search" }, { state.value = RecognitionState.Found(it) },
+                            { actions += "play" }, { actions += "favorite" }, { actions += "add" })
+                    }
                 }
             }
         }
         compose.onNodeWithText("Escuchando…").assertIsDisplayed()
+        compose.runOnIdle { language.value = LocaleEnUs }
+        compose.onNodeWithText("Recognize song").assertIsDisplayed()
+        compose.onNodeWithText("Listening…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").assertExists()
+        compose.runOnIdle { state.value = RecognitionState.Failure("android.recognition.missing") }
+        compose.onNodeWithText("We couldn’t recognize the song").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithText("Search by text").assertExists()
+        compose.runOnIdle { state.value = RecognitionState.Listening; language.value = LocaleEsMx }
         compose.onNodeWithText("Cancelar").performClick()
         compose.runOnIdle { state.value = RecognitionState.Denied }
         compose.onNodeWithText("Abrir Ajustes").performClick()
-        compose.runOnIdle { state.value = RecognitionState.Failure("No encontramos la canción") }
+        compose.runOnIdle { state.value = RecognitionState.Failure("android.recognition.missing") }
         compose.onNodeWithText("Intentar de nuevo").performClick()
         compose.onNodeWithText("Buscar por texto").performClick()
         compose.runOnIdle { state.value = RecognitionState.Matching }
@@ -52,6 +66,11 @@ class RecognitionUiTest {
         compose.runOnIdle { state.value = RecognitionState.Review(listOf(song)) }
         compose.onNodeWithText("Horizonte").performClick()
         compose.onNodeWithText("Reproducir").assertIsDisplayed()
+        compose.runOnIdle { language.value = LocaleEnUs }
+        compose.onNodeWithText("Play").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add to favorites").assertExists()
+        compose.onNodeWithText("Add to playlist").assertExists()
+        compose.runOnIdle { language.value = LocaleEsMx }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val file = File(instrumentation.targetContext.filesDir, "recognition-result.png")
         instrumentation.uiAutomation.takeScreenshot().let { bitmap ->

@@ -202,6 +202,8 @@
     "aboutAlbum": "About this album"
   },
   "search": {
+    "songPrompt": "Enter a song, artist, or album name.",
+    "minimumQuery": "Enter at least two characters.",
     "title": "Search",
     "inYourCollection": "In your collection",
     "placeholder": "Songs, albums, or artists",
@@ -980,6 +982,28 @@
     }
   },
   "android": {
+    "recognition": {
+      "title": "Recognize song",
+      "listening": "Listening…",
+      "preparing": "Getting the microphone ready…",
+      "privacy": "Audio is discarded. Only a fingerprint is sent to Shazam.",
+      "denied": "Allow microphone access to recognize music.",
+      "settings": "Open Settings",
+      "tryAgain": "Try again",
+      "manual": "Search by text",
+      "choose": "Choose a version",
+      "missing": "We couldn’t recognize the song",
+      "unmatched": "No match on YouTube Music",
+      "interrupted": "Song recognition was interrupted.",
+      "limited": "Too many requests. Try again later.",
+      "microphone": "Couldn’t access the microphone.",
+      "network": "Couldn’t connect to the recognition service.",
+      "catalog": "Couldn’t search for the song on YouTube Music.",
+      "favorite": "Favorite",
+      "add": "Add to playlist",
+      "notice": "A fingerprint and an installation ID are sent to Shazam. Audio is discarded.",
+      "credits": "Openfy for Android · GPLv3 · SongRec · YouTube.js · QuickJS-KT · AndroidX Media3"
+    },
     "settings": {
       "yourMusic": "Your music",
       "yourMusicDesc": "Your phone keeps its own library, downloads, and history.",

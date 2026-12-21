@@ -202,6 +202,8 @@
     "aboutAlbum": "Acerca de este álbum"
   },
   "search": {
+    "songPrompt": "Escribe el nombre de una canción, artista o álbum.",
+    "minimumQuery": "Escribe al menos dos caracteres.",
     "title": "Buscar",
     "inYourCollection": "En tu colección",
     "placeholder": "Canciones, álbumes o artistas",
@@ -980,6 +982,28 @@
     }
   },
   "android": {
+    "recognition": {
+      "title": "Reconocer canción",
+      "listening": "Escuchando…",
+      "preparing": "Preparando el micrófono…",
+      "privacy": "El audio se descarta. Solo se envía una huella a Shazam.",
+      "denied": "Permite el acceso al micrófono para reconocer música.",
+      "settings": "Abrir Ajustes",
+      "tryAgain": "Intentar de nuevo",
+      "manual": "Buscar por texto",
+      "choose": "Elige la versión",
+      "missing": "No encontramos la canción",
+      "unmatched": "Sin coincidencia en YouTube Music",
+      "interrupted": "Se interrumpió el reconocimiento.",
+      "limited": "Se alcanzó el límite de consultas. Inténtalo más tarde.",
+      "microphone": "No se pudo usar el micrófono.",
+      "network": "No se pudo conectar con el servicio de reconocimiento.",
+      "catalog": "No se pudo buscar la canción en YouTube Music.",
+      "favorite": "Favorita",
+      "add": "Añadir a lista",
+      "notice": "Se envía a Shazam una huella y un identificador de instalación. El audio se descarta.",
+      "credits": "Openfy para Android · GPLv3 · SongRec · YouTube.js · QuickJS-KT · AndroidX Media3"
+    },
     "settings": {
       "yourMusic": "Tu música",
       "yourMusicDesc": "El teléfono mantiene su biblioteca, descargas e historial.",

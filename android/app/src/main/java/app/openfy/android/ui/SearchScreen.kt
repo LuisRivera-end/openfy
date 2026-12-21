@@ -189,7 +189,7 @@ internal fun LazyListScope.searchItems(
                     vm.clearSuggestions()
                     recognizing = true
                 }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Mic, "Reconocer canción", tint = colors.text)
+                    Icon(Icons.Rounded.Mic, strings.t("android.recognition.title"), tint = colors.text)
                 }
             }
             if (recognizing) RecognitionSheet(vm) { recognizing = false }
@@ -217,9 +217,9 @@ internal fun LazyListScope.searchItems(
     }
     if(search.query.trim().length<2) {
         gutterItem("search:prompt") {
+            val strings = LocalStrings.current
             Text(
-                if(search.query.isBlank()) "Escribe el nombre de una canción, artista o álbum."
-                else "Escribe al menos dos caracteres.",
+                strings.t(if (search.query.isBlank()) "search.songPrompt" else "search.minimumQuery"),
                 Modifier.padding(top=16.dp),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium
             )
         }
