@@ -5,7 +5,7 @@ package app.openfy.android.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,6 +82,9 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
         job?.cancel()
         track = null
         if (restore == null) restore = vm.pauseForRecognition {
+            // A manual play ends our pause. Retrying must pause the new playback afresh.
+            restore?.invoke(false)
+            restore = null
             if (state == RecognitionState.Listening || state == RecognitionState.Matching) {
                 job?.cancel()
                 state = RecognitionState.Failure("Se interrumpió el reconocimiento.")
@@ -154,7 +157,7 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
             state, track, library.songs, onClose = { finish(true) }, onRetry = ::start,
             onSettings = {
                 finish(true)
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
             },
             onSearch = {
                 track?.let { vm.query("${it.title} ${it.artist}", "songs"); vm.submitSearch() }
