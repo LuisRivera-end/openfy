@@ -212,7 +212,9 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    private func captureAll(theme: String, mode: String) {
+    func testVideoOnly() { captureAll(theme: "glass", mode: "dark", videoOnly: true) }
+
+    private func captureAll(theme: String, mode: String, videoOnly: Bool = false) {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         let baseArguments = [
@@ -514,6 +516,7 @@ final class ScreenshotTests: XCTestCase {
             _ = capture("36-big-picture-escenas-vertical", lyrics: scenes, landscape: false)
         }
 
+        if !videoOnly {
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
         requireMiniPlayer(context: "Inicio")
@@ -829,6 +832,7 @@ final class ScreenshotTests: XCTestCase {
             requireWithinWidth(app.navigationBars["Tus favoritas"], named: "Cabecera de Tus favoritas")
         }
 
+        }
         // 11. Exercise the real search-to-player route, using the bundled simulator clip.
         launch(extraArguments: ["-openfyScreenshotVideos"])
         if tapTab(ShellID.tabSearch, named: "Buscar") {
@@ -891,6 +895,15 @@ final class ScreenshotTests: XCTestCase {
                                 XCTAssertTrue(landscapeShot("64-video-horizontal"))
                                 XCTAssertTrue(app.buttons["openfy.video.toggle"].isHittable)
                                 XCTAssertTrue(app.buttons["openfy.bigPicture.queue"].isHittable)
+                                if videoOnly {
+                                    XCUIDevice.shared.orientation = .portrait
+                                    XCTAssertTrue(waitUntil { frame.exists && frame.frame.width > frame.frame.height })
+                                    XCTAssertTrue(tap(app.buttons["openfy.video.toggle"], named: "Volver a canción"))
+                                    XCTAssertTrue(waitUntil { !frame.exists })
+                                    XCTAssertTrue(tap(app.buttons["openfy.video.toggle"], named: "Volver a vídeo"))
+                                    XCTAssertTrue(waitUntil(timeout: 20) { frame.exists })
+                                    shot("67-video-regreso", anchor: frame)
+                                }
                             }
                         } else {
                             failRequired("El vídeo elegido no mostró su primer fotograma")
