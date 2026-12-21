@@ -85,7 +85,7 @@ Separa los inicios directos, los intentos con `sdkCache hit=true`, los que prepa
 
 La importación copia MP3, AAC/M4A y FLAC desde el selector de archivos/carpetas. Calcula SHA-256 por bloques, deduplica y extrae etiquetas/portadas. Los temporales fallidos no se publican como canciones terminadas.
 
-MediaSessionService es el propietario del audio, con controles del sistema y Bluetooth, foco de audio, desconexión de auriculares y bloqueo de CPU/Wi-Fi. YouTube se lee en rangos acotados y permite una renovación de URL conservando posición y formato.
+`PlaybackService` usa `MediaLibraryService` para compartir una única sesión entre el teléfono, los controles del sistema, Bluetooth y [Android Auto](../car-audio.md). Gestiona el foco de audio, la desconexión de auriculares y el bloqueo de CPU y Wi-Fi. YouTube se lee en rangos acotados y permite una renovación de URL conservando posición y formato.
 
 El caché persistente pertenece a descargas explícitas y no se vacía automáticamente. La reproducción puede leerlo, pero no escribirlo: el streaming no crea descargas. DownloadService conserva trabajos/progreso. Una copia se anuncia disponible tras comprobar longitud, SHA-256 local y lectura del formato; el hash no es una firma del proveedor. Letras y portadas se intentan guardar por separado y sus fallos no invalidan el audio. Android puede limitar trabajos en segundo plano; se conservan para reanudarse.
 

@@ -6,6 +6,8 @@ Documentación específica de cada plataforma o superficie cliente/servidor de O
 
 Consulta el [registro de rendimiento de reproducción](playback-performance.md) para comparar cambios, mediciones y límites de las pruebas de Windows, Android, iOS y PWA.
 
+La guía de [Android Auto y CarPlay Audio](car-audio.md) explica cómo acceder a la biblioteca del teléfono desde el coche, qué firma requiere iOS y cómo probar ambas integraciones.
+
 ## Matriz comparativa de plataformas
 
 | Plataforma | Carpeta de código | Tecnología | Propiedad de datos / audio | Documentación |

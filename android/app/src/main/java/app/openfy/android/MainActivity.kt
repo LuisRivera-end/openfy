@@ -1,8 +1,11 @@
 package app.openfy.android
 
+import android.app.SearchManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -56,6 +59,22 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(theme.colors.bg.toArgb())
         applyEdgeToEdgeBars(theme.dark)
         setContent { OpenfyApp(model, initial) }
+        if (savedInstanceState == null) handleMediaSearch(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleMediaSearch(intent)
+    }
+
+    private fun handleMediaSearch(intent: Intent) {
+        if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(SearchManager.QUERY)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM)
+            ?: return
+        model.playFromSearch(query)
     }
     private var pendingDraw: OneShotPreDrawListener? = null
     private val refresh = Runnable {
