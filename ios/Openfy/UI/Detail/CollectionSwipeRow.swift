@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Trailing swipe behavior for a collection row.
 enum CollectionSwipeTrailingAction {
@@ -33,6 +34,10 @@ struct CollectionSwipeDrag: Equatable {
     private(set) var rejected = false
     private(set) var decision: CollectionSwipeDecision?
 
+    static func isHorizontal(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height)
+    }
+
     mutating func update(_ translation: CGSize, width: CGFloat, rtl: Bool, canEnqueue: Bool) {
         guard !rejected else { return }
         let dx = translation.width
@@ -41,7 +46,7 @@ struct CollectionSwipeDrag: Equatable {
         } else {
             let slop = CollectionSwipeDecision.activationSlop
             guard max(abs(dx), abs(translation.height)) > slop else { return }
-            guard abs(dx) > abs(translation.height) else {
+            guard Self.isHorizontal(translation) else {
                 rejected = true
                 return
             }
@@ -60,6 +65,35 @@ struct CollectionSwipeDrag: Equatable {
             direction: logical > 0 ? .leading : .trailing,
             progress: min(1, Double(abs(offset) / threshold))
         )
+    }
+}
+
+/// Reject vertical motion while the recognizer is still possible. Ignoring it
+/// in a SwiftUI DragGesture callback is too late to let the scroll view begin.
+@available(iOS 18.0, *)
+struct CollectionSwipePan: UIGestureRecognizerRepresentable {
+    let onPan: (UIGestureRecognizer.State, CGSize) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let delta = pan.translation(in: nil)
+            return CollectionSwipeDrag.isHorizontal(CGSize(width: delta.x, height: delta.y))
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let delta = pan.translation(in: nil)
+        onPan(pan.state, CGSize(width: delta.x, height: delta.y))
     }
 }
 
@@ -111,7 +145,8 @@ struct CollectionSwipeRow<Content: View>: View {
 
     @Environment(\.layoutDirection) private var layout
     @State private var width: CGFloat = 0
-    @GestureState private var drag = CollectionSwipeDrag()
+    @State private var panDrag = CollectionSwipeDrag()
+    @GestureState private var legacyDrag = CollectionSwipeDrag()
 
     init(
         isEnabled: Bool = true,
@@ -146,9 +181,9 @@ struct CollectionSwipeRow<Content: View>: View {
     }
 
     var body: some View {
-        let decision = isEnabled ? drag.decision : nil
+        let decision = isEnabled ? (panDrag.decision ?? legacyDrag.decision) : nil
         let showsChip = decision?.showsChip == true
-        content()
+        let row = content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.swipeActive, showsChip)
             .background {
@@ -180,21 +215,45 @@ struct CollectionSwipeRow<Content: View>: View {
             }
             .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .simultaneousGesture(dragGesture, including: isEnabled ? .all : .none)
             .sensoryFeedback(.impact(weight: .medium), trigger: decision?.isArmed == true ? decision?.direction : nil) {
                 _, direction in direction != nil
             }
             .modifier(PlaylistRemoveAccessibilityAction(trailingAction: trailingAction))
+
+        if !isEnabled {
+            row
+        } else if #available(iOS 18.0, *) {
+            row.gesture(CollectionSwipePan(onPan: handlePan))
+        } else {
+            row.simultaneousGesture(legacyGesture)
+        }
     }
 
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: CollectionSwipeDecision.activationSlop, coordinateSpace: .local)
-            .updating($drag) { value, state, transaction in
+    private func handlePan(_ state: UIGestureRecognizer.State, _ translation: CGSize) {
+        var drag = state == .began ? CollectionSwipeDrag() : panDrag
+        guard state == .began || state == .changed || state == .ended else {
+            panDrag = CollectionSwipeDrag()
+            return
+        }
+        drag.update(translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
+        if state == .ended {
+            panDrag = CollectionSwipeDrag()
+            guard isEnabled, let action = drag.decision, action.isArmed else { return }
+            perform(direction: action.direction)
+        } else {
+            panDrag = drag
+        }
+    }
+
+    // iOS 17 has no UIKit gesture bridge. Give native scrolling a head start.
+    private var legacyGesture: some Gesture {
+        DragGesture(minimumDistance: 20, coordinateSpace: .global)
+            .updating($legacyDrag) { value, state, transaction in
                 transaction.animation = nil
                 state.update(value.translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
             }
             .onEnded { value in
-                var final = drag
+                var final = legacyDrag
                 final.update(value.translation, width: width, rtl: layout == .rightToLeft, canEnqueue: canEnqueue)
                 guard isEnabled, let action = final.decision, action.isArmed else { return }
                 perform(direction: action.direction)

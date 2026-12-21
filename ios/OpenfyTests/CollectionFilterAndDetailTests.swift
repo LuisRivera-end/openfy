@@ -332,6 +332,28 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testRowRecognizerYieldsBeforeVerticalScrollBegins() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("UIKit gesture bridge requires iOS 18") }
+        final class Pan: UIPanGestureRecognizer {
+            var delta: CGPoint = .zero
+            override func translation(in view: UIView?) -> CGPoint { delta }
+        }
+        let delegate = CollectionSwipePan.Coordinator()
+        let pan = Pan()
+        func shouldBegin(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            pan.delta = CGPoint(x: x, y: y)
+            return delegate.gestureRecognizerShouldBegin(pan)
+        }
+        XCTAssertFalse(shouldBegin(0, 0))
+        XCTAssertFalse(shouldBegin(0, 12))
+        XCTAssertFalse(shouldBegin(-2, -14))
+        XCTAssertFalse(shouldBegin(11, -11))
+        XCTAssertTrue(shouldBegin(14, 3))
+        XCTAssertTrue(shouldBegin(-14, 3))
+        XCTAssertFalse(shouldBegin(1, -14))
+    }
+
     func testSwipeDecisionRejectsVerticalScrollAndArmsHorizontally() {
         func evaluate(_ x: CGFloat, _ y: CGFloat, canEnqueue: Bool = true) -> CollectionSwipeDecision? {
             var drag = CollectionSwipeDrag()
