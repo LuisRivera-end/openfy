@@ -59,6 +59,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios
         PRODUCT_NAME: Openfy
+        # Profile-signed builds only. The ad-hoc IPA uses Openfy.entitlements explicitly.
+        CODE_SIGN_ENTITLEMENTS: Openfy/CarPlay.entitlements
         SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Native/include"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: OpenfyLilac
@@ -89,7 +91,12 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: Openfy CarPlay
+                UISceneClassName: CPTemplateApplicationScene
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.

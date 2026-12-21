@@ -4,6 +4,9 @@ import UIKit
 /// Long-lived services shared by every screen.
 @MainActor
 final class AppServices {
+    // Either the phone or CarPlay can be the first scene to connect.
+    static let shared = AppServices()
+
     let runtime: ProviderRuntime
     let catalog: Catalog
     let musicVideo: MusicVideoPlayer
@@ -108,7 +111,7 @@ struct OpenfyApp: App {
 
     init() {
         NetworkReachability.shared.start()
-        services = AppServices()
+        services = .shared
         let runtime = services.runtime
         // Evaluates the provider bundle ahead of the first search; makes no network request.
         Task.detached(priority: .utility) { try? await runtime.warm() }
