@@ -106,20 +106,23 @@ struct FavoritesView: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
-                            CollectionSongRow(
-                                target: .record(song),
-                                isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying(songId: song.id),
-                                leading: .artwork,
-                                playlistContext: nil,
-                                swipeEnabled: true,
-                                onRemoveFromPlaylist: nil,
-                                onSelect: { playVisible(startingAt: index) },
-                                onError: { errorMessage = $0 }
-                            )
+                            // Keep one stable lazy child per song, including its divider.
+                            VStack(spacing: 0) {
+                                CollectionSongRow(
+                                    target: .record(song),
+                                    isCurrent: playback.current?.songId == song.id,
+                                    isPlaying: playback.isPlaying(songId: song.id),
+                                    leading: .artwork,
+                                    playlistContext: nil,
+                                    swipeEnabled: true,
+                                    onRemoveFromPlaylist: nil,
+                                    onSelect: { playVisible(startingAt: index) },
+                                    onError: { errorMessage = $0 }
+                                )
 
-                            if index < visible.count - 1 {
-                                OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                                if index < visible.count - 1 {
+                                    OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                                }
                             }
                         }
                     }

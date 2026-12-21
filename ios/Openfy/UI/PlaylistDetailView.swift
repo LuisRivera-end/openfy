@@ -290,24 +290,27 @@ struct PlaylistDetailView: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
-                            CollectionSongRow(
-                                target: .record(entry.song),
-                                isCurrent: playback.current?.songId == entry.song.id,
-                                isPlaying: playback.isPlaying(songId: entry.song.id),
-                                leading: .artwork,
-                                playlistContext: PlaylistActionContext(
-                                    id: playlistId,
-                                    index: entry.index,
-                                    count: rawCount
-                                ),
-                                swipeEnabled: true,
-                                onRemoveFromPlaylist: { removeEntry(entry) },
-                                onSelect: { playVisible(startingAt: index) },
-                                onError: { errorMessage = $0 }
-                            )
+                            // Keep one stable lazy child per song, including its divider.
+                            VStack(spacing: 0) {
+                                CollectionSongRow(
+                                    target: .record(entry.song),
+                                    isCurrent: playback.current?.songId == entry.song.id,
+                                    isPlaying: playback.isPlaying(songId: entry.song.id),
+                                    leading: .artwork,
+                                    playlistContext: PlaylistActionContext(
+                                        id: playlistId,
+                                        index: entry.index,
+                                        count: rawCount
+                                    ),
+                                    swipeEnabled: true,
+                                    onRemoveFromPlaylist: { removeEntry(entry) },
+                                    onSelect: { playVisible(startingAt: index) },
+                                    onError: { errorMessage = $0 }
+                                )
 
-                            if index < visible.count - 1 {
-                                OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                                if index < visible.count - 1 {
+                                    OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                                }
                             }
                         }
                     }
