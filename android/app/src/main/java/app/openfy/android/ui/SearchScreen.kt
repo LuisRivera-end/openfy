@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -179,7 +180,19 @@ internal fun LazyListScope.searchItems(
             "videos" to searchText(strings, "search.videos", "Vídeos"),
         )
         Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
-            SearchField(vm, search.query)
+            var recognizing by remember { mutableStateOf(false) }
+            val focus = LocalFocusManager.current
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { SearchField(vm, search.query) }
+                IconButton(onClick = {
+                    focus.clearFocus()
+                    vm.clearSuggestions()
+                    recognizing = true
+                }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Mic, "Reconocer canción", tint = colors.text)
+                }
+            }
+            if (recognizing) RecognitionSheet(vm) { recognizing = false }
             if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
                 FlowRow(
                     Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).selectableGroup(),

@@ -165,7 +165,7 @@ val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node","scripts/create-android-fixtures.mjs",layout.buildDirectory.dir("generated/test-assets").get().asFile.absolutePath)
-    inputs.file("../../scripts/create-android-fixtures.mjs")
+    inputs.files(file("../../scripts/create-android-fixtures.mjs"), file("../../tests/fixtures/recognition-pulses.txt"))
 }
 androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(buildRecognition) { it.assetsDir }

@@ -21,6 +21,10 @@ La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose 
 
 Catálogo y audio utilizan máquinas independientes para que una búsqueda no bloquee la renovación de audio. Una cancelación descarta la máquina afectada; una continuación caducada ofrece actualizar. El evaluador de firmas usa otra máquina, con límite de un segundo y sin acceso a red o archivos. Las respuestas de metadatos tienen tamaño limitado. La prueba JVM de búsqueda/rangos no sustituye la decodificación real en Android.
 
+## Reconocer música
+
+Buscar incluye el [reconocimiento de canciones](../../system/music-recognition.md). El motor requiere Rust estable, NDK 28.2.13676358 en el SDK, `cargo install cargo-ndk --version 4.1.2 --locked` y `rustup target add aarch64-linux-android x86_64-linux-android`. La tarea de Gradle `:app:buildRecognition` genera las bibliotecas JNI de ambas arquitecturas con alineación de 16 KiB para el APK. Para comprobar la huella compartida y los estados de la ficha, ejecutar la prueba instrumentada `app.openfy.android.RecognitionUiTest`.
+
 ## Datos y audio
 
 Room conserva canciones, playlists, descargas, letras, estadísticas y operaciones pendientes. La migración 1→2 añade pertenencia explícita a la biblioteca conservando identificadores y archivos. DataStore conserva sesión, efectos y filtros por vista. La sesión se restaura pausada sin consultar YouTube hasta que se solicita reproducir.

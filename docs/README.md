@@ -34,6 +34,7 @@
 | Protocolo y pendientes físicos de iPhone | [platforms/web-pwa/iphone-validation.md](platforms/web-pwa/iphone-validation.md) | `app/`, `app/service-worker/` |
 | Paquete e instalación systemd en Linux | [platforms/linux/linux.md](platforms/linux/linux.md) | `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml` |
 | Landing pública informativa y de descargas | [platforms/site/site.md](platforms/site/site.md) | `site/`, `.github/workflows/pages.yml` |
+| Reconocer canciones con el micrófono | [system/music-recognition.md](system/music-recognition.md) | `mobile/recognition/`, `android/`, `ios/` |
 | Catálogo y streaming YouTube Music / QuickJS / HTTP Range | [system/youtube-validation.md](system/youtube-validation.md) | `server/utils/youtube-*.ts`, `server/api/music/` |
 | Descargas offline, verificación SHA-256 e IndexedDB/SQLite | [system/downloads.md](system/downloads.md) | `server/utils/audio-downloads.ts`, `app/stores/downloads.ts`, `app/service-worker/` |
 | Sistema de letras (incrustadas, LRCLIB, palabra por palabra) | [system/lyrics-validation.md](system/lyrics-validation.md) | `server/utils/lyrics.ts`, `shared/utils/lyrics.ts`, `desktop/Openfy.Core/LyricsMatching.cs` |

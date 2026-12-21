@@ -10,7 +10,7 @@ for(const [extension,codec] of [['m4a','aac'],['mp3','libmp3lame'],['flac','flac
     '-metadata','genre=Ambient','-metadata','lyrics=[00:00.00]Inicio\n[00:04.00]Horizonte',resolve(out,`fixture.${extension}`)],{encoding:'utf8'})
   if(result.status!==0) throw new Error(result.stderr)
 }
-for(const name of ['lyrics-contract.json','listening-contract.json']) await copyFile(resolve('tests/fixtures',name),resolve(out,name))
+for(const name of ['lyrics-contract.json','listening-contract.json','recognition-pulses.txt']) await copyFile(resolve('tests/fixtures',name),resolve(out,name))
 // Live wallpaper QA: a song with an embedded cover, and a looping Motion-like HLS video for the offline cache.
 const ff=(args)=>{ const result=spawnSync(ffmpeg,['-hide_banner','-loglevel','error','-y',...args],{encoding:'utf8'}); if(result.status!==0) throw new Error(result.stderr) }
 const gradient='c0=0xff5f6d:c1=0x5b2bd6:c2=0x00c9a7:n=3:seed=7'

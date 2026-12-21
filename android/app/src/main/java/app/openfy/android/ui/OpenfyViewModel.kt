@@ -903,6 +903,32 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { app.preferences.edit { it[WallpaperFallbackHomePref] = on } }
         }
     }
+    /** Detach the listener even if the user explicitly replaces the song. */
+    internal fun pauseForRecognition(interrupt: () -> Unit): (Boolean) -> Unit {
+        val remote = controller ?: return {}
+        val id = remote.currentMediaItem?.mediaId
+        val restore = remote.playWhenReady && id != null
+        if (restore) remote.pause()
+        var changed = false
+        val observer = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) { changed = true; interrupt() }
+            }
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                changed = true
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                changed = true
+            }
+        }
+        remote.addListener(observer)
+        return { resume ->
+            remote.removeListener(observer)
+            if (resume && restore && !changed && controller === remote &&
+                !remote.playWhenReady && remote.currentMediaItem?.mediaId == id) remote.play()
+        }
+    }
+
     fun pauseMainPlayerForRecap() {
         val current = controller?.takeIf { it.isPlaying } ?: return
         app.playbackCommands?.pausePlayback() ?: current.pause()

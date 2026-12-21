@@ -99,6 +99,10 @@ Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WK
 | `ios/OpenfyUITests/` | Arnés de capturas UI en simulador (`-openfyScreenshots YES`, `-openfyMixScene <modo>:<progreso>`, biblioteca en memoria) |
 | `.github/workflows/ios.yml` | Compilación, pruebas XCTest, job «Capturas iOS» (`macos-26`, Xcode 26.6) y publicación del `.ipa` |
 
+## Reconocer música
+
+El [reconocimiento de canciones](../../system/music-recognition.md) usa el micrófono en primer plano desde Buscar. La descripción del permiso en `project.yml` también se incluye en la Source de AltStore. En macOS se necesita Rust estable con rustup. Antes de compilar, ejecutar desde la raíz `bash ios/scripts/build-recognition.sh simulator` o `bash ios/scripts/build-recognition.sh device` según el destino. El flujo de CI prepara automáticamente la biblioteca estática y las pruebas usan la interfaz C de producción.
+
 ## Compilación en CI y pruebas
 
 El proyecto Xcode (`ios/Openfy.xcodeproj`) se genera con **XcodeGen** desde `ios/project.yml` y no se versiona en el repositorio. Como Swift/iOS solo compila en macOS, toda la compilación y las pruebas nativas se ejecutan en GitHub Actions (`.github/workflows/ios.yml`):

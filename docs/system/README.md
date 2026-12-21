@@ -63,6 +63,7 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 
 | Documento | Tipo | Qué explica |
 |---|---|---|
+| [music-recognition.md](music-recognition.md) | Android e iOS | Huella Rust, micrófono, privacidad y búsqueda en YouTube Music |
 | [youtube-validation.md](youtube-validation.md) | Arquitectura y validación | Cliente SDK + VISIONOS, sandbox QuickJS, proxy HTTP Range, scroll continuo con cursores, listas canónicas de álbum y duraciones |
 | [youtube-native-fix.md](youtube-native-fix.md) | Corrección y verificación | Caso «Bad Romance»: renovación tras 503/fallos de red en el proxy y `FragmentedMp4Stream` en Windows |
 

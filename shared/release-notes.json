@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.19.3",
+      "date": "2026-12-21",
+      "summary": "Descubre qué canción está sonando a tu alrededor.",
+      "items": [
+        { "type": "new", "text": "En Android y iPhone, toca el micrófono en Buscar para reconocer una canción. Puedes reproducirla, marcarla como favorita o añadirla a una lista." },
+        { "type": "new", "text": "Openfy escucha hasta 12 segundos y envía a Shazam una huella de la música. La grabación se descarta en el teléfono." }
+      ]
+    },
+    {
       "version": "0.19.2",
       "date": "2026-12-21",
       "summary": "Escucha tu biblioteca de Openfy desde la pantalla del coche.",

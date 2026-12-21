@@ -184,7 +184,7 @@
       },
       {
         "q": "¿Openfy es gratuito y de código abierto? ¿Cómo se actualiza?",
-        "a": "Sí, Openfy es totalmente gratuito y de código abierto bajo la licencia MIT. Los instaladores para Windows y los paquetes APK para Android se publican directamente en GitHub Releases con sumas de comprobación SHA-256."
+        "a": "Sí, Openfy es totalmente gratuito y de código abierto. Las aplicaciones de Android e iOS se distribuyen bajo GPLv3 y el resto del proyecto bajo MIT. Los instaladores para Windows y los paquetes APK para Android se publican directamente en GitHub Releases con sumas de comprobación SHA-256."
       }
     ]
   },
@@ -200,7 +200,7 @@
   "footer": {
     "tagline": "Tu música, tus archivos, tu control.",
     "github": "Repositorio en GitHub",
-    "license": "Código abierto bajo licencia MIT",
+    "license": "Android e iOS bajo GPLv3 · Resto bajo MIT",
     "disclaimer": "El acceso a YouTube Music funciona a través de una interfaz no oficial. Openfy es un proyecto independiente y no está afiliado con YouTube, Google ni Apple.",
     "madeWith": "Hecho con dedicación para los amantes de la música.",
     "media": "Las portadas y portadas animadas que aparecen en las demostraciones son propiedad de sus titulares y se muestran solo como ejemplo; el fragmento de letra procede de LRCLIB."
