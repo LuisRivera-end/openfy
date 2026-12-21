@@ -8,34 +8,51 @@ import Network
 final class MusicVideoPlayer: ObservableObject {
     enum NetworkState: Equatable { case checking, offline, constrained, cellular, unrestricted }
     enum Access: Equatable { case checking, offline, constrained, consent, stream(cellular: Bool) }
+    enum Stage: Equatable { case song, loading, clip(String), failed }
 
     let catalog: Catalog
+    let streamCatalog: Catalog
     @Published private(set) var isEnabled = false
     @Published var captionsEnabled = false
     @Published private(set) var presentationID = UUID()
     @Published private(set) var network: NetworkState = .checking
     @Published private(set) var allowsCellular: Bool
-    private(set) var explicitVideoId: String?
+    @Published private(set) var stage: Stage = .song
+    @Published private var matches: [String: MusicVideoMatch] = [:]
+    @Published private var misses: [String: Date] = [:]
+    private var failed = Set<String>()
+    private var requests: [String: Task<Void, Never>] = [:]
+    private var selection: Task<Void, Never>?
+    private weak var playback: PlaybackController?
     private let monitor = NWPathMonitor()
     private let defaults: UserDefaults
     private static let consentKey = "openfy.musicVideo.cellularConsent"
 
-    init(catalog: Catalog, defaults: UserDefaults = .standard) {
+    init(catalog: Catalog, streamCatalog: Catalog? = nil, defaults: UserDefaults = .standard, network: NetworkState? = nil) {
         self.catalog = catalog
+        self.streamCatalog = streamCatalog ?? catalog
         self.defaults = defaults
         allowsCellular = defaults.bool(forKey: Self.consentKey)
+        if let network {
+            self.network = network
+            return
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             let state: NetworkState
             if path.status != .satisfied { state = .offline }
             else if path.isConstrained { state = .constrained }
             else if path.usesInterfaceType(.cellular) || path.isExpensive { state = .cellular }
             else { state = .unrestricted }
-            Task { @MainActor in self?.network = state }
+            Task { @MainActor in self?.networkChanged(state) }
         }
         monitor.start(queue: DispatchQueue(label: "app.openfy.video.path"))
     }
 
-    deinit { monitor.cancel() }
+    deinit {
+        monitor.cancel()
+        selection?.cancel()
+        for request in requests.values { request.cancel() }
+    }
 
     nonisolated static func access(for network: NetworkState, consent: Bool) -> Access {
         switch network {
@@ -55,21 +72,175 @@ final class MusicVideoPlayer: ObservableObject {
     func authorizeCellular() {
         defaults.set(true, forKey: Self.consentKey)
         allowsCellular = true
+        reconcile(explicit: true)
+    }
+
+    func bind(_ playback: PlaybackController) { self.playback = playback }
+
+    func networkChanged(_ state: NetworkState) {
+        guard state != network else { return }
+        network = state
+        guard isEnabled else { return }
+        if case .clip = stage, case .stream = access { return }
+        reconcile(explicit: false)
+    }
+
+    func startQueue(videoMode: Bool) {
+        selection?.cancel()
+        isEnabled = videoMode
+        stage = .song
     }
 
     func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
         isEnabled = enabled
+        reconcile(explicit: true)
     }
 
-    func open(_ video: YouTubeSong, playback: PlaybackController) {
-        guard ListeningEntryCodec.isValidYouTubeVideoId(video.videoId) else { return }
-        explicitVideoId = video.videoId
+    func open(_ video: YouTubeSong, in videos: [YouTubeSong], playback: PlaybackController) {
+        let clips = videos.filter { $0.videoType != "UGC" && ListeningEntryCodec.isValidYouTubeVideoId($0.videoId) }
+        guard let index = clips.firstIndex(where: { $0.videoId == video.videoId }) else { return }
         // The screenshot harness restores a paused fixture queue; never request real audio for it.
-        if !ScreenshotFixtures.active {
-            playback.play([Track(song: video)], context: "Vídeos")
+        if ScreenshotFixtures.active {
+            setEnabled(true)
+        } else {
+            playback.playVideos(clips.map { Track(song: $0) }, startAt: index)
         }
-        isEnabled = true
         presentationID = UUID()
+    }
+
+    var clipID: String? {
+        if case let .clip(id) = stage { return id }
+        return nil
+    }
+
+    func canOffer(_ track: Track?) -> Bool {
+        if isEnabled { return true }
+        guard let track, eligible(track) else { return false }
+        if access == .consent { return true }
+        guard case .stream = access else { return false }
+        return match(for: track) != nil
+    }
+
+    private func eligible(_ track: Track) -> Bool {
+        track.source == "youtube" && track.videoType != "UGC" && ListeningEntryCodec.isValidYouTubeVideoId(track.videoId)
+    }
+
+    private func match(for track: Track) -> MusicVideoMatch? {
+        let candidate = MusicVideoSync.isSelfVideo(track.videoType) || ScreenshotFixtures.active
+            ? MusicVideoMatch(videoId: track.videoId, duration: track.duration, kind: "self")
+            : matches[track.videoId]
+        return MusicVideoSync.usableMatch(candidate, failed: failed)
+    }
+
+    private func needsResolution(_ track: Track) -> Bool {
+        eligible(track) && !ScreenshotFixtures.active && !MusicVideoSync.isSelfVideo(track.videoType)
+            && matches[track.videoId] == nil && (misses[track.videoId] ?? .distantPast) <= Date()
+    }
+
+    func queueCard(_ track: Track) -> MusicVideoSync.QueueCard {
+        MusicVideoSync.queueCard(source: track.source, videoType: track.videoType, songVideoId: track.videoId,
+                                 resolved: !needsResolution(track), matchVideoId: matches[track.videoId]?.videoId,
+                                 failed: failed)
+    }
+
+    func resolveVisible(_ track: Track) async {
+        guard needsResolution(track) else { return }
+        // Leave room for playback and discard cards scrolled off screen before their turn.
+        while requests.count >= 2, let pending = requests.values.first {
+            await pending.value
+            guard !Task.isCancelled else { return }
+        }
+        if !Task.isCancelled, isEnabled { await resolve(track) }
+    }
+
+    /// Shared by the expanded player, automatic advancement and the next queue entry.
+    func resolve(_ track: Track) async {
+        guard case .stream = access, needsResolution(track) else { return }
+        let key = track.videoId
+        if let pending = requests[key] {
+            await pending.value
+            return
+        }
+        let song = YouTubeSong(videoId: key, title: track.title, artists: track.artists, album: track.album,
+                               artwork: track.artwork, duration: track.duration, artistRefs: track.artistRefs,
+                               videoType: track.videoType)
+        let task = Task { @MainActor [weak self, catalog] in
+            defer { self?.requests[key] = nil }
+            for attempt in 0...MusicVideoSync.retries {
+                guard !Task.isCancelled, let access = self?.access, case .stream = access else { return }
+                do {
+                    let match = try await catalog.resolveMusicVideo(song)
+                    guard let id = match.videoId, ListeningEntryCodec.isValidYouTubeVideoId(id),
+                          (match.kind == "self" && id == key) || (match.kind == "counterpart" && id != key)
+                    else { break }
+                    self?.matches[key] = match
+                    return
+                } catch let ProviderError.provider(_, _, status) {
+                    guard let status, [408, 425, 502, 503, 504].contains(status),
+                          attempt < MusicVideoSync.retries else { break }
+                    try? await Task.sleep(for: .milliseconds(1500))
+                } catch { break }
+            }
+            self?.misses[key] = Date().addingTimeInterval(300)
+        }
+        requests[key] = task
+        await task.value
+    }
+
+    /// A cached match is selected before creating the audio asset. An uncached next song
+    /// may start as audio, but late discovery must never put unrelated images over it.
+    func select(_ track: Track, explicit: Bool = false) -> MusicVideoMatch? {
+        selection?.cancel()
+        guard isEnabled, eligible(track) else { stage = .song; return nil }
+        guard case .stream = access else {
+            stage = access == .consent || access == .checking ? .loading : .song
+            return nil
+        }
+        if let match = match(for: track), let id = match.videoId {
+            stage = .clip(id)
+            return match
+        }
+        guard needsResolution(track) else { stage = .song; return nil }
+        stage = .loading
+        selection = Task { @MainActor [weak self] in
+            await self?.resolve(track)
+            guard !Task.isCancelled, let self, let playback = self.playback,
+                  self.isEnabled, playback.current == track, case .stream = self.access else { return }
+            guard let match = self.match(for: track), let id = match.videoId,
+                  explicit || id == track.videoId || MusicVideoSync.shouldLateSwitch(playback.position) else {
+                self.stage = .song
+                return
+            }
+            self.stage = .clip(id)
+            playback.switchRecording(to: match)
+        }
+        return nil
+    }
+
+    private func reconcile(explicit: Bool) {
+        guard let playback, let track = playback.current else { return }
+        let match = select(track, explicit: explicit)
+        if !explicit, match?.kind == "counterpart", !MusicVideoSync.shouldLateSwitch(playback.position) {
+            stage = .song
+            return
+        }
+        playback.switchRecording(to: match)
+    }
+
+    func failedPlayback(of id: String) {
+        guard clipID == id else { return }
+        failed.insert(id)
+        stage = .failed
+        if playback?.current?.videoId != id { playback?.switchRecording(to: nil) }
+    }
+
+    func retry() {
+        guard stage == .failed, let playback, let track = playback.current else { return }
+        failed.remove(matches[track.videoId]?.videoId ?? track.videoId)
+        reconcile(explicit: true)
+        // A direct video has no alternative audio to fall back to.
+        if case .failed = playback.status, clipID == track.videoId { playback.play() }
     }
 }
 
@@ -77,17 +248,20 @@ final class MusicVideoPlayer: ObservableObject {
 /// cancels the current run and releases all video buffers without changing audio.
 @MainActor
 final class MusicVideoRenderer: ObservableObject {
-    enum State: Equatable { case loading, displaying, unavailable, failed }
+    enum State: Equatable { case loading, displaying }
     @Published private(set) var state: State = .loading
     let layer = AVPlayerLayer()
     private let deck = AVPlayer()
+    private let localClip: URL?
     private var loader: YouTubeResourceLoader?
     private var generation = UUID()
-    private var matchDuration: Double?
+    private var clipID: String?
+    private var lastSeek: ContinuousClock.Instant?
     private var seeking = false
     private var updateAfterSeek = false
 
-    init() {
+    init(localClip: URL? = nil) {
+        self.localClip = localClip
         deck.isMuted = true
         deck.allowsExternalPlayback = false
         deck.preventsDisplaySleepDuringVideoPlayback = false
@@ -102,7 +276,8 @@ final class MusicVideoRenderer: ObservableObject {
         loader = nil
         seeking = false
         updateAfterSeek = false
-        matchDuration = nil
+        clipID = nil
+        lastSeek = nil
     }
 
     func stop() {
@@ -111,37 +286,25 @@ final class MusicVideoRenderer: ObservableObject {
         state = .loading
     }
 
-    func run(track: Track, explicit: Bool, cellular: Bool, catalog: Catalog,
-             playback: PlaybackController) async {
+    func run(id: String, cellular: Bool, video: MusicVideoPlayer, playback: PlaybackController) async {
         stop()
         let token = generation
         defer { if generation == token { clear() } }
-        guard track.source == "youtube", ListeningEntryCodec.isValidYouTubeVideoId(track.videoId) else {
-            state = .unavailable
-            return
-        }
-        let song = YouTubeSong(videoId: track.videoId, title: track.title, artists: track.artists,
-                               album: track.album, artwork: track.artwork, duration: track.duration)
+        let catalog = video.streamCatalog
         let fixture = ScreenshotFixtures.active
-        let clipURL = fixture ? Bundle.main.url(forResource: "ScreenshotVideo", withExtension: "mp4") : nil
+        let clipURL = localClip ?? (fixture ? Bundle.main.url(forResource: "ScreenshotVideo", withExtension: "mp4") : nil)
         if fixture && clipURL == nil {
-            state = .failed
+            video.failedPlayback(of: id)
             return
         }
-        var match = (explicit || fixture) ? MusicVideoMatch(videoId: track.videoId, duration: track.duration, kind: "self") : nil
         for attempt in 0...MusicVideoSync.retries {
             do {
                 if attempt > 0 {
                     try await Task.sleep(for: .milliseconds(MusicVideoSync.retryDelaysMs[attempt - 1]))
                 }
-                guard generation == token, !Task.isCancelled else { return }
-                if match == nil { match = try await catalog.resolveMusicVideo(song) }
-                guard generation == token, !Task.isCancelled else { return }
-                guard let id = match?.videoId, ListeningEntryCodec.isValidYouTubeVideoId(id) else {
-                    state = .unavailable
-                    return
-                }
-                matchDuration = match?.duration
+                guard generation == token, !Task.isCancelled, video.clipID == id,
+                      playback.audibleTrack?.videoId == id else { return }
+                clipID = id
                 let asset: AVURLAsset
                 if let clipURL {
                     asset = AVURLAsset(url: clipURL)
@@ -149,7 +312,7 @@ final class MusicVideoRenderer: ObservableObject {
                     let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
                     let loader = YouTubeResourceLoader { _ in
                         YouTubeAudioStream(videoId: id, resolve: { _, renew in
-                            try await catalog.resolveVideo(id, cellular: cellular, renew: renew || attempt > 0)
+                            try await catalog.resolveVideo(id, cellular: cellular || attempt > 0, renew: renew || attempt > 0)
                         }, fetch: { url, range in
                             try await transport.fetch(url, range: range)
                         })
@@ -163,10 +326,17 @@ final class MusicVideoRenderer: ObservableObject {
                 item.preferredForwardBufferDuration = 4
                 deck.replaceCurrentItem(with: item)
                 let timeout = attempt == 0 ? MusicVideoSync.firstFrameTimeoutMs : MusicVideoSync.retryFrameTimeoutMs
-                let deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
+                var deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
                 var started = false
                 while generation == token && !Task.isCancelled {
                     if item.status == .failed { throw AudioStreamError.resolveFailed }
+                    guard playback.videoClock(for: id) != nil else {
+                        // Audio preparation and an intentional pause during preparation are
+                        // not first-frame failures. The stage may still be dismissed.
+                        deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
+                        try await Task.sleep(for: .milliseconds(100))
+                        continue
+                    }
                     if !started, item.status == .readyToPlay {
                         started = true
                         synchronize(playback, force: true)
@@ -180,13 +350,15 @@ final class MusicVideoRenderer: ObservableObject {
                 }
                 while generation == token && !Task.isCancelled {
                     if item.status == .failed { throw AudioStreamError.truncated }
-                    try await Task.sleep(for: .milliseconds(500))
+                    synchronize(playback)
+                    try await Task.sleep(for: .milliseconds(250))
                 }
                 return
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
                 clear()
-                state = attempt == MusicVideoSync.retries ? .failed : .loading
+                state = .loading
+                if attempt == MusicVideoSync.retries { video.failedPlayback(of: id) }
             }
         }
     }
@@ -194,7 +366,11 @@ final class MusicVideoRenderer: ObservableObject {
     /// Called on real deck ticks, seeks and pause/resume changes. Never extrapolate while audio buffers.
     func synchronize(_ playback: PlaybackController, force: Bool = false) {
         guard let item = deck.currentItem, item.status == .readyToPlay else { return }
-        let playing = playback.status == .playing
+        guard let clipID, let audio = playback.videoClock(for: clipID) else {
+            deck.pause()
+            return
+        }
+        let playing = audio.playing
         if !playing { deck.pause() }
         guard !seeking else {
             // Keep the last scrub or pause even when it arrives before an earlier seek completes.
@@ -202,26 +378,32 @@ final class MusicVideoRenderer: ObservableObject {
             return
         }
         let length = item.duration.seconds
-        let videoDuration = length.isFinite && length > 0 ? length : matchDuration
-        let audioDuration = playback.duration > 0 ? playback.duration : playback.current?.duration
-        let target = MusicVideoSync.mapPosition(playback.position, from: audioDuration, to: videoDuration)
+        // Both streams belong to this clip. Only switching recordings and locating
+        // song lyrics require a proportional conversion.
+        let end = length.isFinite && length > 0 ? max(0, length - 0.1) : Double.infinity
+        let target = min(audio.position, end)
         let drift = MusicVideoSync.drift(audio: target, video: deck.currentTime().seconds)
         let decision: MusicVideoSync.Drift = force || (!playing && drift != .none) ? .seek(target) : drift
         switch decision {
         case .none:
-            if playing && deck.rate != 1 { deck.rate = 1 }
+            if playing && deck.rate != audio.rate { deck.rate = audio.rate }
         case .nudge(let rate):
-            if playing { deck.rate = Float(rate) }
+            let speed = audio.rate * Float(rate)
+            if playing && deck.rate != speed { deck.rate = speed }
         case .seek(let position):
+            if !force, playing, let lastSeek, lastSeek.duration(to: .now) < .milliseconds(750) { return }
+            lastSeek = .now
             seeking = true
-            let adjusted = position + (playing ? MusicVideoSync.seekLeadSeconds : 0)
+            let adjusted = min(end, position + (playing ? MusicVideoSync.seekLeadSeconds : 0))
             let time = CMTime(seconds: adjusted, preferredTimescale: 600)
             deck.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item, weak playback] finished in
                 Task { @MainActor in
                     guard let self, let item, self.deck.currentItem === item else { return }
                     self.seeking = false
                     guard let playback else { return }
-                    if finished, playback.status == .playing { self.deck.play() }
+                    if finished, let clock = playback.videoClock(for: clipID), clock.playing {
+                        self.deck.rate = clock.rate
+                    }
                     if self.updateAfterSeek {
                         self.updateAfterSeek = false
                         self.synchronize(playback)

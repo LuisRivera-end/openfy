@@ -891,6 +891,23 @@ final class ScreenshotTests: XCTestCase {
                                 XCTAssertTrue(landscapeShot("64-video-horizontal"))
                                 XCTAssertTrue(app.buttons["openfy.video.toggle"].isHittable)
                                 XCTAssertTrue(app.buttons["openfy.bigPicture.queue"].isHittable)
+                                let closeQueue = app.buttons["openfy.video.queue.close"]
+                                XCTAssertTrue(tap(app.buttons["openfy.bigPicture.queue"], named: "Mostrar la cola horizontal"))
+                                XCTAssertTrue(waitUntil { closeQueue.exists && closeQueue.isHittable })
+                                XCTAssertTrue(landscapeShot("68-video-cola-horizontal"))
+                                XCTAssertTrue(tap(closeQueue, named: "Ocultar la cola horizontal"))
+                                XCTAssertTrue(tap(app.buttons["openfy.video.exitFullscreen"], named: "Salir de pantalla completa"))
+                                XCTAssertTrue(waitUntil { frame.exists && app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height })
+                                XCTAssertTrue(tap(app.buttons["openfy.video.queue"], named: "Mostrar la cola vertical"))
+                                XCTAssertTrue(waitUntil { closeQueue.exists && closeQueue.isHittable })
+                                shot("69-video-cola", anchor: closeQueue)
+                                XCTAssertTrue(tap(closeQueue, named: "Ocultar la cola vertical"))
+                                XCTAssertTrue(tap(app.buttons["openfy.video.toggle"], named: "Volver a canción"))
+                                XCTAssertTrue(waitUntil { !frame.exists })
+                                shot("70-cancion-regreso", anchor: app.buttons["openfy.video.toggle"])
+                                XCTAssertTrue(tap(app.buttons["openfy.video.toggle"], named: "Volver a vídeo"))
+                                XCTAssertTrue(waitUntil(timeout: 20) { frame.exists })
+                                shot("67-video-regreso", anchor: frame)
                             }
                         } else {
                             failRequired("El vídeo elegido no mostró su primer fotograma")

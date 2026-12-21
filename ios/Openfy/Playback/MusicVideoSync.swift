@@ -1,5 +1,15 @@
 import Foundation
 
+extension Track {
+    func counterpartRecording(_ match: MusicVideoMatch?) -> Track? {
+        guard source == "youtube", videoType != "UGC", match?.kind == "counterpart",
+              let id = match?.videoId, id != videoId, ListeningEntryCodec.isValidYouTubeVideoId(id) else { return nil }
+        let length = match?.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        return Track(videoId: id, title: title, artists: artists, album: album, artwork: artwork,
+                     duration: length, videoType: "OMV", artistRefs: artistRefs)
+    }
+}
+
 /// Shared with music-video.ts and Android. All positions are in seconds.
 enum MusicVideoSync {
     static let retryDelaysMs = [1000, 2000, 4000, 6000, 8000]
@@ -9,6 +19,18 @@ enum MusicVideoSync {
     static let firstFrameTimeoutMs = 8000
     static let retryFrameTimeoutMs = 4000
     static let lateSwitchSeconds = 5.0
+
+    // Same scroll geometry as Android's VideoScroll and video-scroll-contract.json.
+    static let revealFraction = 0.62
+
+    static func queueRevealed(offset: Double, height: Double) -> Bool {
+        offset.isFinite && offset >= max(24, (height * 0.08).rounded())
+    }
+
+    static func columns(width: Double) -> Int {
+        guard width.isFinite else { return 1 }
+        return width >= 900 ? 3 : width >= 520 ? 2 : 1
+    }
 
     enum Drift: Equatable {
         case none

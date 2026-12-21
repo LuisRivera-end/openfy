@@ -1,7 +1,271 @@
+import AVFoundation
+import UIKit
 import XCTest
 @testable import Openfy
 
 final class MusicVideoContractTests: XCTestCase {
+    private let song = YouTubeSong(videoId: "songId00001", title: "Demo", artists: ["A"], duration: 8,
+                                   artistRefs: [YouTubeArtistRef(id: "artist", name: "A")], videoType: "ATV")
+    private let clip = YouTubeSong(videoId: "clipId00001", title: "Demo", artists: ["A"], duration: 12, videoType: "OMV")
+
+    private func fixtureCatalog() -> Catalog {
+        Catalog(runtime: ProviderRuntime(sources: {
+            ProviderSources(polyfills: "", iosPolyfills: "", bundle: """
+              var openfy = {
+                resolveMusicVideo: async ({song}) =>
+                  song.videoType === 'ATV' && song.artistRefs[0].id === 'artist'
+                    ? {videoId:'clipId00001', duration:12, kind:'counterpart'}
+                    : {videoId:null, duration:null, kind:null}
+              };
+              """)
+        }))
+    }
+
+    private func recording(seconds: Int) throws -> Data {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100,
+                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128000
+            ])
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+            buffer.frameLength = buffer.frameCapacity
+            try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: 44100)
+            for _ in 0..<seconds { try file.write(from: buffer) }
+        }
+        return try Data(contentsOf: url)
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<250 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition())
+    }
+
+    /// Real AVPlayer items, two AAC files with different lengths and an in-memory
+    /// provider. Observe which resource AVFoundation actually requested.
+    @MainActor
+    func testSwitchChangesAudioResourceAndPreservesSongQueueAndPausedPosition() async throws {
+        let key = "openfy.video.tests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let store = PlaybackSessionStore(defaults: defaults)
+        let track = Track(song: song)
+        store.save(PlaybackSession(queue: [track, Track(song: clip)], index: 0, position: 4,
+                                   queueEntryKeys: ["a", "b"], queueContext: "Álbum"))
+        let video = MusicVideoPlayer(catalog: fixtureCatalog(), defaults: defaults, network: .unrestricted)
+        let files = [song.videoId: try recording(seconds: 8), clip.videoId: try recording(seconds: 12)]
+        let loader = YouTubeResourceLoader { id in
+            let data = files[id] ?? Data()
+            return YouTubeAudioStream(videoId: id, resolve: { requested, _ in
+                ResolvedAudio(url: "https://fixture.googlevideo.com/\(requested)", mime: "audio/mp4",
+                              bytes: Int64(data.count), expires: 0, resource: requested)
+            }, fetch: { _, range in
+                data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+            })
+        }
+        let playback = PlaybackController(loader: loader, store: store, musicVideo: video)
+        defer { playback.pause() }
+        XCTAssertEqual(playback.current, track)
+        await video.resolve(track)
+        XCTAssertTrue(video.canOffer(track))
+        video.setEnabled(true)
+        XCTAssertEqual(video.clipID, clip.videoId)
+        XCTAssertEqual(playback.audibleTrack?.songId, "youtube:clipId00001")
+        XCTAssertEqual(playback.duration, 12)
+        XCTAssertEqual(playback.position, 6, accuracy: 0.001)
+        XCTAssertEqual(playback.status, .paused)
+        XCTAssertNil(playback.videoClock(for: song.videoId))
+        try await waitUntil { playback.videoClock(for: self.clip.videoId) != nil }
+        XCTAssertEqual(loader.stream(for: clip.videoId).current?.resource, clip.videoId)
+        XCTAssertNil(loader.stream(for: song.videoId).current)
+        XCTAssertEqual(playback.current, track)
+        XCTAssertEqual(video.queueCard(track).videoId, clip.videoId)
+        // This silent H.264 fixture is only six seconds long. Scaling to its
+        // container duration instead of reading the shared clock halves every seek.
+        playback.seek(to: 2)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ScreenshotVideo", withExtension: "mp4"))
+        let renderer = MusicVideoRenderer(localClip: url)
+        let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        renderer.layer.frame = surface.bounds
+        surface.layer.addSublayer(renderer.layer)
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(surface)
+        let task = Task { await renderer.run(id: clip.videoId, cellular: false, video: video, playback: playback) }
+        defer {
+            task.cancel()
+            renderer.stop()
+            surface.removeFromSuperview()
+        }
+        let picture = try XCTUnwrap(renderer.layer.player)
+        XCTAssertTrue(picture.isMuted)
+        try await waitUntil { renderer.state == .displaying && abs(picture.currentTime().seconds - 2) < 0.08 }
+        playback.seek(to: 3)
+        try await waitUntil { abs(picture.currentTime().seconds - 3) < 0.08 }
+        playback.play()
+        try await waitUntil {
+            guard let clock = playback.videoClock(for: self.clip.videoId) else { return false }
+            return clock.playing && clock.position > 3.4 && picture.rate > 0
+                && abs(clock.position - picture.currentTime().seconds) < 0.4
+        }
+        playback.pause()
+        try await waitUntil { picture.rate == 0 && abs(picture.currentTime().seconds - playback.position) < 0.08 }
+        task.cancel()
+        renderer.stop()
+        XCTAssertNil(picture.currentItem)
+        XCTAssertEqual(playback.audibleTrack?.videoId, clip.videoId)
+        playback.seek(to: 9)
+        XCTAssertEqual(playback.songPosition, 6, accuracy: 0.001)
+        playback.save(force: true)
+        let saved = try XCTUnwrap(store.load())
+        XCTAssertEqual(saved.position, 6, accuracy: 0.001)
+        XCTAssertEqual(saved.queueEntryKeys, ["a", "b"])
+        XCTAssertEqual(saved.queueContext, "Álbum")
+        XCTAssertEqual(saved.queue.first, track)
+        video.setEnabled(false)
+        XCTAssertEqual(playback.position, 6, accuracy: 0.001)
+        XCTAssertEqual(playback.duration, 8)
+        XCTAssertEqual(playback.status, .paused)
+        try await waitUntil { loader.stream(for: self.song.videoId).current != nil }
+        XCTAssertEqual(loader.stream(for: song.videoId).current?.resource, song.videoId)
+        playback.play()
+        try await waitUntil { playback.status == .playing }
+        video.setEnabled(true)
+        try await waitUntil { playback.videoClock(for: self.clip.videoId)?.playing == true }
+        XCTAssertEqual(playback.audibleTrack?.videoId, clip.videoId)
+        XCTAssertEqual(playback.duration, 12)
+        playback.pause()
+        video.failedPlayback(of: "oldClip0001")
+        XCTAssertEqual(video.clipID, clip.videoId)
+        video.failedPlayback(of: clip.videoId)
+        XCTAssertEqual(video.stage, .failed)
+        XCTAssertEqual(video.queueCard(track).kind, .audio)
+        XCTAssertEqual(playback.audibleTrack, track)
+        XCTAssertEqual(playback.status, .paused)
+        video.retry()
+        XCTAssertEqual(video.clipID, clip.videoId)
+        video.networkChanged(.offline)
+        XCTAssertEqual(video.stage, .song)
+        XCTAssertEqual(playback.audibleTrack, track)
+        XCTAssertEqual(playback.status, .paused)
+    }
+
+    func testVideoQueueUsesSharedScrollGeometry() throws {
+        struct Offset: Decodable {
+            let scrollOffset, viewportHeight: Double
+            let expected: Bool
+        }
+        struct Columns: Decodable {
+            let containerWidth: Double
+            let expected: Int
+        }
+        struct Target: Decodable {
+            let viewportHeight, expected: Double
+        }
+        struct Scroll: Decodable {
+            let isRevealed: [Offset]
+            let gridColumns: [Columns]
+            let revealOffset: [Target]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "video-scroll-contract", withExtension: "json", subdirectory: "fixtures"
+        ))
+        let contract = try JSONDecoder().decode(Scroll.self, from: Data(contentsOf: url))
+        for item in contract.isRevealed {
+            XCTAssertEqual(MusicVideoSync.queueRevealed(offset: item.scrollOffset, height: item.viewportHeight), item.expected)
+        }
+        for item in contract.gridColumns {
+            XCTAssertEqual(MusicVideoSync.columns(width: item.containerWidth), item.expected)
+        }
+        for item in contract.revealOffset {
+            XCTAssertEqual((item.viewportHeight * MusicVideoSync.revealFraction).rounded(), item.expected)
+        }
+    }
+
+    @MainActor
+    func testVideoQueueSelfPlaybackAndNewSongQueue() async throws {
+        let key = "openfy.video.queue.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let catalog = fixtureCatalog()
+        let video = MusicVideoPlayer(catalog: catalog, defaults: defaults, network: .unrestricted)
+        let playback = PlaybackController(loader: YouTubeResourceLoader(catalog: catalog),
+                                          store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
+        let second = YouTubeSong(videoId: "clipId00002", title: "B", artists: [], videoType: "OMV")
+        video.open(second, in: [clip, second], playback: playback)
+        XCTAssertEqual(playback.index, 1)
+        XCTAssertEqual(playback.queue.count, 2)
+        XCTAssertEqual(video.clipID, second.videoId)
+        XCTAssertEqual(playback.current, playback.audibleTrack)
+        playback.previous()
+        XCTAssertEqual(video.clipID, clip.videoId)
+        video.failedPlayback(of: clip.videoId)
+        XCTAssertEqual(playback.audibleTrack, Track(song: clip))
+        playback.next()
+        XCTAssertEqual(video.clipID, second.videoId)
+        playback.previous()
+        XCTAssertEqual(video.stage, .song)
+        playback.play([Track(song: song)])
+        XCTAssertFalse(video.isEnabled)
+        XCTAssertEqual(playback.audibleTrack, Track(song: song))
+        playback.pause()
+    }
+
+    @MainActor
+    func testDirectClipAudioFailureOffersRetryInsteadOfWaitingForVideoClock() async throws {
+        let key = "openfy.video.failure.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let video = MusicVideoPlayer(catalog: fixtureCatalog(), defaults: defaults, network: .unrestricted)
+        let loader = YouTubeResourceLoader { id in
+            YouTubeAudioStream(videoId: id, resolve: { _, _ in throw AudioStreamError.resolveFailed },
+                               fetch: { _, _ in throw AudioStreamError.resolveFailed })
+        }
+        let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
+        defer { playback.pause() }
+        video.open(clip, in: [clip], playback: playback)
+        try await waitUntil { video.stage == .failed }
+        guard case .failed = playback.status else { return XCTFail("Missing audio failure") }
+        video.retry()
+        XCTAssertEqual(video.clipID, clip.videoId)
+        XCTAssertTrue(playback.isPlaying)
+        try await waitUntil { video.stage == .failed }
+        XCTAssertEqual(playback.current, Track(song: clip))
+    }
+
+    @MainActor
+    func testLateOrCancelledDiscoveryCannotReplaceSongAudio() async throws {
+        let key = "openfy.video.late.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let catalog = fixtureCatalog()
+        let track = Track(song: song)
+        let store = PlaybackSessionStore(defaults: defaults)
+        store.save(PlaybackSession(queue: [track], index: 0, position: 6))
+        let video = MusicVideoPlayer(catalog: catalog, defaults: defaults, network: .unrestricted)
+        let playback = PlaybackController(loader: YouTubeResourceLoader(catalog: catalog), store: store, musicVideo: video)
+        video.startQueue(videoMode: true)
+        XCTAssertNil(video.select(track))
+        try await waitUntil { video.stage != .loading }
+        XCTAssertEqual(video.stage, .song)
+        XCTAssertEqual(playback.audibleTrack, track)
+        video.setEnabled(false)
+        XCTAssertTrue(video.canOffer(track))
+        let other = Track(videoId: "songId00002", title: "B", artists: [], album: nil, artwork: nil,
+                          duration: 8, videoType: "ATV", artistRefs: song.artistRefs)
+        playback.play([other])
+        video.setEnabled(true)
+        playback.play([track])
+        playback.pause()
+        await video.resolve(other)
+        XCTAssertEqual(playback.current, track)
+        XCTAssertEqual(playback.audibleTrack, track)
+        XCTAssertEqual(video.stage, .song)
+    }
+
     func testVideoCardDecodesViewsAndFormatsMetadata() throws {
         let json = """
         {"videos":[{"videoId":"fixtureV001","title":"Mar","artists":[" A ","","B"],

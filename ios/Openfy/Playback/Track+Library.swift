@@ -33,7 +33,9 @@ extension SongRecord {
                 duration: durationSeconds ?? song.duration,
                 songId: id,
                 source: source,
-                localPath: path
+                localPath: path,
+                videoType: song.videoType,
+                artistRefs: song.artistRefs
             )
         }
         guard let vid = videoId, !vid.isEmpty else { return nil }

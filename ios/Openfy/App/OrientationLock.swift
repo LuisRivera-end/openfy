@@ -11,6 +11,13 @@ final class OrientationLock: NSObject, UIApplicationDelegate {
         Self.mask
     }
 
+    static func setVideoFullscreen(_ enabled: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.session.role == .windowApplication && $0.activationState == .foregroundActive })
+        else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: enabled ? .landscape : .portrait))
+    }
+
     fileprivate static func allowLandscape(_ allowed: Bool) {
         mask = allowed ? .allButUpsideDown : .portrait
         guard let scene = UIApplication.shared.connectedScenes
