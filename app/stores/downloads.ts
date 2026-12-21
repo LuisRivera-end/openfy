@@ -22,10 +22,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
   const serverJobs = ref<AudioDownloadJob[]>([])
   const library = useLibraryStore()
   let reconciling = false, reconcileAgain = false
-  let working = false
+  const clearing = ref(false)
+  let generation = new AbortController()
+  let draining: Promise<void> | undefined
   const readyIds = computed(() => new Set(Object.values(records.value).filter(record => record.state === 'ready').map(record => record.trackId)))
 
   async function save(record: DownloadRecord) {
+    if (clearing.value) return
     const value = { ...records.value[record.trackId], ...record }
     records.value[record.trackId] = value
     await localDatabase().downloads.put(JSON.parse(JSON.stringify(value)))
@@ -101,8 +104,6 @@ export const useDownloadsStore = defineStore('downloads', () => {
   }
 
   async function drain() {
-    if (working) return
-    working = true
     try {
       while (pending.length) {
         const track = pending.shift()!
@@ -112,6 +113,7 @@ export const useDownloadsStore = defineStore('downloads', () => {
         controllers.set(track.id, controller)
         try {
           await updateStorage()
+          controller.signal.throwIfAborted()
           if (quota.value && quota.value - usage.value < asset.bytes * 1.1) throw new Error('No hay espacio suficiente. Elimina alguna descarga e inténtalo de nuevo.')
           await save({ trackId: track.id, assetId: asset.id, state: 'downloading', bytes: 0, total: asset.bytes, error: null, updatedAt: Date.now() })
           for (let attempt = 0; ; attempt++) {
@@ -141,7 +143,6 @@ export const useDownloadsStore = defineStore('downloads', () => {
         } finally { controllers.delete(track.id); await updateStorage() }
       }
     } catch { storageError.value = 'No se pudo escribir en el almacenamiento del dispositivo.' }
-    finally { working = false }
   }
 
   async function download(tracks: Track[]) {
@@ -149,14 +150,18 @@ export const useDownloadsStore = defineStore('downloads', () => {
   }
 
   async function downloadEntries(entries: PlaybackEntry[], intent: 'manual' | 'automatic' = 'manual') {
+    if (clearing.value) return
+    const { signal } = generation
     storageError.value = ''
     await updateStorage()
     if (!available.value) { storageError.value = 'Abre la versión instalada de Openfy y espera a que esté preparada para funcionar sin conexión.'; return }
     await navigator.storage?.persist?.().catch(() => false)
     for (const entry of entries) {
+      if (signal.aborted) return
       const key = playbackKey(entry)
       if (intent === 'automatic' && (exclusions.has(key) || records.value[key]?.state === 'error')) continue
       if (intent === 'manual') { exclusions.delete(key); manualRequests.add(key); await localDatabase().downloadExclusions.delete(key) }
+      if (signal.aborted) return
       if (['ready', 'queued', 'downloading'].includes(records.value[key]?.state || '')) continue
       await save({ trackId: key, assetId: '', entry, manual: intent === 'manual', state: 'preparing', bytes: 0, total: 0, error: null, updatedAt: Date.now() })
     }
@@ -172,6 +177,8 @@ export const useDownloadsStore = defineStore('downloads', () => {
     await localDatabase().offlineCollections.put(JSON.parse(JSON.stringify(collection)))
   }
   async function toggleCollection(kind: OfflineCollection['kind'], id: string, source?: Pick<OfflineCollection, 'title' | 'artwork' | 'entries'>) {
+    if (clearing.value) return
+    const { signal } = generation
     const key = `${kind}:${id}`, previous = collections.value[key]
     if (previous?.enabled) { await saveCollection({ ...previous, enabled: false, updatedAt: Date.now() }); return }
     const playlist = kind === 'playlist' ? library.playlists.find(list => list.id === id) : undefined
@@ -181,7 +188,7 @@ export const useDownloadsStore = defineStore('downloads', () => {
     await saveCollection({ key, kind, id, title: source?.title || playlist?.name || previous?.title || 'Colección',
       artwork: source?.artwork || previous?.artwork || null, entries, revision: playlist?.revision || null, enabled: true, updatedAt: Date.now(),
       presentation })
-    await downloadEntries(entries)
+    if (!signal.aborted) await downloadEntries(entries)
   }
   async function savePresentation(key: string, presentation: OfflineAlbumPresentation) {
     const existing = collections.value[key]
@@ -192,10 +199,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
   function progress(key: string) { return collectionProgress(collections.value[key], readyIds.value) }
 
   async function reconcile() {
+    if (clearing.value) return
     if (reconciling) { reconcileAgain = true; return }
+    const { signal } = generation
     reconciling = true
     try {
       for (const target of Object.values(collections.value).filter(target => target.enabled)) {
+        if (signal.aborted) return
         if (target.kind === 'playlist') {
           const playlist = library.playlists.find(list => list.id === target.id)
           if (!playlist) {
@@ -206,12 +216,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
           }
         }
         for (const entry of collections.value[target.key]!.entries) {
+          if (signal.aborted) return
           const key = playbackKey(entry)
           if (exclusions.has(key) || records.value[key]) continue
           await save({ trackId: key, entry, assetId: '', state: 'preparing', bytes: 0, total: 0, error: null, updatedAt: Date.now() })
         }
       }
-      if (!library.connected || !navigator.onLine || !available.value) return
+      if (signal.aborted || !library.connected || !navigator.onLine || !available.value) return
       const waiting = Object.values(records.value).filter(record => record.state === 'preparing' && !exclusions.has(record.trackId))
       const missing = waiting.flatMap(record => {
         const entry = entryFor(record.trackId)
@@ -221,7 +232,8 @@ export const useDownloadsStore = defineStore('downloads', () => {
         const songs = missing.filter(song => manualRequests.has(`youtube:${song.videoId}`) === (requestIntent === 'manual'))
         for (let offset = 0; offset < songs.length; offset += 100) {
           const batch = songs.slice(offset, offset + 100)
-          const jobs = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { method: 'POST', body: { songs: batch, intent: requestIntent }, retry: 0 })
+          const jobs = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { method: 'POST', body: { songs: batch, intent: requestIntent }, retry: 0, signal })
+          if (signal.aborted) return
           if (requestIntent === 'manual') for (const song of batch) {
             const key = `youtube:${song.videoId}`, record = records.value[key]
             manualRequests.delete(key)
@@ -234,15 +246,16 @@ export const useDownloadsStore = defineStore('downloads', () => {
           }
         }
       }
-      if (missing.length) serverJobs.value = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { retry: 0 })
+      if (missing.length) serverJobs.value = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { retry: 0, signal })
       for (const record of waiting) {
+        if (signal.aborted) return
         if (records.value[record.trackId]?.state !== 'preparing') continue
         const entry = entryFor(record.trackId), target = entry && downloadTarget(entry, snapshot())
         if (!target || exclusions.has(record.trackId)) continue
         await save({ ...record, entry, artwork: target.artwork, assetId: target.asset.id, total: target.asset.bytes, state: 'queued' })
-        pending.push(target)
+        if (!signal.aborted) pending.push(target)
       }
-      void drain()
+      if (!signal.aborted) draining ??= drain().finally(() => { draining = undefined })
     } catch { /* Pending intents survive a disconnected PC and retry after the next library refresh. */ }
     finally {
       reconciling = false
@@ -283,6 +296,33 @@ export const useDownloadsStore = defineStore('downloads', () => {
     delete records.value[trackId]
     await updateStorage()
   }
-  return { records, readyIds, usage, quota, persistent, available, storageError, collections, serverJobs, initialize, download, downloadEntries,
+  async function removeAll() {
+    if (clearing.value) return
+    clearing.value = true
+    storageError.value = ''
+    try {
+      generation.abort()
+      pending.length = 0
+      for (const controller of controllers.values()) controller.abort()
+      // A cache put may already be committing. Let it settle before dropping the audio cache.
+      await draining
+      await caches.delete(AUDIO_CACHE)
+      const db = localDatabase()
+      const updatedAt = Date.now()
+      await db.transaction('rw', db.downloads, db.offlineCollections, async () => {
+        await db.downloads.clear()
+        await db.offlineCollections.filter(target => target.enabled).modify({ enabled: false, updatedAt })
+      })
+      for (const target of Object.values(collections.value)) target.enabled = false
+      records.value = {}
+      manualRequests.clear()
+      serverJobs.value = []
+      await updateStorage()
+    } finally {
+      generation = new AbortController()
+      clearing.value = false
+    }
+  }
+  return { records, readyIds, usage, quota, persistent, available, storageError, collections, serverJobs, initialize, download, downloadEntries, clearing, removeAll,
     reconcile, toggleCollection, savePresentation, progress, preparationLabel, retry, invalidate, cancel, remove, updateStorage }
 })

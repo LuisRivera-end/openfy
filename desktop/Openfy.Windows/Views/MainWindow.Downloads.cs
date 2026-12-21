@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Openfy.Core;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 
 namespace Openfy.Windows.Views;
@@ -43,7 +44,8 @@ public sealed partial class MainWindow
     {
         renderedDownloadsKey = DownloadsContentKey();
         trackSection.Visibility = Visibility.Collapsed;
-        catalog.Children.Add(CatalogPageHeading("Tu música sin conexión", "Descargas", "Las copias permanecen hasta que las elimines manualmente."));
+        var removeAll = Ui.AsyncButton(I18n.T("downloads.removeAll"), model, ConfirmRemoveAllDownloadsAsync);
+        catalog.Children.Add(CatalogPageHeading("Tu música sin conexión", "Descargas", action: removeAll));
         foreach (var target in model.OfflineCollections.Where(target => target.Enabled))
         {
             var count = Ui.Muted("", 12);
@@ -79,6 +81,7 @@ public sealed partial class MainWindow
             host.Content = DownloadRow(job);
         };
         void Resize() {
+            removeAll.Visibility = model.Downloads.Count > 0 || model.OfflineCollections.Any(target => target.Enabled) ? Visibility.Visible : Visibility.Collapsed;
             empty.Visibility = model.Downloads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             rows.Visibility = model.Downloads.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             rows.Height = Math.Min(model.Downloads.Count * 92, Math.Max(240, root.ActualHeight - 360));
@@ -89,6 +92,24 @@ public sealed partial class MainWindow
         Ui.OnRelease(rows, () => { model.Downloads.CollectionChanged -= changed; root.SizeChanged -= resized; rows.ItemsSource = null; });
         Resize(); catalog.Children.Add(rows);
     }
+    private bool removingDownloads;
+    private async Task ConfirmRemoveAllDownloadsAsync()
+    {
+        if (removingDownloads) return;
+        removingDownloads = true;
+        try {
+            var confirm = new ContentDialog {
+                XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme,
+                Title = I18n.T("downloads.removeAll"),
+                Content = I18n.T("downloads.removeAllPC") + " " + I18n.T("downloads.removeAllPending"),
+                PrimaryButtonText = I18n.T("common.delete"), CloseButtonText = I18n.T("common.cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirm.ShowAsync() == ContentDialogResult.Primary) await model.RemoveAllDownloadsAsync();
+        }
+        finally { removingDownloads = false; }
+    }
+
     private Grid DownloadRow(AudioDownloadJob job)
     {
         downloadRowsBuilt++;

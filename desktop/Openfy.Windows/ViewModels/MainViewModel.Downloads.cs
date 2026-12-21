@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.ViewModels;
 
@@ -37,7 +38,7 @@ public sealed partial class MainViewModel
                     && (!merged.TryGetValue(current.Id, out var snapshot) || current.UpdatedAt >= snapshot.UpdatedAt)) merged[current.Id] = current;
             jobs = merged.Values.ToList();
         }
-        CollectionUpdates.Replace(Downloads, jobs.OrderByDescending(job => job.CreatedAt), job => job.Id, SameDownload);
+        CollectionUpdates.Replace(Downloads, jobs.Where(job => job.State != "removed").OrderByDescending(job => job.CreatedAt), job => job.Id, SameDownload);
         OfflineCollections = await collections;
     }
     private void OnDownloadProgress(JsonElement payload)
@@ -46,7 +47,8 @@ public sealed partial class MainViewModel
         downloadProgressVersions[job.Id] = ++downloadProgressGeneration;
         int index = -1;
         for (int i = 0; i < Downloads.Count; i++) if (Downloads[i].Id == job.Id) { index = i; break; }
-        if (index < 0) Downloads.Add(job); else Downloads[index] = job;
+        if (job.State == "removed") { if (index >= 0) Downloads.RemoveAt(index); }
+        else if (index < 0) Downloads.Add(job); else Downloads[index] = job;
         Status = DownloadLabel(job);
     }
     private static bool SameDownload(AudioDownloadJob a, AudioDownloadJob b) => a.Id == b.Id && a.VideoId == b.VideoId && a.State == b.State
@@ -90,5 +92,12 @@ public sealed partial class MainViewModel
     {
         await Api.SendAsync<JsonElement>($"api/music/youtube/{videoId}/local-audio", HttpMethod.Delete);
         await RefreshAsync();
+    }
+    public async Task RemoveAllDownloadsAsync()
+    {
+        JsonElement result;
+        try { result = await Host.CallAsync<JsonElement>("removeAllDownloads"); }
+        finally { await RefreshAsync(); }
+        if (result.GetProperty("failed").GetInt32() > 0) Error = I18n.T("downloads.removeAllLocked");
     }
 }

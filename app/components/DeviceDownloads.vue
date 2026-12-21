@@ -15,6 +15,13 @@ function state(record: DownloadRecord) {
 }
 /** Removing a finished download asks first: the file only comes back with a connection. Cancelling a transfer does not. */
 const removing = ref<DownloadRecord | null>(null)
+const confirmingAll = ref(false)
+const hasCollections = computed(() => Object.values(downloads.collections).some(target => target.enabled))
+async function confirmRemoveAll() {
+  confirmingAll.value = false
+  try { await downloads.removeAll() }
+  catch { downloads.storageError = t('downloads.removeAllFailed') }
+}
 const shownRemoving = ref<DownloadRecord | null>(null)
 // Retain the last confirmation content during the mobile sheet exit animation.
 watch(removing, record => { if (record) shownRemoving.value = record }, { immediate: true })
@@ -26,8 +33,11 @@ function play() { player.playEntries(records.value.filter(record => record.state
 <template>
   <div class="page-heading"><div><p class="greeting">{{ t('downloads.pageSubtitle') }}</p><h1>{{ t('downloads.pageTitle') }}</h1><p class="muted">{{ t('downloads.pageHint') }}</p></div><OIcon name="download" :size="44" /></div>
   <div class="storage-panel glass"><div><h3>{{ tp('downloads.downloadedSongs', downloads.readyIds.size) }}</h3><p>{{ t('downloads.usedSpace', { used: formatBytes(downloads.usage) }) }}<span v-if="downloads.quota"> · {{ t('downloads.estimatedQuota', { quota: formatBytes(downloads.quota) }) }}</span></p><p class="storage-persistence">{{ downloads.persistent ? t('downloads.spaceProtected') : t('downloads.spaceEvictable') }}</p></div><progress :value="downloads.usage" :max="downloads.quota || 1" :aria-label="t('downloads.usedSpaceLabel')" /></div>
-  <button v-if="downloads.readyIds.size" class="button primary" @click="play"><OIcon name="play" :size="18" />{{ t('downloads.listenDownloads') }}</button>
-  <section v-if="Object.values(downloads.collections).some(target => target.enabled)" class="settings-panel offline-collections">
+  <div v-if="records.length || hasCollections" class="download-actions">
+    <button v-if="downloads.readyIds.size" class="button primary" :disabled="downloads.clearing" @click="play"><OIcon name="play" :size="18" />{{ t('downloads.listenDownloads') }}</button>
+    <button class="button subtle" :disabled="downloads.clearing" @click="confirmingAll = true"><OIcon name="trash" :size="18" />{{ t('downloads.removeAll') }}</button>
+  </div>
+  <section v-if="hasCollections" class="settings-panel offline-collections">
     <h2>{{ t('downloads.keptDownloaded') }}</h2>
     <div v-for="target in Object.values(downloads.collections).filter(target => target.enabled)" :key="target.key" class="setting-row">
       <div><strong>{{ target.title }}</strong><p>{{ t('downloads.collectionProgress', { completed: downloads.progress(target.key).completed, total: tp('counts.song', downloads.progress(target.key).total) }) }}</p></div>
@@ -43,9 +53,17 @@ function play() { player.playEntries(records.value.filter(record => record.state
     <button class="icon-button" :aria-label="['preparing', 'queued', 'downloading'].includes(record.state) ? t('downloads.cancelDownload') : t('downloads.removeFromDevice')" @click="remove(record)"><OIcon :name="['preparing', 'queued', 'downloading'].includes(record.state) ? 'close' : 'trash'" :size="19" /></button>
   </div>
   <AppDialog :open="!!removing" :title="t('downloads.removeDialogTitle')" @close="removing = null"><p class="muted">{{ t('downloads.removeDialogBody', { title: shownRemoving && (description(shownRemoving)?.title || t('downloads.thisSong')) || '' }) }}</p><div class="dialog-actions"><button class="button subtle" @click="removing = null">{{ t('common.cancel') }}</button><button class="button danger" @click="confirmRemove">{{ t('downloads.removeDialogTitle') }}</button></div></AppDialog>
+  <AppDialog :open="confirmingAll" :title="t('downloads.removeAll')" @close="confirmingAll = false">
+    <p class="muted">{{ t('downloads.removeAllDevice') }} {{ t('downloads.removeAllPending') }}</p>
+    <div class="dialog-actions">
+      <button class="button subtle" @click="confirmingAll = false">{{ t('common.cancel') }}</button>
+      <button class="button danger" :disabled="downloads.clearing" @click="confirmRemoveAll">{{ t('common.delete') }}</button>
+    </div>
+  </AppDialog>
 </template>
 
 <style scoped>
+.download-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .offline-collections .setting-row { flex-wrap: wrap; }
 .offline-collections .setting-row > div { flex: 1 1 220px; min-width: 0; }
 </style>

@@ -268,6 +268,43 @@ test('keeps a downloaded playlist updated and plays YouTube identities offline',
   await page.screenshot({ path: `output/playwright/${info.project.name}-search-download-indicators.png`, scale: 'css' })
 })
 
+test('clears all device copies offline and stops automatic downloads without changing the PC library', async ({ page, context, request }) => {
+  const song = { ...songs[0]!, videoId: 'BulkClear01' }
+  await request.put('/api/music/saved', { data: { song, favorite: true } })
+  await request.post('/__test/youtube-local', { data: { videoId: song.videoId, assetId: fixture.original.id, duration: fixture.duration } })
+  const playlist = await (await request.post('/api/playlists', { data: { name: 'Borrado local' } })).json()
+  const trackIds = [fixture.id, `youtube:${song.videoId}`]
+  await request.put(`/api/playlists/${playlist.id}`, { data: { ...playlist, trackIds } })
+  await page.goto(`/playlist/${playlist.id}`)
+  await expect(importButton(page)).toBeEnabled()
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    if (!navigator.serviceWorker.controller) await new Promise<void>(resolve => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }))
+  })
+  await page.getByRole('button', { name: 'Descargar esta colección', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Mantener descargado · 2/2' })).toBeVisible()
+  await page.goto('/downloads')
+  const clear = page.getByRole('button', { name: 'Eliminar todas las descargas' })
+  const dialog = page.getByRole('dialog', { name: 'Eliminar todas las descargas' })
+  await clear.click()
+  await dialog.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page.locator('.download-row')).toHaveCount(2)
+  await context.setOffline(true)
+  await clear.click()
+  await dialog.getByRole('button', { name: 'Eliminar', exact: true }).click()
+  await expect(clear).toHaveCount(0)
+  await expect(page.locator('.download-row')).toHaveCount(0)
+  expect(await page.evaluate(async () => (await (await caches.open('openfy-audio-v1')).keys()).length)).toBe(0)
+  await context.setOffline(false)
+  await page.reload()
+  await expect(importButton(page)).toBeEnabled()
+  await expect(page.getByText('0 canciones descargadas', { exact: true })).toBeVisible()
+  await expect(clear).toHaveCount(0)
+  const library = await (await request.get('/api/library')).json() as Library
+  expect(library.playlists.find(list => list.id === playlist.id)?.trackIds).toEqual(trackIds)
+  expect(library.youtubeSongs?.find(saved => saved.song.videoId === song.videoId)).toMatchObject({ favorite: true, localAudio: { asset: { id: fixture.original.id } } })
+})
+
 test('preserves an explicit download request while waiting for the PC across a reload', async ({ page, context, request }) => {
   const song = { ...songs[0]!, videoId: 'OfflineYT03', title: 'Solicitud pendiente' }
   await request.put('/api/music/saved', { data: { song } })

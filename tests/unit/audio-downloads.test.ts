@@ -14,7 +14,7 @@ import { prepareArtwork } from '../../server/utils/artwork-cache'
 import { resolveLyrics } from '../../server/utils/lyrics'
 import { DownloadedLyricsBackfill } from '../../server/utils/downloaded-lyrics'
 import { changeAudioDownload, processNextDownload, queueAudioDownloads, readAudioDownloads, reconcileOfflineCollections,
-  removeYouTubeAudio, resetAudioDownloads, setOfflineCollection, storedYouTubeAudio, stopAudioDownloads, readAudioDownloadsAsync } from '../../server/utils/audio-downloads'
+  removeYouTubeAudio, removeAllAudioDownloads, readOfflineCollections, resetAudioDownloads, setOfflineCollection, storedYouTubeAudio, stopAudioDownloads, readAudioDownloadsAsync } from '../../server/utils/audio-downloads'
 import { collectionMap } from '../../shared/utils/collections'
 import { collectionProgress, downloadTarget } from '../../shared/utils/offline'
 import { localArtwork } from '../../shared/utils/artwork'
@@ -203,6 +203,27 @@ describe('persistent YouTube downloads', () => {
     expect(readAudioDownloads()[0]?.id).toBe(first!.id)
     expect(storedYouTubeAudio(song.videoId)?.asset.id).not.toBe(audio.asset.id)
   })
+  it('clears PC copies and pending transfers without deleting saved songs, favorites or playlists', async () => {
+    const id = randomUUID()
+    const songs = [song, { ...song, videoId: 'download002' }, { ...song, videoId: 'download003' }]
+    for (const item of songs) saveYouTubeSong({ song: item, favorite: true })
+    const trackIds = songs.map(item => 'youtube:' + item.videoId)
+    getDatabase().insert(playlists).values({ id, name: 'Offline', trackIds, revision: 1, updatedAt: 1 }).run()
+    await setOfflineCollection('playlist', id, true)
+    await processDownload({ open: async () => response(), artwork: art })
+    const path = join(dataPaths().originals, storedYouTubeAudio(song.videoId)!.asset.id + '.m4a')
+    await processDownload({ open: async () => response(), artwork: art, lyrics: async () => {
+      expect(await removeAllAudioDownloads()).toEqual({ failed: 0 })
+    } })
+    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
+    resetAudioDownloads()
+    expect(readOfflineCollections()[0]?.enabled).toBe(false)
+    expect(readLibrary().playlists[0]?.trackIds).toEqual(trackIds)
+    expect(readLibrary().youtubeSongs?.filter(saved => saved.favorite && !saved.localAudio)).toHaveLength(3)
+    expect(queueAudioDownloads(songs, 'automatic').map(job => job.state)).toEqual(['removed', 'removed', 'removed'])
+    expect(queueAudioDownloads([song])[0]?.state).toBe('queued')
+  })
+
   it('queues new playlist members automatically and preserves removed members and manual exclusions', async () => {
     const id = randomUUID(), second = { ...song, videoId: 'download002' }
     saveYouTubeSong({ song }); saveYouTubeSong({ song: second })

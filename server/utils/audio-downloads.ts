@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import ffmpegPath from 'ffmpeg-static'
 import { parseFile } from 'music-metadata'
 import sharp from 'sharp'
-import { eq, inArray, or } from 'drizzle-orm'
+import { eq, inArray, notInArray, or } from 'drizzle-orm'
 import { dataPaths, getDatabase } from '../database'
 import { assets, audioDownloads, offlineCollections, playlists, tracks, youtubeAudio, youtubeSongs } from '../database/schema'
 import { openYouTubeStream } from './youtube-stream'
@@ -98,10 +98,10 @@ export function changeAudioDownload(id: string, action: 'cancel' | 'retry') {
   return changed
 }
 
-export async function removeYouTubeAudio(videoId: string) {
+export async function removeYouTubeAudio(videoId: string, batch = false) {
   const db = getDatabase()
   const job = db.select().from(audioDownloads).where(eq(audioDownloads.videoId, videoId)).get()
-  if (active && active.id === job?.id) throw new MusicProviderError('ASSET_IN_USE', 'Cancela primero la descarga activa.', 409)
+  if (active && active.id === job?.id && job.state !== 'ready') throw new MusicProviderError('ASSET_IN_USE', 'Cancela primero la descarga activa.', 409)
   const audio = db.select().from(youtubeAudio).where(eq(youtubeAudio.videoId, videoId)).get()
   const asset = audio && db.select().from(assets).where(eq(assets.id, audio.assetId)).get()
   const shared = asset && (db.select({ id: tracks.id }).from(tracks).where(or(eq(tracks.originalId, asset.id), eq(tracks.mobileId, asset.id))).get()
@@ -114,10 +114,35 @@ export async function removeYouTubeAudio(videoId: string) {
   db.transaction(() => {
     db.delete(youtubeAudio).where(eq(youtubeAudio.videoId, videoId)).run()
     if (asset && !shared) db.delete(assets).where(eq(assets.id, asset.id)).run()
-    if (job) update(job.id, { state: 'removed', suppressed: true, bytes: 0, total: 0, error: null, errorCode: null })
+    if (job) {
+      if (batch) db.update(audioDownloads).set(removedDownload()).where(eq(audioDownloads.id, job.id)).run()
+      else update(job.id, removedDownload())
+    }
   })
-  notifyDesktop('libraryChanged')
+  if (!batch) notifyDesktop('libraryChanged')
   return { ok: true }
+}
+
+const removedDownload = () => ({ state: 'removed' as const, suppressed: true, bytes: 0, total: 0, error: null, errorCode: null, updatedAt: Date.now() })
+
+/** Desktop only. Keep suppression records so another automatic request cannot revive a removed copy. */
+export async function removeAllAudioDownloads() {
+  const db = getDatabase()
+  const copies = db.transaction(tx => {
+    tx.update(offlineCollections).set({ enabled: false, updatedAt: Date.now() }).where(eq(offlineCollections.enabled, true)).run()
+    tx.update(audioDownloads).set(removedDownload()).where(notInArray(audioDownloads.videoId, tx.select({ id: youtubeAudio.videoId }).from(youtubeAudio))).run()
+    return tx.select({ videoId: youtubeAudio.videoId }).from(youtubeAudio).all()
+  })
+  active?.controller.abort()
+  let failed = 0
+  for (const { videoId } of copies) {
+    try { await removeYouTubeAudio(videoId, true) }
+    catch (error) {
+      if (!(error instanceof MusicProviderError) || error.code !== 'ASSET_IN_USE') throw error
+      failed++
+    }
+  }
+  return { failed }
 }
 
 export async function setOfflineCollection(kind: OfflineCollection['kind'], id: string, enabled: boolean) {
@@ -274,6 +299,7 @@ export async function processNextDownload(overrides: Partial<DownloadDependencie
         await writeFile(marker, JSON.stringify({ assetId }))
         await rename(output, destination)
         try {
+          signal.throwIfAborted()
           db.transaction(() => {
             db.insert(assets).values({ id: assetId, filename: `${assetId}.m4a`, mime: 'audio/mp4', bytes: file.size, hash, variant: 'original' }).run()
             const audio = { videoId: job.videoId, assetId, duration, ...art, downloadedAt: Date.now() }
@@ -297,6 +323,7 @@ export async function processNextDownload(overrides: Partial<DownloadDependencie
     }
   } catch (error) {
     const latest = db.select().from(audioDownloads).where(eq(audioDownloads.id, job.id)).get()
+    if (latest?.state === 'removed') return
     if (latest?.suppressed) update(job.id, { state: 'cancelled', error: 'Descarga cancelada.', errorCode: 'CANCELLED' })
     else if (stopping) update(job.id, { state: 'queued', bytes: 0, error: null, errorCode: null })
     else if (signal.aborted) update(job.id, { state: 'cancelled', suppressed: true, error: 'Descarga cancelada.', errorCode: 'CANCELLED' })

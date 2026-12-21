@@ -11,7 +11,8 @@ import { MAX_UPLOAD_BYTES, SUPPORTED_EXTENSIONS } from './importer'
 import { readTracks } from './library'
 import { DESKTOP_PROTOCOL, type DesktopRequest } from '../../shared/types/desktop'
 import { prepareArtwork } from './artwork-cache'
-import { updateReadiness, beginMaintenance, cancelMaintenance, isMaintenance } from './update-maintenance'
+import { updateReadiness, beginMaintenance, cancelMaintenance, countOperation, isMaintenance } from './update-maintenance'
+import { removeAllAudioDownloads } from './audio-downloads'
 import { createPairing, listSyncDevices, revokeSyncDevice, updateSyncDevice } from './device-sync'
 
 async function importPaths(paths: unknown) {
@@ -78,6 +79,12 @@ export function startDesktopBridge() {
               break
             }
             case 'importPaths': if (isMaintenance()) throw new Error('Openfy se está actualizando.'); result = await importPaths(params.paths); break
+            case 'removeAllDownloads': {
+              if (isMaintenance()) throw new Error('Openfy se está actualizando.')
+              const finish = countOperation()
+              try { result = await removeAllAudioDownloads() } finally { finish() }
+              break
+            }
             case 'updateReadiness': result = updateReadiness(String(params.owner), true); break
             case 'beginMaintenance': result = await beginMaintenance(String(params.owner), Number(params.minSchema || 1), Number(params.maxSchema || 11)); break
             case 'cancelMaintenance': cancelMaintenance(); result = { ok: true }; break
