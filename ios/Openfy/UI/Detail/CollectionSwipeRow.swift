@@ -150,7 +150,7 @@ struct CollectionSwipeRow<Content: View>: View {
         let showsChip = decision?.showsChip == true
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .environment(.swipeActive, showsChip)
+            .environment(\.swipeActive, showsChip)
             .background {
                 ZStack {
                     if let decision {
