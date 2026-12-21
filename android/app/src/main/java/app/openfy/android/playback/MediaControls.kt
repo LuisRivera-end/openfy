@@ -37,6 +37,7 @@ internal object MediaControls {
     val cycle = SessionCommand("app.openfy.android.CYCLE_PLAYBACK_MODE", Bundle.EMPTY)
     val favorite = SessionCommand("app.openfy.android.TOGGLE_FAVORITE", Bundle.EMPTY)
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun buttons(context: Context, mode: NotificationMode, liked: Boolean?) = buildList {
         add(CommandButton.Builder(mode.icon)
             .setDisplayName(context.getString(mode.description))
