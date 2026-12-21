@@ -9,7 +9,6 @@ struct SongRowView: View {
 
     enum SwipeActionsMode {
         case `default`
-        case collection(CollectionSwipeTrailingAction)
         case none
     }
 
@@ -142,19 +141,16 @@ struct SongRowView: View {
                         }
                     }
                     .layoutPriority(1)
-                    .collectionSwipeText()
 
                     Spacer(minLength: Theme.Spacing.xs)
 
                     compactDownloadStatus
-                        .collectionSwipeAccessory()
 
                     if let duration = target.durationSeconds, duration > 0 {
                         Text(Theme.TimeFormat.mmss(duration))
                             .appFont(.duration)
                             .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
                             .fixedSize()
-                            .collectionSwipeAccessory()
                             .accessibilityHidden(true)
                     }
                 }
@@ -192,7 +188,6 @@ struct SongRowView: View {
                 playlist: playlistContext
             )
             .padding(.trailing, Theme.Spacing.xxs)
-            .collectionSwipeAccessory()
         }
         .overlay(alignment: .leading) {
             if isCurrent {
@@ -381,22 +376,16 @@ private struct ConditionalSongSwipeActions: ViewModifier {
     let onEnqueue: () -> Void
     let onToggleFavorite: () -> Void
 
-    private var action: CollectionSwipeTrailingAction? {
-        switch mode {
-        case .none: return nil
-        case .default: return .favorite(isFavorite: isFavorite, onToggle: onToggleFavorite)
-        case let .collection(action): return action
-        }
-    }
-
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let action {
-            CollectionSwipeRow(canEnqueue: canEnqueue, onEnqueue: onEnqueue, trailingAction: action) {
-                content
-            }
-        } else {
+        switch mode {
+        case .none:
             content
+        case .default:
+            content.modifier(SongSwipeActions(
+                canEnqueue: canEnqueue, isFavorite: isFavorite,
+                onEnqueue: onEnqueue, onToggleFavorite: onToggleFavorite
+            ))
         }
     }
 }

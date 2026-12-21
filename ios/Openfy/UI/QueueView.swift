@@ -31,12 +31,19 @@ struct QueueView: View {
         let upcomingRound = nextRound
 
         List {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if let track = playback.current {
-                    sectionHeading("Ahora suena")
-                    currentRow(track)
-                }
+            if let track = playback.current {
+                sectionHeading("Ahora suena")
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: Theme.Spacing.sm, trailing: 0))
+                currentRow(track)
+                    .modifier(TrackSwipeActions(track: track))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
 
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("A continuación")
                         .appFont(.init(size: 16, relativeTo: .subheadline, emphasis: .bold))
@@ -100,6 +107,7 @@ struct QueueView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Opciones de la pista")
                 }
+                .modifier(TrackSwipeActions(track: item.track))
                 .moveDisabled(items.count < 2)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -128,6 +136,7 @@ struct QueueView: View {
                             .padding(.trailing, Theme.Size.minTouchTarget)
                     }
                     .buttonStyle(.plain)
+                    .modifier(TrackSwipeActions(track: track))
                     .moveDisabled(true)
                     .accessibilityHint("Reproduce esta canción en la siguiente vuelta")
                     .listRowSeparator(.hidden)

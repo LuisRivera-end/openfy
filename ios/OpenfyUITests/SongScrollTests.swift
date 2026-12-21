@@ -136,6 +136,27 @@ final class SongScrollTests: XCTestCase {
         drag(try visibleSong(), dy: -95)
     }
 
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testLibrarySwipeRevealsQueueOnTheLeft() throws {
+        openLibrary()
+        let song = try visibleSong()
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: song.frame.midY / app.frame.height))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 110, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        let queue = app.buttons["Añadir a la cola"].firstMatch
+        XCTAssertTrue(queue.waitForExistence(timeout: 4))
+        XCTAssertLessThan(queue.frame.midX, app.frame.midX)
+        capture("71-cola-glass-dark")
+        queue.tap()
+        XCTAssertTrue(queue.waitForNonExistence(timeout: 4))
+    }
+
     func testHorizontalSwipeStillRemovesFavorite() throws {
         openFavorites()
         let song = try visibleSong()
@@ -144,6 +165,12 @@ final class SongScrollTests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: song.frame.midY / app.frame.height))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -160, dy: 3)),
                     withVelocity: .slow, thenHoldForDuration: 0.1)
+        let remove = app.buttons["Quitar de favoritas"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(remove.frame.midX, app.frame.midX)
+        XCTAssertTrue(song.exists)
+        capture("72-favoritas-glass-dark")
+        remove.tap()
         XCTAssertTrue(song.waitForNonExistence(timeout: 4))
         drag(try visibleSong(), dy: -90)
         XCTAssertEqual(mini.label, original)

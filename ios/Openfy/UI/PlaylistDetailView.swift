@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Playlist detail screen with `CollectionHeader` (2x2 cover mosaic, consistent play/shuffle/download/more
-/// controls), in-collection search & filter, non-clipping Openfy swipe actions, and an explicit
+/// controls), in-collection search & filter, native swipe actions, and an explicit
 /// drag-to-reorder editing mode triggered from the ⋯ sheet menu.
 struct PlaylistDetailView: View {
     let playlistId: String
@@ -249,75 +249,65 @@ struct PlaylistDetailView: View {
         let visible = filteredEntries
         let rawCount = playlist?.entryIds.count ?? entries.count
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                CollectionHeader(
-                    artwork: .mosaic(mosaicArtworks),
-                    title: playlistName,
-                    meta: headerMeta,
-                    appearance: .standard,
-                    isPlaying: isPlaylistPlaying,
-                    canPlay: !visible.isEmpty,
-                    downloadState: downloadState,
-                    searchText: $filterState.query,
-                    hasActiveFilters: filterState.hasActiveFilters,
-                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                    onPlay: { if isPlaylistPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                    onShuffle: { playShuffled() },
-                    onDownload: { handleDownloadButtonTap() },
-                    onMore: playlist != nil ? { showOptionsSheet = true } : nil,
-                    onFilter: { showFilterSheet = true }
-                )
+        return SongList {
+            CollectionHeader(
+                artwork: .mosaic(mosaicArtworks),
+                title: playlistName,
+                meta: headerMeta,
+                appearance: .standard,
+                isPlaying: isPlaylistPlaying,
+                canPlay: !visible.isEmpty,
+                downloadState: downloadState,
+                searchText: $filterState.query,
+                hasActiveFilters: filterState.hasActiveFilters,
+                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                onPlay: { if isPlaylistPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                onShuffle: { playShuffled() },
+                onDownload: { handleDownloadButtonTap() },
+                onMore: playlist != nil ? { showOptionsSheet = true } : nil,
+                onFilter: { showFilterSheet = true }
+            )
 
-                if entries.isEmpty {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Text("Esta lista está esperando su primera canción.")
-                            .openfyFont(.titleMedium)
-                            .foregroundStyle(colors.text)
-                            .multilineTextAlignment(.center)
+            if entries.isEmpty {
+                VStack(spacing: Theme.Spacing.sm) {
+                    Text("Esta lista está esperando su primera canción.")
+                        .openfyFont(.titleMedium)
+                        .foregroundStyle(colors.text)
+                        .multilineTextAlignment(.center)
 
-                        Text("Abre las opciones de una canción y añádela a esta lista.")
-                            .openfyFont(.bodyMedium)
-                            .foregroundStyle(colors.secondaryForeground)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.xl)
-                } else if visible.isEmpty {
-                    DetailEmptyMatchesState {
-                        filterState.reset()
-                    }
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
-                            // Keep one stable lazy child per song, including its divider.
-                            VStack(spacing: 0) {
-                                CollectionSongRow(
-                                    target: .record(entry.song),
-                                    isCurrent: playback.current?.songId == entry.song.id,
-                                    isPlaying: playback.isPlaying(songId: entry.song.id),
-                                    leading: .artwork,
-                                    playlistContext: PlaylistActionContext(
-                                        id: playlistId,
-                                        index: entry.index,
-                                        count: rawCount
-                                    ),
-                                    swipeEnabled: true,
-                                    onRemoveFromPlaylist: { removeEntry(entry) },
-                                    onSelect: { playVisible(startingAt: index) },
-                                    onError: { errorMessage = $0 }
-                                )
+                    Text("Abre las opciones de una canción y añádela a esta lista.")
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(Theme.Spacing.xl)
+            } else if visible.isEmpty {
+                DetailEmptyMatchesState {
+                    filterState.reset()
+                }
+            } else {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
+                    VStack(spacing: 0) {
+                        SongRowView(
+                            record: entry.song,
+                            isCurrent: playback.current?.songId == entry.song.id,
+                            isPlaying: playback.isPlaying(songId: entry.song.id),
+                            leading: .artwork,
+                            playlistContext: PlaylistActionContext(
+                                id: playlistId,
+                                index: entry.index,
+                                count: rawCount
+                            ),
+                            onSelect: { playVisible(startingAt: index) }
+                        )
 
-                                if index < visible.count - 1 {
-                                    OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
-                                }
-                            }
+                        if index < visible.count - 1 {
+                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -529,15 +519,6 @@ struct PlaylistDetailView: View {
     private func syncKeepDownloadedIfActive() {
         guard isKeepDownloaded else { return }
         downloads.enqueue(songIds: library.pendingKeepDownloadedSongIds(playlistId: playlistId))
-    }
-
-    private func removeEntry(_ entry: PlaylistEntry) {
-        do {
-            try library.removeFromPlaylist(id: playlistId, at: entry.index)
-            reloadEntries()
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
     }
 
     private func moveSongs(from source: IndexSet, to destination: Int) {

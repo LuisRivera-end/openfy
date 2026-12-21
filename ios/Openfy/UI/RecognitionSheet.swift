@@ -16,15 +16,14 @@ struct RecognitionSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    content
-                    if let actionError { Text(actionError).foregroundStyle(colors.danger) }
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(24)
+            SongList(bottomInset: 24) {
+                content
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                if let actionError { Text(actionError).foregroundStyle(colors.danger) }
             }
+            .buttonStyle(.borderless)
+            .multilineTextAlignment(.center)
             .scrollBounceBehavior(.basedOnSize)
             .background(OpenfyScreenBackground())
             .navigationTitle("Reconocer canción")
@@ -72,6 +71,7 @@ struct RecognitionSheet: View {
             Button("Cancelar") { dismiss() }.frame(minHeight: 44)
         case .identified(let song):
             result(song)
+                .modifier(TrackSwipeActions(track: Track(song: song)))
         case .review(let songs):
             Text("Elige la versión").font(.headline)
             ForEach(songs) { song in
@@ -87,6 +87,7 @@ struct RecognitionSheet: View {
                         Image(systemName: "chevron.right")
                     }
                 }
+                .modifier(TrackSwipeActions(track: Track(song: song)))
             }
             manualSearch
         case .denied:

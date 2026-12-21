@@ -148,26 +148,24 @@ struct SearchView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
-                    if !search.visibleSuggestions.isEmpty {
-                        suggestionsSection
-                    }
-
-                    switch search.kind {
-                    case .all:
-                        allResultsContent
-                    case .songs:
-                        singleCategorySongs
-                    case .artists:
-                        singleCategoryArtists
-                    case .albums:
-                        singleCategoryAlbums
-                    }
+            SongList {
+                if !search.visibleSuggestions.isEmpty {
+                    suggestionsSection
+                        .padding(.bottom, OpenfyLayout.sectionGap)
                 }
-                .padding(.top, Theme.Spacing.sm)
-                .padding(.bottom, Theme.Spacing.xl)
+
+                switch search.kind {
+                case .all:
+                    allResultsContent
+                case .songs:
+                    singleCategorySongs
+                case .artists:
+                    singleCategoryArtists
+                case .albums:
+                    singleCategoryAlbums
+                }
             }
+            .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
         }
     }
@@ -342,10 +340,11 @@ struct SearchView: View {
             categoryErrorState(message: message, isOffline: search.allSectionsOffline)
         } else {
             topResultSection
+                .padding(.bottom, OpenfyLayout.sectionGap)
             let ready = search.isRefreshingPreview || (!search.isAnySectionLoading && !search.submittedQuery.isEmpty)
             if ready || !search.songs.isEmpty { songsPreviewSection }
-            if ready || !search.artists.isEmpty { artistsPreviewSection }
-            if ready || !search.albums.isEmpty { albumsPreviewSection }
+            if ready || !search.artists.isEmpty { artistsPreviewSection.padding(.top, OpenfyLayout.sectionGap) }
+            if ready || !search.albums.isEmpty { albumsPreviewSection.padding(.top, OpenfyLayout.sectionGap) }
         }
     }
 
@@ -358,7 +357,7 @@ struct SearchView: View {
                     .padding(.horizontal, horizontalPadding)
 
                 if let top = search.topResult {
-                    SearchTopResultCard(
+                    let card = SearchTopResultCard(
                         top: top,
                         isPlayingTopResult: isPlayingTopResult,
                         playError: topResultPlayError,
@@ -373,6 +372,11 @@ struct SearchView: View {
                         }
                     )
                     .padding(.horizontal, horizontalPadding)
+                    if case let .song(song) = top {
+                        card.modifier(TrackSwipeActions(track: Track(song: song)))
+                    } else {
+                        card
+                    }
                 } else if search.isAnySectionLoading || search.submittedQuery.isEmpty {
                     topResultPlaceholder
                         .padding(.horizontal, horizontalPadding)
@@ -469,8 +473,9 @@ struct SearchView: View {
 
     // MARK: - Preview Sections ("Todo")
 
+    @ViewBuilder
     private var songsPreviewSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        Group {
             OpenfySectionHeader(
                 translated("Canciones"),
                 action: search.songs.isEmpty ? nil : .seeAll(title: translated("Ver todas")) {
@@ -478,6 +483,7 @@ struct SearchView: View {
                 }
             )
             .padding(.horizontal, horizontalPadding)
+            .padding(.bottom, Theme.Spacing.xs)
 
             switch search.previewState(search.songsState) {
             case .idle, .loading:
@@ -490,8 +496,8 @@ struct SearchView: View {
                     sectionEmptyRow("No hay canciones que coincidan. Prueba con otro título o artista.")
                 } else {
                     let preview = Array(search.songs.prefix(4))
-                    VStack(spacing: 0) {
-                        ForEach(Array(preview.enumerated()), id: \.element.videoId) { index, song in
+                    ForEach(Array(preview.enumerated()), id: \.element.videoId) { index, song in
+                        VStack(spacing: 0) {
                             SongRowView(
                                 song: song,
                                 isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
@@ -600,8 +606,8 @@ struct SearchView: View {
         } else if search.isEmptyResult {
             noResultsState
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(search.songs.enumerated()), id: \.element.videoId) { index, song in
+            ForEach(Array(search.songs.enumerated()), id: \.element.videoId) { index, song in
+                VStack(spacing: 0) {
                     SongRowView(
                         song: song,
                         isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
@@ -625,9 +631,9 @@ struct SearchView: View {
 
                     rowDivider
                 }
-
-                paginationFooter(endMessage: "No hay más canciones para esta búsqueda.")
             }
+
+            paginationFooter(endMessage: "No hay más canciones para esta búsqueda.")
         }
     }
 

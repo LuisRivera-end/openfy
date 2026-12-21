@@ -177,7 +177,7 @@ struct MostPlayedView: View {
         let visibleArtists = filteredArtists
         let visibleAlbums = filteredAlbums
 
-        ScrollView {
+        SongList {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 CollectionHeader(
                     artwork: headerArtwork,
@@ -206,18 +206,18 @@ struct MostPlayedView: View {
                     .accessibilityIdentifier("openfy.ranking.loaded.\(loadedPeriod?.rawValue ?? "pending")")
 
                 facetAndSortControls
-
-                if !hasAnyHistoryInPeriod {
-                    emptyStateView
-                } else {
-                    activeFacetContent(
-                        songs: visibleSongs,
-                        artists: visibleArtists,
-                        albums: visibleAlbums
-                    )
-                }
             }
-            .padding(.bottom, Theme.Spacing.xl)
+            .padding(.bottom, Theme.Spacing.sm)
+
+            if !hasAnyHistoryInPeriod {
+                emptyStateView
+            } else {
+                activeFacetContent(
+                    songs: visibleSongs,
+                    artists: visibleArtists,
+                    albums: visibleAlbums
+                )
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(OpenfyScreenBackground())
@@ -779,7 +779,7 @@ struct MostPlayedView: View {
         let page = Array(allSongs.prefix(visibleLimit))
         let maxValue = max(Int64(1), ranking.songs.map(songMetricValue).max() ?? 1)
 
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        return Group {
             HStack(alignment: .firstTextBaseline) {
                 Text("Canciones más escuchadas")
                     .appFont(.sectionTitle)
@@ -793,8 +793,8 @@ struct MostPlayedView: View {
             }
             .padding(.horizontal, Theme.Spacing.md)
 
-            VStack(spacing: 0) {
-                ForEach(Array(page.enumerated()), id: \.element.id) { index, item in
+            ForEach(Array(page.enumerated()), id: \.element.id) { index, item in
+                VStack(spacing: 0) {
                     let rank = (ranking.songs.firstIndex(where: { $0.id == item.id }) ?? index) + 1
                     rankedSongRow(item: item, rank: rank, maxValue: maxValue)
 
@@ -802,9 +802,15 @@ struct MostPlayedView: View {
                         OpenfyDivider(leadingInset: Theme.Spacing.md + 28 + Theme.Spacing.sm + Theme.Size.rowArtwork + Theme.Spacing.sm)
                     }
                 }
+                .background(colors.surface)
+                .clipShape(UnevenRoundedRectangle(
+                    topLeadingRadius: index == 0 ? colors.radii.card : 0,
+                    bottomLeadingRadius: index == page.count - 1 ? colors.radii.card : 0,
+                    bottomTrailingRadius: index == page.count - 1 ? colors.radii.card : 0,
+                    topTrailingRadius: index == 0 ? colors.radii.card : 0
+                ))
+                .padding(.horizontal, Theme.Spacing.md)
             }
-            .openfySurface(.surface, cornerRadius: colors.radii.card)
-            .padding(.horizontal, Theme.Spacing.md)
 
             if allSongs.count > page.count {
                 loadMoreButton(remaining: allSongs.count - page.count)
@@ -829,97 +835,86 @@ struct MostPlayedView: View {
             ? RecapStoryFormat.minutesText(item.minutes)
             : RecapStoryFormat.playsFullText(item.plays)
 
-        return CollectionSwipeRow(
-            isEnabled: true,
-            canEnqueue: item.song.track != nil,
-            onEnqueue: {
-                if let track = item.song.track {
-                    playback.addToQueue([track])
-                }
-            },
-            trailingAction: .favorite(isFavorite: isFavorite, onToggle: {
-                do {
-                    try library.toggleFavorite(id: item.song.id)
-                } catch {
-                    errorMessage = libraryErrorMessage(error)
-                }
-            })
-        ) {
-            Button {
-                playRanked(startingAt: item)
-            } label: {
-                VStack(spacing: Theme.Spacing.xs) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text("\(rank)")
-                            .appFont(.headline.monospacedDigit())
-                            .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
-                            .frame(width: 28, alignment: .center)
+        return Button {
+            playRanked(startingAt: item)
+        } label: {
+            VStack(spacing: Theme.Spacing.xs) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Text("\(rank)")
+                        .appFont(.headline.monospacedDigit())
+                        .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
+                        .frame(width: 28, alignment: .center)
 
-                        ArtworkView(
-                            source: item.song.artwork,
-                            resolution: .sized(Theme.Size.rowArtwork),
-                            cornerRadius: colors.radii.art
-                        )
-                        .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+                    ArtworkView(
+                        source: item.song.artwork,
+                        resolution: .sized(Theme.Size.rowArtwork),
+                        cornerRadius: colors.radii.art
+                    )
+                    .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            Text(item.song.title)
-                                .appFont(.rowTitle.weight(isCurrent ? .semibold : .medium))
-                                .foregroundStyle(isCurrent ? colors.accentText : colors.text)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        Text(item.song.title)
+                            .appFont(.rowTitle.weight(isCurrent ? .semibold : .medium))
+                            .foregroundStyle(isCurrent ? colors.accentText : colors.text)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .multilineTextAlignment(.leading)
+
+                        if !target.artistLine.isEmpty {
+                            Text(target.artistLine)
+                                .appFont(.rowSubtitle)
+                                .foregroundStyle(colors.secondaryForeground)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
-
-                            if !target.artistLine.isEmpty {
-                                Text(target.artistLine)
-                                    .appFont(.rowSubtitle)
-                                    .foregroundStyle(colors.secondaryForeground)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                                    .multilineTextAlignment(.leading)
-                            }
                         }
-                        .layoutPriority(1)
-                        .collectionSwipeText()
-
-                        Spacer(minLength: Theme.Spacing.xs)
-
-                        Text(primaryMetricText)
-                            .appFont(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
-                            .fixedSize()
-                            .collectionSwipeAccessory()
                     }
+                    .layoutPriority(1)
 
-                    metricProgressBar(fraction: fraction)
+                    Spacer(minLength: Theme.Spacing.xs)
+
+                    Text(primaryMetricText)
+                        .appFont(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(isCurrent ? colors.accentText : colors.secondaryForeground)
+                        .fixedSize()
                 }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.sm)
-                .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
-                .contentShape(Rectangle())
+
+                metricProgressBar(fraction: fraction)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(rank). \(item.song.title), \(target.artistLine), \(spokenMetric)")
-            .accessibilityHint("Reproduce desde esta canción")
-            .accessibilityAction(named: "A la cola") {
-                if let track = item.song.track {
-                    playback.addToQueue([track])
-                }
-            }
-            .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
-                do {
-                    try library.toggleFavorite(id: item.song.id)
-                } catch {
-                    errorMessage = libraryErrorMessage(error)
-                }
-            }
-            .contextMenu {
-                SongActionsMenuContent(
-                    target: target,
-                    onAddToPlaylist: { playlistSheetTarget = target },
-                    onError: { errorMessage = $0 }
-                )
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(rank). \(item.song.title), \(target.artistLine), \(spokenMetric)")
+        .accessibilityHint("Reproduce desde esta canción")
+        .accessibilityAction(named: "A la cola") {
+            if let track = item.song.track {
+                playback.addToQueue([track])
             }
         }
+        .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
+            do {
+                try library.toggleFavorite(id: item.song.id)
+            } catch {
+                errorMessage = libraryErrorMessage(error)
+            }
+        }
+        .contextMenu {
+            SongActionsMenuContent(
+                target: target,
+                onAddToPlaylist: { playlistSheetTarget = target },
+                onError: { errorMessage = $0 }
+            )
+        }
+        .modifier(SongSwipeActions(
+            canEnqueue: item.song.track != nil, isFavorite: isFavorite,
+            onEnqueue: { if let track = item.song.track { playback.addToQueue([track]) } },
+            onToggleFavorite: {
+                do { try library.toggleFavorite(id: item.song.id) }
+                catch { errorMessage = libraryErrorMessage(error) }
+            }
+        ))
     }
 
     // MARK: - Artists Facet

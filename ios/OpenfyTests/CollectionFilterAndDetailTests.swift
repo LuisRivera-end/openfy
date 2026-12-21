@@ -262,7 +262,7 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         XCTAssertFalse(reloadedAfterDisable.isKeptDownloaded(albumId: "MPRE-album-1"))
     }
 
-    // MARK: - Collection Download State & Swipe Decision
+    // MARK: - Collection Download State
 
     func testCollectionDownloadProgressStates() {
         let ids = ["youtube:aaaaaaaaaa1", "youtube:aaaaaaaaaa2"]
@@ -330,96 +330,6 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             ),
             .keptDownloaded(progress: nil)
         )
-    }
-
-    @MainActor
-    func testRowRecognizerYieldsBeforeVerticalScrollBegins() throws {
-        guard #available(iOS 18.0, *) else { throw XCTSkip("UIKit gesture bridge requires iOS 18") }
-        final class Pan: UIPanGestureRecognizer {
-            var delta: CGPoint = .zero
-            var speed: CGPoint = .zero
-            override func translation(in view: UIView?) -> CGPoint { delta }
-            override func velocity(in view: UIView?) -> CGPoint { speed }
-        }
-        let delegate = CollectionSwipePan.Coordinator()
-        let pan = Pan()
-        func shouldBegin(_ x: CGFloat, _ y: CGFloat) -> Bool {
-            pan.delta = CGPoint(x: x, y: y)
-            return delegate.gestureRecognizerShouldBegin(pan)
-        }
-        XCTAssertFalse(shouldBegin(0, 0))
-        pan.speed = CGPoint(x: -180, y: 10)
-        XCTAssertTrue(shouldBegin(0, 0))
-        let scroll = UIScrollView()
-        XCTAssertTrue(delegate.gestureRecognizer(pan, shouldBeRequiredToFailBy: scroll.panGestureRecognizer))
-        XCTAssertFalse(delegate.gestureRecognizer(pan, shouldBeRequiredToFailBy: UITapGestureRecognizer()))
-        XCTAssertFalse(shouldBegin(0, 12))
-        XCTAssertFalse(shouldBegin(-2, -14))
-        XCTAssertFalse(shouldBegin(11, -11))
-        XCTAssertTrue(shouldBegin(14, 3))
-        XCTAssertTrue(shouldBegin(-14, 3))
-        XCTAssertFalse(shouldBegin(1, -14))
-    }
-
-    func testSwipeDecisionRejectsVerticalScrollAndArmsHorizontally() {
-        func evaluate(_ x: CGFloat, _ y: CGFloat, canEnqueue: Bool = true) -> CollectionSwipeDecision? {
-            var drag = CollectionSwipeDrag()
-            drag.update(CGSize(width: x, height: y), width: 260, rtl: false, canEnqueue: canEnqueue)
-            return drag.decision
-        }
-        XCTAssertNil(evaluate(24, 50))
-        XCTAssertNil(evaluate(11, 11))
-        XCTAssertNil(evaluate(10, 0))
-        XCTAssertNil(evaluate(90, 0, canEnqueue: false))
-        XCTAssertEqual(evaluate(19, 0)?.showsChip, false)
-        XCTAssertEqual(evaluate(20, 0)?.showsChip, true)
-        XCTAssertEqual(evaluate(87, 6)?.isArmed, false)
-        XCTAssertEqual(evaluate(88, 6)?.direction, .leading)
-        XCTAssertEqual(evaluate(88, 6)?.isArmed, true)
-        XCTAssertEqual(evaluate(-88, 4)?.direction, .trailing)
-        XCTAssertEqual(evaluate(-88, 4)?.isArmed, true)
-    }
-
-    func testOverdragRetreatAndReversalKeepTheOriginalAxis() {
-        var drag = CollectionSwipeDrag()
-        func move(_ x: CGFloat, _ y: CGFloat) {
-            drag.update(CGSize(width: x, height: y), width: 390, rtl: false, canEnqueue: true)
-        }
-        move(14, 13)
-        move(120, 145)
-        XCTAssertEqual(drag.decision?.direction, .leading)
-        XCTAssertEqual(drag.decision?.isArmed, true)
-        move(310, 150)
-        move(270, 160)
-        XCTAssertEqual(drag.decision?.isArmed, false)
-        move(80, 170)
-        XCTAssertEqual(drag.decision?.direction, .trailing)
-        XCTAssertEqual(drag.decision?.isArmed, true)
-    }
-
-    func testSwipeProgressTracksWidthAndDisarmsOnRetreat() {
-        XCTAssertEqual(CollectionSwipeDecision.threshold(width: 200), 60)
-        XCTAssertEqual(CollectionSwipeDecision.threshold(width: 430), 96)
-        var gesture = CollectionSwipeDrag()
-        gesture.update(CGSize(width: 58, height: 2), width: 375, rtl: false, canEnqueue: true)
-        XCTAssertEqual(gesture.decision?.progress, 0.5)
-        gesture.update(CGSize(width: 106, height: 4), width: 375, rtl: false, canEnqueue: true)
-        XCTAssertEqual(gesture.decision?.isArmed, true)
-        gesture.update(CGSize(width: 55, height: 2), width: 375, rtl: false, canEnqueue: true)
-        XCTAssertEqual(gesture.decision?.isArmed, false)
-        gesture.update(CGSize(width: 10, height: 0), width: 375, rtl: false, canEnqueue: true)
-        XCTAssertNil(gesture.decision)
-        gesture = CollectionSwipeDrag()
-        gesture.update(CGSize(width: -110, height: 0), width: 375, rtl: true, canEnqueue: true)
-        XCTAssertEqual(gesture.decision?.direction, .leading)
-    }
-
-    func testVerticalScrollCannotTurnIntoRemoval() {
-        var gesture = CollectionSwipeDrag()
-        gesture.update(CGSize(width: -5, height: 22), width: 375, rtl: false, canEnqueue: true)
-        gesture.update(CGSize(width: -120, height: 28), width: 375, rtl: false, canEnqueue: true)
-        XCTAssertTrue(gesture.rejected)
-        XCTAssertNil(gesture.decision)
     }
 
     // MARK: - Layout Bounds Test (Wide Artist Photo & Long Name Never Overflow Screen Width)
