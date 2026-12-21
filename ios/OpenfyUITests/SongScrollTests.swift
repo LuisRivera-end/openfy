@@ -139,9 +139,12 @@ final class SongScrollTests: XCTestCase {
     func testHorizontalSwipeStillRemovesFavorite() throws {
         openFavorites()
         let song = try visibleSong()
+        let mini = app.buttons["openfy.shell.miniPlayer"]
+        let original = mini.label
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: song.frame.midY / app.frame.height))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -160, dy: 3)),
                     withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(song.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(mini.label, original)
     }
 }

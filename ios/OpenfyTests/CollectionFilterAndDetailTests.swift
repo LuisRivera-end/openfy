@@ -337,7 +337,9 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         guard #available(iOS 18.0, *) else { throw XCTSkip("UIKit gesture bridge requires iOS 18") }
         final class Pan: UIPanGestureRecognizer {
             var delta: CGPoint = .zero
+            var speed: CGPoint = .zero
             override func translation(in view: UIView?) -> CGPoint { delta }
+            override func velocity(in view: UIView?) -> CGPoint { speed }
         }
         let delegate = CollectionSwipePan.Coordinator()
         let pan = Pan()
@@ -346,6 +348,11 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             return delegate.gestureRecognizerShouldBegin(pan)
         }
         XCTAssertFalse(shouldBegin(0, 0))
+        pan.speed = CGPoint(x: -180, y: 10)
+        XCTAssertTrue(shouldBegin(0, 0))
+        let scroll = UIScrollView()
+        XCTAssertTrue(delegate.gestureRecognizer(pan, shouldBeRequiredToFailBy: scroll.panGestureRecognizer))
+        XCTAssertFalse(delegate.gestureRecognizer(pan, shouldBeRequiredToFailBy: UITapGestureRecognizer()))
         XCTAssertFalse(shouldBegin(0, 12))
         XCTAssertFalse(shouldBegin(-2, -14))
         XCTAssertFalse(shouldBegin(11, -11))

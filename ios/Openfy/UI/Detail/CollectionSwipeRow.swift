@@ -77,8 +77,19 @@ struct CollectionSwipePan: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let delta = pan.translation(in: nil)
+            let translation = pan.translation(in: nil)
+            let delta = translation == .zero ? pan.velocity(in: nil) : translation
             return CollectionSwipeDrag.isHorizontal(CGSize(width: delta.x, height: delta.y))
+        }
+
+        // Let the scroll view take over as soon as the initial direction is
+        // vertical. For a horizontal drag, cancel the underlying button press.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            guard let scroll = other.view as? UIScrollView else { return false }
+            return other === scroll.panGestureRecognizer
         }
     }
 
