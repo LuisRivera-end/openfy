@@ -155,6 +155,8 @@ struct Track: Codable, Hashable, Identifiable, Sendable {
     let songId: String
     let source: String
     let localPath: String?
+    let videoType: String?
+    let artistRefs: [YouTubeArtistRef]?
 
     private enum CodingKeys: String, CodingKey {
         case videoId
@@ -166,6 +168,8 @@ struct Track: Codable, Hashable, Identifiable, Sendable {
         case songId
         case source
         case localPath
+        case videoType
+        case artistRefs
     }
 
     init(
@@ -177,7 +181,9 @@ struct Track: Codable, Hashable, Identifiable, Sendable {
         duration: Double?,
         songId: String? = nil,
         source: String = "youtube",
-        localPath: String? = nil
+        localPath: String? = nil,
+        videoType: String? = nil,
+        artistRefs: [YouTubeArtistRef]? = nil
     ) {
         self.videoId = videoId
         self.title = title
@@ -188,11 +194,13 @@ struct Track: Codable, Hashable, Identifiable, Sendable {
         self.songId = songId ?? "youtube:\(videoId)"
         self.source = source
         self.localPath = localPath
+        self.videoType = videoType
+        self.artistRefs = artistRefs
     }
 
     init(song: YouTubeSong) {
         self.init(videoId: song.videoId, title: song.title, artists: song.artists, album: song.album,
-                  artwork: song.artwork, duration: song.duration)
+                  artwork: song.artwork, duration: song.duration, videoType: song.videoType, artistRefs: song.artistRefs)
     }
 
     init(from decoder: Decoder) throws {
@@ -207,6 +215,8 @@ struct Track: Codable, Hashable, Identifiable, Sendable {
         self.songId = try container.decodeIfPresent(String.self, forKey: .songId) ?? "youtube:\(videoId)"
         self.source = try container.decodeIfPresent(String.self, forKey: .source) ?? "youtube"
         self.localPath = try container.decodeIfPresent(String.self, forKey: .localPath)
+        self.videoType = try container.decodeIfPresent(String.self, forKey: .videoType)
+        self.artistRefs = try container.decodeIfPresent([YouTubeArtistRef].self, forKey: .artistRefs)
     }
 
     var artistLine: String { artists.joined(separator: ", ") }

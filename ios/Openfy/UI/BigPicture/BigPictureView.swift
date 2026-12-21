@@ -20,7 +20,7 @@ struct BigPictureView: View {
     /// Landscape video opened by rotating the regular player.
     var inlineVideo = false
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
-    private var isVideoMode: Bool { musicVideo.isEnabled && playback.current?.source == "youtube" }
+    private var isVideoMode: Bool { musicVideo.stage != .song && playback.current?.source == "youtube" }
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var lyrics: LyricsModel

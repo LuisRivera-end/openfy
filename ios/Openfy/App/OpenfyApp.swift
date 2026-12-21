@@ -35,7 +35,8 @@ final class AppServices {
         catalog = Catalog(runtime: runtime)
         let fixtures = ScreenshotFixtures.active ? ScreenshotFixtures() : nil
         musicVideo = MusicVideoPlayer(
-            catalog: fixtures == nil ? catalog : ScreenshotFixtures.fixtureCatalog(),
+            // Clip discovery must not hold up audio resolution on the serialized provider.
+            catalog: fixtures == nil ? Catalog(runtime: ProviderRuntime()) : ScreenshotFixtures.fixtureCatalog(),
             defaults: fixtures?.defaults ?? .standard
         )
         preferencesDefaults = fixtures?.defaults ?? .standard
@@ -71,7 +72,8 @@ final class AppServices {
             downloads: downloads,
             store: fixtures?.sessionStore ?? PlaybackSessionStore(),
             mixSettings: mixSettings,
-            mixStore: mixStore
+            mixStore: mixStore,
+            musicVideo: musicVideo
         )
         let useVideoFixtures = fixtures != nil && ProcessInfo.processInfo.arguments.contains("-openfyScreenshotVideos")
         search = SearchModel(catalog: useVideoFixtures ? ScreenshotFixtures.fixtureCatalog() : catalog, recentSearches: fixtures.map { RecentSearchesStore(defaults: $0.defaults) })

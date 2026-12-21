@@ -9,13 +9,25 @@ struct MusicVideoToggle: View {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private struct Discovery: Equatable {
+        let track: Track?
+        let access: MusicVideoPlayer.Access
+    }
+
     var body: some View {
-        let constrained = video.access == .constrained
-        let local = playback.current?.source != "youtube"
-        let disabled = !video.isEnabled && (constrained || local)
+        let request = Discovery(track: playback.current, access: video.access)
+        HStack(spacing: 0) {
+            if video.canOffer(request.track) { toggle }
+        }
+        .task(id: request) {
+            if !video.isEnabled, let track = request.track { await video.resolve(track) }
+        }
+    }
+
+    private var toggle: some View {
         let icon = video.isEnabled ? "music.note" : "play.rectangle"
         let label = video.isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
-        Group {
+        return Group {
             if compact || typeSize.isAccessibilitySize {
                 Button {
                     video.setEnabled(!video.isEnabled)
@@ -35,8 +47,6 @@ struct MusicVideoToggle: View {
                 }
             }
         }
-        .disabled(disabled)
-        .accessibilityValue(disabled ? (local ? "Solo audio" : "Modo de datos reducidos") : "")
         .accessibilityIdentifier("openfy.video.toggle")
     }
 }
@@ -70,19 +80,17 @@ struct MusicVideoStage: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openfyColors) private var colors
     @StateObject private var renderer = MusicVideoRenderer()
-    @State private var retry = 0
 
     private struct Request: Equatable {
         let active: Bool
-        let track: Track?
+        let clipID: String?
         let access: MusicVideoPlayer.Access
         let presentation: UUID
-        let retry: Int
     }
 
     var body: some View {
-        let request = Request(active: phase == .active && video.isEnabled, track: playback.current,
-                              access: video.access, presentation: video.presentationID, retry: retry)
+        let request = Request(active: phase == .active && video.isEnabled, clipID: video.clipID,
+                              access: video.access, presentation: video.presentationID)
         ZStack {
             Color.black
             VideoSurface(playerLayer: renderer.layer)
@@ -106,14 +114,14 @@ struct MusicVideoStage: View {
                         video.authorizeCellular()
                     }
                 case .stream:
-                    switch renderer.state {
-                    case .loading: loading
-                    case .unavailable: notice("Esta canción no tiene vídeo disponible.")
-                    case .failed: notice("No se pudo cargar el vídeo.", action: "Reintentar") { retry += 1 }
-                    case .displaying:
+                    if video.stage == .failed {
+                        notice("No se pudo cargar el vídeo.", action: "Reintentar") { video.retry() }
+                    } else if request.clipID == nil || renderer.state == .loading {
+                        loading
+                    } else {
                         if video.captionsEnabled, case let .loaded(result) = lyrics.state,
                            result.status == .synced,
-                           let index = activeLyricsLine(lines: result.lines, time: playback.position),
+                           let index = activeLyricsLine(lines: result.lines, time: playback.songPosition),
                            !result.lines[index].text.isEmpty {
                             Text(result.lines[index].text)
                                 .openfyFont(.titleSmall)
@@ -134,25 +142,35 @@ struct MusicVideoStage: View {
         .clipped()
         .task(id: request) {
             guard !Task.isCancelled else { return }
-            guard request.active, let track = request.track, case .stream(let cellular) = request.access else {
+            guard request.active, let id = request.clipID, case .stream(let cellular) = request.access else {
                 renderer.stop()
                 return
             }
-            await renderer.run(track: track, explicit: video.explicitVideoId == track.videoId,
-                               cellular: cellular, catalog: video.catalog, playback: playback)
+            await renderer.run(id: id, cellular: cellular, video: video, playback: playback)
         }
-        .onChange(of: playback.position) { _, _ in renderer.synchronize(playback) }
-        .onChange(of: playback.status) { _, _ in renderer.synchronize(playback, force: true) }
+        .onChange(of: playback.position) { old, new in
+            if playback.status == .paused || abs(new - old) > 1 { renderer.synchronize(playback) }
+        }
+        .onChange(of: playback.status) { _, _ in renderer.synchronize(playback) }
         .onChange(of: phase) { _, phase in if phase != .active { renderer.stop() } }
         .onDisappear { renderer.stop() }
     }
 
     private var loading: some View {
-        ProgressView("Cargando vídeo")
-            .tint(colors.accent)
-            .foregroundStyle(colors.text)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height) * 0.8
+            ZStack {
+                Color.black
+                ArtworkView(source: playback.current?.artwork, resolution: .large, cornerRadius: 12)
+                    .frame(width: side, height: side)
+                    .accessibilityHidden(true)
+                ProgressView()
+                    .tint(.white)
+                    .padding(12)
+                    .background(.black.opacity(0.75), in: Circle())
+                    .accessibilityLabel("Cargando vídeo")
+            }
+        }
     }
 
     private func notice(_ text: String, action: String? = nil, perform: @escaping () -> Void = {}) -> some View {
@@ -298,7 +316,7 @@ struct MusicVideoResults: View {
             .filter { !$0.isEmpty }.joined(separator: ", ")
         return Button {
             onOpen()
-            video.open(song, playback: playback)
+            video.open(song, in: clips, playback: playback)
         } label: {
             let content = VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(source: song.artwork, resolution: .large,

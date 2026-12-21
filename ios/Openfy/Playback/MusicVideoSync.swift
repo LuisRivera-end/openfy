@@ -1,5 +1,15 @@
 import Foundation
 
+extension Track {
+    func counterpartRecording(_ match: MusicVideoMatch?) -> Track? {
+        guard source == "youtube", videoType != "UGC", match?.kind == "counterpart",
+              let id = match?.videoId, id != videoId, ListeningEntryCodec.isValidYouTubeVideoId(id) else { return nil }
+        let length = match?.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        return Track(videoId: id, title: title, artists: artists, album: album, artwork: artwork,
+                     duration: length, videoType: "OMV", artistRefs: artistRefs)
+    }
+}
+
 /// Shared with music-video.ts and Android. All positions are in seconds.
 enum MusicVideoSync {
     static let retryDelaysMs = [1000, 2000, 4000, 6000, 8000]

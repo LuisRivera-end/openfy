@@ -91,7 +91,7 @@ struct PlayerView: View {
     private var replacesInfo: Bool { scene != nil && !reduceMotion }
 
     private var showingVideo: Bool {
-        musicVideo.isEnabled && playback.current?.source == "youtube" && mode == .art
+        musicVideo.stage != .song && playback.current?.source == "youtube" && mode == .art
     }
 
     var body: some View {
