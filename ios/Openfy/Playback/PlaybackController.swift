@@ -339,7 +339,16 @@ final class PlaybackController: ObservableObject {
             toggle: { [weak self] in MainActor.assumeIsolated { self?.togglePlayPause() } },
             next: { [weak self] in MainActor.assumeIsolated { self?.next() } },
             previous: { [weak self] in MainActor.assumeIsolated { self?.previous() } },
-            seek: { [weak self] seconds in MainActor.assumeIsolated { self?.seek(to: seconds) } }
+            seek: { [weak self] seconds in MainActor.assumeIsolated { self?.seek(to: seconds) } },
+            shuffle: { [weak self] type in
+                guard let self, self.current != nil else { return }
+                let mode = self.shuffleMode.applying(type)
+                if self.shuffleMode != mode { self.setShuffleMode(mode) }
+            },
+            setRepeat: { [weak self] mode in
+                guard let self, self.current != nil else { return }
+                self.setRepeatMode(mode)
+            }
         ), library: library)
 
         controlObservationA = deckA.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
@@ -439,7 +448,12 @@ final class PlaybackController: ObservableObject {
     }
 
     func cycleRepeatMode() {
-        repeatMode = repeatMode.next
+        setRepeatMode(repeatMode.next)
+    }
+
+    private func setRepeatMode(_ mode: RepeatMode) {
+        guard mode != repeatMode else { return }
+        repeatMode = mode
         refreshQueue()
     }
 
@@ -684,6 +698,7 @@ final class PlaybackController: ObservableObject {
         cancelTransitionAndPreload()
         shuffleMode = mode
         mixSettings.setShuffleMode(mode)
+        nowPlaying.updateModes(shuffle: mode, repeatMode: repeatMode)
 
         guard queue.count > 1, index >= 0, index < queue.count - 1 else {
             save(force: true)
@@ -1769,6 +1784,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func refreshNowPlaying() {
+        nowPlaying.updateModes(shuffle: shuffleMode, repeatMode: repeatMode)
         nowPlaying.update(track: current, position: position, duration: duration, playing: status == .playing,
                           hasNext: hasNext, hasPrevious: hasPrevious)
     }

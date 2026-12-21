@@ -456,6 +456,11 @@
     "availableOffline": "Disponible sin conexión",
     "failed": "Error al descargar",
     "removeAll": "Eliminar todas las descargas",
+    "removeAllDevice": "Se eliminarán las copias de audio de este dispositivo. Tu biblioteca y las copias del PC se conservarán.",
+    "removeAllPC": "Se eliminarán las copias de audio descargadas en este PC. Tu biblioteca y los archivos importados se conservarán.",
+    "removeAllPending": "También se cancelarán las descargas pendientes y se dejarán de descargar automáticamente los álbumes y playlists.",
+    "removeAllFailed": "No se pudieron eliminar todas las descargas. Vuelve a intentarlo.",
+    "removeAllLocked": "Algunas descargas siguen en uso. Cierra los archivos y vuelve a intentarlo.",
     "storagePersistent": "El navegador ha concedido almacenamiento persistente.",
     "storageManaged": "El navegador administra el espacio. Conserva siempre los originales en tu PC.",
     "pageSubtitle": "Tu música sin conexión",
@@ -523,6 +528,13 @@
       "pendingCount_other": "{count} pendientes",
       "linkedCount_one": "{count} vinculado",
       "linkedCount_other": "{count} vinculados"
+    },
+    "bugReport": {
+      "title": "Reportar un error",
+      "description": "Se abrirá un borrador con la versión de Openfy. Describe el fallo sin incluir datos privados y revisa el correo antes de enviarlo.",
+      "open": "Abrir correo",
+      "openFailed": "No se pudo abrir la aplicación de correo.",
+      "questions": "¿Qué pasó?\n\n\n¿Cómo puedo reproducirlo?\n\n\n¿Qué esperabas que pasara?"
     },
     "updates": {
       "title": "Actualizaciones",

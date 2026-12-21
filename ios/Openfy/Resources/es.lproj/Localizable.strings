@@ -562,6 +562,11 @@
 "Personaliza los colores y la apariencia de Openfy." = "Personaliza los colores y la apariencia de Openfy.";
 "Añade %@ a esta playlist" = "Añade %@ a esta playlist";
 "Se borrarán %lld canciones descargadas del iPhone. Las favoritas y las de tus listas seguirán en tu biblioteca." = "Se borrarán %lld canciones descargadas del iPhone. Las favoritas y las de tus listas seguirán en tu biblioteca.";
+"Reportar un error" = "Reportar un error";
+"bugReport.description" = "Se abrirá un borrador con la versión de Openfy. Describe el fallo sin incluir datos privados y revisa el correo antes de enviarlo.";
+"bugReport.openFailed" = "No se pudo abrir la aplicación de correo.";
+"bugReport.questions" = "¿Qué pasó?\n\n\n¿Cómo puedo reproducirlo?\n\n\n¿Qué esperabas que pasara?";
+"bugReport.copy" = "Copiar dirección";
 "Actualizaciones de GitHub" = "Actualizaciones de GitHub";
 "Buscando en GitHub…" = "Buscando en GitHub…";
 "Actualización disponible" = "Actualización disponible";
