@@ -38,12 +38,14 @@ final class MusicVideoContractTests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<250 {
+    private func waitUntil(timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+                           _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < deadline {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertTrue(condition())
+        XCTAssertTrue(condition(), "Timed out after \(timeout)", file: file, line: line)
     }
 
     /// Real AVPlayer items, two AAC files with different lengths and an in-memory
@@ -80,7 +82,9 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(playback.position, 6, accuracy: 0.001)
         XCTAssertEqual(playback.status, .paused)
         XCTAssertNil(playback.videoClock(for: song.videoId))
-        try await waitUntil { playback.videoClock(for: self.clip.videoId) != nil }
+        // Cold AVFoundation setup on the simulator can outlast a normal seek.
+        // Allow the UI test's startup budget only for the first audio and video items.
+        try await waitUntil(timeout: .seconds(20)) { playback.videoClock(for: self.clip.videoId) != nil }
         XCTAssertEqual(loader.stream(for: clip.videoId).current?.resource, clip.videoId)
         XCTAssertNil(loader.stream(for: song.videoId).current)
         XCTAssertEqual(playback.current, track)
@@ -102,7 +106,8 @@ final class MusicVideoContractTests: XCTestCase {
         }
         let picture = try XCTUnwrap(renderer.layer.player)
         XCTAssertTrue(picture.isMuted)
-        try await waitUntil { renderer.state == .displaying && abs(picture.currentTime().seconds - 2) < 0.08 }
+        try await waitUntil(timeout: .seconds(20)) { renderer.state == .displaying }
+        try await waitUntil { abs(picture.currentTime().seconds - 2) < 0.08 }
         playback.seek(to: 3)
         try await waitUntil { abs(picture.currentTime().seconds - 3) < 0.08 }
         playback.play()
