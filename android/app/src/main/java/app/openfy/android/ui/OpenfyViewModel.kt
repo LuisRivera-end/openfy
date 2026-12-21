@@ -1049,6 +1049,21 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
+    fun deleteLocalSong(song: Song) {
+        if (song.source != "local") return
+        controller?.let { media ->
+            for (i in media.mediaItemCount - 1 downTo 0) {
+                if (media.getMediaItemAt(i).mediaId != song.id) continue
+                if (media.mediaItemCount == 1) {
+                    media.stop()
+                    media.clearMediaItems()
+                } else {
+                    media.removeMediaItem(i)
+                }
+            }
+        }
+        run { app.repository.deleteLocalSong(song.id) }
+    }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }
     fun favorite(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)

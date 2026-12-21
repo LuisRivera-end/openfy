@@ -1008,6 +1008,21 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    public async Task StopAsync()
+    {
+        if (disposed) return;
+        await transition.WaitAsync();
+        try
+        {
+            await StopDecksAsync(keepOutput: false);
+            Report(PlaybackPresenceState.Idle);
+        }
+        finally
+        {
+            transition.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         disposed = true;

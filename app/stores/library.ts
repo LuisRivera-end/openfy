@@ -184,6 +184,25 @@ export const useLibraryStore = defineStore('library', () => {
     catch { error.value = 'No se pudo eliminar la playlist.' }
   }
 
+  async function deleteTrack(id: string) {
+    if (!connected.value || !trackMap.value.has(id)) return false
+    try {
+      await $fetch(`/api/tracks/${encodeURIComponent(id)}`, { method: 'DELETE', retry: 0 })
+      usePlayerStore().removeTrackById(id)
+      await useDownloadsStore().remove(id).catch(() => {})
+      tracks.value = tracks.value.filter(track => track.id !== id)
+      playlists.value = playlists.value.map(list => list.trackIds.includes(id)
+        ? { ...list, trackIds: list.trackIds.filter(trackId => trackId !== id) }
+        : list)
+      await cache()
+      await refresh()
+      return true
+    } catch {
+      error.value = 'No se pudo eliminar la canción de la biblioteca.'
+      return false
+    }
+  }
+
   return { tracks, trackMap, youtubeSongs, youtubeSongMap, collectionMap, playlists, albums, artists, jobs, connected, loading, importing, importLabel, error,
-    conversionPaused, initialize, refresh, importFiles, favorite, favoriteYouTube, addYouTubeToPlaylist, createPlaylist, updatePlaylist, deletePlaylist }
+    conversionPaused, initialize, refresh, importFiles, favorite, favoriteYouTube, addYouTubeToPlaylist, createPlaylist, updatePlaylist, deletePlaylist, deleteTrack }
 })

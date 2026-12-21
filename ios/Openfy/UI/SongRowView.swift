@@ -29,6 +29,7 @@ struct SongRowView: View {
 
     @State private var showPlaylistSheet = false
     @State private var errorMessage: String?
+    @State private var confirmDeleteLocal = false
 
     init(
         song: YouTubeSong,
@@ -221,11 +222,25 @@ struct SongRowView: View {
                 target: target,
                 onAddToPlaylist: { showPlaylistSheet = true },
                 onError: { errorMessage = $0 },
-                playlist: playlistContext
+                playlist: playlistContext,
+                onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
             )
         }
         .sheet(isPresented: $showPlaylistSheet) {
             AddToPlaylistSheet(target: target)
+        }
+        .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Eliminar", role: .destructive) {
+                do {
+                    playback.removeLocalSong(id: target.songId)
+                    _ = try library.deleteLocalSong(id: target.songId)
+                } catch {
+                    errorMessage = libraryErrorMessage(error)
+                }
+            }
+        } message: {
+            Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
         }
         .alert(
             "No se pudo completar",

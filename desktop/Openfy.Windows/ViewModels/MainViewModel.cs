@@ -962,6 +962,63 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task EditPlaylistAsync(Playlist list, string? name = null, string? remove = null)
     { await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { name = name ?? list.Name, trackIds = list.TrackIds.Where(id => id != remove), list.Revision }); await RefreshAsync(); }
     public async Task DeletePlaylistAsync(Playlist list) { await Api.SendAsync<JsonElement>($"api/playlists/{list.Id}", HttpMethod.Delete); await RefreshAsync(); ShowLocal("library"); }
+    public async Task DeleteLocalTrackAsync(SongRow song)
+    {
+        if (song.Entry.Source != "local" || string.IsNullOrWhiteSpace(song.Entry.TrackId)) return;
+        string trackId = song.Entry.TrackId;
+        bool Matches(PlaybackEntry entry) => entry.Source == "local" && entry.TrackId == trackId;
+        bool currentRemoved = index >= 0 && index < Queue.Count && Matches(Queue[index].Entry);
+        bool hadMatches = Queue.Any(row => Matches(row.Entry)) || originalQueue.Any(Matches);
+        if (currentRemoved)
+        {
+            Engine.CancelTransition();
+            failedPreload = null;
+            InvalidatePreparedNext();
+            await Engine.StopAsync();
+        }
+        else if (hadMatches)
+        {
+            failedPreload = null;
+            InvalidatePreparedNext();
+        }
+        await Api.SendAsync<JsonElement>($"api/tracks/{Uri.EscapeDataString(trackId)}", HttpMethod.Delete);
+        if (hadMatches)
+        {
+            int removedBefore = Queue.Take(Math.Max(0, index)).Count(row => Matches(row.Entry));
+            var kept = Queue.Where(row => !Matches(row.Entry)).ToArray();
+            Replace(Queue, kept);
+            originalQueue.RemoveAll(Matches);
+            if (Queue.Count == 0)
+            {
+                index = -1;
+                Position = 0;
+                Duration = 0;
+                Notify(nameof(Current));
+                Notify(nameof(Playing));
+                Notify(nameof(PlayLabel));
+                Notify(nameof(NextAutomatic));
+                RefreshQueue();
+                _ = PersistAsync();
+            }
+            else if (currentRemoved)
+            {
+                index = Math.Min(Math.Max(0, index - removedBefore), Queue.Count - 1);
+                Listening.Select(Current!.Entry);
+                Notify(nameof(Current));
+                Notify(nameof(NextAutomatic));
+                RefreshQueue();
+                await LoadCurrentAsync(false, 0);
+            }
+            else
+            {
+                index = Math.Max(0, index - removedBefore);
+                Notify(nameof(NextAutomatic));
+                RefreshQueue();
+                _ = PersistAsync();
+            }
+        }
+        await RefreshAsync();
+    }
     /// <summary>Re-render the lyrics views after a display setting changes.</summary>
     public void RefreshLyricsViews() => LyricsChanged?.Invoke();
     public async Task LoadLyricsAsync(bool refresh = false)

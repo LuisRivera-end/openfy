@@ -1194,7 +1194,26 @@ public sealed partial class MainWindow
         }
         foreach (var list in model.Library.Playlists) if (!list.TrackIds.Contains(song.Key)) Item("Añadir a " + list.Name, () => model.AddToPlaylistAsync(song, list));
         if (model.CurrentPlaylist is { } current) Item(I18n.T("player.removeFromPlaylist"), () => model.EditPlaylistAsync(current, remove: song.Key));
-        if (song.Entry.Source == "local") { var track = model.Library.Tracks.Find(t => t.Id == song.Entry.TrackId); if (track != null) { Item("Abrir álbum", () => { LocalAlbum(track.AlbumId); return Task.CompletedTask; }); if (ArtistTarget(song) is { } artist) Item("Abrir artista", artist); } }
+        if (song.Entry.Source == "local") {
+            var track = model.Library.Tracks.Find(t => t.Id == song.Entry.TrackId);
+            if (track != null) {
+                Item("Abrir álbum", () => { LocalAlbum(track.AlbumId); return Task.CompletedTask; });
+                if (ArtistTarget(song) is { } artist) Item("Abrir artista", artist);
+            }
+            Item(I18n.T("player.deleteFromLibrary"), async () => {
+                var confirm = new ContentDialog
+                {
+                    XamlRoot = root.XamlRoot,
+                    RequestedTheme = ThemeStartup.ElementTheme,
+                    Title = I18n.T("player.deleteFromLibraryTitle", ("title", song.Title)),
+                    Content = I18n.T("player.deleteFromLibraryBody"),
+                    PrimaryButtonText = I18n.T("player.deleteFromLibraryConfirm"),
+                    CloseButtonText = "Cancelar",
+                };
+                if (await confirm.ShowAsync() == ContentDialogResult.Primary)
+                    await model.DeleteLocalTrackAsync(song);
+            });
+        }
         else { foreach (var artist in song.Entry.Song?.ArtistRefs ?? []) if (artist.Id != null) Item("Abrir " + artist.Name, () => model.ArtistAsync(artist.Id)); if (song.Entry.Song?.AlbumId is { } id) Item("Abrir álbum", () => model.AlbumAsync(id)); } return menu;
     }
     /// <summary>Where the artist name of a song leads: the local artist page, or the first linked YouTube artist.</summary>

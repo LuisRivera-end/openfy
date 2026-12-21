@@ -1,9 +1,11 @@
 import { eq, desc } from 'drizzle-orm'
 import { statSync } from 'node:fs'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { getDatabase, dataPaths } from '../database'
 import { assets, imports, playlists, tracks, youtubeSongs, youtubeAudio } from '../database/schema'
 import type { Asset, ImportJob, Library, Track, StoredYouTubeAudio } from '../../shared/types/music'
+import { capturePlaylist } from './device-sync'
 import { readStoredAudioAsync } from './stored-audio'
 
 /** Only a successful measurement (scanned = 1) is exposed; unmeasurable tracks stay without `loudness`. */
@@ -121,4 +123,62 @@ export function readTracks(ids: string[]): Track[] {
     return [{ ...row.metadata, original: originalAsset, mobile: mobileAsset, favorite: row.favorite,
       conversion: row.conversion, conversionError: row.conversionError, conversionProgress: row.conversionProgress, ...trackLoudness(row), ...trackMixAnalysis(row) }]
   })
+}
+
+export async function deleteLocalTrack(id: string): Promise<boolean> {
+  if (!id || /^youtube:/.test(id)) return false
+  const db = getDatabase()
+  const row = db.select().from(tracks).where(eq(tracks.id, id)).get()
+  if (!row) return false
+  const paths = dataPaths()
+  const filesToDelete: string[] = []
+  const changedPlaylists: string[] = []
+
+  db.transaction(tx => {
+    tx.delete(tracks).where(eq(tracks.id, id)).run()
+    tx.update(imports).set({ trackId: null }).where(eq(imports.trackId, id)).run()
+
+    const now = Date.now()
+    for (const playlist of tx.select().from(playlists).all()) {
+      if (!playlist.trackIds.includes(id)) continue
+      const nextIds = playlist.trackIds.filter(trackId => trackId !== id)
+      tx.update(playlists)
+        .set({ trackIds: nextIds, revision: playlist.revision + 1, updatedAt: now })
+        .where(eq(playlists.id, playlist.id))
+        .run()
+      changedPlaylists.push(playlist.id)
+    }
+
+    const remainingTracks = tx.select().from(tracks).all()
+    const remainingAudio = tx.select().from(youtubeAudio).all()
+    const referencedAssets = new Set<string>()
+    for (const item of remainingTracks) {
+      referencedAssets.add(item.originalId)
+      if (item.mobileId) referencedAssets.add(item.mobileId)
+    }
+    for (const item of remainingAudio) referencedAssets.add(item.assetId)
+
+    const candidateAssetIds = [...new Set([row.originalId, row.mobileId].filter((value): value is string => !!value))]
+    for (const assetId of candidateAssetIds) {
+      if (referencedAssets.has(assetId)) continue
+      const asset = tx.select().from(assets).where(eq(assets.id, assetId)).get()
+      if (!asset) continue
+      tx.delete(assets).where(eq(assets.id, assetId)).run()
+      const dir = asset.variant === 'mobile' ? paths.mobile : paths.originals
+      filesToDelete.push(join(dir, basename(asset.filename)))
+    }
+
+    const artwork = row.metadata.artwork
+    if (artwork && artwork.startsWith('/api/artwork/')) {
+      const stillReferenced = remainingTracks.some(item => item.metadata.artwork === artwork)
+        || remainingAudio.some(item => item.artwork === artwork)
+      if (!stillReferenced) {
+        filesToDelete.push(join(paths.artwork, basename(artwork)))
+      }
+    }
+  })
+
+  for (const playlistId of changedPlaylists) capturePlaylist(playlistId)
+  await Promise.all(filesToDelete.map(file => rm(file, { force: true }).catch(() => {})))
+  return true
 }

@@ -214,6 +214,7 @@ import kotlin.math.abs
         var create by rememberSaveable { mutableStateOf(false) }
         var rename by remember { mutableStateOf<PlaylistRow?>(null) }
         var removeDownload by remember { mutableStateOf<Song?>(null) }
+        var deleteLocalSong by remember { mutableStateOf<Song?>(null) }
         var deletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
         var query by rememberSaveable(tab,page?.id) { mutableStateOf("") }
         var period by rememberSaveable { mutableStateOf("30d") }
@@ -1069,7 +1070,7 @@ import kotlin.math.abs
         }
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,
-                onRemoveDownload={ removeDownload=it },onOpenRemote={ kind,id,title -> expanded=false; vm.openRemote(kind,id,title) },
+                onRemoveDownload={ removeDownload=it },onDeleteLocal={ deleteLocalSong=it },onOpenRemote={ kind,id,title -> expanded=false; vm.openRemote(kind,id,title) },
                 onPlaylistPicker={ playlistPicker=it },
                 // Only the full player (and its Big Picture) offers the equalizer entry.
                 onOpenEqualizer=if(expanded) ({ playerEqualizer=true }) else null,
@@ -1092,6 +1093,7 @@ import kotlin.math.abs
         }
         RecoveryPanel(vm, player, expanded)
         removeDownload?.let { song -> Confirm("¿Eliminar la descarga?","La canción seguirá en tu biblioteca y playlists.",{ removeDownload=null }) { vm.app.downloads.remove(song.id); removeDownload=null } }
+        deleteLocalSong?.let { song -> Confirm(strings.t("player.deleteFromLibraryTitle", "title" to song.title), strings.t("player.deleteFromLibraryBody"), { deleteLocalSong = null }) { vm.deleteLocalSong(song); deleteLocalSong = null } }
         deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
         if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
         pendingReleaseNotes?.let { pending ->

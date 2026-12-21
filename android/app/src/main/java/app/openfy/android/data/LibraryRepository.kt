@@ -112,6 +112,38 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
         onChanged()
     }
 
+    suspend fun deleteLocalSong(songId: String): Boolean {
+        val song = dao.song(songId) ?: return false
+        if (song.source != "local") return false
+        var removeArtwork = false
+        db.withTransaction {
+            dao.deleteSong(song.id)
+            for (playlist in dao.playlists()) {
+                val entries = CollectionRules.entries(playlist.entries)
+                if (song.id !in entries) continue
+                val nextEntries = entries.filterNot { it == song.id }
+                dao.putPlaylist(playlist.copy(entries = CollectionRules.encode(nextEntries)))
+            }
+            val artwork = song.artwork
+            if (!artwork.isNullOrBlank()) {
+                removeArtwork = dao.countSongsByArtwork(artwork) == 0
+            }
+        }
+        withContext(Dispatchers.IO) {
+            val root = runCatching { context.filesDir.canonicalFile }.getOrNull()
+            fun deleteOwnedFile(path: String?) {
+                if (path.isNullOrBlank()) return
+                val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return
+                if (root != null && file.path.startsWith(root.path + File.separator)) {
+                    file.delete()
+                }
+            }
+            deleteOwnedFile(song.path)
+            if (removeArtwork) deleteOwnedFile(song.artwork)
+        }
+        return true
+    }
+
     suspend fun importUris(uris: List<Uri>) = withContext(Dispatchers.IO) {
         importing.value = true
         try {

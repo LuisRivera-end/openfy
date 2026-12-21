@@ -146,6 +146,8 @@ interface LibraryDao {
     @Query("SELECT * FROM songs WHERE id IN (:ids)") suspend fun songsByIds(ids: List<String>): List<Song>
     @Query("SELECT * FROM songs WHERE hash=:hash") suspend fun songByHash(hash: String): Song?
     @Upsert suspend fun putSong(song: Song)
+    @Query("DELETE FROM songs WHERE id=:id") suspend fun deleteSong(id: String)
+    @Query("SELECT COUNT(*) FROM songs WHERE artwork=:artwork") suspend fun countSongsByArtwork(artwork: String): Int
     @Query("SELECT id, loudnessLufs, truePeakDb FROM songs WHERE id IN (:ids) AND loudnessScanned=1") suspend fun loudnessOf(ids: List<String>): List<SongLoudness>
     @Query("UPDATE songs SET loudnessLufs=:lufs, truePeakDb=:peak, loudnessScanned=:state WHERE id=:id") suspend fun setLoudness(id: String, lufs: Double?, peak: Double?, state: Int)
     @Query("UPDATE songs SET loudnessLufs=:lufs, loudnessScanned=1 WHERE id=:id") suspend fun setStreamLoudness(id: String, lufs: Double)

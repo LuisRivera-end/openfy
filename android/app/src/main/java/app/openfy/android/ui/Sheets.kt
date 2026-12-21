@@ -40,7 +40,7 @@ import kotlinx.serialization.json.*
 import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
-    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null,
+    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onDeleteLocal: ((Song)->Unit)? = null,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null,
     onSleepTimer: (() -> Unit)? = null) {
     val strings = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -67,6 +67,9 @@ import java.util.Collections
         if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
             if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
             else { onDownload(song); dismissSheet() }
+        }
+        if(song.source=="local" && onDeleteLocal != null) SheetAction(Icons.Default.DeleteOutline, strings.t("player.deleteFromLibrary")) {
+            dismissSheet { onDeleteLocal(song) }
         }
         song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
         song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }

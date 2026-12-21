@@ -34,8 +34,22 @@ const artistRoute = computed(() => {
 })
 const playlist = computed(() => props.playlistId ? library.playlists.find(list => list.id === props.playlistId) : undefined)
 const position = computed(() => shown.value && playlist.value ? playlist.value.trackIds.indexOf(shown.value.id) : -1)
+const pendingDelete = ref<{ id: string; title: string } | null>(null)
+const deleting = ref(false)
 
 function close() { emit('close') }
+function requestDelete() {
+  if (!localTrack.value) return
+  pendingDelete.value = { id: localTrack.value.id, title: localTrack.value.title }
+  close()
+}
+async function confirmDelete() {
+  const target = pendingDelete.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  try { await library.deleteTrack(target.id) }
+  finally { deleting.value = false; pendingDelete.value = null }
+}
 function toggleFavorite() {
   if (song.value) void library.favoriteYouTube(song.value)
   else if (shown.value) void library.favorite(shown.value.id)
@@ -98,11 +112,16 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
           <button class="menu-action" :disabled="!library.connected || position === 0" @click="editPlaylist('up')"><OIcon name="up" />{{ t('player.moveUp') }}</button>
           <button class="menu-action" :disabled="!library.connected || position === playlist.trackIds.length - 1" @click="editPlaylist('down')"><OIcon name="arrowDown" />{{ t('player.moveDown') }}</button>
         </template>
+        <button v-if="localTrack" class="menu-action" :disabled="!library.connected" @click="requestDelete"><OIcon name="trash" />{{ t('player.deleteFromLibrary') }}</button>
       </div>
       <template v-if="library.playlists.length">
         <p class="muted small song-sheet-label">{{ t('player.addToAPlaylist') }}</p>
         <button v-for="list in library.playlists" :key="list.id" class="menu-action" :disabled="!library.connected || list.trackIds.includes(shown.id)" @click="addTo(list.id)"><OIcon name="plus" />{{ list.name }}</button>
       </template>
     </template>
+  </AppDialog>
+  <AppDialog :open="!!pendingDelete" :title="pendingDelete ? t('player.deleteFromLibraryTitle', { title: pendingDelete.title }) : ''" @close="pendingDelete = null">
+    <p>{{ t('player.deleteFromLibraryBody') }}</p>
+    <button class="button danger" :disabled="deleting" @click="confirmDelete">{{ t('player.deleteFromLibraryConfirm') }}</button>
   </AppDialog>
 </template>

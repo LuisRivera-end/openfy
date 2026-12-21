@@ -1660,6 +1660,43 @@ ext) or at the end of the queue. Per device. */
     void maybePreloadOrTransition()
   }
 
+  function removeTrackById(id: string) {
+    const matches = (entry: PlaybackEntry) => entry.source === 'local' && entry.trackId === id
+    if (!queue.value.some(matches) && !originalQueue.some(matches)) return
+    const currentRemoved = index.value >= 0 && index.value < queue.value.length && matches(queue.value[index.value]!)
+    const removedBefore = queue.value.slice(0, Math.max(0, index.value)).filter(matches).length
+    if (currentRemoved) {
+      abortActiveTransition(true)
+      invalidatePreparedNext()
+      activeAudio()?.pause()
+    } else {
+      invalidatePreparedNext()
+    }
+    queue.value = queue.value.filter(entry => !matches(entry))
+    originalQueue = originalQueue.filter(entry => !matches(entry))
+    if (!queue.value.length) {
+      index.value = -1
+      playing.value = false
+      buffering.value = false
+      position.value = 0
+      duration.value = 0
+      const el = activeAudio()
+      if (el) { el.removeAttribute('src'); el.load() }
+      void persist()
+      return
+    }
+    if (currentRemoved) {
+      index.value = Math.min(index.value - removedBefore, queue.value.length - 1)
+      telemetry.select(queue.value[index.value]!)
+      failedTracks.clear()
+      loadCurrent(false)
+    } else {
+      index.value = Math.max(0, index.value - removedBefore)
+      void persist()
+      void maybePreloadOrTransition()
+    }
+  }
+
   function createDeckElement(id: AudioDeckId) {
     const el = new Audio()
     el.volume = volume.value
@@ -1990,5 +2027,5 @@ ext) or at the end of the queue. Per device. */
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
-    toggle, advance, seek, toggleShuffle, queuePosition, setQueuePosition, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }
+    toggle, advance, seek, toggleShuffle, queuePosition, setQueuePosition, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, removeTrackById, exportDiagnostics, exportDesktopSession, importSession }
 })
