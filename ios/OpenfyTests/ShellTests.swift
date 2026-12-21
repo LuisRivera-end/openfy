@@ -33,6 +33,25 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    func testTabDragKeepsTrackingAcrossStartBetweenHomeAndSearch() {
+        for rtl in [false, true] {
+            let strip = TabStripGeometry(width: 360, rtl: rtl)
+            func point(_ x: CGFloat) -> CGPoint { CGPoint(x: rtl ? 360 - x : x, y: 27) }
+            let start = point(90)
+            var preview: CGFloat?
+            let positions: [CGFloat] = [105, 96, 95, 91, 90, 89, 85, 84, 89]
+            for x in positions {
+                preview = strip.target(start: start, location: point(x), selected: .library,
+                                       tracking: preview != nil)
+                XCTAssertEqual(preview, point(x).x)
+            }
+            XCTAssertEqual(preview.map { strip.tab(at: $0) }, .home)
+            XCTAssertNil(strip.target(start: start, location: CGPoint(x: start.x, y: 80),
+                                      selected: .library, tracking: true))
+            XCTAssertNil(strip.target(start: start, location: point(89), selected: .library))
+        }
+    }
+
     func testDockFloatsIndependentlyOfCapsuleMaterial() {
         for style in ThemeStyle.allCases {
             XCTAssertEqual(style.hasFloatingDock, [.classic, .glass, .clay].contains(style))
