@@ -46,6 +46,7 @@ final class RecognitionMicrophone {
     private var continuation: AsyncThrowingStream<[Int16], Error>.Continuation?
     private var deadline: Task<Void, Never>?
     private var installed = false
+    private var collector: SampleCollector?
 
     func start() throws -> AsyncThrowingStream<[Int16], Error> {
         let input = engine.inputNode
@@ -54,6 +55,7 @@ final class RecognitionMicrophone {
               let output = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: source, to: output) else { throw RecognitionError.microphone }
         let collector = SampleCollector(converter, format: output)
+        self.collector = collector
         let pair = AsyncThrowingStream<[Int16], Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         continuation = pair.continuation
         let sink = pair.continuation
@@ -65,12 +67,12 @@ final class RecognitionMicrophone {
         try engine.start()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
-            self?.stop()
+            self?.stop(flush: true)
         }
         return pair.stream
     }
 
-    func stop() {
+    func stop(flush: Bool = false) {
         deadline?.cancel()
         deadline = nil
         if installed {
@@ -78,6 +80,12 @@ final class RecognitionMicrophone {
             engine.stop()
             installed = false
         }
+        // After the tap has stopped there may be slightly less than 12 s of PCM
+        // due to input latency. Submit that last partial window only on timeout.
+        if flush, let collector, collector.samples.count > 160_000, collector.samples.count < 192_000 {
+            continuation?.yield(collector.samples)
+        }
+        collector = nil
         continuation?.finish()
         continuation = nil
     }

@@ -8,6 +8,9 @@ final class RecognitionTests: XCTestCase {
         let expected = try String(contentsOf: fixture, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertEqual(try RecognitionClient.signature(input), expected)
         XCTAssertThrowsError(try RecognitionClient.signature([0]))
+        let silence = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "recognition-silence", withExtension: "txt", subdirectory: "fixtures"))
+        XCTAssertEqual(try RecognitionClient.signature(Array(repeating: 0, count: 32000)),
+                       try String(contentsOf: silence, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
         let request = try RecognitionClient.request(input, installation: UUID(), timestamp: 123)
         XCTAssertEqual(request.url?.host, "amp.shazam.com")
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])

@@ -46,6 +46,12 @@ struct RecognitionSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             model.interrupt()
         }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+            if let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+               reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                model.interrupt()
+            }
+        }
         .onChange(of: playback.isPlaying) { _, playing in
             if playing { model.interrupt() }
         }

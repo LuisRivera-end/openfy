@@ -70,6 +70,9 @@ final class AudioSessionCoordinator {
 
     func endRecognition() {
         let session = AVAudioSession.sharedInstance()
+        // A remote play command may already have restored playback while the sheet was open.
+        guard session.category != .playback else { return }
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setCategory(.playback, mode: .default)
         isActivated = false
     }

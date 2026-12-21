@@ -75,7 +75,7 @@ final class RecognitionModel: ObservableObject {
         for try await snapshot in samples {
             try Task.checkCancellation()
             received = true
-            if snapshot.count >= 192_000 { stopCapture(); state = .matching }
+            if snapshot.count > 160_000 { stopCapture(); state = .matching }
             if let found = try await RecognitionClient.identify(snapshot) { return found }
         }
         if !received { throw RecognitionError.microphone }
