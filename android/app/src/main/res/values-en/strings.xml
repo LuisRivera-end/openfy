@@ -1,4 +1,8 @@
 <resources>
+    <string name="car_favorites">Favorites</string>
+    <string name="car_playlists">Playlists</string>
+    <string name="car_offline">Offline</string>
+    <string name="car_songs">Songs</string>
     <string name="media_ordered">In order. Turn on shuffle</string>
     <string name="media_shuffle">Shuffle. Turn on smart shuffle</string>
     <string name="media_smart">Smart shuffle. Repeat queue in order</string>

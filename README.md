@@ -10,6 +10,10 @@ Biblioteca musical personal para Windows, Android e iPhone. Windows dispone de u
 
 **Estado:** primera implementación funcional. Importación, biblioteca, favoritos, playlists, cola, reproductor ampliado, letras, conversiones y descargas están implementados. **El usuario confirmó en su iPhone la descarga y la reproducción con pantalla bloqueada y en modo avión.** Las pruebas prolongadas, de controles e interrupciones y la aceptación física de letras permanecen en [el protocolo de validación](docs/platforms/web-pwa/iphone-validation.md). Consulta también el [índice completo de documentación](docs/README.md) organizado por plataforma, sistema general y elementos transversales.
 
+## En el coche
+
+Openfy 0.19.2 incorpora Android Auto y CarPlay Audio en las aplicaciones nativas. Puedes elegir música de Favoritas, Listas, Sin conexión y Canciones. El coche y el teléfono comparten la cola. En iPhone hace falta una firma con autorización de CarPlay Audio de Apple. La IPA habitual de AltStore carece de ese permiso. Consulta [instalación y comprobaciones en el coche](docs/platforms/car-audio.md).
+
 ## Reportar un error
 
 Desde Openfy 0.19.1, abre **Ajustes → Reportar un error** en Windows, Android, iOS o la web y la PWA, incluida la instalación de Linux. Se preparará un correo para `leliezerrivera@gmail.com` con la plataforma, la versión y la compilación. Cuenta qué ocurrió, qué pasos seguiste y qué esperabas. Revisa el mensaje y envíalo desde tu aplicación de correo.

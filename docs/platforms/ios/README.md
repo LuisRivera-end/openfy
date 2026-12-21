@@ -30,6 +30,7 @@ Aplicación nativa independiente para iPhone en Swift y SwiftUI (`app.openfy.ios
 
 ## Documentos transversales relevantes para iOS
 
+- [CarPlay Audio y Android Auto](../car-audio.md) incluye los requisitos de firma de Apple y la comprobación de la escena de CarPlay.
 - **PWA en iPhone (referencia de experiencia móvil anterior):** [web-pwa/README.md](../web-pwa/README.md), [web-pwa/iphone-validation.md](../web-pwa/iphone-validation.md)
 - **Proveedor YouTube Music y contrato de portadas:** [system/youtube-validation.md](../../system/youtube-validation.md), `tests/fixtures/artwork-contract.json`
 - **Letras, sincronización LAN y Mixup:** [system/lyrics-validation.md](../../system/lyrics-validation.md), [system/lan-sync.md](../../system/lan-sync.md), [system/mixup-automix.md](../../system/mixup-automix.md)

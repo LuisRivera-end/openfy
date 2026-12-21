@@ -641,6 +641,15 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if(restored!=null && restored.loading) loadRemote(restored.kind,restored.id,restored.title)
         return true
     }
+    fun playFromSearch(query: String) {
+        // The assistant can launch the Activity before the playback service is connected.
+        controllerFuture.addListener({
+            if (runCatching { controllerFuture.get().isConnected }.getOrDefault(false)) {
+                app.playbackCommands?.playFromSearch(query)
+            }
+        }, ContextCompat.getMainExecutor(app))
+    }
+
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
         if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
         val source=detail.value

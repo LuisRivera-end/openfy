@@ -37,7 +37,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -135,6 +136,7 @@ interface PlaybackCommandBridge {
     /** Keep in-app transport and queue replacement ordered on the service's main looper. */
     @androidx.annotation.MainThread fun pausePlayback()
     @androidx.annotation.MainThread fun togglePlayback()
+    @androidx.annotation.MainThread fun playFromSearch(query: String)
     @androidx.annotation.MainThread fun retryBlockedAudio(mediaId: String, url: String)
 
     /** Cycles shuffle mode: `Off -> Shuffle -> Smart -> Off`, reordering pending items on the active deck. */
@@ -426,7 +428,7 @@ internal data class QueueSnapshotState(
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val app get() = application as OpenfyApplication
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val recovery = QueueRecovery()
@@ -526,7 +528,7 @@ class PlaybackService : MediaSessionService() {
     private var transitionEndElapsedMs = 0L
     private var suppressActiveCallbacks = false
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
     private val notificationRepeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
     private var restore: Job? = null
     private var shuffleJob: Job? = null
@@ -700,6 +702,12 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun playFromSearch(query: String) {
+            val token = session?.platformToken ?: return
+            android.media.session.MediaController(this@PlaybackService, token)
+                .transportControls.playFromSearch(query, null)
+        }
+
         override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
             launchQueue(items, startIndex, shuffled, videoMode = false)
         }
@@ -853,17 +861,28 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, activeSessionPlayer)
-            .setSessionActivity(activityIntent)
-            .setCallback(object : MediaSession.Callback {
+        val callback =
+            object : CarMediaLibrary(
+                this@PlaybackService, app.database, scope, awaitRestore = { restore?.join() },
+                onCarQueue = { items ->
+                    setVideoModeForNewQueue(enabled = false, items = items)
+                    app.shuffleMode.value = ShuffleMode.Off
+                    activeSessionPlayer.notifyShuffleModeChanged(false)
+                },
+            ) {
                 override fun onConnect(
                     session: MediaSession,
                     controller: MediaSession.ControllerInfo,
                 ): MediaSession.ConnectionResult {
-                    if (controller.packageName != packageName && !controller.isTrusted) {
+                    // Transport permission alone must not grant access to the entire library.
+                    val browse = controller.uid == android.os.Process.myUid() ||
+                        (controller.isPackageNameVerified && session.isAutoCompanionController(controller))
+                    if (!browse && !controller.isTrusted) {
                         return MediaSession.ConnectionResult.reject()
                     }
-                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    val defaults = if (browse) MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                        else MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    val commands = defaults.buildUpon()
                         .add(MediaControls.cycle)
                         .add(MediaControls.favorite)
                         .build()
@@ -941,7 +960,10 @@ class PlaybackService : MediaSessionService() {
                     }
                     return future
                 }
-            }).build()
+            }
+        session = MediaLibrarySession.Builder(this, activeSessionPlayer, callback)
+            .setSessionActivity(activityIntent)
+            .build()
 
         scope.launch {
             app.nowPlaying.map { it.songId }.distinctUntilChanged().collectLatest { id ->
@@ -3290,7 +3312,7 @@ class PlaybackService : MediaSessionService() {
         lastSnapshot = current
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiping the app away from Recents is how users close it, sounding or paused: always stop, so

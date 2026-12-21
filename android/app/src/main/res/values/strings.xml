@@ -1,4 +1,8 @@
 <resources>
+    <string name="car_favorites">Favoritas</string>
+    <string name="car_playlists">Listas</string>
+    <string name="car_offline">Sin conexión</string>
+    <string name="car_songs">Canciones</string>
     <string name="media_ordered">En orden. Activar aleatorio</string>
     <string name="media_shuffle">Aleatorio. Activar aleatorio inteligente</string>
     <string name="media_smart">Aleatorio inteligente. Repetir la cola en orden</string>
