@@ -3,6 +3,49 @@ import Foundation
 import MediaPlayer
 import UIKit
 
+extension RepeatMode {
+    var remoteType: MPRepeatType {
+        switch self {
+        case .off: return .off
+        case .one: return .one
+        case .all: return .all
+        }
+    }
+
+    init?(remoteType: MPRepeatType) {
+        switch remoteType {
+        case .off: self = .off
+        case .one: self = .one
+        case .all: self = .all
+        @unknown default: return nil
+        }
+    }
+}
+
+extension ShuffleMode {
+    var remoteType: MPShuffleType { self == .off ? .off : .items }
+
+    func applying(_ type: MPShuffleType) -> Self {
+        // MediaPlayer has no smart mode. Preserve it on repeated enable requests.
+        type == .off ? .off : (self == .smart ? .smart : .shuffle)
+    }
+}
+
+extension LibraryRepository {
+    func setRemoteFavorite(_ favorite: Bool, for track: Track) throws {
+        guard isFavorite(track.songId) != favorite else { return }
+        if songsById[track.songId] != nil {
+            try toggleFavorite(id: track.songId)
+        } else if track.source == "youtube", !track.videoId.isEmpty {
+            try toggleFavorite(YouTubeSong(videoId: track.videoId, title: track.title,
+                                          artists: track.artists, album: track.album,
+                                          artwork: track.artwork, duration: track.duration))
+        } else {
+            throw LibraryError.notFound
+        }
+    }
+}
+
 /// Lock screen / Control Center metadata and remote commands.
 @MainActor
 final class NowPlaying {
@@ -13,6 +56,8 @@ final class NowPlaying {
         var next: () -> Void
         var previous: () -> Void
         var seek: (Double) -> Void
+        var shuffle: (MPShuffleType) -> Void
+        var setRepeat: (RepeatMode) -> Void
     }
 
     private var artworkTask: Task<Void, Never>?
@@ -24,9 +69,13 @@ final class NowPlaying {
     private var current: Track?
     private var motion: NowPlayingMotion?
     private var settings: AnyCancellable?
+    private var favorites: AnyCancellable?
 
     func configure(_ commands: Commands, library: LibraryRepository? = nil) {
         self.library = library
+        favorites = library?.$favoriteIds.sink { [weak self] ids in
+            self?.updateFavorite(ids)
+        }
         if #available(iOS 26.0, *) {
             let notifications = NotificationCenter.default
             settings = notifications.publisher(for: UserDefaults.didChangeNotification)
@@ -40,6 +89,28 @@ final class NowPlaying {
             _ = MotionNetwork.shared
         }
         let center = MPRemoteCommandCenter.shared()
+        center.likeCommand.localizedTitle = String(localized: "Favorita")
+        center.likeCommand.addTarget { [weak self] event in
+            guard let event = event as? MPFeedbackCommandEvent,
+                  let library = self?.library, let track = self?.current else { return .commandFailed }
+            do {
+                try library.setRemoteFavorite(!event.isNegative, for: track)
+                return .success
+            } catch {
+                return .commandFailed
+            }
+        }
+        center.changeShuffleModeCommand.addTarget { event in
+            guard let event = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
+            commands.shuffle(event.shuffleType)
+            return .success
+        }
+        center.changeRepeatModeCommand.addTarget { event in
+            guard let event = event as? MPChangeRepeatModeCommandEvent,
+                  let mode = RepeatMode(remoteType: event.repeatType) else { return .commandFailed }
+            commands.setRepeat(mode)
+            return .success
+        }
         center.playCommand.addTarget { _ in commands.play(); return .success }
         center.pauseCommand.addTarget { _ in commands.pause(); return .success }
         center.togglePlayPauseCommand.addTarget { _ in commands.toggle(); return .success }
@@ -55,6 +126,22 @@ final class NowPlaying {
         }
     }
 
+    private func updateFavorite(_ ids: Set<String>) {
+        let command = MPRemoteCommandCenter.shared().likeCommand
+        let active = current.map { ids.contains($0.songId) } ?? false
+        if command.isActive != active { command.isActive = active }
+    }
+
+    func updateModes(shuffle: ShuffleMode, repeatMode: RepeatMode) {
+        let center = MPRemoteCommandCenter.shared()
+        if center.changeShuffleModeCommand.currentShuffleType != shuffle.remoteType {
+            center.changeShuffleModeCommand.currentShuffleType = shuffle.remoteType
+        }
+        if center.changeRepeatModeCommand.currentRepeatType != repeatMode.remoteType {
+            center.changeRepeatModeCommand.currentRepeatType = repeatMode.remoteType
+        }
+    }
+
     func update(track: Track?, position: Double, duration: Double, playing: Bool, hasNext: Bool, hasPrevious: Bool) {
         let center = MPRemoteCommandCenter.shared()
         if center.nextTrackCommand.isEnabled != hasNext { center.nextTrackCommand.isEnabled = hasNext }
@@ -62,6 +149,15 @@ final class NowPlaying {
         if current != track {
             current = track
             if #available(iOS 26.0, *) { _ = updateMotion() }
+        }
+        let canLike = track.map {
+            library != nil && (library?.songsById[$0.songId] != nil || ($0.source == "youtube" && !$0.videoId.isEmpty))
+        } ?? false
+        if center.likeCommand.isEnabled != canLike { center.likeCommand.isEnabled = canLike }
+        updateFavorite(library?.favoriteIds ?? [])
+        for command in [center.changeShuffleModeCommand as MPRemoteCommand, center.changeRepeatModeCommand]
+            where command.isEnabled != (track != nil) {
+            command.isEnabled = track != nil
         }
         guard let track else {
             artworkTask?.cancel()

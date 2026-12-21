@@ -38,6 +38,9 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.room.withTransaction
 import app.openfy.android.MainActivity
 import app.openfy.android.NextRoundSong
@@ -63,7 +66,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -519,6 +527,7 @@ class PlaybackService : MediaSessionService() {
     private var suppressActiveCallbacks = false
 
     private var session: MediaSession? = null
+    private val notificationRepeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
     private var restore: Job? = null
     private var shuffleJob: Job? = null
     private var speedRampJob: Job? = null
@@ -854,7 +863,51 @@ class PlaybackService : MediaSessionService() {
                     if (controller.packageName != packageName && !controller.isTrusted) {
                         return MediaSession.ConnectionResult.reject()
                     }
-                    return super.onConnect(session, controller)
+                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(MediaControls.cycle)
+                        .add(MediaControls.favorite)
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(commands)
+                        .build()
+                }
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    val id = activeDeck.currentMediaItem?.mediaId
+                    val result = SettableFuture.create<SessionResult>()
+                    scope.launch {
+                        val code = try {
+                            when {
+                                id == null -> SessionError.ERROR_INVALID_STATE
+                                customCommand == MediaControls.cycle -> {
+                                    val mode = NotificationMode.current(app.shuffleMode.value, activeDeck.repeatMode).next
+                                    if (mode.shuffle != app.shuffleMode.value) applyShuffleMode(mode.shuffle)
+                                    if (mode.repeat != activeDeck.repeatMode) onPlayerSetRepeatMode(activeDeck, mode.repeat)
+                                    SessionResult.RESULT_SUCCESS
+                                }
+                                customCommand == MediaControls.favorite -> {
+                                    val song = app.database.library().song(id)
+                                    if (song == null) SessionError.ERROR_INVALID_STATE else {
+                                        app.repository.favorite(song)
+                                        SessionResult.RESULT_SUCCESS
+                                    }
+                                }
+                                else -> SessionError.ERROR_NOT_SUPPORTED
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Media command failed", error)
+                            SessionError.ERROR_UNKNOWN
+                        }
+                        result.set(SessionResult(code))
+                    }.invokeOnCompletion { if (it != null) result.cancel(false) }
+                    return result
                 }
 
                 override fun onAddMediaItems(
@@ -889,6 +942,18 @@ class PlaybackService : MediaSessionService() {
                     return future
                 }
             }).build()
+
+        scope.launch {
+            app.nowPlaying.map { it.songId }.distinctUntilChanged().collectLatest { id ->
+                session?.setMediaButtonPreferences(emptyList())
+                if (id == null) return@collectLatest
+                combine(app.shuffleMode, notificationRepeat, app.database.library().observeFavorite(id)) {
+                    shuffle, repeat, liked -> NotificationMode.current(shuffle, repeat) to liked
+                }.distinctUntilChanged().collect { (mode, liked) ->
+                    session?.setMediaButtonPreferences(MediaControls.buttons(this@PlaybackService, mode, liked))
+                }
+            }
+        }
 
         deckA.addListener(DeckListener(deckA, deckAEffects))
         deckB.addListener(DeckListener(deckB, deckBEffects))
@@ -1300,6 +1365,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
+            notificationRepeat.value = repeatMode
             cachedNextRound = null
             publishNextRound()
             if (repeatMode == Player.REPEAT_MODE_ONE) {
@@ -3011,6 +3077,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun publish() {
+        notificationRepeat.value = activeDeck.repeatMode
         app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying, active = true)
         updateMixesTransitions()
     }

@@ -3,6 +3,7 @@ package app.openfy.android
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
@@ -21,11 +22,14 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openfy.android.data.Song
+import app.openfy.android.playback.NotificationMode
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.playback.deckMediaSources
 import app.openfy.android.provider.ProviderException
@@ -141,6 +145,65 @@ class PlaybackPerformanceTest {
                     log("phase=audioSession cycle=$it ms=${SystemClock.elapsedRealtime()-start}")
                 }
             } finally { app.audioProvider.timing = null }
+        }
+    }
+
+    @Test fun notificationControls() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("mediaControls") == "true" && BuildConfig.DEBUG)
+        runBlocking {
+            val tracks = fixture(5)
+            val dao = app.database.library()
+            tracks.forEach { dao.putSong(it) }
+            val pending = withContext(Dispatchers.Main) {
+                MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+            }
+            val player = pending.get(30, TimeUnit.SECONDS)
+            suspend fun press(index: Int) {
+                val result = withContext(Dispatchers.Main) {
+                    val button = player.mediaButtonPreferences[index]
+                    check(button.isEnabled)
+                    player.sendCustomCommand(checkNotNull(button.sessionCommand), Bundle.EMPTY)
+                }
+                check(result.get(10, TimeUnit.SECONDS).resultCode == SessionResult.RESULT_SUCCESS)
+            }
+            suspend fun expect(mode: NotificationMode, liked: Boolean) {
+                val heart = if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+                until {
+                    player.mediaButtonPreferences.map { it.icon } == listOf(mode.icon, heart) &&
+                        player.repeatMode == mode.repeat && app.shuffleMode.value == mode.shuffle
+                }
+            }
+            try {
+                until { app.playbackCommands != null }
+                withContext(Dispatchers.Main) {
+                    player.repeatMode = Player.REPEAT_MODE_OFF
+                    app.playbackCommands!!.playQueue(tracks.map { PlaybackService.mediaItem(it) }, 1)
+                }
+                until { player.isPlaying && player.currentMediaItem?.mediaId == tracks[1].id }
+                withContext(Dispatchers.Main) { player.pause() }
+                expect(NotificationMode.Ordered, false)
+                press(1)
+                expect(NotificationMode.Ordered, true)
+                check(dao.song(tracks[1].id)?.favorite == true)
+                app.repository.favorite(tracks[1])
+                expect(NotificationMode.Ordered, false)
+                for (mode in NotificationMode.entries) {
+                    press(0)
+                    expect(mode.next, false)
+                    withContext(Dispatchers.Main) {
+                        check(!player.isPlaying && player.currentMediaItem?.mediaId == tracks[1].id)
+                    }
+                }
+                withContext(Dispatchers.Main) { player.seekToPreviousMediaItem() }
+                expect(NotificationMode.Ordered, true)
+                withContext(Dispatchers.Main) { player.seekToNextMediaItem() }
+                expect(NotificationMode.Ordered, false)
+                // Optional window for inspecting System UI on an isolated emulator.
+                args.getString("inspectMs")?.toLongOrNull()?.let { delay(it) }
+            } finally {
+                withContext(Dispatchers.Main) { player.release() }
+            }
         }
     }
 

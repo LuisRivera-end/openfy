@@ -1,4 +1,11 @@
 <resources>
+    <string name="media_ordered">In order. Turn on shuffle</string>
+    <string name="media_shuffle">Shuffle. Turn on smart shuffle</string>
+    <string name="media_smart">Smart shuffle. Repeat queue in order</string>
+    <string name="media_repeat_all">Repeat queue. Repeat this song</string>
+    <string name="media_repeat_one">Repeat one. Return to normal order</string>
+    <string name="media_favorite">Add to favorites</string>
+    <string name="media_unfavorite">Remove from favorites</string>
     <string name="download_channel_name">Music downloads</string>
     <string name="spotify_import_channel_name">Spotify import</string>
     <string name="spotify_import_notification_progress">%1$d of %2$d songs processed</string>

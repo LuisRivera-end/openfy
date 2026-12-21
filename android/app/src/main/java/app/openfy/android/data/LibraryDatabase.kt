@@ -142,6 +142,7 @@ interface LibraryDao {
     @Query("DELETE FROM sync_meta WHERE `key` LIKE 'revision:%'") suspend fun resetSyncRevisions()
     @Query("SELECT * FROM songs") suspend fun songs(): List<Song>
     @Query("SELECT * FROM songs WHERE id=:id") suspend fun song(id: String): Song?
+    @Query("SELECT favorite FROM songs WHERE id=:id") fun observeFavorite(id: String): Flow<Boolean?>
     @Query("SELECT * FROM songs WHERE id IN (:ids)") suspend fun songsByIds(ids: List<String>): List<Song>
     @Query("SELECT * FROM songs WHERE hash=:hash") suspend fun songByHash(hash: String): Song?
     @Upsert suspend fun putSong(song: Song)
