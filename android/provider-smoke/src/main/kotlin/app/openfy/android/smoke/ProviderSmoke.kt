@@ -7,11 +7,27 @@ import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-fun main() = runBlocking {
+fun main(args: Array<String>) = runBlocking {
     val root = File(System.getProperty("user.dir")).let { if(File(it,"app").exists()) it else it.parentFile }
     val assets = File(root,"app/build/generated/provider-assets/provider")
     val runtime = YouTubeRuntime(File(assets,"polyfills.js").readText(),File(assets,"openfy-provider.js").readText())
     try {
+        if (args.contentEquals(arrayOf("--recognition"))) {
+            val match = runtime.call("recognizeMatch", buildJsonObject {
+                put("title", "Monkeys Spinning Monkeys")
+                putJsonArray("artists") { add("Kevin MacLeod & Kevin") }
+                put("isrc", "USUAN1400011")
+            })
+            val status = match.getValue("status").jsonPrimitive.content
+            check(status == "matched" || status == "review") { "Recording missing from catalog" }
+            val candidates = match.getValue("candidates").jsonArray
+            check(candidates.size in 1..3)
+            val first = candidates.first().jsonObject
+            check(first.getValue("title").jsonPrimitive.content.startsWith("Monkeys Spinning Monkeys", ignoreCase = true))
+            check(first.getValue("videoId").jsonPrimitive.content.isNotBlank())
+            println("RECOGNITION_SMOKE_OK status=$status candidates=${candidates.size}")
+            return@runBlocking
+        }
         println(runtime.call("probe",buildJsonObject {}))
         val search = runtime.call("search",buildJsonObject { put("query","Daft Punk Get Lucky"); put("kind","songs") })
         val songs = search.getValue("songs").jsonArray
