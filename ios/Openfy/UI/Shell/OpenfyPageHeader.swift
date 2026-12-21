@@ -6,7 +6,7 @@ import SwiftUI
 struct OpenfyPageHeader<Trailing: View>: View {
     let tab: OpenfyTab
     let title: String
-    let isCompact: Bool
+    let page: OpenfyDockPage?
     let backAction: (() -> Void)?
     let onOpenSettings: (() -> Void)?
     @ViewBuilder let trailing: () -> Trailing
@@ -18,20 +18,26 @@ struct OpenfyPageHeader<Trailing: View>: View {
     init(
         tab: OpenfyTab,
         title: String,
-        isCompact: Bool = false,
+        page: OpenfyDockPage? = nil,
         backAction: (() -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.tab = tab
         self.title = title
-        self.isCompact = isCompact
+        self.page = page
         self.backAction = backAction
         self.onOpenSettings = onOpenSettings
         self.trailing = trailing
     }
 
     var body: some View {
+        let progress = page?.headerProgress ?? 0
+        let motion = reduceMotion ? (progress == 1 ? CGFloat(1) : 0) : progress
+        let expanded = OpenfyShellMetrics.headerExpandedVerticalPadding
+        let inset = (expanded - OpenfyShellMetrics.headerCompactVerticalPadding) * motion
+        let scale = 1 - motion * (1 - Theme.Typography.title3.size / Theme.Typography.largeTitle.size)
+
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Theme.Spacing.xs) {
                 if let backAction {
@@ -39,11 +45,12 @@ struct OpenfyPageHeader<Trailing: View>: View {
                 }
 
                 Text(title)
-                    .appFont(titleFont)
+                    .appFont(backAction == nil ? .largeTitle.weight(.bold) : .title3.weight(.bold))
                     .foregroundStyle(colors.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .truncationMode(.tail)
+                    .scaleEffect(scale, anchor: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(OpenfyShellIdentifiers.pageHeaderTitle(for: tab, isRoot: backAction == nil))
@@ -55,41 +62,31 @@ struct OpenfyPageHeader<Trailing: View>: View {
                 }
             }
             .padding(.horizontal, OpenfyShellMetrics.headerHorizontalPadding)
-            .padding(
-                .vertical,
-                isCompact
-                    ? OpenfyShellMetrics.headerCompactVerticalPadding
-                    : OpenfyShellMetrics.headerExpandedVerticalPadding
-            )
+            .padding(.vertical, expanded - inset)
 
-            if isCompact || backAction != nil {
+            if backAction != nil {
                 OpenfyDivider()
             }
         }
-        .background {
-            headerBackground
-                .ignoresSafeArea(edges: .top)
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isCompact)
-    }
-
-    private var titleFont: Theme.Typography {
-        if backAction != nil {
-            return .title3.weight(.bold)
-        }
-        return isCompact ? .title3.weight(.bold) : .largeTitle.weight(.bold)
-    }
-
-    @ViewBuilder
-    private var headerBackground: some View {
-        if isCompact && colors.usesSystemGlass && !reduceTransparency {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                colors.bg.opacity(colors.isDark ? 0.62 : 0.76)
+        .overlay(alignment: .bottom) {
+            if backAction == nil {
+                OpenfyDivider().opacity(Double(progress))
             }
-        } else {
-            colors.bg
         }
+        .background {
+            ZStack {
+                if page != nil && colors.usesSystemGlass && !reduceTransparency {
+                    Rectangle().fill(.ultraThinMaterial)
+                    colors.bg.opacity(1 - Double(progress) * (colors.isDark ? 0.38 : 0.24))
+                } else {
+                    colors.bg
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        // Keep the scroll view's adjusted top inset constant while the visible bar shrinks.
+        .padding(.bottom, 2 * inset)
+        .transaction { $0.animation = nil }
     }
 }
 
@@ -97,14 +94,14 @@ extension OpenfyPageHeader where Trailing == EmptyView {
     init(
         tab: OpenfyTab,
         title: String,
-        isCompact: Bool = false,
+        page: OpenfyDockPage? = nil,
         backAction: (() -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil
     ) {
         self.init(
             tab: tab,
             title: title,
-            isCompact: isCompact,
+            page: page,
             backAction: backAction,
             onOpenSettings: onOpenSettings
         ) {

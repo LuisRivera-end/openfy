@@ -190,6 +190,12 @@ struct OpenfyDockLayout: Layout {
 final class OpenfyDockPage {
     @ObservationIgnored var scroll = OpenfyShellScrollState()
     private(set) var compact = false
+    private(set) var headerProgress: CGFloat = 0
+
+    func publishScroll() {
+        setCompact(scroll.isTabBarCompact)
+        if headerProgress != scroll.headerProgress { headerProgress = scroll.headerProgress }
+    }
 
     func setCompact(_ value: Bool) {
         if compact != value { compact = value }
@@ -228,7 +234,7 @@ final class OpenfyDockState {
     func resetRoot(for tab: OpenfyTab) {
         let page = root(for: tab)
         page.scroll.reset()
-        page.setCompact(false)
+        page.publishScroll()
     }
 
     func isCompact(for tab: OpenfyTab, atRoot: Bool) -> Bool {
@@ -239,7 +245,8 @@ final class OpenfyDockState {
 /// Pure scroll compaction state machine driving both the floating tab bar and page header.
 struct OpenfyShellScrollState: Equatable, Sendable {
     var isTabBarCompact: Bool = false
-    var isHeaderCompact: Bool = false
+    private(set) var headerProgress: CGFloat = 0
+    var isHeaderCompact: Bool { headerProgress == 1 }
     private var lastOffset: CGFloat = 0
     private var accumulatedDelta: CGFloat = 0
 
@@ -250,7 +257,7 @@ struct OpenfyShellScrollState: Equatable, Sendable {
 
     mutating func reset() {
         isTabBarCompact = false
-        isHeaderCompact = false
+        headerProgress = 0
         lastOffset = 0
         accumulatedDelta = 0
     }
@@ -263,7 +270,7 @@ struct OpenfyShellScrollState: Equatable, Sendable {
         // Rubber-banding and dock height changes can both move the bottom boundary.
         let limit = max(0, maximumOffset)
         let clampedOffset = min(limit, max(0, scrollOffset))
-        isHeaderCompact = clampedOffset >= OpenfyShellMetrics.headerCompactOffset
+        headerProgress = min(1, clampedOffset / OpenfyShellMetrics.headerCompactOffset)
 
         if clampedOffset <= 4 || limit - clampedOffset <= 4 {
             isTabBarCompact = false
@@ -293,14 +300,13 @@ struct OpenfyShellScrollState: Equatable, Sendable {
 }
 
 /// Observes vertical scroll offsets of descendant `UIScrollView`s (both SwiftUI `ScrollView`
-/// and `List`) on iOS 17-26 without modifying child views or causing per-frame SwiftUI updates.
+/// and `List`) on iOS 17-26 with continuous progress observed only by the header.
 struct OpenfyScrollObserver: UIViewRepresentable {
     let isActive: Bool
     let page: OpenfyDockPage
-    var onHeaderChange: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(page: page, onHeaderChange: onHeaderChange)
+        Coordinator(page: page)
     }
 
     func makeUIView(context: Context) -> ObserverHostView {
@@ -314,7 +320,6 @@ struct OpenfyScrollObserver: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ObserverHostView, context: Context) {
-        context.coordinator.onHeaderChange = onHeaderChange
         context.coordinator.isActive = isActive
         context.coordinator.attach(to: uiView)
     }
@@ -345,7 +350,6 @@ struct OpenfyScrollObserver: UIViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        var onHeaderChange: (Bool) -> Void
         var isActive = true {
             didSet {
                 if oldValue && !isActive { invalidate() }
@@ -355,9 +359,8 @@ struct OpenfyScrollObserver: UIViewRepresentable {
         private var observations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
         private weak var trackedRoot: UIView?
 
-        init(page: OpenfyDockPage, onHeaderChange: @escaping (Bool) -> Void = { _ in }) {
+        init(page: OpenfyDockPage) {
             self.page = page
-            self.onHeaderChange = onHeaderChange
         }
 
         func invalidate() {
@@ -431,12 +434,11 @@ struct OpenfyScrollObserver: UIViewRepresentable {
                 isUserDriven: moved && (sv.isDragging || sv.isDecelerating || sv.isTracking)
             )
             guard page.scroll.isTabBarCompact != previous.isTabBarCompact
-                || page.scroll.isHeaderCompact != previous.isHeaderCompact else { return }
+                || page.scroll.headerProgress != previous.headerProgress else { return }
             // Defer SwiftUI writes until the current UIKit layout pass finishes.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isActive else { return }
-                self.page.setCompact(self.page.scroll.isTabBarCompact)
-                self.onHeaderChange(self.page.scroll.isHeaderCompact)
+                self.page.publishScroll()
             }
         }
 
