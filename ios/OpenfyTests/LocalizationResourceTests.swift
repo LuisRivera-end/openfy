@@ -33,6 +33,7 @@ final class LocalizationResourceTests: XCTestCase {
         let english = try table("en")
         let spanish = try table("es")
         for (key, value) in [
+            "Reconocer canción": "Recognize song", "Escuchando…": "Listening…", "Añadir a lista": "Add to playlist",
             "Inicio": "Home", "Buscar": "Search", "Biblioteca": "Library", "Descargas": "Downloads",
             "Ajustes": "Settings", "Idioma": "Language", "Personalización": "Personalization",
             "Movimiento ambiente": "Ambient motion", "Animaciones de interfaz": "Interface animations",

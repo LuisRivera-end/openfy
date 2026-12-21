@@ -65,7 +65,7 @@ struct RecognitionSheet: View {
                 .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && model.state == .listening)
                 .font(.system(size: 66)).foregroundStyle(colors.accentText)
                 .accessibilityHidden(true)
-            Text(model.state == .listening ? "Escuchando…" : model.state == .matching ? "Buscando…" : "Preparando el micrófono…")
+            Text(LocalizedStringKey(model.state == .listening ? "Escuchando…" : model.state == .matching ? "Buscando…" : "Preparando el micrófono…"))
                 .font(.title2.bold())
             Text("El audio se descarta. Solo se envía una huella a Shazam.")
                 .foregroundStyle(colors.textMuted)
@@ -128,11 +128,11 @@ struct RecognitionSheet: View {
                 } label: {
                     VStack { Image(systemName: favorite ? "heart.fill" : "heart").font(.title2); Text("Favorita") }
                         .frame(maxWidth: .infinity, minHeight: 50)
-                }.accessibilityLabel(favorite ? "Quitar de favoritas" : "Añadir a favoritas")
+                }.accessibilityLabel(Text(LocalizedStringKey(favorite ? "Quitar de favoritas" : "Añadir a favoritas")))
                 Button { playlist = .youtube(song) } label: {
                     VStack { Image(systemName: "text.badge.plus").font(.title2); Text("Añadir a lista") }
                         .frame(maxWidth: .infinity, minHeight: 50)
-                }
+                }.accessibilityLabel("Añadir a lista")
             }.font(.subheadline).buttonStyle(.plain)
         }
     }
@@ -142,7 +142,7 @@ struct RecognitionSheet: View {
             Text(track.title).font(.title2.bold())
             Text(track.artist).foregroundStyle(colors.textMuted)
         }
-        Text(message).font(.headline)
+        Text(LocalizedStringKey(message)).font(.headline)
         Button("Intentar de nuevo") { model.start(player: playback, search: search) }
             .buttonStyle(.bordered)
         manualSearch

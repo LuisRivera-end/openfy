@@ -593,3 +593,25 @@
 "Siguientes" = "Siguientes";
 "La canción ya no está disponible." = "La canción ya no está disponible.";
 "No se pudieron actualizar las favoritas." = "No se pudieron actualizar las favoritas.";
+
+/* Song recognition */
+"Reconocer canción" = "Reconocer canción";
+"Escuchando…" = "Escuchando…";
+"Preparando el micrófono…" = "Preparando el micrófono…";
+"El audio se descarta. Solo se envía una huella a Shazam." = "El audio se descarta. Solo se envía una huella a Shazam.";
+"Permite el acceso al micrófono para reconocer música." = "Permite el acceso al micrófono para reconocer música.";
+"Intentar de nuevo" = "Intentar de nuevo";
+"Buscar por texto" = "Buscar por texto";
+"Elige la versión" = "Elige la versión";
+"No encontramos la canción" = "No encontramos la canción";
+"Sin coincidencia en YouTube Music" = "Sin coincidencia en YouTube Music";
+"Se interrumpió el reconocimiento." = "Se interrumpió el reconocimiento.";
+"Se alcanzó el límite de consultas. Inténtalo más tarde." = "Se alcanzó el límite de consultas. Inténtalo más tarde.";
+"No se pudo usar el micrófono." = "No se pudo usar el micrófono.";
+"No se pudo conectar con el servicio de reconocimiento." = "No se pudo conectar con el servicio de reconocimiento.";
+"No se pudo buscar la canción en YouTube Music." = "No se pudo buscar la canción en YouTube Music.";
+"Añadir a lista" = "Añadir a lista";
+"Se envía a Shazam una huella y un identificador de instalación. El audio se descarta." = "Se envía a Shazam una huella y un identificador de instalación. El audio se descarta.";
+"Buscando…" = "Buscando…";
+"Avisos de terceros" = "Avisos de terceros";
+"Openfy para iOS · GPLv3" = "Openfy para iOS · GPLv3";

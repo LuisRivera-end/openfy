@@ -26,6 +26,6 @@ Desde `mobile/recognition` se ejecuta `cargo test --locked`. Los casos de refere
 
 Desde la raíz, `android/gradlew.bat -p android :provider-smoke:run --args=--recognition` consulta el catálogo real con metadatos de «Monkeys Spinning Monkeys». Comprueba que el proveedor QuickJS devuelve una coincidencia o hasta tres versiones para revisar. No usa el micrófono ni necesita resolver el audio de reproducción.
 
-1. Compilar según [Android](../platforms/android/android-native.md) e [iOS](../platforms/ios/ios-native.md). En iOS, ejecutar `ios.yml` sin etiqueta con `publish=false`, `screenshots=false` y `recognition_screenshots=true` para las dos capturas aisladas. El resultado visual de prueba usa datos ficticios.
+1. Compilar según [Android](../platforms/android/android-native.md) e [iOS](../platforms/ios/ios-native.md). En iOS, ejecutar `ios.yml` sin etiqueta con `publish=false`, `screenshots=false` y `recognition_screenshots=true` para las cuatro capturas aisladas en español e inglés. El resultado visual de prueba usa datos ficticios.
 2. En ambos teléfonos, denegar y volver a conceder el permiso. Probar silencio, una pista conocida, cancelación rápida, pérdida de red y paso a segundo plano. Verificar que se apaga el indicador de micrófono.
 3. Con música de Openfy sonando, reconocer una fuente externa, guardar el resultado y cerrar la hoja. Repetir iniciando la canción encontrada. Comprobar también los cambios desde auriculares y los controles de bloqueo. El simulador y las muestras sintéticas no sustituyen esta prueba.

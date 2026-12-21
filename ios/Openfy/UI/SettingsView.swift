@@ -256,7 +256,7 @@ struct SettingsView: View {
                     NavigationLink {
                         ScrollView {
                             Text(verbatim: (Bundle.main.url(forResource: "NOTICE", withExtension: "txt", subdirectory: "provider")
-                                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? "Openfy para iOS · GPLv3")
+                                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? String(localized: "Openfy para iOS · GPLv3", locale: locale))
                                 .font(.footnote).textSelection(.enabled).padding()
                         }
                         .navigationTitle("Avisos de terceros")

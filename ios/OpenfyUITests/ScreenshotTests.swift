@@ -31,10 +31,16 @@ final class ScreenshotTests: XCTestCase {
 
     func testRecognition() {
         continueAfterFailure = false
+        captureRecognition(english: false)
+        captureRecognition(english: true)
+    }
+
+    private func captureRecognition(english: Bool) {
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-openfyScreenshots", "YES", "-openfyTheme", "classic", "-openfyMode", "dark",
-                               "-openfyRecognize", "found", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+                               "-openfyRecognize", "found", "-openfy.language", english ? "en-US" : "es-MX",
+                               "-AppleLanguages", english ? "(en)" : "(es)", "-AppleLocale", english ? "en_US" : "es_MX"]
         app.launch()
         let tab = app.buttons[ShellID.tabSearch]
         XCTAssertTrue(tab.waitForExistence(timeout: 15))
@@ -47,15 +53,19 @@ final class ScreenshotTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        capture("63-buscar-microfono-classic-dark")
+        XCTAssertEqual(mic.label, english ? "Recognize song" : "Reconocer canción")
+        capture(english ? "65-search-microphone-classic-dark" : "63-buscar-microfono-classic-dark")
         mic.tap()
         let play = app.buttons["openfy.recognize.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 8))
         XCTAssertTrue(play.isHittable)
-        capture("64-reconocer-classic-dark")
+        XCTAssertEqual(play.label, english ? "Play" : "Reproducir")
+        XCTAssertTrue(app.buttons[english ? "Add to playlist" : "Añadir a lista"].exists)
+        capture(english ? "66-recognize-classic-dark" : "64-reconocer-classic-dark")
         app.buttons["openfy.recognize.close"].tap()
         XCTAssertTrue(play.waitForNonExistence(timeout: 5))
         XCTAssertTrue(mic.isHittable)
+        app.terminate()
     }
 
     func testReportSettings() {
