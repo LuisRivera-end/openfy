@@ -4,6 +4,14 @@ import XCTest
 @testable import Openfy
 
 final class ShellTests: XCTestCase {
+    func testBackSwipeRequiresInwardHorizontalTravel() {
+        XCTAssertTrue(BackSwipe.committed(CGSize(width: 90, height: 14), rtl: false))
+        XCTAssertTrue(BackSwipe.committed(CGSize(width: -90, height: 14), rtl: true))
+        XCTAssertFalse(BackSwipe.committed(CGSize(width: 40, height: 0), rtl: false))
+        XCTAssertFalse(BackSwipe.committed(CGSize(width: 90, height: -80), rtl: false))
+        XCTAssertFalse(BackSwipe.committed(CGSize(width: 90, height: 0), rtl: true))
+    }
+
     func testTabStripTracksGrabPointAndCancelsVerticalEscapes() {
         let strip = TabStripGeometry(width: 360, rtl: false)
         let start = CGPoint(x: 30, y: 27)

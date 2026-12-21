@@ -155,6 +155,9 @@ struct RecapStoryView: View {
                 edgeAccessibilityControls
             }
         }
+        .backSwipe(enabled: !sharePaused) {
+            if activeSlideId == nil && loadError == nil { dismiss() } else { closeStory() }
+        }
         .task(id: isReady) {
             guard isReady, !checkMode, NetworkReachability.shared.isOnline else { return }
             var copy = summary

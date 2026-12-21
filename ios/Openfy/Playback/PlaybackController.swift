@@ -269,7 +269,7 @@ final class PlaybackController: ObservableObject {
     private var activeTransition: ActiveTransition?
     private var preparationTask: Task<Void, Never>?
     private var handoffTask: Task<Void, Never>?
-    private var recoveryTask: Task<Void, Never>?
+    private var recovery: BeatmatchRecovery?
     private var indexedOrigin: IndexedAudioOrigin?
     private var playTask: Task<Void, Never>?
     private var scheduledStart: (host: Double, hold: Double)?
@@ -1351,7 +1351,7 @@ final class PlaybackController: ObservableObject {
         let finalPosition = outgoingDeck.currentTime().seconds
         if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
         sampleListening(forceFlush: true)
-        recoveryTask?.cancel()
+        recovery = BeatmatchRecovery(plan: plan, hostStart: hostStart, hold: hold)
         incomingDeck.automaticallyWaitsToMinimizeStalling = true
 
         // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
@@ -1442,7 +1442,6 @@ final class PlaybackController: ObservableObject {
         } else if !stepTransitionRamp() {
             startTransitionRampLoop()
         }
-        startRecovery(plan: plan, hostStart: hostStart, hold: hold)
     }
 
     private func startTransitionRampLoop() {
@@ -1476,25 +1475,6 @@ final class PlaybackController: ObservableObject {
         }
         if frame.isComplete { completeTransition() }
         return frame.isComplete
-    }
-
-    // The rate belongs to the promoted deck and outlives the outgoing item.
-    private func startRecovery(plan: TransitionPlan, hostStart: Double, hold: Double) {
-        guard plan.rateRecoverSec > 0, plan.initialPlaybackRate != plan.targetPlaybackRate else { return }
-        let deck = activeDeck
-        recoveryTask = Task { @MainActor [weak self] in
-            let wait = max(0, hostStart + hold - Self.hostSeconds)
-            try? await Task.sleep(for: .seconds(wait))
-            while !Task.isCancelled {
-                guard self?.activeDeck === deck else { return }
-                let elapsed = Self.hostSeconds - hostStart
-                let rate = MixTransitionEvaluator.playbackRate(elapsedSec: elapsed, plan: plan, hold: hold)
-                deck.defaultRate = rate
-                if deck.timeControlStatus == .playing { deck.rate = rate }
-                if elapsed >= hold + plan.rateRecoverSec { return }
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-        }
     }
 
     private func completeTransition() {
@@ -1544,8 +1524,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelTransitionAndPreload() {
-        recoveryTask?.cancel()
-        recoveryTask = nil
+        recovery = nil
         if activeTransition != nil { completeTransition() }
         activeDeck.defaultRate = 1
         if activeDeck.timeControlStatus == .playing && activeDeck.rate != 1 { activeDeck.rate = 1 }
@@ -1595,6 +1574,16 @@ final class PlaybackController: ObservableObject {
 
     private func tick(_ time: CMTime, from deck: AVPlayer) {
         guard deck === activeDeck, !needsItem, let item = deck.currentItem, let track = current else { return }
+        // Only retime a running deck. A delayed callback after a stall or screen
+        // lock goes straight to the current step, never replaying missed changes.
+        if activeTransition == nil, deck.timeControlStatus == .playing,
+           let rate = recovery?.nextRate(at: Self.hostSeconds) {
+            if recovery?.isComplete == true {
+                recovery = nil
+                if deck.defaultRate != rate { deck.defaultRate = rate }
+            }
+            if deck.rate != rate { deck.rate = rate }
+        }
         let seconds = time.seconds
         if seconds.isFinite { position = track.playbackPosition(seconds) }
         updateDuration(for: track, item: item)

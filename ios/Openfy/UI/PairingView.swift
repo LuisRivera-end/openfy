@@ -92,6 +92,7 @@ struct PairingView: View {
                     await sync.pair(payload: payload)
                 }
             }
+            .backSwipe { showScanner = false }
         }
     }
 

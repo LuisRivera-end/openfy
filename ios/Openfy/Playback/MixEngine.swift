@@ -197,3 +197,27 @@ enum MixTransitionEvaluator {
         )
     }
 }
+
+/// Keep the spectral time stretcher running between tempo changes. The volume
+/// ramp needs frequent updates, but the promoted player's rate does not.
+struct BeatmatchRecovery {
+    private let plan: TransitionPlan
+    private let start: Double
+    private var lastStep = 0.0
+    var isComplete: Bool { lastStep >= plan.rateRecoverSec }
+
+    init?(plan: TransitionPlan, hostStart: Double, hold: Double) {
+        guard plan.rateRecoverSec > 0, plan.initialPlaybackRate != plan.targetPlaybackRate else { return nil }
+        self.plan = plan
+        start = hostStart + hold
+    }
+
+    mutating func nextRate(at hostTime: Double) -> Float? {
+        let elapsed = hostTime - start
+        guard elapsed.isFinite, !isComplete else { return nil }
+        let step = min(plan.rateRecoverSec, floor(elapsed))
+        guard step > lastStep else { return nil }
+        lastStep = step
+        return MixTransitionEvaluator.playbackRate(elapsedSec: step, plan: plan, hold: 0)
+    }
+}
