@@ -99,6 +99,13 @@ final class SearchAndDetailTests: XCTestCase {
         let reloaded = RecentSearchesStore(defaults: defaults, key: RecentSearchesStore.storageKey)
         XCTAssertEqual(reloaded.items, ["cancion", "Junior H"])
 
+        // Recording the current top entry again does not emit redundant objectWillChange.
+        var changeCount = 0
+        let cancellable = store.objectWillChange.sink { changeCount += 1 }
+        defer { cancellable.cancel() }
+        store.record("cancion")
+        XCTAssertEqual(changeCount, 0)
+
         // Remove single entry.
         store.remove("Junior H")
         XCTAssertEqual(store.items, ["cancion"])

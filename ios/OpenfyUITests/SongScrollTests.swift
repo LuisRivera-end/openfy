@@ -82,6 +82,20 @@ final class SongScrollTests: XCTestCase {
         drag(try visibleSong(), dy: 90)
     }
 
+    func testAlbumMoreOpensDescriptionWithoutNavigatingToArtist() {
+        launch("-openfyScreenshotAlbum")
+        XCTAssertTrue(app.staticTexts["openfy.album.loadedTitle"].waitForExistence(timeout: 15))
+        let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Más información sobre ")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        XCTAssertTrue(app.staticTexts["Acerca de este álbum"].waitForExistence(timeout: 8))
+        let close = app.buttons["Cerrar"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["openfy.album.loadedTitle"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["openfy.artist.loadedTitle"].exists)
+    }
+
     func testLibraryScrollsFromSong() throws {
         openLibrary()
         drag(try visibleSong(), dy: -100, dx: 8)

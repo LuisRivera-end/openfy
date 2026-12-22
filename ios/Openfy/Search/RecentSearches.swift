@@ -29,6 +29,7 @@ final class RecentSearchesStore: ObservableObject {
         if next.count > Self.maxCount {
             next = Array(next.prefix(Self.maxCount))
         }
+        guard next != items else { return }
         items = next
         persist()
     }

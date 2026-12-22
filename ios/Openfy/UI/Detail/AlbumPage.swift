@@ -14,6 +14,7 @@ struct AlbumDetailPage: View {
     @ObservedObject private var keptAlbums = AlbumKeepDownloadedStore.shared
     @Environment(\.openfyColors) private var colors
     @Environment(\.openfyDockHeight) private var dockHeight
+    @Environment(\.openfyOpenSongDetail) private var openDetail
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -355,9 +356,11 @@ struct AlbumDetailPage: View {
                         Button("Más") {
                             showDescriptionSheet = true
                         }
+                        .buttonStyle(.plain)
                         .openfyFont(.labelLarge)
                         .foregroundStyle(active.style == .clay || active.style == .minimal ? active.accentText : active.text)
                         .frame(minHeight: OpenfyLayout.minTouchTarget, alignment: .leading)
+                        .contentShape(Rectangle())
                         .accessibilityLabel("Más información sobre \(model.title)")
                     }
                     .padding(.top, 4)
@@ -425,7 +428,9 @@ struct AlbumDetailPage: View {
         VStack(spacing: 4) {
             ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { _, artist in
                 if let artistId = artist.id, !artistId.isEmpty {
-                    NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
+                    Button {
+                        openDetail(.artist(id: artistId, name: artist.name))
+                    } label: {
                         HStack(spacing: 2) {
                             Text(artist.name)
                                 .openfyFont(.titleSmall)

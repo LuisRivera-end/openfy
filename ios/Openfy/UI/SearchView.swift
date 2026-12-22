@@ -9,6 +9,7 @@ struct SearchView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyOpenSongDetail) private var openDetail
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
@@ -361,11 +362,8 @@ struct SearchView: View {
                         top: top,
                         isPlayingTopResult: isPlayingTopResult,
                         playError: topResultPlayError,
-                        onOpenSong: { song in
-                            playSongTopResult(song)
-                        },
-                        onRecordSearch: {
-                            search.recordCurrentSearchIfNeeded()
+                        onOpen: {
+                            openTopResult(top)
                         },
                         onPlay: {
                             playTopResult(top)
@@ -402,6 +400,19 @@ struct SearchView: View {
         .padding(Theme.Spacing.md)
         .frame(minHeight: 88)
         .openfySurface(.surface, cornerRadius: colors.radii.card)
+    }
+
+    private func openTopResult(_ top: TopSearchResult) {
+        switch top {
+        case let .artist(artist):
+            search.recordCurrentSearchIfNeeded()
+            openDetail(.artist(id: artist.id, name: artist.name))
+        case let .album(album):
+            search.recordCurrentSearchIfNeeded()
+            openDetail(.album(id: album.id, title: album.title))
+        case let .song(song):
+            playSongTopResult(song)
+        }
     }
 
     private func playSongTopResult(_ song: YouTubeSong) {
@@ -690,7 +701,10 @@ struct SearchView: View {
     // MARK: - Cards
 
     private func artistCard(_ artist: YouTubeArtist, width: CGFloat?, showRoleSubtitle: Bool) -> some View {
-        NavigationLink(value: DetailModel.Target.artist(id: artist.id, name: artist.name)) {
+        Button {
+            search.recordCurrentSearchIfNeeded()
+            openDetail(.artist(id: artist.id, name: artist.name))
+        } label: {
             OpenfyCard(
                 artwork: .remote(artist.artwork),
                 title: artist.name,
@@ -700,9 +714,6 @@ struct SearchView: View {
             )
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded {
-            search.recordCurrentSearchIfNeeded()
-        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Artista: \(artist.name)")
         .accessibilityHint("Abre el perfil del artista")
@@ -710,7 +721,10 @@ struct SearchView: View {
 
     private func albumCard(_ album: YouTubeAlbum, width: CGFloat?) -> some View {
         let metadata = SearchCatalogLogic.albumSubtitle(album)
-        return NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
+        return Button {
+            search.recordCurrentSearchIfNeeded()
+            openDetail(.album(id: album.id, title: album.title))
+        } label: {
             OpenfyCard(
                 artwork: .remote(album.artwork),
                 title: album.title,
@@ -720,9 +734,6 @@ struct SearchView: View {
             )
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded {
-            search.recordCurrentSearchIfNeeded()
-        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Álbum: \(album.title), \(metadata)")
         .accessibilityHint("Abre el álbum")
@@ -862,8 +873,7 @@ private struct SearchTopResultCard: View {
     let top: TopSearchResult
     let isPlayingTopResult: Bool
     let playError: String?
-    let onOpenSong: (YouTubeSong) -> Void
-    let onRecordSearch: () -> Void
+    let onOpen: () -> Void
     let onPlay: () -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -1022,12 +1032,17 @@ private struct SearchTopResultCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 68)
                     }
+                    .padding(.horizontal, OpenfyLayout.gutter)
+                    .padding(.top, OpenfyLayout.gutter)
+                    .padding(.bottom, (dynamicTypeSize.isAccessibilitySize || playError != nil) ? 0 : OpenfyLayout.gutter)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
 
                 if !dynamicTypeSize.isAccessibilitySize {
                     tintedPlayButton(active: active, isClay: isClay)
+                        .padding(.trailing, OpenfyLayout.gutter)
+                        .padding(.bottom, playError != nil ? 0 : OpenfyLayout.gutter)
                 }
             }
 
@@ -1036,15 +1051,19 @@ private struct SearchTopResultCard: View {
                     Spacer()
                     tintedPlayButton(active: active, isClay: isClay)
                 }
+                .padding(.horizontal, OpenfyLayout.gutter)
+                .padding(.bottom, playError == nil ? OpenfyLayout.gutter : 0)
             }
 
             if let playError {
                 OpenfyDivider()
                     .environment(\.openfyColors, active)
+                    .padding(.horizontal, OpenfyLayout.gutter)
                 errorRow(message: playError, dangerColor: active.danger, actionColor: active.text)
+                    .padding(.horizontal, OpenfyLayout.gutter)
+                    .padding(.bottom, OpenfyLayout.gutter)
             }
         }
-        .padding(OpenfyLayout.gutter)
         .background(
             LinearGradient(
                 colors: [active.raised, active.bg],
@@ -1129,48 +1148,46 @@ private struct SearchTopResultCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Reintentar", action: onPlay)
+                .buttonStyle(.plain)
                 .openfyFont(.labelLarge)
                 .foregroundStyle(actionColor)
                 .frame(minHeight: OpenfyLayout.minTouchTarget)
+                .contentShape(Rectangle())
                 .disabled(isPlayingTopResult)
         }
     }
 
-    @ViewBuilder
-    private func navigationWrapper<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+    private var accessibilityLabelText: String {
         switch top {
         case let .artist(artist):
-            NavigationLink(value: DetailModel.Target.artist(id: artist.id, name: artist.name)) {
-                label()
-            }
-            .buttonStyle(OpenfyPressButtonStyle())
-            .simultaneousGesture(TapGesture().onEnded {
-                onRecordSearch()
-            })
-            .accessibilityLabel("\(artist.name), Artista")
-            .accessibilityHint("Abre el perfil del artista")
-
+            return "\(artist.name), Artista"
         case let .album(album):
-            NavigationLink(value: DetailModel.Target.album(id: album.id, title: album.title)) {
-                label()
-            }
-            .buttonStyle(OpenfyPressButtonStyle())
-            .simultaneousGesture(TapGesture().onEnded {
-                onRecordSearch()
-            })
-            .accessibilityLabel("\(album.title), \(top.subtitle)")
-            .accessibilityHint("Abre el álbum")
-
+            return "\(album.title), \(top.subtitle)"
         case let .song(song):
-            Button {
-                onOpenSong(song)
-            } label: {
-                label()
-            }
-            .buttonStyle(OpenfyPressButtonStyle())
-            .accessibilityLabel("\(song.title), \(top.subtitle)")
-            .accessibilityHint("Reproduce la canción")
+            return "\(song.title), \(top.subtitle)"
         }
+    }
+
+    private var accessibilityHintText: String {
+        switch top {
+        case .artist:
+            return "Abre el perfil del artista"
+        case .album:
+            return "Abre el álbum"
+        case .song:
+            return "Reproduce la canción"
+        }
+    }
+
+    private func navigationWrapper<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        // Use a Button instead of a NavigationLink inside SongList (List) so UIKit cell
+        // selection and simultaneous tap gestures never swallow or delay taps on the card.
+        Button(action: onOpen) {
+            label()
+        }
+        .buttonStyle(OpenfyPressButtonStyle())
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityHint(accessibilityHintText)
     }
 }
 

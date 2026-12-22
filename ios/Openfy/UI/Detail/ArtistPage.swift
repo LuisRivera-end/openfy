@@ -13,6 +13,7 @@ struct ArtistDetailPage: View {
     @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.openfyColors) private var colors
     @Environment(\.openfyDockHeight) private var dockHeight
+    @Environment(\.openfyOpenSongDetail) private var openDetail
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -484,7 +485,9 @@ struct ArtistDetailPage: View {
                 OpenfySectionHeader("Último lanzamiento")
                     .padding(.horizontal, OpenfyLayout.gutter)
 
-                NavigationLink(value: DetailModel.Target.album(id: latest.album.id, title: latest.album.title)) {
+                Button {
+                    openDetail(.album(id: latest.album.id, title: latest.album.title))
+                } label: {
                     HStack(spacing: 12) {
                         ArtworkView(
                             source: latest.album.artwork,
