@@ -451,6 +451,13 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertTrue(clock.playing)
     }
 
+    func testVideoFallbackOnlyRacesASlowPendingStart() {
+        XCTAssertFalse(MusicVideoSync.shouldRaceVideo(waiting: true, ready: false, elapsed: .milliseconds(1499)))
+        XCTAssertTrue(MusicVideoSync.shouldRaceVideo(waiting: true, ready: false, elapsed: .milliseconds(1500)))
+        XCTAssertFalse(MusicVideoSync.shouldRaceVideo(waiting: false, ready: false, elapsed: .seconds(2)))
+        XCTAssertFalse(MusicVideoSync.shouldRaceVideo(waiting: true, ready: true, elapsed: .seconds(2)))
+    }
+
     func testVideoWaitUsesFrameBudgetOnlyWhileAttached() {
         XCTAssertEqual(MusicVideoSync.startWaitMs(attached: false), 800)
         XCTAssertEqual(MusicVideoSync.startWaitMs(attached: true), MusicVideoSync.firstFrameTimeoutMs)

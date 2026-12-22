@@ -48,14 +48,22 @@ final class MusicVideoPlayer: ObservableObject {
         expectsStage = false
     }
 
+    private struct Preparation: Decodable { let fallback: Bool? }
+    private(set) var fallbackID: String?
+
     func prepareSelection(_ id: String) {
+        fallbackID = nil
         guard clipID == id, case let .stream(cellular) = access, expectsStage,
               !ScreenshotFixtures.active else { return }
         // Do not cancel an evaluation in flight: that would discard the shared JavaScriptCore VM.
         Task { @MainActor [weak self] in
             guard let self, self.clipID == id, self.access == .stream(cellular: cellular) else { return }
-            _ = try? await self.streamCatalog.runtime.call("prepareVideo",
-                params: ["id": id, "quality": cellular ? 360 : 1080], timeout: Catalog.resolveTimeout)
+            let result = try? await self.streamCatalog.runtime.call("prepareVideo",
+                params: ["id": id, "quality": cellular ? 360 : 1080, "fallback": !cellular],
+                timeout: Catalog.resolveTimeout, as: Preparation.self)
+            if result?.fallback == true, self.clipID == id, self.access == .stream(cellular: false) {
+                self.fallbackID = id
+            }
         }
     }
     private weak var playback: PlaybackController?
@@ -288,7 +296,8 @@ final class MusicVideoRenderer: ObservableObject {
     enum State: Equatable { case loading, displaying }
     @Published private(set) var state: State = .loading
     let layer = AVPlayerLayer()
-    private let deck = AVPlayer()
+    private var deck = AVPlayer()
+    private(set) var usedFallback = false
     private let localClip: URL?
     private var loader: YouTubeResourceLoader?
     private var generation = UUID()
@@ -355,10 +364,24 @@ final class MusicVideoRenderer: ObservableObject {
         state = .loading
     }
 
+    private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
+        -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
+        let loader = YouTubeResourceLoader { _ in
+            YouTubeAudioStream(videoId: id, resolve: { _, expired in
+                try await catalog.resolveVideo(id, cellular: low, renew: expired || renew)
+            }, videoChunks: { url, range in try transport.chunks(url, range: range) })
+        }
+        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        return (AVPlayerItem(asset: asset), loader)
+    }
+
     func run(id: String, cellular: Bool, video: MusicVideoPlayer, playback: PlaybackController) async {
         stop()
         let token = generation
         owner = video
+        usedFallback = false
         video.attach(self)
         defer { if generation == token { stop() } }
         let catalog = video.streamCatalog
@@ -377,26 +400,26 @@ final class MusicVideoRenderer: ObservableObject {
                 guard generation == token, !Task.isCancelled, video.clipID == id,
                       playback.audibleTrack?.videoId == id else { return }
                 clipID = id
-                let asset: AVURLAsset
+                var item: AVPlayerItem
                 if let clipURL {
-                    asset = AVURLAsset(url: clipURL)
+                    item = AVPlayerItem(url: clipURL)
                 } else {
-                    let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
-                    let loader = YouTubeResourceLoader { _ in
-                        YouTubeAudioStream(videoId: id, resolve: { _, renew in
-                            try await catalog.resolveVideo(id, cellular: cellular || attempt > 0, renew: renew || attempt > 0)
-                        }, fetch: { url, range in
-                            try await transport.fetch(url, range: range)
-                        })
-                    }
-                    self.loader = loader
-                    // A custom URL keeps signed CDN URLs and byte requests out of AVPlayer's HTTP cache.
-                    asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
-                    asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+                    let remote = remoteItem(id: id, catalog: catalog, cellular: cellular,
+                                            low: cellular || attempt > 0, renew: attempt > 0)
+                    loader = remote.loader
+                    item = remote.item
                 }
-                let item = AVPlayerItem(asset: asset)
                 item.preferredForwardBufferDuration = 4
                 deck.replaceCurrentItem(with: item)
+                let began = ContinuousClock.now
+                var attemptedAlternate = false
+                var alternate: (layer: AVPlayerLayer, loader: YouTubeResourceLoader)?
+                @MainActor func discardAlternate() {
+                    alternate?.layer.player?.replaceCurrentItem(with: nil)
+                    alternate?.layer.removeFromSuperlayer()
+                    alternate = nil
+                }
+                defer { discardAlternate() }
                 let timeout = attempt == 0 ? MusicVideoSync.firstFrameTimeoutMs : MusicVideoSync.retryFrameTimeoutMs
                 var deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
                 var started = false
@@ -408,6 +431,46 @@ final class MusicVideoRenderer: ObservableObject {
                         deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
                         try await Task.sleep(for: .milliseconds(25))
                         continue
+                    }
+                    // Give HD a head start. Race only on unrestricted Wi-Fi and
+                    // only when the same player response supplied a lighter format.
+                    if !attemptedAlternate, attempt == 0, clipURL == nil, !cellular,
+                       video.fallbackID == id, video.access == .stream(cellular: false),
+                       MusicVideoSync.shouldRaceVideo(waiting: playback.waitingForVideo,
+                           ready: layer.isReadyForDisplay, elapsed: began.duration(to: .now)) {
+                        attemptedAlternate = true
+                        let low = remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
+                        low.item.preferredForwardBufferDuration = 2
+                        let player = AVPlayer(playerItem: low.item)
+                        player.isMuted = true
+                        player.allowsExternalPlayback = false
+                        player.preventsDisplaySleepDuringVideoPlayback = false
+                        let preview = AVPlayerLayer(player: player)
+                        preview.frame = layer.bounds
+                        preview.opacity = 0
+                        layer.addSublayer(preview)
+                        alternate = (preview, low.loader)
+                    }
+                    if let low = alternate {
+                        if layer.isReadyForDisplay || !playback.waitingForVideo || video.access != .stream(cellular: false)
+                            || low.layer.player?.currentItem?.status == .failed {
+                            discardAlternate()
+                        } else if low.layer.isReadyForDisplay, let player = low.layer.player,
+                                  let readyItem = player.currentItem, readyItem.status == .readyToPlay {
+                            low.layer.player = nil
+                            low.layer.removeFromSuperlayer()
+                            alternate = nil
+                            deck.replaceCurrentItem(with: nil)
+                            deck = player
+                            layer.player = player
+                            loader = low.loader
+                            item = readyItem
+                            usedFallback = true
+                            started = false
+                            aligned = false
+                            seeking = false
+                            updateAfterSeek = false
+                        }
                     }
                     if !started, item.status == .readyToPlay {
                         started = true
@@ -521,12 +584,12 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
 
     private final class Transfer {
         let range: Range<Int64>
-        var buffer: ProviderHTTP.BoundedBuffer
-        let continuation: CheckedContinuation<Data, Error>
-        init(range: Range<Int64>, continuation: CheckedContinuation<Data, Error>) {
+        var remaining: Int
+        let continuation: AsyncThrowingStream<Data, Error>.Continuation
+        init(range: Range<Int64>, continuation: AsyncThrowingStream<Data, Error>.Continuation) {
             self.range = range
+            self.remaining = range.count
             self.continuation = continuation
-            self.buffer = ProviderHTTP.BoundedBuffer(limit: range.count)
         }
     }
 
@@ -548,7 +611,7 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
-    func fetch(_ url: URL, range: Range<Int64>) async throws -> Data {
+    func chunks(_ url: URL, range: Range<Int64>) throws -> AsyncThrowingStream<Data, Error> {
         guard ProviderHTTP.isAllowed(url) else { throw AudioStreamError.hostRejected }
         guard range.lowerBound >= 0, !range.isEmpty, range.count <= YouTubeAudioStream.partSize else {
             throw AudioStreamError.positionOutside
@@ -560,33 +623,19 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("Openfy/iOS", forHTTPHeaderField: "User-Agent")
         let task = session.dataTask(with: request)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                lock.withLock {
-                    active[task.taskIdentifier] = Transfer(range: range, continuation: continuation)
-                }
-                if Task.isCancelled { finish(task, error: CancellationError()) }
-                else { task.resume() }
+        return AsyncThrowingStream { continuation in
+            lock.withLock { active[task.taskIdentifier] = Transfer(range: range, continuation: continuation) }
+            continuation.onTermination = { @Sendable [weak task] reason in
+                if case .cancelled = reason { task?.cancel() }
             }
-        } onCancel: {
-            task.cancel()
+            task.resume()
         }
     }
 
     private func finish(_ task: URLSessionTask, error: Error?) {
         guard let transfer = lock.withLock({ active.removeValue(forKey: task.taskIdentifier) }) else { return }
-        // Only validated 206 responses reach the buffer. Preserve a short body on
-        // connection loss so the stream can resume at the next missing byte.
-        if let error {
-            let code = (error as? URLError)?.code
-            if !transfer.buffer.data.isEmpty && (code == .networkConnectionLost || code == .timedOut) {
-                transfer.continuation.resume(returning: transfer.buffer.data)
-            } else {
-                transfer.continuation.resume(throwing: error)
-            }
-        } else {
-            transfer.continuation.resume(returning: transfer.buffer.data)
-        }
+        if let error { transfer.continuation.finish(throwing: error) }
+        else { transfer.continuation.finish() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -619,10 +668,15 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let transfer = lock.withLock({ active[dataTask.taskIdentifier] }) else { return }
-        do { try transfer.buffer.append(data) } catch {
-            finish(dataTask, error: error)
+        // This session uses a serial delegate queue. Only an accepted 206 can
+        // reach this point, and the total buffered by the stream is bounded by the range.
+        guard data.count <= transfer.remaining else {
+            finish(dataTask, error: ProviderHTTPError.tooLarge)
             dataTask.cancel()
+            return
         }
+        transfer.remaining -= data.count
+        if case .terminated = transfer.continuation.yield(data) { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

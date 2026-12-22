@@ -38,7 +38,12 @@ final class YouTubeAudioStream: @unchecked Sendable {
 
     let videoId: String
     private let resolver: Resolver
-    private let fetcher: Fetcher
+    typealias VideoChunks = @Sendable (URL, Range<Int64>) throws -> AsyncThrowingStream<Data, Error>
+    private enum Transport {
+        case buffered(Fetcher)
+        case progressive(VideoChunks)
+    }
+    private let transport: Transport
     private let lock = NSLock()
     private static let headerSize: Int64 = 32 * 1024
     let trace: AudioStartupTrace?
@@ -50,7 +55,14 @@ final class YouTubeAudioStream: @unchecked Sendable {
         self.videoId = videoId
         self.trace = trace
         self.resolver = resolve
-        self.fetcher = fetch
+        self.transport = .buffered(fetch)
+    }
+
+    init(videoId: String, resolve: @escaping Resolver, videoChunks: @escaping VideoChunks) {
+        self.videoId = videoId
+        self.trace = nil
+        self.resolver = resolve
+        self.transport = .progressive(videoChunks)
     }
 
     var current: ResolvedAudio? { lock.withLock { audio } }
@@ -117,13 +129,19 @@ final class YouTubeAudioStream: @unchecked Sendable {
         while position < end {
             try Task.checkCancellation()
             let probe = startup && position == 0 && end <= 2
-            let size: Int64 = video && position < 128 * 1024 ? 128 * 1024 : Self.partSize
+            let size = Self.partSize
             let upper = probe ? min(total, Self.headerSize) : position + min(end - position, size)
             let range = position..<upper
             if video {
-                let bytes = try await readVideoPart(range)
-                if probe { lock.withLock { header = bytes } }
-                try send((probe ? Data(bytes.prefix(Int(end))) : bytes, nil))
+                if probe {
+                    // Keep the probe atomic. Never cache an incomplete header.
+                    var bytes = Data()
+                    try await readVideoPart(range) { bytes.append($0) }
+                    lock.withLock { header = bytes }
+                    try send((Data(bytes.prefix(Int(end))), nil))
+                } else {
+                    try await readVideoPart(range) { try send(($0, nil)) }
+                }
                 continue
             }
             // Once a full part has succeeded, overlap just the next two requested ranges.
@@ -170,23 +188,39 @@ final class YouTubeAudioStream: @unchecked Sendable {
     }
 
     /// Keep one bounded retry budget per requested range, even after partial progress.
-    /// Never combine bytes from different encodings or return a partial range to AVFoundation.
-    private func readVideoPart(_ range: Range<Int64>) async throws -> Data {
-        var received = Data()
+    /// AVFoundation can decode a frame before the enclosing HTTP range finishes.
+    /// A retry starts at the first undelivered byte, including after a mid-body disconnect.
+    private func readVideoPart(_ range: Range<Int64>, deliver: (Data) throws -> Void) async throws {
+        var received = 0
         var renewed = false
         let delays = [50, 100, 200, 400]
         for attempt in 0...delays.count {
             try Task.checkCancellation()
             guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
-            let remaining = (range.lowerBound + Int64(received.count))..<range.upperBound
+            let remaining = (range.lowerBound + Int64(received))..<range.upperBound
+            var delivering = false
+            func accept(_ part: Data) throws {
+                try Task.checkCancellation()
+                guard part.count <= range.count - received else { throw ProviderHTTPError.tooLarge }
+                guard !part.isEmpty else { return }
+                delivering = true
+                try deliver(part)
+                delivering = false
+                received += part.count
+            }
             do {
-                let part = try await fetcher(url, remaining)
-                guard part.count <= remaining.count else { throw ProviderHTTPError.tooLarge }
-                received.append(part)
-                if received.count == range.count { return received }
+                switch transport {
+                case .buffered(let fetch):
+                    try accept(try await fetch(url, remaining))
+                case .progressive(let chunks):
+                    for try await part in try chunks(url, remaining) { try accept(part) }
+                }
+                try Task.checkCancellation()
+                if received == range.count { return }
                 throw AudioStreamError.truncated
             } catch {
                 try Task.checkCancellation()
+                guard !delivering, received < range.count else { throw error }
                 guard attempt < delays.count else { throw error }
                 let expired: Bool
                 switch error {
@@ -215,7 +249,8 @@ final class YouTubeAudioStream: @unchecked Sendable {
         guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
         let id = trace?.beginBlock(range, read: read)
         do {
-            let data = try await fetcher(url, range)
+            guard case .buffered(let fetch) = transport else { throw AudioStreamError.formatChanged }
+            let data = try await fetch(url, range)
             guard Int64(data.count) == Int64(range.count) else { throw AudioStreamError.truncated }
             if let id { trace?.endBlock(id) }
             return (data, id)

@@ -93,6 +93,42 @@ final class ResourceLoaderTests: XCTestCase {
         XCTAssertEqual(renewals, 1)
     }
 
+    func testProgressiveVideoDeliversEachChunkAndResumesFromTheMissingByte() async throws {
+        let server = VideoServer()
+        let stream = YouTubeAudioStream(videoId: "abcdefghijk", resolve: { _, renew in await server.resolve(renew) },
+            videoChunks: { _, range in
+                AsyncThrowingStream { continuation in
+                    if range == 10..<18 {
+                        continuation.yield(Data([10, 11]))
+                        continuation.yield(Data([12]))
+                        continuation.finish(throwing: URLError(.networkConnectionLost))
+                    } else {
+                        XCTAssertEqual(range, 13..<18)
+                        continuation.yield(Data([13, 14, 15, 16, 17]))
+                        continuation.finish()
+                    }
+                }
+            })
+        var chunks: [Data] = []
+        try await stream.read(from: 10, length: 8, playback: true) { chunks.append($0) }
+        XCTAssertEqual(chunks, [Data([10, 11]), Data([12]), Data([13, 14, 15, 16, 17])])
+    }
+
+    func testProgressiveVideoRejectsAnOversizedPacket() async throws {
+        let server = VideoServer()
+        let stream = YouTubeAudioStream(videoId: "abcdefghijk", resolve: { _, renew in await server.resolve(renew) },
+            videoChunks: { _, _ in
+                AsyncThrowingStream { continuation in
+                    continuation.yield(Data([1, 2, 3, 4]))
+                    continuation.finish()
+                }
+            })
+        do {
+            try await stream.read(from: 1, length: 3) { _ in XCTFail("Oversized packet reached the player") }
+            XCTFail("Unexpected success")
+        } catch ProviderHTTPError.tooLarge {}
+    }
+
     func testVideoHeaderProbeReusesValidatedPrefix() async throws {
         let server = VideoServer()
         let stream = videoStream(server)
