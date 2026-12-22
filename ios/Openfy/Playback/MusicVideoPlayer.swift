@@ -23,6 +23,7 @@ final class MusicVideoPlayer: ObservableObject {
     private var failed = Set<String>()
     private var requests: [String: Task<Void, Never>] = [:]
     private var selection: Task<Void, Never>?
+    var benchmarkOriginal = false
     private var warmedSession = false
     private(set) weak var renderer: MusicVideoRenderer?
     private(set) var expectsStage = false

@@ -110,6 +110,7 @@ final class AppServices {
 struct OpenfyApp: App {
     @UIApplicationDelegateAdaptor(OrientationLock.self) private var orientationLock
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showVideoTrial = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     private let services: AppServices
 
     init() {
@@ -124,6 +125,7 @@ struct OpenfyApp: App {
         WindowGroup {
             ThemeHostView(themeStore: services.themeStore) {
                 RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning)
+                    .sheet(isPresented: $showVideoTrial) { VideoTrial() }
                     .environmentObject(services.playback)
                     .environmentObject(services.mixSettings)
                     .environmentObject(services.search)
