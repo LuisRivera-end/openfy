@@ -228,6 +228,7 @@ final class PlaybackController: ObservableObject {
     // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
     private let deckA = AVPlayer()
     private let deckB = AVPlayer()
+    func muteForTrial() { deckA.isMuted = true; deckB.isMuted = true }
     private var activeDeck: AVPlayer
     private var standbyDeck: AVPlayer
     private var fadingOutDeck: AVPlayer?
@@ -1047,7 +1048,7 @@ final class PlaybackController: ObservableObject {
     private func loadRecording(_ track: Track, autoplay: Bool) {
         recognitionRevision &+= 1
         requestedAt = autoplay ? Self.hostSeconds : nil
-        waitingForVideo = autoplay && musicVideo?.expectsStage == true && musicVideo?.clipID == track.videoId
+        waitingForVideo = autoplay && musicVideo?.benchmarkOriginal != true && musicVideo?.expectsStage == true && musicVideo?.clipID == track.videoId
         if waitingForVideo { musicVideo?.prepareSelection(track.videoId) }
         playTask?.cancel()
         indexedOrigin?.stop()

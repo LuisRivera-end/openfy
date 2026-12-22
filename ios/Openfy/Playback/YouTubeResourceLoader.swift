@@ -37,6 +37,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
     typealias Fetcher = @Sendable (_ url: URL, _ range: Range<Int64>) async throws -> Data
 
     let videoId: String
+    private let originalVideo: Bool
     private let resolver: Resolver
     private let fetcher: Fetcher
     private let lock = NSLock()
@@ -46,7 +47,8 @@ final class YouTubeAudioStream: @unchecked Sendable {
     private var audio: ResolvedAudio?
     private var opening: Task<ResolvedAudio, Error>?
 
-    init(videoId: String, trace: AudioStartupTrace? = nil, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
+    init(videoId: String, trace: AudioStartupTrace? = nil, originalVideo: Bool = false, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
+        self.originalVideo = originalVideo
         self.videoId = videoId
         self.trace = trace
         self.resolver = resolve
@@ -92,7 +94,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
         guard let total = resolved.bytes else { throw AudioStreamError.missingLength }
         guard offset >= 0, offset < total else { throw AudioStreamError.positionOutside }
         let end = offset + min(total - offset, max(0, length))
-        let video = resolved.mime.hasPrefix("video/")
+        let video = !originalVideo && resolved.mime.hasPrefix("video/")
         let startup = playback && (video || resolved.mime.hasPrefix("audio/")) && offset < Self.partSize
         let readID = trace?.beginRead() ?? 0
         var position = offset
