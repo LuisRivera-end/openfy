@@ -731,25 +731,38 @@ final class PlaybackController: ObservableObject {
     private func startPlayback(_ item: AVPlayerItem) {
         if waitingForVideo, let video = musicVideo, let id = video.clipID, audibleTrack?.videoId == id {
             playTask = Task { @MainActor [weak self, weak item] in
-                var deadline: ContinuousClock.Instant?
+                var audioReady: ContinuousClock.Instant?
+                var preroll: Task<Void, Never>?
+                defer { preroll?.cancel() }
                 while !Task.isCancelled {
                     guard let self, let item, self.activeDeck.currentItem === item, self.waitingForVideo,
                           !self.status.isFailure, item.status != .failed else { return }
                     if !video.expectsStage || video.clipID != id {
+                        self.activeDeck.cancelPendingPrerolls()
                         self.waitingForVideo = false
                         self.startPlayback(item)
                         return
                     }
                     if item.status == .readyToPlay {
-                        if deadline == nil { deadline = ContinuousClock.now.advanced(by: .milliseconds(800)) }
+                        if audioReady == nil { audioReady = .now }
+                        let deck = self.activeDeck
+                        let rate = deck.defaultRate
+                        if preroll == nil, deck.status == .readyToPlay, deck.rate == 0 {
+                            preroll = Task { @MainActor [weak deck, weak item] in
+                                guard !Task.isCancelled, let deck, let item, deck.currentItem === item,
+                                      deck.status == .readyToPlay, deck.rate == 0 else { return }
+                                _ = await deck.preroll(atRate: rate)
+                            }
+                        }
                         if let renderer = video.renderer, renderer.ready(for: id) {
                             self.waitingForVideo = false
-                            let rate = self.activeDeck.defaultRate
-                            self.activeDeck.playImmediately(atRate: rate)
-                            renderer.beginTogether(id: id, rate: rate)
+                            deck.cancelPendingPrerolls()
+                            renderer.beginTogether(id: id, audio: deck, rate: rate)
                             return
                         }
-                        if let deadline, ContinuousClock.now >= deadline {
+                        let limit = MusicVideoSync.startWaitMs(attached: video.renderer != nil)
+                        if let audioReady, audioReady.duration(to: .now) >= .milliseconds(limit) {
+                            deck.cancelPendingPrerolls()
                             self.waitingForVideo = false
                             self.startPlayback(item)
                             return
@@ -771,6 +784,7 @@ final class PlaybackController: ObservableObject {
     func pause() {
         recognitionRevision &+= 1
         pauseRevision &+= 1
+        if waitingForVideo { activeDeck.cancelPendingPrerolls() }
         waitingForVideo = false
         playTask?.cancel()
         captureVideoPosition()
@@ -1157,6 +1171,7 @@ final class PlaybackController: ObservableObject {
             }
         }
 
+        activeDeck.automaticallyWaitsToMinimizeStalling = true
         activeDeck.replaceCurrentItem(with: item)
         if position > 0 {
             activeDeck.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
