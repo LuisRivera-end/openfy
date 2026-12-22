@@ -58,6 +58,19 @@ export function youtubeSession(audio = false) {
   return pending
 }
 
+// Both renditions come from the same player response. Only share concurrent
+// lookups on the same SDK session, never a settled response or a retry.
+const playbackRequests = new Map<string, { client: Innertube; request: ReturnType<Innertube['getBasicInfo']> }>()
+export function playbackInfo(client: Innertube, videoId: string, renew: boolean) {
+  const pending = playbackRequests.get(videoId)
+  if (!renew && pending?.client === client) return pending.request
+  const request = client.getBasicInfo(videoId, { client: 'VISIONOS' }).finally(() => {
+    if (playbackRequests.get(videoId)?.request === request) playbackRequests.delete(videoId)
+  })
+  playbackRequests.set(videoId, { client, request })
+  return request
+}
+
 type ProviderSearch = YTMusic.Search | Awaited<ReturnType<YTMusic.Search['getContinuation']>>
 function searchBatch(page: ProviderSearch): SearchBatch {
   // Avoid the SDK's English-only «Songs» heading getter for Spanish responses.
@@ -138,6 +151,9 @@ function cacheAudio(videoId: string, format: AudioFormat, url: URL, loudness?: n
   streams.set(videoId, resolved)
   return resolved
 }
+/** The Android video preparer must choose the same client as the audio request. */
+export function canUseDirectAudio() { return Boolean((directAudio || audioCache) && !audioSession) }
+
 export async function resolveYouTubeAudio(videoId: string, renew = false): Promise<ResolvedAudio> {
   if (!validVideoId(videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador de canción no es válido.', 400)
   if (renew) { streams.delete(videoId); audioSession = undefined }
@@ -148,8 +164,8 @@ export async function resolveYouTubeAudio(videoId: string, renew = false): Promi
     try {
       // The SDK can already provide a complete, playable AAC resource.
       // Use that URL as supplied. Never retry a denied request via another session.
-      if ((directAudio || audioCache) && !audioSession && !renew) {
-        const info = await (await youtubeSession()).getBasicInfo(videoId, { client: 'VISIONOS' })
+      if (!renew && canUseDirectAudio()) {
+        const info = await playbackInfo(await youtubeSession(), videoId, false)
         requirePlayable(info.playability_status)
         const format = bestAudioFormat(info.streaming_data?.adaptive_formats || [])
         if (format?.url && !format.signature_cipher && !format.cipher && !format.drm_track_type && !format.drm_families?.length) {
@@ -163,7 +179,7 @@ export async function resolveYouTubeAudio(videoId: string, renew = false): Promi
       const client = await youtubeSession(true)
       // Keep catalog lookup and playback independent. WEB_REMIX can expose only
       // a short initial allowance; the SDK's visionOS client supplies complete AAC audio.
-      const info = await client.getBasicInfo(videoId, { client: 'VISIONOS' })
+      const info = await playbackInfo(client, videoId, renew)
       requirePlayable(info.playability_status)
       const format = chooseAudioFormat(info.streaming_data?.adaptive_formats || [])
       const url = validateAudioUrl(await format.decipher(client.session.player))

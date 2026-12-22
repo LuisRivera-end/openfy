@@ -24,6 +24,7 @@ Aplicación nativa independiente para iPhone en Swift y SwiftUI (`app.openfy.ios
 
 | Documento | Tipo | Alcance y contenido |
 |---|---|---|
+| [video-startup.md](video-startup.md) | Reproducción | Inicio de vídeos musicales, recuperación ante cortes y medición de sincronización |
 | [ios-native.md](ios-native.md) | Arquitectura y guía | Arquitectura Swift/SwiftUI, `JavaScriptCore` + QuickJS-ng, SQLite con GRDB, descargas, letras, temas, Inicio, sincronización LAN, Spotify, Mixup (en memoria para streaming), CI en macOS, publicación de `.ipa` y Source de AltStore, instalación y limitaciones |
 | [iphone-appium.md](iphone-appium.md) | Automatización por USB | Probar la app nativa en iPhone real desde Windows con Appium y WebDriverAgent, verificar la compilación y diagnosticar la conexión |
 | [ios-validation.md](ios-validation.md) | Validación física | Protocolo de pruebas pendientes en iPhone físico: Source/SideStore/LiveContainer, reproducción prolongada, descargas sin red, letras, temas, vinculación LAN real con PC, permisos de red local y cámara, importación desde Spotify y Mixup en segundo plano y con pantalla bloqueada |

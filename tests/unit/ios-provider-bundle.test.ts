@@ -17,6 +17,7 @@ const PROVIDER_METHODS = [
   'resolveMusicVideo',
   'resolve',
   'resolveVideo',
+  'prepareVideo',
   'artist',
   'album',
   'artistSongs',
@@ -109,7 +110,7 @@ describe('iOS provider bundle', () => {
     expect(cleared).toEqual([cancelledId])
   })
 
-  it('evaluates polyfills.js + ios-polyfills.js + openfy-provider.js and exposes all 16 methods without calling __http', () => {
+  it('evaluates polyfills.js + ios-polyfills.js + openfy-provider.js and exposes the provider methods without calling __http', () => {
     const httpStub = vi.fn(() => {
       throw new Error('Unexpected __http call during bundle evaluation')
     })
