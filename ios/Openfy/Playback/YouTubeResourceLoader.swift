@@ -79,9 +79,9 @@ final class YouTubeAudioStream: @unchecked Sendable {
     /// Resolves the stream once; later calls reuse it (renewals replace it).
     /// Concurrent loading requests (content info + data) share one resolution.
     func open() async throws -> ResolvedAudio {
-        if let denial = accessFailure { throw denial }
-        if let audio = current { return audio }
-        let task: Task<ResolvedAudio, Error> = lock.withLock {
+        if let audio = current, accessFailure == nil { return audio }
+        let task: Task<ResolvedAudio, Error> = try lock.withLock {
+            if let denial { throw denial }
             if let audio { return Task { audio } }
             if let opening { return opening }
             let created = Task { [self] () throws -> ResolvedAudio in
@@ -280,7 +280,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             guard prior.url == failedURL else { return nil }
             if let denial { throw denial }
             if let renewing { return renewing }
-            let created = Task { [self] in try await replacement(for: prior) }
+            let created = Task { [self] in try await self.replacement(for: prior) }
             renewing = created
             return created
         }

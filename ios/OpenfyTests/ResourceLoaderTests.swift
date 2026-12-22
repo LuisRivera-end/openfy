@@ -147,7 +147,7 @@ final class ResourceLoaderTests: XCTestCase {
                 try await videoStream(server).read(from: 0, length: 100) { _ in XCTFail("Unexpected data") }
                 XCTFail("Invalid video accepted")
             } catch let error as AudioStreamError {
-                XCTAssertEqual(error, changed ? .formatChanged : .badStatus(status))
+                XCTAssertEqual(error, changed ? .formatChanged : (status == 429 ? .rateLimited : .badStatus(status)))
             }
             let requests = await server.requests
             let renewals = await server.renewals
@@ -192,6 +192,77 @@ final class ResourceLoaderTests: XCTestCase {
         XCTAssertEqual(server.resolves, [false, true])
         XCTAssertEqual(server.ranges, [mib..<(2 * mib), mib..<(2 * mib)])
         XCTAssertEqual(server.urls.last, "https://rr2.googlevideo.com/videoplayback?v=2")
+    }
+
+    func testConcurrentForbiddenRangesShareOneRenewalAndKeepTheirOffsets() async throws {
+        let server = FakeServer(bytes: 128)
+        let audio = YouTubeAudioStream(videoId: "abcdefghijk", resolve: { id, renew in
+            if renew { try await Task.sleep(for: .milliseconds(40)) }
+            return server.resolve(id, renew)
+        }, fetch: { url, range in
+            let data = try server.fetch(url, range)
+            if url.absoluteString == server.audio.url {
+                for _ in 0..<200 {
+                    if server.lock.withLock({ server.ranges.count >= 2 }) { break }
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+                throw AudioStreamError.badStatus(403)
+            }
+            return data
+        })
+        async let first: Void = audio.read(from: 0, length: 64) { _ in }
+        async let second: Void = audio.read(from: 64, length: 64) { _ in }
+        _ = try await (first, second)
+        XCTAssertEqual(server.resolves, [false, true])
+        XCTAssertEqual(server.ranges.map(\.lowerBound).sorted(), [0, 0, 64, 64])
+        XCTAssertEqual(server.ranges.map(\.count), [64, 64, 64, 64])
+    }
+
+    func testDenialStopsAutomaticRequestsButNewPlaybackCanRecover() async throws {
+        let id = "abcdefghijk"
+        for (code, expected) in [("HUMAN_CHECK", AudioStreamError.verificationRequired),
+                                 ("LOGIN_REQUIRED", .loginRequired)] {
+            let server = FakeServer(bytes: 128)
+            let loader = YouTubeResourceLoader { key in
+                YouTubeAudioStream(videoId: key, resolve: { key, renew in
+                    let result = server.resolve(key, renew)
+                    if server.lock.withLock({ server.resolves.count == 1 }) {
+                        throw ProviderError.provider(code: code, message: "redacted", statusCode: 422)
+                    }
+                    return result
+                }, fetch: { url, range in try server.fetch(url, range) })
+            }
+            let old = loader.stream(for: id)
+            for _ in 0..<2 {
+                do {
+                    _ = try await old.open()
+                    XCTFail("Denied stream opened")
+                } catch { XCTAssertEqual(error as? AudioStreamError, expected) }
+            }
+            XCTAssertEqual(server.resolves, [false])
+            XCTAssertEqual(loader.accessFailure(for: id), expected)
+            loader.beginPlayback(for: id)
+            let fresh = loader.stream(for: id)
+            _ = try await fresh.open()
+            XCTAssertNil(loader.accessFailure(for: id))
+            XCTAssertEqual(old.accessFailure, expected)
+            XCTAssertEqual(server.resolves, [false, false])
+            loader.beginPlayback(for: id)
+            XCTAssertTrue(loader.stream(for: id) === fresh)
+        }
+    }
+
+    func testAudioRateLimitNeverRenewsTheURL() async throws {
+        let server = FakeServer(bytes: 128)
+        let audio = YouTubeAudioStream(videoId: "abcdefghijk",
+            resolve: { id, renew in server.resolve(id, renew) },
+            fetch: { _, _ in throw AudioStreamError.badStatus(429) })
+        do {
+            try await audio.read(from: 0, length: 64) { _ in XCTFail("Unexpected data") }
+            XCTFail("Expected a rate limit")
+        } catch { XCTAssertEqual(error as? AudioStreamError, .rateLimited) }
+        XCTAssertEqual(server.resolves, [false])
+        XCTAssertEqual(audio.accessFailure, .rateLimited)
     }
 
     func testASecondFailureAfterRenewalIsFinal() async {
