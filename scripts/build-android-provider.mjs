@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const dest = resolve(process.argv[2] || resolve(root, 'android/app/build/generated/provider-assets/provider'))
 await mkdir(dest, { recursive: true })
 await build({
-  entryPoints: [resolve(root, 'android/provider-js/index.ts')],
+  entryPoints: [resolve(root, 'android/provider-js/android.ts')],
   outfile: resolve(dest, 'openfy-provider.js'), bundle: true, format: 'iife',
   platform: 'browser', target: 'es2022', keepNames: true, minify: false,
   alias: { 'node:crypto': resolve(root, 'android/provider-js/crypto.ts') },

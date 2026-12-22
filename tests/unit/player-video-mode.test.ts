@@ -273,6 +273,53 @@ describe('player store video mode on downloaded YouTube songs', () => {
     } as unknown as SavedYouTubeSong)
   }
 
+  it('holds only visible video starts, with a bounded wait after audio becomes playable', async () => {
+    const player = await initPlayer()
+    player.expanded = true
+    player.videoMatches[songA.videoId] = matchA
+    player.playYouTube([songA], 0, undefined, { videoMode: true })
+    const audio = player.activeAudio() as unknown as MockAudioElement
+    expect(player.videoStart).toBe('loading')
+    audio.dispatchEvent('canplay')
+    expect(player.videoStart).toBe('ready')
+    expect(audio.paused).toBe(true)
+    expect(player.buffering).toBe(true)
+    vi.advanceTimersByTime(799)
+    expect(audio.paused).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(audio.paused).toBe(false)
+    expect(player.buffering).toBe(false)
+    expect(player.videoStart).toBeNull()
+    player.expanded = false
+    player.playYouTube([songA], 0, undefined, { videoMode: true })
+    expect(audio.paused).toBe(false)
+    expect(player.videoStart).toBeNull()
+  })
+
+  it('clears the startup hold on pause, collapse and track replacement', async () => {
+    const player = await initPlayer()
+    player.expanded = true
+    player.videoMatches[songA.videoId] = matchA
+    player.videoMatches[songB.videoId] = matchB
+    player.playYouTube([songA, songB], 0, undefined, { videoMode: true })
+    const audio = player.activeAudio()!
+    player.toggle()
+    vi.advanceTimersByTime(3100)
+    expect(audio.paused).toBe(true)
+    expect(player.videoStart).toBeNull()
+    player.advance(1)
+    expect(audio.paused).toBe(true)
+    player.expanded = false
+    expect(audio.paused).toBe(false)
+    player.expanded = true
+    player.jump(0)
+    expect(audio.paused).toBe(true)
+    player.playYouTube([songB])
+    expect(audio.paused).toBe(false)
+    expect(player.videoStart).toBeNull()
+    expect(player.playing).toBe(true)
+  })
+
   it('plays the counterpart clip when manually advancing to a downloaded YouTube song in video mode', async () => {
     const player = await initPlayer()
     markDownloaded(songB, 'asset-song-b')

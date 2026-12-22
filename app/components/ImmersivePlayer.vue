@@ -113,7 +113,11 @@ const lyricsPaneMotion = () => bigPicture.value && layoutSlides.value && !prefer
 // Every large cover animates, phones included; the 56 px cover of the stacked layout stays static.
 const motion = useMotionArt(computed(() => layout.value !== 'stacked' && !videoStage.value), sceneEntry)
 const modeSwitch = computed(() => musicVideo.available.value)
-function chooseMode(video: boolean) { player.setVideoMode(video) }
+const preparation = useVideoPreparation()
+function chooseMode(video: boolean) {
+  if (video) preparation.prepare(player.currentVideoMatch?.videoId)
+  player.setVideoMode(video)
+}
 // Switching between the song layout and the video player replaces the control that had focus: hand it to the new
 // «Canción | Vídeo» switch so keyboard and VoiceOver users stay in the player.
 watch(videoStage, (isVideo) => {
@@ -308,7 +312,9 @@ onBeforeUnmount(() => {
         <span class="immersive-handle" aria-hidden="true" />
         <div v-if="modeSwitch" class="playback-mode" role="radiogroup" :aria-label="t('player.playbackMode')" @keydown="onModeKey">
           <button type="button" role="radio" :aria-checked="!player.videoMode" :tabindex="player.videoMode ? -1 : 0" @click="chooseMode(false)">{{ t('player.modeSong') }}</button>
-          <button type="button" role="radio" :aria-checked="player.videoMode" :tabindex="player.videoMode ? 0 : -1" @click="chooseMode(true)">{{ t('player.modeVideo') }}</button>
+          <button type="button" role="radio" :aria-checked="player.videoMode" :tabindex="player.videoMode ? 0 : -1"
+            @pointerenter="preparation.schedule(player.currentVideoMatch?.videoId, $event)" @pointerleave="preparation.cancel"
+            @click="chooseMode(true)">{{ t('player.modeVideo') }}</button>
         </div>
         <div class="immersive-header-tools">
           <button v-if="bigPicture" class="icon-button toggle big-picture-style-toggle" :class="{ active: scenes }" :aria-label="t('player.toggleBigPictureStyle')" :aria-pressed="scenes" @click="toggleBigPictureStyle"><OIcon name="scenes" /></button>

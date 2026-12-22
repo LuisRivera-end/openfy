@@ -74,6 +74,7 @@ const unavailableAssets = new Set(), playbackRequests = []
 const searchFixtures = new Map()
 let catalog = null
 const videoMatches = new Map(), videoFailures = new Set(), videoFixtures = new Set(), videoFailCounts = new Map()
+const mediaStartDelays = new Map()
 const fixturePaths = new Set(['/api/music/youtube/abcdefghijk/stream', '/api/music/youtube/12345678901/stream', '/api/music/youtube/Te1emetry01/stream', '/api/music/youtube/RecentCtx01/stream', '/api/music/youtube/saved000000/stream'])
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -127,6 +128,7 @@ const server = createServer(async (req, res) => {
     }
     if (fixture.videoId) {
       videoFixtures.add(fixture.videoId)
+      if (fixture.delayTrack) mediaStartDelays.set(`/api/music/youtube/${fixture.videoId}/${fixture.delayTrack}`, 350)
       if (fixture.fail) videoFailures.add(fixture.videoId)
       else videoFailures.delete(fixture.videoId)
       // failTimes: the first N picture requests answer 503, like a transient YouTube failure.
@@ -144,6 +146,12 @@ const server = createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json')
       res.end(JSON.stringify(videoMatches.get(song.videoId))); return
     }
+  }
+  // Delay just the first request, including WebKit's native range probes.
+  const delay = mediaStartDelays.get(url.pathname)
+  if (delay) {
+    mediaStartDelays.delete(url.pathname)
+    await new Promise(resolve => setTimeout(resolve, delay))
   }
   const videoId = url.pathname.match(/^\/api\/music\/youtube\/([^/]+)\/video$/)?.[1]
   if (videoId && videoFixtures.has(videoId) && ['GET', 'HEAD'].includes(req.method)) {

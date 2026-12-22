@@ -95,6 +95,8 @@ ext) or at the end of the queue. Per device. */
   const videoMode = ref(false)
   const videoMatches = ref<Record<string, MusicVideoResult>>({})
   const loadedVideo = ref<MusicVideoResult | null>(null)
+  const videoStart = ref<'loading' | 'ready' | null>(null)
+  let videoStartTimer: ReturnType<typeof setTimeout> | undefined
   /** Video player captions (the synced lyrics line over the clip), off by default and kept for the session. */
   const videoCaptions = ref(false)
   /** Songs whose music video is being resolved, so the video player can wait for the answer instead of flashing the song layout. */
@@ -253,6 +255,39 @@ ext) or at the end of the queue. Per device. */
     el.playbackRate = rate
   }
 
+  // Prime the element in the original user gesture. Pause synchronously before
+  // it can advance, and let both tracks buffer at their actual start position.
+  function holdVideoStart(audio: HTMLAudioElement) {
+    videoStart.value = 'loading'
+    audio.preload = 'auto'
+    playing.value = true
+    void audio.play().catch(() => { /* The immediate pause normally aborts this promise. */ })
+    audio.pause()
+    // Some engines restrict preloading while paused.
+    videoStartTimer = setTimeout(releaseVideoStart, 3000)
+  }
+  function videoAudioReady(audio: HTMLAudioElement) {
+    if (videoStart.value !== 'loading' || audio.readyState < 3 || audio.seeking) return
+    videoStart.value = 'ready'
+    clearTimeout(videoStartTimer)
+    // Only charge the picture's wait against the playable audio.
+    videoStartTimer = setTimeout(releaseVideoStart, 800)
+  }
+  function cancelVideoStart() {
+    if (!videoStart.value) return
+    clearTimeout(videoStartTimer)
+    videoStart.value = null
+    playing.value = false
+    buffering.value = false
+  }
+  function releaseVideoStart() {
+    if (!videoStart.value) return
+    clearTimeout(videoStartTimer)
+    videoStart.value = null
+    if (wantsPlayback) requestPlay()
+  }
+  watch(expanded, open => { if (!open) releaseVideoStart() }, { flush: 'sync' })
+
   function songDuration(song: YouTubeSong) { return youtubeDurations.value[song.videoId] ?? song.duration }
 
   function videoMatch(entry: PlaybackEntry | undefined): (MusicVideoResult & { videoId: string }) | null {
@@ -406,7 +441,10 @@ ext) or at the end of the queue. Per device. */
     }
     if (on && !videoMatches.value[entry.song.videoId]) void resolveVideo(entry.song)
     if (before !== audibleVideoId(entry)) switchDeckRecording(activeAudio()?.getAttribute('src') ? livePosition() : pendingRestorePosition || position.value)
-    else loadedVideo.value = videoShownFor(entry)
+    else {
+      loadedVideo.value = videoShownFor(entry)
+      if (!on) releaseVideoStart()
+    }
     if (!on) void maybePreloadOrTransition()
   }
   const videoTransitionsBlocked = (nextEntry?: PlaybackEntry | null) =>
@@ -724,6 +762,7 @@ ext) or at the end of the queue. Per device. */
   }
 
   function abortActiveTransition(immediatePauseOutgoing = true) {
+    if (immediatePauseOutgoing) cancelVideoStart()
     const wasStarting = transitionStarting
     mixScene.value = null
     clearTransitionTimers()
@@ -1464,12 +1503,13 @@ ext) or at the end of the queue. Per device. */
     updateMediaMetadata()
     audio.src = mediaUrl(asset)
     // Keep play() in the original user gesture. Offline reads happen in the service worker.
-    if (autoplay) requestPlay()
+    if (autoplay) requestPlay(!!loadedVideo.value?.videoId && expanded.value && !document.hidden)
     void persist()
     return true
   }
 
-  function requestPlay() {
+  function requestPlay(waitForPicture = false) {
+    if (videoStart.value) return
     if (serverMaintenance) { error.value = 'Openfy está reiniciando el servidor. Vuelve a intentarlo en unos segundos.'; void activity(); return }
     const audio = activeAudio()
     if (!audio || !current.value) return
@@ -1479,6 +1519,7 @@ ext) or at the end of the queue. Per device. */
     if (audio.readyState < 3) buffering.value = true
     const requestedSource = audio.getAttribute('src')
     if (deckA && deckB) connectAudioDecks(deckA, deckB)
+    if (waitForPicture) { holdVideoStart(audio); return }
     void audio.play().catch((reason: DOMException) => {
       if (reason.name === 'AbortError' || activeAudio()?.getAttribute('src') !== requestedSource) return
       buffering.value = false
@@ -1563,6 +1604,7 @@ ext) or at the end of the queue. Per device. */
   function seek(seconds: number) {
     const audio = activeAudio()
     if (!audio) return
+    releaseVideoStart()
     abortActiveTransition(true)
     invalidatePreparedNext()
     telemetry.sample(audio.currentTime, audio.duration, playing.value && !buffering.value)
@@ -1742,18 +1784,18 @@ ext) or at the end of the queue. Per device. */
 
     const bindDeckEvents = (id: AudioDeckId, el: HTMLAudioElement) => {
       el.addEventListener('play', () => {
-        if (id !== activeDeckKey) return
+        if (id !== activeDeckKey || videoStart.value) return
         registerMediaActions()
         playing.value = true; activity(); log('play'); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'
       })
       el.addEventListener('pause', () => {
-        if (id !== activeDeckKey) return
+        if (id !== activeDeckKey || videoStart.value || !el.paused) return
         mixScene.value = null
         if (beatmatchState?.deck === id) stopBeatmatchRamp(true)
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
       })
       el.addEventListener('playing', () => {
-        if (id !== activeDeckKey) return
+        if (id !== activeDeckKey || videoStart.value) return
         registerMediaActions()
         updateAmbient()
         telemetry.sample(el.currentTime, el.duration, true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing')
@@ -1795,7 +1837,7 @@ ext) or at the end of the queue. Per device. */
         else if (id === preparedDeckKey()) { applyPreparedSeek(); checkStandbyReady(el) }
       })
       el.addEventListener('canplay', () => {
-        if (id === activeDeckKey) { applyPendingSeek(); void maybePreloadOrTransition() }
+        if (id === activeDeckKey) { applyPendingSeek(); videoAudioReady(el); void maybePreloadOrTransition() }
         else if (id === preparedDeckKey()) { applyPreparedSeek(); checkStandbyReady(el) }
       })
       el.addEventListener('progress', () => {
@@ -1815,6 +1857,7 @@ ext) or at the end of the queue. Per device. */
         if (id === activeDeckKey) {
           if (pendingSeekPosition !== null && Math.abs(el.currentTime - pendingSeekPosition) > 0.5) { applyPendingSeek(); return }
           pendingSeekPosition = null
+          videoAudioReady(el)
           telemetry.reset(el.currentTime, !el.paused && !buffering.value)
           position.value = el.currentTime
           updateMediaPosition()
@@ -2023,7 +2066,7 @@ ext) or at the end of the queue. Per device. */
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, videoMode, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
+  return { livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, videoMode, videoStart, releaseVideoStart, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),

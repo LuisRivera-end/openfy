@@ -650,7 +650,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 : CollectionQueue.Mix(Queue));
         Notify(nameof(ShuffleMode)); Notify(nameof(ShuffleEnabled)); Notify(nameof(SmartShuffleEnabled)); Notify(nameof(NextAutomatic));
         Listening.Select(Current!.Entry);
-        await LoadCurrentAsync(true, 0);
+        var loading = LoadCurrentAsync(true, 0, openingVideo: asVideos);
+        if (asVideos) RunOnUi(() => VideoPlayerRequested?.Invoke());
+        await loading;
     }
     public void Enqueue(SongRow song) => Enqueue(song, ItemContext);
     private readonly HashSet<string> manualQueueIds = [];
@@ -675,7 +677,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else { presenceStarted = true; Engine.Toggle(); }
         await PersistAsync();
     }
-    private async Task<bool> LoadCurrentAsync(bool autoplay, double restore, bool prepare = false)
+    private async Task<bool> LoadCurrentAsync(bool autoplay, double restore, bool prepare = false, bool openingVideo = false)
     {
         failedPreload = null;
         Engine.CancelTransition();
@@ -702,6 +704,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             LyricsLoadFailed = false; pendingLyricsKey = null;
             Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
         }
+        Engine.VideoStart = autoplay && VideoMode && IsVideoConnected && (openingVideo || VideoWindowVisible)
+            && VideoMatch(row.Entry)?.VideoId is { } videoId
+            ? new VideoStartGate(own, videoId, restore) : null;
         OnCurrentEntryChanged();
         if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
         if (autoplay || prepare)
@@ -749,7 +754,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             _ = SwitchDeckRecordingAsync(Engine.AudiblePosition);
         }
         return own == selectionGeneration;
-        } catch { FailDiscordSelection(own); throw; }
+        } catch {
+            if (Engine.VideoStart is { } pending && pending.Generation == own) pending.Release();
+            FailDiscordSelection(own); throw;
+        }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
     private async Task PrepareArtworkAsync(string url, int own)
@@ -798,6 +806,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         Listening.Reset(target);
         int own = selectionGeneration = ++generationSeed;
         playbackLoading = playing;
+        Engine.VideoStart = null;
         playbackLoadingGeneration = own;
         NotifyBuffering();
         Engine.InvalidateSelection(own);

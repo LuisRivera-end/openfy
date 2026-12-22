@@ -1184,6 +1184,7 @@ public sealed partial class MainWindow
         void Toggle()
         {
             artistVideosExpanded = !artistVideosExpanded;
+            if (artistVideosExpanded) _ = model.PrepareVideoAsync();
             if (artistVideosExpanded && moreAvailable)
             {
                 BuildCatalog();

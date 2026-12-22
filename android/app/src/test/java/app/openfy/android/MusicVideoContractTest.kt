@@ -291,6 +291,8 @@ class MusicVideoContractTest {
 
         val store = VideoModeState(
             scopeProvider = { scope },
+            // Preserve dispatch order while both suspended lookups are in flight.
+            resolverDispatcher = Dispatchers.Unconfined,
             resolverProvider = {
                 { ref ->
                     val gate = synchronized(lock) {

@@ -173,7 +173,8 @@ test('does not offer a failed clip again after the audio falls back to the song'
   const failedAttempts = clipRequests.length
   // WebKit's media stack fetches the clip outside Playwright's request events (see tests/helpers/server.mjs), so only Chromium counts them.
   const countsClips = info.project.name === 'chromium'
-  if (countsClips) expect(failedAttempts).toBeGreaterThan(0)
+  // The error event and the rejected play() promise must not count twice.
+  if (countsClips) expect(failedAttempts).toBe(6)
 
   // Leave the player and start the same song again: its failed clip is not offered, so no picture is requested.
   const close = page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true })
@@ -185,6 +186,83 @@ test('does not offer a failed clip again after the audio falls back to the song'
   await expect(page.locator('video.music-video')).toHaveCount(0)
   await expect(page.locator('.video-stage')).toHaveCount(0)
   if (countsClips) expect(clipRequests.length).toBe(failedAttempts)
+})
+
+for (const delayTrack of ['stream', 'video']) {
+  test(`starts both clocks together when ${delayTrack} arrives late`, async ({ page, request }) => {
+    const clip = { ...video, videoId: delayTrack === 'stream' ? 'latesound01' : 'latevideo01' }
+    await installAudio(request, clip.videoId)
+    await request.post('/__test/music-video', { data: { videoId: clip.videoId, delayTrack } })
+    await mockSearch(page, [], [clip])
+    await boot(page)
+    await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('Horizonte')
+    await page.getByRole('tab', { name: 'Vídeos', exact: true }).click()
+    await page.locator('.video-card').click()
+    const start = await page.evaluate(async () => {
+      const audio = document.querySelector<HTMLAudioElement>('[data-testid="audio-engine"]')!
+      const deadline = performance.now() + 5000
+      while (performance.now() < deadline) {
+        const picture = document.querySelector<HTMLVideoElement>('video.music-video')
+        if (picture && (audio.currentTime > 0.04 || picture.currentTime > 0.04)) {
+          return { drift: Math.abs(picture.currentTime - audio.currentTime), opacity: Number(getComputedStyle(picture).opacity),
+            audioRate: audio.playbackRate, playing: !picture.paused && !audio.paused }
+        }
+        await new Promise(requestAnimationFrame)
+      }
+      throw new Error('Neither clock started')
+    })
+    expect(start).toMatchObject({ opacity: 1, audioRate: 1, playing: true })
+    expect(start.drift).toBeLessThan(0.1)
+    await expect.poll(() => page.evaluate(() => {
+      const audio = document.querySelector<HTMLAudioElement>('[data-testid="audio-engine"]')!
+      const picture = document.querySelector<HTMLVideoElement>('video.music-video')!
+      return Math.min(audio.currentTime, picture.currentTime)
+    })).toBeGreaterThan(0.6)
+  })
+}
+
+test('prepares only the focused clip without fetching media and plays even if preparation fails', async ({ page, request }) => {
+  const hints: (string | null)[] = []
+  const media: string[] = []
+  await page.route('**/api/music/video/prepare*', route => {
+    const id = new URL(route.request().url()).searchParams.get('videoId')
+    hints.push(id)
+    return route.fulfill({ status: id ? 503 : 204 })
+  })
+  page.on('request', request => {
+    if (/\/youtube\/[^/]+\/(stream|video)\b/.test(request.url())) media.push(request.url())
+  })
+  await installAudio(request, video.videoId)
+  await installMatch(request, video.videoId, { videoId: video.videoId, duration: 20, kind: 'self' })
+  await mockSearch(page, [], [video, { ...video, videoId: 'otheromv001' }])
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('Horizonte')
+  await page.getByRole('tab', { name: 'Vídeos', exact: true }).click()
+  const cards = page.locator('.video-card')
+  await expect(cards).toHaveCount(2)
+  await expect.poll(() => hints).toEqual([null])
+  await cards.last().evaluate(el => { el.focus(); el.blur() })
+  await cards.first().focus()
+  await expect.poll(() => hints).toEqual([null, video.videoId])
+  expect(media).toHaveLength(0)
+  await cards.first().click()
+  await expect(page.locator('video.music-video')).toHaveClass(/is-ready/)
+  expect(hints).toEqual([null, video.videoId])
+})
+
+test('skips preparation on data saver and keeps the 360p stream', async ({ page, request }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }))
+  const hints: string[] = []
+  page.on('request', request => { if (request.url().includes('/api/music/video/prepare')) hints.push(request.url()) })
+  await installAudio(request, video.videoId)
+  await installMatch(request, video.videoId, { videoId: video.videoId, duration: 20, kind: 'self' })
+  await mockSearch(page, [], [video])
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('Horizonte')
+  await page.getByRole('tab', { name: 'Vídeos', exact: true }).click()
+  await page.locator('.video-card').click()
+  await expect(page.locator('video.music-video')).toHaveAttribute('src', /\/video\?q=360$/)
+  expect(hints).toHaveLength(0)
 })
 
 test('opens search videos straight into the video player, with lyrics only as captions', async ({ page, request }, info) => {

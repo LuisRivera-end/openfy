@@ -330,6 +330,7 @@ public sealed partial class MainWindow
 
         string accessibleLabel = I18n.T("catalog.playVideo", ("title", video.Title));
         var button = Ui.Button(video.Title, Activate, accessibleLabel);
+        Ui.PrepareVideoOnIntent(button, model, () => video.VideoId);
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.VerticalAlignment = VerticalAlignment.Top;
         if (responsive) button.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -563,6 +564,7 @@ public sealed partial class MainWindow
     private void SelectSearchCategory(string category)
     {
         if (searchCategory == category) return;
+        if (category == "video") _ = model.PrepareVideoAsync();
         if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset;
         searchCategory = category; UpdateSearchSurface(); RestoreSearchOffset();
     }

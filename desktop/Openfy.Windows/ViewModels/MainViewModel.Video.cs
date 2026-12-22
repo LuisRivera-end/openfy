@@ -1,4 +1,5 @@
 using Openfy.Core;
+using global::Windows.Networking.Connectivity;
 
 namespace Openfy.Windows.ViewModels;
 
@@ -68,8 +69,41 @@ public sealed partial class MainViewModel
 
     /// <summary>Raised when a video card is tapped so the app opens Big Picture in video mode.</summary>
     public event Action? VideoPlayerRequested;
+    internal bool VideoWindowVisible { get; set; }
 
     internal bool IsVideoConnected => Host.Connected && InternetAvailable;
+
+    internal static bool IsMeteredNetwork()
+    {
+        try
+        {
+            var cost = NetworkInformation.GetInternetConnectionProfile()?.GetConnectionCost();
+            return cost != null && (cost.Roaming || cost.OverDataLimit
+                || cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable);
+        }
+        catch { return false; }
+    }
+
+    private string? lastPrepared;
+    private long lastPreparedAt;
+
+    // Hints only resolve formats. The media requests and their error handling remain independent.
+    internal async Task PrepareVideoAsync(string? id = null)
+    {
+        if (disposed || !IsVideoConnected || IsMeteredNetwork()) return;
+        long now = Environment.TickCount64;
+        if (lastPrepared == id && lastPreparedAt != 0 && now - lastPreparedAt < 10000) return;
+        lastPrepared = id;
+        lastPreparedAt = now;
+        try
+        {
+            string query = id == null ? "" : "?videoId=" + Uri.EscapeDataString(id);
+            using var response = await Api.Http.PostAsync("api/music/video/prepare" + query, null);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    internal string? CurrentClipId => VideoMatch(Current?.Entry)?.VideoId;
 
     /// <summary>
     /// True when a video resolution answer is already known for <paramref name="song"/>:
@@ -200,7 +234,8 @@ public sealed partial class MainViewModel
         if (!VideoMode || !IsVideoConnected) return null;
         var match = VideoMatch(entry);
         if (match is null) return null;
-        if (match.Kind == "counterpart"
+        if (match.Kind == "counterpart" && !(Engine.VideoStart is { Waiting: true } pending
+            && pending.Generation == selectionGeneration && pending.VideoId == match.VideoId)
             && (Current?.Entry is not { } currentEntry
                 || currentEntry.QueueId != entry?.QueueId
                 || currentEntry.Key != entry?.Key
@@ -416,6 +451,7 @@ public sealed partial class MainViewModel
     {
         if (videos.Count == 0) return;
         int targetIndex = Math.Clamp(start, 0, videos.Count - 1);
+        _ = PrepareVideoAsync(videos[targetIndex].VideoId);
         var rows = new SongRow[videos.Count];
         for (int i = 0; i < videos.Count; i++)
         {
@@ -432,7 +468,6 @@ public sealed partial class MainViewModel
         NotifyVideoChanged();
 
         await StartCollectionAsync(rows, targetIndex, false, context, asVideos: true);
-        RunOnUi(() => VideoPlayerRequested?.Invoke());
     }
 
     /// <summary>Updates video state when the active track changes or reloads and pre-resolves current and next tracks.</summary>

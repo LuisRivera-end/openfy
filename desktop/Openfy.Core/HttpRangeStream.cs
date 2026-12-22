@@ -48,31 +48,67 @@ public sealed class HttpRangeStream : Stream
             return copiedTotal;
         }
     }
-    private byte[] ReadRange(long first, long last)
+    private byte[] ReadRange(long first, long last) => ReadRangeAsync(first, last, lifetime.Token).GetAwaiter().GetResult();
+    private async Task<byte[]> ReadRangeAsync(long first, long last, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Range = new RangeHeaderValue(first, last);
-        using var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, lifetime.Token).GetAwaiter().GetResult();
-        if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != first || response.Content.Headers.ContentRange?.To != last)
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != first || response.Content.Headers.ContentRange?.To != last || response.Content.Headers.ContentRange?.Length != length)
             throw new IOException("El servidor devolvió un rango de audio incompatible.");
         byte[] bytes = new byte[checked((int)(last - first + 1))];
-        using var body = response.Content.ReadAsStreamAsync(lifetime.Token).GetAwaiter().GetResult();
-        body.ReadExactlyAsync(bytes, lifetime.Token).AsTask().GetAwaiter().GetResult();
+        using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        await body.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         return bytes;
     }
     // Index construction must skip mdat payloads, rather than populating and
     // evicting the audio cache across the whole song before playback starts.
-    internal Stream CreateMetadataView() => new MetadataView(this);
-    private sealed class MetadataView(HttpRangeStream owner) : Stream
+    internal MetadataView CreateMetadataView() => new(this);
+    internal sealed class MetadataView(HttpRangeStream owner) : Stream
     {
         private long position, page = -1; private byte[] bytes = [];
+        private readonly CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(owner.lifetime.Token);
+        private readonly Dictionary<long, Task<byte[]>> pending = [];
+        private readonly Queue<long> pages = [];
+
+        // Hints never change the byte stream. Read at most four upcoming metadata pages,
+        // leaving the audio block LRU and the decoder's normal sequential scan intact.
+        internal void Prefetch(IEnumerable<long> offsets)
+        {
+            foreach (long start in offsets.Select(offset => offset / 16384 * 16384).Distinct())
+                if (start > page) pages.Enqueue(start);
+            FillWindow();
+        }
+        private void FillWindow()
+        {
+            while (pending.Count < 4 && pages.TryDequeue(out long start))
+                pending[start] = owner.ReadRangeAsync(start, Math.Min(Length - 1, start + 16383), lifetime.Token);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                lifetime.Cancel();
+                lifetime.Dispose();
+                foreach (var task in pending.Values)
+                    _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                pending.Clear();
+            }
+            base.Dispose(disposing);
+        }
         public override int Read(byte[] data, int at, int count) => Read(data.AsSpan(at, count));
         public override int Read(Span<byte> data)
         {
             int copied = 0;
             while (copied < data.Length && position < Length) {
                 long start = position / 16384 * 16384;
-                if (page != start) { bytes = []; bytes = owner.ReadRange(start, Math.Min(Length - 1, start + 16383)); page = start; }
+                if (page != start)
+                {
+                    bytes = pending.Remove(start, out var task)
+                        ? task.GetAwaiter().GetResult() : owner.ReadRange(start, Math.Min(Length - 1, start + 16383));
+                    page = start;
+                    FillWindow();
+                }
                 int within = (int)(position - page), count = Math.Min(data.Length - copied, bytes.Length - within);
                 bytes.AsSpan(within, count).CopyTo(data[copied..]); copied += count; position += count;
             }

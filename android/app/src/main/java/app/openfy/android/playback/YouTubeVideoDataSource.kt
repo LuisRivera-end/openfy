@@ -102,7 +102,7 @@ class YouTubeVideoDataSource(
     private var video: ResolvedYouTubeVideo? = null
     private var id = ""
     private var quality = 1080
-    private var renewed = false
+    private var retry = VideoRangeRetry()
     private val listeners = mutableListOf<TransferListener>()
 
     override fun addTransferListener(listener: TransferListener) {
@@ -119,7 +119,7 @@ class YouTubeVideoDataSource(
         id = parsed.videoId
         quality = parsed.quality
         position = spec.position
-        renewed = false
+        partRemaining = 0L
 
         val resolved = resolve(false)
         video = resolved
@@ -134,22 +134,7 @@ class YouTubeVideoDataSource(
             else -> position + spec.length
         }
 
-        try {
-            openPart()
-        } catch (error: ProviderException) {
-            throw sanitizeProviderFailure("No se pudo abrir el vídeo", error)
-        } catch (error: IOException) {
-            if (error is RedactedVideoException) throw error
-            if (renewed) throw sanitizeStreamFailure("No se pudo abrir el vídeo", error)
-            renew()
-            try {
-                openPart()
-            } catch (retryError: ProviderException) {
-                throw sanitizeProviderFailure("No se pudo abrir el vídeo", retryError)
-            } catch (retryError: IOException) {
-                throw sanitizeStreamFailure("No se pudo abrir el vídeo", retryError)
-            }
-        }
+        withRecovery { openPart() }
         return if (end == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else end - position
     }
 
@@ -162,31 +147,38 @@ class YouTubeVideoDataSource(
     }
 
     private fun renew() {
-        if (renewed) throw IOException("No se pudo renovar el vídeo (${redactVideoUri(id, quality)})")
-        renewed = true
+        retry.markRenewed()
         val prior = video ?: throw IOException("Video not resolved (${redactVideoUri(id, quality)})")
         val replacement = resolve(true)
         if (replacement.bytes != prior.bytes || replacement.mime != prior.mime) {
-            throw IOException("Video format changed; restart playback (${redactVideoUri(id, quality)})")
+            throw RedactedVideoException("Video format changed; restart playback (${redactVideoUri(id, quality)})")
         }
         if (!prior.resource.isNullOrEmpty() && !replacement.resource.isNullOrEmpty() && prior.resource != replacement.resource) {
-            throw IOException("Video resource changed; restart playback (${redactVideoUri(id, quality)})")
+            throw RedactedVideoException("Video resource changed; restart playback (${redactVideoUri(id, quality)})")
         }
         video = replacement
     }
 
-    private fun openPart() {
-        upstream?.close()
+    private fun closePart() {
+        val source = upstream
         upstream = null
-        val current = video ?: throw IOException("Video not resolved (${redactVideoUri(id, quality)})")
-        if (clock() >= current.expires && !renewed) {
-            renew()
+        try {
+            source?.close()
+        } catch (_: IOException) {
+            // Closing a broken transport must not mask the original failure or expose its URL.
         }
-        val active = video!!
-        val remaining = if (end == C.LENGTH_UNSET.toLong()) Long.MAX_VALUE else end - position
-        val length = minOf(CHUNK_BYTES, remaining)
-        if (length <= 0L) return
+    }
 
+    private fun openPart() {
+        closePart()
+        if (partRemaining == 0L) {
+            retry = VideoRangeRetry()
+            val remaining = if (end == C.LENGTH_UNSET.toLong()) Long.MAX_VALUE else end - position
+            partRemaining = minOf(CHUNK_BYTES, remaining)
+        }
+        val current = checkNotNull(video)
+        if (clock() >= current.expires && !retry.renewed) renew()
+        val active = checkNotNull(video)
         val source = http.createDataSource()
         listeners.forEach(source::addTransferListener)
         upstream = source
@@ -194,7 +186,7 @@ class YouTubeVideoDataSource(
             DataSpec.Builder()
                 .setUri(active.url)
                 .setPosition(position)
-                .setLength(length)
+                .setLength(partRemaining)
                 .setHttpRequestHeaders(
                     mapOf(
                         "Origin" to "https://www.youtube.com",
@@ -204,39 +196,43 @@ class YouTubeVideoDataSource(
                 )
                 .build()
         )
-        partRemaining = length
+    }
+
+    // Only the Media3 loader thread waits. A seek or release interrupts the backoff.
+    private inline fun <T> withRecovery(block: () -> T): T {
+        while (true) {
+            try {
+                return block()
+            } catch (error: IOException) {
+                closePart()
+                val status = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val attempt = if (error is ProviderException || error is RedactedVideoException ||
+                    Thread.currentThread().isInterrupted) null else retry.next(status)
+                if (attempt == null) throw sanitizeStreamFailure("No se pudo cargar el vídeo", error)
+                if (attempt.renew) renew()
+                if (attempt.waitMs > 0) try {
+                    Thread.sleep(attempt.waitMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw java.io.InterruptedIOException("Video load interrupted")
+                }
+            }
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (end != C.LENGTH_UNSET.toLong() && position >= end) return C.RESULT_END_OF_INPUT
-        return try {
-            if (partRemaining == 0L) openPart()
+        return withRecovery {
+            if (partRemaining == 0L || upstream == null) openPart()
             val count = upstream!!.read(buffer, offset, minOf(length.toLong(), partRemaining).toInt())
             if (count == C.RESULT_END_OF_INPUT) {
                 if (end == C.LENGTH_UNSET.toLong()) return C.RESULT_END_OF_INPUT
-                throw IOException("Truncated video range (${redactVideoUri(id, quality)})")
+                throw IOException("Truncated video range")
             }
             position += count
             partRemaining -= count
-            if (count > 0 && video?.let { clock() < it.expires } == true) {
-                renewed = false
-            }
             count
-        } catch (error: ProviderException) {
-            throw sanitizeProviderFailure("No se pudo leer el vídeo", error)
-        } catch (error: IOException) {
-            if (error is RedactedVideoException) throw error
-            if (renewed) throw sanitizeStreamFailure("No se pudo leer el vídeo", error)
-            renew()
-            try {
-                openPart()
-                read(buffer, offset, length)
-            } catch (retryError: ProviderException) {
-                throw sanitizeProviderFailure("No se pudo leer el vídeo", retryError)
-            } catch (retryError: IOException) {
-                throw sanitizeStreamFailure("No se pudo leer el vídeo", retryError)
-            }
         }
     }
 
@@ -263,10 +259,7 @@ class YouTubeVideoDataSource(
 
     override fun getUri(): Uri? = uri
     override fun getResponseHeaders(): Map<String, List<String>> = upstream?.responseHeaders ?: emptyMap()
-    override fun close() {
-        upstream?.close()
-        upstream = null
-    }
+    override fun close() = closePart()
 
     class Factory(
         private val provider: YouTubeRuntime,

@@ -36,6 +36,43 @@ describe('Native audio startup', () => {
     expect(create.mock.calls[0]![0].retrieve_player).toBe(false)
   })
 
+  it('shares one lightweight SDK response for both Android video tracks', async () => {
+    const sdk = await import('../../server/utils/youtube-music')
+    const { resolveYouTubeVideo } = await import('../../server/utils/youtube-video')
+    sdk.configureAudioCache(cache)
+    const video = { ...direct, has_video: true, has_audio: false, height: 1080,
+      mime_type: 'video/mp4; codecs="avc1.640028"', url: 'https://media.googlevideo.com/video?itag=137&lmt=9' }
+    const getBasicInfo = vi.fn().mockResolvedValue({ ...available, streaming_data: { adaptive_formats: [direct, video] } })
+    create.mockResolvedValue({ getBasicInfo })
+    const [sound, picture] = await Promise.all([
+      sdk.resolveYouTubeAudio('abcdefghijk'),
+      resolveYouTubeVideo('abcdefghijk', 1080, false, sdk.canUseDirectAudio()),
+    ])
+    expect(sound.url).toBe(direct.url)
+    expect(picture.url).toBe(video.url)
+    expect(getBasicInfo).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0]![0].retrieve_player).toBe(false)
+    expect(await resolveYouTubeVideo('abcdefghijk', 1080)).toEqual(picture)
+  })
+
+  it.each([
+    [{ signature_cipher: 'present' }, 'UNSUPPORTED_FORMAT'],
+    [{ drm_families: ['protected'] }, 'UNSUPPORTED_FORMAT'],
+    [{ content_length: 0 }, 'UNSUPPORTED_FORMAT'],
+    [{ url: 'https://example.org/video' }, 'INVALID_STREAM'],
+  ] as const)('rejects unsafe or incomplete direct video (%o)', async (fields, code) => {
+    const { resolveYouTubeVideo } = await import('../../server/utils/youtube-video')
+    const video = { ...direct, has_video: true, has_audio: false, height: 360,
+      mime_type: 'video/mp4; codecs="avc1.640028"', ...fields }
+    create.mockResolvedValue({ getBasicInfo: async () => ({
+      ...available, streaming_data: { adaptive_formats: [video] },
+    }) })
+    await expect(resolveYouTubeVideo('abcdefghijk', 360, false, true)).rejects.toMatchObject({ code })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0]![0].retrieve_player).toBe(false)
+  })
+
   it('rejects an untrusted media host without sending a request to it', async () => {
     const sdk = await import('../../server/utils/youtube-music')
     sdk.configureAudioCache(cache)

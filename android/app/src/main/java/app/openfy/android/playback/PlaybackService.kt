@@ -538,6 +538,36 @@ class PlaybackService : MediaLibraryService() {
     private var videoModeJob: Job? = null
     private var suppressVideoModeHandler = false
     private var musicVideoController: MusicVideoController? = null
+    private val videoStart = VideoStartGate(scope)
+
+    private fun startSelectedRecording(item: MediaItem) {
+        val deck = activeDeck
+        val videoId = audibleVideoIdOfItem(item)
+        val song = songCache[item.mediaId]
+        if (!uiInForeground || !VideoModeStore.videoMode.value || videoId == null ||
+            VideoModeStore.isKnownFailed(videoId) ||
+            (videoId == item.mediaId.removePrefix("youtube:") && !MusicVideoSync.isSelfVideo(VideoModeStore.videoTypeOf(song)))) {
+            deck.play()
+            return
+        }
+        if (deck.playWhenReady) deck.pause()
+        val key = queueIdOf(item)
+        videoStart.arm(videoId) {
+            val current = deck.currentMediaItem
+            if (activeDeck === deck && current != null && queueIdOf(current) == key &&
+                audibleVideoIdOfItem(current) == videoId && deck.playerError == null) {
+                deck.play()
+                musicVideoController?.syncNow()
+            }
+        }
+        updateVideoStart()
+    }
+
+    private fun updateVideoStart() {
+        if (videoStart.pending) {
+            videoStart.update(activeDeck.playbackState == Player.STATE_READY, musicVideoController?.preparedVideoId)
+        }
+    }
     @Volatile private var uiInForeground = false
     @Volatile private var currentAudibleVideoIdSnapshot: String? = null
 
@@ -595,6 +625,7 @@ class PlaybackService : MediaLibraryService() {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 resumeOnFocusGain = false
                 cancelTransitionAndPreload()
+                videoStart.cancel()
                 activeDeck.playWhenReady = false
                 standbyDeck.playWhenReady = false
                 abandonAudioFocus()
@@ -622,6 +653,7 @@ class PlaybackService : MediaLibraryService() {
                 resumeOnFocusGain = false
                 ducked = false
                 cancelTransitionAndPreload()
+                videoStart.cancel()
                 activeDeck.playWhenReady = false
                 standbyDeck.playWhenReady = false
                 activeDeck.volume = 1f
@@ -629,8 +661,9 @@ class PlaybackService : MediaLibraryService() {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasAudioFocus = false
-                resumeOnFocusGain = activeDeck.playWhenReady || activeDeck.isPlaying
+                resumeOnFocusGain = videoStart.pending || activeDeck.playWhenReady || activeDeck.isPlaying
                 cancelTransitionAndPreload()
+                videoStart.cancel()
                 activeDeck.playWhenReady = false
                 standbyDeck.playWhenReady = false
             }
@@ -750,6 +783,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun setVideoSurfaceVisible(visible: Boolean) {
             scope.launch {
+                if (!visible) videoStart.release()
                 musicVideoController?.setSurfaceVisible(visible)
             }
         }
@@ -764,6 +798,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onVideoUiStop() {
             scope.launch {
                 uiInForeground = false
+                videoStart.release()
                 musicVideoController?.onUiStop()
             }
         }
@@ -984,6 +1019,7 @@ class PlaybackService : MediaLibraryService() {
         musicVideoController = MusicVideoController(
             app = app,
             scope = scope,
+            onVideoPrepared = ::updateVideoStart,
             clock = object : AudioDeckClock {
                 override fun positionMs(): Long = activeDeck.currentPosition
                 override fun durationMs(): Long = activeDeck.duration
@@ -1296,6 +1332,14 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                val shouldStart = deck.playWhenReady || videoStart.pending
+                videoStart.cancel()
+                if (shouldStart && item != null && VideoModeStore.videoMode.value &&
+                    musicVideoController?.hasVisibleSurface == true) {
+                    startSelectedRecording(item)
+                }
+            }
             cancelRecovery()
             recovery.changedItem()
             confirmRecovery(deck)
@@ -1406,6 +1450,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (deck === activeDeck && !suppressActiveCallbacks) {
                 musicVideoController?.syncNow()
+                updateVideoStart()
             }
         }
 
@@ -1416,6 +1461,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (deck === activeDeck) videoStart.cancel()
             val role = when {
                 deck === fadingOutDeck && isTransitionActive -> "fadingOut"
                 deck === activeDeck -> "active"
@@ -1755,6 +1801,8 @@ class PlaybackService : MediaLibraryService() {
         }
         app.shuffleMode.value = mode
         activeDeck.shuffleModeEnabled = false
+        videoStart.cancel()
+        if (VideoModeStore.videoMode.value) activeDeck.pause()
         activeDeck.setMediaItems(finalOrdered, resolvedStartIndex, 0L)
         activeDeck.resetUnshuffledOrder()
         activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
@@ -1762,8 +1810,7 @@ class PlaybackService : MediaLibraryService() {
         warmSongsAsync(ids)
         activeDeck.prepare()
         if (requestAudioFocus()) {
-            activeDeck.playWhenReady = true
-            activeDeck.play()
+            startSelectedRecording(finalOrdered[resolvedStartIndex])
         }
         syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
     }
@@ -1953,6 +2000,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerSeekTo(exo: ExoPlayer, mediaItemIndex: Int, positionMs: Long) {
         if (exo !== activeDeck) return
+        videoStart.release()
         interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
@@ -1965,6 +2013,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerSeekBy(exo: ExoPlayer, deltaMs: Long) {
         if (exo !== activeDeck) return
+        videoStart.release()
         cancelTransitionAndPreload()
         val duration = exo.duration
         val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L).let {
@@ -1975,6 +2024,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerSeekToNext(exo: ExoPlayer) {
         if (exo !== activeDeck) return
+        videoStart.release()
         val failedIndex = if (exo.playerError != null) exo.currentMediaItemIndex else null
         interruptSleepFade()
         cancelTransitionAndPreload()
@@ -2004,6 +2054,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerSeekToPrevious(exo: ExoPlayer, mediaItemOnly: Boolean = false) {
         if (exo !== activeDeck) return
+        videoStart.release()
         interruptSleepFade()
         cancelTransitionAndPreload()
         failedPreloadKey = null
@@ -2016,6 +2067,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerSetPlayWhenReady(exo: ExoPlayer, playWhenReady: Boolean) {
         if (exo !== activeDeck) return
+        videoStart.cancel()
         if (!playWhenReady && app.recoveryNotice.value?.action in listOf(RecoveryAction.Skip, RecoveryAction.Retry)) {
             cancelRecovery()
         }
@@ -2047,6 +2099,7 @@ class PlaybackService : MediaLibraryService() {
 
     internal fun onPlayerStop(exo: ExoPlayer) {
         if (exo !== activeDeck) return
+        videoStart.cancel()
         resumeOnFocusGain = false
         cancelTransitionAndPreload()
         exo.stop()
@@ -2873,6 +2926,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private suspend fun handleVideoModeChanged(enabled: Boolean) {
+        if (!enabled) videoStart.release()
         if (enabled) {
             failedPreloadKey = null
             cachedNextRound = null
@@ -3017,7 +3071,8 @@ class PlaybackService : MediaLibraryService() {
         recordListening(position = safeFromMs, duration = lastDuration, forceFlush = true)
         cancelTransitionAndPreload()
 
-        val wasPlayWhenReady = activeDeck.playWhenReady || activeDeck.isPlaying
+        val wasPlayWhenReady = videoStart.pending || activeDeck.playWhenReady || activeDeck.isPlaying
+        videoStart.cancel()
         val wasPreparedOrPlaying = wasPlayWhenReady || activeDeck.playbackState != Player.STATE_IDLE
         val updatedQueue = List(activeDeck.mediaItemCount) { i ->
             if (i == idx) newItem else activeDeck.getMediaItemAt(i)
@@ -3025,14 +3080,17 @@ class PlaybackService : MediaLibraryService() {
 
         suppressActiveCallbacks = true
         try {
+            if (VideoModeStore.videoMode.value && uiInForeground) {
+                toAudibleId?.let(app::prepareMusicVideo)
+                activeDeck.pause()
+            }
             activeDeck.setMediaItems(updatedQueue, idx, targetPosMs)
             activeDeck.resetUnshuffledOrder()
             if (wasPreparedOrPlaying) {
                 activeDeck.prepare()
             }
             if (wasPlayWhenReady && requestAudioFocus()) {
-                activeDeck.playWhenReady = true
-                activeDeck.play()
+                startSelectedRecording(newItem)
             } else {
                 activeDeck.playWhenReady = false
             }
@@ -3321,6 +3379,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        videoStart.cancel()
         cancelRecovery()
         SleepTimerStore.set(SleepTimerState.Off)
         if (app.playbackCommands === playbackBridge) {

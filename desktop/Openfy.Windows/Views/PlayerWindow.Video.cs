@@ -59,6 +59,7 @@ public sealed partial class PlayerWindow
     private Grid? videoHeroHost;
     private Grid? videoMainGrid;
     private MusicVideoSurface? videoSurface;
+    internal MusicVideoSurface? BenchmarkSurface => videoSurface;
     private Border? videoHitArea;
     private Grid? videoPosterHost;
     private Border? videoPosterFrame;
@@ -486,6 +487,7 @@ public sealed partial class PlayerWindow
         };
         var songBtn = CreateModeRadioButton(songLabel, I18n.T("player.modeSong"), groupName, () => SwitchVideoMode(false));
         var videoBtn = CreateModeRadioButton(videoLabel, I18n.T("player.modeVideo"), groupName, () => SwitchVideoMode(true));
+        Ui.PrepareVideoOnIntent(videoBtn, model, () => model.VideoMode ? null : model.CurrentClipId);
 
         var stack = new StackPanel
         {
@@ -1743,13 +1745,14 @@ public sealed partial class PlayerWindow
             string? videoId = model.LoadedVideo?.VideoId;
             if (windowVisible && !model.VideoFailed && !string.IsNullOrEmpty(videoId))
             {
-                if (!string.Equals(videoSurface?.VideoId, videoId, StringComparison.Ordinal))
-                    videoSurface?.Load(videoId);
+                videoSurface?.Load(videoId);
             }
             else
             {
                 ReleaseVideo();
             }
+            // A counterpart may be waiting for its own audio deck to be selected.
+            model.VideoWindowVisible = windowVisible;
         }
 
         UpdateVideoVisualState();
@@ -1815,6 +1818,7 @@ public sealed partial class PlayerWindow
     private void ReleaseVideo()
     {
         if (videoDisposed) return;
+        model.VideoWindowVisible = false;
         videoSurface?.Release();
         videoHideTimer?.Stop();
         videoTapTimer?.Stop();
@@ -1825,6 +1829,7 @@ public sealed partial class PlayerWindow
     private void DisposeVideo()
     {
         if (videoDisposed) return;
+        model.VideoWindowVisible = false;
         videoDisposed = true;
         videoQueueSignature = null;
         videoQueueRealizedTarget = 0;

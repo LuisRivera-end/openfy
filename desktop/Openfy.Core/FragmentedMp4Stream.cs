@@ -22,7 +22,7 @@ public sealed class FragmentedMp4Stream : Stream
         long next = header.Length;
         chunks = media.Select(chunk => { long size = chunk.Sizes.Sum(n => (long)n); var item = (next, chunk.Source, size); next += size; return item; }).ToArray(); length = next;
     }
-    public static Stream Open(Stream source)
+    public static Stream Open(Stream source, bool prepareVideoAudio = false)
     {
         using var metadata = (source as HttpRangeStream)?.CreateMetadataView();
         Stream scan = metadata ?? source;
@@ -43,9 +43,22 @@ public sealed class FragmentedMp4Stream : Stream
         uint defaultDuration = 0, defaultSize = 0;
         foreach (var box in MemoryBoxes(moov, (int)mvex.Data, (int)mvex.End)) if (box.Type == "trex") { defaultDuration = U32(moov, (int)box.Data + 12); defaultSize = U32(moov, (int)box.Data + 16); }
         var media = new List<Chunk>();
-        var remaining = Boxes(scan, moovBox.End, source.Length).Where(box => box.Type == "moof");
+        IEnumerable<Box> Remaining()
+        {
+            bool first = true;
+            foreach (var box in Boxes(scan, moovBox.End, source.Length))
+            {
+                if (first && prepareVideoAudio && metadata != null && box.Type == "sidx" && box.Size <= 16384)
+                {
+                    var index = Read(scan, box.Data, (int)box.Size - box.Header);
+                    metadata.Prefetch(SegmentOffsets(index, box.End, source.Length));
+                }
+                first = false;
+                if (box.Type == "moof") yield return box;
+            }
+        }
         bool hasFragments = false;
-        foreach (var fragment in earlyFragments.Concat(remaining))
+        foreach (var fragment in earlyFragments.Concat(Remaining()))
         {
             hasFragments = true;
             byte[] bytes = Read(scan, fragment.Start, checked((int)fragment.Size));
@@ -130,6 +143,30 @@ public sealed class FragmentedMp4Stream : Stream
         foreach (var child in MemoryBoxes(box, 8, box.Length)) if (child.Type != "mvex" && child.Type != "sidx") content.Write(Rewrite(box.AsSpan((int)child.Start, (int)child.Size).ToArray(), replacements));
         return BoxBytes(type, content.ToArray());
     }
+    // ISO BMFF sidx offsets are relative to the end of the index. Only flat,
+    // bounded lists are useful here. Invalid hints fall back to the ordinary scan.
+    internal static long[] SegmentOffsets(ReadOnlySpan<byte> data, long end, long length)
+    {
+        if (data.Length < 24 || data[0] > 1 || end < 0 || end > length) return [];
+        int header = data[0] == 0 ? 24 : 32;
+        if (data.Length < header) return [];
+        int count = BinaryPrimitives.ReadUInt16BigEndian(data[(header - 2)..]);
+        if (count > 128 || data.Length != header + 12 * count) return [];
+        ulong skip = header == 24 ? BinaryPrimitives.ReadUInt32BigEndian(data[16..])
+                                  : BinaryPrimitives.ReadUInt64BigEndian(data[20..]);
+        if (skip > (ulong)(length - end)) return [];
+        long at = end + (long)skip;
+        var result = new long[count];
+        for (int i = 0; i < count; i++)
+        {
+            int size = BinaryPrimitives.ReadInt32BigEndian(data[(header + 12 * i)..]);
+            if (size < 8 || size > length - at) return [];
+            result[i] = at;
+            at += size;
+        }
+        return result;
+    }
+
     private static IEnumerable<Box> Descendants(byte[] moov)
     {
         IEnumerable<Box> Walk(int start, int end) { foreach (var box in MemoryBoxes(moov, start, end)) { yield return box; if (box.Type is "trak" or "mdia") foreach (var child in Walk((int)box.Data, (int)box.End)) yield return child; } }

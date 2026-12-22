@@ -39,6 +39,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     private long pausedPositionBits;
     private volatile bool playing;
     private volatile bool buffering;
+    internal volatile VideoStartGate? VideoStart;
     private volatile bool disposed;
 
     private long requestedGeneration, activeGeneration, presenceSequence;
@@ -254,7 +255,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
             deckCts = new();
             var token = deckCts.Token;
-            (reader, net) = await OpenDecoderAsync(source, remote, token);
+            (reader, net) = await OpenDecoderAsync(source, remote, token, VideoStart?.Generation == generation);
 
             if (disposed || generation != Volatile.Read(ref requestedGeneration))
             {
@@ -464,7 +465,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
-    private async Task<(MediaFoundationReader Reader, HttpRangeStream? Network)> OpenDecoderAsync(string source, bool remote, CancellationToken token)
+    private async Task<(MediaFoundationReader Reader, HttpRangeStream? Network)> OpenDecoderAsync(string source, bool remote, CancellationToken token, bool video = false)
     {
         return await Task.Run(() =>
         {
@@ -476,7 +477,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             using var cancelReg = token.Register(net.Cancel);
             try
             {
-                var streamReader = new StreamMediaFoundationReader(FragmentedMp4Stream.Open(net), options, "audio/mp4", "openfy.m4a");
+                var streamReader = new StreamMediaFoundationReader(FragmentedMp4Stream.Open(net, video), options, "audio/mp4", "openfy.m4a");
                 return (streamReader, (HttpRangeStream?)net);
             }
             catch
@@ -567,6 +568,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                 }
 
                 decoded += count;
+                bool firstBuffer = pending.BufferedSeconds < .15;
                 int offsetBytes = 0;
                 while (offsetBytes < count && !token.IsCancellationRequested)
                 {
@@ -574,6 +576,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                     offsetBytes += added;
                     if (offsetBytes < count) await Task.Delay(25, token);
                 }
+                if (firstBuffer && pending.BufferedSeconds >= .15 && VideoStart?.Generation == deck.Generation) WakeMonitor();
             }
         }
         catch (OperationCanceledException) { }
@@ -737,6 +740,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             }
             else if (bufferedSec >= .15 || active.Eof)
             {
+                if (VideoStart?.CanStart(active.Generation, Environment.TickCount64) == false) return;
                 if (!Playing || !ReferenceEquals(active, Volatile.Read(ref volatileActiveDeck))) return;
                 if (currentOutput.PlaybackState != PlaybackState.Playing) currentOutput.Play();
                 Buffering = false;
@@ -833,6 +837,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
     public void Pause()
     {
+        VideoStart?.Release();
         Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Position));
         Playing = false;
         Buffering = false;

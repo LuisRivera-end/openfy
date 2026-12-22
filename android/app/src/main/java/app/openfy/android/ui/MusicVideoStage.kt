@@ -160,6 +160,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private const val StageAnimMs = 200
+// Main-thread timing hook for the opt-in Android instrumentation benchmark.
+internal var videoAlphaObserver: ((Float) -> Unit)? = null
 private val CaptionPillBackground = Color.Black.copy(alpha = 0.78f)
 private val StageNoticeBackground = Color.Black.copy(alpha = 0.84f)
 private val ModeContainerBg = Color.White.copy(alpha = 0.14f)
@@ -1785,7 +1787,7 @@ private fun VideoSurfaceCanvas(
     val showVideo = !videoFailed && loadedVideo != null && videoReady
     val videoAlpha by animateFloatAsState(
         targetValue = if (showVideo) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(StageAnimMs),
+        animationSpec = if (reduced || showVideo) snap() else tween(StageAnimMs),
         label = "musicVideoAlpha",
     )
 
@@ -1807,7 +1809,10 @@ private fun VideoSurfaceCanvas(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = videoAlpha },
+                    .graphicsLayer {
+                        alpha = if (showVideo) 1f else videoAlpha
+                        videoAlphaObserver?.invoke(alpha)
+                    },
             )
         }
 

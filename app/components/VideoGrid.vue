@@ -19,6 +19,9 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 const player = usePlayerStore()
+const preparation = useVideoPreparation()
+// Only an explicit video collection, never the preview shelves.
+watch(() => props.rail, rail => { if (!rail) preparation.startSession() }, { immediate: true })
 const listRef = ref<HTMLElement>()
 const canPrev = ref(false)
 const canNext = ref(false)
@@ -52,9 +55,10 @@ function isCurrent(video: YouTubeVideo): boolean {
 }
 
 function play(index: number) {
-  player.playYouTube(props.videos, index, props.context, { videoMode: true })
-  // A music video opens straight into the video player.
+  preparation.prepare(props.videos[index]?.videoId)
+  // The deck needs to know that the picture will be visible before it starts.
   player.expanded = true
+  player.playYouTube(props.videos, index, props.context, { videoMode: true })
 }
 
 function measure() {
@@ -133,6 +137,10 @@ defineExpose({ canPrev, canNext, move })
           :aria-label="t('catalog.playVideo', { title: video.title })"
           :aria-current="isCurrent(video) ? 'true' : undefined"
           data-video-card
+          @pointerenter="preparation.schedule(video.videoId, $event)"
+          @pointerleave="preparation.cancel"
+          @focus="preparation.schedule(video.videoId, $event)"
+          @blur="preparation.cancel"
           @click="play(index)"
         >
           <span class="video-thumb">

@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -79,9 +81,28 @@ class OpenfyApplication : Application() {
     }
     private val audioPreparationRequested = java.util.concurrent.atomic.AtomicBoolean()
 
-    // Only an explicit online song search can start speculative work. Never fetch a song.
-    internal fun prepareAudioForSearch() {
-        if (audioPreparationRequested.get()) return
+    private val videoPreparationRequested = java.util.concurrent.atomic.AtomicBoolean()
+
+    // Explicit selection only. Warm the two format caches while the queue is being built.
+    internal fun prepareMusicVideo(id: String) {
+        scope.launch {
+            try {
+                audioProvider.call("prepareVideo", buildJsonObject {
+                    put("id", id)
+                    put("quality", playbackCommands?.videoController?.preferredVideoQuality() ?: 360)
+                })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // On-demand resolution owns errors and login prompts.
+            }
+        }
+    }
+
+    // An explicit search may warm a session, never a particular media item.
+    internal fun prepareAudioForSearch(video: Boolean = false) {
+        val requested = if (video) videoPreparationRequested else audioPreparationRequested
+        if (requested.get()) return
         scope.launch {
             val connection = getSystemService(android.net.ConnectivityManager::class.java) ?: return@launch
             val network = connection.getNetworkCapabilities(connection.activeNetwork) ?: return@launch
@@ -89,9 +110,9 @@ class OpenfyApplication : Application() {
                 !network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
                 !network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
                 connection.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ||
-                !audioPreparationRequested.compareAndSet(false, true)) return@launch
+                !requested.compareAndSet(false, true)) return@launch
             try {
-                audioProvider.call("prepareAudio", kotlinx.serialization.json.buildJsonObject {})
+                audioProvider.call(if (video) "prepareVideo" else "prepareAudio", buildJsonObject {})
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

@@ -15,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
@@ -66,6 +67,7 @@ class MusicVideoController internal constructor(
     private val app: OpenfyApplication,
     private val scope: CoroutineScope,
     private val clock: AudioDeckClock,
+    private val onVideoPrepared: () -> Unit,
     private val onForegroundChanged: (Boolean) -> Unit,
 ) {
     private val _videoReady = MutableStateFlow(false)
@@ -93,9 +95,19 @@ class MusicVideoController internal constructor(
     }
 
     private var videoPlayer: ExoPlayer? = null
+    internal val preparedVideoId: String?
+        get() = currentTargetVideoId?.takeIf {
+            firstFrameRendered && videoPlayer?.playbackState == Player.STATE_READY
+        }
+
+    internal fun playbackSample(): LongArray? = videoPlayer?.let {
+        longArrayOf(clock.positionMs(), it.currentPosition, if (clock.isPlaying()) 1 else 0,
+            if (it.isPlaying) 1 else 0, if (firstFrameRendered) 1 else 0, it.videoSize.height.toLong())
+    }
     private var attachedTexture: TextureView? = null
     private var surfaceVisible = true
     private var uiInForeground = false
+    internal val hasVisibleSurface get() = uiInForeground && surfaceVisible && attachedTexture != null
 
     private var currentTargetVideoId: String? = null
     private var currentQuality = 1080
@@ -103,6 +115,8 @@ class MusicVideoController internal constructor(
     private var firstFrameRendered = false
     private var retryCount = 0
     private var lastSeekElapsedMs = 0L
+    private var readySinceMs = 0L
+    private var resumeVideoJob: Job? = null
     private var lastAppliedSpeed = 1f
 
     private var observerJob: Job? = null
@@ -214,7 +228,7 @@ class MusicVideoController internal constructor(
 
     private fun desiredMatch(): MusicVideoMatch? {
         if (!VideoModeStore.videoMode.value) return null
-        if (!uiInForeground || !surfaceVisible || attachedTexture == null) return null
+        if (!hasVisibleSurface) return null
         val match = VideoModeStore.loadedVideo.value ?: return null
         val videoId = match.videoId?.takeIf { it.isNotBlank() } ?: return null
         if (VideoModeStore.isKnownFailed(videoId)) return null
@@ -291,6 +305,9 @@ class MusicVideoController internal constructor(
         }
         val player = ExoPlayer.Builder(app, renderers)
             .setTrackSelector(trackSelector)
+            .setLoadControl(DefaultLoadControl.Builder()
+                .setBufferDurationsMs(50_000, 50_000, 300, 1_500)
+                .build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.videoFactory))
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
@@ -306,7 +323,6 @@ class MusicVideoController internal constructor(
                 retryCount = 0
                 frameTimeoutJob?.cancel()
                 frameTimeoutJob = null
-                _videoReady.value = true
                 syncStep()
             }
 
@@ -328,6 +344,7 @@ class MusicVideoController internal constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (videoPlayer !== player) return
+                readySinceMs = if (playbackState == Player.STATE_READY) SystemClock.elapsedRealtime() else 0L
                 syncStep()
             }
 
@@ -385,6 +402,10 @@ class MusicVideoController internal constructor(
             return
         }
 
+        if (!_videoReady.value && preparedVideoId == videoId && clock.isReady()) {
+            _videoReady.value = true
+            onVideoPrepared()
+        }
         val audioBuffering = clock.isBuffering()
         val audioReady = clock.isReady()
         val shouldPlay = clock.playWhenReady() && !audioBuffering && audioReady
@@ -392,6 +413,8 @@ class MusicVideoController internal constructor(
         val audioSpeed = clock.speed().takeIf { it.isFinite() && it > 0f } ?: 1f
 
         if (!shouldPlay) {
+            resumeVideoJob?.cancel()
+            resumeVideoJob = null
             frameTimeoutJob?.cancel()
             frameTimeoutJob = null
             if (player.playWhenReady) {
@@ -419,9 +442,29 @@ class MusicVideoController internal constructor(
                     is VideoDrift.Nudge -> applySpeed(player, (drift.rate * audioSpeed).toFloat())
                     is VideoDrift.Seek -> {
                         applySpeed(player, audioSpeed)
-                        seekVideoIfCooldownElapsed(player, drift.to, withLead = true)
+                        // A stalled audio clock can leave the muted decoder slightly ahead.
+                        // Hold that frame instead of discarding the buffer to seek backwards.
+                        val holdMs = videoHoldMs(audioTimeSec, videoTimeSec, audioSpeed)
+                        if (holdMs > 0) {
+                            player.pause()
+                            if (resumeVideoJob == null) resumeVideoJob = scope.launch {
+                                delay(holdMs)
+                                resumeVideoJob = null
+                                if (videoPlayer === player) syncStep()
+                            }
+                            return
+                        }
+                        // A READY callback can still report the position of the last seek.
+                        // Allow a full sync interval of progress before seeking again.
+                        if (player.isPlaying && player.currentPosition > 0 &&
+                            SystemClock.elapsedRealtime() - readySinceMs >= SYNC_INTERVAL_MS) {
+                            seekVideoIfCooldownElapsed(player, drift.to, withLead = true)
+                        }
                     }
                 }
+                if (resumeVideoJob != null && videoTimeSec > audioTimeSec + 0.08) return
+                resumeVideoJob?.cancel()
+                resumeVideoJob = null
                 if (!player.playWhenReady) {
                     player.playWhenReady = true
                 }
@@ -497,7 +540,7 @@ class MusicVideoController internal constructor(
             return
         }
 
-        val delayMs = MusicVideoSync.RETRY_DELAYS_MS[
+        val delayMs = if (retryCount == 0 && !clock.isPlaying()) 100L else MusicVideoSync.RETRY_DELAYS_MS[
             retryCount.coerceAtMost(MusicVideoSync.RETRY_DELAYS_MS.lastIndex)
         ].toLong()
         retryCount++
@@ -511,6 +554,9 @@ class MusicVideoController internal constructor(
     }
 
     private fun releasePlayerOnly() {
+        resumeVideoJob?.cancel()
+        resumeVideoJob = null
+        readySinceMs = 0L
         val player = videoPlayer ?: return
         videoPlayer = null
         attachedTexture?.let { player.clearVideoTextureView(it) }

@@ -10,7 +10,6 @@ using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 using global::Windows.Foundation;
 using global::Windows.Graphics.DirectX;
-using global::Windows.Networking.Connectivity;
 using MediaPlaybackSession = global::Windows.Media.Playback.MediaPlaybackSession;
 using MediaPlaybackState = global::Windows.Media.Playback.MediaPlaybackState;
 using MediaPlayer = global::Windows.Media.Playback.MediaPlayer;
@@ -55,7 +54,7 @@ internal sealed class MusicVideoSurface : IDisposable
     private readonly Func<double> audiblePosition;
     private readonly Func<bool> audioPlaying;
     private readonly Func<bool> audioBuffering;
-    private readonly bool compat = App.CheckRun;
+    private readonly bool compat = App.CheckRun && !App.VideoBenchmark;
     private readonly Grid host;
     private readonly CanvasControl? view;
     private readonly CanvasSwapChainPanel? panel;
@@ -92,6 +91,7 @@ internal sealed class MusicVideoSurface : IDisposable
     private int retries;
     private long firstFrameWaitMs;
     private long lastBudgetTick;
+    private VideoStartGate? start;
     private bool disposed;
 
     /// <summary>Black, non-interactive host presenting the letterboxed 16:9 video frame.</summary>
@@ -185,6 +185,7 @@ internal sealed class MusicVideoSurface : IDisposable
         retryTimer = dispatcher.CreateTimer();
         retryTimer.IsRepeating = false;
         retryTimer.Tick += OnRetryTick;
+        model.Engine.Changed += OnAudioChanged;
     }
 
     /// <summary>Loads a muted video stream for <paramref name="videoId"/>, or <paramref name="overrideSource"/> when supplied.</summary>
@@ -197,13 +198,17 @@ internal sealed class MusicVideoSurface : IDisposable
             return;
         }
 
-        if (string.Equals(VideoId, videoId, StringComparison.Ordinal)
+        var pending = model.Engine.VideoStart;
+        if (pending is not { Waiting: true } || pending.VideoId != videoId) pending = null;
+        if ((pending == null || ReferenceEquals(start, pending)) && string.Equals(VideoId, videoId, StringComparison.Ordinal)
             && Equals(currentOverrideSource, overrideSource)
             && (sourceAttached || retryTimer.IsRunning))
         {
             return;
         }
 
+        start?.Release();
+        start = pending;
         Interlocked.Increment(ref generation);
         retryTimer.Stop();
         retries = 0;
@@ -221,6 +226,8 @@ internal sealed class MusicVideoSurface : IDisposable
     /// <summary>Drops the active media source and releases decoder resources while keeping the view reusable.</summary>
     public void Release()
     {
+        start?.Release();
+        start = null;
         Interlocked.Increment(ref generation);
         syncTimer.Stop();
         retryTimer.Stop();
@@ -236,6 +243,7 @@ internal sealed class MusicVideoSurface : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        model.Engine.Changed -= OnAudioChanged;
         Release();
         syncTimer.Tick -= OnSyncTick;
         retryTimer.Tick -= OnRetryTick;
@@ -380,25 +388,9 @@ internal sealed class MusicVideoSurface : IDisposable
 
     private Uri BuildDefaultSourceUri(string videoId)
     {
-        string quality = IsMeteredNetwork() ? "360" : "1080";
+        string quality = MainViewModel.IsMeteredNetwork() ? "360" : "1080";
         // Media Foundation rejects YouTube's fragmented MP4 edit list (MF_E_END_OF_STREAM); the server renames `edts` to `free`.
         return new Uri($"http://127.0.0.1:{model.Host.Port}/api/music/youtube/{Uri.EscapeDataString(videoId)}/video?q={quality}&edits=0");
-    }
-
-    private static bool IsMeteredNetwork()
-    {
-        try
-        {
-            var cost = NetworkInformation.GetInternetConnectionProfile()?.GetConnectionCost();
-            if (cost == null) return false;
-            return cost.Roaming
-                || cost.OverDataLimit
-                || cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     // MediaSource owns a Media Foundation pipeline: dispose the previous one immediately rather than waiting for finalization.
@@ -459,6 +451,32 @@ internal sealed class MusicVideoSurface : IDisposable
         ReportFps();
     }
 
+    // Do not wait for the 250 ms drift timer after WASAPI starts.
+    private void OnAudioChanged()
+    {
+        if (Volatile.Read(ref activeVideoId) != null && !model.Engine.Buffering) dispatcher.TryEnqueue(Sync);
+    }
+
+    private bool PreparingFrame()
+    {
+        if (start == null || player == null) return false;
+        if (!ReferenceEquals(start, model.Engine.VideoStart) || !start.Waiting)
+        {
+            start = null;
+            return false;
+        }
+        var session = player.PlaybackSession;
+        if (!CanInspectTimeline(session) || seeking) return true;
+        double target = ClampSeekTarget(start.Position, session.NaturalDuration.TotalSeconds);
+        if (session.CanSeek && Math.Abs(session.Position.TotalSeconds - target) > MinSeekStepSeconds)
+        {
+            if (!IsSeekPending(target)) SeekTo(session, target);
+            return true;
+        }
+        if (hasVideoFrame) start.FrameReady();
+        return true;
+    }
+
     // Once per second while the stage is on screen; the file write runs on the thread pool so it never blocks.
     private void ReportFps()
     {
@@ -498,6 +516,8 @@ internal sealed class MusicVideoSurface : IDisposable
         var session = player.PlaybackSession;
 
         if (scrubbing) return;
+        if (PreparingFrame()) return;
+        if (hasVideoFrame && !Ready) MarkFrameReady();
 
         if (!playing || buffering)
         {
@@ -615,6 +635,14 @@ internal sealed class MusicVideoSurface : IDisposable
         if (disposed) return;
         string? targetId = failedId ?? VideoId;
         if (string.IsNullOrEmpty(targetId)) return;
+        // Media Foundation probes the MP4 tail while opening. A transient failure
+        // there must not let the audio run through the normal one-second backoff.
+        bool retryOpening = retries == 0 && !Ready && start?.RetryOpening() == true;
+        if (!retryOpening)
+        {
+            start?.Release();
+            start = null;
+        }
 
         Interlocked.Increment(ref generation);
         DropSource();
@@ -629,7 +657,7 @@ internal sealed class MusicVideoSurface : IDisposable
             return;
         }
 
-        int delay = MusicVideo.RetryDelays[Math.Min(retries, MusicVideo.RetryDelays.Count - 1)];
+        int delay = retryOpening ? 100 : MusicVideo.RetryDelays[Math.Min(retries, MusicVideo.RetryDelays.Count - 1)];
         retries++;
         RetryCount++;
         SessionLog.Write("video.surface", $"retry:{reason}", targetId);
@@ -846,6 +874,7 @@ internal sealed class MusicVideoSurface : IDisposable
             if (disposed || own != generation || player == null || !ReferenceEquals(sender, player.PlaybackSession)) return;
             seeking = false;
             seekCompletedTick = Environment.TickCount64;
+            if (start != null) Sync();
         });
     }
 
@@ -904,6 +933,7 @@ internal sealed class MusicVideoSurface : IDisposable
 
     private void MarkFrameReady()
     {
+        if (PreparingFrame()) return;
         retries = 0;
         firstFrameWaitMs = 0;
         lastBudgetTick = 0;

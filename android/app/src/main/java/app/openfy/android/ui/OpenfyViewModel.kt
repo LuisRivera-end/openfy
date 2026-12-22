@@ -708,6 +708,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if (videos.isEmpty()) return@run
         if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
         val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
+        app.prepareMusicVideo(videos[safeIndex].videoId)
         val source = detail.value
         val playlistsSnapshot = library.value.playlists
         val prepared = withContext(Dispatchers.Default) {
@@ -1178,6 +1179,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if (kind == before.kind) return
         cancelFeaturedPlayback()
         search.update { it.copy(kind = kind) }
+        if (kind == "videos" && networkAvailable && !player.value.buffering && !player.value.playing) {
+            app.prepareAudioForSearch(video = true)
+        }
         val current = search.value
         if (kind in searchBucketKinds && current.query.trim().length >= 2 && !current.pending) {
             if (current.bucketRef(kind).status == SearchBucketStatus.Idle && searchBucketJobs[kind]?.isActive != true) {
@@ -1260,8 +1264,8 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val current = search.value
         lastSubmittedQuery = SearchSuggestions.trimQuery(current.query)
         if (networkAvailable && !player.value.buffering && !player.value.playing &&
-            current.query.trim().length >= 2 && (current.kind == "all" || current.kind == "songs"))
-            app.prepareAudioForSearch()
+            current.query.trim().length >= 2 && current.kind in setOf("all", "songs", "videos"))
+            app.prepareAudioForSearch(video = current.kind == "videos")
         if (!current.pending || current.query.trim().length < 2) return
         searchDebounceJob?.cancel()
         searchDebounceJob = null
@@ -1486,6 +1490,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun artistVideos() {
         val old = detail.value ?: return
         if (old.loading) return
+        if (networkAvailable && !player.value.buffering && !player.value.playing) {
+            app.prepareAudioForSearch(video = true)
+        }
         val token = generation
         detailJob = run {
             detail.value = old.copy(loading = true)

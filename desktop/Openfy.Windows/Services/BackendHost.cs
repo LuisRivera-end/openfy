@@ -106,8 +106,8 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
             info.Environment["OPENFY_ARTIST_PHOTOS"] = "off";
         else if (Environment.GetEnvironmentVariable("OPENFY_ARTIST_PHOTOS") is { } artistPhotos)
             info.Environment["OPENFY_ARTIST_PHOTOS"] = artistPhotos;
-        // Nor the music video resolver: a check run plays a local clip, never a YouTube match.
-        if (App.CheckRun) info.Environment["OPENFY_MUSIC_VIDEO"] = "off";
+        // Only the live benchmark needs remote music videos. Visual checks use local fixtures.
+        if (App.CheckRun && !App.VideoBenchmark) info.Environment["OPENFY_MUSIC_VIDEO"] = "off";
         info.Environment["NITRO_HOST"] = "127.0.0.1";
         info.Environment["OPENFY_DESKTOP_PIPE"] = @"\\.\pipe\" + name;
         info.Environment["OPENFY_DESKTOP_INSTANCE"] = instance;

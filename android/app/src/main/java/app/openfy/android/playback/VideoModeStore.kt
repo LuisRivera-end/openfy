@@ -47,6 +47,7 @@ internal class VideoModeState(
     private val resolverProvider: () -> (suspend (YouTubeSongRef) -> MusicVideoMatch),
     private val internetProvider: () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val resolverDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -303,7 +304,7 @@ internal class VideoModeState(
                 _resolving.value = currentResolving + ref.videoId
             }
             lateinit var deferred: Deferred<MusicVideoMatch?>
-            deferred = scopeProvider().async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            deferred = scopeProvider().async(resolverDispatcher, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     val result = resolveWithRetries(ref)
                     if (result != null) {

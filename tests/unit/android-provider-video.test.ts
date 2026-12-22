@@ -96,7 +96,7 @@ describe('android provider video bundle', () => {
     })
     bundle = readFileSync(join(tmpDir, 'openfy-provider.js'), 'utf8')
 
-    for (const symbol of ['searchVideos', 'artistVideos', 'resolveMusicVideo', 'resolveVideo']) {
+    for (const symbol of ['searchVideos', 'artistVideos', 'resolveMusicVideo', 'resolveVideo', 'prepareVideo']) {
       expect(bundle).toContain(symbol)
     }
     expect(bundle).not.toContain('process.env.OPENFY_MUSIC_VIDEO')

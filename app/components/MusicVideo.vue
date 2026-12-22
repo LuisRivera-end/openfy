@@ -15,6 +15,7 @@ const player = usePlayerStore()
 const video = ref<HTMLVideoElement>()
 const ready = ref(false)
 let attached = false
+let checkStartPosition = false
 let frameRequested = false
 let timer: ReturnType<typeof setInterval> | undefined
 let frameTimeout: ReturnType<typeof setTimeout> | undefined
@@ -29,12 +30,17 @@ function detach() {
   element.removeAttribute('src')
   element.load()
   attached = false
+  checkStartPosition = false
   frameRequested = false
   ready.value = false
 }
 function cancelRetry() { clearTimeout(retryTimer); retryTimer = undefined }
 /** Drop the source and try again later; after the last retry the failure is final. */
 function fail() {
+  // A single failed load can fire both "error" and a rejected play() promise.
+  // The first one detaches the source and schedules the only retry for this load.
+  if (!attached) return
+  player.releaseVideoStart()
   detach()
   cancelRetry()
   if (retries >= VIDEO_RETRIES) { emit('failed'); return }
@@ -53,7 +59,7 @@ function sync() {
   const element = video.value
   const audio = player.activeAudio()
   if (!element) return
-  if (!props.visible || document.hidden || !audio) { cancelRetry(); detach(); return }
+  if (!props.visible || document.hidden || !audio) { player.releaseVideoStart(); cancelRetry(); detach(); return }
   // Waiting for the next try: the drift loop must not re-attach the source early.
   if (retryTimer) return
   if (!attached) {
@@ -61,8 +67,24 @@ function sync() {
     attached = true
     ready.value = false
   }
-  const shouldPlay = !audio.paused && player.playing
   element.playbackRate = audio.playbackRate || 1
+  if (player.videoStart) {
+    // Decode the first frame while paused. Neither track advances until both
+    // can play at the requested position, including song-to-video switches.
+    element.pause()
+    ready.value = false
+    const target = player.videoStart === 'loading' ? player.position : audio.currentTime
+    if (element.readyState >= 1 && !element.seeking && Math.abs(element.currentTime - target) > 0.03) {
+      element.currentTime = target
+      return
+    }
+    if (player.videoStart !== 'ready' || audio.seeking || audio.readyState < 3
+      || element.seeking || element.readyState < 3) return
+    player.releaseVideoStart()
+    checkStartPosition = true
+    markReady()
+  }
+  const shouldPlay = !audio.paused && player.playing && (ready.value || audio.readyState >= 3)
   if (element.readyState >= 1 && !element.seeking) {
     const drift = videoDrift(audio.currentTime, element.currentTime)
     if (drift.action === 'seek' || !shouldPlay) {
@@ -83,12 +105,22 @@ function sync() {
     fail()
   })
 }
-function onPlaying() { if (video.value && !('requestVideoFrameCallback' in video.value)) markReady() }
+function onPlaying() {
+  const element = video.value
+  if (!element || !attached) return
+  // Some native decoders advance the audio clock in a jump on first play.
+  if (checkStartPosition) {
+    checkStartPosition = false
+    const audio = player.activeAudio()
+    if (audio && !element.seeking && Math.abs(audio.currentTime - element.currentTime) > 0.08) element.currentTime = audio.currentTime
+  }
+  if (!('requestVideoFrameCallback' in element)) markReady()
+}
 function onError() { if (attached) fail() }
 
 watch(ready, value => emit('ready', value))
 watch(() => props.src, () => { cancelRetry(); retries = 0; detach(); sync() })
-watch(() => [props.visible, player.playing, player.position] as const, sync)
+watch(() => [props.visible, player.playing, player.position, player.videoStart, player.buffering] as const, sync)
 onMounted(() => {
   document.addEventListener('visibilitychange', sync)
   // Drift check between timeupdate events (about 4 Hz).
@@ -117,6 +149,8 @@ onBeforeUnmount(() => {
     tabindex="-1"
     @playing="onPlaying"
     @loadedmetadata="sync"
+    @canplay="sync"
+    @seeked="sync"
     @error="onError"
   />
 </template>

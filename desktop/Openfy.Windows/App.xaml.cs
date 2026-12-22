@@ -207,6 +207,7 @@ public partial class App : Application
             if (offline >= 0 && offline + 1 < arguments.Length) { await OfflineSmokeAsync(arguments[offline + 1]); return; }
             int players = Array.IndexOf(arguments, "--visual-players");
             if (players >= 0 && players + 1 < arguments.Length) { try { await PlayerVisualAsync(arguments[players + 1]); } finally { await ShutdownAsync(); } return; }
+            if (VideoBenchmark) { try { await MeasureVideosAsync(); } finally { await ShutdownAsync(); } return; }
             int videoCheck = Array.IndexOf(arguments, "--video-check");
             if (videoCheck >= 0 && videoCheck + 2 < arguments.Length) { try { await VideoCheckAsync(arguments[videoCheck + 1], arguments[videoCheck + 2]); } finally { await ShutdownAsync(); } return; }
             int recapCheck = Array.IndexOf(arguments, "--recap-check");
@@ -253,7 +254,7 @@ public partial class App : Application
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
     private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
-    internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
+    internal static bool CheckRun => VideoBenchmark || Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private long? trimAfter;
     private Task? restorePaint;
     private static bool OnScreen(Window? window) => window is { Visible: true, AppWindow.IsVisible: true }
