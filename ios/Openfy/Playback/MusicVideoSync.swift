@@ -20,6 +20,9 @@ enum MusicVideoSync {
     // A real video surface may still be receiving its first bytes. Never impose
     // the full frame timeout on audio playing in the background.
     static func startWaitMs(attached: Bool) -> Int { attached ? firstFrameTimeoutMs : 800 }
+    static func shouldRaceVideo(waiting: Bool, ready: Bool, elapsed: Duration) -> Bool {
+        waiting && !ready && elapsed >= .milliseconds(1500)
+    }
     static let retryFrameTimeoutMs = 4000
     static let lateSwitchSeconds = 5.0
 

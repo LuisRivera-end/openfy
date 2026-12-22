@@ -16,7 +16,7 @@ for (const method of ['resolve', 'resolveVideo'] as const) {
 }
 
 Object.assign(provider, {
-  async prepareVideo({ id, quality }: { id?: string, quality?: number }) {
+  async prepareVideo({ id, quality, fallback }: { id?: string, quality?: number, fallback?: boolean }) {
     if (!id) {
       await youtubeSession()
     } else {
@@ -24,14 +24,19 @@ Object.assign(provider, {
       // QuickJS serializes native calls. Both lookups must use the same SDK client
       // in this evaluation to share one player response, even on a cold session.
       const direct = canUseDirectAudio()
-      const [audio] = await Promise.allSettled([
+      // Only opt-in Wi-Fi clients need a second descriptor. No media is fetched here.
+      const [audio, video, low] = await Promise.allSettled([
         resolveYouTubeAudio(id),
         resolveYouTubeVideo(id, quality === 360 ? 360 : 1080, false, direct),
+        fallback && quality === 1080 && direct ? resolveYouTubeVideo(id, 360, false, true) : undefined,
       ])
       if (audio.status === 'rejected' && audio.reason instanceof MusicProviderError &&
           audio.reason.code === 'UNAVAILABLE') {
         denied = { id, error: audio.reason, until: Date.now() + 30_000 }
         throw audio.reason
+      }
+      if (video.status === 'fulfilled' && low.status === 'fulfilled' && low.value && low.value.height < video.value.height) {
+        return { ok: true, fallback: true }
       }
     }
     return { ok: true }
