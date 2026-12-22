@@ -23,6 +23,7 @@ struct VideoTrial: View {
     @State private var layer: AVPlayerLayer?
     @State private var displaying = false
     @State private var finished = false
+    @State private var round = 0
 
     var body: some View {
         VStack(spacing: 12) {
@@ -82,8 +83,9 @@ struct VideoTrial: View {
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
         do {
+            round += 1
             for (i, id) in ids.enumerated() {
-                for original in (i % 2 == 0 ? [true, false] : [false, true]) {
+                for original in ((i + round) % 2 == 1 ? [true, false] : [false, true]) {
                     try Task.checkCancellation()
                     await access.reset()
                     status = "\(i + 1) de 3 · " + (original ? "Antes" : "Después")
@@ -122,6 +124,7 @@ struct VideoTrial: View {
         let song = YouTubeSong(videoId: id, title: "Timing", artists: ["Openfy"], duration: 240, videoType: "OMV")
         var result: [String: Any] = ["id": id, "local": false, "baseline": original]
         var drift: [Int] = []
+        var jointDrift: [Int] = []
         let start = ProcessInfo.processInfo.systemUptime
         video.open(song, in: [song], playback: playback)
         let task = Task { @MainActor in
@@ -146,8 +149,13 @@ struct VideoTrial: View {
             if let audio = playback.videoClock(for: id), audio.playing && audio.position > 0 {
                 if result["audio"] == nil { result["audio"] = ms }
                 if let t = result["audio"] as? Int {
-                    if seconds.isFinite && ms - t >= 500 { drift.append(Int(abs(audio.position - seconds) * 1000)) }
-                    if ms - t >= 4000 { break }
+                    let diff = seconds.isFinite ? Int(abs(audio.position - seconds) * 1000) : nil
+                    if let diff, (500...4000).contains(ms - t) { drift.append(diff) }
+                    if let display = result["visible"] as? Int, let motion = result["video"] as? Int {
+                        let since = ms - max(t, max(display, motion))
+                        if let diff, since >= 500 { jointDrift.append(diff) }
+                        if since >= 4000 { break }
+                    }
                 }
             }
             try await Task.sleep(for: .milliseconds(10))
@@ -159,6 +167,12 @@ struct VideoTrial: View {
             drift.sort()
             result["median"] = drift[drift.count / 2]
             result["p95"] = drift[drift.count * 95 / 100]
+        }
+        if !jointDrift.isEmpty {
+            jointDrift.sort()
+            result["jointMedian"] = jointDrift[jointDrift.count / 2]
+            result["jointP95"] = jointDrift[jointDrift.count * 95 / 100]
+            result["jointSamples"] = jointDrift.count
         }
         let json = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
         return String(decoding: json, as: UTF8.self)
