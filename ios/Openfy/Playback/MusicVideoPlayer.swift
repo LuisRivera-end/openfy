@@ -54,6 +54,10 @@ final class MusicVideoPlayer: ObservableObject {
 
     func prepareSelection(_ id: String) {
         fallbackID = nil
+        if id.hasPrefix("lab0000000") {
+            if !benchmarkOriginal { fallbackID = id }
+            return
+        }
         guard clipID == id, case let .stream(cellular) = access, expectsStage,
               !ScreenshotFixtures.active else { return }
         // Do not cancel an evaluation in flight: that would discard the shared JavaScriptCore VM.
@@ -369,6 +373,32 @@ final class MusicVideoRenderer: ObservableObject {
 
     private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
         -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        if id.hasPrefix("lab0000000"), let url = Bundle.main.url(forResource: "ScreenshotVideo", withExtension: "mp4"),
+           let bytes = try? Data(contentsOf: url) {
+            let delay = low ? 300 : (id.hasSuffix("1") ? 500 : (id.hasSuffix("2") ? 4000 : 9500))
+            let baseline = benchmarkOriginal
+            let loader = YouTubeResourceLoader { _ in
+                let resolve: YouTubeAudioStream.Resolver = { _, _ in
+                    try await Task.sleep(for: .milliseconds(delay))
+                    return ResolvedAudio(url: "https://fixture.googlevideo.com/picture", mime: "video/mp4",
+                                         bytes: Int64(bytes.count), expires: 0, resource: id)
+                }
+                if baseline {
+                    return YouTubeAudioStream(videoId: id, resolve: resolve, fetch: { _, range in
+                        bytes.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+                    })
+                }
+                return YouTubeAudioStream(videoId: id, resolve: resolve, videoChunks: { _, range in
+                    AsyncThrowingStream { continuation in
+                        continuation.yield(bytes.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)))
+                        continuation.finish()
+                    }
+                })
+            }
+            let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
+            asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+            return (AVPlayerItem(asset: asset), loader)
+        }
         if benchmarkOriginal {
             let transport = cellular ? BaselineRangeTransport.mobile : BaselineRangeTransport.wifi
             let loader = YouTubeResourceLoader { _ in

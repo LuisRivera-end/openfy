@@ -13,6 +13,7 @@ struct VideoTrial: View {
     @State private var displaying = false
     @State private var finished = false
     @State private var round = 0
+    @State private var control = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -27,8 +28,15 @@ struct VideoTrial: View {
                 Button("Medir vídeos") {
                     results = []
                     finished = false
+                    control = false
                     work = Task { @MainActor in await start() }
                 }.accessibilityIdentifier("trial.start")
+                Button("Medir control local") {
+                    results = []
+                    finished = false
+                    control = true
+                    work = Task { @MainActor in await start() }
+                }.accessibilityIdentifier("trial.control")
                 Button("Cerrar") { dismiss() }.accessibilityIdentifier("trial.close")
             } else {
                 Button("Detener") { work?.cancel() }
@@ -68,7 +76,7 @@ struct VideoTrial: View {
         }
         let baseline = makeCatalog()
         let optimized = makeCatalog()
-        let ids = ["4NRXx6U8ABQ", "kJQP7kiw5Fk", "JGwWNGJdvx8"]
+        let ids = control ? ["lab00000001", "lab00000002", "lab00000003"] : ["kJQP7kiw5Fk", "JGwWNGJdvx8", "4NRXx6U8ABQ"]
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
         do {
@@ -91,6 +99,22 @@ struct VideoTrial: View {
         } catch { status = Task.isCancelled ? "Prueba detenida" : "Se requiere Wi-Fi sin ahorro de datos." }
     }
 
+    private func recording(seconds: Int) throws -> Data {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100,
+                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128000
+            ])
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100), let data = buffer.floatChannelData else { throw URLError(.unknown) }
+            buffer.frameLength = buffer.frameCapacity
+            data[0].update(repeating: 0, count: 44100)
+            for _ in 0..<seconds { try file.write(from: buffer) }
+        }
+        return try Data(contentsOf: url)
+    }
+
     private func measure(id: String, catalog: Catalog, original: Bool, access: VideoAccessProbe) async throws -> String {
         let key = "openfy.timing.\(UUID())"
         guard let defaults = UserDefaults(suiteName: key) else { throw URLError(.unknown) }
@@ -102,7 +126,18 @@ struct VideoTrial: View {
         }
         guard video.access == .stream(cellular: false) else { throw URLError(.notConnectedToInternet) }
         video.benchmarkOriginal = original
-        let playback = PlaybackController(loader: YouTubeResourceLoader(catalog: catalog), store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
+        let audioLoader: YouTubeResourceLoader
+        if control {
+            let audio = try recording(seconds: 16)
+            audioLoader = YouTubeResourceLoader { key in
+                YouTubeAudioStream(videoId: key, resolve: { _, _ in
+                    try await Task.sleep(for: .milliseconds(100))
+                    return ResolvedAudio(url: "https://fixture.googlevideo.com/audio", mime: "audio/mp4",
+                                         bytes: Int64(audio.count), expires: 0, resource: key)
+                }, fetch: { _, range in audio.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) })
+            }
+        } else { audioLoader = YouTubeResourceLoader(catalog: catalog) }
+        let playback = PlaybackController(loader: audioLoader, store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
         playback.muteForTrial()
         let renderer = MusicVideoRenderer()
         renderer.benchmarkOriginal = original
@@ -110,7 +145,7 @@ struct VideoTrial: View {
         layer = renderer.layer
         try await Task.sleep(for: .milliseconds(150))
         let song = YouTubeSong(videoId: id, title: "Timing", artists: ["Openfy"], duration: 240, videoType: "OMV")
-        var result: [String: Any] = ["id": id, "local": false, "baseline": original]
+        var result: [String: Any] = ["id": id, "local": control, "baseline": original]
         var drift: [Int] = []
         var jointDrift: [Int] = []
         let start = ProcessInfo.processInfo.systemUptime
@@ -149,7 +184,8 @@ struct VideoTrial: View {
             }
             try await Task.sleep(for: .milliseconds(10))
         }
-        result["provider"] = await access.result
+        let code = await access.result
+        result["provider"] = control ? "local" : code
         result["fallbackAvailable"] = video.fallbackID == id
         result["fallbackStarted"] = renderer.attemptedForTrial
         result["fallbackUsed"] = renderer.usedFallback
