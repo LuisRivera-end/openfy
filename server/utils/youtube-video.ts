@@ -3,7 +3,7 @@ import { matchMusicVideo } from '../../shared/utils/music-video'
 import { allYouTubeArtistVideos, searchYouTubeArtists } from './youtube-catalog'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 import { validArtistId } from './music-normalize'
-import { validateAudioUrl, validVideoId, youtubeSession, type ResolvedAudio } from './youtube-music'
+import { playbackInfo, validateAudioUrl, validVideoId, youtubeSession, type AudioFormat, type ResolvedAudio } from './youtube-music'
 
 export type VideoQuality = 1080 | 360
 export const musicVideosEnabled = () => process.env.OPENFY_MUSIC_VIDEO !== 'off'
@@ -23,7 +23,7 @@ export function chooseVideoFormat(formats: VideoFormat[], quality: VideoQuality)
 const videoStreams = new Map<string, ResolvedAudio & { height: number }>()
 const videoResolving = new Map<string, Promise<ResolvedAudio & { height: number }>>()
 /** Muted video-only rendition of a music video. Like audio, never written to disk. */
-export async function resolveYouTubeVideo(videoId: string, quality: VideoQuality, renew = false): Promise<ResolvedAudio & { height: number }> {
+export async function resolveYouTubeVideo(videoId: string, quality: VideoQuality, renew = false, direct = false): Promise<ResolvedAudio & { height: number }> {
   if (!validVideoId(videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador del vídeo no es válido.', 400)
   const key = `${videoId}:${quality}`
   if (renew) videoStreams.delete(key)
@@ -32,15 +32,24 @@ export async function resolveYouTubeVideo(videoId: string, quality: VideoQuality
   if (videoResolving.has(key)) return videoResolving.get(key)!
   const pending = (async () => {
     try {
-      const client = await youtubeSession(true)
-      const info = await client.getBasicInfo(videoId, { client: 'VISIONOS' })
+      const client = await youtubeSession(!direct)
+      const info = await playbackInfo(client, videoId, renew)
       if (info.playability_status?.status !== 'OK') throw new MusicProviderError('UNAVAILABLE', 'Este vídeo no está disponible.', 422,
         { providerStatus: info.playability_status?.status || 'UNKNOWN', reason: info.playability_status?.reason || '' })
       const format = chooseVideoFormat((info.streaming_data?.adaptive_formats || []) as unknown as VideoFormat[], quality)
-      const url = validateAudioUrl(await format.decipher(client.session.player))
+      // Android can avoid loading the player script when the SDK supplies both complete URLs.
+      const raw = format as VideoFormat & AudioFormat
+      if (direct && (!raw.url || raw.signature_cipher || raw.cipher || raw.drm_track_type || raw.drm_families?.length)) {
+        throw new MusicProviderError('UNSUPPORTED_FORMAT', 'El vídeo requiere el reproductor de YouTube.', 422)
+      }
+      const url = validateAudioUrl(direct ? raw.url! : await format.decipher(client.session.player))
+      const bytes = format.content_length || Number(url.searchParams.get('clen')) || null
+      if (direct && (!bytes || !Number.isSafeInteger(bytes) || bytes < 0)) {
+        throw new MusicProviderError('UNSUPPORTED_FORMAT', 'El vídeo no incluye su tamaño.', 422)
+      }
       const expiry = Number(url.searchParams.get('expire')) * 1000
       const resolved = { url: url.href, mime: format.mime_type, height: format.height!,
-        bytes: format.content_length || Number(url.searchParams.get('clen')) || null,
+        bytes,
         expires: Math.min(Number.isFinite(expiry) && expiry > Date.now() ? expiry - 60000 : Date.now() + 60000, Date.now() + 5 * 60000) }
       if (videoStreams.size >= 100) videoStreams.delete(videoStreams.keys().next().value!)
       videoStreams.set(key, resolved)

@@ -119,11 +119,20 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) OPENFY_VIDEO_PERF' \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
             CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun xcresulttool export attachments --path ios/build/TestResults.xcresult --output-path ios/build/video-perf
+          node -e '
+            const fs = require("fs"), dir = "ios/build/video-perf/";
+            for (const test of JSON.parse(fs.readFileSync(dir+"manifest.json","utf8"))) for (const a of test.attachments || []) {
+              if ((a.suggestedHumanReadableName || "").includes("video-perf-")) {
+                const record = JSON.parse(fs.readFileSync(dir+a.exportedFileName,"utf8"));
+                console.log("VIDEO_TIMING "+JSON.stringify(record));
+              }
+            }'
       - name: Resumen de las pruebas
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs

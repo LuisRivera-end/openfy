@@ -482,3 +482,124 @@ final class MusicVideoContractTests: XCTestCase {
         } catch ProviderError.invalidResponse {}
     }
 }
+
+#if OPENFY_VIDEO_PERF
+// Explicit simulator measurement only. No signed URLs, response bodies or user library data in results.
+private actor VideoAccessProbe {
+    private(set) var result = "noResponse"
+    func observe(_ response: String) {
+        guard let outer = try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any],
+              let encoded = outer["base64"] as? String, let bytes = Data(base64Encoded: encoded),
+              let body = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let playability = body["playabilityStatus"] as? [String: Any],
+              let code = playability["status"] as? String else { return }
+        result = ["OK", "LOGIN_REQUIRED", "ERROR", "UNPLAYABLE", "AGE_CHECK_REQUIRED"].contains(code) ? code : "other"
+    }
+    func reset() { result = "noResponse" }
+}
+
+extension MusicVideoContractTests {
+    @MainActor
+    func testYouTubeVideoTiming() async throws {
+        let access = VideoAccessProbe()
+        let catalog = Catalog(runtime: ProviderRuntime(http: { request in
+            let response = try await ProviderHTTP.shared.perform(request)
+            if request.contains("/player") { await access.observe(response) }
+            return response
+        }))
+        for id in ["4NRXx6U8ABQ", "kJQP7kiw5Fk", "JGwWNGJdvx8"] {
+            await access.reset()
+            try await measureClip(id: id, catalog: catalog, local: false, access: access)
+            if await access.result == "LOGIN_REQUIRED" { break }
+        }
+    }
+
+    @MainActor
+    func testControlledVideoTiming() async throws {
+        let access = VideoAccessProbe()
+        for id in ["lab00000001", "lab00000002", "lab00000003"] {
+            try await measureClip(id: id, catalog: fixtureCatalog(), local: true, access: access)
+        }
+    }
+
+    @MainActor
+    private func measureClip(id: String, catalog: Catalog, local: Bool, access: VideoAccessProbe) async throws {
+        let key = "openfy.timing.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let video = MusicVideoPlayer(catalog: catalog, defaults: defaults, network: .unrestricted)
+        let loader: YouTubeResourceLoader
+        let url: URL?
+        if local {
+            let data = try recording(seconds: 10)
+            loader = YouTubeResourceLoader { key in
+                YouTubeAudioStream(videoId: key, resolve: { _, _ in
+                    try await Task.sleep(for: .milliseconds(100))
+                    return ResolvedAudio(url: "https://fixture.googlevideo.com/audio", mime: "audio/mp4",
+                                         bytes: Int64(data.count), expires: 0, resource: key)
+                }, fetch: { _, range in data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) })
+            }
+            url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ScreenshotVideo", withExtension: "mp4"))
+        } else {
+            loader = YouTubeResourceLoader(catalog: catalog)
+            url = nil
+        }
+        let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
+        let renderer = MusicVideoRenderer(localClip: url)
+        let picture = try XCTUnwrap(renderer.layer.player)
+        let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        renderer.layer.frame = surface.bounds
+        surface.layer.addSublayer(renderer.layer)
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(surface)
+        let song = YouTubeSong(videoId: id, title: "Timing", artists: ["Openfy"], duration: local ? 10 : 240, videoType: "OMV")
+        var result: [String: Any] = ["id": id, "local": local]
+        var drift: [Int] = []
+        let start = ProcessInfo.processInfo.systemUptime
+        video.open(song, in: [song], playback: playback)
+        let task = Task { @MainActor in
+            if local { try? await Task.sleep(for: .milliseconds(400)) }
+            guard !Task.isCancelled else { return }
+            await renderer.run(id: id, cellular: false, video: video, playback: playback)
+        }
+        defer { task.cancel(); renderer.stop(); playback.pause(); surface.removeFromSuperview() }
+        var previous = playback.status
+        while true {
+            let ms = Int(1000 * (ProcessInfo.processInfo.systemUptime - start))
+            if ms >= (local ? 8500 : 15000) { break }
+            if playback.status != previous {
+                previous = playback.status
+                renderer.synchronize(playback)
+            }
+            if case .failed = playback.status { result["audioFailure"] = true; break }
+            if video.stage == .failed { result["videoFailure"] = true; break }
+            let seconds = picture.currentTime().seconds
+            if renderer.layer.isReadyForDisplay && result["frame"] == nil { result["frame"] = ms }
+            if renderer.state == .displaying && result["visible"] == nil { result["visible"] = ms }
+            if picture.timeControlStatus == .playing && seconds > 0 && result["video"] == nil { result["video"] = ms }
+            if let audio = playback.videoClock(for: id), audio.playing && audio.position > 0 {
+                if result["audio"] == nil { result["audio"] = ms }
+                if let t = result["audio"] as? Int {
+                    if seconds.isFinite && ms - t >= 500 { drift.append(Int(abs(audio.position - seconds) * 1000)) }
+                    if ms - t >= 4000 { break }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let code = await access.result
+        result["provider"] = local ? "local" : code
+        result["duration"] = Int(1000 * (ProcessInfo.processInfo.systemUptime - start))
+        result["samples"] = drift.count
+        if !drift.isEmpty {
+            drift.sort()
+            result["median"] = drift[drift.count / 2]
+            result["p95"] = drift[drift.count * 95 / 100]
+        }
+        let json = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+        let report = XCTAttachment(string: String(decoding: json, as: UTF8.self))
+        report.name = "video-perf-\(id)"
+        report.lifetime = .keepAlways
+        add(report)
+    }
+}
+#endif
+
