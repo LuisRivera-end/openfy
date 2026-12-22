@@ -499,9 +499,13 @@ final class MusicVideoRenderer: ObservableObject {
                 return
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
+                let denied = loader?.accessFailure(for: id) != nil
                 clear()
                 state = .loading
-                if attempt == MusicVideoSync.retries { video.failedPlayback(of: id) }
+                if denied || attempt == MusicVideoSync.retries {
+                    video.failedPlayback(of: id)
+                    return
+                }
             }
         }
     }

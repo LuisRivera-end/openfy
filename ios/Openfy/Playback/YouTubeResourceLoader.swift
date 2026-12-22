@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 enum AudioStreamError: LocalizedError, Equatable {
     case resolveFailed
+    case verificationRequired
+    case loginRequired
+    case rateLimited
     case renewFailed
     case formatChanged
     case missingLength
@@ -14,6 +17,9 @@ enum AudioStreamError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        case .verificationRequired: "YouTube pide verificar el acceso. Puedes escuchar tus descargas mientras tanto."
+        case .loginRequired: "YouTube pide iniciar sesión para reproducir este contenido. Tus descargas siguen disponibles."
+        case .rateLimited: "YouTube ha limitado las solicitudes. Espera un poco antes de volver a intentarlo."
         case .resolveFailed: "No se pudo resolver el audio de YouTube"
         case .renewFailed: "No se pudo renovar el audio"
         // An identity change (resource = id:itag:lmt:bytes:mime) uses the same message as a
@@ -49,6 +55,9 @@ final class YouTubeAudioStream: @unchecked Sendable {
     let trace: AudioStartupTrace?
     private var header: Data?
     private var audio: ResolvedAudio?
+    private var renewing: Task<ResolvedAudio, Error>?
+    private var denial: AudioStreamError?
+    var accessFailure: AudioStreamError? { lock.withLock { denial } }
     private var opening: Task<ResolvedAudio, Error>?
 
     init(videoId: String, trace: AudioStartupTrace? = nil, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
@@ -70,6 +79,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
     /// Resolves the stream once; later calls reuse it (renewals replace it).
     /// Concurrent loading requests (content info + data) share one resolution.
     func open() async throws -> ResolvedAudio {
+        if let denial = accessFailure { throw denial }
         if let audio = current { return audio }
         let task: Task<ResolvedAudio, Error> = lock.withLock {
             if let audio { return Task { audio } }
@@ -147,13 +157,14 @@ final class YouTubeAudioStream: @unchecked Sendable {
             // Once a full part has succeeded, overlap just the next two requested ranges.
             // Structured cancellation drains the sibling before any same-byte renewal.
             let pair = startup && !overlapped && !renewed && position - offset >= Self.partSize && upper < end
+            guard let source = current, let url = URL(string: source.url) else { throw AudioStreamError.resolveFailed }
             var fetching = true
             do {
                 if pair {
                     overlapped = true
                     let next = upper..<(upper + min(end - upper, Self.partSize))
-                    async let following = fetchPart(next, read: readID)
-                    let first = try await fetchPart(range, read: readID)
+                    async let following = fetchPart(next, url: url, read: readID)
+                    let first = try await fetchPart(range, url: url, read: readID)
                     fetching = false
                     try send(first)
                     fetching = true
@@ -161,7 +172,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
                     fetching = false
                     try send(second)
                 } else {
-                    let part = try await fetchPart(range, read: readID)
+                    let part = try await fetchPart(range, url: url, read: readID)
                     fetching = false
                     if probe {
                         lock.withLock { header = part.bytes }
@@ -173,10 +184,11 @@ final class YouTubeAudioStream: @unchecked Sendable {
             } catch {
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 guard fetching, !renewed else { throw error }
+                if case AudioStreamError.badStatus(429) = error { throw recordDenial(.rateLimited) }
                 renewed = true
                 let renewal = trace?.beginRenewal(read: readID, offset: position)
                 do {
-                    try await renew()
+                    try await renew(after: source.url)
                     if let renewal { trace?.endRenewal(renewal, success: true) }
                 } catch {
                     if let renewal { trace?.endRenewal(renewal, success: false) }
@@ -224,6 +236,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
                 guard attempt < delays.count else { throw error }
                 let expired: Bool
                 switch error {
+                case AudioStreamError.badStatus(429): throw recordDenial(.rateLimited)
                 case let AudioStreamError.badStatus(status):
                     expired = [401, 403, 410].contains(status)
                     guard expired ? !renewed : (status == 408 || (500...599).contains(status)) else { throw error }
@@ -235,7 +248,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
                 default: throw error
                 }
                 if !renewed && (expired || attempt >= 1) {
-                    try await renew()
+                    try await renew(after: audio.url)
                     renewed = true
                 }
                 if !expired { try await Task.sleep(for: .milliseconds(delays[attempt])) }
@@ -244,9 +257,8 @@ final class YouTubeAudioStream: @unchecked Sendable {
         throw AudioStreamError.truncated
     }
 
-    private func fetchPart(_ range: Range<Int64>, read: Int) async throws -> Part {
+    private func fetchPart(_ range: Range<Int64>, url: URL, read: Int) async throws -> Part {
         try Task.checkCancellation()
-        guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
         let id = trace?.beginBlock(range, read: read)
         do {
             guard case .buffered(let fetch) = transport else { throw AudioStreamError.formatChanged }
@@ -260,16 +272,38 @@ final class YouTubeAudioStream: @unchecked Sendable {
         }
     }
 
-    private func renew() async throws {
-        guard let prior = current else { throw AudioStreamError.renewFailed }
+    /// HLS, analysis and AVFoundation may hit the same expired URL concurrently.
+    /// A late failure of an old request must not invalidate a newer signed URL.
+    private func renew(after failedURL: String) async throws {
+        let task: Task<ResolvedAudio, Error>? = try lock.withLock {
+            guard let prior = audio else { throw AudioStreamError.renewFailed }
+            guard prior.url == failedURL else { return nil }
+            if let denial { throw denial }
+            if let renewing { return renewing }
+            let created = Task { [self] in try await replacement(for: prior) }
+            renewing = created
+            return created
+        }
+        guard let task else { return }
+        defer { lock.withLock { if renewing == task { renewing = nil } } }
+        let replacement = try await task.value
+        lock.withLock { if renewing == task { audio = replacement } }
+    }
+
+    private func replacement(for prior: ResolvedAudio) async throws -> ResolvedAudio {
         let replacement = try await resolve(renew: true)
         guard replacement.bytes == prior.bytes, replacement.mime == prior.mime else { throw AudioStreamError.formatChanged }
         // Same rule as AudioResource.requireSame with bytes already delivered: both identities known and equal.
         guard let before = prior.resource, let after = replacement.resource, !before.isEmpty, before == after else {
             throw AudioStreamError.formatChanged
         }
-        lock.withLock { audio = replacement }
         if !replacement.mime.hasPrefix("video/") { await AudioEffects.shared.cache(replacement.loudnessDb, for: videoId) }
+        return replacement
+    }
+
+    private func recordDenial(_ failure: AudioStreamError) -> AudioStreamError {
+        lock.withLock { denial = failure }
+        return failure
     }
 
     private func resolve(renew: Bool) async throws -> ResolvedAudio {
@@ -277,6 +311,11 @@ final class YouTubeAudioStream: @unchecked Sendable {
             return try await resolver(videoId, renew)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let ProviderError.provider(code, _, status) {
+            if code == "HUMAN_CHECK" { throw recordDenial(.verificationRequired) }
+            if code == "LOGIN_REQUIRED" { throw recordDenial(.loginRequired) }
+            if status == 429 { throw recordDenial(.rateLimited) }
+            throw AudioStreamError.resolveFailed
         } catch {
             throw AudioStreamError.resolveFailed
         }
@@ -341,6 +380,17 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// Drops cached streams other than `keep` (signed URLs of songs no longer queued).
     func retain(only keep: Set<String>) {
         lock.withLock { streams = streams.filter { keep.contains($0.key) } }
+    }
+
+    func accessFailure(for videoId: String) -> AudioStreamError? {
+        lock.withLock { streams[videoId]?.accessFailure }
+    }
+
+    /// A new playback item may try again. Pending requests keep their old denial.
+    func beginPlayback(for videoId: String) {
+        lock.withLock {
+            if streams[videoId]?.accessFailure != nil { streams[videoId] = nil }
+        }
     }
 
     /// Returns or creates the shared `YouTubeAudioStream` for `videoId` so in-memory analysis

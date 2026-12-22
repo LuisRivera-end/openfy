@@ -985,6 +985,7 @@ final class PlaybackController: ObservableObject {
             return AVURLAsset(url: url)
         }
         guard !track.isLocal, !track.videoId.isEmpty else { return nil }
+        loader.beginPlayback(for: track.videoId)
         let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return asset
@@ -1241,7 +1242,8 @@ final class PlaybackController: ObservableObject {
         }
         cancelTransitionAndPreload()
         activeDeck.pause()
-        status = .failed(message ?? "No se pudo reproducir «\(track.title)». Reintenta.")
+        let denial = track.isLocal || localAudioURL(for: track) != nil ? nil : loader.accessFailure(for: track.videoId)
+        status = .failed(message ?? denial?.errorDescription ?? "No se pudo reproducir «\(track.title)». Reintenta.")
         refreshNowPlaying()
     }
 
