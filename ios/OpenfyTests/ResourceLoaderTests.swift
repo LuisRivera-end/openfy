@@ -50,6 +50,76 @@ final class ResourceLoaderTests: XCTestCase {
 
     private let mib: Int64 = 1 << 20
 
+    private actor VideoServer {
+        var ranges: [Range<Int64>] = []
+        var renewals = 0
+        var requests = 0
+        let failure: AudioStreamError?
+        let changed: Bool
+
+        init(failure: AudioStreamError? = nil, changed: Bool = false) {
+            self.failure = failure
+            self.changed = changed
+        }
+
+        func resolve(_ renew: Bool) -> ResolvedAudio {
+            if renew { renewals += 1 }
+            return ResolvedAudio(url: "https://fixture.googlevideo.com/video", mime: "video/mp4",
+                                 bytes: 65536, expires: 0, resource: renew && changed ? "different" : "same")
+        }
+
+        func fetch(_ range: Range<Int64>) throws -> Data {
+            ranges.append(range)
+            requests += 1
+            if let failure { throw failure }
+            let n = requests <= 2 ? 7 : range.count
+            return Data((0..<n).map { UInt8(truncatingIfNeeded: Int(range.lowerBound) + $0) })
+        }
+    }
+
+    private func videoStream(_ server: VideoServer) -> YouTubeAudioStream {
+        YouTubeAudioStream(videoId: "abcdefghijk", resolve: { _, renew in await server.resolve(renew) },
+                           fetch: { _, range in try await server.fetch(range) })
+    }
+
+    func testVideoResumesAfterTwoShortBodiesWithoutReplayingBytes() async throws {
+        let server = VideoServer()
+        var received = Data()
+        try await videoStream(server).read(from: 10, length: 32, playback: true) { received.append($0) }
+        XCTAssertEqual(received, Data((10..<42).map { UInt8($0) }))
+        let ranges = await server.ranges
+        let renewals = await server.renewals
+        XCTAssertEqual(ranges, [10..<42, 17..<42, 24..<42])
+        XCTAssertEqual(renewals, 1)
+    }
+
+    func testVideoHeaderProbeReusesValidatedPrefix() async throws {
+        let server = VideoServer()
+        let stream = videoStream(server)
+        var received = Data()
+        try await stream.read(from: 0, length: 2, playback: true) { received.append($0) }
+        try await stream.read(from: 0, length: 4, playback: true) { received.append($0) }
+        let ranges = await server.ranges
+        XCTAssertEqual(ranges, [0..<32768, 7..<32768, 14..<32768])
+        XCTAssertEqual(received, Data([0, 1, 0, 1, 2, 3]))
+    }
+
+    func testVideoBoundsRetriesAndRejectsChangedOrDeniedResources() async throws {
+        for (status, changed, count) in [(503, false, 5), (403, false, 2), (403, true, 1), (429, false, 1)] {
+            let server = VideoServer(failure: .badStatus(status), changed: changed)
+            do {
+                try await videoStream(server).read(from: 0, length: 100) { _ in XCTFail("Unexpected data") }
+                XCTFail("Invalid video accepted")
+            } catch let error as AudioStreamError {
+                XCTAssertEqual(error, changed ? .formatChanged : .badStatus(status))
+            }
+            let requests = await server.requests
+            let renewals = await server.renewals
+            XCTAssertEqual(requests, count)
+            XCTAssertEqual(renewals, status == 429 ? 0 : 1)
+        }
+    }
+
     func testReadsInPartsOfAtMostOneMiB() async throws {
         let total = mib * 5 / 2
         let server = FakeServer(bytes: total)

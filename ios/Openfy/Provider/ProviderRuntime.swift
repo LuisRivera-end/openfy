@@ -51,7 +51,7 @@ final class ProviderRuntime: @unchecked Sendable {
     static let allowedMethods: Set<String> = [
         "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
         "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch", "recognizeMatch",
-        "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
+        "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo", "prepareVideo",
     ]
     static let musicVideoTimeout: TimeInterval = 15
 

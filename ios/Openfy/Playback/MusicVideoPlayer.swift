@@ -23,6 +23,41 @@ final class MusicVideoPlayer: ObservableObject {
     private var failed = Set<String>()
     private var requests: [String: Task<Void, Never>] = [:]
     private var selection: Task<Void, Never>?
+    private var warmedSession = false
+    private(set) weak var renderer: MusicVideoRenderer?
+    private(set) var expectsStage = false
+
+    func warmSession() async {
+        guard !warmedSession, !ScreenshotFixtures.active, access == .stream(cellular: false),
+              playback?.isPlaying != true else { return }
+        warmedSession = true
+        // A disappearing search view must not tear down the VM during a tap.
+        let warmup = Task { [streamCatalog] in try await streamCatalog.runtime.call("prepareVideo", timeout: 5) }
+        do { _ = try await warmup.value }
+        catch { warmedSession = false }
+    }
+
+    func attach(_ stage: MusicVideoRenderer) {
+        renderer = stage
+        expectsStage = true
+    }
+
+    func detach(_ stage: MusicVideoRenderer) {
+        guard renderer === stage else { return }
+        renderer = nil
+        expectsStage = false
+    }
+
+    func prepareSelection(_ id: String) {
+        guard clipID == id, case let .stream(cellular) = access, expectsStage,
+              !ScreenshotFixtures.active else { return }
+        // Do not cancel an evaluation in flight: that would discard the shared JavaScriptCore VM.
+        Task { @MainActor [weak self] in
+            guard let self, self.clipID == id, self.access == .stream(cellular: cellular) else { return }
+            _ = try? await self.streamCatalog.runtime.call("prepareVideo",
+                params: ["id": id, "quality": cellular ? 360 : 1080], timeout: Catalog.resolveTimeout)
+        }
+    }
     private weak var playback: PlaybackController?
     private let monitor = NWPathMonitor()
     private let defaults: UserDefaults
@@ -88,12 +123,14 @@ final class MusicVideoPlayer: ObservableObject {
     func startQueue(videoMode: Bool) {
         selection?.cancel()
         isEnabled = videoMode
+        expectsStage = videoMode
         stage = .song
     }
 
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
+        expectsStage = enabled
         reconcile(explicit: true)
     }
 
@@ -259,6 +296,18 @@ final class MusicVideoRenderer: ObservableObject {
     private var lastSeek: ContinuousClock.Instant?
     private var seeking = false
     private var updateAfterSeek = false
+    private weak var owner: MusicVideoPlayer?
+    private var aligned = false
+
+    func ready(for id: String) -> Bool {
+        aligned && clipID == id && !seeking && deck.currentItem?.status == .readyToPlay && layer.isReadyForDisplay
+    }
+
+    func beginTogether(id: String, rate: Float) {
+        guard ready(for: id) else { return }
+        state = .displaying
+        deck.playImmediately(atRate: rate)
+    }
 
     init(localClip: URL? = nil) {
         self.localClip = localClip
@@ -277,11 +326,14 @@ final class MusicVideoRenderer: ObservableObject {
         seeking = false
         updateAfterSeek = false
         clipID = nil
+        aligned = false
         lastSeek = nil
     }
 
     func stop() {
         generation = UUID()
+        owner?.detach(self)
+        owner = nil
         clear()
         state = .loading
     }
@@ -289,7 +341,9 @@ final class MusicVideoRenderer: ObservableObject {
     func run(id: String, cellular: Bool, video: MusicVideoPlayer, playback: PlaybackController) async {
         stop()
         let token = generation
-        defer { if generation == token { clear() } }
+        owner = video
+        video.attach(self)
+        defer { if generation == token { stop() } }
         let catalog = video.streamCatalog
         let fixture = ScreenshotFixtures.active
         let clipURL = localClip ?? (fixture ? Bundle.main.url(forResource: "ScreenshotVideo", withExtension: "mp4") : nil)
@@ -300,7 +354,8 @@ final class MusicVideoRenderer: ObservableObject {
         for attempt in 0...MusicVideoSync.retries {
             do {
                 if attempt > 0 {
-                    try await Task.sleep(for: .milliseconds(MusicVideoSync.retryDelaysMs[attempt - 1]))
+                    let wait = attempt == 1 && playback.waitingForVideo ? 100 : MusicVideoSync.retryDelaysMs[attempt - 1]
+                    try await Task.sleep(for: .milliseconds(wait))
                 }
                 guard generation == token, !Task.isCancelled, video.clipID == id,
                       playback.audibleTrack?.videoId == id else { return }
@@ -330,23 +385,27 @@ final class MusicVideoRenderer: ObservableObject {
                 var started = false
                 while generation == token && !Task.isCancelled {
                     if item.status == .failed { throw AudioStreamError.resolveFailed }
-                    guard playback.videoClock(for: id) != nil else {
+                    guard let clock = playback.videoClock(for: id) else {
                         // Audio preparation and an intentional pause during preparation are
                         // not first-frame failures. The stage may still be dismissed.
                         deadline = ContinuousClock.now.advanced(by: .milliseconds(timeout))
-                        try await Task.sleep(for: .milliseconds(100))
+                        try await Task.sleep(for: .milliseconds(25))
                         continue
                     }
                     if !started, item.status == .readyToPlay {
                         started = true
-                        synchronize(playback, force: true)
+                        // A fresh deck already points at zero. Avoid flushing its first buffered frame.
+                        synchronize(playback, force: clock.position > 0.08)
+                        aligned = true
                     }
                     if started && layer.isReadyForDisplay && !seeking {
-                        state = .displaying
-                        break
+                        if !playback.waitingForVideo {
+                            state = .displaying
+                            break
+                        }
                     }
                     if ContinuousClock.now >= deadline { throw URLError(.timedOut) }
-                    try await Task.sleep(for: .milliseconds(75))
+                    try await Task.sleep(for: .milliseconds(16))
                 }
                 while generation == token && !Task.isCancelled {
                     if item.status == .failed { throw AudioStreamError.truncated }
@@ -371,7 +430,12 @@ final class MusicVideoRenderer: ObservableObject {
             return
         }
         let playing = audio.playing
-        if !playing { deck.pause() }
+        if !playing {
+            // Ignore the short gap before the audio KVO notification following a coordinated start.
+            if playback.status == .loading && state == .displaying && deck.rate > 0 &&
+                deck.currentTime().seconds < audio.position + 0.15 { return }
+            deck.pause()
+        }
         guard !seeking else {
             // Keep the last scrub or pause even when it arrives before an earlier seek completes.
             updateAfterSeek = true
@@ -452,7 +516,7 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
         config.allowsCellularAccess = cellular
         config.allowsExpensiveNetworkAccess = cellular
         config.allowsConstrainedNetworkAccess = false
-        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForRequest = 5
         config.timeoutIntervalForResource = 60
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
@@ -462,7 +526,7 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
         guard range.lowerBound >= 0, !range.isEmpty, range.count <= YouTubeAudioStream.partSize else {
             throw AudioStreamError.positionOutside
         }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
         request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
@@ -484,8 +548,18 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
 
     private func finish(_ task: URLSessionTask, error: Error?) {
         guard let transfer = lock.withLock({ active.removeValue(forKey: task.taskIdentifier) }) else { return }
-        if let error { transfer.continuation.resume(throwing: error) }
-        else { transfer.continuation.resume(with: Result { try transfer.buffer.completedVideoRange() }) }
+        // Only validated 206 responses reach the buffer. Preserve a short body on
+        // connection loss so the stream can resume at the next missing byte.
+        if let error {
+            let code = (error as? URLError)?.code
+            if !transfer.buffer.data.isEmpty && (code == .networkConnectionLost || code == .timedOut) {
+                transfer.continuation.resume(returning: transfer.buffer.data)
+            } else {
+                transfer.continuation.resume(throwing: error)
+            }
+        } else {
+            transfer.continuation.resume(returning: transfer.buffer.data)
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -496,9 +570,17 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         guard let transfer = lock.withLock({ active[dataTask.taskIdentifier] }),
-              let http = response as? HTTPURLResponse, ProviderHTTP.isAllowed(http.url),
-              http.statusCode == 206,
-              http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix(
+              let http = response as? HTTPURLResponse, ProviderHTTP.isAllowed(http.url) else {
+            finish(dataTask, error: AudioStreamError.hostRejected)
+            completionHandler(.cancel)
+            return
+        }
+        guard http.statusCode == 206 else {
+            finish(dataTask, error: AudioStreamError.badStatus(http.statusCode))
+            completionHandler(.cancel)
+            return
+        }
+        guard http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix(
                 "bytes \(transfer.range.lowerBound)-\(transfer.range.upperBound - 1)/"
               ) == true else {
             finish(dataTask, error: AudioStreamError.truncated)

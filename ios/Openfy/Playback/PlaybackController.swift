@@ -297,6 +297,7 @@ final class PlaybackController: ObservableObject {
     private var recovery: BeatmatchRecovery?
     private var indexedOrigin: IndexedAudioOrigin?
     private var playTask: Task<Void, Never>?
+    private(set) var waitingForVideo = false
     private var scheduledStart: (host: Double, hold: Double)?
     private var transitionMetadata: [String: TransitionTrackInput] = [:]
 
@@ -728,6 +729,38 @@ final class PlaybackController: ObservableObject {
     }
 
     private func startPlayback(_ item: AVPlayerItem) {
+        if waitingForVideo, let video = musicVideo, let id = video.clipID, audibleTrack?.videoId == id {
+            playTask = Task { @MainActor [weak self, weak item] in
+                var deadline: ContinuousClock.Instant?
+                while !Task.isCancelled {
+                    guard let self, let item, self.activeDeck.currentItem === item, self.waitingForVideo,
+                          !self.status.isFailure, item.status != .failed else { return }
+                    if !video.expectsStage || video.clipID != id {
+                        self.waitingForVideo = false
+                        self.startPlayback(item)
+                        return
+                    }
+                    if item.status == .readyToPlay {
+                        if deadline == nil { deadline = ContinuousClock.now.advanced(by: .milliseconds(800)) }
+                        if let renderer = video.renderer, renderer.ready(for: id) {
+                            self.waitingForVideo = false
+                            let rate = self.activeDeck.defaultRate
+                            self.activeDeck.playImmediately(atRate: rate)
+                            renderer.beginTogether(id: id, rate: rate)
+                            return
+                        }
+                        if let deadline, ContinuousClock.now >= deadline {
+                            self.waitingForVideo = false
+                            self.startPlayback(item)
+                            return
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(12))
+                }
+            }
+            return
+        }
+        waitingForVideo = false
         if (item.asset as? AVURLAsset)?.url.isFileURL == true {
             activeDeck.playImmediately(atRate: activeDeck.defaultRate)
         } else {
@@ -738,6 +771,7 @@ final class PlaybackController: ObservableObject {
     func pause() {
         recognitionRevision &+= 1
         pauseRevision &+= 1
+        waitingForVideo = false
         playTask?.cancel()
         captureVideoPosition()
         sampleListening(forceFlush: true)
@@ -1013,6 +1047,8 @@ final class PlaybackController: ObservableObject {
     private func loadRecording(_ track: Track, autoplay: Bool) {
         recognitionRevision &+= 1
         requestedAt = autoplay ? Self.hostSeconds : nil
+        waitingForVideo = autoplay && musicVideo?.expectsStage == true && musicVideo?.clipID == track.videoId
+        if waitingForVideo { musicVideo?.prepareSelection(track.videoId) }
         playTask?.cancel()
         indexedOrigin?.stop()
         indexedOrigin = nil
@@ -1074,7 +1110,7 @@ final class PlaybackController: ObservableObject {
     private func install(_ asset: AVURLAsset, track: Track, autoplay: Bool, fallback: AVURLAsset? = nil) {
         needsItem = false
         audioLog.info("Installing audio, local=\(asset.url.isFileURL), prepared=\(asset === self.upcomingFile)")
-        let item = makeItem(asset: asset, track: track, buffer: 30)
+        let item = makeItem(asset: asset, track: track, buffer: waitingForVideo ? 4 : 30)
         activeDeck.volume = 1.0
         activeDeck.defaultRate = 1.0
 
@@ -1182,6 +1218,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func fail(_ track: Track, message: String? = nil) {
+        waitingForVideo = false
         if let musicVideo, musicVideo.clipID == track.videoId {
             let canRestoreSong = counterpart == track
             musicVideo.failedPlayback(of: track.videoId)
@@ -1667,7 +1704,7 @@ final class PlaybackController: ObservableObject {
             status = .loading
         case .paused:
             // pause() already reflected the change and published lock-screen metadata.
-            guard status != .paused else { return }
+            guard !waitingForVideo, status != .paused else { return }
             // A failed AVPlayerItem can publish .paused before its failure observer.
             // Keep the play intent so the fallback starts unless the user paused.
             if counterpart != nil, deck.currentItem?.status == .failed { return }

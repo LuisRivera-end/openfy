@@ -65,7 +65,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             let created = Task { [self] () throws -> ResolvedAudio in
                 let resolved = try await resolve(renew: false)
                 guard let bytes = resolved.bytes, bytes > 0 else { throw AudioStreamError.missingLength }
-                await AudioEffects.shared.cache(resolved.loudnessDb, for: videoId)
+                if !resolved.mime.hasPrefix("video/") { await AudioEffects.shared.cache(resolved.loudnessDb, for: videoId) }
                 return resolved
             }
             opening = created
@@ -86,14 +86,14 @@ final class YouTubeAudioStream: @unchecked Sendable {
 
     private typealias Part = (bytes: Data, id: Int?)
 
-    /// Only the AVPlayer audio path uses the short prefix and bounded overlap.
-    /// Analysis and video keep the original sequential request boundaries.
+    /// Both players reuse a validated header. Only audio overlaps successive full ranges.
     func read(from offset: Int64, length: Int64, playback: Bool = false, deliver: (Data) throws -> Void) async throws {
         let resolved = try await open()
         guard let total = resolved.bytes else { throw AudioStreamError.missingLength }
         guard offset >= 0, offset < total else { throw AudioStreamError.positionOutside }
         let end = offset + min(total - offset, max(0, length))
-        let startup = playback && resolved.mime.hasPrefix("audio/") && offset < Self.partSize
+        let video = resolved.mime.hasPrefix("video/")
+        let startup = playback && (video || resolved.mime.hasPrefix("audio/")) && offset < Self.partSize
         let readID = trace?.beginRead() ?? 0
         var position = offset
         var renewed = false
@@ -117,8 +117,15 @@ final class YouTubeAudioStream: @unchecked Sendable {
         while position < end {
             try Task.checkCancellation()
             let probe = startup && position == 0 && end <= 2
-            let upper = probe ? min(total, Self.headerSize) : position + min(end - position, Self.partSize)
+            let size: Int64 = video && position < 128 * 1024 ? 128 * 1024 : Self.partSize
+            let upper = probe ? min(total, Self.headerSize) : position + min(end - position, size)
             let range = position..<upper
+            if video {
+                let bytes = try await readVideoPart(range)
+                if probe { lock.withLock { header = bytes } }
+                try send((probe ? Data(bytes.prefix(Int(end))) : bytes, nil))
+                continue
+            }
             // Once a full part has succeeded, overlap just the next two requested ranges.
             // Structured cancellation drains the sibling before any same-byte renewal.
             let pair = startup && !overlapped && !renewed && position - offset >= Self.partSize && upper < end
@@ -162,6 +169,47 @@ final class YouTubeAudioStream: @unchecked Sendable {
         }
     }
 
+    /// Keep one bounded retry budget per requested range, even after partial progress.
+    /// Never combine bytes from different encodings or return a partial range to AVFoundation.
+    private func readVideoPart(_ range: Range<Int64>) async throws -> Data {
+        var received = Data()
+        var renewed = false
+        let delays = [50, 100, 200, 400]
+        for attempt in 0...delays.count {
+            try Task.checkCancellation()
+            guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
+            let remaining = (range.lowerBound + Int64(received.count))..<range.upperBound
+            do {
+                let part = try await fetcher(url, remaining)
+                guard part.count <= remaining.count else { throw ProviderHTTPError.tooLarge }
+                received.append(part)
+                if received.count == range.count { return received }
+                throw AudioStreamError.truncated
+            } catch {
+                try Task.checkCancellation()
+                guard attempt < delays.count else { throw error }
+                let expired: Bool
+                switch error {
+                case let AudioStreamError.badStatus(status):
+                    expired = [401, 403, 410].contains(status)
+                    guard expired ? !renewed : (status == 408 || (500...599).contains(status)) else { throw error }
+                case AudioStreamError.truncated:
+                    expired = false
+                case let network as URLError where [.networkConnectionLost, .timedOut, .cannotConnectToHost,
+                                                   .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed].contains(network.code):
+                    expired = false
+                default: throw error
+                }
+                if !renewed && (expired || attempt >= 1) {
+                    try await renew()
+                    renewed = true
+                }
+                if !expired { try await Task.sleep(for: .milliseconds(delays[attempt])) }
+            }
+        }
+        throw AudioStreamError.truncated
+    }
+
     private func fetchPart(_ range: Range<Int64>, read: Int) async throws -> Part {
         try Task.checkCancellation()
         guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
@@ -186,7 +234,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             throw AudioStreamError.formatChanged
         }
         lock.withLock { audio = replacement }
-        await AudioEffects.shared.cache(replacement.loudnessDb, for: videoId)
+        if !replacement.mime.hasPrefix("video/") { await AudioEffects.shared.cache(replacement.loudnessDb, for: videoId) }
     }
 
     private func resolve(renew: Bool) async throws -> ResolvedAudio {

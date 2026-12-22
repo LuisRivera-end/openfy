@@ -423,6 +423,34 @@ final class MusicVideoContractTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testPendingPlaybackCanBePausedAndMissingStageDoesNotBlockAudio() async throws {
+        let suite = "openfy.video.gate.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let video = MusicVideoPlayer(catalog: fixtureCatalog(), defaults: defaults, network: .unrestricted)
+        let data = try recording(seconds: 8)
+        let loader = YouTubeResourceLoader { key in
+            YouTubeAudioStream(videoId: key, resolve: { _, _ in
+                ResolvedAudio(url: "https://fixture.googlevideo.com/audio", mime: "audio/mp4",
+                              bytes: Int64(data.count), expires: 0, resource: key)
+            }, fetch: { _, range in data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) })
+        }
+        let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
+        defer { playback.pause() }
+        video.open(clip, in: [clip], playback: playback)
+        XCTAssertTrue(playback.waitingForVideo)
+        playback.pause()
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertFalse(playback.waitingForVideo)
+        XCTAssertEqual(playback.status, .paused)
+        video.open(clip, in: [clip], playback: playback)
+        try await waitUntil(timeout: .seconds(20)) { playback.status == .playing }
+        XCTAssertFalse(playback.waitingForVideo)
+        let clock = try XCTUnwrap(playback.videoClock(for: clip.videoId))
+        XCTAssertTrue(clock.playing)
+    }
+
     func testVideoRangeRequiresEveryRequestedByte() throws {
         var buffer = ProviderHTTP.BoundedBuffer(limit: 4)
         for chunk in [Data(), Data([1, 2, 3])] {

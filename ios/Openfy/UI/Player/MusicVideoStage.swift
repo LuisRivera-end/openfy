@@ -304,6 +304,7 @@ struct MusicVideoResults: View {
             }
         }
         .task(id: request) { await loadPage() }
+        .task(id: video.access) { await video.warmSession() }
     }
 
     @ViewBuilder
