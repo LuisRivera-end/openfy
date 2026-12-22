@@ -595,6 +595,15 @@
 "No se pudieron actualizar las favoritas." = "No se pudieron actualizar las favoritas.";
 
 "Vídeos" = "Vídeos";
+"Solo audio" = "Solo audio";
+"Cerrar cola" = "Cerrar cola";
+"Cambiar a canción" = "Cambiar a canción";
+"Cambiar a vídeo" = "Cambiar a vídeo";
+"Subtítulos" = "Subtítulos";
+"Pantalla completa" = "Pantalla completa";
+"Salir de pantalla completa" = "Salir de pantalla completa";
+"Cola de reproducción" = "Cola de reproducción";
+"Cargando vídeo" = "Cargando vídeo";
 "search.clearRecent" = "Borrar";
 
 /* Song recognition */

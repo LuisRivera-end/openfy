@@ -4,7 +4,7 @@
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
 
-Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; pendiente de ejecución en CI macOS/Xcode; ver [Tu resumen](../../system/recap.md)).
+El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; pendiente de ejecución en CI macOS/Xcode; ver [Tu resumen](../../system/recap.md)).
 
 ## Arquitectura
 
@@ -18,6 +18,18 @@ Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WK
   - Límite de **16 MiB** por respuesta HTTP.
   - Tiempo máximo de **60 segundos** por llamada al proveedor (**15 segundos** para `resolveMusicVideo` y para resolver el audio de una pista).
   - Conjunto de métodos permitidos idéntico al del proveedor de Android.
+
+### Vídeos musicales
+
+Al tocar **Cambiar a vídeo**, `MusicVideoPlayer` elige la grabación. Si el vídeo tiene un identificador diferente, `PlaybackController` sustituye el audio en el reproductor activo y convierte la posición según las dos duraciones. Al volver a la canción repite la conversión en sentido inverso. Un vídeo oficial abierto desde Buscar o desde el artista ya usa su propio audio. Esas entradas abren la lista de vídeos desde la tarjeta elegida.
+
+- La cola, las favoritas y la sesión de escucha pertenecen a la canción. La duración, la normalización, la barra de progreso y los controles del sistema corresponden a la grabación que suena. Los subtítulos y la posición que se guarda para el próximo arranque se expresan en tiempo de canción.
+- `MusicVideoRenderer` reproduce la imagen H.264 sin sonido. Comprueba cada 250 ms que su identificador coincida con el del audio y corrige el desfase con el reloj de AVPlayer. Al plegar el reproductor o bloquear el teléfono se libera la imagen. Al volver se usa la posición actual del audio.
+- El modo se mantiene al avanzar por la cola. Mientras está activo no se mezclan pistas. Si el emparejamiento automático llega a los 5 segundos o después, se conserva la canción sin mostrar la imagen de otra grabación. La selección manual permite cambiar en cualquier momento.
+- La cola se despliega debajo del vídeo. Las tarjetas se resuelven al aparecer y usan el estado de `music-video-contract.json`. El desplazamiento y las columnas siguen `video-scroll-contract.json`.
+- iOS conserva el consentimiento para datos móviles y respeta el modo de datos reducidos. La imagen usa hasta 1080p en wifi y 360p en redes móviles autorizadas o al reintentar. Si el clip falla definitivamente, se recupera la canción en la posición proporcional y se conserva la pausa. El botón **Reintentar** permite volver a probar ese clip.
+
+Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La [prueba en iPhone](ios-validation.md) cubre la reproducción real con el proveedor y la salida de audio del dispositivo.
 
 ### Biblioteca local, descargas, importación y telemetría
 
@@ -57,7 +69,7 @@ Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WK
   - Menú «…» con favoritas, reproducir a continuación, añadir a la cola, descargar, añadir a lista, compartir, temporizador de apagado y acceso directo al ecualizador.
   - Temporizador de apagado, fondo tomado de la portada, etiqueta «Desde …» con el contexto de reproducción y corrección de la duración duplicada.
   - Escena de mezcla de portadas «Cruce» (`MixCrossSceneView.swift`) durante AutoMix y Crossfade, con los tres modos (**Par**, **Diagonal** y **Apilado**) en vertical y en horizontal, y respeto a «Reducir movimiento» y VoiceOver.
-  - **Orientación:** la aplicación sigue bloqueada en vertical salvo el reproductor ampliado, que puede girar a horizontal (`OrientationLock.swift` y el modificador `.allowsMediaRotation()`). La rotación queda limitada a la zona del reproductor, y la futura sesión de vídeos musicales reutilizará ese mismo bloqueo.
+  - **Orientación:** la aplicación sigue bloqueada en vertical salvo el reproductor ampliado, que puede girar a horizontal (`OrientationLock.swift` y el modificador `.allowsMediaRotation()`). El botón de pantalla completa del videoclip solicita el giro a horizontal. Al salir del vídeo a pantalla completa se puede volver a vertical sin cerrar el reproductor.
 - **Ecualizador de 10 bandas y «Ajustar volumen»:** ecualizador de 10 bandas (32 Hz–16 kHz, ±12 dB, 23 preajustes) y normalización de sonoridad a −16 LUFS (`Playback/AudioEffects*.swift`, `MTAudioProcessingTap`), con medición obtenida de YouTube, de etiquetas ReplayGain o de un escaneo BS.1770 en segundo plano.
 - **Biblioteca:** filtros y orden, gestos de deslizar en filas, opción «Mantener descargada» para descargar automáticamente las canciones nuevas de una lista, sección **Más escuchadas** (7 días, 30 días, Este año y Todo) y migración SQLite `v5-listening-index`.
 - **Buscar:** pestaña «Todo» con «Resultado más relevante», sugerencias mientras escribes (método `searchSuggestions` en `android/provider-js`), búsquedas recientes y aviso «Sin conexión» con «Reintentar».
@@ -82,7 +94,7 @@ Todavía no incluye vídeos musicales. El resumen anual («Tu resumen») usa `WK
 | `ios/Openfy/Spotify/SpotifyImporter.swift` | Importación reanudable desde exportaciones ZIP/JSON de Spotify (`ZIPFoundation`) |
 | `ios/Openfy/Mix/MixScene.swift` | Gemelo Swift del contrato «Cruce» (`mix-scene-contract.json` y `mix-describe-contract.json`, modos Par, Diagonal y Apilado) |
 | `ios/Openfy/UI/MixCrossSceneView.swift` | Escena de mezcla de portadas «Cruce» en `PlayerView` (vertical y horizontal, accesibilidad y «Reducir movimiento») |
-| `ios/Openfy/App/OrientationLock.swift` | Bloqueo de orientación vertical en la app, liberando el giro solo en el reproductor ampliado (y futuros vídeos musicales) |
+| `ios/Openfy/App/OrientationLock.swift` | Bloqueo de orientación vertical en la app, liberando el giro solo en el reproductor ampliado y los vídeos musicales |
 | `ios/Openfy/Mix/StreamMixAnalyzer.swift` | Análisis en memoria de MP4/AAC fragmentado para AutoMix en streaming (sin disco) |
 | `ios/Openfy/Playback/YouTubeResourceLoader.swift` | `AVAssetResourceLoaderDelegate` (`openfy-yt://<videoId>`, bloques ≤ 1 MiB, 1 renovación) |
 | `ios/Openfy/Playback/PlaybackController.swift` | Cola de reproducción, estado, `MixEngine`, telemetría y restauración pausada |
@@ -184,4 +196,4 @@ La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible co
 ## Fases futuras
 
 - Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
-- **Pendiente para fases posteriores:** vídeos musicales, y validación en CI macOS/Xcode y en iPhone físico del reproductor de «Tu resumen» sobre `WKWebView`.
+- **Pendiente para fases posteriores:** validación de vídeos musicales con un iPhone físico y validación en CI macOS/Xcode y en iPhone físico del reproductor de «Tu resumen» sobre `WKWebView`.

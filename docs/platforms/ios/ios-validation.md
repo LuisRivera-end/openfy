@@ -90,6 +90,14 @@ Las capturas del simulador de iOS 26 ya están verificadas por el job **«Captur
 4. **Cristal en iOS 27:** aspecto real del material Liquid Glass en Clásico y Glass sobre hardware con iOS 27 (barra de pestañas flotante, pestaña Buscar y accesorio de mini reproductor).
 5. **Arrastre en la cola con pulsación larga:** reordenar canciones en la cola mediante pulsación larga y arrastre, tanto en orden normal como en modo aleatorio.
 
+## 10. Vídeos musicales en iPhone
+
+1. Iniciar una canción que tenga un videoclip oficial con duración e introducción diferentes. Anotar la compilación, ambas duraciones y la salida de audio utilizada.
+2. Pausar a mitad de canción, tocar **Cambiar a vídeo** y comprobar que se conserva la pausa a mitad del clip. Reanudar y escuchar una parte exclusiva del vídeo. Comprobar la sincronía de la voz con los labios al avanzar, retroceder y volver de segundo plano.
+3. Activar subtítulos, girar, desplegar la cola y regresar. Comprobar que la grabación sigue sonando sin reiniciarse. Bloquear la pantalla, adelantar desde el Centro de control y volver al reproductor.
+4. Volver a canción y verificar la posición proporcional, la cola y una sola entrada de escucha. Repetir con una descarga de la canción original y con AutoMix activado. Verificar que los ajustes de mezcla se conservan.
+5. Abrir un vídeo desde Buscar y desde el artista, pasar al siguiente y después iniciar una cola de canciones. Comprobar el consentimiento con datos móviles y el retorno a la canción tras perder la conexión.
+
 ## Resultado y evidencia
 
 | Comprobación | Resultado / fecha / observación |
