@@ -303,10 +303,25 @@ final class MusicVideoRenderer: ObservableObject {
         aligned && clipID == id && !seeking && deck.currentItem?.status == .readyToPlay && layer.isReadyForDisplay
     }
 
-    func beginTogether(id: String, rate: Float) {
-        guard ready(for: id) else { return }
-        state = .displaying
-        deck.playImmediately(atRate: rate)
+    private var scheduledHost: CMTime?
+
+    func beginTogether(id: String, audio: AVPlayer, rate: Float) {
+        guard ready(for: id), let sound = audio.currentItem, let picture = deck.currentItem else { return }
+        let host = CMClockGetTime(CMClockGetHostTimeClock()) + CMTime(value: 100, timescale: 1000)
+        scheduledHost = host
+        // Two immediate play calls can still start hundreds of milliseconds apart.
+        // AVFoundation requires automatic stall waiting to be off for a host-time start.
+        audio.automaticallyWaitsToMinimizeStalling = false
+        deck.automaticallyWaitsToMinimizeStalling = false
+        let time = audio.currentTime()
+        let anchor = time.isNumeric ? time : CMTime.zero
+        audio.setRate(rate, time: anchor, atHostTime: host)
+        deck.setRate(rate, time: anchor, atHostTime: host)
+        Task { @MainActor [weak audio, weak deck = self.deck, weak sound, weak picture] in
+            try? await Task.sleep(for: .milliseconds(180))
+            if let sound, audio?.currentItem === sound { audio?.automaticallyWaitsToMinimizeStalling = true }
+            if let picture, deck?.currentItem === picture { deck?.automaticallyWaitsToMinimizeStalling = true }
+        }
     }
 
     init(localClip: URL? = nil) {
@@ -327,6 +342,8 @@ final class MusicVideoRenderer: ObservableObject {
         updateAfterSeek = false
         clipID = nil
         aligned = false
+        scheduledHost = nil
+        deck.automaticallyWaitsToMinimizeStalling = true
         lastSeek = nil
     }
 
@@ -400,6 +417,10 @@ final class MusicVideoRenderer: ObservableObject {
                     }
                     if started && layer.isReadyForDisplay && !seeking {
                         if !playback.waitingForVideo {
+                            if let scheduledHost, CMClockGetTime(CMClockGetHostTimeClock()) < scheduledHost {
+                                try await Task.sleep(for: .milliseconds(8))
+                                continue
+                            }
                             state = .displaying
                             break
                         }
@@ -428,6 +449,12 @@ final class MusicVideoRenderer: ObservableObject {
         guard let clipID, let audio = playback.videoClock(for: clipID) else {
             deck.pause()
             return
+        }
+        if let scheduledHost {
+            // A status observation can arrive before the common target time.
+            if !force, playback.status != .paused,
+               CMClockGetTime(CMClockGetHostTimeClock()) < scheduledHost { return }
+            self.scheduledHost = nil
         }
         let playing = audio.playing
         if !playing {

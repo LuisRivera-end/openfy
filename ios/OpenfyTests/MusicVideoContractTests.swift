@@ -451,6 +451,11 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertTrue(clock.playing)
     }
 
+    func testVideoWaitUsesFrameBudgetOnlyWhileAttached() {
+        XCTAssertEqual(MusicVideoSync.startWaitMs(attached: false), 800)
+        XCTAssertEqual(MusicVideoSync.startWaitMs(attached: true), MusicVideoSync.firstFrameTimeoutMs)
+    }
+
     func testVideoRangeRequiresEveryRequestedByte() throws {
         var buffer = ProviderHTTP.BoundedBuffer(limit: 4)
         for chunk in [Data(), Data([1, 2, 3])] {

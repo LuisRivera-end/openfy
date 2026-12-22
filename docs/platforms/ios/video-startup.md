@@ -4,7 +4,7 @@ Al entrar en una lista de vídeos con una red sin restricciones y sin reproducci
 
 ## Arranque
 
-`PlaybackController` conserva el audio y `MusicVideoRenderer` usa un segundo `AVPlayer` mudo. Al abrir una selección, la portada cubre el vídeo hasta que el reproductor de audio esté listo y haya una imagen disponible en `AVPlayerLayer`. Si ambas pistas están listas, el controlador da las dos órdenes de reproducción en el mismo turno del hilo principal. La espera del audio termina como máximo 800 ms después de que su elemento alcance `readyToPlay`. Ese límite excluye la resolución de YouTube y la preparación de audio. Una pausa cancela el arranque pendiente. Cerrar la superficie permite que la canción siga sonando.
+`PlaybackController` conserva el audio y `MusicVideoRenderer` usa un segundo `AVPlayer` mudo. Al abrir una selección, la portada cubre el vídeo hasta que el reproductor de audio esté listo y haya una imagen disponible en `AVPlayerLayer`. El audio se precarga mientras llega la imagen. Con ambas pistas listas, el controlador programa los dos reproductores en el mismo instante del reloj del dispositivo, con 100 ms de margen para iniciar la reproducción. La espera del primer fotograma tras `readyToPlay` se limita a 8 segundos con la superficie conectada y a 800 ms si todavía no se ha conectado. Al agotar ese plazo se permite el audio aunque la imagen llegue tarde. El plazo excluye la resolución de YouTube y la preparación del audio. Una pausa cancela el arranque pendiente. Cerrar la superficie permite que la canción siga sonando.
 
 ## Recuperación de descargas
 
