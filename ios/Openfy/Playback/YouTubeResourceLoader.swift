@@ -129,10 +129,18 @@ final class YouTubeAudioStream: @unchecked Sendable {
         while position < end {
             try Task.checkCancellation()
             let probe = startup && position == 0 && end <= 2
-            let size = Self.partSize
+            let size: Int64
+            if case .buffered = transport, video && position < 128 * 1024 { size = 128 * 1024 }
+            else { size = Self.partSize }
             let upper = probe ? min(total, Self.headerSize) : position + min(end - position, size)
             let range = position..<upper
             if video {
+                if case .buffered(let fetcher) = transport {
+                    let bytes = try await baselineVideoPart(range, fetcher: fetcher)
+                    if probe { lock.withLock { header = bytes } }
+                    try send((probe ? Data(bytes.prefix(Int(end))) : bytes, nil))
+                    continue
+                }
                 if probe {
                     // Keep the probe atomic. Never cache an incomplete header.
                     var bytes = Data()
@@ -221,6 +229,45 @@ final class YouTubeAudioStream: @unchecked Sendable {
             } catch {
                 try Task.checkCancellation()
                 guard !delivering, received < range.count else { throw error }
+                guard attempt < delays.count else { throw error }
+                let expired: Bool
+                switch error {
+                case let AudioStreamError.badStatus(status):
+                    expired = [401, 403, 410].contains(status)
+                    guard expired ? !renewed : (status == 408 || (500...599).contains(status)) else { throw error }
+                case AudioStreamError.truncated:
+                    expired = false
+                case let network as URLError where [.networkConnectionLost, .timedOut, .cannotConnectToHost,
+                                                   .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed].contains(network.code):
+                    expired = false
+                default: throw error
+                }
+                if !renewed && (expired || attempt >= 1) {
+                    try await renew()
+                    renewed = true
+                }
+                if !expired { try await Task.sleep(for: .milliseconds(delays[attempt])) }
+            }
+        }
+        throw AudioStreamError.truncated
+    }
+
+    private func baselineVideoPart(_ range: Range<Int64>, fetcher: Fetcher) async throws -> Data {
+        var received = Data()
+        var renewed = false
+        let delays = [50, 100, 200, 400]
+        for attempt in 0...delays.count {
+            try Task.checkCancellation()
+            guard let audio = current, let url = URL(string: audio.url) else { throw AudioStreamError.resolveFailed }
+            let remaining = (range.lowerBound + Int64(received.count))..<range.upperBound
+            do {
+                let part = try await fetcher(url, remaining)
+                guard part.count <= remaining.count else { throw ProviderHTTPError.tooLarge }
+                received.append(part)
+                if received.count == range.count { return received }
+                throw AudioStreamError.truncated
+            } catch {
+                try Task.checkCancellation()
                 guard attempt < delays.count else { throw error }
                 let expired: Bool
                 switch error {

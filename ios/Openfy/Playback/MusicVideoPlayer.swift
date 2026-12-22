@@ -23,6 +23,7 @@ final class MusicVideoPlayer: ObservableObject {
     private var failed = Set<String>()
     private var requests: [String: Task<Void, Never>] = [:]
     private var selection: Task<Void, Never>?
+    var benchmarkOriginal = false
     private var warmedSession = false
     private(set) weak var renderer: MusicVideoRenderer?
     private(set) var expectsStage = false
@@ -59,7 +60,7 @@ final class MusicVideoPlayer: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, self.clipID == id, self.access == .stream(cellular: cellular) else { return }
             let result = try? await self.streamCatalog.runtime.call("prepareVideo",
-                params: ["id": id, "quality": cellular ? 360 : 1080, "fallback": !cellular],
+                params: ["id": id, "quality": cellular ? 360 : 1080, "fallback": !cellular && !self.benchmarkOriginal],
                 timeout: Catalog.resolveTimeout, as: Preparation.self)
             if result?.fallback == true, self.clipID == id, self.access == .stream(cellular: false) {
                 self.fallbackID = id
@@ -296,6 +297,8 @@ final class MusicVideoRenderer: ObservableObject {
     enum State: Equatable { case loading, displaying }
     @Published private(set) var state: State = .loading
     let layer = AVPlayerLayer()
+    var benchmarkOriginal = false
+    var attemptedForTrial = false
     private var deck = AVPlayer()
     private(set) var usedFallback = false
     private let localClip: URL?
@@ -366,6 +369,17 @@ final class MusicVideoRenderer: ObservableObject {
 
     private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
         -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        if benchmarkOriginal {
+            let transport = cellular ? BaselineRangeTransport.mobile : BaselineRangeTransport.wifi
+            let loader = YouTubeResourceLoader { _ in
+                YouTubeAudioStream(videoId: id, resolve: { _, expired in
+                    try await catalog.resolveVideo(id, cellular: low, renew: expired || renew)
+                }, fetch: { url, range in try await transport.fetch(url, range: range) })
+            }
+            let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
+            asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+            return (AVPlayerItem(asset: asset), loader)
+        }
         let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
         let loader = YouTubeResourceLoader { _ in
             YouTubeAudioStream(videoId: id, resolve: { _, expired in
@@ -439,6 +453,7 @@ final class MusicVideoRenderer: ObservableObject {
                        MusicVideoSync.shouldRaceVideo(waiting: playback.waitingForVideo,
                            ready: layer.isReadyForDisplay, elapsed: began.duration(to: .now)) {
                         attemptedAlternate = true
+                        attemptedForTrial = true
                         let low = remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
                         low.item.preferredForwardBufferDuration = 2
                         let player = AVPlayer(playerItem: low.item)
@@ -677,6 +692,121 @@ private final class VideoRangeTransport: NSObject, URLSessionDataDelegate, @unch
         }
         transfer.remaining -= data.count
         if case .terminated = transfer.continuation.yield(data) { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        finish(task, error: error)
+    }
+}
+
+private final class BaselineRangeTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let mobile = BaselineRangeTransport(cellular: true)
+    static let wifi = BaselineRangeTransport(cellular: false)
+
+    private final class Transfer {
+        let range: Range<Int64>
+        var buffer: ProviderHTTP.BoundedBuffer
+        let continuation: CheckedContinuation<Data, Error>
+        init(range: Range<Int64>, continuation: CheckedContinuation<Data, Error>) {
+            self.range = range
+            self.continuation = continuation
+            self.buffer = ProviderHTTP.BoundedBuffer(limit: range.count)
+        }
+    }
+
+    private var session: URLSession!
+    private let lock = NSLock()
+    private var active: [Int: Transfer] = [:]
+
+    private init(cellular: Bool) {
+        super.init()
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.allowsCellularAccess = cellular
+        config.allowsExpensiveNetworkAccess = cellular
+        config.allowsConstrainedNetworkAccess = false
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 60
+        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }
+
+    func fetch(_ url: URL, range: Range<Int64>) async throws -> Data {
+        guard ProviderHTTP.isAllowed(url) else { throw AudioStreamError.hostRejected }
+        guard range.lowerBound >= 0, !range.isEmpty, range.count <= YouTubeAudioStream.partSize else {
+            throw AudioStreamError.positionOutside
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue("Openfy/iOS", forHTTPHeaderField: "User-Agent")
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock {
+                    active[task.taskIdentifier] = Transfer(range: range, continuation: continuation)
+                }
+                if Task.isCancelled { finish(task, error: CancellationError()) }
+                else { task.resume() }
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func finish(_ task: URLSessionTask, error: Error?) {
+        guard let transfer = lock.withLock({ active.removeValue(forKey: task.taskIdentifier) }) else { return }
+        // Only validated 206 responses reach the buffer. Preserve a short body on
+        // connection loss so the stream can resume at the next missing byte.
+        if let error {
+            let code = (error as? URLError)?.code
+            if !transfer.buffer.data.isEmpty && (code == .networkConnectionLost || code == .timedOut) {
+                transfer.continuation.resume(returning: transfer.buffer.data)
+            } else {
+                transfer.continuation.resume(throwing: error)
+            }
+        } else {
+            transfer.continuation.resume(returning: transfer.buffer.data)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(ProviderHTTP.isAllowed(request.url) ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let transfer = lock.withLock({ active[dataTask.taskIdentifier] }),
+              let http = response as? HTTPURLResponse, ProviderHTTP.isAllowed(http.url) else {
+            finish(dataTask, error: AudioStreamError.hostRejected)
+            completionHandler(.cancel)
+            return
+        }
+        guard http.statusCode == 206 else {
+            finish(dataTask, error: AudioStreamError.badStatus(http.statusCode))
+            completionHandler(.cancel)
+            return
+        }
+        guard http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix(
+                "bytes \(transfer.range.lowerBound)-\(transfer.range.upperBound - 1)/"
+              ) == true else {
+            finish(dataTask, error: AudioStreamError.truncated)
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let transfer = lock.withLock({ active[dataTask.taskIdentifier] }) else { return }
+        do { try transfer.buffer.append(data) } catch {
+            finish(dataTask, error: error)
+            dataTask.cancel()
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
