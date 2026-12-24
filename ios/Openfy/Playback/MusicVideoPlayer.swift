@@ -221,7 +221,7 @@ final class MusicVideoPlayer: ObservableObject {
                     else { break }
                     self?.matches[key] = match
                     return
-                } catch let ProviderError.provider(_, _, status) {
+                } catch let ProviderError.provider(_, _, status, _, _) {
                     guard let status, [408, 425, 502, 503, 504].contains(status),
                           attempt < MusicVideoSync.retries else { break }
                     try? await Task.sleep(for: .milliseconds(1500))

@@ -7,6 +7,8 @@ enum AudioStreamError: LocalizedError, Equatable {
     case verificationRequired
     case loginRequired
     case rateLimited
+    /// Only this song is unavailable: private, members-only, age-restricted or not playable.
+    case restricted
     case renewFailed
     case formatChanged
     case missingLength
@@ -20,6 +22,7 @@ enum AudioStreamError: LocalizedError, Equatable {
         case .verificationRequired: "YouTube pide verificar el acceso. Puedes escuchar tus descargas mientras tanto."
         case .loginRequired: "YouTube pide iniciar sesión para reproducir este contenido. Tus descargas siguen disponibles."
         case .rateLimited: "YouTube ha limitado las solicitudes. Espera un poco antes de volver a intentarlo."
+        case .restricted: "Canción no disponible"
         case .resolveFailed: "No se pudo resolver el audio de YouTube"
         case .renewFailed: "No se pudo renovar el audio"
         // An identity change (resource = id:itag:lmt:bytes:mime) uses the same message as a
@@ -59,6 +62,14 @@ final class YouTubeAudioStream: @unchecked Sendable {
     private var denial: AudioStreamError?
     var accessFailure: AudioStreamError? { lock.withLock { denial } }
     private var opening: Task<ResolvedAudio, Error>?
+    private var failureKind: PlaybackFailureKind?
+    /// Why the last request failed; nil after a successful one.
+    var lastFailure: PlaybackFailureKind? { lock.withLock { failureKind } }
+
+    private func note(_ error: Error) {
+        guard let kind = PlaybackFailureKind(error) else { return }
+        lock.withLock { failureKind = kind }
+    }
 
     init(videoId: String, trace: AudioStartupTrace? = nil, resolve: @escaping Resolver, fetch: @escaping Fetcher) {
         self.videoId = videoId
@@ -110,6 +121,17 @@ final class YouTubeAudioStream: @unchecked Sendable {
 
     /// Both players reuse a validated header. Only audio overlaps successive full ranges.
     func read(from offset: Int64, length: Int64, playback: Bool = false, deliver: (Data) throws -> Void) async throws {
+        do {
+            try await readRanges(from: offset, length: length, playback: playback, deliver: deliver)
+            lock.withLock { failureKind = nil }
+        } catch {
+            // Denials were classified when they were recorded.
+            if accessFailure == nil { note(error) }
+            throw error
+        }
+    }
+
+    private func readRanges(from offset: Int64, length: Int64, playback: Bool, deliver: (Data) throws -> Void) async throws {
         let resolved = try await open()
         guard let total = resolved.bytes else { throw AudioStreamError.missingLength }
         guard offset >= 0, offset < total else { throw AudioStreamError.positionOutside }
@@ -311,12 +333,16 @@ final class YouTubeAudioStream: @unchecked Sendable {
             return try await resolver(videoId, renew)
         } catch is CancellationError {
             throw CancellationError()
-        } catch let ProviderError.provider(code, _, status) {
+        } catch let error as ProviderError {
+            note(error)
+            guard case let .provider(code, _, status, _, _) = error else { throw AudioStreamError.resolveFailed }
+            if PlaybackFailureKind(error) == .restriction { throw recordDenial(.restricted) }
             if code == "HUMAN_CHECK" { throw recordDenial(.verificationRequired) }
             if code == "LOGIN_REQUIRED" { throw recordDenial(.loginRequired) }
             if status == 429 { throw recordDenial(.rateLimited) }
             throw AudioStreamError.resolveFailed
         } catch {
+            note(error)
             throw AudioStreamError.resolveFailed
         }
     }
@@ -384,6 +410,15 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
 
     func accessFailure(for videoId: String) -> AudioStreamError? {
         lock.withLock { streams[videoId]?.accessFailure }
+    }
+
+    func failureKind(for videoId: String) -> PlaybackFailureKind? {
+        lock.withLock { streams[videoId]?.lastFailure }
+    }
+
+    /// A retry resolves the song again instead of reusing the URL that failed.
+    func discard(_ videoId: String) {
+        lock.withLock { streams[videoId] = nil }
     }
 
     /// A new playback item may try again. Pending requests keep their old denial.

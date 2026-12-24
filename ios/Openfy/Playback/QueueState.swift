@@ -22,25 +22,31 @@ struct QueueItem: Identifiable {
 struct QueueState {
     private(set) var entries: [QueueItem]
     private(set) var originalOrder: [String]
+    /// Entries added with "play next", so several additions play in the order they were added.
+    private(set) var manual: Set<String>
     let index: Int
     let shuffleMode: ShuffleMode
 
-    init(queue: [Track], keys: [String], originalOrder: [String], index: Int, shuffleMode: ShuffleMode) {
+    init(queue: [Track], keys: [String], originalOrder: [String], index: Int, shuffleMode: ShuffleMode,
+         manual: Set<String> = []) {
         entries = zip(keys, queue).map { QueueItem(id: $0.0, track: $0.1) }
         self.originalOrder = originalOrder
         self.index = index
         self.shuffleMode = shuffleMode
+        self.manual = manual
     }
 
     var upcoming: [QueueItem] { Array(entries.dropFirst(index + 1)) }
 
     mutating func insert(_ tracks: [Track], playNext: Bool) {
         let added = tracks.map { QueueItem(id: UUID().uuidString.lowercased(), track: $0) }
-        let offset = playNext ? min(index + 1, entries.count) : entries.count
+        var offset = entries.count
         var originalOffset = originalOrder.count
-        if playNext, entries.indices.contains(index),
-           let anchor = originalOrder.firstIndex(of: entries[index].id) {
-            originalOffset = anchor + 1
+        if playNext, entries.indices.contains(index) {
+            offset = index + 1
+            while offset < entries.count, manual.contains(entries[offset].id) { offset += 1 }
+            if let anchor = originalOrder.firstIndex(of: entries[offset - 1].id) { originalOffset = anchor + 1 }
+            manual.formUnion(added.map(\.id))
         }
         entries.insert(contentsOf: added, at: offset)
         originalOrder.insert(contentsOf: added.map(\.id), at: originalOffset)
@@ -59,5 +65,6 @@ struct QueueState {
         guard let offset = entries.firstIndex(where: { $0.id == id }), offset > index else { return }
         entries.remove(at: offset)
         originalOrder.removeAll { $0 == id }
+        manual.remove(id)
     }
 }

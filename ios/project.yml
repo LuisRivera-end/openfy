@@ -51,6 +51,8 @@ targets:
       - path: build/recap-player
         type: folder
         buildPhase: resources
+      - path: ../shared/release-notes.json
+        buildPhase: resources
     dependencies:
       - target: QuickJS
       - package: GRDB

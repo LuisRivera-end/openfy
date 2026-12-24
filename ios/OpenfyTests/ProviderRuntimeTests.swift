@@ -66,12 +66,14 @@ final class ProviderRuntimeTests: XCTestCase {
 
     func testDistinguishesChallengeFromGenericLogin() async {
         let runtime = makeRuntime()
-        for (id, expected) in [("check", "HUMAN_CHECK"), ("other", "LOGIN_REQUIRED")] {
+        for (id, expected, reason) in [("check", "HUMAN_CHECK", "HUMAN_CHECK"), ("other", "LOGIN_REQUIRED", "SIGN_IN")] {
             do {
                 _ = try await runtime.call("resolve", params: ["id": id])
                 XCTFail("Expected denial")
             } catch {
-                XCTAssertEqual(error as? ProviderError, .provider(code: expected, message: "Unavailable", statusCode: 422))
+                XCTAssertEqual(error as? ProviderError, .provider(
+                    code: expected, message: "Unavailable", statusCode: 422, availability: "LOGIN_REQUIRED", accessReason: reason))
+                XCTAssertEqual(PlaybackFailureKind(error), .access)
             }
         }
     }
@@ -120,7 +122,7 @@ final class ProviderRuntimeTests: XCTestCase {
         do {
             _ = try await makeRuntime().call("album")
             XCTFail("expected a rejection")
-        } catch let ProviderError.provider(_, message, _) {
+        } catch let ProviderError.provider(_, message, _, _, _) {
             XCTAssertEqual(message, "Provider host rejected")
         } catch {
             XCTFail("unexpected \(error)")

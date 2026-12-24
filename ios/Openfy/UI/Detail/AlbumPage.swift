@@ -21,6 +21,7 @@ struct AlbumDetailPage: View {
 
     @State private var dominantTintHex: String?
     @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
     @State private var showDescriptionSheet = false
@@ -47,7 +48,8 @@ struct AlbumDetailPage: View {
             songs: model.songs,
             state: filterState,
             downloads: library.downloads,
-            songsById: library.songsById
+            songsById: library.songsById,
+            stats: filterStats
         )
     }
 
@@ -157,6 +159,7 @@ struct AlbumDetailPage: View {
             isAlwaysDark: true,
             reduceTransparency: reduceTransparency
         ))
+        .remembersFilters($filterState, stats: $filterStats, key: "album:\(albumId)")
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState)
                 .environment(\.openfyColors, active)
@@ -562,29 +565,33 @@ struct AlbumDetailPage: View {
 
     // MARK: - Playback & Download Actions
 
-    private func recordRecentContext() {
-        guard case let .album(id, _) = model.target else { return }
-        recents.record(RecentContext(
+    private var recentContext: RecentContext? {
+        guard case let .album(id, _) = model.target else { return nil }
+        return RecentContext(
             kind: .album,
             id: id,
             title: model.title,
             subtitle: model.subtitle,
             artwork: model.artwork
-        ))
+        )
+    }
+
+    private func recordRecentContext() {
+        if let recentContext { recents.record(recentContext) }
     }
 
     private func playVisible(startingAt index: Int) {
         let visible = filteredSongs
         guard visible.indices.contains(index) else { return }
         recordRecentContext()
-        playback.play(visible.map(Track.init(song:)), startAt: index, context: model.title)
+        playback.play(visible.map(Track.init(song:)), startAt: index, context: model.title, origin: recentContext)
     }
 
     private func playShuffled() {
         let visible = filteredSongs
         guard !visible.isEmpty else { return }
         recordRecentContext()
-        playback.playShuffled(visible.map(Track.init(song:)), context: model.title)
+        playback.playShuffled(visible.map(Track.init(song:)), context: model.title, origin: recentContext)
     }
 
     private func handleAlbumDownloadButtonTap() {

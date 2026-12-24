@@ -204,10 +204,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         default:
             let songs = page.screen.songs(in: library.songs, byID: library.songsById, playlists: library.playlists)
             let title = template.title
+            let origin = page.screen.origin(playlists: library.playlists)
             items = rows(songs.count) { index in
                 let song = songs[index]
                 let row = item(song.title, detail: song.artist) { scene in
-                    scene.play(songs, at: index, context: title)
+                    scene.play(songs, at: index, context: title, origin: origin)
                 }
                 row.isPlaying = playback.isPlaying(songId: song.id)
                 return row
@@ -216,7 +217,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         template.updateSections(items.isEmpty ? [] : [CPListSection(items: items)])
     }
 
-    private func play(_ songs: [SongRecord], at index: Int, context: String?) {
+    private func play(_ songs: [SongRecord], at index: Int, context: String?, origin: RecentContext?) {
         selection?.cancel()
         selection = Task { [weak self] in
             let queue = await Task.detached(priority: .userInitiated) {
@@ -224,7 +225,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }.value
             guard !Task.isCancelled, let self, self.controller != nil else { return }
             guard let queue else { return self.alert(String(localized: "La canción ya no está disponible.")) }
-            self.playback.play(queue.tracks, startAt: queue.index, context: context)
+            self.playback.play(queue.tracks, startAt: queue.index, context: context, origin: origin)
             self.showPlayer()
         }
     }

@@ -556,7 +556,7 @@ struct ArtistDetailPage: View {
                             leading: .artwork,
                             onSelect: {
                                 recordRecentContext()
-                                playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title)
+                                playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title, origin: recentContext)
                             }
                         )
 
@@ -685,27 +685,31 @@ struct ArtistDetailPage: View {
 
     // MARK: - Actions
 
-    private func recordRecentContext() {
-        guard case let .artist(id, _) = model.target else { return }
-        recents.record(RecentContext(
+    private var recentContext: RecentContext? {
+        guard case let .artist(id, _) = model.target else { return nil }
+        return RecentContext(
             kind: .artist,
             id: id,
             title: model.title,
             subtitle: "Artista",
             artwork: model.artwork
-        ))
+        )
+    }
+
+    private func recordRecentContext() {
+        if let recentContext { recents.record(recentContext) }
     }
 
     private func playAll() {
         guard !model.songs.isEmpty else { return }
         recordRecentContext()
-        playback.play(model.songs.map(Track.init(song:)), startAt: 0, context: model.title)
+        playback.play(model.songs.map(Track.init(song:)), startAt: 0, context: model.title, origin: recentContext)
     }
 
     private func playShuffled() {
         guard model.songs.count > 1 else { return }
         recordRecentContext()
-        playback.playShuffled(model.songs.map(Track.init(song:)), context: model.title)
+        playback.playShuffled(model.songs.map(Track.init(song:)), context: model.title, origin: recentContext)
     }
 
     private func handleDownloadPopularTap() {

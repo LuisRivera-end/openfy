@@ -2,10 +2,14 @@ import Foundation
 import SwiftUI
 
 /// Sort orders available inside collection pages (albums, Favorites, playlists, local collections, Most Played).
-enum CollectionTrackSort: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+enum CollectionTrackSort: String, CaseIterable, Codable, Identifiable, Equatable, Hashable, Sendable {
     case original
     case title
     case artist
+    case album
+    case duration
+    case plays
+    case minutes
     case recentlyAdded
 
     var id: String { rawValue }
@@ -22,6 +26,10 @@ enum CollectionTrackSort: String, CaseIterable, Identifiable, Equatable, Hashabl
         case .original: return "Orden original"
         case .title: return "Título"
         case .artist: return "Artista"
+        case .album: return "Álbum"
+        case .duration: return "Duración"
+        case .plays: return "Reproducciones"
+        case .minutes: return "Minutos"
         case .recentlyAdded: return "Añadidas recientemente"
         }
     }
@@ -32,10 +40,24 @@ struct CollectionFilterState: Equatable, Hashable, Sendable {
     var query: String = ""
     var sort: CollectionTrackSort = .original
     var onlyDownloaded: Bool = false
+    var onlyFavorites: Bool = false
+    var descending: Bool = false
+    var source: LibrarySourceFilter = .all
+    var artist: String = ""
+    var album: String = ""
+    var genre: String = ""
+
+    private static func trimmed(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Filters that need the library record, beyond search text and downloads.
+    var hasRecordFilters: Bool {
+        onlyFavorites || source != .all
+            || ![artist, album, genre].allSatisfy { Self.trimmed($0).isEmpty }
+    }
 
     /// Whether sort or filter toggles (excluding the text search box) are active.
     var hasActiveFilters: Bool {
-        sort != .original || onlyDownloaded
+        sort != .original || descending || onlyDownloaded || hasRecordFilters
     }
 
     /// Whether the list is narrowed or reordered by search text, sort, or offline filter.
@@ -44,9 +66,90 @@ struct CollectionFilterState: Equatable, Hashable, Sendable {
     }
 
     mutating func reset() {
-        query = ""
-        sort = .original
-        onlyDownloaded = false
+        self = CollectionFilterState()
+    }
+
+    func matches(artists: [String], album songAlbum: String?, record: SongRecord?) -> Bool {
+        if onlyFavorites && record?.favorite != true { return false }
+        // Songs that are not in the library come from YouTube.
+        if source != .all && (record?.isLocal ?? false) != (source == .local) { return false }
+        let artist = Self.trimmed(artist)
+        if !artist.isEmpty, !artists.joined(separator: ", ").containsFolded(artist) { return false }
+        let album = Self.trimmed(album)
+        if !album.isEmpty, songAlbum?.containsFolded(album) != true { return false }
+        let genre = Self.trimmed(genre)
+        if !genre.isEmpty, record.map({ LibraryQuery.genres(for: $0).contains { $0.containsFolded(genre) } }) != true { return false }
+        return true
+    }
+}
+
+/// Everything except the search text is remembered per screen.
+extension CollectionFilterState {
+    private struct Stored: Codable {
+        var sort: CollectionTrackSort?
+        var onlyDownloaded, onlyFavorites, descending: Bool?
+        var source: LibrarySourceFilter?
+        var artist, album, genre: String?
+    }
+
+    var encoded: String {
+        guard hasActiveFilters else { return "" }
+        let stored = Stored(sort: sort, onlyDownloaded: onlyDownloaded, onlyFavorites: onlyFavorites, descending: descending,
+                            source: source, artist: artist, album: album, genre: genre)
+        return (try? JSONEncoder().encode(stored)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    init(encoded: String) {
+        self.init()
+        guard let stored = try? JSONDecoder().decode(Stored.self, from: Data(encoded.utf8)) else { return }
+        sort = stored.sort ?? .original
+        onlyDownloaded = stored.onlyDownloaded ?? false
+        onlyFavorites = stored.onlyFavorites ?? false
+        descending = stored.descending ?? false
+        source = stored.source ?? .all
+        artist = stored.artist ?? ""
+        album = stored.album ?? ""
+        genre = stored.genre ?? ""
+    }
+}
+
+/// Restores and saves a collection's filters, and loads play counts only when its order needs them.
+private struct CollectionFilterMemory: ViewModifier {
+    @Binding var state: CollectionFilterState
+    @Binding var stats: [String: SongListeningStats]
+    @AppStorage private var stored: String
+    @EnvironmentObject private var library: LibraryRepository
+    @State private var restored = false
+
+    init(state: Binding<CollectionFilterState>, stats: Binding<[String: SongListeningStats]>, key: String) {
+        _state = state
+        _stats = stats
+        _stored = AppStorage(wrappedValue: "", "openfy.collection.filters.\(key)")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard !restored else { return }
+                restored = true
+                let query = state.query
+                state = CollectionFilterState(encoded: stored)
+                state.query = query
+            }
+            .onChange(of: state.encoded) { _, value in
+                if restored { stored = value }
+            }
+            .task(id: state.sort) {
+                guard state.sort == .plays || state.sort == .minutes else { return }
+                stats = await library.fetchListeningStatsBySong()
+            }
+    }
+}
+
+extension View {
+    func remembersFilters(_ state: Binding<CollectionFilterState>, stats: Binding<[String: SongListeningStats]>,
+                          key: String) -> some View {
+        modifier(CollectionFilterMemory(state: state, stats: stats, key: key))
     }
 }
 
@@ -93,10 +196,13 @@ enum CollectionFilterEngine {
         album: (Item) -> String?,
         isDownloaded: (Item) -> Bool,
         addedAt: (Item) -> Int64,
-        stableId: (Item) -> String
+        stableId: (Item) -> String,
+        record: (Item) -> SongRecord? = { _ in nil },
+        duration: (Item) -> Double = { _ in 0 },
+        stats: [String: SongListeningStats] = [:]
     ) -> [Item] {
         let searching = !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !searching && !state.onlyDownloaded && state.sort == .original { return items }
+        if !searching && !state.hasActiveFilters { return items }
         let indexed = items.enumerated().filter { _, item in
             guard !searching || matches(
                 query: state.query,
@@ -109,15 +215,33 @@ enum CollectionFilterEngine {
             if state.onlyDownloaded && !isDownloaded(item) {
                 return false
             }
-            return true
+            return !state.hasRecordFilters
+                || state.matches(artists: artists(item), album: album(item), record: record(item))
         }
 
+        func ascending<Value: Comparable>(_ value: (Item) -> Value) -> [Item] {
+            indexed.map { (offset: $0.offset, element: $0.element, value: value($0.element)) }
+                .sorted { $0.value == $1.value ? $0.offset < $1.offset : $0.value < $1.value }
+                .map(\.element)
+        }
+        func listening(_ item: Item) -> SongListeningStats? { record(item).flatMap { stats[$0.id] } }
+
+        let sorted: [Item]
         switch state.sort {
         case .original:
-            return indexed.map(\.element)
+            sorted = indexed.map(\.element)
+
+        case .album:
+            sorted = ascending { normalize(album($0) ?? "") }
+        case .duration:
+            sorted = ascending(duration)
+        case .plays:
+            sorted = ascending { listening($0)?.plays ?? 0 }
+        case .minutes:
+            sorted = ascending { listening($0)?.listenedMs ?? 0 }
 
         case .title:
-            return indexed.sorted { lhs, rhs in
+            sorted = indexed.sorted { lhs, rhs in
                 let leftKey = normalize(title(lhs.element))
                 let rightKey = normalize(title(rhs.element))
                 if leftKey != rightKey {
@@ -131,7 +255,7 @@ enum CollectionFilterEngine {
             }.map(\.element)
 
         case .artist:
-            return indexed.sorted { lhs, rhs in
+            sorted = indexed.sorted { lhs, rhs in
                 let leftArtist = normalize(artists(lhs.element).first ?? "")
                 let rightArtist = normalize(artists(rhs.element).first ?? "")
                 if leftArtist != rightArtist {
@@ -146,7 +270,7 @@ enum CollectionFilterEngine {
             }.map(\.element)
 
         case .recentlyAdded:
-            return indexed.sorted { lhs, rhs in
+            sorted = indexed.sorted { lhs, rhs in
                 let leftDate = addedAt(lhs.element)
                 let rightDate = addedAt(rhs.element)
                 if leftDate != rightDate {
@@ -156,13 +280,15 @@ enum CollectionFilterEngine {
                 return lhs.offset < rhs.offset
             }.map(\.element)
         }
+        return state.descending ? sorted.reversed() : sorted
     }
 
     /// Convenience filter/sort for `SongRecord` collections (Favorites, LocalCollection).
     static func apply(
         records: [SongRecord],
         state: CollectionFilterState,
-        downloads: [String: DownloadRecord]
+        downloads: [String: DownloadRecord],
+        stats: [String: SongListeningStats] = [:]
     ) -> [SongRecord] {
         apply(
             items: records,
@@ -179,7 +305,10 @@ enum CollectionFilterEngine {
                     || downloads[record.id]?.downloadState == .ready
             },
             addedAt: \.addedAt,
-            stableId: \.id
+            stableId: \.id,
+            record: { $0 },
+            duration: { Double($0.duration) },
+            stats: stats
         )
     }
 
@@ -188,7 +317,8 @@ enum CollectionFilterEngine {
         songs: [YouTubeSong],
         state: CollectionFilterState,
         downloads: [String: DownloadRecord],
-        songsById: [String: SongRecord]
+        songsById: [String: SongRecord],
+        stats: [String: SongListeningStats] = [:]
     ) -> [YouTubeSong] {
         apply(
             items: songs,
@@ -204,7 +334,10 @@ enum CollectionFilterEngine {
             addedAt: { song in
                 songsById[SongRecord.youtubeId(song.videoId)]?.addedAt ?? 0
             },
-            stableId: \.videoId
+            stableId: \.videoId,
+            record: { songsById[SongRecord.youtubeId($0.videoId)] },
+            duration: { $0.duration ?? 0 },
+            stats: stats
         )
     }
 }
@@ -480,6 +613,23 @@ struct CollectionFilterSheet: View {
                         .padding(.horizontal, OpenfyLayout.gutter)
                     }
 
+                    Toggle("Orden descendente", isOn: $state.descending)
+                        .modifier(FilterRow(colors: colors))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Filtrar por")
+                            .openfyFont(.titleSmall)
+                            .foregroundStyle(colors.secondaryForeground)
+                            .padding(.horizontal, OpenfyLayout.gutter)
+                            .accessibilityAddTraits(.isHeader)
+                        field("Artista", text: $state.artist)
+                        field("Álbum", text: $state.album)
+                        field("Género", text: $state.genre)
+                        FontAwareSegments(selection: $state.source, values: LibrarySourceFilter.allCases) { $0.title }
+                            .accessibilityLabel("Origen")
+                            .padding(.horizontal, OpenfyLayout.gutter)
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Mostrar")
                             .openfyFont(.titleSmall)
@@ -497,6 +647,9 @@ struct CollectionFilterSheet: View {
                         .frame(minHeight: OpenfyLayout.rowMinHeight)
                         .openfySurface(.raised, cornerRadius: colors.radii.card)
                         .padding(.horizontal, OpenfyLayout.gutter)
+
+                        Toggle("Solo favoritas", isOn: $state.onlyFavorites)
+                            .modifier(FilterRow(colors: colors))
                     }
                 }
                 .padding(.vertical, OpenfyLayout.itemGap)
@@ -509,8 +662,9 @@ struct CollectionFilterSheet: View {
                 if state.hasActiveFilters {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Restablecer") {
-                            state.sort = .original
-                            state.onlyDownloaded = false
+                            let query = state.query
+                            state.reset()
+                            state.query = query
                         }
                     }
                 }
@@ -525,5 +679,27 @@ struct CollectionFilterSheet: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)
         .presentationBackground(sheetBackground)
+    }
+
+    private func field(_ title: LocalizedStringKey, text: Binding<String>) -> some View {
+        TextField(title, text: text)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .modifier(FilterRow(colors: colors))
+    }
+}
+
+private struct FilterRow: ViewModifier {
+    let colors: OpenfyColors
+
+    func body(content: Content) -> some View {
+        content
+            .openfyFont(.bodyLarge)
+            .foregroundStyle(colors.text)
+            .tint(colors.accent)
+            .padding(.horizontal, OpenfyLayout.gutter)
+            .frame(minHeight: OpenfyLayout.rowMinHeight)
+            .openfySurface(.raised, cornerRadius: colors.radii.card)
+            .padding(.horizontal, OpenfyLayout.gutter)
     }
 }

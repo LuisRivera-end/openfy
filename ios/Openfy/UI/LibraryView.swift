@@ -7,7 +7,7 @@ struct LibraryView: View {
         case favorites
         case mostPlayed
         case playlist(id: String)
-        case collection(kind: LocalCollectionGroup.Kind, title: String)
+        case collection(kind: LocalCollectionGroup.Kind, title: String, artist: String?)
     }
 
     var isActive = true
@@ -165,8 +165,8 @@ struct LibraryView: View {
                     MostPlayedView()
                 case .playlist(let id):
                     PlaylistDetailView(playlistId: id)
-                case .collection(let kind, let title):
-                    LocalCollectionView(kind: kind, title: title)
+                case .collection(let kind, let title, let artist):
+                    LocalCollectionView(kind: kind, title: title, albumArtist: artist)
                 }
             }
             .sheet(isPresented: $isFilterSheetPresented) {
@@ -386,7 +386,7 @@ struct LibraryView: View {
                                         spacing: Theme.Spacing.md, alignment: .top)]
                 LazyVGrid(columns: columns, spacing: Theme.Spacing.lg) {
                     ForEach(groups) { group in
-                        NavigationLink(value: Route.collection(kind: group.kind, title: group.name)) {
+                        NavigationLink(value: Route.collection(kind: group.kind, title: group.name, artist: group.artist)) {
                             OpenfyCard(
                                 artwork: .remote(group.artwork),
                                 title: group.name,
@@ -646,7 +646,7 @@ struct LibraryView: View {
     }
 
     private func collectionSubtitle(for group: LocalCollectionGroup) -> String {
-        let prefix = group.kind == .album ? "Álbum" : "Artista"
+        let prefix = group.kind == .album ? group.artist ?? "Álbum" : "Artista"
         return "\(prefix) · \(songCountText(group.count))"
     }
 
@@ -884,7 +884,7 @@ enum LibraryPlaylistQuery {
     ) -> [PlaylistRecord] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return playlists.filter { playlist in
-            guard term.isEmpty || playlist.name.localizedStandardContains(term) else { return false }
+            guard term.isEmpty || playlist.name.containsFolded(term) else { return false }
             guard let eligibleSongIDs else { return true }
             return !eligibleSongIDs.isDisjoint(with: playlist.entryIds)
         }.sorted { lhs, rhs in
@@ -906,21 +906,25 @@ struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
 
     let kind: Kind
     let name: String
+    /// Album artist, only for albums.
+    let artist: String?
     let artwork: String?
     let count: Int
     let latestAddedAt: Int64
 
-    var id: String { "\(kind):\(name)" }
+    var id: String { "\(kind):\(name):\(artist.map(LibraryQuery.artistKey) ?? "")" }
 
     init(
         kind: Kind,
         name: String,
+        artist: String? = nil,
         artwork: String?,
         count: Int,
         latestAddedAt: Int64 = 0
     ) {
         self.kind = kind
         self.name = name
+        self.artist = artist
         self.artwork = artwork
         self.count = count
         self.latestAddedAt = latestAddedAt

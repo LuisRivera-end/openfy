@@ -21,14 +21,9 @@ struct QueueView: View {
         modalColors.style == .glass ? modalColors.glassSolid : modalColors.surface
     }
 
-    private var nextRound: [Track] {
-        guard playback.repeatMode == .all, !playback.queue.isEmpty else { return [] }
-        return playback.queue
-    }
-
     var body: some View {
         let items = playback.upcoming
-        let upcomingRound = nextRound
+        let upcomingRound = playback.nextRound
 
         List {
             if let track = playback.current {
@@ -128,9 +123,10 @@ struct QueueView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
 
-                ForEach(Array(upcomingRound.enumerated()), id: \.offset) { offset, track in
+                ForEach(Array(upcomingRound.enumerated()), id: \.element.id) { offset, item in
+                    let track = item.track
                     Button {
-                        playback.play(playback.queue, startAt: offset, context: playback.queueContext)
+                        playback.jumpToNextRound(offset)
                     } label: {
                         songRowContent(track, active: false)
                             .padding(.trailing, Theme.Size.minTouchTarget)

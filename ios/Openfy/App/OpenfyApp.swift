@@ -16,6 +16,7 @@ final class AppServices {
     let downloads: DownloadManager
     let mixSettings: MixSettings
     let mixStore: MixStore
+    private let mixLibraryScan: MixLibraryScan?
     let playback: PlaybackController
     let search: SearchModel
     let themeStore: ThemeStore
@@ -66,6 +67,7 @@ final class AppServices {
         fixtures?.seed(library: library, database: database)
         mixSettings = MixSettings(defaults: fixtures?.defaults ?? .standard)
         mixStore = MixStore(database: database)
+        mixLibraryScan = fixtures == nil ? MixLibraryScan(database: database, store: mixStore, root: filesRoot) : nil
         AudioEffects.shared.database = database
         playback = PlaybackController(
             loader: YouTubeResourceLoader(catalog: catalog),
@@ -91,6 +93,15 @@ final class AppServices {
             isOnline: { NetworkReachability.shared.isOnline }
         )
         lyrics = LyricsModel(repository: lyricsRepository, playback: playback, library: library)
+        let libraryForLyrics = library
+        downloads.onReady = { [weak libraryForLyrics] songId in
+            guard let song = libraryForLyrics?.song(id: songId) else { return }
+            if let artwork = song.artwork { await OfflineArtwork.save(artwork) }
+            _ = await lyricsRepository.resolve(LyricsQuery(
+                songId: song.id, videoId: song.videoId, title: song.title, artists: song.artists, album: song.album,
+                durationSeconds: song.duration > 0 ? Double(song.duration) / 1000 : nil, localFileURL: nil, offlineReady: true
+            ))
+        }
         recents = RecentContextStore(database: database)
         home = HomeModel(catalog: catalog, library: library, recents: recents, defaults: fixtures?.defaults ?? .standard)
 

@@ -381,7 +381,7 @@ final class MixAnalysisScheduler {
 
     // MARK: - Local file head/tail PCM decoding via AVAssetReader
 
-    private nonisolated static func analyzeLocalFile(at url: URL) async throws -> MixAnalysisResult? {
+    nonisolated static func analyzeLocalFile(at url: URL) async throws -> MixAnalysisResult? {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let asset = AVURLAsset(url: url)

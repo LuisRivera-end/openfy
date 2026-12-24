@@ -65,6 +65,8 @@ final class DownloadManager: ObservableObject {
         set { live.values = newValue }
     }
 
+    /// Stores what a finished download needs offline: its cover and lyrics.
+    var onReady: (@MainActor (_ songId: String) async -> Void)?
     private let resolver: AudioResolver
     private let library: LibraryRepository
     private let filesRoot: URL
@@ -299,6 +301,7 @@ final class DownloadManager: ObservableObject {
         }
         progress.removeValue(forKey: id)
         try? library.removeDownload(id: id)
+        pruneCovers()
         pumpQueue()
     }
 
@@ -334,6 +337,13 @@ final class DownloadManager: ObservableObject {
         try? library.removeDownloads(ids: Array(library.downloads.keys))
         progress.removeAll()
         removedIds.removeAll()
+        pruneCovers()
+    }
+
+    private func pruneCovers() {
+        let covers = library.downloads.values.filter { $0.downloadState != .removed }
+            .compactMap { library.songsById[$0.id]?.artwork }
+        Task.detached(priority: .utility) { OfflineArtwork.prune(keeping: covers) }
     }
 
     func usedBytes() async -> Int64 {
@@ -699,12 +709,14 @@ final class DownloadManager: ObservableObject {
                 error: nil,
                 updatedAt: Self.nowMs()
             ), isValid: { token.isValid })
+            if let onReady { Task { await onReady(songId) } }
         } catch is CancellationError {
             // Pause or removal already updated state.
         } catch {
             guard isCurrent(songId: songId, token: token) else { return }
             if (error as? URLError)?.code == .cancelled { return }
             let message = Self.userFacingMessage(for: error)
+            DiagnosticsLog.warn("Downloads", "Failed id=\(songId): \((error as NSError).domain) \((error as NSError).code)")
             if error as? DownloadManagerError == .verificationFailed {
                 Self.removeFileIfExists(partialURL)
                 Self.removeFileIfExists(verifyingURL)

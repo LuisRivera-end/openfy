@@ -297,6 +297,10 @@ struct PlaybackCover: Sendable {
             ArtworkImageCache.shared.insert(image, forKey: "thumbnail:1536:" + file.path)
             return image
         }
+        if let data = OfflineArtwork.data(for: source), let image = ArtworkDecoder.image(data) {
+            ArtworkImageCache.shared.insert(image, forKey: key)
+            return image
+        }
         for candidate in [key, ArtworkUrls.fallback(key)].compactMap({ $0 }) {
             guard !Task.isCancelled, let url = URL(string: candidate), ProviderHTTP.isAllowed(url) else { continue }
             guard let (data, response) = try? await URLSession.shared.data(from: url),

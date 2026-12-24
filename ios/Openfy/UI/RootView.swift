@@ -15,6 +15,7 @@ struct RootView: View {
     @EnvironmentObject private var themeStore: ThemeStore
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
+    @EnvironmentObject private var library: LibraryRepository
     @Environment(\.locale) private var locale
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,6 +28,7 @@ struct RootView: View {
     @State private var dockState = OpenfyDockState()
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
+    @State private var releaseNotes: PendingReleaseNotes?
     @State private var isKeyboardVisible = false
     @State private var dockHeight: CGFloat = 0
     @State private var hasAppliedLaunchRoute = false
@@ -140,7 +142,19 @@ struct RootView: View {
             }
             if libraryWarning != nil {
                 isLibraryWarningPresented = true
+            } else if !ScreenshotFixtures.active, NSClassFromString("XCTestCase") == nil {
+                releaseNotes = ReleaseNotes.resolvePending(
+                    hasPreviousInstall: !library.songs.isEmpty
+                        || UserDefaults.standard.object(forKey: RecentSearchesStore.storageKey) != nil,
+                    defaults: .standard
+                )
             }
+        }
+        .sheet(item: $releaseNotes, onDismiss: {
+            ReleaseNotes.markSeen(ReleaseNotes.currentVersion, defaults: .standard)
+        }) { pending in
+            ReleaseNotesSheet(pending: pending)
+                .environment(\.openfyColors, colors)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true

@@ -67,6 +67,7 @@ struct MostPlayedView: View {
     @State private var annualRecap: RecapAnnual?
     @State private var presentedRecap: RecapSummary?
     @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
@@ -86,22 +87,25 @@ struct MostPlayedView: View {
                     || library.downloads[item.song.id]?.downloadState == .ready
             },
             addedAt: { $0.song.addedAt },
-            stableId: \.id
+            stableId: \.id,
+            record: { $0.song },
+            duration: { Double($0.song.duration) },
+            stats: filterStats
         )
     }
 
     private var filteredArtists: [MostPlayedArtist] {
         let query = filterState.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return ranking.artists }
-        return ranking.artists.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        return ranking.artists.filter { $0.name.containsFolded(query) }
     }
 
     private var filteredAlbums: [MostPlayedAlbum] {
         let query = filterState.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return ranking.albums }
         return ranking.albums.filter {
-            $0.title.localizedCaseInsensitiveContains(query)
-                || $0.artist.localizedCaseInsensitiveContains(query)
+            $0.title.containsFolded(query)
+                || $0.artist.containsFolded(query)
         }
     }
 
@@ -260,6 +264,7 @@ struct MostPlayedView: View {
         .fullScreenCover(item: $presentedRecap) { summary in
             RecapStoryView(summary: summary)
         }
+        .remembersFilters($filterState, stats: $filterStats, key: "most-played")
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState)
                 .environment(\.openfyColors, colors)
@@ -1090,7 +1095,7 @@ struct MostPlayedView: View {
             .buttonStyle(.plain)
         } else {
             NavigationLink {
-                LocalCollectionView(kind: .album, title: album.title)
+                LocalCollectionView(kind: .album, title: album.title, albumArtist: album.artist)
             } label: {
                 row
             }

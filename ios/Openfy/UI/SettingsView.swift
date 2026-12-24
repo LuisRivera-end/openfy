@@ -52,6 +52,9 @@ struct SettingsView: View {
     @Environment(\.locale) private var locale
     @State private var mailUnavailable = false
     @State private var showAudioTest = false
+    @State private var exportingLogs = false
+    @State private var logsFailed = false
+    @State private var sharedLogs: SharedLogs?
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
     @State private var isClearing = false
@@ -219,7 +222,7 @@ struct SettingsView: View {
                             .aboveOpenfyDock()
                             .toolbar(.visible, for: .navigationBar)
                     } label: {
-                        settingsRow("Novedades", description: "Descubre lo que puedes hacer en Openfy", icon: "sparkles")
+                        settingsRow("Novedades", description: "Consulta los cambios de cada versión", icon: "sparkles")
                     }
                 }
 
@@ -248,6 +251,23 @@ struct SettingsView: View {
                         Button("Cancelar", role: .cancel) {}
                     } message: {
                         Text(verbatim: BugReport.address)
+                    }
+                    Button {
+                        exportingLogs = true
+                        Task {
+                            defer { exportingLogs = false }
+                            do { sharedLogs = SharedLogs(url: try await DiagnosticsLog.report(downloads: Array(library.downloads.values))) }
+                            catch { logsFailed = true }
+                        }
+                    } label: {
+                        settingsRow("Compartir logs", description: "Registros recientes de reproducción y descargas, sin enlaces privados ni tokens.",
+                                    icon: "square.and.arrow.up", showsChevron: false)
+                    }
+                    .disabled(exportingLogs)
+                    .accessibilityIdentifier("openfy.settings.logs")
+                    .sheet(item: $sharedLogs) { ActivitySheet(items: [$0.url]) }
+                    .alert("No se pudieron exportar los logs. Reintenta.", isPresented: $logsFailed) {
+                        Button("Aceptar", role: .cancel) {}
                     }
                     Button { showAudioTest = true } label: {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
@@ -359,11 +379,7 @@ struct SettingsView: View {
     private var whatsNew: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                settingsSection("Novedades") {
-                    settingsRow("Cuatro pestañas", description: "Navega entre Inicio, Buscar, Biblioteca y Descargas.", icon: "square.grid.2x2", showsChevron: false)
-                    settingsRow("Gestión de descargas", description: "Consulta y administra tu música descargada.", icon: "arrow.down.circle", showsChevron: false)
-                    settingsRow("Temas", description: "Personaliza los colores y la apariencia de Openfy.", icon: "paintpalette.fill", showsChevron: false)
-                }
+                ReleaseNotesList(releases: ReleaseNotes.bundled)
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.top, Theme.Spacing.md)
@@ -375,4 +391,19 @@ struct SettingsView: View {
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }
 
+}
+
+private struct SharedLogs: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

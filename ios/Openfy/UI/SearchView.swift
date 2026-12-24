@@ -443,36 +443,38 @@ struct SearchView: View {
                     return
                 }
                 let context: String?
+                let origin: RecentContext
                 switch top {
                 case let .song(song):
                     context = nil
-                    recents.record(RecentContext(
+                    origin = RecentContext(
                         kind: .song,
                         id: SongRecord.youtubeId(song.videoId),
                         title: song.title,
                         subtitle: song.artists.joined(separator: ", "),
                         artwork: song.artwork
-                    ))
+                    )
                 case let .artist(artist):
                     context = artist.name
-                    recents.record(RecentContext(
+                    origin = RecentContext(
                         kind: .artist,
                         id: artist.id,
                         title: artist.name,
                         subtitle: "Artista",
                         artwork: artist.artwork
-                    ))
+                    )
                 case let .album(album):
                     context = album.title
-                    recents.record(RecentContext(
+                    origin = RecentContext(
                         kind: .album,
                         id: album.id,
                         title: album.title,
                         subtitle: album.artistLine,
                         artwork: album.artwork
-                    ))
+                    )
                 }
-                playback.play(tracks.map(Track.init(song:)), startAt: 0, context: context)
+                recents.record(origin)
+                playback.play(tracks.map(Track.init(song:)), startAt: 0, context: context, origin: origin)
             } catch is CancellationError {
                 return
             } catch {
