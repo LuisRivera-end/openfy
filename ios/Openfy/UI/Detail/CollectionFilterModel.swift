@@ -220,9 +220,13 @@ enum CollectionFilterEngine {
         }
 
         func ascending<Value: Comparable>(_ value: (Item) -> Value) -> [Item] {
-            indexed.map { (offset: $0.offset, element: $0.element, value: value($0.element)) }
-                .sorted { $0.value == $1.value ? $0.offset < $1.offset : $0.value < $1.value }
-                .map(\.element)
+            let values: [Value] = indexed.map { value($0.element) }
+            // Equal values keep their original order.
+            let order: [Int] = indexed.indices.sorted { (lhs: Int, rhs: Int) -> Bool in
+                if values[lhs] == values[rhs] { return lhs < rhs }
+                return values[lhs] < values[rhs]
+            }
+            return order.map { indexed[$0].element }
         }
         func listening(_ item: Item) -> SongListeningStats? { record(item).flatMap { stats[$0.id] } }
 
