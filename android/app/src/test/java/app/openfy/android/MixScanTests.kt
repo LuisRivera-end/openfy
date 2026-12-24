@@ -3,6 +3,7 @@ package app.openfy.android
 import app.openfy.android.playback.MIX_SAMPLE_RATE
 import app.openfy.android.playback.MixScanner
 import app.openfy.android.playback.TrackMixAnalysis
+import app.openfy.android.playback.analyzeHeadAndTailForMix
 import app.openfy.android.playback.analyzePcmForMix
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,6 +53,35 @@ class MixScanTests {
             out[i] = ((chord + kick) * gain).toFloat()
         }
         return out
+    }
+
+    @Test
+    fun headAndTailFindTempoKeyIntroAndOutro() {
+        val result = analyzeHeadAndTailForMix(
+            synthBeatTrack(bpm = 120.0, durationSec = 45.0, leadingSilenceSec = 2.0),
+            synthBeatTrack(bpm = 120.0, durationSec = 45.0, trailingSilenceSec = 3.0),
+            tailStartSec = 135.0,
+            totalDurationSec = 180.0,
+            now = 7777,
+        )!!
+        assertEquals(120.0, result.bpm, 1.0)
+        assertEquals("8B", result.camelot)
+        assertEquals(7777L, result.analyzedAt)
+        assertEquals(2000.0, result.introEndMs!!.toDouble(), 250.0)
+        assertEquals(177_000.0, result.outroStartMs!!.toDouble(), 300.0)
+    }
+
+    @Test
+    fun headAndTailStitchOverlapsAndDropTheOutroWithoutTail() {
+        val full = synthBeatTrack(bpm = 120.0, durationSec = 60.0, leadingSilenceSec = 1.0, trailingSilenceSec = 2.0)
+        val head = full.copyOf(45 * MIX_SAMPLE_RATE)
+        assertEquals(
+            analyzePcmForMix(full, now = 1),
+            analyzeHeadAndTailForMix(head, full.copyOfRange(20 * MIX_SAMPLE_RATE, full.size), 20.0, 60.0, now = 1),
+        )
+        assertNull(analyzeHeadAndTailForMix(head, FloatArray(0), 0.0, 180.0)!!.outroFadeStartMs)
+        val silence = FloatArray(45 * MIX_SAMPLE_RATE)
+        assertNull(analyzeHeadAndTailForMix(silence, silence, 135.0, 180.0))
     }
 
     @Test

@@ -228,44 +228,6 @@ final class MixPlaybackTests: XCTestCase {
         XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 16, plan: plan), 1)
     }
 
-    func testBeatmatchRecoveryCoalescesRateChangesAfterOverlap() throws {
-        for initial in [0.94, 1.06] {
-            let plan = TransitionPlan(kind: .beatmatch, durationSec: 8, outgoingStartSec: 192,
-                                      incomingStartSec: 0, initialPlaybackRate: initial, bassSwap: true)
-            var recovery = try XCTUnwrap(BeatmatchRecovery(plan: plan, hostStart: 100, hold: 8))
-            var rates: [Float] = []
-            for tick in 0...400 {
-                if let rate = recovery.nextRate(at: 100 + Double(tick) / 20) {
-                    XCTAssertGreaterThan(tick, 160)
-                    rates.append(rate)
-                }
-            }
-            XCTAssertEqual(rates.count, 8)
-            XCTAssertEqual(rates.last, 1)
-            XCTAssertTrue(recovery.isComplete)
-            XCTAssertEqual(rates, initial < 1 ? rates.sorted() : rates.sorted(by: >))
-        }
-    }
-
-    func testRecoverySkipsMissedTicksAndRestoresNormalRateAfterWaiting() throws {
-        let plan = TransitionPlan(kind: .beatmatch, durationSec: 10, outgoingStartSec: 190,
-                                  incomingStartSec: 4, initialPlaybackRate: 1.08, bassSwap: false)
-        var recovery = try XCTUnwrap(BeatmatchRecovery(plan: plan, hostStart: 20, hold: 7))
-        XCTAssertNil(recovery.nextRate(at: 27))
-        XCTAssertEqual(try XCTUnwrap(recovery.nextRate(at: 31)), 1.04, accuracy: 0.0001)
-        XCTAssertNil(recovery.nextRate(at: 31.5))
-        XCTAssertEqual(recovery.nextRate(at: 50), 1)
-        XCTAssertNil(recovery.nextRate(at: 51))
-    }
-
-    func testUnchangedTempoAndCrossfadeNeverRetimeTheDeck() {
-        for kind in [TransitionKind.crossfade, .none, .beatmatch] {
-            let plan = TransitionPlan(kind: kind, durationSec: 8, outgoingStartSec: 192,
-                                      incomingStartSec: 0, initialPlaybackRate: 1, bassSwap: false)
-            XCTAssertNil(BeatmatchRecovery(plan: plan, hostStart: 0, hold: 8))
-        }
-    }
-
     func testLateStartUsesMediaOffsetAndCutsBelowQuarterSecond() {
         let plan = TransitionPlan(kind: .beatmatch, durationSec: 6, outgoingStartSec: 180,
                                   incomingStartSec: 2, initialPlaybackRate: 1.05, bassSwap: true)

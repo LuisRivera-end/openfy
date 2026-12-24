@@ -137,6 +137,7 @@ internal fun TransitionsSettingsPage(
     val mode = sanitizeTransitionMode(effects.transitionMode)
     val transitionsActive = mode != TransitionMode.Off
     val smartDuration = effects.smartDuration
+    val analyzeOnCellular by vm.mixAnalyzeOnCellular.collectAsStateWithLifecycle()
     val crossfadeSeconds = sanitizeCrossfadeSeconds(effects.crossfadeSeconds)
 
     SettingsLazyPage(title = strings.t("settings.hub.transitionsTitle"), onBack = onBack) {
@@ -200,6 +201,19 @@ internal fun TransitionsSettingsPage(
                     smartDuration = smartDuration,
                     animateUi = animateUi,
                     onSecondsChange = vm::setCrossfadeSeconds,
+                )
+            }
+        }
+
+        item(key = "transitions:cellular") {
+            SettingsSectionCard(colors) {
+                TransitionSmartDurationSwitch(
+                    title = strings.t("settings.equalizer.transitions.analyzeCellular"),
+                    subtitle = strings.t("settings.equalizer.transitions.analyzeCellularDesc"),
+                    checked = analyzeOnCellular,
+                    enabled = mode == TransitionMode.Automix || (transitionsActive && smartDuration),
+                    animateUi = animateUi,
+                    onCheckedChange = vm::setMixAnalyzeOnCellular,
                 )
             }
         }

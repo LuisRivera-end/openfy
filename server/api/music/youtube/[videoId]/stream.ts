@@ -29,6 +29,10 @@ export default defineEventHandler(async (event) => {
     if (controller.signal.aborted) return
     logMusicFailure('request', getRouterParam(event, 'videoId') || '', error, { method: event.method, range: (getHeader(event, 'range') || '').slice(0, 80) })
     const failure = error instanceof MusicProviderError ? error : new MusicProviderError('STREAM_UNAVAILABLE', 'No se pudo conectar con el audio de YouTube. Vuelve a intentarlo.')
-    throw createError({ statusCode: failure.statusCode, message: failure.message, data: { code: failure.code } })
+    throw createError({ statusCode: failure.statusCode, message: failure.message, data: {
+      code: failure.code,
+      // Allowlisted labels only (audioAccessReason): clients decide whether to skip, retry or stop.
+      availability: failure.details?.providerStatus ?? null, accessReason: failure.details?.accessReason ?? null,
+    } })
   } finally { event.node.res.off('close', close) }
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LibraryItem, YouTubeSong } from '../../shared/types/music'
 import type { ListeningContext } from '../../shared/types/telemetry'
+import { SLEEP_TIMER_MINUTES } from '../../shared/utils/sleep-timer'
 /**
  * One song menu for every list, card and the expanded player, with the same actions in the same order.
  * On phones AppDialog presents it as a bottom sheet.
@@ -36,6 +37,7 @@ const playlist = computed(() => props.playlistId ? library.playlists.find(list =
 const position = computed(() => shown.value && playlist.value ? playlist.value.trackIds.indexOf(shown.value.id) : -1)
 const pendingDelete = ref<{ id: string; title: string } | null>(null)
 const deleting = ref(false)
+const sleepOpen = ref(false)
 
 function close() { emit('close') }
 function requestDelete() {
@@ -107,6 +109,7 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
         <button v-if="albumRoute" class="menu-action" @click="go(albumRoute)"><OIcon name="disc" />{{ t('player.goToAlbum') }}</button>
         <button v-if="artistRoute" class="menu-action" @click="go(artistRoute)"><OIcon name="music" />{{ t('player.goToArtist') }}</button>
         <button v-if="showEqualizer" type="button" class="menu-action" @click="go('/settings/equalizer')"><OIcon name="settings" />{{ t('settings.equalizer.open') }}</button>
+        <button v-if="showEqualizer" type="button" class="menu-action" @click="sleepOpen = true; close()"><OIcon name="timer" />{{ t('player.sleepTimer') }}<span v-if="player.sleepRemaining" class="muted small">{{ player.sleepRemaining }}</span></button>
         <template v-if="playlist && position >= 0">
           <button class="menu-action" :disabled="!library.connected" @click="editPlaylist('remove')"><OIcon name="trash" />{{ t('player.removeFromPlaylist') }}</button>
           <button class="menu-action" :disabled="!library.connected || position === 0" @click="editPlaylist('up')"><OIcon name="up" />{{ t('player.moveUp') }}</button>
@@ -119,6 +122,13 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
         <button v-for="list in library.playlists" :key="list.id" class="menu-action" :disabled="!library.connected || list.trackIds.includes(shown.id)" @click="addTo(list.id)"><OIcon name="plus" />{{ list.name }}</button>
       </template>
     </template>
+  </AppDialog>
+  <AppDialog v-if="showEqualizer" :open="sleepOpen" :title="t('player.sleepTimer')" :subtitle="player.sleepRemaining" @close="sleepOpen = false">
+    <div class="menu-actions">
+      <button v-for="minutes in SLEEP_TIMER_MINUTES" :key="minutes" type="button" class="menu-action" :aria-pressed="player.sleepTimer?.kind === 'at' && player.sleepTimer.minutes === minutes" @click="sleepOpen = false; player.setSleepTimer(minutes)"><OIcon :name="player.sleepTimer?.kind === 'at' && player.sleepTimer.minutes === minutes ? 'check' : 'timer'" />{{ t('player.sleepTimerMinutes', { minutes }) }}</button>
+      <button type="button" class="menu-action" :aria-pressed="player.sleepTimer?.kind === 'endOfTrack'" @click="sleepOpen = false; player.setSleepTimerEndOfTrack()"><OIcon :name="player.sleepTimer?.kind === 'endOfTrack' ? 'check' : 'timer'" />{{ t('player.sleepTimerEndOfTrack') }}</button>
+      <button v-if="player.sleepTimer" type="button" class="menu-action" @click="sleepOpen = false; player.cancelSleepTimer()"><OIcon name="close" />{{ t('player.sleepTimerCancel') }}</button>
+    </div>
   </AppDialog>
   <AppDialog :open="!!pendingDelete" :title="pendingDelete ? t('player.deleteFromLibraryTitle', { title: pendingDelete.title }) : ''" @close="pendingDelete = null">
     <p>{{ t('player.deleteFromLibraryBody') }}</p>

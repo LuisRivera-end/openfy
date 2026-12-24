@@ -1,0 +1,59 @@
+# Paridad entre plataformas
+
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (iOS auditado leyendo el código el 2026-12-24) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+
+Todas las plataformas deben usar la misma lógica funcional. La regla completa está en [AGENTS.md](../../AGENTS.md). Esta página registra en qué se diferencian y por qué.
+
+- **Excepción:** el sistema impide la función o la integración solo existe en esa plataforma. Se conserva.
+- **Diferencia pendiente:** la función podría comportarse igual y todavía no lo hace. Hay que corregirla.
+
+La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
+
+## Excepciones
+
+| Función | Dónde está | Motivo |
+|---|---|---|
+| Android Auto | Android | Integración del sistema. Ver [Android Auto y CarPlay](../platforms/car-audio.md) |
+| CarPlay Audio | iOS | Integración del sistema. Requiere una firma autorizada por Apple |
+| Material 3 y «Colores del sistema» | Android | Estilo propio de Android. Ver [Temas](themes.md) |
+| Prueba de YouTube en Ajustes | iOS | Decisión del propietario: no hay emulador de iPhone en Windows para medirlo |
+| Reconocer canciones | Android, iOS | Decisión del propietario: solo en los teléfonos. Ver [Reconocer música](../system/music-recognition.md) |
+| Aviso de datos móviles en la PWA del iPhone | Web | Safari no informa del tipo de red, así que no se puede preguntar |
+| Análisis de Mixup con datos móviles en la web | Web | No hay ajuste porque el audio lo descarga el PC |
+| Ahorro de datos | Android, iOS, Web | Windows no tiene un estado equivalente |
+| Regreso al tempo original tras AutoMix en un solo paso | iOS | Cambiar `AVPlayer.rate` mientras suena corta el audio. Las demás lo recuperan de forma gradual en 8 s. Ver [Mixup](../system/mixup-automix.md) |
+| Fondo de pantalla animado | Android | Usa `WallpaperService`. Ver [Pantalla de bloqueo](../platforms/android/android-lock-screen.md) |
+
+## Diferencias pendientes
+
+La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataformas. Las diferencias de prioridad alta, media y baja de iOS ya tienen su corrección en el código. Falta compilarla en GitHub Actions y probarla en un iPhone.
+
+| Función | Diferencia |
+|---|---|
+| Presentación animada de Novedades | iOS muestra las notas como lista. No tiene la animación de las demás |
+| Sugerencias de búsqueda | La web no las muestra. Sí tiene búsquedas recientes |
+| Botón «Vídeo» antes de dar permiso | iOS lo ofrece siempre con datos móviles. Las demás, solo si ya encontraron un videoclip |
+| Aleatorio inteligente con canciones en streaming | Los teléfonos usan el análisis para ordenar la cola. Web y Windows solo lo usan en las transiciones |
+| «Mantener descargado» en álbumes de más de 10 canciones | iOS pide confirmación. Android no |
+
+## Reglas acordadas
+
+| Función | Regla común |
+|---|---|
+| Error al reproducir una canción de YouTube | Una canción restringida se salta y a la tercera seguida se detiene. Un fallo de red reintenta dos veces la misma canción y conserva la posición. Si YouTube pide identificarse, se detiene. `queue-recovery-contract.json` |
+| Búsquedas recientes | Hasta 20, guardadas en cada dispositivo y sin repetir por acentos o mayúsculas. `recent-searches-contract.json` |
+| Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
+| Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |
+| Vídeo con datos móviles | Se pregunta antes de usarlo |
+| Mixup en streaming | Analiza la siguiente canción en memoria. Un ajuste permite hacerlo con datos móviles |
+| Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |
+
+## Pruebas de contrato que faltan
+
+Las pruebas de importación de Spotify de iOS y Windows no usan `spotify-export-contract.json`. Windows usa la importación del servidor. Que falte una prueba no demuestra que el comportamiento sea distinto.
+
+## Mantener el registro
+
+1. Al añadir una función en una sola plataforma, crea aquí su fila en el mismo cambio.
+2. Al igualar una diferencia, borra su fila y añade la plataforma al contrato.
+3. No conviertas una diferencia pendiente en excepción sin un motivo del sistema o una decisión del propietario.

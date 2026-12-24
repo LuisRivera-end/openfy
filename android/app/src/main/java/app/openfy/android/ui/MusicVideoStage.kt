@@ -143,6 +143,7 @@ import app.openfy.android.data.Song
 import app.openfy.android.playback.MusicVideoSync
 import app.openfy.android.playback.QueueCardKind
 import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.VideoAccess
 import app.openfy.android.playback.VideoModeStore
 import app.openfy.android.playback.VideoScroll
 import app.openfy.android.provider.MusicVideoMatch
@@ -819,6 +820,7 @@ private fun PortraitVideoStage(
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                 )
                             }
+                            VideoAccessNotice(vm, strings, Modifier.align(Alignment.Center).padding(horizontal = 20.dp))
                             if (videoFailed) {
                                 VideoFailureNotice(
                                     songId = song.id,
@@ -1149,6 +1151,7 @@ private fun ImmersiveLandscapeVideoStage(
                                         ),
                                 )
                             }
+                            VideoAccessNotice(vm, strings, Modifier.align(Alignment.Center).padding(horizontal = 20.dp))
                             if (videoFailed) {
                                 VideoFailureNotice(
                                     songId = song.id,
@@ -1937,6 +1940,35 @@ private fun CaptionPill(text: String, modifier: Modifier = Modifier) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** Mobile data asks once; Data Saver keeps the clip off. The song's own audio plays meanwhile. */
+@Composable
+private fun VideoAccessNotice(vm: OpenfyViewModel, strings: OpenfyStrings, modifier: Modifier = Modifier) {
+    val access by VideoModeStore.access.collectAsStateWithLifecycle()
+    val online by vm.networkOnline.collectAsStateWithLifecycle()
+    if (access == VideoAccess.Stream || !online) return
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(StageNoticeBackground)
+            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics { testTag = "video-access-notice" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            strings.t(if (access == VideoAccess.Consent) "player.videoConsent" else "player.videoDataSaver"),
+            color = PlayerText,
+            fontSize = 14.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (access == VideoAccess.Consent) {
+            androidx.compose.material3.TextButton(onClick = { VideoModeStore.authorizeMetered(vm.app) }) {
+                Text(strings.t("player.videoAllow"), color = PlayerText, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

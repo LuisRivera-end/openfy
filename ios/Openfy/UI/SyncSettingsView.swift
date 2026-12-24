@@ -20,6 +20,54 @@ struct SyncSettingsView: View {
         )
     }
 
+    /// Pairing leaves this pending until the user decides, as on Android.
+    private var needsHistoryChoice: Bool {
+        sync.isLinked && sync.link?.telemetryConfirmedAt == 0 && !ScreenshotFixtures.active
+    }
+
+    private var historyChoice: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                Text("¿Cómo quieres tu historial?")
+                    .openfyFont(.titleLarge)
+                    .foregroundStyle(colors.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Tu PC quedó vinculado. Elige si el PC y el iPhone comparten el historial de escucha.")
+                    .openfyFont(.bodyMedium)
+                    .foregroundStyle(colors.secondaryForeground)
+                historyOption("Historial conjunto", icon: "clock.arrow.circlepath", joint: true,
+                              description: "Combina escuchas, Más reproducidas, Escuchado recientemente y Tu resumen en todos tus dispositivos.")
+                historyOption("Historial independiente", icon: "iphone", joint: false,
+                              description: "Solo se sincronizan favoritos y playlists. Cada dispositivo conserva sus estadísticas.")
+            }
+            .padding(Theme.Spacing.md)
+        }
+        .background(OpenfyScreenBackground())
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled()
+    }
+
+    private func historyOption(_ title: LocalizedStringKey, icon: String, joint: Bool,
+                               description: LocalizedStringKey) -> some View {
+        Button { Task { await sync.setTelemetryEnabled(joint) } } label: {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: icon)
+                    .foregroundStyle(colors.accentText)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).openfyFont(.titleMedium).foregroundStyle(colors.text)
+                    Text(description).openfyFont(.bodySmall).foregroundStyle(colors.secondaryForeground)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(Theme.Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
+            .openfySurface(.raised, cornerRadius: colors.radii.card)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var telemetryBinding: Binding<Bool> {
         Binding(
             get: { sync.telemetryEnabled },
@@ -60,6 +108,10 @@ struct SyncSettingsView: View {
                 PairingView()
             }
             .environmentObject(sync)
+        }
+        // Waits for the pairing sheet: two sheets cannot be open at once.
+        .sheet(isPresented: Binding(get: { needsHistoryChoice && !showPairing }, set: { _ in })) {
+            historyChoice.environment(\.openfyColors, colors)
         }
         .confirmationDialog(
             "Desvincular PC",

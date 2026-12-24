@@ -13,7 +13,7 @@ import { turnedPlayerKey } from '../composables/useMobileBigPicture'
  * `.video-stage-scroller` continuously reveals the 16:9 upcoming video queue below the hero (YouTube-style 1:1 scroll).
  * The synced lyrics are off by default and appear as captions over the clip (`player.videoCaptions`, kept for the session).
  */
-const props = defineProps<{ src: string | null; pending?: boolean; failed: boolean; fullscreenAvailable: boolean; fullscreenError?: string; drag?: Record<string, unknown>; menuOpen?: boolean }>()
+const props = defineProps<{ src: string | null; pending?: boolean; restricted?: 'consent' | 'blocked' | null; failed: boolean; fullscreenAvailable: boolean; fullscreenError?: string; drag?: Record<string, unknown>; menuOpen?: boolean }>()
 const emit = defineEmits<{ close: []; menu: []; fullscreen: []; favorite: []; failed: []; mode: [boolean]; 'queue-revealed-change': [boolean] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
@@ -234,7 +234,11 @@ defineExpose({ queueRevealed, toggleQueueScroll, scrollToTop })
           <MusicVideo v-if="src" :key="src" :src="src" :visible="player.expanded" @ready="ready = $event" @failed="emit('failed')" />
           <span v-if="loading" class="video-stage-spinner" aria-hidden="true"><OIcon name="loading" class="spin" :size="34" /></span>
           <p v-if="caption" class="video-stage-caption" aria-hidden="true"><span>{{ caption }}</span></p>
-          <p v-if="failed" class="video-stage-notice" aria-hidden="true">{{ t('player.videoFailed') }}</p>
+          <p v-if="restricted" class="video-stage-notice" @click.stop @dblclick.stop>
+            {{ t(restricted === 'consent' ? 'player.videoConsent' : 'player.videoDataSaver') }}
+            <button v-if="restricted === 'consent'" class="button subtle" @click="player.authorizeMeteredVideo">{{ t('player.videoAllow') }}</button>
+          </p>
+          <p v-else-if="failed" class="video-stage-notice" aria-hidden="true">{{ t('player.videoFailed') }}</p>
         </div>
         <!-- Always present so VoiceOver announces the text when it changes. -->
         <p class="sr-only" role="status">{{ failed ? t('player.videoFailed') : loading ? t('player.videoLoading') : '' }}</p>
@@ -296,7 +300,7 @@ defineExpose({ queueRevealed, toggleQueueScroll, scrollToTop })
             </button>
           </div>
         </div>
-        <p v-if="player.error || fullscreenError" class="notice video-stage-error" role="status">{{ player.error || fullscreenError }}</p>
+        <p v-if="player.message || fullscreenError" class="notice video-stage-error" role="status">{{ player.message || fullscreenError }}</p>
       </div>
 
       <section class="video-stage-below" :aria-label="t('player.queue')">

@@ -137,6 +137,8 @@ defineExpose({ canPrev, canNext, move })
           :aria-label="t('catalog.playVideo', { title: video.title })"
           :aria-current="isCurrent(video) ? 'true' : undefined"
           data-video-card
+          :disabled="player.videoAccess === 'blocked'"
+          :title="player.videoAccess === 'blocked' ? t('player.videoDataSaver') : undefined"
           @pointerenter="preparation.schedule(video.videoId, $event)"
           @pointerleave="preparation.cancel"
           @focus="preparation.schedule(video.videoId, $event)"

@@ -4,6 +4,15 @@ enum CarPlayList: Equatable {
     case home, favorites, playlists, offline, songs, upcoming
     case playlist(String)
 
+    /// Collection recorded with the listening session; loose songs have none.
+    func origin(playlists: [PlaylistRecord]) -> RecentContext? {
+        switch self {
+        case .favorites: .favorites
+        case .playlist(let id): RecentContext(kind: .playlist, id: id, title: playlists.first { $0.id == id }?.name ?? "")
+        default: nil
+        }
+    }
+
     func songs(in songs: [SongRecord], byID: [String: SongRecord], playlists: [PlaylistRecord]) -> [SongRecord] {
         switch self {
         case .favorites: return songs.filter(\.favorite)

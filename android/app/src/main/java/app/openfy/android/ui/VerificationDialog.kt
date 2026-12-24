@@ -54,18 +54,19 @@ internal fun BoxScope.RecoveryPanel(vm: OpenfyViewModel, player: PlayerState, ex
     }
     val message = notice?.takeIf { it.mediaId == player.id } ?: return
     val online by vm.networkOnline.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
     val (title, body) = when (message.action) {
-        RecoveryAction.Skip -> "Canción no disponible" to "Pasando a la siguiente…"
-        RecoveryAction.Limit -> "Reproducción en pausa" to "Tres canciones seguidas no están disponibles. Tu cola se conserva."
-        RecoveryAction.End -> "Canción no disponible" to "Elige otra canción o vuelve a intentarlo."
-        RecoveryAction.Offline -> if (online) "Conexión recuperada" to "Puedes reanudar la reproducción."
-            else "Sin conexión" to "Cuando vuelva internet podrás reintentar."
-        RecoveryAction.Retry -> "Reconectando…" to "Intento ${message.number} de 2"
-        RecoveryAction.NetworkStopped -> "Reproducción en pausa" to "No se pudo conectar después de dos reintentos."
+        RecoveryAction.Skip -> strings.t("recovery.unavailableTitle") to strings.t("recovery.skipBody")
+        RecoveryAction.Limit -> strings.t("recovery.pausedTitle") to strings.t("recovery.limitBody")
+        RecoveryAction.End -> strings.t("recovery.unavailableTitle") to strings.t("recovery.endBody")
+        RecoveryAction.Offline -> if (online) strings.t("recovery.onlineTitle") to strings.t("recovery.onlineBody")
+            else strings.t("recovery.offlineTitle") to strings.t("recovery.offlineBody")
+        RecoveryAction.Retry -> strings.t("recovery.retryTitle") to strings.t("recovery.retryBody", "number" to message.number.toString())
+        RecoveryAction.NetworkStopped -> strings.t("recovery.pausedTitle") to strings.t("recovery.networkBody")
     }
     val pending = message.action == RecoveryAction.Skip || message.action == RecoveryAction.Retry
     val retry = !pending && (message.action != RecoveryAction.Offline || online)
-    RecoveryCard(modifier, title, body, if (retry) "Reintentar" else null,
+    RecoveryCard(modifier, title, body, if (retry) strings.t("common.retry") else null,
         dismiss = { vm.app.recoveryNotice.compareAndSet(message, null) },
         confirm = { vm.retryAudio(message.mediaId) })
 }

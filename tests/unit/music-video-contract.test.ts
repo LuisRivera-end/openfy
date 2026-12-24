@@ -12,14 +12,22 @@ import {
   queueCardState,
   shouldLateSwitch,
   usableVideoMatch,
+  videoAccess,
   videoControlsHidden,
   videoDrift,
   videoFailureRecovery,
+  videoQuality,
+  type VideoNetwork,
 } from '../../shared/utils/music-video'
 import fixture from '../fixtures/music-video-contract.json'
 
 // The fixture encodes NaN as a string, since JSON has no NaN literal.
 const finitePosition = (value: unknown) => (value === 'NaN' ? Number.NaN : value as number)
+
+test.each(fixture.access)('access: $name', row => {
+  expect(videoAccess(row.network as VideoNetwork, row.consent)).toBe(row.access)
+  expect(videoQuality(row.network as VideoNetwork)).toBe(row.quality)
+})
 
 test('constants match the shared contract fixture', () => {
   const { constants } = fixture

@@ -199,6 +199,7 @@ internal fun FullPlayer(
     val loadedVideo by VideoModeStore.loadedVideo.collectAsStateWithLifecycle()
     val resolvingVideos by VideoModeStore.resolving.collectAsStateWithLifecycle()
     val failedVideoIds by VideoModeStore.failedVideoIds.collectAsStateWithLifecycle()
+    val videoAccess by VideoModeStore.access.collectAsStateWithLifecycle()
     val showVideoSwitch = remember(
         song.id,
         song.source,
@@ -207,6 +208,7 @@ internal fun FullPlayer(
         loadedVideo,
         resolvingVideos,
         failedVideoIds,
+        videoAccess,
     ) {
         videoMode || VideoModeStore.isVideoOptionAvailable(song)
     }

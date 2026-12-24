@@ -16,6 +16,7 @@ struct PlaylistDetailView: View {
 
     @State private var entries: [PlaylistEntry] = []
     @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var isReordering = false
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
@@ -95,7 +96,10 @@ struct PlaylistDetailView: View {
                     || library.downloads[entry.song.id]?.downloadState == .ready
             },
             addedAt: { $0.song.addedAt },
-            stableId: \.id
+            stableId: \.id,
+            record: { $0.song },
+            duration: { Double($0.song.duration) },
+            stats: filterStats
         )
     }
 
@@ -156,6 +160,7 @@ struct PlaylistDetailView: View {
         .onChange(of: library.songsById) { _, _ in
             reloadEntries()
         }
+        .remembersFilters($filterState, stats: $filterStats, key: "playlist:\(playlistId)")
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState, forPlaylist: true)
                 .environment(\.openfyColors, colors)
@@ -424,9 +429,12 @@ struct PlaylistDetailView: View {
     }
 
     /// Remembers this playlist for Home's quick access and recents.
+    private var recentContext: RecentContext? {
+        playlist.map { RecentContext(kind: .playlist, id: $0.id, title: $0.name, artwork: primaryArtwork) }
+    }
+
     private func recordRecentContext() {
-        guard let playlist else { return }
-        recents.record(RecentContext(kind: .playlist, id: playlist.id, title: playlist.name, artwork: primaryArtwork))
+        if let recentContext { recents.record(recentContext) }
     }
 
     private func playVisible(startingAt index: Int) {
@@ -436,14 +444,14 @@ struct PlaylistDetailView: View {
         let tracks = visible.compactMap(\.song.track)
         let trackIndex = visible.prefix(index).compactMap(\.song.track).count
         recordRecentContext()
-        playback.play(tracks, startAt: trackIndex, context: playlistName)
+        playback.play(tracks, startAt: trackIndex, context: playlistName, origin: recentContext)
     }
 
     private func playShuffled() {
         let tracks = filteredEntries.compactMap(\.song.track)
         guard !tracks.isEmpty else { return }
         recordRecentContext()
-        playback.playShuffled(tracks, context: playlistName)
+        playback.playShuffled(tracks, context: playlistName, origin: recentContext)
     }
 
     private func play(startingAt entry: PlaylistEntry) {
@@ -455,7 +463,7 @@ struct PlaylistDetailView: View {
             .count
         guard tracks.indices.contains(startIndex) else { return }
         recordRecentContext()
-        playback.play(tracks, startAt: startIndex, context: playlistName)
+        playback.play(tracks, startAt: startIndex, context: playlistName, origin: recentContext)
     }
 
     private func handleDownloadButtonTap() {

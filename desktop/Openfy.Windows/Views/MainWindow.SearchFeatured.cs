@@ -56,9 +56,9 @@ public sealed partial class MainWindow
         var line = Ui.Text(kind, 13); line.Foreground = Ui.Brush(ArtistSecondaryText); line.TextTrimming = TextTrimming.CharacterEllipsis; line.Margin = new(0, 0, 64, 0);
         content.Children.Add(line);
 
-        Action open = artist != null ? () => _ = model.RunAsync(() => model.ArtistAsync(artist.Id))
-            : album != null ? () => _ = model.RunAsync(() => model.AlbumAsync(album.Id))
-            : () => _ = model.RunAsync(() => model.PlayAsync(song!, model.Songs.ToArray(), new("song")));
+        Action open = artist != null ? () => OpenResult(() => model.ArtistAsync(artist.Id))
+            : album != null ? () => OpenResult(() => model.AlbumAsync(album.Id))
+            : () => OpenResult(() => model.PlayAsync(song!, model.Songs.ToArray(), new("song")));
         var card = Ui.Button(title, open, (song != null ? "Reproducir " : "Abrir ") + title);
         Border? clayHighlight = null;
         if (Ui.IsClay)
@@ -92,7 +92,7 @@ public sealed partial class MainWindow
 
         Func<Task> playFeatured = song != null ? () => model.PlayAsync(song, model.Songs.ToArray(), new("song"))
             : artist != null ? () => model.PlayFeaturedArtistAsync(artist.Id) : () => model.PlayFeaturedAlbumAsync(album!.Id);
-        var play = Ui.PlayButton(() => _ = model.RunAsync(playFeatured), 48);
+        var play = Ui.PlayButton(() => OpenResult(playFeatured), 48);
         if (Ui.IsClay) ClayVisuals.StyleTintedPlayDisc(play, 22);
         else
         {

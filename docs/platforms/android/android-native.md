@@ -66,7 +66,7 @@ En la prueba en línea `PlaybackPerformanceTest#onlineLoad`, el primer `HUMAN_CH
 
 El servicio decide sobre la pista activa. Una comprobación humana o una petición de inicio de sesión sin causa específica detiene el avance automático. Si la canción es privada, no está disponible, requiere comprobar la edad o no tiene un formato compatible, puede pasar a la siguiente canción. No vuelve al inicio, respeta la repetición de una sola pista y evita identificadores ya descartados al buscar el siguiente destino. Se detiene al tercer fallo consecutivo. Tres segundos de reproducción continua reinician el contador. Una nueva cola inicia un recorrido independiente.
 
-Ante un fallo temporal de transporte, el servicio espera un segundo y después dos antes de los dos reintentos automáticos. Si no hay conexión, conserva la posición y ofrece **Reintentar** cuando vuelve la red. La pausa, el cambio de pista y el reemplazo de la cola invalidan las acciones pendientes.
+Ante un fallo temporal de transporte, el servicio espera un segundo y después dos antes de los dos reintentos automáticos. Si no hay conexión, conserva la posición y ofrece **Reintentar** cuando vuelve la red. La pausa, el cambio de pista y el reemplazo de la cola invalidan las acciones pendientes. La regla (`playback/QueueRecovery.kt`) es la misma en web y Windows y está fijada por `tests/fixtures/queue-recovery-contract.json`.
 
 La prueba instrumentada `RecoveryWalkthroughTest` usa el reproductor Media3 con audio silencioso de prueba. Simula los errores y el regreso de la pestaña, sin abrir cuentas. Guarda capturas numeradas en `files/recovery` de la aplicación de depuración y emite las fases en `RecoveryQA`. Ejecútala en un emulador desechable con datos de prueba vacíos, las dos APK de depuración instaladas y el SDK configurado según [la guía de emuladores](android-emulators.md).
 
@@ -146,6 +146,11 @@ El contrato transversal de **Motion UI** y la preferencia compartida **Animacion
 - **Gestos de deslizar en filas:** deslizar a la derecha añade la canción a la cola; deslizar a la izquierda alterna favorita o muestra «Quitar de esta playlist» dentro de una playlist. La fila se desplaza completa sin recortar título ni portada, aplica respuesta háptica, respeta movimiento reducido y expone acciones personalizadas para TalkBack.
 - **Sugerencias al buscar:** Buscar consulta `searchSuggestions` en `android/provider-js` (sin cambios en el proveedor) tras 300 ms, aplica la regla compartida `ui/SearchSuggestions.kt` (hasta 4 opciones sin la coincidencia exacta, fijada por `tests/fixtures/search-suggestions-contract.json`) y las superpone sin desplazar los resultados.
 
+- **Búsquedas recientes** (`ui/RecentSearches.kt`, en DataStore): hasta 20 términos, del más reciente al más antiguo, sin repetir por mayúsculas ni acentos. Se guardan al enviar la búsqueda, elegir una sugerencia o abrir un resultado, y aparecen con el campo vacío, con opción de quitar uno o borrarlos todos. No se sincronizan ni se escriben en los registros. Regla fijada por `tests/fixtures/recent-searches-contract.json`.
+- **Filtros sin acentos:** todas las búsquedas y filtros de la biblioteca, incluidos artista, álbum y género, ignoran mayúsculas y acentos.
+- **Mantener descargado:** las páginas de álbum de YouTube Music lo ofrecen igual que las playlists. La marca vive en este teléfono (`downloads/KeptAlbums.kt`) y `Downloads.syncCollections` descarga lo que falte; quitarla conserva los archivos.
+- **Mixup en streaming:** ver [mixup-automix.md](../../system/mixup-automix.md#canciones-en-streaming).
+
 ## Vídeos musicales
 
 Los vídeos musicales siguen las reglas de [music-videos.md](../../system/music-videos.md) (sección «Para Windows y Android»). Esta sección recoge solo lo específico de Android.
@@ -154,6 +159,7 @@ Los vídeos musicales siguen las reglas de [music-videos.md](../../system/music-
 - **Estado.** `VideoModeStore` guarda el modo Vídeo y los fallos de la sesión (`failedVideoIds`) en memoria del proceso.
 - **Reproducción.** `MusicVideoController` vive a nivel de servicio y usa un ExoPlayer mudo, coordinado con `MotionPlaybackCoordinator`. El audio sale del videoclip (la contraparte) o de la grabación de la canción, según la regla de fallo.
 - **Pantalla.** En vertical, el vídeo 16:9 va arriba y los controles debajo, con una fila propia para el chevron de la cola. En horizontal, la pantalla completa es inmersiva y los controles se ocultan a los 3 s; con la cola abierta o con TalkBack activo permanecen visibles. No hay imagen en imagen: al ir a Inicio sigue solo el audio, y al volver el vídeo se reanuda sincronizado.
+- **Datos móviles.** Con red medida se pregunta una vez antes de transmitir el primer vídeo y después se usa 360p; con Ahorro de datos el vídeo no se ofrece y sus tarjetas quedan desactivadas.
 - **Accesibilidad.** Cada control interactivo mide al menos 48 × 48 dp. El chevron anuncia «Expandido» o «Contraído».
 - **Buscador y artista.** La pestaña «Vídeos» del buscador y el estante «Vídeos musicales» de la página del artista, con «Ver todos».
 - **Pendiente.** Validar con un vídeo real de YouTube en un emulador o un teléfono. Ver [youtube-validation.md](../../system/youtube-validation.md).

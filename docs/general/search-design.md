@@ -51,7 +51,7 @@ El destacado espera las tres respuestas iniciales; los demás bloques aparecen i
 
 ## Interacción y estado
 
-Enfocar no navega. Editar muestra los resultados en el panel central, con debounce de 350 ms y límites de 2–200 caracteres. Enter adelanta una consulta pendiente sin duplicarla; en móvil también cierra el teclado. Cada cambio invalida las respuestas anteriores, conserva la categoría y reinicia las posiciones. Limpiar mantiene el foco, restablece Todo y muestra «¿Qué quieres escuchar?».
+Enfocar no navega. Editar muestra los resultados en el panel central, con debounce de 300 ms y límites de 2–200 caracteres. Enter adelanta una consulta pendiente sin duplicarla; en móvil también cierra el teclado. Cada cambio invalida las respuestas anteriores, conserva la categoría y reinicia las posiciones. Limpiar mantiene el foco, restablece Todo y muestra las búsquedas recientes o, si aún no hay, «¿Qué quieres escuchar?».
 
 La sesión comparte consulta, resultados, cursores, categoría y posición por vista. Los cursores del proveedor no se persisten en disco. Visitar un artista o álbum conserva la sesión; volver recupera la posición sin repetir consultas completadas. Se cancelan las solicitudes al salir y se retoman las iniciales que faltaban al volver. La ruta web sigue siendo `/search`; escribir no añade entradas al historial. Buscar en la barra móvil enfoca el campo desde el gesto del usuario.
 

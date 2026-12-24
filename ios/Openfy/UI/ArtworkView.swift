@@ -256,7 +256,12 @@ struct ArtworkView: View {
 
         let fetched: UIImage?
         if let primary = primaryURLString {
-            fetched = await fetchRemoteImage(primary: primary)
+            var limit: Int?
+            if case let .sized(points) = resolution { limit = max(1, Int((points * displayScale).rounded())) }
+            let offline = await Task.detached(priority: .utility) { [source, limit] in
+                source.flatMap { OfflineArtwork.data(for: $0) }.flatMap { ArtworkDecoder.image($0, maxPixelSize: limit) }
+            }.value
+            if let offline { fetched = offline } else { fetched = await fetchRemoteImage(primary: primary) }
         } else if let fileURL = localFileURL {
             let limit = localPixelLimit
             fetched = await Task.detached(priority: .utility) {

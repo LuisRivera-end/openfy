@@ -178,7 +178,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private TransitionTrackInput TransitionInputFor(SongRow row, double duration)
     {
         var track = row.Entry.Source == "local" ? FindTrack(row.Entry.TrackId) : null;
-        return new(duration, track?.MixAnalysis, track?.AlbumId ?? row.Entry.Song?.AlbumId, track?.Disc, track?.TrackNumber);
+        return new(duration, MixCuesFor(row), track?.AlbumId ?? row.Entry.Song?.AlbumId, track?.Disc, track?.TrackNumber);
     }
     public SongRow? NextAutomatic {
         get {
@@ -303,9 +303,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         ui(() => {
             if (disposed) return;
+            RefreshVideoAccess();
+            RefreshStreamAnalysis();
             bool available = HasInternetAccess();
             if (available == InternetAvailable) return;
             InternetAvailable = available;
+            RefreshRecoveryNotice();
             Notify(nameof(InternetAvailable));
             NotifyVideoChanged();
             if (page == "home") ContentChanged?.Invoke();
@@ -352,7 +355,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         initialized = true;
         SessionLog.Write("startup.network", InternetAvailable ? "online" : "offline");
     }
-    public Task PrepareStartupSettingsAsync(CancellationToken cancellation) => StartupStageAsync("settings", async () => { Settings = await Store.ReadAsync<DesktopSettings>("settings", cancellation) ?? new(); Engine.SetEffects(Settings.AudioEffects); }, cancellation);
+    public Task PrepareStartupSettingsAsync(CancellationToken cancellation) => StartupStageAsync("settings", async () => { Settings = await Store.ReadAsync<DesktopSettings>("settings", cancellation) ?? new(); Engine.SetEffects(Settings.AudioEffects); RefreshVideoAccess(); }, cancellation);
     public async Task PrepareStartupContentAsync(CancellationToken cancellation)
     {
         var statistics = await Store.ReadAsync<ListeningStats>("listening-stats", cancellation);
@@ -360,6 +363,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         var recent = await Store.ReadAsync<RecentListening>("listening-recent-v2", cancellation);
         RecentListening = recent ?? RecentListening;
         await LoadRecapSeenAsync(cancellation);
+        RecentSearches = Core.RecentSearches.Restore(await Store.ReadAsync<string[]>(RecentSearchesFile, cancellation) ?? []);
         var cachedPeriods = await Store.ReadAsync<RecapPeriods>(RecapPeriodsCacheFile, cancellation);
         if (cachedPeriods?.Periods != null)
         {
@@ -508,12 +512,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public void ShowLocalAlbum(string id) { if (localAlbumId != id) libraryFilter = ""; localAlbumId = id; ShowLocal("localalbum"); }
     public void ShowLocalArtist(string name) { if (localArtistName != name) libraryFilter = ""; localArtistName = name; ShowLocal("localartist"); }
     public void FilterLibrary(string value) { libraryFilter = value; Filters.Query = value; if (IsLocalPage) ShowLocal(page, CurrentLocalId); _ = PersistAsync(); }
-    public static bool MatchesFilter(string text, string filter)
-    {
-        if (string.IsNullOrWhiteSpace(filter)) return true;
-        static string Normalize(string value) => string.Concat(value.Normalize(System.Text.NormalizationForm.FormD).Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark));
-        return Normalize(text).Contains(Normalize(filter.Trim()), StringComparison.CurrentCultureIgnoreCase);
-    }
     public async Task ArtistAsync(string id)
     {
         SaveSearch();
@@ -640,6 +638,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         InvalidatePreparedNext();
         SampleListening(); await Listening.CheckpointAsync();
         Engine.Pause();
+        recovery.NewQueue();
         index = start;
         Replace(Queue, rows.Select(row => row with { Entry = row.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } }));
         originalQueue.Clear(); originalQueue.AddRange(Queue.Select(item => item.Entry));
@@ -666,6 +665,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         {
             selectionGeneration = ++generationSeed;
             Engine.InvalidateSelection(selectionGeneration);
+            if (RecoveryNotice != null) ClearRecovery();
             playbackLoading = false;
             playbackLoadingGeneration = selectionGeneration;
             Engine.Pause();
@@ -673,7 +673,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             await PersistAsync();
             return;
         }
-        if (Engine.Duration == 0 || engineKey != Current.Key || !Engine.Playing && error.Length > 0 || Engine.CapturePresence().State == PlaybackPresenceState.Ended) await LoadCurrentAsync(true, Engine.CapturePresence().State == PlaybackPresenceState.Ended ? 0 : Position);
+        if (Engine.Duration == 0 || engineKey != Current.Key || engineGeneration != selectionGeneration || !Engine.Playing && error.Length > 0 || Engine.CapturePresence().State == PlaybackPresenceState.Ended) await LoadCurrentAsync(true, Engine.CapturePresence().State == PlaybackPresenceState.Ended ? 0 : Position);
         else { presenceStarted = true; Engine.Toggle(); }
         await PersistAsync();
     }
@@ -697,14 +697,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         try {
         bool sameLyricsTrack = (Lyrics != null && Lyrics.Key == row.Key) || (LyricsPending && pendingLyricsKey == row.Key);
         if (!sameLyricsTrack) lyricsGeneration++;
-        Error = ""; Title = row.Title; Artist = row.Artist; Album = row.Album; Duration = row.Duration; Position = restore;
+        if (!retryingStream) ClearRecovery();
+        Title = row.Title; Artist = row.Artist; Album = row.Album; Duration = row.Duration; Position = restore;
         if (artworkIdentity != row.Artwork) { artworkIdentity = row.Artwork; Cover = ""; Palette = ["#28483e", "#18212e", "#111113"]; AmbientPixels = null; ArtworkPending = row.Artwork != null; ArtworkChanged?.Invoke(); }
         if (!sameLyricsTrack)
         {
             LyricsLoadFailed = false; pendingLyricsKey = null;
             Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
         }
-        Engine.VideoStart = autoplay && VideoMode && IsVideoConnected && (openingVideo || VideoWindowVisible)
+        Engine.VideoStart = autoplay && VideoMode && VideoStreams && (openingVideo || VideoWindowVisible)
             && VideoMatch(row.Entry)?.VideoId is { } videoId
             ? new VideoStartGate(own, videoId, restore) : null;
         OnCurrentEntryChanged();
@@ -717,6 +718,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             engineKey = row.Key;
             engineGeneration = own;
             engineAudibleVideoId = openedVideoId;
+            if (RecoveryNotice != null) ClearRecovery();
             var shown = VideoShownFor(row.Entry);
             if (LoadedVideo != shown)
             {
@@ -754,9 +756,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             _ = SwitchDeckRecordingAsync(Engine.AudiblePosition);
         }
         return own == selectionGeneration;
-        } catch {
+        } catch (Exception failure) {
             if (Engine.VideoStart is { } pending && pending.Generation == own) pending.Release();
-            FailDiscordSelection(own); throw;
+            FailDiscordSelection(own);
+            if (!autoplay || !TryRecover(row, own, restore, failure)) throw;
+            return false;
         }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
@@ -829,7 +833,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             await PersistAsync();
             return true;
         }
-        catch { FailDiscordSelection(own); throw; }
+        catch (Exception failure) { FailDiscordSelection(own); if (!playing || !TryRecover(row, own, target, failure)) throw; return true; }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
     /// <summary>Opens the current row's audible source at <paramref name="restore"/>; returns the YouTube id streamed, if any.</summary>
@@ -1053,6 +1057,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public void Tick()
     {
+        ConfirmRecovery();
         SampleListening();
         RefreshPendingTelemetry();
         if (initialized && DateTime.UtcNow - lastListeningSave > TimeSpan.FromSeconds(10)) { lastListeningSave = DateTime.UtcNow; _ = SaveListeningAsync(); }
@@ -1123,6 +1128,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             return;
         }
 
+        AnalyzeUpcomingStream(nextRow);
         var plan = MixAnalysis.ComputeTransitionPlan(
             TransitionInputFor(current, Duration),
             TransitionInputFor(nextRow, nextRow.Duration),
@@ -1386,6 +1392,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         Engine.CancelTransition();
         failedPreload = null;
         InvalidatePreparedNext();
+        recovery.NewQueue();
         var seen = new HashSet<string>();
         var identified = saved.Queue.Select(entry => entry with { QueueId = entry.QueueId is { } id && seen.Add(id) ? id : Guid.NewGuid().ToString() }).ToArray();
         string? selected = identified.ElementAtOrDefault(saved.Index)?.QueueId;

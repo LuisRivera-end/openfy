@@ -33,6 +33,20 @@ class MixContractTests {
             }
         }
 
+    @Test
+    fun matchesStreamAnalysisPolicy() {
+        for (row in fixture.getValue("streamAnalysis").jsonArray.map { it.jsonObject }) {
+            fun flag(name: String) = row.getValue(name).jsonPrimitive.boolean
+            assertEquals(row.toString(), flag("analyze"), shouldAnalyzeStream(
+                TransitionMode.fromWire(row.getValue("mode").jsonPrimitive.content)!!,
+                flag("smartDuration"),
+                flag("online"),
+                VideoNetwork.entries.first { it.name.equals(row.getValue("network").jsonPrimitive.content, true) },
+                flag("allowMetered"),
+            ))
+        }
+    }
+
     private fun parseAnalysis(elem: JsonElement?): TrackMixAnalysis? {
         val obj = elem as? JsonObject ?: return null
         return TrackMixAnalysis(

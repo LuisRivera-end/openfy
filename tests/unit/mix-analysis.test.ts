@@ -26,6 +26,7 @@ import {
   sanitizeCrossfadeSeconds,
   sanitizeSmartDuration,
   sanitizeTransitionMode,
+  shouldAnalyzeStream,
   snapOutgoingStartToBeat,
   trackCompatibilityScore,
 } from '../../shared/utils/mix-analysis'
@@ -33,6 +34,10 @@ import type { ShuffleMode, TransitionMode } from '../../shared/types/music'
 import fixture from '../fixtures/mix-contract.json'
 
 describe('shared mix-analysis contract', () => {
+  it.each(fixture.streamAnalysis)('streaming analysis: $mode on $network', ({ analyze, ...options }) => {
+    expect(shouldAnalyzeStream(options as Parameters<typeof shouldAnalyzeStream>[0])).toBe(analyze)
+  })
+
   it('pins constants', () => {
     expect(DEFAULT_TRANSITION_MODE).toBe(fixture.constants.defaultTransitionMode)
     expect(DEFAULT_CROSSFADE_SECONDS).toBe(fixture.constants.defaultCrossfadeSeconds)

@@ -4,6 +4,7 @@ import app.openfy.android.data.Song
 import app.openfy.android.playback.MusicVideoSync
 import app.openfy.android.playback.QueueCardKind
 import app.openfy.android.playback.QueueCardState
+import app.openfy.android.playback.VideoNetwork
 import app.openfy.android.playback.VideoDrift
 import app.openfy.android.playback.VideoFailureRecovery
 import app.openfy.android.playback.VideoModeState
@@ -60,6 +61,15 @@ class MusicVideoContractTest {
             Double.NaN
         } else {
             primitive.double
+        }
+    }
+
+    @Test
+    fun matchesSharedAccess() {
+        for (row in fixture().getValue("access").jsonArray.map { it.jsonObject }) {
+            val network = VideoNetwork.entries.first { it.name.equals(row.getValue("network").jsonPrimitive.content, true) }
+            assertEquals(row.getValue("access").jsonPrimitive.content, MusicVideoSync.access(network, row.getValue("consent").jsonPrimitive.content.toBoolean()).name.lowercase())
+            assertEquals(row.getValue("quality").jsonPrimitive.int, MusicVideoSync.quality(network))
         }
     }
 

@@ -141,8 +141,13 @@ public sealed partial class MainWindow
         Ui.OnRelease(cards, () => { cards.ContainerContentChanging -= cardsChanging; cards.SizeChanged -= cardsSized; cards.ItemsSource = null; });
         ObserveSearchScroll(cards, kind); return cards;
     }
-    private FrameworkElement SearchArtistCard(YouTubeArtist artist) => CatalogCard(artist.Name, "Artista", artist.Artwork, () => _ = model.RunAsync(() => model.ArtistAsync(artist.Id)), true);
-    private FrameworkElement SearchAlbumCard(YouTubeAlbum album) => CatalogCard(album.Title, string.Join(" · ", new[] { string.Join(", ", album.Artists.Select(artist => artist.Name)), album.Year?.ToString() }.Where(text => !string.IsNullOrEmpty(text))), album.Artwork, () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)));
+    private FrameworkElement SearchArtistCard(YouTubeArtist artist) => CatalogCard(artist.Name, "Artista", artist.Artwork, () => OpenResult(() => model.ArtistAsync(artist.Id)), true);
+    private FrameworkElement SearchAlbumCard(YouTubeAlbum album) => CatalogCard(album.Title, string.Join(" · ", new[] { string.Join(", ", album.Artists.Select(artist => artist.Name)), album.Year?.ToString() }.Where(text => !string.IsNullOrEmpty(text))), album.Artwork, () => OpenResult(() => model.AlbumAsync(album.Id)));
+    private void OpenResult(Func<Task> open)
+    {
+        if (model.Page == "search") model.RecordSearch(model.Query);
+        _ = model.RunAsync(open);
+    }
 
     private static bool IsVideoThumbnailUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
@@ -325,7 +330,7 @@ public sealed partial class MainWindow
                 if (visible[i].VideoId == video.VideoId) { index = i; break; }
             }
             int start = index >= 0 ? index : Math.Clamp(fallbackIndex, 0, Math.Max(0, visible.Count - 1));
-            _ = model.RunAsync(() => model.PlayVideosAsync(visible, start, context));
+            OpenResult(() => model.PlayVideosAsync(visible, start, context));
         }
 
         string accessibleLabel = I18n.T("catalog.playVideo", ("title", video.Title));
@@ -467,7 +472,7 @@ public sealed partial class MainWindow
         var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto, GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) };
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
         if (!compact) { var index = Ui.Muted(number.ToString(), 12); index.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(index); }
-        Action play = () => _ = model.RunAsync(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
+        Action play = () => OpenResult(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
         double artRadius = Ui.IsClay ? ClayVisuals.ArtRadius : 5;
         var playIcon = Ui.Icon("play", 18);
         Ui.Tint(playIcon, Ui.Brush("#FFFFFF"));
@@ -671,10 +676,36 @@ public sealed partial class MainWindow
         } else if (count == 0) panel.Children.Add(Ui.Muted("No hay " + label + " que coincidan. Prueba con otro título o artista."));
         else if (end && !model.SearchHasMore(kind)) panel.Children.Add(Ui.Muted("No hay más " + label + " para esta búsqueda."));
     }
+    private void BuildRecentSearches()
+    {
+        var list = new StackPanel { Spacing = 2 };
+        list.Children.Add(CatalogSectionHeading(I18n.T("search.recentTitle"), I18n.T("search.clearRecent"), model.ClearRecentSearches));
+        foreach (var term in model.RecentSearches)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var content = new Grid { ColumnSpacing = 12 };
+            content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            content.ColumnDefinitions.Add(new());
+            content.Children.Add(Ui.Icon("search", 18));
+            var label = CatalogTruncatedText(term, 14); label.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(label, 1); content.Children.Add(label);
+            var pick = Ui.Button(term, () => ChooseSuggestion(term), I18n.T("search.suggestionItem", ("term", term)));
+            pick.Content = content; pick.HorizontalAlignment = HorizontalAlignment.Stretch; pick.HorizontalContentAlignment = HorizontalAlignment.Left;
+            row.Children.Add(pick);
+            var remove = Ui.IconButton("close", I18n.T("search.removeRecent", ("term", term)), () => model.RemoveRecentSearch(term));
+            Grid.SetColumn(remove, 1); row.Children.Add(remove);
+            list.Children.Add(row);
+        }
+        searchOverview.Children.Add(list);
+        Appearance.Apply(searchOverview);
+    }
     private void BuildSearchOverview(bool empty)
     {
-        string key = $"{model.SearchRevision}:{empty}:{model.Songs.Count}:{model.Videos.Count}:{model.Artists.Count}:{model.Albums.Count}:" + string.Join(";", new[] { "song", "video", "artist", "album" }.Select(kind => $"{model.SearchState(kind).Started}:{model.SearchState(kind).Loading}:{model.SearchState(kind).Error}"));
+        string key = $"{model.SearchRevision}:{empty}:{(empty && model.Query.Trim().Length == 0 ? string.Join('\n', model.RecentSearches) : "")}:{model.Songs.Count}:{model.Videos.Count}:{model.Artists.Count}:{model.Albums.Count}:" + string.Join(";", new[] { "song", "video", "artist", "album" }.Select(kind => $"{model.SearchState(kind).Started}:{model.SearchState(kind).Loading}:{model.SearchState(kind).Error}"));
         if (searchOverviewKey == key) return; searchOverviewKey = key; ClearCatalogPanel(searchOverview);
+        if (empty && model.Query.Trim().Length == 0 && model.RecentSearches.Count > 0) { BuildRecentSearches(); return; }
         if (empty) { searchOverview.Children.Add(CatalogEmptyState("search", "¿Qué quieres escuchar?", I18n.T("search.minChars"))); return; }
         var featured = new StackPanel { Spacing = 12 }; featured.Children.Add(CatalogSectionHeading("Resultado más relevante"));
         if (!model.SearchSettled) featured.Children.Add(Ui.Muted("Buscando coincidencias…"));

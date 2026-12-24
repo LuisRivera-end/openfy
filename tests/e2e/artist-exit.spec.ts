@@ -214,7 +214,7 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await expect(clearButton).toHaveCount(0)
 
     // Verify search cleared destination content and no loading state persists
-    await expect(page.getByRole('heading', { name: '¿Qué quieres escuchar?', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Búsquedas recientes', exact: true })).toBeVisible()
     await assertState(page, info, 'After clearing search with X')
   })
 
@@ -341,7 +341,7 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await expect(searchInput).toHaveValue('')
     await expect(page).toHaveURL(/\/search$/)
     await expect(clearButton).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: '¿Qué quieres escuchar?', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Búsquedas recientes', exact: true })).toBeVisible()
     await expect(page.locator('.app-shell')).not.toHaveClass(/\bartist-chrome\b/)
     await assertState(page, info, 'After clearing the search')
   })

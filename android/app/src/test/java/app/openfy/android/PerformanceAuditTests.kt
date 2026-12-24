@@ -44,6 +44,16 @@ class PerformanceAuditTests {
         assertEquals(songs.take(1), Filters().apply(songs, "ZET", emptyMap()))
     }
 
+    @Test fun libraryFiltersIgnoreCaseAndAccents() {
+        val songs = listOf(Song("1", "Canción", artist = "Björk", album = "Música", metadata = """{"genres":["Electrónica"]}"""), Song("2", "Otra"))
+        fun titles(filters: Filters, query: String = "") = filters.apply(songs, query, emptyMap()).map { it.id }
+        assertEquals(listOf("1"), titles(Filters(), "CANCION bjork"))
+        assertEquals(listOf("1"), titles(Filters(), "canciÓn"))
+        assertEquals(listOf("1"), titles(Filters(artist = "bjork")))
+        assertEquals(listOf("1"), titles(Filters(album = "musica")))
+        assertEquals(listOf("1"), titles(Filters(genre = "electronica")))
+    }
+
     @Test
     fun listeningBatchingLosesNoMilliseconds() {
         val batcher = ListeningBatcher()

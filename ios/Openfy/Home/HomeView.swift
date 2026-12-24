@@ -72,15 +72,17 @@ struct HomeView: View {
         return nil
     }
 
-    /// True when an annual Recap summary is available for the leading slot of "Sugerencias para ti".
-    private var hasRecapCard: Bool {
-        annualRecap?.summary != nil
+    /// Home offers the annual Recap only during December of its own year, like the other clients.
+    private var homeRecap: RecapSummary? {
+        annualRecap?.summary.flatMap { Recap.isHomePeriodEligible($0.periodId) ? $0 : nil }
     }
+
+    private var hasRecapCard: Bool { homeRecap != nil }
 
     /// Leading Recap card in "Sugerencias para ti" when an annual Recap is available.
     @ViewBuilder
     private var recapLeadingCard: some View {
-        if let summary = annualRecap?.summary {
+        if let summary = homeRecap {
             RecapHomeCard(
                 summary: summary,
                 seen: RecapSeenStore.isSeen(summary.periodId, stored: seenRecapPeriods)

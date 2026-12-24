@@ -14,7 +14,7 @@ onMounted(() => {
 onBeforeUnmount(() => headerObserver?.disconnect())
 function edit(value: string) { search.edit(value); if (route.path !== '/search') void navigateTo('/search') }
 function clear() { edit(''); field.value?.focus() }
-function submit() { if (route.path !== '/search') void navigateTo('/search'); search.resume(true); if (phone.value) field.value?.blur() }
+function submit() { if (route.path !== '/search') void navigateTo('/search'); search.resume(true); void search.record(); if (phone.value) field.value?.blur() }
 </script>
 
 <template>

@@ -15,6 +15,8 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.ui.focus.onFocusChanged
@@ -218,7 +220,9 @@ internal fun LazyListScope.searchItems(
     if(search.query.trim().length<2) {
         gutterItem("search:prompt") {
             val strings = LocalStrings.current
-            Text(
+            val recent by vm.recentSearches.collectAsState()
+            if (search.query.isBlank() && recent.isNotEmpty()) RecentSearchList(vm, recent)
+            else             Text(
                 strings.t(if (search.query.isBlank()) "search.songPrompt" else "search.minimumQuery"),
                 Modifier.padding(top=16.dp),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium
             )
@@ -263,19 +267,19 @@ internal fun LazyListScope.searchItems(
     when {
         isSongSearch -> {
             songItems(
-                tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+                tracks, songMap, currentId, { vm.recordSearch(); vm.play(it, tracks) }, onSongActions,
                 keyPrefix = "search:song", onFavorite = vm::favorite,
                 swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
             )
         }
         isVideoSearch -> {
-            videoSearchItems(search.videos, currentId) { vm.playVideos(search.videos, it) }
+            videoSearchItems(search.videos, currentId) { vm.recordSearch(); vm.playVideos(search.videos, it) }
         }
         else -> {
             val kind = if (search.kind == "artists") "artist" else "album"
             val cards = if (search.kind == "artists") search.artists else search.albums
             gutterItems(cards.chunked(2), key = { "search:$kind:${it.first().getValue("id").jsonPrimitive.content}" }) {
-                SearchCardPair(it, kind, vm::openRemote)
+                SearchCardPair(it, kind, vm::openSearchResult)
             }
         }
     }
@@ -332,8 +336,9 @@ private fun LazyListScope.searchOverviewItems(
                     FeaturedCard(
                         featured,
                         vm,
-                        onPlay = { vm.playFeatured(featured, tracks) },
+                        onPlay = { vm.recordSearch(); vm.playFeatured(featured, tracks) },
                         onClick = {
+                            vm.recordSearch()
                             when (featured) {
                                 is FeaturedSearchResult.SongResult -> vm.play(featured.song, tracks)
                                 is FeaturedSearchResult.Artist -> vm.openRemote("artist", featured.id, featured.name)
@@ -365,7 +370,7 @@ private fun LazyListScope.searchOverviewItems(
     val previewSongs = tracks.take(4)
     if (previewSongs.isNotEmpty()) {
         songItems(
-            previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+            previewSongs, songMap, currentId, { vm.recordSearch(); vm.play(it, tracks) }, onSongActions,
             keyPrefix = "search:all:song", onFavorite = vm::favorite,
             swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         )
@@ -383,7 +388,7 @@ private fun LazyListScope.searchOverviewItems(
     val previewArtists = search.artists.take(6)
     if (previewArtists.isNotEmpty()) {
         item(key = "search:all:artists-rail") {
-            Cards(previewArtists, "artist", vm::openRemote)
+            Cards(previewArtists, "artist", vm::openSearchResult)
         }
     }
     searchOverviewStatus("artists", search.artistBucket, "artistas", previewArtists.isEmpty()) { vm.retrySearch("artists") }
@@ -399,7 +404,7 @@ private fun LazyListScope.searchOverviewItems(
     val previewAlbums = search.albums.take(6)
     if (previewAlbums.isNotEmpty()) {
         item(key = "search:all:albums-rail") {
-            Cards(previewAlbums, "album", vm::openRemote, showYear = true)
+            Cards(previewAlbums, "album", vm::openSearchResult, showYear = true)
         }
     }
     searchOverviewStatus("albums", search.albumBucket, "álbumes", previewAlbums.isEmpty()) { vm.retrySearch("albums") }
@@ -425,6 +430,33 @@ private fun <T> LazyListScope.searchOverviewStatus(
                 color = OpenfyTheme.colors.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentSearchList(vm: OpenfyViewModel, terms: List<String>) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val focus = LocalFocusManager.current
+    Column(Modifier.fillMaxWidth()) {
+        SearchSectionHeader(strings.t("search.recentTitle"), strings.t("search.clearRecent"), vm::clearRecentSearches)
+        terms.forEach { term ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(onClickLabel = strings.t("search.suggestionItem", "term" to term), role = Role.Button) {
+                        vm.pickSuggestion(term)
+                        focus.clearFocus()
+                    },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.History, null, Modifier.size(20.dp), tint = colors.textMuted)
+                Text(term, Modifier.weight(1f).padding(start = 12.dp), color = colors.text,
+                    style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { vm.removeRecentSearch(term) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Close, strings.t("search.removeRecent", "term" to term), tint = colors.textMuted)
+                }
+            }
         }
     }
 }

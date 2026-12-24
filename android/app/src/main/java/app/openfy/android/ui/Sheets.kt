@@ -376,11 +376,12 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
     fun clearFilters() = Filters(sort=sort,descending=descending)
 
     fun apply(songs: List<Song>,query: String,stats: Map<String,List<ListeningRow>>): List<Song> {
-        val filtered=if (!hasActiveFilters && query.isEmpty()) songs else songs.filter { song ->
+        val artist=foldForSearch(artist); val album=foldForSearch(album); val genre=foldForSearch(genre); val text=foldForSearch(query)
+        val filtered=if (!hasActiveFilters && text.isEmpty()) songs else songs.filter { song ->
             (source=="all" || song.source==source) && (!downloaded || song.offlineReady) && (!favorite || song.favorite) &&
-                song.artist.contains(artist,true) && song.album.contains(album,true) &&
-                (genre.isBlank() || songGenres(song).any { it.contains(genre,true) }) &&
-                (query.isEmpty() || "${song.title} ${song.artist} ${song.album}".contains(query,true))
+                (artist.isEmpty() || artist in foldForSearch(song.artist)) && (album.isEmpty() || album in foldForSearch(song.album)) &&
+                (genre.isEmpty() || songGenres(song).any { genre in foldForSearch(it) }) &&
+                (text.isEmpty() || text in foldForSearch("${song.title} ${song.artist} ${song.album}"))
         }
         val comparator: Comparator<Song>?=when(sort) { "title" -> compareBy { it.title.lowercase() }; "artist" -> compareBy { it.artist.lowercase() }; "album" -> compareBy { it.album.lowercase() }
             "duration" -> compareBy { it.duration }; "plays" -> compareBy { stats[it.id]?.sumOf { row -> row.plays } ?: 0 }

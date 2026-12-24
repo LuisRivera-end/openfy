@@ -59,7 +59,7 @@ public sealed partial class MainViewModel
             hasLoadedVideo: !string.IsNullOrEmpty(LoadedVideo?.VideoId),
             resolving: VideoResolvingCurrent,
             failed: VideoFailed,
-            hasPendingTarget: HasPendingVideoTarget);
+            hasPendingTarget: HasPendingVideoTarget || videoAccess != "stream");
 
     /// <summary>Whether additional artist music videos can be loaded via <see cref="ArtistVideosAsync"/>.</summary>
     public bool MoreArtistVideosAvailable => !artistVideosStarted ? artistVideosExpandable : artistVideosCursor != null;
@@ -72,6 +72,29 @@ public sealed partial class MainViewModel
     internal bool VideoWindowVisible { get; set; }
 
     internal bool IsVideoConnected => Host.Connected && InternetAvailable;
+
+    private string videoAccess = "stream";
+
+    /// <summary>"consent" while video mode waits for permission on a metered connection; otherwise "stream".</summary>
+    public string VideoAccess => videoAccess;
+    private bool VideoStreams => IsVideoConnected && videoAccess == "stream";
+
+    /// <summary>The network or the consent changed: the clip starts or gives way to the song.</summary>
+    internal void RefreshVideoAccess()
+    {
+        string access = MusicVideo.Access(IsMeteredNetwork() ? "metered" : "unmetered", Settings.VideoMeteredConsent);
+        if (access == videoAccess) return;
+        videoAccess = access;
+        NotifyVideoChanged();
+        if (VideoMode) _ = RunAsync(() => SetVideoModeAsync(true));
+    }
+
+    public async Task AuthorizeMeteredVideoAsync()
+    {
+        Settings.VideoMeteredConsent = true;
+        RefreshVideoAccess();
+        await PersistAsync();
+    }
 
     internal static bool IsMeteredNetwork()
     {
@@ -220,7 +243,7 @@ public sealed partial class MainViewModel
     /// <summary>Counterpart clip whose audio replaces the song in video mode when connected, excluding failed clips.</summary>
     internal MusicVideoResult? VideoCounterpart(PlaybackEntry? entry)
     {
-        if (!VideoMode || !IsVideoConnected) return null;
+        if (!VideoMode || !VideoStreams) return null;
         return VideoMatch(entry) is { Kind: "counterpart" } match ? match : null;
     }
 
@@ -231,7 +254,7 @@ public sealed partial class MainViewModel
     /// <summary>Any usable music video match for the entry while video mode, connection, and matching stream are active.</summary>
     internal MusicVideoResult? VideoShownFor(PlaybackEntry? entry)
     {
-        if (!VideoMode || !IsVideoConnected) return null;
+        if (!VideoMode || !VideoStreams) return null;
         var match = VideoMatch(entry);
         if (match is null) return null;
         if (match.Kind == "counterpart" && !(Engine.VideoStart is { Waiting: true } pending
@@ -473,6 +496,7 @@ public sealed partial class MainViewModel
     /// <summary>Updates video state when the active track changes or reloads and pre-resolves current and next tracks.</summary>
     internal void OnCurrentEntryChanged()
     {
+        TrackRecoveryEntry();
         var row = Current;
         string? token = row?.Entry.QueueId ?? row?.Key;
         if (!string.Equals(token, videoEntryToken, StringComparison.Ordinal))

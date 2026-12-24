@@ -11,6 +11,7 @@ struct FavoritesView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
@@ -26,7 +27,8 @@ struct FavoritesView: View {
         CollectionFilterEngine.apply(
             records: library.favorites,
             state: filterState,
-            downloads: library.downloads
+            downloads: library.downloads,
+            stats: filterStats
         )
     }
 
@@ -146,6 +148,7 @@ struct FavoritesView: View {
         .onAppear {
             wireKeepDownloadedEnqueuer()
         }
+        .remembersFilters($filterState, stats: $filterStats, key: "favorites")
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState)
                 .environment(\.openfyColors, active)
@@ -268,14 +271,14 @@ struct FavoritesView: View {
         let tracks = visible.compactMap(\.track)
         guard let trackIndex = tracks.firstIndex(where: { $0.songId == selected.id }) else { return }
         recents.record(.favorites)
-        playback.play(tracks, startAt: trackIndex, context: "Tus favoritas")
+        playback.play(tracks, startAt: trackIndex, context: "Tus favoritas", origin: .favorites)
     }
 
     private func playShuffled() {
         let tracks = filteredFavorites.compactMap(\.track)
         guard !tracks.isEmpty else { return }
         recents.record(.favorites)
-        playback.playShuffled(tracks, context: "Tus favoritas")
+        playback.playShuffled(tracks, context: "Tus favoritas", origin: .favorites)
     }
 
     private func handleDownloadButtonTap() {

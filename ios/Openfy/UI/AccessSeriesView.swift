@@ -7,7 +7,7 @@ private actor AccessFailure {
     private(set) var code: String?
 
     func record(_ error: Error) {
-        guard case let ProviderError.provider(label, _, _) = error, let label,
+        guard case let ProviderError.provider(label, _, _, _, _) = error, let label,
               ["HUMAN_CHECK", "LOGIN_REQUIRED", "UNAVAILABLE", "UNSUPPORTED_FORMAT"].contains(label)
         else { return }
         if code == nil { code = label }

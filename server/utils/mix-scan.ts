@@ -100,6 +100,8 @@ interface DecodeOptions {
   trackWorkerState?: boolean
   durationSeconds?: number
   signal?: AbortSignal
+  /** Bytes for ffmpeg's standard input when `file` is `pipe:0`. */
+  input?: Uint8Array
 }
 
 type DecodeOutcome =
@@ -127,7 +129,9 @@ function runMixDecode(file: string, options: DecodeOptions = {}): Promise<Decode
       '-hide_banner', '-nostats', '-loglevel', 'error',
       '-i', file, '-map', '0:a:0', '-vn',
       '-ac', '1', '-ar', String(MIX_SAMPLE_RATE), '-f', 'f32le', 'pipe:1',
-    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    ], { windowsHide: true, stdio: [options.input ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+    // ffmpeg may close its input early (EPIPE); its exit code decides the outcome.
+    child.stdin?.on('error', () => {}).end(options.input)
     if (trackWorker) scanProcess = child
 
     const chunks: Buffer[] = []
@@ -419,6 +423,7 @@ function detectTempoAndOffset(
   segLen: number,
   segRms: number,
   sampleRate: number,
+  baseTimeOffsetMs = 0,
 ): { bpm: number; beatOffsetMs: number; bpmConfidence: number } {
   const pow = Math.max(0, Math.round(Math.log2(Math.max(1, sampleRate / MIX_SAMPLE_RATE))))
   const fftSize = 1024 << Math.max(0, pow) // 1024 @ 22050 Hz, 2048 @ 44100/48000 Hz
@@ -649,7 +654,7 @@ function detectTempoAndOffset(
 
   const localPhaseFrames = (((refinedBin % numBins) + numBins) % numBins) * (exactPeriodFrames / numBins)
   const localOffsetMs = ((localPhaseFrames * hopSize + fftSize * 0.4) / sampleRate) * 1000
-  const segStartMs = (segStart / sampleRate) * 1000
+  const segStartMs = baseTimeOffsetMs + (segStart / sampleRate) * 1000
   let beatOffsetMs = Math.round((((segStartMs + localOffsetMs) % beatPeriodMs) + beatPeriodMs) % beatPeriodMs)
   if (beatOffsetMs >= beatPeriodMs) beatOffsetMs = 0
 
@@ -835,6 +840,154 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
     ...(outroStartMs !== undefined ? { outroStartMs } : {}),
     analyzedAt: now,
   }
+}
+
+/** Strips outro boundaries when decoding hit a cap and the true tail was not analyzed. */
+export function finalizeMixAnalysis(analysis: TrackMixAnalysis | null, capped: boolean): TrackMixAnalysis | null {
+  if (!analysis || !capped) return analysis
+  const { outroStartMs: _start, outroFadeStartMs: _fade, ...rest } = analysis
+  return rest
+}
+
+function computeBufferRms(samples: Float32Array) {
+  if (!samples.length) return 0
+  let sumSq = 0
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i]!
+    if (Number.isFinite(s)) sumSq += s * s
+  }
+  return Math.sqrt(sumSq / samples.length)
+}
+
+function computeWindowRms(samples: Float32Array, winSamples: number) {
+  const windows = new Float64Array(Math.ceil(samples.length / winSamples))
+  for (let w = 0; w < windows.length; w++) {
+    const start = w * winSamples
+    windows[w] = computeBufferRms(samples.subarray(start, Math.min(samples.length, start + winSamples)))
+  }
+  return windows
+}
+
+/** 1-second moving average (20 x 50 ms windows). */
+function computeSmoothedRms(windows: Float64Array) {
+  const prefix = new Float64Array(windows.length + 1)
+  for (let w = 0; w < windows.length; w++) prefix[w + 1] = prefix[w]! + windows[w]!
+  return windows.map((_, w) => {
+    const lo = Math.max(0, w - 9), hi = Math.min(windows.length - 1, w + 10)
+    return (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1)
+  })
+}
+
+/**
+ * Analyzes the first ~45 s and the last ~45 s (from `tailStartSec`) of a stream without its middle.
+ * Port of `MixScan.analyzeHeadAndTailForMix` (iOS); Android has the same function.
+ */
+export function analyzeHeadAndTailForMix(
+  head: Float32Array, tail: Float32Array, tailStartSec: number, totalDurationSec: number, sampleRate = MIX_SAMPLE_RATE, now = Date.now(),
+): TrackMixAnalysis | null {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return null
+  const headDurSec = head.length / sampleRate
+  if (!tail.length || tailStartSec <= 0) return finalizeMixAnalysis(analyzePcmForMix(head, sampleRate, now), totalDurationSec > headDurSec + 1)
+  if (tailStartSec <= headDurSec) {
+    // Overlapping slices: stitch them without the duplicate and run the full analysis.
+    const skip = Math.min(tail.length, Math.max(0, Math.round((headDurSec - tailStartSec) * sampleRate)))
+    const stitched = new Float32Array(head.length + tail.length - skip)
+    stitched.set(head); stitched.set(tail.subarray(skip), head.length)
+    return analyzePcmForMix(stitched, sampleRate, now)
+  }
+  if (head.length + tail.length < sampleRate * 2) return null
+  const headRms = computeBufferRms(head), tailRms = computeBufferRms(tail)
+  const combinedRms = Math.sqrt((headRms * headRms * head.length + tailRms * tailRms * tail.length) / (head.length + tail.length))
+  if (!Number.isFinite(combinedRms) || combinedRms < 1e-4) return null
+
+  const durationMs = Math.max(totalDurationSec, tailStartSec + tail.length / sampleRate) * 1000
+  const totalMs = Math.max(0, Math.round(durationMs))
+  const winSamples = Math.max(1, Math.round(sampleRate * 0.05))
+  const headWindows = computeWindowRms(head, winSamples), tailWindows = computeWindowRms(tail, winSamples)
+  const headSmooth = computeSmoothedRms(headWindows), tailSmooth = computeSmoothedRms(tailWindows)
+
+  const all = [...headWindows, ...tailWindows]
+  let active = all.filter(value => value > 1e-4)
+  if (!active.length) active = all.filter(value => value > 0)
+  active.sort((a, b) => a - b)
+  const mid = active.length >> 1
+  const medianRms = !active.length ? 0 : active.length % 2 ? active[mid]! : 0.5 * (active[mid - 1]! + active[mid]!)
+  const body = [
+    ...headSmooth.subarray(Math.floor(headSmooth.length * 0.2)), ...tailSmooth.subarray(0, Math.ceil(tailSmooth.length * 0.8)),
+  ].filter(value => value > 1e-4).sort((a, b) => a - b)
+  const bodyRms = body.length ? body[Math.min(body.length - 1, Math.floor(body.length * 0.7))]! : medianRms
+  const threshold = Math.max(1e-3, medianRms * 0.15)
+  const energyThreshold = bodyRms * 0.72
+  const windowMs = (window: number) => ((window * winSamples) / sampleRate) * 1000
+
+  // Intro boundaries from the head.
+  const firstActive = headWindows.findIndex(value => value >= threshold)
+  let introEndMs: number | undefined
+  if (firstActive > 0) {
+    const capped = Math.round(Math.min(Math.round(windowMs(firstActive)), durationMs * 0.25))
+    if (capped > 0) introEndMs = capped
+  }
+  const introFloorMs = introEndMs ?? 0
+  const introMaxMs = Math.min(durationMs * 0.3, introFloorMs + 25_000)
+  const introStartWin = Math.max(0, firstActive)
+  const introEndWin = Math.min(headSmooth.length - 1, Math.floor(((introMaxMs / 1000) * sampleRate) / winSamples))
+  let introPeakWin = -1, bestIntroWin = introStartWin, bestIntroRms = -1, streak = 0
+  for (let w = introStartWin; w <= introEndWin; w++) {
+    const value = headSmooth[w]!
+    if (value > bestIntroRms) { bestIntroRms = value; bestIntroWin = w }
+    if (value < energyThreshold) { streak = 0; continue }
+    if (++streak >= 3) { introPeakWin = w - 2; break }
+  }
+  if (introPeakWin < 0) introPeakWin = bestIntroWin
+  const introPeakMs = clamp(Math.round(windowMs(introPeakWin)), introFloorMs, Math.max(introFloorMs, totalMs))
+
+  // Outro boundaries from the tail, shifted to track time.
+  const tailStartMs = tailStartSec * 1000
+  const tailEndMs = (window: number) => Math.round(tailStartMs + (Math.min(tail.length, (window + 1) * winSamples) / sampleRate) * 1000)
+  let lastActive = tailWindows.length - 1
+  while (lastActive >= 0 && tailWindows[lastActive]! < threshold) lastActive--
+  let outroStartMs: number | undefined
+  if (lastActive >= 0) {
+    const endMs = tailEndMs(lastActive)
+    if (endMs < durationMs - 1000 && endMs >= durationMs * 0.65) outroStartMs = endMs
+  }
+  const outroEndMs = outroStartMs ?? totalMs
+  const outroMinMs = Math.max(durationMs * 0.6, outroEndMs - 25_000)
+  const tailWindow = (ms: number) => (Math.max(0, (ms - tailStartMs) / 1000) * sampleRate) / winSamples
+  const outroScanEndWin = lastActive >= 0 ? Math.min(lastActive, tailSmooth.length - 1, Math.floor(tailWindow(outroEndMs))) : -1
+  const outroScanStartWin = Math.max(0, Math.ceil(tailWindow(outroMinMs)))
+  let outroFadeWin = -1
+  streak = 0
+  for (let w = outroScanEndWin; w >= outroScanStartWin; w--) {
+    if (tailSmooth[w]! < energyThreshold) { streak = 0; continue }
+    if (++streak >= 3) { outroFadeWin = w + 2; break }
+  }
+  const rawOutroFadeMs = outroFadeWin >= 0 ? tailEndMs(outroFadeWin)
+    : outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin]! < energyThreshold ? Math.round(Math.max(tailStartMs, outroMinMs))
+      : outroEndMs
+
+  // Tempo, beat offset and key from the head unless it is silent.
+  const useHead = head.length >= sampleRate * 2 && headRms >= 1e-4
+  const samples = useHead ? head : tail
+  const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, useHead ? headWindows : tailWindows, winSamples)
+  const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate, useHead ? 0 : tailStartMs)
+  const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  return {
+    bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence,
+    ...(introEndMs !== undefined ? { introEndMs } : {}),
+    introPeakMs,
+    outroFadeStartMs: clamp(rawOutroFadeMs, 0, outroEndMs),
+    ...(outroStartMs !== undefined ? { outroStartMs } : {}),
+    analyzedAt: now,
+  }
+}
+
+/** Decodes an fMP4 slice held in memory; nothing touches the disk. */
+export async function decodeMixPcm(input: Uint8Array, signal: AbortSignal): Promise<Float32Array> {
+  const outcome = await runMixDecode('pipe:0', { signal, input })
+  if (outcome.state === 'aborted') throw outcome.reason
+  if (outcome.state !== 'measured') throw new Error(`Mix decode failed (${outcome.state === 'failed' ? outcome.code : outcome.state})`)
+  return outcome.samples
 }
 
 /** Decodes any audio file via ffmpeg-static to 22050 Hz mono float PCM and analyzes it for AutoMix. */

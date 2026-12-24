@@ -5,7 +5,7 @@ import Foundation
 func isNetworkCatalogError(_ error: Error) -> Bool {
     if error is URLError { return true }
     if case ProviderError.timeout = error { return true }
-    if case let ProviderError.provider(code, message, _) = error {
+    if case let ProviderError.provider(code, message, _, _, _) = error {
         let normalizedCode = (code ?? "").lowercased()
         let normalizedMessage = message.lowercased()
         if normalizedCode.contains("network") || normalizedCode.contains("offline") {
@@ -24,6 +24,11 @@ func isNetworkCatalogError(_ error: Error) -> Bool {
         }
     }
     return false
+}
+
+func isExpiredCursorError(_ error: Error) -> Bool {
+    guard case let ProviderError.provider(code, message, _, _, _) = error else { return false }
+    return code == "SEARCH_EXPIRED" || message.localizedCaseInsensitiveContains("caduc")
 }
 
 /// Message shown for any catalog failure; provider messages are already Spanish.
@@ -266,6 +271,7 @@ final class SearchModel: ObservableObject {
         return try await catalog.runtime.call("recognizeMatch", params: values, as: SpotifyMatchResponse.self)
     }
     private var cursors: [Kind: String] = [:]
+    private var cursorExpired = false
     private var loaded: Set<Kind> = []
     private var debounceTask: Task<Void, Never>?
     private var suggestionsTask: Task<Void, Never>?
@@ -290,9 +296,7 @@ final class SearchModel: ObservableObject {
 
     /// Suggestions filtered to exclude an exact match with the current text.
     var visibleSuggestions: [String] {
-        let current = SearchCatalogLogic.normalize(trimmedQuery)
-        guard !current.isEmpty else { return [] }
-        return suggestions.filter { SearchCatalogLogic.normalize($0) != current }
+        SearchSuggestions.visible(query: query, suggestions: suggestions)
     }
 
     /// Top result for the "Todo" view ("Resultado más relevante").
@@ -430,7 +434,8 @@ final class SearchModel: ObservableObject {
             if case .failed = albumsState { loadSection(.albums, append: false) }
             return
         }
-        loadSection(kind, append: loaded.contains(kind))
+        // An expired continuation cannot be resumed: refresh the search instead of repeating the error.
+        loadSection(kind, append: loaded.contains(kind) && !cursorExpired)
     }
 
     func retrySection(_ section: Kind) {
@@ -519,7 +524,7 @@ final class SearchModel: ObservableObject {
             do {
                 let results = try await catalog.searchSuggestions(term)
                 guard !Task.isCancelled else { return }
-                self.suggestions = Array(results.prefix(6))
+                self.suggestions = results
                 self.isLoadingSuggestions = false
             } catch {
                 guard !Task.isCancelled else { return }
@@ -584,9 +589,10 @@ final class SearchModel: ObservableObject {
         guard !activeQuery.isEmpty, activeQuery == trimmedQuery else { return }
         let cursor = append ? cursors[section] : nil
 
+        cursorExpired = false
+        paginationError = nil
         if append {
             isLoadingMore = true
-            paginationError = nil
         } else {
             setState(.loading, for: section)
         }
@@ -638,6 +644,7 @@ final class SearchModel: ObservableObject {
                 let message = catalogMessage(error)
                 let isOffline = isNetworkCatalogError(error)
                 if append {
+                    self.cursorExpired = isExpiredCursorError(error)
                     self.paginationError = message
                     self.isLoadingMore = false
                 } else {

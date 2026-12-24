@@ -23,6 +23,21 @@ public sealed class BackendClient : IDisposable
             return result;
         } catch (Exception error) { SessionLog.Write("http.GET", "failed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, error: error); throw; }
     }
+    /// <summary>Asks the audio proxy why a YouTube stream failed; the decoder hides the HTTP answer.</summary>
+    public Task<(PlaybackFailureKind Kind, string? AccessReason)> StreamFailureAsync(string videoId) => Task.Run(async () => {
+        try {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/music/youtube/{Uri.EscapeDataString(videoId)}/stream");
+            request.Headers.Range = new(0, 0);
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            // The stream answers now: the failure was a cut.
+            if (response.IsSuccessStatusCode) return (PlaybackFailureKind.Transport, null);
+            JsonElement data = default;
+            try { data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data"); } catch { }
+            string? Text(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            string? reason = Text("accessReason");
+            return (QueueRecovery.Classify(Text("code"), (int)response.StatusCode, Text("availability"), reason), reason);
+        } catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException) { return (PlaybackFailureKind.Transport, (string?)null); }
+    });
     public Task<T> SendAsync<T>(string path, HttpMethod method, object? body = null, CancellationToken cancellation = default)
         => Task.Run(() => SendCoreAsync<T>(path, method, body, cancellation), cancellation);
     public Task<(AlbumPresentation Presentation, long RetryAfterMs)> AlbumPresentationAsync(AlbumPresentationRequest request, CancellationToken cancellation = default)

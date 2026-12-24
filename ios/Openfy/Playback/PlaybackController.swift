@@ -70,6 +70,10 @@ struct PlaybackSession: Codable, Equatable {
     var shuffleMode: ShuffleMode?
     var queueEntryKeys: [String]?
     var originalOrder: [String]?
+    var manualKeys: [String]?
+    /// Where the queue was started from, and the entries the user added to it one by one.
+    var origin: ListeningContextWire?
+    var addedKeys: [String]?
 
     init(
         queue: [Track],
@@ -79,7 +83,10 @@ struct PlaybackSession: Codable, Equatable {
         queueEntryKeys: [String]? = nil,
         originalOrder: [String]? = nil,
         repeatMode: RepeatMode? = nil,
-        queueContext: String? = nil
+        queueContext: String? = nil,
+        manualKeys: [String]? = nil,
+        origin: ListeningContextWire? = nil,
+        addedKeys: [String]? = nil
     ) {
         self.queue = queue
         self.index = index
@@ -89,6 +96,9 @@ struct PlaybackSession: Codable, Equatable {
         self.originalOrder = originalOrder
         self.repeatMode = repeatMode
         self.queueContext = queueContext
+        self.manualKeys = manualKeys
+        self.origin = origin
+        self.addedKeys = addedKeys
     }
 }
 
@@ -215,9 +225,58 @@ final class PlaybackController: ObservableObject {
             remaining: sleepTimerEnd?.timeIntervalSinceNow, startDelay: delay)
     }
 
+    // MARK: - Repeat-all rounds
+
+    /// Repeat-all with shuffle plays a freshly shuffled round after the last song, never the same order again.
+    private var reshufflesOnWrap: Bool { repeatMode == .all && shuffleMode != .off && queue.count > 1 }
+
+    /// The round shown in the queue is the one transport adopts, so it stays put until the queue or mode changes.
+    private var nextRoundEntries: [QueueEntry] {
+        if let cached = roundCache, cached.mode == shuffleMode, cached.keys == queueEntryKeys { return cached.entries }
+        let round = SmartQueue.mixNextRound(
+            entries: zip(queueEntryKeys, queue).map { QueueEntry(key: $0.0, track: $0.1) },
+            mode: shuffleMode,
+            entryKeyOf: \.key,
+            analysisFor: { [mixStore] in mixStore.cachedAnalysis(songId: $0.track.songId, videoId: $0.track.videoId) }
+        )
+        roundCache = (queueEntryKeys, shuffleMode, round)
+        return round
+    }
+
+    /// What repeat-all plays after the current round: the reshuffled one, or the same queue in order.
+    var nextRound: [QueueItem] {
+        guard repeatMode == .all else { return [] }
+        let entries = reshufflesOnWrap ? nextRoundEntries : zip(queueEntryKeys, queue).map { QueueEntry(key: $0.0, track: $0.1) }
+        return entries.map { QueueItem(id: $0.key, track: $0.track) }
+    }
+
+    func jumpToNextRound(_ offset: Int) {
+        guard repeatMode == .all, queue.indices.contains(offset) else { return }
+        shuffleTask?.cancel()
+        load(index: offset, from: 0, autoplay: true, adopting: reshufflesOnWrap ? nextRoundEntries : nil)
+    }
+
+    private func wrapRound(for target: Int) -> [QueueEntry]? {
+        reshufflesOnWrap && target == 0 && index == queue.count - 1 ? nextRoundEntries : nil
+    }
+
+    private func upcomingEntry(_ target: Int) -> QueueEntry? {
+        if let round = wrapRound(for: target) { return round.first }
+        guard queue.indices.contains(target), queueEntryKeys.indices.contains(target) else { return nil }
+        return QueueEntry(key: queueEntryKeys[target], track: queue[target])
+    }
+
+    private func adopt(_ round: [QueueEntry]?) {
+        guard let round else { return }
+        shuffleTask?.cancel()
+        queue = round.map(\.track)
+        queueEntryKeys = round.map(\.key)
+        roundCache = nil
+    }
+
     private func canStartStandby(after delay: Double = 0) -> Bool {
-        guard let target = mixIndex, target == preloadedIndex, queueEntryKeys.indices.contains(target),
-              queueEntryKeys[target] == preloadedEntryID else { return false }
+        guard let target = mixIndex, target == preloadedIndex,
+              let entry = upcomingEntry(target), entry.key == preloadedEntryID else { return false }
         return !shouldStopForSleep(after: delay)
     }
 
@@ -228,7 +287,7 @@ final class PlaybackController: ObservableObject {
     // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
     private let deckA = AVPlayer()
     private let deckB = AVPlayer()
-    private var activeDeck: AVPlayer
+    private(set) var activeDeck: AVPlayer
     private var standbyDeck: AVPlayer
     private var fadingOutDeck: AVPlayer?
 
@@ -280,6 +339,14 @@ final class PlaybackController: ObservableObject {
     // Queue order tracking for 3-state Shuffle / Smart Shuffle.
     private var queueEntryKeys: [String] = []
     private var originalOrder: [String] = []
+    private var manualKeys: Set<String> = []
+    private var origin: ListeningContextWire?
+    private var addedKeys: Set<String> = []
+    private var queueRecovery = QueueRecovery()
+    private var recoveryTask: Task<Void, Never>?
+    private var confirmTask: Task<Void, Never>?
+    private var recoveryNotice: RecoveryNotice?
+    private var roundCache: (keys: [String], mode: ShuffleMode, entries: [QueueEntry])?
     private var shuffleTask: Task<Void, Never>?
 
     // Preload & active overlap state.
@@ -294,7 +361,10 @@ final class PlaybackController: ObservableObject {
     private var activeTransition: ActiveTransition?
     private var preparationTask: Task<Void, Never>?
     private var handoffTask: Task<Void, Never>?
-    private var recovery: BeatmatchRecovery?
+    /// A beatmatched song still playing at the transition tempo, and when to return it to its own.
+    private var tempoReset: (dueHost: Double, attempts: Int)?
+    private var tempoTask: Task<Void, Never>?
+    private var isTempoFading = false
     private var indexedOrigin: IndexedAudioOrigin?
     private var playTask: Task<Void, Never>?
     private(set) var waitingForVideo = false
@@ -369,6 +439,9 @@ final class PlaybackController: ObservableObject {
             } else {
                 originalOrder = queueEntryKeys
             }
+            manualKeys = Set(session.manualKeys ?? []).intersection(queueEntryKeys)
+            addedKeys = Set(session.addedKeys ?? []).intersection(queueEntryKeys)
+            origin = session.origin
             if let savedShuffle = session.shuffleMode {
                 shuffleMode = savedShuffle
                 mixSettings.setShuffleMode(savedShuffle)
@@ -474,15 +547,21 @@ final class PlaybackController: ObservableObject {
         play(tracks, startAt: startAt, context: nil)
     }
 
-    func play(_ tracks: [Track], startAt: Int = 0, context: String?) {
+    func play(_ tracks: [Track], startAt: Int = 0, context: String?, origin: RecentContext? = nil) {
         guard tracks.indices.contains(startAt) else { return }
+        flushListening()
+        self.origin = origin?.listening
         queueContext = context
+        applyQueueMode(.off)
         replaceQueue(tracks, startAt: startAt, shuffleFirst: false)
     }
 
     func playVideos(_ tracks: [Track], startAt: Int) {
         guard tracks.indices.contains(startAt) else { return }
+        flushListening()
+        origin = nil
         queueContext = "Vídeos"
+        applyQueueMode(.off)
         replaceQueue(tracks, startAt: startAt, shuffleFirst: false, videoMode: true)
     }
 
@@ -490,12 +569,20 @@ final class PlaybackController: ObservableObject {
         playShuffled(tracks, context: nil)
     }
 
-    func playShuffled(_ tracks: [Track], context: String?) {
+    func playShuffled(_ tracks: [Track], context: String?, origin: RecentContext? = nil) {
         guard !tracks.isEmpty else { return }
+        flushListening()
+        self.origin = origin?.listening
         queueContext = context
-        shuffleMode = .shuffle
-        mixSettings.setShuffleMode(.shuffle)
+        applyQueueMode(shuffleMode == .smart ? .smart : .shuffle)
         replaceQueue(tracks, startAt: 0, shuffleFirst: true)
+    }
+
+    /// A new queue sets its own order: normal playback turns shuffle off and shuffled playback keeps smart.
+    private func applyQueueMode(_ mode: ShuffleMode) {
+        guard mode != shuffleMode else { return }
+        shuffleMode = mode
+        mixSettings.setShuffleMode(mode)
     }
 
     func cycleRepeatMode() {
@@ -552,6 +639,7 @@ final class PlaybackController: ObservableObject {
         }
         queue = keptTracks
         queueEntryKeys = keptKeys
+        manualKeys.subtract(removedKeys)
         originalOrder.removeAll { removedKeys.contains($0) }
         if queue.isEmpty {
             cancelPreloadOnly()
@@ -582,14 +670,16 @@ final class PlaybackController: ObservableObject {
 
     private func editQueue(_ edit: (inout QueueState) -> Void) {
         var state = QueueState(queue: queue, keys: queueEntryKeys, originalOrder: originalOrder,
-                               index: index, shuffleMode: shuffleMode)
+                               index: index, shuffleMode: shuffleMode, manual: manualKeys)
         edit(&state)
         let keys = state.entries.map(\.id)
         guard keys != queueEntryKeys else { return }
         shuffleTask?.cancel()
         let wasEmpty = queue.isEmpty
+        addedKeys = addedKeys.intersection(keys).union(Set(keys).subtracting(queueEntryKeys))
         queueEntryKeys = keys
         originalOrder = state.originalOrder
+        manualKeys = state.manual
         queue = state.entries.map(\.track)
         if wasEmpty, let track = current {
             needsItem = true
@@ -602,7 +692,7 @@ final class PlaybackController: ObservableObject {
 
     private func refreshQueue() {
         if let target = preloadedIndex,
-           !queueEntryKeys.indices.contains(target) || target != mixIndex || preloadedEntryID != queueEntryKeys[target] {
+           target != mixIndex || preloadedEntryID != upcomingEntry(target)?.key {
             cancelPreloadOnly()
         }
         failedPreloadKey = nil
@@ -652,10 +742,10 @@ final class PlaybackController: ObservableObject {
         cancelTransitionAndPreload()
         isFadingToSleep = true
         sleepTask = Task { [weak self] in
-            for step in 1...20 {
-                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            for step in 1...SleepTimer.fadeSteps {
+                do { try await Task.sleep(for: SleepTimer.fadeDuration / SleepTimer.fadeSteps) } catch { return }
                 guard let self, !Task.isCancelled else { return }
-                self.activeDeck.volume = 1 - Float(step) / 20
+                self.activeDeck.volume = 1 - Float(step) / Float(SleepTimer.fadeSteps)
             }
             self?.pause()
             self?.cancelSleepTimer()
@@ -672,6 +762,9 @@ final class PlaybackController: ObservableObject {
         let keys = Self.makeEntryKeys(count: tracks.count)
         originalOrder = keys
         queueEntryKeys = keys
+        manualKeys = []
+        addedKeys = []
+        queueRecovery.newQueue()
         queue = tracks
 
         if shuffleMode != .off && tracks.count > 1 {
@@ -706,7 +799,10 @@ final class PlaybackController: ObservableObject {
             return
         }
         if needsItem || activeDeck.currentItem == nil || status.isFailure {
-            load(index: index, from: status.isFailure ? 0 : position, autoplay: true)
+            // An interrupted stream continues where it stopped.
+            let start = status.isFailure && recoveryNotice == nil ? 0 : position
+            if status.isFailure, let track = audibleTrack, !track.isLocal { loader.discard(track.videoId) }
+            load(index: index, from: start, autoplay: true)
             return
         }
         audioSession.activate()
@@ -787,6 +883,7 @@ final class PlaybackController: ObservableObject {
         if waitingForVideo { activeDeck.cancelPendingPrerolls() }
         waitingForVideo = false
         playTask?.cancel()
+        cancelRecovery()
         captureVideoPosition()
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false
@@ -803,7 +900,7 @@ final class PlaybackController: ObservableObject {
 
     func next() {
         guard let nextIndex else { return }
-        load(index: nextIndex, from: 0, autoplay: true)
+        load(index: nextIndex, from: 0, autoplay: true, adopting: wrapRound(for: nextIndex))
     }
 
     /// Restarts the song after 3 s, otherwise goes to the previous one.
@@ -1017,10 +1114,13 @@ final class PlaybackController: ObservableObject {
         refreshNowPlaying()
     }
 
-    private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
+    private func load(index newIndex: Int, from start: Double, autoplay: Bool, adopting round: [QueueEntry]? = nil) {
         guard queue.indices.contains(newIndex) else { return }
+        cancelRecovery()
         cancelTransitionAndPreload()
         sampleListening(forceFlush: true)
+        if newIndex != index || round != nil { queueRecovery.changedItem() }
+        adopt(round)
         index = newIndex
         let song = queue[newIndex]
         let match = musicVideo?.select(song)
@@ -1217,9 +1317,10 @@ final class PlaybackController: ObservableObject {
         sampleListening(forceFlush: true)
         let stop = shouldStopForSleep()
         if stop { clearTimer() }
-        if let nextIndex = PlaybackSession.nextIndex(after: index, count: queue.count,
-                                                     repeatMode: repeatMode, sleepAtTrackEnd: stop) {
-            load(index: nextIndex, from: 0, autoplay: true)
+        // The sleep timer leaves the next song selected and paused, even with repeat-one.
+        let target = stop ? nextIndex : PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode)
+        if let target {
+            load(index: target, from: 0, autoplay: !stop, adopting: wrapRound(for: target))
         } else {
             activeDeck.pause()
             activeDeck.seek(to: .zero)
@@ -1240,17 +1341,83 @@ final class PlaybackController: ObservableObject {
             musicVideo.failedPlayback(of: track.videoId)
             if canRestoreSong { return }
         }
+        let wasPlaying = isPlaying
+        cancelRecovery()
         cancelTransitionAndPreload()
         activeDeck.pause()
-        let denial = track.isLocal || localAudioURL(for: track) != nil ? nil : loader.accessFailure(for: track.videoId)
-        status = .failed(message ?? denial?.errorDescription ?? "No se pudo reproducir «\(track.title)». Reintenta.")
+        let online = !track.isLocal && localAudioURL(for: track) == nil
+        let denial = online ? loader.accessFailure(for: track.videoId) : nil
+        let notice = online ? recoveryDecision(for: track, wasPlaying: wasPlaying) : nil
+        recoveryNotice = notice
+        DiagnosticsLog.warn("Playback", "Failed id=\(track.songId) online=\(online) "
+            + "kind=\(loader.failureKind(for: track.videoId)?.rawValue ?? "none") action=\(notice?.action.rawValue ?? "none")")
+        status = .failed(notice?.message ?? message ?? denial?.errorDescription
+            ?? "No se pudo reproducir «\(track.title)». Reintenta.")
         refreshNowPlaying()
+        if wasPlaying, let notice, let delay = notice.delayMs { scheduleRecovery(notice, track: track, delayMs: delay) }
+    }
+
+    private func recoveryDecision(for track: Track, wasPlaying: Bool) -> RecoveryNotice? {
+        let kind = loader.failureKind(for: track.videoId) ?? (NetworkReachability.shared.isOnline ? nil : .transport)
+        switch kind {
+        case .restriction:
+            return queueRecovery.restricted(track.songId,
+                                       hasNext: wasPlaying && recoveryTarget != nil && !shouldStopForSleep())
+        case .transport:
+            guard wasPlaying else { return nil }
+            return queueRecovery.transport(track.songId, online: NetworkReachability.shared.isOnline)
+        case .access, .other, nil:
+            return nil
+        }
+    }
+
+    private var recoveryTarget: Int? {
+        queueRecovery.nextIndex(index, ids: queue.map(\.songId), repeatOne: repeatMode == .one)
+    }
+
+    /// Any user action, a pause or another song cancels the pending step.
+    private func scheduleRecovery(_ notice: RecoveryNotice, track: Track, delayMs: Int) {
+        recoveryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(delayMs)) } catch { return }
+            guard let self, !Task.isCancelled, self.recoveryNotice == notice, self.audibleTrack == track else { return }
+            if notice.action == .retry {
+                self.recoveryNotice = nil
+                self.loader.discard(track.videoId)
+                self.listeningClock.rebase()
+                self.loadRecording(track, autoplay: true)
+            } else if let target = self.recoveryTarget, !self.shouldStopForSleep() {
+                self.load(index: target, from: 0, autoplay: true)
+            } else {
+                let end = RecoveryNotice(mediaId: notice.mediaId, action: .end, number: notice.number)
+                self.recoveryNotice = end
+                self.status = .failed(end.message)
+            }
+        }
+    }
+
+    private func cancelRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        confirmTask?.cancel()
+        confirmTask = nil
+        recoveryNotice = nil
+    }
+
+    /// Three seconds of uninterrupted playback end the count of failures.
+    private func confirmRecovery() {
+        confirmTask?.cancel()
+        guard queueRecovery.needsConfirmation else { return }
+        confirmTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(QueueRecovery.confirmMs)) } catch { return }
+            guard let self, !Task.isCancelled, self.status == .playing else { return }
+            self.queueRecovery.confirmed()
+        }
     }
 
     // MARK: - Dual-deck Preload, Crossfade & AutoMix
 
     private func scheduleUpcomingAnalysis() {
-        let upcoming = nextIndex.map { queue[$0] }
+        let upcoming = nextIndex.flatMap { upcomingEntry($0)?.track }
         nowPlaying.prefetchArtwork(upcoming?.artwork)
         if let musicVideo, musicVideo.isEnabled {
             prepareUpcomingFile(nil)
@@ -1269,7 +1436,7 @@ final class PlaybackController: ObservableObject {
         var videoIds: [String: String] = [:]
         if !currentTrack.videoId.isEmpty { videoIds[currentTrack.songId] = currentTrack.videoId }
 
-        let nextTrack: Track? = mixIndex.map { queue[$0] }
+        let nextTrack: Track? = mixIndex.flatMap { upcomingEntry($0)?.track }
         if let nextTrack {
             idsToWarm.append(nextTrack.songId)
             if !nextTrack.videoId.isEmpty { videoIds[nextTrack.songId] = nextTrack.videoId }
@@ -1326,9 +1493,10 @@ final class PlaybackController: ObservableObject {
         guard !needsItem, activeTransition == nil, let currentTrack = current else { return }
 
         let target = mixTarget
-        let nextTrack = target.map { queue[$0.index] }
+        let nextEntry = target.flatMap { upcomingEntry($0.index) }
+        let nextTrack = nextEntry?.track
         let currentKey = queueEntryKeys.indices.contains(index) ? queueEntryKeys[index] : currentTrack.songId
-        let nextKey = target.map { queueEntryKeys[$0.index] }
+        let nextKey = nextEntry?.key
 
         let standbyDuration = nextTrack.map {
             playbackSeconds(for: $0, item: preloadedIndex == target?.index ? standbyDeck.currentItem : nil)
@@ -1364,8 +1532,8 @@ final class PlaybackController: ObservableObject {
         case .cancelPreload:
             cancelPreloadOnly()
         case let .preload(targetKey, plan):
-            guard let target, let nextTrack else { return }
-            prepareStandbyDeck(nextTrack: nextTrack, nextIndex: target.index, targetKey: targetKey, plan: plan)
+            guard let target, let nextEntry else { return }
+            prepareStandbyDeck(entry: nextEntry, nextIndex: target.index, targetKey: targetKey, plan: plan)
         case let .reconfigurePreload(plan):
             reconfigureStandbyDeck(plan: plan)
         case let .beginTransition(plan, _):
@@ -1374,12 +1542,13 @@ final class PlaybackController: ObservableObject {
     }
 
     private func prepareStandbyDeck(
-        nextTrack: Track,
+        entry: QueueEntry,
         nextIndex: Int,
         targetKey: String,
         plan: TransitionPlan
     ) {
         cancelPreloadOnly()
+        let nextTrack = entry.track
         guard let asset = makeAsset(for: nextTrack) else {
             failedPreloadKey = targetKey
             return
@@ -1387,7 +1556,7 @@ final class PlaybackController: ObservableObject {
 
         preloadedKey = targetKey
         preloadedPlan = plan
-        preloadedEntryID = queueEntryKeys[nextIndex]
+        preloadedEntryID = entry.key
         preloadedIndex = nextIndex
         preloadedTrack = nextTrack
         isStandbyReady = false
@@ -1508,7 +1677,8 @@ final class PlaybackController: ObservableObject {
         let finalPosition = outgoingDeck.currentTime().seconds
         if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
         sampleListening(forceFlush: true)
-        recovery = BeatmatchRecovery(plan: plan, hostStart: hostStart, hold: hold)
+        tempoReset = plan.rateRecoverSec > 0 && plan.initialPlaybackRate != plan.targetPlaybackRate
+            ? (hostStart + hold, 0) : nil
         incomingDeck.automaticallyWaitsToMinimizeStalling = true
 
         // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
@@ -1533,28 +1703,7 @@ final class PlaybackController: ObservableObject {
         }
 
         standbyItemObservation = nil
-        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
-        if let incomingItem = incomingDeck.currentItem {
-            activeItemObservation = incomingItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-                let failed = item.status == .failed
-                let ready = item.status == .readyToPlay
-                Task { @MainActor in
-                    guard let self, self.activeDeck.currentItem === item else { return }
-                    if failed { self.fail(nextTrack) }
-                    if ready { self.updateDuration(for: nextTrack, item: item) }
-                }
-            }
-            activeEndObserver = NotificationCenter.default.addObserver(
-                forName: AVPlayerItem.didPlayToEndTimeNotification,
-                object: incomingItem,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.activeDeck.currentItem === incomingItem else { return }
-                    self.handleActiveItemEnded()
-                }
-            }
-        }
+        if let incomingItem = incomingDeck.currentItem { observeActiveItem(incomingItem, track: nextTrack) }
 
         activeTransition = ActiveTransition(
             plan: plan,
@@ -1583,6 +1732,7 @@ final class PlaybackController: ObservableObject {
         isStandbyReady = false
         failedPreloadKey = nil
 
+        adopt(wrapRound(for: nextIndex))
         index = nextIndex
         status = incomingDeck.timeControlStatus == .playing ? .playing : .loading
         let incomingPos = incomingDeck.currentTime().seconds
@@ -1599,6 +1749,91 @@ final class PlaybackController: ObservableObject {
         } else if !stepTransitionRamp() {
             startTransitionRampLoop()
         }
+    }
+
+    private func observeActiveItem(_ item: AVPlayerItem, track: Track) {
+        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
+        activeItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let failed = item.status == .failed
+            let ready = item.status == .readyToPlay
+            Task { @MainActor in
+                guard let self, self.activeDeck.currentItem === item else { return }
+                if failed { self.fail(track) }
+                if ready { self.updateDuration(for: track, item: item) }
+            }
+        }
+        activeEndObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.activeDeck.currentItem === item else { return }
+                self.handleActiveItemEnded()
+            }
+        }
+    }
+
+    // MARK: - Return to the song's own tempo
+
+    /// Opens the current song at normal speed on the idle deck once the overlap has finished.
+    /// If it cannot be aligned the song keeps its tempo: a small difference beats an audible gap.
+    private func startTempoHandoffIfDue() {
+        guard let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
+              scheduledStart == nil, status == .playing, activeDeck.timeControlStatus == .playing,
+              Self.hostSeconds >= pending.dueHost, let track = audibleTrack else { return }
+        guard activeDeck.rate != 1 else {
+            tempoReset = nil
+            return
+        }
+        guard let asset = makeAsset(for: track) else { return }
+        let old = activeDeck
+        let new = standbyDeck
+        let item = makeItem(asset: asset, track: track, buffer: 20)
+        new.pause()
+        new.automaticallyWaitsToMinimizeStalling = false
+        new.volume = 0
+        new.defaultRate = 1
+        new.replaceCurrentItem(with: item)
+        tempoTask = Task { @MainActor [weak self] in
+            let aligned = await TempoHandoff.align(active: old, standby: new, attempt: pending.attempts) {
+                await AudioEffects.shared.preparation(for: item)?.value
+            }
+            // Whoever cancels the task also clears the idle deck.
+            guard !Task.isCancelled, let self else { return }
+            guard aligned, self.activeDeck === old, self.standbyDeck === new else {
+                self.tempoTask = nil
+                self.clearDeck(self.standbyDeck)
+                let attempts = pending.attempts + 1
+                self.tempoReset = attempts < TempoHandoff.maxAttempts
+                    ? (Self.hostSeconds + TempoHandoff.retrySec, attempts) : nil
+                DiagnosticsLog.warn("Mixup", "Tempo handoff not aligned, attempt=\(attempts)")
+                return
+            }
+            self.tempoReset = nil
+            self.isTempoFading = true
+            self.activeDeck = new
+            self.standbyDeck = old
+            new.automaticallyWaitsToMinimizeStalling = true
+            self.observeActiveItem(item, track: track)
+            self.refreshNowPlaying()
+            await TempoHandoff.fade(from: old, to: new)
+            guard !Task.isCancelled else { return }
+            self.isTempoFading = false
+            self.tempoTask = nil
+            self.clearDeck(old)
+            DiagnosticsLog.info("Mixup", "Tempo handoff done, attempt=\(pending.attempts + 1)")
+            self.monitorTransition()
+        }
+    }
+
+    /// The pending reset survives, so the next tick can try again after a cancelled preload.
+    private func cancelTempoHandoff() {
+        guard let tempoTask else { return }
+        tempoTask.cancel()
+        self.tempoTask = nil
+        if isTempoFading { activeDeck.volume = 1 }
+        isTempoFading = false
     }
 
     private func startTransitionRampLoop() {
@@ -1658,6 +1893,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelPreloadOnly() {
+        cancelTempoHandoff()
         preparationTask?.cancel()
         preparationTask = nil
         handoffTask?.cancel()
@@ -1681,7 +1917,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelTransitionAndPreload() {
-        recovery = nil
+        tempoReset = nil
         if activeTransition != nil { completeTransition() }
         activeDeck.defaultRate = 1
         if activeDeck.timeControlStatus == .playing && activeDeck.rate != 1 { activeDeck.rate = 1 }
@@ -1713,18 +1949,20 @@ final class PlaybackController: ObservableObject {
                 self.requestedAt = nil
             }
             if resumed {
+                confirmRecovery()
                 sampleListening(forceFlush: false)
                 monitorTransition()
             }
         case .waitingToPlayAtSpecifiedRate:
             audioLog.info("Player waiting, reason=\(deck.reasonForWaitingToPlay?.rawValue ?? "unknown", privacy: .public)")
             status = .loading
+            confirmTask?.cancel()
         case .paused:
             // pause() already reflected the change and published lock-screen metadata.
             guard !waitingForVideo, status != .paused else { return }
             // A failed AVPlayerItem can publish .paused before its failure observer.
             // Keep the play intent so the fallback starts unless the user paused.
-            if counterpart != nil, deck.currentItem?.status == .failed { return }
+            if deck.currentItem?.status == .failed { return }
             audioLog.info("Player paused")
             if status != .idle { status = .paused }
         @unknown default: break
@@ -1737,16 +1975,6 @@ final class PlaybackController: ObservableObject {
         // A queued zero or a sample from a cancelled seek must not overwrite the
         // paused position mapped by switchRecording or selected by the user.
         if musicVideo?.clipID != nil, status == .paused { return }
-        // Only retime a running deck. A delayed callback after a stall or screen
-        // lock goes straight to the current step, never replaying missed changes.
-        if activeTransition == nil, deck.timeControlStatus == .playing,
-           let rate = recovery?.nextRate(at: Self.hostSeconds) {
-            if recovery?.isComplete == true {
-                recovery = nil
-                if deck.defaultRate != rate { deck.defaultRate = rate }
-            }
-            if deck.rate != rate { deck.rate = rate }
-        }
         // Queued observer samples may still reference the previous recording.
         let seconds = musicVideo?.isEnabled == true || counterpart != nil ? deck.currentTime().seconds : time.seconds
         if seconds.isFinite { position = track.playbackPosition(seconds) }
@@ -1758,6 +1986,7 @@ final class PlaybackController: ObservableObject {
             }
         }
         monitorTransition()
+        startTempoHandoffIfDue()
         save(force: false)
     }
 
@@ -1793,6 +2022,7 @@ final class PlaybackController: ObservableObject {
         let songId: String
         let trackKey: String?
         let entryJson: String?
+        let contextJson: String?
         var startedAt: Int64 = 0
         var updatedAt: Int64 = 0
         var durationMs: Int64?
@@ -1827,8 +2057,18 @@ final class PlaybackController: ObservableObject {
             songId: track.songId,
             trackKey: entry?.trackKey,
             entryJson: entry?.entryJson,
+            contextJson: currentContextJson,
             durationMs: initialDurationMs
         )
+    }
+
+    /// Songs added to the queue by hand, or played outside a collection, count as single songs.
+    private var currentContextJson: String? {
+        let added = queueEntryKeys.indices.contains(index) && addedKeys.contains(queueEntryKeys[index])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let context: ListeningContextWire = added ? .song : (origin ?? .song)
+        return (try? encoder.encode(context)).map { String(decoding: $0, as: UTF8.self) }
     }
 
     private func sampleListening(forceFlush: Bool) {
@@ -1940,7 +2180,7 @@ final class PlaybackController: ObservableObject {
                 listenedMs: mutable.listenedMs,
                 daysJson: daysJson,
                 qualifiedAt: mutable.qualifiedAt,
-                contextJson: nil,
+                contextJson: mutable.contextJson,
                 synthetic: false,
                 remote: false,
                 syncedSequence: 0
@@ -1992,7 +2232,10 @@ final class PlaybackController: ObservableObject {
                     queueEntryKeys: queueEntryKeys,
                     originalOrder: originalOrder,
                     repeatMode: repeatMode,
-                    queueContext: queueContext
+                    queueContext: queueContext,
+                    manualKeys: manualKeys.isEmpty ? nil : Array(manualKeys),
+                    origin: origin,
+                    addedKeys: addedKeys.isEmpty ? nil : Array(addedKeys)
                 )
         )
     }

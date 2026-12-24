@@ -113,6 +113,18 @@ public sealed partial class MainWindow
             bottomBorder: true);
         section.Children.Add(smartRow);
 
+        // Streaming analysis on metered connections
+        var meteredToggle = new ToggleSwitch { IsOn = model.Settings.MixAnalyzeOnMetered, OffContent = "", OnContent = "", MinWidth = 48 };
+        AutomationProperties.SetName(meteredToggle, I18n.T("settings.equalizer.transitions.analyzeMetered"));
+        RoutedEventHandler meteredToggled = (_, _) => { if (!syncing) model.SetMixAnalyzeOnMetered(meteredToggle.IsOn); };
+        meteredToggle.Toggled += meteredToggled;
+        Ui.OnRelease(meteredToggle, () => meteredToggle.Toggled -= meteredToggled);
+        section.Children.Add(TransitionRow(
+            I18n.T("settings.equalizer.transitions.analyzeMetered"),
+            I18n.T("settings.equalizer.transitions.analyzeMeteredDesc"),
+            meteredToggle,
+            bottomBorder: true));
+
         // 3. Manual duration slider (disabled & dimmed while Smart duration is active or transitions are off)
         var crossfadeTrackRail = new Border
         {
@@ -287,6 +299,7 @@ public sealed partial class MainWindow
                 bool smartDuration = effects.SmartDuration;
                 if (smartToggle.IsOn != smartDuration) smartToggle.IsOn = smartDuration;
                 smartToggle.IsEnabled = transitionsActive;
+                meteredToggle.IsEnabled = transitionMode == "automix" || transitionsActive && smartDuration;
                 AutomationProperties.SetItemStatus(smartToggle, transitionsActive ? "" : I18n.T("settings.equalizer.transitions.off"));
 
                 double fadeSeconds = MixAnalysis.SanitizeCrossfadeSeconds(effects.CrossfadeSeconds);

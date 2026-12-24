@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -448,7 +449,7 @@ class PlaybackService : MediaLibraryService() {
         confirmPlayback?.cancel()
         if (!deck.isPlaying || !recovery.needsConfirmation) return
         confirmPlayback = scope.launch {
-            delay(3000)
+            delay(QueueRecovery.CONFIRM_MS)
             if (activeDeck === deck && deck.isPlaying) recovery.confirmed()
         }
     }
@@ -479,8 +480,8 @@ class PlaybackService : MediaLibraryService() {
         }
         app.recoveryNotice.value = decision
         val delayMs = when (decision?.action) {
-            RecoveryAction.Skip -> 750L
-            RecoveryAction.Retry -> decision.number * 1000L
+            RecoveryAction.Skip -> QueueRecovery.SKIP_DELAY_MS
+            RecoveryAction.Retry -> QueueRecovery.RETRY_DELAYS_MS[decision.number - 1]
             else -> 0L
         }
         pendingRecovery = scope.launch {
@@ -544,7 +545,7 @@ class PlaybackService : MediaLibraryService() {
         val deck = activeDeck
         val videoId = audibleVideoIdOfItem(item)
         val song = songCache[item.mediaId]
-        if (!uiInForeground || !VideoModeStore.videoMode.value || videoId == null ||
+        if (!uiInForeground || !VideoModeStore.videoMode.value || VideoModeStore.access.value != VideoAccess.Stream || videoId == null ||
             VideoModeStore.isKnownFailed(videoId) ||
             (videoId == item.mediaId.removePrefix("youtube:") && !MusicVideoSync.isSelfVideo(VideoModeStore.videoTypeOf(song)))) {
             deck.play()
@@ -596,6 +597,11 @@ class PlaybackService : MediaLibraryService() {
     private val songCache = ConcurrentHashMap<String, Song>()
     private val analysisCache = ConcurrentHashMap<String, TrackMixAnalysis>()
     private val fetchedSongIds = ConcurrentHashMap.newKeySet<String>()
+    // Next streaming song only, one at a time; results live in analysisCache for this session.
+    private var streamMixJob: Job? = null
+    private var streamMixId: String? = null
+    private val failedStreamMix = HashSet<String>()
+    @Volatile private var mixAnalyzeOnCellular = false
     private val warmingSongIds = ConcurrentHashMap.newKeySet<String>()
 
     // Preload state on standbyDeck
@@ -1050,10 +1056,12 @@ class PlaybackService : MediaLibraryService() {
                 deckBEffects.applySettings(settings)
                 if (settings.transitionMode == TransitionMode.Off) {
                     cancelTransitionAndPreload()
+                    cancelStreamMix()
                 }
                 updateMixesTransitions()
             }
         }
+        scope.launch { app.preferences.data.collect { mixAnalyzeOnCellular = it[MixAnalyzeOnCellularKey] == true } }
 
         scope.launch {
             app.mixAnalyzed.collect { (id, analysis) ->
@@ -2155,6 +2163,47 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    private fun mayAnalyzeStream(offline: Boolean): Boolean {
+        val settings = app.effectsSettings.state.value
+        return shouldAnalyzeStream(
+            settings.transitionMode,
+            settings.smartDuration,
+            online = offline || hasInternetConnection(app),
+            network = if (offline) VideoNetwork.Unmetered else videoNetwork(app),
+            allowMetered = mixAnalyzeOnCellular,
+        )
+    }
+
+    /** Looks for the Mixup cues of the next YouTube song in memory; the explicit download is used when it exists. */
+    private fun analyzeUpcomingStream(mediaId: String, song: Song?) {
+        if (streamMixId != null && streamMixId != mediaId) cancelStreamMix()
+        if (song?.source != "youtube" || streamMixId == mediaId || analysisCache.containsKey(mediaId) || mediaId in failedStreamMix) return
+        val offline = song.offlineReady
+        if (!mayAnalyzeStream(offline)) return
+        streamMixId = mediaId
+        streamMixJob = scope.launch {
+            val job = currentCoroutineContext()
+            val allowed = { job.isActive && mayAnalyzeStream(offline) }
+            val result = withContext(Dispatchers.IO) {
+                StreamMixSource(app.audioFactory, mediaId.removePrefix("youtube:"), allowed).use { source ->
+                    MixScanner.analyzeStream(source) { !allowed() }
+                }
+            }
+            when (result) {
+                is MixScanResult.Measured -> analysisCache[mediaId] = result.analysis
+                MixScanResult.Aborted -> Unit
+                else -> failedStreamMix += mediaId
+            }
+            if (streamMixId == mediaId) streamMixId = null
+        }
+    }
+
+    private fun cancelStreamMix() {
+        streamMixJob?.cancel()
+        streamMixJob = null
+        streamMixId = null
+    }
+
     private fun monitorTransition(): Long {
         if (sleepBlocksMixing) return 200L
         if (restore?.isActive == true || suppressActiveCallbacks) return 200L
@@ -2247,6 +2296,7 @@ class PlaybackService : MediaLibraryService() {
             else -> return 200L
         }
 
+        analyzeUpcomingStream(nextItem.mediaId, nextSong)
         val curAnalysis = analysisCache[curItem.mediaId]
         val nextAnalysis = analysisCache[nextItem.mediaId]
 

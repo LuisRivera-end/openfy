@@ -274,7 +274,7 @@ public sealed partial class PlayerWindow
         string length = MixSeconds(mix.DurationSec);
         string figure = length, note = I18n.T(automix ? "player.mix.noteAutomix" : "player.mix.noteCrossfade");
         if (automix) {
-            var from = model.TrackAnalysisFor(mix.Outgoing); var to = model.TrackAnalysisFor(mix.Incoming);
+            var from = model.MixCuesFor(mix.Outgoing); var to = model.MixCuesFor(mix.Incoming);
             string key = !string.IsNullOrEmpty(from?.Camelot) && !string.IsNullOrEmpty(to?.Camelot)
                 ? from!.Camelot == to!.Camelot ? I18n.T("player.mix.key", ("key", to.Camelot))
                     : I18n.T("player.mix.keyChange", ("from", from.Camelot), ("to", to.Camelot)) : "";

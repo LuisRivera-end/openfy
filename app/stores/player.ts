@@ -14,6 +14,7 @@ import {
   scheduleMixTransition,
   setActiveAudioDeck,
   setDeckNormalizationGain,
+  setMixVolume,
   type AudioDeckId,
 } from '../lib/audio-graph'
 import { normalizationGain, youtubeLoudnessToLufs } from '../../shared/utils/loudness'
@@ -23,6 +24,7 @@ import {
   equalPowerGains,
   nextShuffleMode,
   normalizeShuffleMode,
+  shouldAnalyzeStream,
   type TransitionPlan,
   type TransitionPlanOptions,
   type TransitionTrackInput,
@@ -31,9 +33,12 @@ import { identifyQueue, restoreQueue, reorderPending, orderPending, mixNextRound
 import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
+import { QueueRecovery, RECOVERY_CONFIRM_MS, RECOVERY_RETRY_DELAYS_MS, RECOVERY_SKIP_DELAY_MS, classifyPlaybackFailure, type PlaybackFailure, type RecoveryNotice } from '../../shared/utils/queue-recovery'
+import { SLEEP_FADE_MS, SLEEP_TIMER_MINUTES, formatSleepRemaining, sleepFadeGain, type SleepTimerState } from '../../shared/utils/sleep-timer'
+import { translate } from '../../shared/utils/locale'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { MusicVideoResult, NowPlaying, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
-import { isSelfVideoType, mapPosition, shouldLateSwitch, usableVideoMatch, VIDEO_RETRIES } from '../../shared/utils/music-video'
+import { isSelfVideoType, mapPosition, shouldLateSwitch, usableVideoMatch, videoAccess, VIDEO_RETRIES, type VideoNetwork } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
@@ -65,6 +70,8 @@ export const usePlayerStore = defineStore('player', () => {
   const downloads = useDownloadsStore()
   const telemetry = useTelemetryStore()
   const effects = useAudioEffectsStore()
+  const localeStore = useLocaleStore()
+  const t = (key: string, params?: Record<string, string | number>) => translate(localeStore.resolvedLocale, key, params)
   const queue = ref<PlaybackEntry[]>([])
   const index = ref(0)
   const position = ref(0)
@@ -95,6 +102,9 @@ ext) or at the end of the queue. Per device. */
   const videoMode = ref(false)
   const videoMatches = ref<Record<string, MusicVideoResult>>({})
   const loadedVideo = ref<MusicVideoResult | null>(null)
+  /** Browsers without the Network Information API never report a metered link, so video plays without asking there. */
+  const videoNetwork = ref<VideoNetwork>('unmetered'), videoConsent = ref(false)
+  const videoAccessState = computed(() => videoAccess(videoNetwork.value, videoConsent.value))
   const videoStart = ref<'loading' | 'ready' | null>(null)
   let videoStartTimer: ReturnType<typeof setTimeout> | undefined
   /** Video player captions (the synced lyrics line over the clip), off by default and kept for the session. */
@@ -115,6 +125,32 @@ ext) or at the end of the queue. Per device. */
   const current = computed(() => describeEntry(currentEntry.value))
   const queueTracks = computed(() => queue.value.map(describeEntry))
   const upcoming = computed(() => queue.value.slice(index.value + 1).map((entry, i) => ({ entry, track: describeEntry(entry), index: index.value + 1 + i })))
+
+  /** Cues of streaming songs, analyzed in memory by the server; used by transitions only, so an answer never reorders a shuffled queue. */
+  const streamMix = new Map<string, TrackMixAnalysis | null>()
+  let streamMixRequest: { id: string; controller: AbortController } | null = null
+  function analyzeUpcomingStream(entry?: PlaybackEntry) {
+    const id = entry?.source === 'youtube' ? entry.song.videoId : null
+    const wanted = id && shouldAnalyzeStream({
+      mode: effects.transitionMode, smartDuration: effects.smartDuration, online: library.connected && navigator.onLine,
+      // The PC fetches the audio: this device spends no mobile data.
+      network: 'unmetered', allowMetered: false,
+    }) ? id : null
+    if (streamMixRequest?.id === wanted) return
+    streamMixRequest?.controller.abort()
+    streamMixRequest = null
+    if (!wanted || streamMix.has(wanted)) return
+    const request = streamMixRequest = { id: wanted, controller: new AbortController() }
+    void $fetch<{ analysis: TrackMixAnalysis | null }>(`/api/music/youtube/${encodeURIComponent(wanted)}/mix-analysis`, { signal: request.controller.signal, retry: 0 })
+      // A failure is not retried during this session, like the other clients.
+      .then(reply => reply.analysis, () => null)
+      .then(analysis => {
+        if (request.controller.signal.aborted) return
+        streamMix.set(wanted, analysis)
+        streamMixRequest = null
+        void maybePreloadOrTransition()
+      })
+  }
 
   function mixAnalysisFor(entry?: PlaybackEntry): TrackMixAnalysis | null | undefined {
     return entry?.source === 'local' ? library.trackMap.get(entry.trackId)?.mixAnalysis : undefined
@@ -154,6 +190,39 @@ ext) or at the end of the queue. Per device. */
     }
     return null
   })
+
+  /** Skips restricted YouTube songs and retries the network; every user action cancels the pending step. */
+  const recovery = new QueueRecovery()
+  const recoveryNotice = ref<RecoveryNotice | null>(null)
+  const internet = ref(true)
+  let recoveryPending = false
+  let recoveryGeneration = 0
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined
+  function cancelRecovery() {
+    recoveryGeneration++
+    recoveryPending = false
+    clearTimeout(recoveryTimer)
+    clearTimeout(confirmTimer)
+    recoveryNotice.value = null
+  }
+  watch(() => currentEntry.value?.queueId, () => { cancelRecovery(); recovery.changedItem() }, { flush: 'sync' })
+  const reachable = computed(() => library.connected && internet.value)
+  const recoveryText = computed(() => {
+    const notice = recoveryNotice.value
+    if (!notice) return ''
+    const [title, body] = {
+      skip: ['unavailableTitle', 'skipBody'], limit: ['pausedTitle', 'limitBody'], end: ['unavailableTitle', 'endBody'],
+      offline: reachable.value ? ['onlineTitle', 'onlineBody'] : ['offlineTitle', 'offlineBody'],
+      retry: ['retryTitle', 'retryBody'], networkStopped: ['pausedTitle', 'networkBody'],
+    }[notice.action] as [string, string]
+    return `${t(`recovery.${title}`)}. ${t(`recovery.${body}`, { number: notice.number })}`
+  })
+  /** What the playback notice shows: the recovery step in progress or the last error. */
+  const message = computed(() => recoveryText.value || error.value)
+  const canRetry = computed(() => !!recoveryNotice.value && !['skip', 'retry'].includes(recoveryNotice.value.action)
+    && (recoveryNotice.value.action !== 'offline' || reachable.value))
+  function dismissMessage() { error.value = ''; if (!recoveryPending) recoveryNotice.value = null }
 
   let deckA: HTMLAudioElement | undefined
   let deckB: HTMLAudioElement | undefined
@@ -297,14 +366,14 @@ ext) or at the end of the queue. Per device. */
   }
   /** The clip whose audio the deck plays for this entry in video mode, when it is another recording than the song. */
   function videoCounterpart(entry: PlaybackEntry | undefined) {
-    const match = videoMode.value ? videoMatch(entry) : null
+    const match = videoMode.value && videoAccessState.value === 'stream' ? videoMatch(entry) : null
     return match?.kind === 'counterpart' && library.connected && navigator.onLine ? match : null
   }
   /** Id of the recording whose audio the deck plays: the song, or its music video in video mode. */
   function audibleVideoId(entry: PlaybackEntry & { source: 'youtube' }) { return videoCounterpart(entry)?.videoId ?? entry.song.videoId }
   /** A video can only be shown while streaming with a connection; offline, the song plays as a song. */
   function videoShownFor(entry: PlaybackEntry | undefined) {
-    const match = videoMode.value ? videoMatch(entry) : null
+    const match = videoMode.value && videoAccessState.value === 'stream' ? videoMatch(entry) : null
     return match && library.connected && navigator.onLine ? match : null
   }
   function recordVideoMiss(videoId: string) {
@@ -447,6 +516,27 @@ ext) or at the end of the queue. Per device. */
     }
     if (!on) void maybePreloadOrTransition()
   }
+  /** The network or the consent changed: the clip starts or gives way to the song. */
+  function changeVideoAccess(change: () => void) {
+    const entry = currentEntry.value, before = videoAccessState.value
+    const audible = entry?.source === 'youtube' ? audibleVideoId(entry) : null
+    change()
+    if (before === videoAccessState.value || !videoMode.value || entry?.source !== 'youtube') return
+    invalidatePreparedNext()
+    if (audible !== audibleVideoId(entry)) switchDeckRecording(activeAudio()?.getAttribute('src') ? livePosition() : pendingRestorePosition || position.value)
+    else loadedVideo.value = videoShownFor(entry)
+  }
+  function authorizeMeteredVideo() {
+    changeVideoAccess(() => { videoConsent.value = true })
+    void writeLocal('video-metered-consent', true).catch(() => {})
+  }
+  function watchVideoNetwork() {
+    const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean; type?: string } }).connection
+    if (!connection) return
+    const read = () => changeVideoAccess(() => { videoNetwork.value = connection.saveData ? 'saver' : connection.type === 'cellular' ? 'metered' : 'unmetered' })
+    read()
+    connection.addEventListener?.('change', read)
+  }
   const videoTransitionsBlocked = (nextEntry?: PlaybackEntry | null) =>
     videoMode.value && (currentEntry.value?.source === 'youtube' || nextEntry?.source === 'youtube')
 
@@ -464,7 +554,7 @@ ext) or at the end of the queue. Per device. */
     if (entry?.source === 'youtube') {
       return {
         durationSec,
-        analysis: undefined,
+        analysis: streamMix.get(entry.song.videoId),
         albumId: entry.song.albumId ?? null,
         disc: null,
         trackNumber: null,
@@ -475,14 +565,75 @@ ext) or at the end of the queue. Per device. */
 
   function transitionPlanOptions(nextEntry?: PlaybackEntry | null): TransitionPlanOptions {
     return {
-      mode: videoTransitionsBlocked(nextEntry) ? 'off' : effects.transitionMode,
+      mode: sleepBlocksMixing.value || videoTransitionsBlocked(nextEntry) ? 'off' : effects.transitionMode,
       crossfadeSeconds: effects.crossfadeSeconds,
       smartDuration: effects.smartDuration,
       inOrder: shuffleMode.value === 'off',
     }
   }
 
-  const mixesTransitions = computed(() => effects.transitionMode !== 'off' && !videoTransitionsBlocked() && repeat.value !== 'one')
+  /** Session-only sleep timer: fades and pauses at a time, or stops at the end of the song. */
+  const sleepTimer = ref<SleepTimerState | null>(null)
+  const sleepNow = ref(Date.now())
+  const sleepRemaining = computed(() => sleepTimer.value?.kind === 'at'
+    ? t('player.sleepTimerRemaining', { time: formatSleepRemaining(sleepTimer.value.endsAt - sleepNow.value) })
+    : sleepTimer.value ? t('player.sleepTimerRemainingEndOfTrack') : '')
+  let sleepClock: ReturnType<typeof setInterval> | undefined
+  let sleepFade: { startedAt: number; selection: number } | null = null
+  /** No transition may start across the stop. */
+  const sleepBlocksMixing = ref(false)
+  const sleepDue = () => sleepBlocksMixing.value || (sleepTimer.value?.kind === 'at' && sleepTimer.value.endsAt <= Date.now())
+
+  function changeSleepTimer(state: SleepTimerState | null) {
+    clearInterval(sleepClock); sleepClock = undefined
+    if (sleepFade) {
+      sleepFade = null
+      setMixVolume(1)
+      const active = activeAudio()
+      if (active) active.volume = volume.value
+    }
+    sleepTimer.value = state
+    sleepNow.value = Date.now()
+    sleepBlocksMixing.value = state?.kind === 'endOfTrack'
+    if (state?.kind === 'at') sleepClock = setInterval(sleepTick, 1000)
+    else if (state) { abortActiveTransition(false); invalidatePreparedNext() }
+    else if (wantsPlayback && !activeAudio()?.ended) void maybePreloadOrTransition()
+  }
+  function setSleepTimer(minutes: number) {
+    if (SLEEP_TIMER_MINUTES.some(option => option === minutes)) changeSleepTimer({ kind: 'at', minutes, endsAt: Date.now() + minutes * 60_000 })
+  }
+  const setSleepTimerEndOfTrack = () => changeSleepTimer({ kind: 'endOfTrack' })
+  const cancelSleepTimer = () => changeSleepTimer(null)
+  function pauseForSleep() {
+    wantsPlayback = false
+    if (!pauseRecovery()) activeAudio()?.pause()
+    buffering.value = false
+    changeSleepTimer(null)
+    void persist()
+  }
+  function sleepTick() {
+    sleepNow.value = Date.now()
+    if (sleepTimer.value?.kind !== 'at' || sleepTimer.value.endsAt > sleepNow.value) return
+    if (!sleepFade) {
+      if (!wantsPlayback) { changeSleepTimer(null); return }
+      if (!playing.value || buffering.value) { pauseForSleep(); return }
+      sleepBlocksMixing.value = true
+      abortActiveTransition(false)
+      invalidatePreparedNext()
+      sleepFade = { startedAt: Date.now(), selection: selectionGeneration }
+      clearInterval(sleepClock)
+      sleepClock = setInterval(sleepTick, 50)
+    }
+    // The end of the song consumes the fade; any other change of song or a pause cancels it.
+    if (activeAudio()?.ended) return
+    if (sleepFade.selection !== selectionGeneration || !playing.value) { changeSleepTimer(null); return }
+    const elapsed = Date.now() - sleepFade.startedAt
+    if (elapsed >= SLEEP_FADE_MS) { pauseForSleep(); return }
+    const gain = sleepFadeGain(elapsed), active = activeAudio()
+    if (!setMixVolume(gain) && active) active.volume = volume.value * gain
+  }
+
+  const mixesTransitions = computed(() => !sleepBlocksMixing.value && effects.transitionMode !== 'off' && !videoTransitionsBlocked() && repeat.value !== 'one')
 
   function describeEntry(entry: PlaybackEntry | undefined) {
     const track = describePlayback(entry, library.trackMap)
@@ -991,6 +1142,7 @@ ext) or at the end of the queue. Per device. */
       || !preparedPlan
       || preparedPlan.kind !== 'none'
       || !preparedReady
+      || sleepBlocksMixing.value
       || videoTransitionsBlocked(preparedEntry)
       || repeat.value === 'one'
     ) return
@@ -1088,6 +1240,7 @@ ext) or at the end of the queue. Per device. */
       || !preparedEntry
       || !preparedPlan
       || !preparedReady
+      || sleepBlocksMixing.value
       || videoTransitionsBlocked(preparedEntry)
       || repeat.value === 'one'
     ) return
@@ -1216,8 +1369,8 @@ ext) or at the end of the queue. Per device. */
           durationSec: finalPlan.durationSec,
           mode,
           planKind: finalPlan.kind,
-          outgoing: outgoingTrack,
-          incoming: incomingTrack,
+          outgoing: { ...outgoingTrack, mixAnalysis: outgoingTrack.mixAnalysis ?? transitionTrackInput(currentEntry.value, 0).analysis ?? undefined },
+          incoming: { ...incomingTrack, mixAnalysis: incomingTrack.mixAnalysis ?? transitionTrackInput(targetEntry, 0).analysis ?? undefined },
           startedAtMs,
         }
       }
@@ -1302,6 +1455,7 @@ ext) or at the end of the queue. Per device. */
       || buffering.value
       || transitionStarting
       || fadingOutDeckKey !== null
+      || sleepBlocksMixing.value
       || videoTransitionsBlocked(preparedEntry)
       || repeat.value === 'one'
     ) return
@@ -1360,7 +1514,7 @@ ext) or at the end of the queue. Per device. */
       || transitionStarting
     ) return
 
-    if (videoTransitionsBlocked() || repeat.value === 'one') {
+    if (sleepBlocksMixing.value || videoTransitionsBlocked() || repeat.value === 'one') {
       if (preparedKey) invalidatePreparedNext()
       return
     }
@@ -1377,6 +1531,7 @@ ext) or at the end of the queue. Per device. */
       return
     }
 
+    analyzeUpcomingStream(candidate.entry)
     const candidateKey = playbackKey(candidate.entry)
     const candidateDur = candidate.track?.duration
       || (candidate.entry.source === 'local' ? library.trackMap.get(candidate.entry.trackId)?.duration : songDuration(candidate.entry.song))
@@ -1451,6 +1606,7 @@ ext) or at the end of the queue. Per device. */
   function loadCurrent(autoplay: boolean, restorePosition = 0) {
     const audio = activeAudio()
     if (!audio || !current.value) return false
+    cancelRecovery()
     abortActiveTransition(true)
     invalidatePreparedNext()
     setActiveAudioDeck(activeDeckKey)
@@ -1508,6 +1664,67 @@ ext) or at the end of the queue. Per device. */
     return true
   }
 
+  /** The media element hides the HTTP answer, so ask the proxy why the stream failed. */
+  async function streamFailure(url: string): Promise<PlaybackFailure> {
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20000)
+    try {
+      const response = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', signal: controller.signal })
+      // The stream answers now: the failure was a cut.
+      if (response.ok) { void response.body?.cancel(); return { status: null } }
+      const data = (await response.json().catch(() => null) as { data?: PlaybackFailure } | null)?.data
+      return { ...data, status: response.status }
+    } catch { return { status: null } } finally { clearTimeout(timeout) }
+  }
+  const recoveryTarget = () => sleepDue() ? null : recovery.nextIndex(index.value, queue.value.map(playbackKey), repeat.value === 'one')
+  function stopAfterFailure() {
+    recoveryPending = false
+    wantsPlayback = false; playing.value = false; buffering.value = false
+    activeAudio()?.pause()
+    void activity()
+  }
+  async function recoverStream(entry: PlaybackEntry & { source: 'youtube' }, url: string) {
+    cancelRecovery()
+    const own = recoveryGeneration, id = playbackKey(entry)
+    const at = pendingSeekPosition ?? (pendingRestorePosition || position.value)
+    recoveryPending = true
+    playing.value = true; buffering.value = true
+    void activity()
+    const failure = reachable.value && navigator.onLine ? await streamFailure(url) : { status: null }
+    if (own !== recoveryGeneration) return
+    const kind = classifyPlaybackFailure(failure)
+    if (kind === 'access' || kind === 'other') {
+      error.value = kind === 'access' ? t(failure.accessReason === 'HUMAN_CHECK' ? 'recovery.humanCheck' : 'recovery.signIn')
+        : 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
+      stopAfterFailure()
+      return
+    }
+    const notice = kind === 'restriction' ? recovery.restricted(id, recoveryTarget() !== null)
+      : recovery.transport(id, library.connected && navigator.onLine)
+    recoveryNotice.value = notice
+    log('recovery', `${notice.action}:${notice.number}`)
+    if (notice.action !== 'skip' && notice.action !== 'retry') { stopAfterFailure(); return }
+    recoveryTimer = setTimeout(() => {
+      if (notice.action === 'skip') {
+        const next = recoveryTarget()
+        if (next === null) { recoveryNotice.value = { ...notice, action: 'end' }; stopAfterFailure(); return }
+        index.value = next
+        telemetry.select(queue.value[next]!)
+        loadCurrent(true)
+        return
+      }
+      if (!chooseAsset()) { recoveryNotice.value = recovery.transport(id, false); stopAfterFailure(); return }
+      // The notice stays until the song plays.
+      if (loadCurrent(true, at)) recoveryNotice.value = notice
+    }, notice.action === 'skip' ? RECOVERY_SKIP_DELAY_MS : RECOVERY_RETRY_DELAYS_MS[notice.number - 1])
+  }
+  /** Pauses during a pending recovery: nothing is loaded, so the element emits no pause event. */
+  function pauseRecovery() {
+    if (!recoveryPending) return false
+    cancelRecovery()
+    stopAfterFailure()
+    return true
+  }
+
   function requestPlay(waitForPicture = false) {
     if (videoStart.value) return
     if (serverMaintenance) { error.value = 'Openfy está reiniciando el servidor. Vuelve a intentarlo en unos segundos.'; void activity(); return }
@@ -1522,11 +1739,12 @@ ext) or at the end of the queue. Per device. */
     if (waitForPicture) { holdVideoStart(audio); return }
     void audio.play().catch((reason: DOMException) => {
       if (reason.name === 'AbortError' || activeAudio()?.getAttribute('src') !== requestedSource) return
+      // The element's error event classifies a failed stream and decides what to do.
+      if (reason.name !== 'NotAllowedError' && current.value?.source === 'youtube' && !currentAsset.startsWith('/api/assets/')) { log('play-rejected', reason.name); return }
       buffering.value = false
       playing.value = false
       error.value = reason.name === 'NotAllowedError' ? 'Toca reproducir para continuar.'
-        : current.value?.source === 'youtube' ? currentAsset.startsWith('/api/assets/') ? localAudioUnavailable
-          : 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
+        : current.value?.source === 'youtube' ? localAudioUnavailable
           : 'No se pudo reproducir. Revisa la conexión o salta esta canción.'
       log('play-rejected', reason.name)
     })
@@ -1548,6 +1766,7 @@ ext) or at the end of the queue. Per device. */
     abortActiveTransition(true)
     invalidatePreparedNext()
     videoMode.value = asVideos
+    recovery.newQueue()
     activeAudio()?.pause()
     queue.value = identifyQueue(entries.map(({ context: _context, queueId: _queueId, ...entry }) => ({ ...entry, ...(context ? { context: { ...context } } : {}) })))
     originalQueue = [...queue.value]
@@ -1564,6 +1783,7 @@ ext) or at the end of the queue. Per device. */
   function toggle() {
     const audio = activeAudio()
     if (!audio || !current.value) return
+    if (pauseRecovery()) return
     // A pause during buffering never gets a 'playing' event to clear the flag.
     if (playing.value) {
       wantsPlayback = false
@@ -1581,10 +1801,14 @@ ext) or at the end of the queue. Per device. */
   function advance(direction: number, automatic = false) {
     const audio = activeAudio()
     if (!audio || !queue.value.length) return
+    // The timer selects the next song even under repeat-one and leaves it paused; a manual skip only cancels a running fade.
+    const sleep = automatic && sleepDue()
+    if (sleep || (!automatic && sleepFade)) changeSleepTimer(null)
+    if (!automatic) pauseRecovery()
     if (direction === -1 && position.value > 3) { seek(0); return }
     abortActiveTransition(true)
     invalidatePreparedNext()
-    const start = automatic ? automaticStart.value : Math.max(0, index.value + direction)
+    const start = automatic && !sleep ? automaticStart.value : Math.max(0, index.value + direction)
     if (start >= queue.value.length && repeat.value !== 'all') {
       wantsPlayback = false; audio.pause(); buffering.value = false; log('queue-ended'); return
     }
@@ -1593,7 +1817,7 @@ ext) or at the end of the queue. Per device. */
       if (candidate.nextRound && candidate.index === 0) queue.value = candidate.nextRound
       index.value = candidate.index
       telemetry.select(candidate.entry)
-      if (loadCurrent(true)) { log('next-track'); return }
+      if (loadCurrent(!sleep)) { log('next-track'); if (sleep) void persist(); return }
       if (!automatic) return
     }
     audio.pause()
@@ -1604,6 +1828,7 @@ ext) or at the end of the queue. Per device. */
   function seek(seconds: number) {
     const audio = activeAudio()
     if (!audio) return
+    pauseRecovery()
     releaseVideoStart()
     abortActiveTransition(true)
     invalidatePreparedNext()
@@ -1650,6 +1875,7 @@ ext) or at the end of the queue. Per device. */
   }
 
   function setVolume(value: number) {
+    if (sleepFade) changeSleepTimer(null)
     volume.value = Math.min(1, Math.max(0, value))
     const active = activeAudio()
     if (active && !fallbackMixTimer) active.volume = volume.value
@@ -1758,6 +1984,7 @@ ext) or at the end of the queue. Per device. */
     // The toggle and the local track's measurement (it arrives after a scan) both change the current gain.
     watch([() => effects.normalize, () => library.trackMap.get((currentEntry.value as { trackId?: string } | undefined)?.trackId ?? '')?.loudness], applyNormalization)
     watch(() => effects.transitionMode, (mode) => {
+      if (mode === 'off') analyzeUpcomingStream()
       failedPreload = null
       invalidatePreparedNext()
       if (mode === 'off') abortActiveTransition(false)
@@ -1768,6 +1995,10 @@ ext) or at the end of the queue. Per device. */
       invalidatePreparedNext()
       void maybePreloadOrTransition()
     })
+    const updateInternet = () => { internet.value = navigator.onLine }
+    updateInternet(); window.addEventListener('online', updateInternet); window.addEventListener('offline', updateInternet)
+    watchVideoNetwork()
+    void readLocal<boolean>('video-metered-consent').then(stored => { if (stored === true) changeVideoAccess(() => { videoConsent.value = true }) }).catch(() => {})
     clientId = await readLocal<string>('clientId') || crypto.randomUUID()
     await writeLocal('clientId', clientId)
     await telemetry.initialize(clientId)
@@ -1790,12 +2021,16 @@ ext) or at the end of the queue. Per device. */
       })
       el.addEventListener('pause', () => {
         if (id !== activeDeckKey || videoStart.value || !el.paused) return
+        clearTimeout(confirmTimer)
         mixScene.value = null
         if (beatmatchState?.deck === id) stopBeatmatchRamp(true)
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
       })
       el.addEventListener('playing', () => {
         if (id !== activeDeckKey || videoStart.value) return
+        recoveryNotice.value = null
+        clearTimeout(confirmTimer)
+        if (recovery.needsConfirmation) confirmTimer = setTimeout(() => { if (playing.value && !buffering.value) recovery.confirmed() }, RECOVERY_CONFIRM_MS)
         registerMediaActions()
         updateAmbient()
         telemetry.sample(el.currentTime, el.duration, true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing')
@@ -1803,6 +2038,7 @@ ext) or at the end of the queue. Per device. */
       })
       el.addEventListener('waiting', () => {
         if (id !== activeDeckKey) return
+        clearTimeout(confirmTimer)
         telemetry.sample(el.currentTime, el.duration, false); buffering.value = true; log('waiting')
       })
       el.addEventListener('seeking', () => {
@@ -1850,6 +2086,7 @@ ext) or at the end of the queue. Per device. */
         if (pendingRestorePosition || pendingSeekPosition !== null) return
         position.value = el.currentTime
         telemetry.sample(el.currentTime, el.duration, playing.value && !buffering.value && !el.seeking)
+        if (sleepTimer.value?.kind === 'at') sleepTick()
         if (Date.now() - lastSaved > 2500) { lastSaved = Date.now(); void persist(); updateMediaPosition() }
         void maybePreloadOrTransition()
       })
@@ -1887,7 +2124,7 @@ ext) or at the end of the queue. Per device. */
           error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
           activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: el.duration, currentTime: el.currentTime })); return
         }
-        if (preparedEntry && preparedReady && preparedPlan?.kind === 'none' && !videoTransitionsBlocked(preparedEntry) && repeat.value !== 'one') {
+        if (!sleepDue() && preparedEntry && preparedReady && preparedPlan?.kind === 'none' && !videoTransitionsBlocked(preparedEntry) && repeat.value !== 'one') {
           log('ended')
           void startGaplessTransition(true)
           return
@@ -1925,11 +2162,8 @@ ext) or at the end of the queue. Per device. */
         }
         log('media-error', JSON.stringify({ source: current.value?.source, code: el.error?.code,
           message: el.error?.message, readyState: el.readyState, networkState: el.networkState, startedCurrent }))
+        if (entry?.source === 'youtube') { void recoverStream(entry, currentAsset); return }
         if (entry) failedTracks.add(playbackKey(entry))
-        if (entry?.source === 'youtube') {
-          error.value = 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
-          wantsPlayback = false; playing.value = false; activity(); return
-        }
         if (failedTracks.size < queue.value.length && index.value < queue.value.length - 1) advance(1, true)
         else { error.value = 'No se pudo reproducir esta canción. Comprueba la descarga o la conexión con el PC.'; playing.value = false; activity() }
       })
@@ -1940,7 +2174,7 @@ ext) or at the end of the queue. Per device. */
 
     mediaActions = {
       play: () => requestPlay(),
-      pause: () => { wantsPlayback = false; abortActiveTransition(true); invalidatePreparedNext(); activeAudio()?.pause() },
+      pause: () => { if (pauseRecovery()) return; wantsPlayback = false; abortActiveTransition(true); invalidatePreparedNext(); activeAudio()?.pause() },
       nexttrack: () => advance(1), previoustrack: () => advance(-1),
       seekto: details => seek(details.seekTime || 0),
     }
@@ -2010,6 +2244,7 @@ ext) or at the end of the queue. Per device. */
     abortActiveTransition(true)
     invalidatePreparedNext()
     activeAudio()?.pause()
+    recovery.newQueue()
     queue.value = saved.queue
     const byId = new Map(saved.queue.map(entry => [entry.queueId, entry]))
     originalQueue = saved.originalOrder.map(id => byId.get(id)!).filter(Boolean)
@@ -2066,7 +2301,7 @@ ext) or at the end of the queue. Per device. */
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, videoMode, videoStart, releaseVideoStart, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
+  return { message, recoveryNotice, canRetry, dismissMessage, livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, sleepTimer, sleepRemaining, setSleepTimer, setSleepTimerEndOfTrack, cancelSleepTimer, videoMode, videoStart, releaseVideoStart, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, videoNetwork, videoAccess: videoAccessState, authorizeMeteredVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),

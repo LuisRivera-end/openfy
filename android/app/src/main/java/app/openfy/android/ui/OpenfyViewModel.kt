@@ -9,6 +9,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,6 +20,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import app.openfy.android.themePreferences
+import app.openfy.android.downloads.KeptAlbum
+import app.openfy.android.downloads.KeptAlbums
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.WallpaperFps
 import app.openfy.android.data.*
@@ -31,6 +34,7 @@ import app.openfy.android.playback.PlaybackService
 import app.openfy.android.playback.QueuePosition
 import app.openfy.android.playback.queueInsertIndex
 import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.MixAnalyzeOnCellularKey
 import app.openfy.android.playback.SleepTimer
 import app.openfy.android.playback.SleepTimerState
 import app.openfy.android.playback.SleepTimerStore
@@ -198,6 +202,7 @@ private data class DiscoveryCache(val songs: List<Song>, val albums: List<JsonOb
 
 private val discoveryCacheKey = stringPreferencesKey("home-discovery-v1")
 private const val discoveryCacheTtl = 60 * 60 * 1000L
+private val recentSearchesKey = stringPreferencesKey("recentSearches")
 private val recapSeenKey = stringPreferencesKey("recap-seen")
 private val recapMutedKey = booleanPreferencesKey("recap-muted")
 /** Marks songs added with the "after the current song" queue setting so later additions are placed behind them. */
@@ -558,6 +563,11 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setNormalize(on: Boolean) = editEffects { EqualizerEdits.setNormalize(it, on) }
     fun setTransitionMode(mode: TransitionMode) = editEffects { EqualizerEdits.setTransitionMode(it, mode) }
     fun setCrossfadeSeconds(seconds: Double) = editEffects { EqualizerEdits.setCrossfadeSeconds(it, seconds) }
+    val mixAnalyzeOnCellular: StateFlow<Boolean> = app.preferences.data
+        .map { it[MixAnalyzeOnCellularKey] == true }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun setMixAnalyzeOnCellular(enabled: Boolean) = run { app.preferences.edit { it[MixAnalyzeOnCellularKey] = enabled } }
     fun setSmartDuration(enabled: Boolean) = editEffects { EqualizerEdits.setSmartDuration(it, enabled) }
 
     fun run(action: suspend () -> Unit) = viewModelScope.launch {
@@ -1070,6 +1080,37 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
         app.repository.favorite(app.database.library().song(song.id) ?: song)
     }
+    val keptAlbums: StateFlow<Set<String>> = app.preferences.data.map { KeptAlbums.decode(it[KeptAlbums.key]).keys }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun keepAlbum(id: String, title: String, artwork: String?, songs: List<Song>, enabled: Boolean) = run {
+        if (enabled) saveAlbumSongs(songs)
+        app.preferences.edit {
+            val albums = KeptAlbums.decode(it[KeptAlbums.key])
+            it[KeptAlbums.key] = KeptAlbums.encode(
+                if (enabled) albums + (id to KeptAlbum(title, artwork, songs.map(Song::id), System.currentTimeMillis())) else albums - id
+            )
+        }
+        if (enabled) app.downloads.syncCollections()
+    }
+
+    private suspend fun refreshKeptAlbum(page: DetailState) {
+        if (page.id !in KeptAlbums.decode(app.preferences.data.first()[KeptAlbums.key]) || page.songs.isEmpty()) return
+        saveAlbumSongs(page.songs)
+        app.preferences.edit {
+            it[KeptAlbums.key] = KeptAlbums.encode(KeptAlbums.refresh(KeptAlbums.decode(it[KeptAlbums.key]),
+                page.id, page.title, page.artwork, page.songs.map(Song::id), System.currentTimeMillis()))
+        }
+        app.downloads.syncCollections()
+    }
+
+    private suspend fun saveAlbumSongs(songs: List<Song>) {
+        for (song in songs) if (dao.song(song.id)?.saved != true) {
+            app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
+            dao.save(song.id)
+        }
+    }
+
     fun download(song: Song) = run {
         if(song.source=="youtube") { val saved=app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject); app.database.library().save(song.id); app.downloads.add(saved) }
     }
@@ -1154,7 +1195,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         more: Boolean,
         refresh: Boolean,
     ): SearchBucket<T> = SearchBucket(
-        items = if (more && !refresh) items else emptyList(),
+        items = if (more || refresh) items else emptyList(),
         cursor = if (expired) null else cursor,
         status = SearchBucketStatus.Error,
         error = message,
@@ -1230,6 +1271,28 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    val recentSearches: StateFlow<List<String>> = app.preferences.data.map { it.recentSearches() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun Preferences.recentSearches(): List<String> = RecentSearches.restore(
+        this[recentSearchesKey]?.let { stored -> runCatching { Json.decodeFromString<List<String>>(stored) }.getOrNull() }.orEmpty()
+    )
+
+    private fun changeRecentSearches(change: (List<String>) -> List<String>) {
+        viewModelScope.launch {
+            app.preferences.edit { it[recentSearchesKey] = Json.encodeToString(change(it.recentSearches())) }
+        }
+    }
+
+    /** Submitting, picking a term or opening a result keeps the query; typing alone does not. */
+    fun recordSearch() {
+        val query = search.value.query
+        changeRecentSearches { RecentSearches.record(it, query) }
+    }
+    fun openSearchResult(kind: String, id: String, title: String) { recordSearch(); openRemote(kind, id, title) }
+    fun removeRecentSearch(term: String) = changeRecentSearches { RecentSearches.remove(it, term) }
+    fun clearRecentSearches() = changeRecentSearches { emptyList() }
+
     fun pickSuggestion(term: String) {
         query(term)
         submitSearch()
@@ -1254,7 +1317,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val own = searchGeneration
         search.value = SearchState(query = nextQuery, kind = nextKind, pending = true)
         searchDebounceJob = viewModelScope.launch {
-            delay(350)
+            delay(300)
             startInitialSearch(own, search.value.kind)
         }
     }
@@ -1262,6 +1325,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun submitSearch() {
         clearSuggestions()
         val current = search.value
+        recordSearch()
         lastSubmittedQuery = SearchSuggestions.trimQuery(current.query)
         if (networkAvailable && !player.value.buffering && !player.value.playing &&
             current.query.trim().length >= 2 && current.kind in setOf("all", "songs", "videos"))
@@ -1447,6 +1511,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     videos=parsedVideos,
                     moreVideos=value["expandable"]?.jsonObject?.get("videos")?.jsonPrimitive?.booleanOrNull ?: false,
                     artistRefs=parsedArtists)
+                if(kind=="album") detail.value?.let { page -> run { refreshKeptAlbum(page) } }
             } catch(error: Exception) {
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()

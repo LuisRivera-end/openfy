@@ -62,7 +62,7 @@ const lyricsPane = ref(true)
 // whole player as a video player (MusicVideoStage) instead of the song layout, Escenas included.
 const musicVideo = useMusicVideo(computed(() => player.expanded))
 const videoStage = computed(() => player.videoMode && player.queue[player.index]?.source === 'youtube'
-  && (!!musicVideo.src.value || musicVideo.pending.value || (musicVideo.failed.value && musicVideo.reachable.value)))
+  && (!!musicVideo.src.value || musicVideo.pending.value || !!musicVideo.restricted.value || (musicVideo.failed.value && musicVideo.reachable.value)))
 // The first answer after opening is applied directly; later changes slide the song (BIG_PICTURE.layoutMs).
 const layoutSlides = ref(false)
 let lyricsAnswered = false
@@ -304,7 +304,7 @@ onBeforeUnmount(() => {
   <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
-    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
+    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :restricted="musicVideo.restricted.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
     <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
           <OIcon name="chevronUp" :size="20" />
         </button>
       </div>
-      <p v-if="player.error || fullscreenError" class="notice" role="status">{{ player.error || fullscreenError }}</p>
+      <p v-if="player.message || fullscreenError" class="notice" role="status">{{ player.message || fullscreenError }}</p>
     </div>
     <MixCrossScene
       :slot-el="artworkSlotRef"

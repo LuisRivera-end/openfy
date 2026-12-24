@@ -213,6 +213,13 @@ struct LibraryFilters: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+extension String {
+    /// Search and filters never depend on case or accents, in any section.
+    func containsFolded(_ needle: String) -> Bool {
+        range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], locale: nil) != nil
+    }
+}
+
 /// Pure filtering, sorting, and grouping logic for Library views.
 enum LibraryQuery {
     private struct GenreMetadata: Decodable {
@@ -259,30 +266,30 @@ enum LibraryQuery {
 
         let filtered = songs.filter { song in
             if !trimmedSearch.isEmpty {
-                let matchesTitle = song.title.localizedCaseInsensitiveContains(trimmedSearch)
-                let matchesArtist = song.artist.localizedCaseInsensitiveContains(trimmedSearch)
-                    || song.artists.contains(where: { $0.localizedCaseInsensitiveContains(trimmedSearch) })
-                let matchesAlbum = song.album?.localizedCaseInsensitiveContains(trimmedSearch) ?? false
+                let matchesTitle = song.title.containsFolded(trimmedSearch)
+                let matchesArtist = song.artist.containsFolded(trimmedSearch)
+                    || song.artists.contains(where: { $0.containsFolded(trimmedSearch) })
+                let matchesAlbum = song.album?.containsFolded(trimmedSearch) ?? false
                 if !(matchesTitle || matchesArtist || matchesAlbum) {
                     return false
                 }
             }
 
             if !trimmedArtist.isEmpty {
-                let matchesArtist = song.artist.localizedCaseInsensitiveContains(trimmedArtist)
-                    || song.artists.contains(where: { $0.localizedCaseInsensitiveContains(trimmedArtist) })
+                let matchesArtist = song.artist.containsFolded(trimmedArtist)
+                    || song.artists.contains(where: { $0.containsFolded(trimmedArtist) })
                 if !matchesArtist { return false }
             }
 
             if !trimmedAlbum.isEmpty {
-                guard let album = song.album, album.localizedCaseInsensitiveContains(trimmedAlbum) else {
+                guard let album = song.album, album.containsFolded(trimmedAlbum) else {
                     return false
                 }
             }
 
             if !trimmedGenre.isEmpty {
                 let songGenres = genres(for: song)
-                guard songGenres.contains(where: { $0.localizedCaseInsensitiveContains(trimmedGenre) }) else {
+                guard songGenres.contains(where: { $0.containsFolded(trimmedGenre) }) else {
                     return false
                 }
             }
@@ -379,19 +386,52 @@ enum LibraryQuery {
         }
     }
 
-    /// Groups songs by album name and sorts either alphabetically or by most recently added.
+    static func albumName(_ song: SongRecord) -> String {
+        let name = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Sin álbum" : name
+    }
+
+    private struct AlbumArtistMetadata: Decodable {
+        let albumArtist: String?
+        let album_artist: String?
+    }
+
+    static func albumArtist(_ song: SongRecord) -> String {
+        if song.metadata.contains("album"),
+           let tags = try? JSONDecoder().decode(AlbumArtistMetadata.self, from: Data(song.metadata.utf8)),
+           let name = (tags.albumArtist ?? tags.album_artist)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty {
+            return name
+        }
+        return primaryArtist(song)
+    }
+
+    /// Albums that share a name but belong to different artists stay separate.
+    static func albumSongs(_ songs: [SongRecord], name: String, artist: String?) -> [SongRecord] {
+        let named = songs.filter { albumName($0) == name }
+        guard let artist else { return named }
+        let own = named.filter { artistKey(albumArtist($0)) == artistKey(artist) }
+        return own.isEmpty ? named : own
+    }
+
+    private struct AlbumKey: Hashable {
+        let name, artist: String
+    }
+
+    /// Groups songs by album and album artist, sorted either alphabetically or by most recently added.
     static func albumGroups(
         from songs: [SongRecord],
         sort: CollectionSortOrder = .alphabetical
     ) -> [LocalCollectionGroup] {
-        let grouped = Dictionary(grouping: songs) { song -> String in
-            let name = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty ? "Sin álbum" : name
+        let grouped = Dictionary(grouping: songs) { song -> AlbumKey in
+            let hasAlbum = !(song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return AlbumKey(name: albumName(song), artist: hasAlbum ? artistKey(albumArtist(song)) : "")
         }
         let items = grouped.map { key, groupSongs in
             LocalCollectionGroup(
                 kind: .album,
-                name: key,
+                name: key.name,
+                artist: key.artist.isEmpty ? nil : groupSongs.first.map(albumArtist),
                 artwork: groupSongs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
                 count: groupSongs.count,
                 latestAddedAt: groupSongs.map(\.addedAt).max() ?? 0
@@ -443,7 +483,8 @@ enum LibraryQuery {
         switch sort {
         case .alphabetical:
             return groups.sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
             }
         case .dateAdded:
             return groups.sorted { lhs, rhs in

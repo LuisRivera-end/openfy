@@ -138,9 +138,9 @@ public sealed partial class MainViewModel
     public void ResetFilters() => UpdateFilters(filter => { filter.Query = filter.Artist = filter.Album = filter.Genre = ""; filter.Source = "all"; filter.Favorite = false; filter.Downloaded = false; filter.Sort = "default"; filter.Direction = "asc"; });
     public IEnumerable<SongRow> ApplyFilters(IEnumerable<SongRow> rows, LibraryFilters filter)
     {
-        var result = rows.Where(row => MatchesFilter(row.Title + " " + row.Artist + " " + row.Album, filter.Query)
-            && (filter.Artist.Length == 0 || row.Artist == filter.Artist) && (filter.Album.Length == 0 || row.Album == filter.Album)
-            && (filter.Genre.Length == 0 || (row.Genres.Length > 0 ? row.Genres : ["Sin género"]).Contains(filter.Genre))
+        var result = rows.Where(row => SearchText.Contains(row.Title + " " + row.Artist + " " + row.Album, filter.Query)
+            && (filter.Artist.Length == 0 || SearchText.Same(row.Artist, filter.Artist)) && (filter.Album.Length == 0 || SearchText.Same(row.Album, filter.Album))
+            && (filter.Genre.Length == 0 || (row.Genres.Length > 0 ? row.Genres : ["Sin género"]).Any(genre => SearchText.Same(genre, filter.Genre)))
             && (!filter.Favorite || row.Favorite) && (!filter.Downloaded || IsDownloaded(row.Entry)) && (filter.Source == "all" || row.Entry.Source == filter.Source));
         Func<SongRow, IComparable> value = filter.Sort switch {
             "title" => row => row.Title, "artist" => row => row.Artist, "album" => row => row.Album, "genre" => row => row.Genre,

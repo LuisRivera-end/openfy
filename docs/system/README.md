@@ -10,7 +10,7 @@ Documentación de la arquitectura compartida, el servidor central Node/Nitro, la
 
 | Pieza | Ubicación | Función en el sistema |
 |---|---|---|
-| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 8`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
+| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 11`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
 | **Control de acceso** | `server/middleware/private.ts` | Única barrera de acceso: restringe a loopback (`127.0.0.1`) o al origen privado explícito `OPENFY_ORIGIN` (Tailscale Serve); verifica origen en mutaciones |
 | **Plugins y diagnóstico** | `server/plugins/library.ts`, `diagnostics.ts` | Inicia worker serial y puente de escritorio, emite `libraryChanged` y registra `backend.jsonl` |
 | **Worker serial** | `server/utils/workers.ts` | Cola dirigida por eventos (`wakeWorkers()`): importaciones → descargas YouTube → conversiones FLAC→AAC (pausadas durante reproducción activa vía `POST /api/activity`) → escaneo de géneros/loudness/mix (`mix-scan.ts`)/letras/motion |
@@ -42,7 +42,9 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | `album-tint-contract.json` | `utils/album-tint.ts` | `AlbumTint.cs` | `ui/AlbumTint.kt` |
 | `artist-theme-contract.json` | `utils/artist-theme.ts` | `ArtistTheme.cs` | `ui/ArtistTheme.kt` |
 | `immersive-layout-contract.json` | `utils/immersive.ts` | `Immersive.cs` | — |
-| `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | — |
+| `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | `ui/ReleaseNotes.kt` |
+| `queue-recovery-contract.json` | `utils/queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` |
+| `recent-searches-contract.json` | `utils/recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` |
 | `shortcuts-contract.json` | `utils/shortcuts.ts` | `Shortcuts.cs` | — |
 | `music-video-contract.json` | `utils/music-video.ts`, `utils/queue-drawer.ts` | `MusicVideo.cs` | `playback/MusicVideoSync.kt` |
 | `video-scroll-contract.json` | `utils/video-scroll.ts` | `VideoScroll.cs` | `playback/VideoScroll.kt` |

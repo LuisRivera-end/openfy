@@ -234,9 +234,12 @@
     "seeAll": "Ver todos",
     "seeAllFem": "Ver todas",
     "topYouTubeSongs": "Canciones principales de YouTube Music",
-    "videos": "Vídeos",
+    "videos": "Vídeos",
     "suggestions": "Sugerencias de búsqueda",
-    "suggestionItem": "Buscar «{term}»"
+    "suggestionItem": "Buscar «{term}»",
+    "recentTitle": "Búsquedas recientes",
+    "clearRecent": "Borrar",
+    "removeRecent": "Eliminar {term} de búsquedas recientes"
   },
   "catalog": {
     "albumLoadError": "No se pudo consultar este álbum.",
@@ -409,9 +412,7 @@
     "videoFailed": "No se pudo cargar el vídeo. La canción sigue sonando.",
     "videoPlayer": "Reproductor de vídeo",
     "captions": "Subtítulos",
-    "exitFullscreen": "Salir de pantalla completa",
     "videoLoading": "Cargando vídeo…",
-    "showUpcoming": "Mostrar siguientes canciones",
     "mix": {
       "labelAutomix": "AUTOMIX",
       "labelCrossfade": "CROSSFADE",
@@ -429,7 +430,10 @@
       "a11ySeconds": "{seconds} s de mezcla",
       "roleOut": "Sale",
       "roleIn": "Entra"
-    }
+    },
+    "videoConsent": "¿Permitir el uso de datos móviles para los vídeos?",
+    "videoAllow": "Permitir",
+    "videoDataSaver": "Vídeo desactivado en el modo de datos reducidos."
   },
   "lyrics": {
     "title": "Letras",
@@ -774,6 +778,10 @@
         "automixDesc": "Ajusta el ritmo, la tonalidad y los puntos de entrada y salida automáticamente cuando la canción está analizada.",
         "smartDuration": "Duración inteligente",
         "smartDurationDesc": "Calcula automáticamente la duración ideal según los últimos segundos de la canción actual y cómo sube la siguiente.",
+        "analyzeCellular": "Analizar también con datos móviles",
+        "analyzeCellularDesc": "Las canciones en streaming se analizan solo con Wi-Fi. El Ahorro de datos lo pausa siempre.",
+        "analyzeMetered": "Analizar también con conexión de uso medido",
+        "analyzeMeteredDesc": "Por defecto, las canciones en streaming no se analizan mientras Windows marca la conexión como de uso medido.",
         "autoReadout": "Automática",
         "autoShort": "Auto",
         "manualDuration": "Duración manual"
@@ -1382,5 +1390,22 @@
       "review": "No se pudo guardar tu elección. Inténtalo de nuevo.",
       "cancel": "No se pudo cancelar la importación."
     }
+  },
+  "recovery": {
+    "unavailableTitle": "Canción no disponible",
+    "skipBody": "Pasando a la siguiente…",
+    "endBody": "Elige otra canción o vuelve a intentarlo.",
+    "pausedTitle": "Reproducción en pausa",
+    "limitBody": "Tres canciones seguidas no están disponibles. Tu cola se conserva.",
+    "networkBody": "No se pudo conectar después de dos reintentos.",
+    "offlineTitle": "Sin conexión",
+    "offlineBody": "Cuando vuelva internet podrás reintentar.",
+    "onlineTitle": "Conexión recuperada",
+    "onlineBody": "Puedes reanudar la reproducción.",
+    "retryTitle": "Reconectando…",
+    "retryBody": "Intento {number} de 2",
+    "humanCheck": "YouTube solicita iniciar sesión para comprobar que no eres un robot.",
+    "signIn": "YouTube solicita iniciar sesión para reproducir esta canción.",
+    "dismiss": "Cerrar aviso"
   }
 }

@@ -19,6 +19,12 @@ Documentación de elementos transversales que aplican a varias plataformas de Op
 
 > Ver también en plataformas: [native-design-parity.md](../platforms/windows/native-design-parity.md) (fidelidad WinUI respecto al CSS web) y [mobile-ux.md](../platforms/web-pwa/mobile-ux.md) (diseño móvil PWA/iPhone).
 
+### Reglas multiplataforma
+
+| Documento | Plataformas | Tipo | Alcance |
+|---|---|---|---|
+| [platform-parity.md](platform-parity.md) | Web/PWA, Windows, Android, iOS | Regla y registro | Misma lógica funcional, excepciones de plataforma y diferencias pendientes |
+
 ### 2. Temas y apariencia
 
 | Documento | Plataformas | Tipo | Alcance |

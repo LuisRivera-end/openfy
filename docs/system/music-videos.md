@@ -1,8 +1,8 @@
 # Videos musicales
 
-> **Categoría:** Sistema general · YouTube Music y streaming | **Plataformas:** Backend, Web/PWA, Windows y Android | **Tipo:** Arquitectura, API y validación | **Estado:** Vigente (pendientes: iPhone físico y validación con vídeo real en Windows y Android) | **Código:** `server/utils/youtube-video.ts`, `server/utils/youtube-catalog.ts`, `shared/utils/music-video.ts`, `shared/utils/queue-drawer.ts`, `tests/fixtures/music-video-contract.json`, `app/components/MusicVideo.vue`, `app/components/BigPictureVideoQueue.vue`, `app/composables/useMusicVideo.ts`, `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs`, `android/app/src/main/java/app/openfy/android/ui/MusicVideoStage.kt`
+> **Categoría:** Sistema general · YouTube Music y streaming | **Plataformas:** Backend, Web/PWA, Windows, Android e iOS | **Tipo:** Arquitectura, API y validación | **Estado:** Vigente (pendientes: iPhone físico y validación con vídeo real en Windows y Android) | **Código:** `server/utils/youtube-video.ts`, `server/utils/youtube-catalog.ts`, `shared/utils/music-video.ts`, `shared/utils/queue-drawer.ts`, `tests/fixtures/music-video-contract.json`, `app/components/MusicVideo.vue`, `app/components/BigPictureVideoQueue.vue`, `app/composables/useMusicVideo.ts`, `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs`, `android/app/src/main/java/app/openfy/android/ui/MusicVideoStage.kt`
 
-Openfy puede mostrar el videoclip de una canción de YouTube Music, como el interruptor «Canción | Vídeo» de YouTube Music. Desde la versión 0.10.0 lo usan la PWA, Windows y Android. Hay tres puntos de entrada:
+Openfy puede mostrar el videoclip de una canción de YouTube Music, como el interruptor «Canción | Vídeo» de YouTube Music. Desde la versión 0.10.0 lo usan la PWA, Windows y Android, y también [iOS](../platforms/ios/ios-native.md#vídeos-musicales). Hay tres puntos de entrada:
 
 - el interruptor del reproductor expandido;
 - la pestaña **Vídeos** del buscador;
@@ -75,7 +75,7 @@ El servidor renueva la dirección una vez por fragmento al segundo fallo o de in
 
 - **Modo Vídeo (`app/stores/player.ts`).** Es un estado de sesión y se mantiene al pasar de pista dentro de la cola. Una cola nueva de canciones, álbumes o listas empieza como canción; una cola iniciada desde vídeos empieza en modo Vídeo. Mientras el modo está activo, el interruptor sigue visible aunque la canción no tenga vídeo, para poder salir. La posición guardada de la sesión se convierte a la línea de tiempo de la canción. Si la canción tiene contraparte, el deck activo carga el **audio del propio videoclip** en la posición proporcional (`mapPosition`). La cola, el contexto y la escucha siguen siendo los de la canción original. La normalización usa el `loudness_db` del videoclip. Mientras el modo está activo, las transiciones son cortes limpios: no hay crossfade ni AutoMix, y los ajustes guardados no cambian. Con el modo Vídeo activo se resuelve la pista siguiente y, cuando el usuario desplaza la cola de Big Picture, se resuelven de forma perezosa las tarjetas visibles (ver [Cola de vídeo en Big Picture](#cola-de-vídeo-en-big-picture)). Los vídeos `UGC` ya no se tratan como vídeo propio en web, alineando la PWA con el servidor y `IsSelfVideo`.
 - **Respuestas tardías.** Si la coincidencia llega cuando la canción ya empezó, solo cambia al vídeo durante los primeros 5 s.
-- **`useMusicVideo`.** Resuelve solo con el reproductor expandido abierto o el modo Vídeo activo. La calidad es 360p si el navegador informa ahorro de datos o red móvil (`useMeteredNetwork`); si no, 1080p.
+- **`useMusicVideo`.** Resuelve solo con el reproductor expandido abierto o el modo Vídeo activo. Si el navegador informa de red móvil, pide permiso y usa 360p; con ahorro de datos no ofrece el vídeo (ver [Calidad y red](#calidad-y-red)). En otro caso, 1080p.
 - **`MusicVideo.vue`.** Un `<video muted playsinline>` que sigue al `<audio>` del deck activo. Comparten línea de tiempo porque suena el mismo vídeo. Corrige el desfase con `videoDrift`: hasta 80 ms no hace nada; entre 80 y 400 ms ajusta `playbackRate` un ±3 %; por encima, salta a la posición del audio. Si el reproductor se pliega o la pestaña se oculta, suelta su `src`.
 - **Reintentos.** Un fallo al cargar el vídeo (un 503 de YouTube, un corte de red o 8 s sin fotograma) se reintenta `VIDEO_RETRIES` = 5 veces, con esperas de 1, 2, 4, 6 y 8 s (`VIDEO_RETRY_DELAYS_MS`, `shared/utils/music-video.ts`). Solo después del último se muestra «No se pudo cargar el vídeo. La canción sigue sonando.», y el audio no se interrumpe en ningún momento. Los reintentos esperan solo 4 s al primer fotograma, así que un flujo atascado llega al aviso en menos de un minuto. La resolución (`POST /api/music/video/resolve`) también se reintenta 5 veces ante 408, 425, 502, 503 y 504; un 429 o un 500 no se reintentan.
 - **Reproductor de vídeo (`MusicVideoStage.vue`).** En modo Vídeo, cuando la canción tiene clip (o tras su fallo definitivo), el reproductor expandido deja el diseño de canción y pasa a ser un reproductor de vídeo, también en Big Picture y con Escenas activo:
@@ -140,8 +140,11 @@ Para medir en un perfil aislado, inicia el ejecutable con `--video-benchmark --s
 
 ### Calidad y red
 
-- **Windows.** Con red medida (coste `Fixed` o `Variable`), en itinerancia o con el límite de datos superado, se usa 360p. En otro caso, 1080p.
-- **Android.** 360p con red medida o con Ahorro de datos.
+La regla es común y está en el grupo `access` de `tests/fixtures/music-video-contract.json`: sin red medida se transmite a 1080p; con red medida se pregunta una vez («¿Permitir el uso de datos móviles para los vídeos?») y, tras aceptar, se usa 360p; con ahorro de datos el vídeo queda bloqueado. El permiso se guarda en el dispositivo. Antes de aceptar no se pide ni se prepara ningún vídeo; solo se consulta si la canción tiene videoclip.
+
+- **Windows.** Es medida una conexión de coste `Fixed` o `Variable`, en itinerancia o con el límite de datos superado. Windows no tiene un estado equivalente al ahorro de datos.
+- **Android.** `VideoNetwork.kt` distingue red medida y Ahorro de datos, que solo cuenta en una red medida.
+- **Web.** Usa `navigator.connection` (`type: cellular` y `saveData`). Safari no informa de la red, así que en iPhone no hay pregunta y se conserva 1080p.
 
 ### Formato del MP4 (solo Windows)
 

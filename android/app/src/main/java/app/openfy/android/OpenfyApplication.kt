@@ -85,6 +85,7 @@ class OpenfyApplication : Application() {
 
     // Explicit selection only. Warm the two format caches while the queue is being built.
     internal fun prepareMusicVideo(id: String) {
+        if (app.openfy.android.playback.VideoModeStore.access.value != app.openfy.android.playback.VideoAccess.Stream) return
         scope.launch {
             try {
                 audioProvider.call("prepareVideo", buildJsonObject {

@@ -241,3 +241,14 @@ export function queueCardState(input: QueueCardInput): QueueCardState {
   if (!input.resolved) return { kind: 'pending', videoId: null }
   return { kind: 'audio', videoId: null }
 }
+
+export type VideoNetwork = 'unmetered' | 'metered' | 'saver'
+export type VideoAccess = 'stream' | 'consent' | 'blocked'
+
+/** Metered networks need the user's remembered consent; a data saver mode always blocks the clip. */
+export function videoAccess(network: VideoNetwork, consent: boolean): VideoAccess {
+  if (network === 'saver') return 'blocked'
+  return network === 'metered' && !consent ? 'consent' : 'stream'
+}
+
+export const videoQuality = (network: VideoNetwork) => network === 'unmetered' ? 1080 : 360

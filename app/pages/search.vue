@@ -39,6 +39,9 @@ async function checkForMore() {
 watch(loadMoreTrigger, target => { observer?.disconnect(); if (target) observer?.observe(target); void checkForMore() }, { flush: 'post' })
 watch(() => [bucket.value?.status, bucket.value?.cursor], () => { void checkForMore() }, { flush: 'post' })
 watch(() => search.query, () => { if (live) window.scrollTo(0, 0) })
+function recordOpened(event: MouseEvent) {
+  if ((event.target as Element).closest('a[href^="/music/"], .track-title, .cover-play, .video-card, .search-featured-card')) void search.record()
+}
 function updateOnline() { search.online = navigator.onLine }
 function activate() { if (live) return; live = true; search.activate(); void restorePosition(); if (loadMoreTrigger.value) observer?.observe(loadMoreTrigger.value) }
 onMounted(() => {
@@ -63,8 +66,9 @@ onBeforeUnmount(() => {
     <div class="filter-chips search-categories" role="tablist" :aria-label="t('search.categoriesLabel')" @keydown="moveCategory">
       <button v-for="tab in searchCategories" :id="`search-tab-${tab.key}`" :key="tab.key" role="tab" aria-controls="youtube-results" :aria-selected="search.category === tab.key" :tabindex="search.category === tab.key ? 0 : -1" :class="{ chosen: search.category === tab.key }" @click="selectCategory(tab.key)">{{ categoryLabels[tab.key] }}</button>
     </div>
-    <section id="youtube-results" role="tabpanel" :aria-labelledby="`search-tab-${search.category}`">
+    <section id="youtube-results" role="tabpanel" :aria-labelledby="`search-tab-${search.category}`" @click.capture="recordOpened">
       <div v-if="search.disconnected" class="empty-state" role="status"><OIcon name="offline" :size="44" /><h2>{{ t('search.offlineTitle') }}</h2><p>{{ t('search.offlineSubtitle') }}</p><button class="button subtle" @click="library.refresh">{{ t('search.retryConnection') }}</button></div>
+      <RecentSearches v-else-if="!search.query.trim() && search.recent.length" />
       <div v-else-if="!search.valid" class="empty-state"><OIcon name="search" :size="44" /><h2>{{ t('home.welcomeTitle') }}</h2><p>{{ t('search.minChars') }}</p></div>
       <template v-else-if="search.category === 'all'">
         <div class="search-overview">

@@ -318,7 +318,8 @@ internal fun LazyListScope.detailItems(
                 heroTopPadding = heroTopPadding,
                 updateNotice = updateNotice,
                 vm = vm,
-                requestNotifications = requestNotifications
+                requestNotifications = requestNotifications,
+                albumId = detail.id.takeIf { detail.kind == "album" }
             )
         }
 
@@ -1791,7 +1792,8 @@ private fun AlbumHeader(
     heroTopPadding: Dp,
     updateNotice: (@Composable () -> Unit)?,
     vm: OpenfyViewModel,
-    requestNotifications: () -> Unit
+    requestNotifications: () -> Unit,
+    albumId: String?
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
@@ -1950,6 +1952,7 @@ private fun AlbumHeader(
                 fullTracks = fullTracks,
                 songMap = songMap,
                 requestNotifications = requestNotifications,
+                albumId = albumId,
                 albumTint = albumTint,
                 onOpenAbout = if (!description.isNullOrBlank()) ({ dialogOpen = true }) else null
             )
@@ -2067,6 +2070,7 @@ private fun AlbumActions(
     fullTracks: List<Song>,
     songMap: Map<String, Song>,
     requestNotifications: () -> Unit,
+    albumId: String?,
     albumTint: AlbumTintColors,
     onOpenAbout: (() -> Unit)?
 ) {
@@ -2079,6 +2083,7 @@ private fun AlbumActions(
     val downloadable = remember(tracks, songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    val keptAlbums by vm.keptAlbums.collectAsState()
     val hasMenuActions = tracks.isNotEmpty() || onOpenAbout != null
     fun downloadSongs(songs: List<Song>) {
         val remaining = songs.filter(::isDownloadable)
@@ -2307,6 +2312,12 @@ private fun AlbumActions(
             onPlayNext = { vm.playNext(tracks) },
             onAddToQueue = { vm.queue(tracks) },
             onDownload = ::requestDownload,
+            kept = albumId?.let { it in keptAlbums },
+            onKeepDownloaded = {
+                val keep = albumId !in keptAlbums
+                if (keep && fullTracks.any(::isDownloadable)) requestNotifications()
+                albumId?.let { vm.keepAlbum(it, title, artwork, fullTracks, keep) }
+            },
             onOpenAbout = onOpenAbout
         )
     }
@@ -2325,6 +2336,8 @@ private fun AlbumActionsSheet(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onDownload: () -> Unit,
+    kept: Boolean?,
+    onKeepDownloaded: () -> Unit,
     onOpenAbout: (() -> Unit)?
 ) {
     val strings = LocalStrings.current
@@ -2437,6 +2450,12 @@ private fun AlbumActionsSheet(
                 if (hasDownloadable) {
                     SheetAction(Icons.Default.Download, strings.t("collection.download")) {
                         dismissSheet(onDownload)
+                    }
+                }
+                if (kept != null) {
+                    SheetAction(Icons.Default.Download, strings.t("collection.keepDownloaded"), checked = kept) {
+                        onKeepDownloaded()
+                        dismissSheet()
                     }
                 }
             }

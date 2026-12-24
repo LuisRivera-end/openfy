@@ -7,7 +7,8 @@ enum ProviderError: LocalizedError, Equatable {
     /// The provider exceeded its deadline: a failure the caller can retry, never a cancellation.
     case timeout(method: String)
     /// Structured provider failure preserving the JS `MusicProviderError` code and HTTP status.
-    case provider(code: String?, message: String, statusCode: Int?)
+    /// `availability` and `accessReason` say why YouTube refused a song.
+    case provider(code: String?, message: String, statusCode: Int?, availability: String? = nil, accessReason: String? = nil)
     case methodNotAllowed(String)
     case bundleMissing(String)
     case evaluation(String)
@@ -16,7 +17,7 @@ enum ProviderError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .timeout: "El catálogo tardó demasiado en responder. Reintenta."
-        case let .provider(_, message, _): message
+        case let .provider(_, message, _, _, _): message
         case let .methodNotAllowed(method): "Provider method not allowed: \(method)"
         case let .bundleMissing(name): "Missing provider resource: \(name)"
         case let .evaluation(message): message
@@ -133,7 +134,9 @@ final class ProviderRuntime: @unchecked Sendable {
         if (object["ok"] as? Bool) == false {
             throw ProviderError.provider(code: object["code"] as? String,
                                          message: (object["message"] as? String) ?? "Provider error",
-                                         statusCode: (object["statusCode"] as? NSNumber)?.intValue)
+                                         statusCode: (object["statusCode"] as? NSNumber)?.intValue,
+                                         availability: object["availability"] as? String,
+                                         accessReason: object["accessReason"] as? String)
         }
         guard let value = object["value"] else { throw ProviderError.invalidResponse }
         return try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .withoutEscapingSlashes])
@@ -154,6 +157,8 @@ final class ProviderRuntime: @unchecked Sendable {
                 (e.details.accessReason === 'HUMAN_CHECK' ?
                   'HUMAN_CHECK' : 'LOGIN_REQUIRED') : (typeof e?.code === 'string' ? e.code : null),
               statusCode: e && typeof e === 'object' && typeof e.statusCode === 'number' ? e.statusCode : null,
+              availability: typeof e?.details?.providerStatus === 'string' ? e.details.providerStatus : null,
+              accessReason: typeof e?.details?.accessReason === 'string' ? e.details.accessReason : null,
               message: e && typeof e === 'object' && e.message != null ? String(e.message) : String(e ?? 'Provider error')
             }));
           }

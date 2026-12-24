@@ -35,7 +35,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
   type Next = NonNullable<typeof player.nextAutomatic>
   const card = shallowRef<Next | null>(null)
   const remaining = computed(() => upcomingSeconds(player.position, player.duration))
-  const countdown = computed(() => player.error ? '' : player.buffering || remaining.value === 0 ? 'Preparando reproducción…'
+  const countdown = computed(() => player.message ? '' : player.buffering || remaining.value === 0 ? 'Preparando reproducción…'
     : !player.playing ? `En pausa · ${remaining.value ?? 0} s restantes` : `Empieza en ${remaining.value ?? 0} s`)
   const announcement = ref(''), cardStyle = shallowRef<Record<string, string>>(), flyingStyle = ref<Record<string, string>>({})
   const identity = () => player.queue[player.index]?.queueId
@@ -226,16 +226,16 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
   async function updatePreview() {
     if (!enabled.value) { stopMorph(); syncScene(); return }
     if (morphing.value) {
-      if (identity() !== pendingId || player.error) { stopMorph(); fadeScene(); return }
+      if (identity() !== pendingId || player.message) { stopMorph(); fadeScene(); return }
       else return
     }
     if (identity() !== shownId) {
-      if (card.value?.entry.queueId === identity() && !player.error) { pendingId = identity(); void reveal(); return }
+      if (card.value?.entry.queueId === identity() && !player.message) { pendingId = identity(); void reveal(); return }
       stopMorph(); fadeScene(); return
     }
     if (switching.value) return
     const next = player.nextAutomatic
-    if (remaining.value === null || !next?.track || next.entry.queueId === identity() || player.repeat === 'one' || player.error || player.mixesTransitions) {
+    if (remaining.value === null || !next?.track || next.entry.queueId === identity() || player.repeat === 'one' || player.message || player.mixesTransitions) {
       if (card.value) dismissCard()
       return
     }
@@ -257,7 +257,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
       }
     }
   }
-  watch(() => [enabled.value, identity(), player.current, player.nextAutomatic, remaining.value, player.playing, player.buffering, player.error, player.mixesTransitions], () => {
+  watch(() => [enabled.value, identity(), player.current, player.nextAutomatic, remaining.value, player.playing, player.buffering, player.message, player.mixesTransitions], () => {
     if (identity() === shownId && !switching.value) show()
     void updatePreview()
   }, { flush: 'sync' })

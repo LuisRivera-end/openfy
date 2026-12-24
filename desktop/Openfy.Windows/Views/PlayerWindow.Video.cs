@@ -70,6 +70,7 @@ public sealed partial class PlayerWindow
     private TextBlock? videoLoadingText;
     private Border? videoErrorBanner;
     private TextBlock? videoErrorText;
+    private Border? videoConsentBanner;
     private Grid? videoTopBar;
     private Button? videoCloseButton;
     private TextBlock? videoTitleText;
@@ -292,6 +293,27 @@ public sealed partial class PlayerWindow
             Children = { loadingPill }
         };
         videoMainGrid.Children.Add(videoLoadingHost);
+
+        var consentText = Ui.Text(I18n.T("player.videoConsent"), 14.5, bold: true, Fixed);
+        consentText.Foreground = Ui.Brush("#FFFFFF");
+        consentText.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetLiveSetting(consentText, AutomationLiveSetting.Polite);
+        var consentAllow = new Button { Content = I18n.T("player.videoAllow"), HorizontalAlignment = HorizontalAlignment.Center, RequestedTheme = ElementTheme.Dark };
+        consentAllow.Click += (_, _) => _ = model.RunAsync(model.AuthorizeMeteredVideoAsync);
+        videoConsentBanner = new Border
+        {
+            Tag = ClayVisuals.KeepGeometryTag,
+            Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 560,
+            Margin = new(16),
+            Padding = new(18, 14, 18, 14),
+            CornerRadius = new(12),
+            Background = Ui.Brush("#0A0A0CE0"),
+            Child = new StackPanel { Spacing = 10, Children = { consentText, consentAllow } }
+        };
+        videoMainGrid.Children.Add(videoConsentBanner);
 
         // Layer 5: Polite error notice when video fails definitively.
         var errorIcon = CreateVideoSvgIcon(
@@ -1955,7 +1977,7 @@ public sealed partial class PlayerWindow
             ? !string.IsNullOrEmpty(videoSurface.VideoId)
             : !string.IsNullOrEmpty(model.LoadedVideo?.VideoId);
         bool ready = !failed && videoSurface.Ready;
-        bool loading = !failed && (hasVideoTarget ? !ready : (!videoCheckActive && (model.VideoResolvingCurrent || model.HasPendingVideoTarget)));
+        bool loading = !failed && (hasVideoTarget ? !ready : (!videoCheckActive && model.VideoAccess == "stream" && (model.VideoResolvingCurrent || model.HasPendingVideoTarget)));
 
         videoSurface.View.Opacity = failed || !hasVideoTarget ? 0 : 1;
         videoPosterHost.Visibility = !ready ? Visibility.Visible : Visibility.Collapsed;
@@ -1974,6 +1996,8 @@ public sealed partial class PlayerWindow
             videoLoadingHost.Visibility = Visibility.Collapsed;
         }
 
+        if (videoConsentBanner != null)
+            videoConsentBanner.Visibility = !videoCheckActive && model.VideoAccess == "consent" ? Visibility.Visible : Visibility.Collapsed;
         videoErrorBanner.Margin = new(16, 0, 16, videoChromeHidden ? 48 : 132);
         videoErrorBanner.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         if (failed && !videoErrorAnnounced && videoErrorText != null)

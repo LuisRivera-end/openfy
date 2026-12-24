@@ -183,6 +183,13 @@ public static partial class MixAnalysis
              + 0.45 * (hasCamelot ? CamelotCompatibilityScore(a!.Camelot, b!.Camelot) : 0.5);
     }
 
+    /// <summary>Whether the next streaming song may be analyzed: only while transitions need cues and the network allows it.</summary>
+    public static bool ShouldAnalyzeStream(string mode, bool smartDuration, bool online, string network, bool allowMetered)
+    {
+        if (mode == "off" || mode == "crossfade" && !smartDuration || !online) return false;
+        return network == "unmetered" || network == "metered" && allowMetered;
+    }
+
     public static bool IsAlbumContinuation(TransitionTrackInput outgoing, TransitionTrackInput incoming)
     {
         static double DiscOf(double? disc) => disc is double d && d > 0 && double.IsInteger(d) ? d : 1;

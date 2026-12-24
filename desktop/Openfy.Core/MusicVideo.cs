@@ -136,6 +136,17 @@ public static class MusicVideo
         return failedVideoIds.Contains(id) ? null : match;
     }
 
+    /// <summary>Whether clips may stream on this network.</summary>
+    /// <remarks><paramref name="network"/>: "unmetered", "metered" or "saver"; result: "stream", "consent" or "blocked".</remarks>
+    public static string Access(string network, bool consent) => network switch
+    {
+        "saver" => "blocked",
+        "metered" when !consent => "consent",
+        _ => "stream",
+    };
+
+    public static int Quality(string network) => network == "unmetered" ? 1080 : 360;
+
     /// <summary>
     /// Returns <c>true</c> when the «Canción | Vídeo» switch should be offered for the current track:
     /// only for YouTube tracks, either while video mode is active (so the user can always leave it)

@@ -2370,6 +2370,7 @@ h1, h2 { text-wrap: balance; }
   border: 1px solid rgb(255 255 255 / .16);
   pointer-events: none;
 }
+.video-stage-notice .button { margin: 8px auto 0; pointer-events: auto; color: #fff; }
 .video-stage-error { position: absolute; inset: calc(76px + var(--safe-top)) 16px auto; z-index: 4; width: fit-content; margin: 0 auto; }
 
 /* Phones in portrait: the clip at the top, title and controls below it, always visible. */

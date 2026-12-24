@@ -28,6 +28,15 @@ public sealed class MixAnalysisTests
     }
 
     [Fact]
+    public void MatchesStreamAnalysisPolicy()
+    {
+        foreach (var row in Fixture().GetProperty("streamAnalysis").EnumerateArray())
+            Assert.Equal(row.GetProperty("analyze").GetBoolean(), MixAnalysis.ShouldAnalyzeStream(
+                row.GetProperty("mode").GetString()!, row.GetProperty("smartDuration").GetBoolean(), row.GetProperty("online").GetBoolean(),
+                row.GetProperty("network").GetString()!, row.GetProperty("allowMetered").GetBoolean()));
+    }
+
+    [Fact]
     public void PinsMixConstants()
     {
         var fixture = Fixture();

@@ -522,3 +522,11 @@ export function computeTransitionPlan(
     rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
   }
 }
+
+/** Whether the next streaming song may be analyzed: only while transitions need cues and the network allows it. */
+export function shouldAnalyzeStream(options: {
+  mode: TransitionMode; smartDuration: boolean; online: boolean; network: 'unmetered' | 'metered' | 'saver'; allowMetered: boolean
+}): boolean {
+  if (options.mode === 'off' || (options.mode === 'crossfade' && !options.smartDuration) || !options.online) return false
+  return options.network === 'unmetered' || (options.network === 'metered' && options.allowMetered)
+}

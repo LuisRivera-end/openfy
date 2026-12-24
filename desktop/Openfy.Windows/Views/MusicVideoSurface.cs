@@ -388,7 +388,7 @@ internal sealed class MusicVideoSurface : IDisposable
 
     private Uri BuildDefaultSourceUri(string videoId)
     {
-        string quality = MainViewModel.IsMeteredNetwork() ? "360" : "1080";
+        int quality = MusicVideo.Quality(MainViewModel.IsMeteredNetwork() ? "metered" : "unmetered");
         // Media Foundation rejects YouTube's fragmented MP4 edit list (MF_E_END_OF_STREAM); the server renames `edts` to `free`.
         return new Uri($"http://127.0.0.1:{model.Host.Port}/api/music/youtube/{Uri.EscapeDataString(videoId)}/video?q={quality}&edits=0");
     }

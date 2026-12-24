@@ -1,0 +1,38 @@
+{
+  "description": "Recent searches: newest first, at most maxCount, stored on each device. The key trims both ends and ignores case and diacritics; inner spaces are kept. The newest spelling wins.",
+  "maxCount": 20,
+  "key": [
+    { "input": "  Canción  ", "output": "cancion" },
+    { "input": "BEYONCÉ", "output": "beyonce" },
+    { "input": "e\u0301xito", "output": "exito" },
+    { "input": "Niño", "output": "nino" },
+    { "input": "東京", "output": "東京" },
+    { "input": "   ", "output": "" }
+  ],
+  "record": [
+    { "name": "adds the first search", "items": [], "query": "Soda Stereo", "result": ["Soda Stereo"] },
+    { "name": "puts the newest first", "items": ["b", "a"], "query": "c", "result": ["c", "b", "a"] },
+    { "name": "trims before saving", "items": [], "query": "  Café Tacvba\n", "result": ["Café Tacvba"] },
+    { "name": "ignores an empty query", "items": ["a"], "query": "   ", "result": ["a"] },
+    { "name": "moves a repeated search to the top with its new spelling", "items": ["Daft Punk", "Beyoncé", "Shakira"], "query": "BEYONCE", "result": ["BEYONCE", "Daft Punk", "Shakira"] },
+    { "name": "repeating the newest search changes nothing", "items": ["a", "b"], "query": "a", "result": ["a", "b"] },
+    {
+      "name": "drops the oldest past the limit",
+      "items": ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19", "s20"],
+      "query": "new",
+      "result": ["new", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19"]
+    }
+  ],
+  "remove": [
+    { "name": "removes ignoring case and accents", "items": ["Canción", "b"], "query": "CANCION", "result": ["b"] },
+    { "name": "an unknown search changes nothing", "items": ["a", "b"], "query": "c", "result": ["a", "b"] }
+  ],
+  "restore": [
+    { "name": "cleans a stored list keeping the first of each duplicate", "items": [" a ", "", "Á", "b", "  "], "result": ["a", "b"] },
+    {
+      "name": "limits a stored list",
+      "items": ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19", "s20", "s21"],
+      "result": ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19", "s20"]
+    }
+  ]
+}

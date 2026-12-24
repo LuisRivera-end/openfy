@@ -1,6 +1,9 @@
 import Foundation
 
 enum SleepTimer {
+    static let fadeDuration = Duration.seconds(3)
+    static let fadeSteps = 60
+
     static func end(minutes: Int, now: Date = Date()) -> Date {
         now.addingTimeInterval(Double(max(0, minutes)) * 60)
     }

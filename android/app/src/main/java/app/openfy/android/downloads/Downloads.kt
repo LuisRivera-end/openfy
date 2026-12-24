@@ -16,9 +16,11 @@ import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.room.withTransaction
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.*
+import app.openfy.android.preferences
 import app.openfy.android.provider.readBounded
 import app.openfy.android.ui.ArtworkUrls
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -180,8 +182,10 @@ class Downloads(private val app: OpenfyApplication) {
     }
     suspend fun syncCollections() = reconcileMutex.withLock { syncCollectionsLocked() }
     private suspend fun syncCollectionsLocked() {
-        for(playlist in app.database.library().playlists().filter { it.keepDownloaded }) {
-            for(id in CollectionRules.entries(playlist.entries)) {
+        val collections=app.database.library().playlists().filter { it.keepDownloaded }.map { CollectionRules.entries(it.entries) } +
+            KeptAlbums.decode(app.preferences.data.first()[KeptAlbums.key]).values.map { it.songIds }
+        for(collection in collections) {
+            for(id in collection) {
                 val song=app.database.library().song(id) ?: continue
                 val prior=app.database.library().download(id)
                 if(song.source=="youtube" && !song.offlineReady && prior==null) withContext(Dispatchers.Main) { add(song) }

@@ -61,7 +61,7 @@ public sealed partial class MainViewModel
         lastAudioPresenceSequence = audio.Sequence; pendingAudioPresence = audio;
         if (!presenceReady) return;
         PublishDiscord(audio);
-        if (audio.State == PlaybackPresenceState.Failed) Error = "No se pudo reproducir. " + audio.Error + " Puedes reintentar la canción.";
+        if (audio.State == PlaybackPresenceState.Failed && !(Current is { } failed && TryRecover(failed, audio.Generation, Position))) Error = "No se pudo reproducir. " + audio.Error + " Puedes reintentar la canción.";
         if (audio.State == PlaybackPresenceState.Ended) { SampleListening(); _ = RunAsync(() => AdvanceAsync(1, true, audio.Generation)); }
     }
     private void CompleteDiscordSelection(int generation)

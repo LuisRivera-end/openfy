@@ -159,6 +159,15 @@ fun sanitizeTransitionMode(value: String?): TransitionMode = when (value) {
 
 fun sanitizeTransitionMode(value: TransitionMode?): TransitionMode = value ?: MixConstants.DEFAULT_TRANSITION_MODE
 
+/** Whether the next streaming song may be analyzed: only while transitions need cues and the network allows it. */
+fun shouldAnalyzeStream(mode: TransitionMode, smartDuration: Boolean, online: Boolean, network: VideoNetwork, allowMetered: Boolean): Boolean {
+    if (mode == TransitionMode.Off || (mode == TransitionMode.Crossfade && !smartDuration) || !online) return false
+    return network == VideoNetwork.Unmetered || (network == VideoNetwork.Metered && allowMetered)
+}
+
+/** Device preference: analyze the next streaming song over mobile data too. */
+internal val MixAnalyzeOnCellularKey = androidx.datastore.preferences.core.booleanPreferencesKey("mixAnalyzeOnCellular")
+
 fun sanitizeSmartDuration(value: Boolean?): Boolean = value ?: MixConstants.DEFAULT_SMART_DURATION
 
 /** Clamped to [2, 12] seconds and snapped to 0.5 s steps; null or non-finite values default to 6 s. */

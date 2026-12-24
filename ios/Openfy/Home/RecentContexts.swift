@@ -44,6 +44,17 @@ struct RecentContext: Codable, Hashable, Sendable {
         self.lastPlayedAt = lastPlayedAt
     }
 
+    /// The same context as stored with a listening session.
+    var listening: ListeningContextWire {
+        switch kind {
+        case .song: .song
+        case .favorites: .favorites
+        case .playlist: .playlist(id: id)
+        case .album: .album(id: id, title: title, subtitle: subtitle, artwork: artwork)
+        case .artist: .artist(id: id, title: title, subtitle: subtitle, artwork: artwork)
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case kind
         case id

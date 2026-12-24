@@ -234,9 +234,12 @@
     "seeAll": "See all",
     "seeAllFem": "See all",
     "topYouTubeSongs": "Top songs from YouTube Music",
-    "videos": "Videos",
+    "videos": "Videos",
     "suggestions": "Search suggestions",
-    "suggestionItem": "Search “{term}”"
+    "suggestionItem": "Search “{term}”",
+    "recentTitle": "Recent searches",
+    "clearRecent": "Clear",
+    "removeRecent": "Remove {term} from recent searches"
   },
   "catalog": {
     "albumLoadError": "Couldn't load this album.",
@@ -377,7 +380,7 @@
     "hideLyrics": "Close lyrics",
     "showQueue": "Show queue",
     "closeQueue": "Close queue",
-    "showUpcoming": "Show up next",
+    "showUpcoming": "Show upcoming songs",
     "expandUpcoming": "Expand up next",
     "hideUpcoming": "Hide up next",
     "audioOnly": "Audio only",
@@ -409,9 +412,7 @@
     "videoFailed": "The video couldn't load. The song keeps playing.",
     "videoPlayer": "Video player",
     "captions": "Captions",
-    "exitFullscreen": "Exit full screen",
     "videoLoading": "Loading video…",
-    "showUpcoming": "Show upcoming songs",
     "mix": {
       "labelAutomix": "AUTOMIX",
       "labelCrossfade": "CROSSFADE",
@@ -429,7 +430,10 @@
       "a11ySeconds": "{seconds} s of mix",
       "roleOut": "Out",
       "roleIn": "In"
-    }
+    },
+    "videoConsent": "Allow mobile data for videos?",
+    "videoAllow": "Allow",
+    "videoDataSaver": "Video is off in Low Data Mode."
   },
   "lyrics": {
     "title": "Lyrics",
@@ -774,6 +778,10 @@
         "automixDesc": "Automatically matches tempo, key, and cue points when the song has been analyzed.",
         "smartDuration": "Smart duration",
         "smartDurationDesc": "Automatically picks the ideal blend length from how the current track fades out and the next one builds up.",
+        "analyzeCellular": "Analyze over cellular data too",
+        "analyzeCellularDesc": "Streaming songs are analyzed only over Wi-Fi. Data Saver always pauses it.",
+        "analyzeMetered": "Analyze over metered connections too",
+        "analyzeMeteredDesc": "By default, streaming songs are not analyzed while Windows marks the connection as metered.",
         "autoReadout": "Automatic",
         "autoShort": "Auto",
         "manualDuration": "Manual duration"
@@ -1382,5 +1390,22 @@
       "review": "Couldn't save your choice. Try again.",
       "cancel": "Couldn't cancel the import."
     }
+  },
+  "recovery": {
+    "unavailableTitle": "Song unavailable",
+    "skipBody": "Skipping to the next one…",
+    "endBody": "Choose another song or try again.",
+    "pausedTitle": "Playback paused",
+    "limitBody": "Three songs in a row are unavailable. Your queue is kept.",
+    "networkBody": "Couldn't connect after two retries.",
+    "offlineTitle": "You're offline",
+    "offlineBody": "You can retry when you're back online.",
+    "onlineTitle": "Back online",
+    "onlineBody": "You can resume playback.",
+    "retryTitle": "Reconnecting…",
+    "retryBody": "Attempt {number} of 2",
+    "humanCheck": "YouTube asks you to sign in to confirm you're not a robot.",
+    "signIn": "YouTube asks you to sign in to play this song.",
+    "dismiss": "Close notice"
   }
 }

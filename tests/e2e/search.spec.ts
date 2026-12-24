@@ -53,8 +53,26 @@ test('debounces, preserves the category on edits and clears to an empty search',
   await expect(page.getByRole('tab', { name: 'Canciones', exact: true })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Limpiar búsqueda' }).click()
   await expect(input(page)).toHaveValue(''); await expect(input(page)).toBeFocused()
-  await expect(page.getByRole('heading', { name: '¿Qué quieres escuchar?', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Búsquedas recientes', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Todo', exact: true })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('remembers recent searches on this device and removes them', async ({ page }) => {
+  await mock(page); await boot(page, '/search')
+  const recent = page.getByRole('region', { name: 'Búsquedas recientes' })
+  await expect(recent).toHaveCount(0)
+  for (const query of ['Canción', 'Otra', 'cancion']) { await input(page).fill(query); await input(page).press('Enter') }
+  await input(page).fill('')
+  await expect(recent.getByRole('listitem')).toHaveText(['cancion', 'Otra'])
+  await page.reload()
+  await expect(recent.getByRole('listitem')).toHaveText(['cancion', 'Otra'])
+  await recent.getByRole('button', { name: 'Eliminar Otra de búsquedas recientes' }).click()
+  await expect(recent.getByRole('listitem')).toHaveText(['cancion'])
+  await recent.locator('.recent-term').click()
+  await expect(input(page)).toHaveValue('cancion')
+  await input(page).fill('')
+  await recent.getByRole('button', { name: 'Borrar', exact: true }).click()
+  await expect(recent).toHaveCount(0)
 })
 
 test('loads song continuations only in their category, deduplicates and stops at the end', async ({ page }, info) => {

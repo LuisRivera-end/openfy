@@ -1,7 +1,6 @@
 package app.openfy.android.playback
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.TextureView
@@ -218,17 +217,11 @@ class MusicVideoController internal constructor(
         teardownVideoPlayback(releaseMotionLease = true)
     }
 
-    internal fun preferredVideoQuality(): Int {
-        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return 1080
-        val dataSaver = connectivity.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-        val metered = connectivity.isActiveNetworkMetered || dataSaver
-        return if (metered) 360 else 1080
-    }
+    internal fun preferredVideoQuality(): Int = MusicVideoSync.quality(videoNetwork(app))
 
     private fun desiredMatch(): MusicVideoMatch? {
         if (!VideoModeStore.videoMode.value) return null
-        if (!hasVisibleSurface) return null
+        if (!hasVisibleSurface || VideoModeStore.access.value != VideoAccess.Stream) return null
         val match = VideoModeStore.loadedVideo.value ?: return null
         val videoId = match.videoId?.takeIf { it.isNotBlank() } ?: return null
         if (VideoModeStore.isKnownFailed(videoId)) return null

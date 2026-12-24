@@ -112,6 +112,10 @@ public sealed class DesktopSettings
     public bool WidgetVisible { get; set; }
     /// <summary>Mini and widget show the sung line of synchronized lyrics.</summary>
     public bool CompactLyrics { get; set; } = true;
+    /// <summary>Mixup analyzes the next streaming song on metered connections too.</summary>
+    public bool MixAnalyzeOnMetered { get; set; }
+    /// <summary>The user allowed music videos on a metered connection.</summary>
+    public bool VideoMeteredConsent { get; set; }
     /// <summary>Fullscreen replaces the cover with the album's looping video when it has one.</summary>
     public bool MotionArt { get; set; } = true;
     private string bigPictureStyle = "classic";

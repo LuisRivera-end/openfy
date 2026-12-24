@@ -22,12 +22,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.provider.YouTubeVideoItem
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.data.Song
+import app.openfy.android.playback.VideoAccess
+import app.openfy.android.playback.VideoModeStore
 import kotlinx.serialization.json.*
 import java.text.Normalizer
 import java.util.Locale
@@ -87,11 +93,14 @@ internal fun LazyListScope.videoSearchItems(
         key = { _, video -> "search:video:${video.videoId}" },
         contentType = { _, _ -> "video-card" },
     ) { index, video ->
-        Box(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) {
+        val access by VideoModeStore.access.collectAsStateWithLifecycle()
+        val blocked = access == VideoAccess.Blocked
+        Box(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp).alpha(if (blocked) 0.5f else 1f)) {
             VideoSearchCard(
                 video = video,
                 playing = currentId == "youtube:${video.videoId}",
-                onClick = { onPlay(index) },
+                onClick = { if (!blocked) onPlay(index) },
+                modifier = if (blocked) Modifier.semantics { disabled() } else Modifier,
             )
         }
     }

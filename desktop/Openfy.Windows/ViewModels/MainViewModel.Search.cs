@@ -11,6 +11,24 @@ public sealed partial class MainViewModel
         public bool Started, Loading, Expired;
         public string Error = "";
     }
+    private const string RecentSearchesFile = "recent-searches";
+    public IReadOnlyList<string> RecentSearches { get; private set; } = [];
+    /// <summary>Submitting, picking a term or opening a result keeps the query; typing alone does not.</summary>
+    public void RecordSearch(string query) => ChangeRecentSearches(Core.RecentSearches.Record(RecentSearches, query));
+    public void RemoveRecentSearch(string query) => ChangeRecentSearches(Core.RecentSearches.Remove(RecentSearches, query));
+    public void ClearRecentSearches() => ChangeRecentSearches([]);
+    private void ChangeRecentSearches(IReadOnlyList<string> items)
+    {
+        if (items.SequenceEqual(RecentSearches)) return;
+        RecentSearches = items;
+        ContentChanged?.Invoke();
+        _ = SaveRecentSearchesAsync(items);
+    }
+    private async Task SaveRecentSearchesAsync(IReadOnlyList<string> items)
+    {
+        try { await Store.WriteAsync(RecentSearchesFile, items.ToArray()); }
+        catch (Exception failure) { SessionLog.Write("search.recent", "failed", error: failure); }
+    }
     public ObservableCollection<YouTubeVideo> Videos { get; } = [];
     public bool SearchVideosLoading { get; private set; }
     private string? videoCursor;

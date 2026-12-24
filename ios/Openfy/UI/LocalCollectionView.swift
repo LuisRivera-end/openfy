@@ -5,6 +5,7 @@ import SwiftUI
 struct LocalCollectionView: View {
     let kind: LocalCollectionGroup.Kind
     let title: String
+    var albumArtist: String?
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
@@ -15,20 +16,19 @@ struct LocalCollectionView: View {
 
     @State private var dominantTintHex: String?
     @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
     @State private var errorMessage: String?
 
     private var songs: [SongRecord] {
-        library.songs.filter { song in
-            switch kind {
-            case .album:
-                let albumName = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return (albumName.isEmpty ? "Sin álbum" : albumName) == title
-            case .artist:
-                return LibraryQuery.artistKey(LibraryQuery.primaryArtist(song)) == LibraryQuery.artistKey(title)
-            }
+        switch kind {
+        case .album:
+            return LibraryQuery.albumSongs(library.songs, name: title, artist: albumArtist)
+        case .artist:
+            let key = LibraryQuery.artistKey(title)
+            return library.songs.filter { LibraryQuery.artistKey(LibraryQuery.primaryArtist($0)) == key }
         }
     }
 
@@ -36,7 +36,8 @@ struct LocalCollectionView: View {
         CollectionFilterEngine.apply(
             records: songs,
             state: filterState,
-            downloads: library.downloads
+            downloads: library.downloads,
+            stats: filterStats
         )
     }
 
@@ -157,6 +158,7 @@ struct LocalCollectionView: View {
             isAlwaysDark: isTintedAlbum,
             reduceTransparency: reduceTransparency
         ))
+        .remembersFilters($filterState, stats: $filterStats, key: "\(kind):\(LibraryQuery.artistKey(title)):\(LibraryQuery.artistKey(albumArtist ?? ""))")
         .sheet(isPresented: $showFilterSheet) {
             CollectionFilterSheet(state: $filterState)
                 .environment(\.openfyColors, active)

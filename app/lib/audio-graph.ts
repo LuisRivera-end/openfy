@@ -253,6 +253,12 @@ export function setAudioEffects(settings: AudioEffectsSettings) {
   applyEffects()
 }
 
+/** Gain of the whole mix, for the sleep timer fade; false without a running graph (iOS ignores the element volume). */
+export function setMixVolume(gain: number): boolean {
+  if (!context || !mixBus || context.state !== 'running') return false
+  try { ramp(mixBus.gain, gain, gain < 1 ? 60 : 0, gain >= 1); return true } catch { return false }
+}
+
 /** Per-deck normalization gain in dB (`enabled`: the setting is on), applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
 export function setDeckNormalizationGain(deck: AudioDeckId, db: number, enabled = db !== 0) {
   const on = !!enabled

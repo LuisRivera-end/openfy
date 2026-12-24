@@ -3,6 +3,9 @@ package app.openfy.android.playback
 import app.openfy.android.provider.MusicVideoMatch
 import kotlin.math.abs
 
+enum class VideoNetwork { Unmetered, Metered, Saver }
+enum class VideoAccess { Stream, Consent, Blocked }
+
 /** Result of evaluating drift between the audio and music video playback clocks. */
 sealed interface VideoDrift {
     /** Playback is within tolerance; no rate or position adjustment is needed. */
@@ -144,6 +147,15 @@ object MusicVideoSync {
     /** Convenience overload for [MusicVideoMatch]. */
     fun usableMatch(match: MusicVideoMatch?, failedVideoIds: Set<String>): MusicVideoMatch? =
         usableMatch(match, failedVideoIds) { it.videoId }
+
+    /** Metered networks need the user's remembered consent; Data Saver always blocks the clip. */
+    fun access(network: VideoNetwork, consent: Boolean): VideoAccess = when (network) {
+        VideoNetwork.Saver -> VideoAccess.Blocked
+        VideoNetwork.Metered -> if (consent) VideoAccess.Stream else VideoAccess.Consent
+        VideoNetwork.Unmetered -> VideoAccess.Stream
+    }
+
+    fun quality(network: VideoNetwork): Int = if (network == VideoNetwork.Unmetered) 1080 else 360
 
     /**
      * Evaluates the display state of a Big Picture video-queue card according to the shared

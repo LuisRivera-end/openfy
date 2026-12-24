@@ -264,10 +264,49 @@ test('reports playback failure and can retry the same song', async ({ page, requ
   await boot(page)
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
   await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
-  await expect(page.getByText('No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.')).toBeVisible()
+  await expect(page.getByText('Intento 1 de 2')).toBeVisible()
+  await expect(page.getByText('No se pudo conectar después de dos reintentos.')).toBeVisible({ timeout: 15_000 })
   await request.put('/__test/youtube-audio?status=200')
   await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Pausar', exact: true })).toBeVisible()
+})
+
+test('skips a restricted song and keeps playing the queue', async ({ page, request }, info) => {
+  const blocked = { ...songs[0]!, videoId: 'restricted1', title: 'Canción restringida' }
+  await page.route('**/api/music/search?*', route => route.fulfill({ json: { songs: [blocked, songs[0]], artists: [], albums: [], videos: [], nextCursor: null } }))
+  await request.post('/__test/youtube-failure', { data: { videoId: blocked.videoId, status: 404, data: { code: 'UNAVAILABLE', availability: 'UNPLAYABLE' } } })
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+  await page.getByRole('tab', { name: 'Canciones', exact: true }).click()
+  await addToQueue(page, info, blocked.title)
+  await addToQueue(page, info, 'Horizonte remoto')
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
+  await expect(page.getByText('Canción no disponible')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText('Horizonte remoto')
+  await expect.poll(async () => page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.2)
+})
+
+test('sets and cancels the sleep timer from the expanded player', async ({ page }) => {
+  await mockSearch(page)
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+  await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
+  const expanded = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  const openTimer = async () => {
+    await expanded.getByRole('button', { name: 'Opciones de la canción en reproductor ampliado', exact: true }).click()
+    await page.getByRole('button', { name: /^Temporizador de apagado/ }).click()
+  }
+  await openTimer()
+  const timer = page.getByRole('dialog', { name: 'Temporizador de apagado' })
+  await expect(timer.getByRole('button', { name: /min$/ })).toHaveText(['5 min', '15 min', '30 min', '45 min', '60 min'])
+  await timer.getByRole('button', { name: 'Al terminar la canción', exact: true }).click()
+  await expect(timer).toBeHidden()
+  await openTimer()
+  await expect(timer.getByRole('button', { name: 'Al terminar la canción', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await timer.getByRole('button', { name: 'Desactivar temporizador', exact: true }).click()
+  await openTimer()
+  await expect(timer.getByRole('button', { name: 'Desactivar temporizador', exact: true })).toHaveCount(0)
 })
 
 test('enqueues a result and advances remote songs with the existing transport', async ({ page }, info) => {

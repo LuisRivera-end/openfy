@@ -78,7 +78,7 @@ El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del p
 
 1. Abrir **Ajustes › Transiciones** y probar **Fundido** (duración manual y duración automática) y **AutoMix**, además de **Aleatorio inteligente** en el reproductor.
 2. Verificar transiciones con canciones descargadas y con canciones en **streaming**; confirmar que en datos móviles el análisis de streaming no se ejecuta salvo que se active la opción correspondiente.
-3. Dejar sonar varias transiciones consecutivas de fundido y AutoMix con la app en **segundo plano** y con la **pantalla bloqueada** (con audífonos Bluetooth), comprobando que no hay cortes, silencios prolongados ni cierres inesperados.
+3. Dejar sonar varias transiciones consecutivas de fundido y AutoMix con la app en **segundo plano** y con la **pantalla bloqueada** (con audífonos Bluetooth), comprobando que no hay cortes, silencios prolongados ni cierres inesperados. Escuchar al menos 30 s después de cada AutoMix con cambio de tempo, con la pantalla apagada y encendida: es cuando la canción vuelve a su velocidad original. Si algo falla, exportar el registro de diagnóstico y buscar las líneas `Mixup`.
 
 ## 9. Rediseño iOS 26/27, reproductor y ecualizador (0.15.0)
 

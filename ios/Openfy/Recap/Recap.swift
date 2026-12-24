@@ -132,6 +132,12 @@ enum Recap {
         return calendar
     }
 
+    /// Clients feature a yearly Recap on Home only from 1 to 31 December of its year.
+    static func isHomePeriodEligible(_ id: String, now: Date = Date()) -> Bool {
+        guard period(id)?.kind == "year" else { return false }
+        return ListeningClock.dayString(for: now).hasPrefix("\(id)-12-")
+    }
+
     static func period(_ id: String) -> Period? {
         guard id.range(of: #"^[0-9]{4}(-(0[1-9]|1[0-2]))?$"#, options: .regularExpression) != nil,
               let year = Int(id.prefix(4)) else { return nil }

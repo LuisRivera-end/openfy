@@ -57,6 +57,25 @@ test.afterAll(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
+test('asks before streaming a clip on mobile data', async ({ page, request }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { configurable: true, value: Object.assign(new EventTarget(), { type: 'cellular', saveData: false }) }))
+  const item = song('meteredsng1')
+  await installAudio(request, item.videoId)
+  await installMatch(request, item.videoId, counterpart)
+  const clips: string[] = []
+  page.on('request', sent => { if (sent.url().includes(`/youtube/${counterpart.videoId}/`)) clips.push(sent.url()) })
+  await playSearchSong(page, item)
+  await openExpanded(page)
+  await page.getByRole('radio', { name: 'Vídeo', exact: true }).click()
+  await expect(page.getByText('¿Permitir el uso de datos móviles para los vídeos?')).toBeVisible()
+  expect(clips).toEqual([])
+  const clip = page.locator('dialog video')
+  await expect(clip).toHaveCount(0)
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click()
+  // WebKit's media stack hides its requests from Playwright: check the clip itself, in the low quality.
+  await expect(clip).toHaveAttribute('src', new RegExp(`/youtube/${counterpart.videoId}/video\\?q=360$`))
+})
+
 test('keeps the expanded player in song mode when no video match exists', async ({ page, request }) => {
   const item = song('nomatch0001')
   await installMatch(request, item.videoId, { videoId: null, duration: null, kind: null })
@@ -250,7 +269,7 @@ test('prepares only the focused clip without fetching media and plays even if pr
   expect(hints).toEqual([null, video.videoId])
 })
 
-test('skips preparation on data saver and keeps the 360p stream', async ({ page, request }) => {
+test('never streams a clip under data saver', async ({ page, request }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }))
   const hints: string[] = []
   page.on('request', request => { if (request.url().includes('/api/music/video/prepare')) hints.push(request.url()) })
@@ -260,8 +279,8 @@ test('skips preparation on data saver and keeps the 360p stream', async ({ page,
   await boot(page)
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('Horizonte')
   await page.getByRole('tab', { name: 'Vídeos', exact: true }).click()
-  await page.locator('.video-card').click()
-  await expect(page.locator('video.music-video')).toHaveAttribute('src', /\/video\?q=360$/)
+  await expect(page.locator('.video-card')).toBeDisabled()
+  await expect(page.locator('video.music-video')).toHaveCount(0)
   expect(hints).toHaveLength(0)
 })
 

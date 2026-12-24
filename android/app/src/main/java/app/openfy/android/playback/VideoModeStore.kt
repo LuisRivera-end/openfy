@@ -1,6 +1,9 @@
 package app.openfy.android.playback
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import app.openfy.android.preferences
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.Song
 import app.openfy.android.lyrics.hasInternetConnection
@@ -20,6 +23,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -29,6 +35,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface VideoPlaybackDelegate {
     fun onVideoModeChanged(enabled: Boolean)
@@ -53,6 +60,17 @@ internal class VideoModeState(
 
     private val _videoMode = MutableStateFlow(false)
     val videoMode: StateFlow<Boolean> = _videoMode.asStateFlow()
+
+    private val _access = MutableStateFlow(VideoAccess.Stream)
+    val access: StateFlow<VideoAccess> = _access.asStateFlow()
+
+    /** The network or the consent changed: the clip starts or gives way to the song. */
+    fun setAccess(value: VideoAccess) {
+        if (_access.value == value) return
+        _access.value = value
+        if (!_videoMode.value) return
+        delegate?.onVideoModeChanged(true) ?: refreshLoadedVideo(audibleVideoIdOnDeck = null)
+    }
 
     private val _videoCaptions = MutableStateFlow(false)
     val videoCaptions: StateFlow<Boolean> = _videoCaptions.asStateFlow()
@@ -195,7 +213,7 @@ internal class VideoModeState(
 
     /** Returns the counterpart match when Video mode is active, online, and the clip has not failed. */
     fun videoCounterpart(song: Song?): MusicVideoMatch? {
-        if (!_videoMode.value || !internetProvider()) return null
+        if (!_videoMode.value || !internetProvider() || _access.value != VideoAccess.Stream) return null
         val match = videoMatch(song) ?: return null
         return match.takeIf { it.kind == "counterpart" }
     }
@@ -208,14 +226,14 @@ internal class VideoModeState(
 
     /** Returns the clip shown in Video mode when online and not failed, or `null` to show cover art. */
     fun videoShownFor(song: Song?): MusicVideoMatch? {
-        if (!_videoMode.value || !internetProvider()) return null
+        if (!_videoMode.value || !internetProvider() || _access.value != VideoAccess.Stream) return null
         return videoMatch(song)
     }
 
     /** Whether the «Canción | Vídeo» switch should be offered for [song]. */
     fun isVideoOptionAvailable(song: Song?): Boolean {
         if (song == null || song.source != "youtube") return false
-        return _videoMode.value || (internetProvider() && videoMatch(song) != null)
+        return _videoMode.value || (internetProvider() && _access.value != VideoAccess.Blocked && videoMatch(song) != null)
     }
 
     fun isResolving(song: Song?): Boolean {
@@ -572,14 +590,39 @@ object VideoModeStore {
     val resolvedVideoIds: StateFlow<Set<String>> get() = state.resolvedVideoIds
     val failedVideoIds: StateFlow<Set<String>> get() = state.failedVideoIds
 
+    val access: StateFlow<VideoAccess> get() = state.access
+    @Volatile internal var network = VideoNetwork.Unmetered
+        private set
+    private val consentKey = booleanPreferencesKey("videoMeteredConsent")
+    private val watching = AtomicBoolean()
+
     fun ensureInitialized(context: Context) {
         if (appContext == null) {
             appContext = context.applicationContext as? OpenfyApplication
         }
+        appContext?.let(::watchAccess)
+    }
+
+    private fun watchAccess(app: OpenfyApplication) {
+        if (!watching.compareAndSet(false, true)) return
+        network = videoNetwork(app)
+        state.setAccess(MusicVideoSync.access(network, consent = false))
+        app.scope.launch(Dispatchers.Main) {
+            combine(videoNetworkChanges(app), app.preferences.data.map { it[consentKey] == true }) { current, consent -> current to consent }
+                .collect { (current, consent) ->
+                    network = current
+                    state.setAccess(MusicVideoSync.access(current, consent))
+                }
+        }
+    }
+
+    fun authorizeMetered(app: OpenfyApplication) {
+        app.scope.launch { app.preferences.edit { it[consentKey] = true } }
     }
 
     internal fun bind(app: OpenfyApplication, delegate: VideoPlaybackDelegate) {
         appContext = app
+        watchAccess(app)
         state.attachDelegate(delegate)
     }
 

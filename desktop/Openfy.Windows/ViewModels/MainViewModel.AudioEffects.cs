@@ -112,6 +112,7 @@ public sealed partial class MainViewModel
         failedPreload = null;
         InvalidatePreparedNext();
         if (TransitionMode == "off") Engine.CancelTransition();
+        RefreshStreamAnalysis();
     }
 
     public void SetCrossfadeSeconds(double seconds)
@@ -124,6 +125,7 @@ public sealed partial class MainViewModel
     public void SetSmartDuration(bool enabled)
     {
         Edit(effects => effects.SmartDuration = enabled);
+        RefreshStreamAnalysis();
         failedPreload = null;
         InvalidatePreparedNext();
     }

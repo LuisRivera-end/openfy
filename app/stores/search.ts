@@ -1,4 +1,6 @@
 import type { YouTubeAlbum, YouTubeArtist, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
+import { recordRecentSearch, removeRecentSearch, restoreRecentSearches } from '../../shared/utils/recent-searches'
+import { readLocal, writeLocal } from '../lib/local'
 export type SearchKind = 'song' | 'video' | 'artist' | 'album'
 export type SearchCategory = 'all' | SearchKind
 type SearchItem = YouTubeSong | YouTubeVideo | YouTubeArtist | YouTubeAlbum
@@ -73,7 +75,7 @@ export const useSearchStore = defineStore('search', () => {
     clearTimeout(timer)
     if (!active.value || !valid.value || disconnected.value || !library.connected) return
     const run = () => { for (const kind of kinds) if (buckets[kind].status === 'idle') void load(kind) }
-    if (immediate) run(); else timer = setTimeout(run, 350)
+    if (immediate) run(); else timer = setTimeout(run, 300)
   }
   function edit(value: string) {
     if (value === query.value) return
@@ -83,8 +85,23 @@ export const useSearchStore = defineStore('search', () => {
     if (!query.value.trim()) category.value = 'all'
     resume()
   }
-  function activate() { active.value = true; resume() }
+  const recent = ref<string[]>([])
+  let recentLoaded: Promise<void> | undefined
+  function loadRecent() {
+    return recentLoaded ||= readLocal<unknown>('recent-searches').then(stored => { recent.value = restoreRecentSearches(stored) }).catch(() => {})
+  }
+  async function changeRecent(change: (items: string[]) => string[]) {
+    await loadRecent()
+    recent.value = change(recent.value)
+    await writeLocal('recent-searches', recent.value).catch(() => {})
+  }
+  /** Submitting, picking a term or opening a result keeps the query; typing alone does not. */
+  function record() { const term = query.value; return changeRecent(items => recordRecentSearch(items, term)) }
+  function removeRecent(term: string) { return changeRecent(items => removeRecentSearch(items, term)) }
+  function clearRecent() { return changeRecent(() => []) }
+  function pick(term: string) { edit(term); resume(true); void record() }
+  function activate() { active.value = true; void loadRecent(); resume() }
   function deactivate() { active.value = false; cancel() }
   watch([() => library.connected, online], () => { if (disconnected.value) cancel(); else resume() })
-  return { query, category, buckets, positions, online, active, disconnected, valid, songs, videos, artists, albums, settled, featured, edit, load, resume, activate, deactivate }
+  return { query, category, buckets, positions, online, active, disconnected, valid, songs, videos, artists, albums, settled, featured, edit, load, resume, activate, deactivate, recent, record, removeRecent, clearRecent, pick }
 })

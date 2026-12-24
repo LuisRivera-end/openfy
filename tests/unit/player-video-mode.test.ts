@@ -13,6 +13,7 @@ vi.mock('../../app/lib/audio-graph', () => ({
   scheduleMixTransition: vi.fn(),
   setActiveAudioDeck: vi.fn(),
   setDeckNormalizationGain: vi.fn(),
+  setMixVolume: vi.fn(() => false),
 }))
 
 vi.mock('../../app/lib/local', () => ({
@@ -205,6 +206,7 @@ describe('player store video mode on downloaded YouTube songs', () => {
     vi.stubGlobal('useAppearanceStore', () => appearanceStore)
     vi.stubGlobal('useTelemetryStore', () => telemetryStore)
     vi.stubGlobal('useAudioEffectsStore', () => effectsStore)
+    vi.stubGlobal('useLocaleStore', () => ({ resolvedLocale: 'es-MX' }))
     vi.stubGlobal('$fetch', fetchMock)
     vi.stubGlobal('Audio', MockAudio)
     vi.stubGlobal('MediaMetadata', class { constructor(public data: unknown) {} })
@@ -272,6 +274,80 @@ describe('player store video mode on downloaded YouTube songs', () => {
       },
     } as unknown as SavedYouTubeSong)
   }
+
+  describe('sleep timer', () => {
+    it('fades for three seconds and pauses without changing the volume preference', async () => {
+      const player = await initPlayer()
+      player.playYouTube([songA, songB])
+      const audio = player.activeAudio() as unknown as MockAudioElement & { volume: number }
+      player.setSleepTimer(5)
+      vi.advanceTimersByTime(5 * 60_000 - 1000)
+      expect(player.sleepTimer?.kind).toBe('at')
+      expect(audio.paused).toBe(false)
+      vi.advanceTimersByTime(2500)
+      expect(audio.volume).toBeLessThan(0.6)
+      expect(audio.paused).toBe(false)
+      vi.advanceTimersByTime(2000)
+      expect(audio.paused).toBe(true)
+      expect(player.sleepTimer).toBeNull()
+      expect(audio.volume).toBe(0.75)
+      expect(player.volume).toBe(0.75)
+      expect(player.index).toBe(0)
+    })
+
+    it('selects the next song and leaves it paused at the end of the track, also under repeat-one', async () => {
+      const player = await initPlayer()
+      player.playYouTube([songA, songB])
+      player.repeat = 'one'
+      player.setSleepTimerEndOfTrack()
+      expect(player.mixesTransitions).toBe(false)
+      const audio = player.activeAudio() as unknown as MockAudioElement & { ended: boolean }
+      audio.ended = true
+      audio.paused = true
+      audio.dispatchEvent('ended')
+      expect(player.index).toBe(1)
+      expect(player.repeat).toBe('one')
+      expect(player.sleepTimer).toBeNull()
+      expect((player.activeAudio() as unknown as MockAudioElement).paused).toBe(true)
+    })
+
+    it('stays on the last song when the queue ends', async () => {
+      const player = await initPlayer()
+      player.playYouTube([songA])
+      player.setSleepTimerEndOfTrack()
+      const audio = player.activeAudio() as unknown as MockAudioElement & { ended: boolean }
+      audio.ended = true
+      audio.dispatchEvent('ended')
+      expect(player.index).toBe(0)
+      expect(audio.paused).toBe(true)
+    })
+
+    it('keeps an end-of-track request armed across a manual skip', async () => {
+      const player = await initPlayer()
+      player.playYouTube([songA, songB, songC])
+      player.setSleepTimerEndOfTrack()
+      player.advance(1)
+      expect(player.index).toBe(1)
+      expect(player.sleepTimer?.kind).toBe('endOfTrack')
+    })
+  })
+
+  it('asks before streaming a clip on a cellular link and never under data saver', async () => {
+    const link = Object.assign(new EventTarget(), { type: 'cellular', saveData: false })
+    Object.assign(navigator, { connection: link })
+    const player = await initPlayer()
+    player.videoMatches[songA.videoId] = matchA
+    player.playYouTube([songA], 0, undefined, { videoMode: true })
+    const source = () => (player.activeAudio() as unknown as MockAudioElement).src
+    expect(player.videoAccess).toBe('consent')
+    expect(source()).toContain(songA.videoId)
+    player.authorizeMeteredVideo()
+    expect(source()).toContain(matchA.videoId)
+    link.saveData = true
+    link.dispatchEvent(new Event('change'))
+    expect(player.videoAccess).toBe('blocked')
+    expect(source()).toContain(songA.videoId)
+  })
 
   it('holds only visible video starts, with a bounded wait after audio becomes playable', async () => {
     const player = await initPlayer()

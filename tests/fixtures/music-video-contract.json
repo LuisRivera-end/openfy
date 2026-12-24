@@ -14,6 +14,14 @@
     "retryFrameTimeoutMs": 4000,
     "lateSwitchSeconds": 5
   },
+  "access": [
+    { "name": "unmetered never asks", "network": "unmetered", "consent": false, "access": "stream", "quality": 1080 },
+    { "name": "unmetered ignores consent", "network": "unmetered", "consent": true, "access": "stream", "quality": 1080 },
+    { "name": "metered asks first", "network": "metered", "consent": false, "access": "consent", "quality": 360 },
+    { "name": "metered streams low quality after consent", "network": "metered", "consent": true, "access": "stream", "quality": 360 },
+    { "name": "data saver blocks", "network": "saver", "consent": false, "access": "blocked", "quality": 360 },
+    { "name": "data saver blocks despite consent", "network": "saver", "consent": true, "access": "blocked", "quality": 360 }
+  ],
   "mapPosition": [
     {
       "name": "song to clip start",

@@ -74,7 +74,7 @@ const unavailableAssets = new Set(), playbackRequests = []
 const searchFixtures = new Map()
 let catalog = null
 const videoMatches = new Map(), videoFailures = new Set(), videoFixtures = new Set(), videoFailCounts = new Map()
-const mediaStartDelays = new Map()
+const mediaStartDelays = new Map(), streamFailures = new Map()
 const fixturePaths = new Set(['/api/music/youtube/abcdefghijk/stream', '/api/music/youtube/12345678901/stream', '/api/music/youtube/Te1emetry01/stream', '/api/music/youtube/RecentCtx01/stream', '/api/music/youtube/saved000000/stream'])
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -207,6 +207,18 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/sw.js' && workerRevision > 0) {
     res.setHeader('Content-Type','text/javascript'); res.setHeader('Cache-Control','no-store')
     res.end(await readFile(resolve(dirname(entry), '../public/sw.js'), 'utf8') + '\n// QA revision ' + workerRevision); return
+  }
+  if (url.pathname === '/__test/youtube-failure' && req.method === 'POST') {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const { videoId, status, data } = JSON.parse(Buffer.concat(chunks).toString())
+    streamFailures.set(`/api/music/youtube/${videoId}/stream`, { status, data })
+    res.end('ok'); return
+  }
+  if (streamFailures.has(url.pathname)) {
+    const { status, data } = streamFailures.get(url.pathname)
+    res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store')
+    res.end(JSON.stringify({ statusCode: status, message: 'Prueba', data })); return
   }
   if (url.pathname === '/__test/youtube-audio') {
     if (url.searchParams.has('videoId')) fixturePaths.add(`/api/music/youtube/${url.searchParams.get('videoId')}/stream`)

@@ -20,8 +20,16 @@ internal fun ProviderException.isTrackRestriction(): Boolean {
     }
 }
 
-/** Main-thread state for one playback queue. The deck already contains the shuffled order. */
+/** Main-thread state for one playback queue. The deck already contains the shuffled order.
+ *  Reference of queue-recovery.ts and QueueRecovery.cs, pinned by queue-recovery-contract.json. */
 internal class QueueRecovery {
+    companion object {
+        const val SKIP_DELAY_MS = 750L
+        const val CONFIRM_MS = 3000L
+        const val MAX_RESTRICTIONS = 3
+        val RETRY_DELAYS_MS = listOf(1000L, 2000L)
+    }
+
     private val failed = mutableSetOf<String>()
     private var consecutive = 0
     private var retries = 0
@@ -41,7 +49,7 @@ internal class QueueRecovery {
 
     fun transport(id: String, online: Boolean): RecoveryNotice {
         if (!online) return RecoveryNotice(id, RecoveryAction.Offline)
-        if (retries >= 2) return RecoveryNotice(id, RecoveryAction.NetworkStopped)
+        if (retries >= RETRY_DELAYS_MS.size) return RecoveryNotice(id, RecoveryAction.NetworkStopped)
         return RecoveryNotice(id, RecoveryAction.Retry, ++retries)
     }
 
@@ -49,7 +57,7 @@ internal class QueueRecovery {
         failed.add(id)
         consecutive++
         val action = when {
-            consecutive >= 3 -> RecoveryAction.Limit
+            consecutive >= MAX_RESTRICTIONS -> RecoveryAction.Limit
             !hasNext -> RecoveryAction.End
             else -> RecoveryAction.Skip
         }

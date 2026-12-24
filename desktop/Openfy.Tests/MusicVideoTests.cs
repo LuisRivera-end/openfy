@@ -24,6 +24,17 @@ public sealed class MusicVideoTests
             : element.GetDouble();
 
     [Fact]
+    public void MatchesSharedAccess()
+    {
+        foreach (var row in Fixture().GetProperty("access").EnumerateArray())
+        {
+            string network = row.GetProperty("network").GetString()!;
+            Assert.Equal(row.GetProperty("access").GetString(), MusicVideo.Access(network, row.GetProperty("consent").GetBoolean()));
+            Assert.Equal(row.GetProperty("quality").GetInt32(), MusicVideo.Quality(network));
+        }
+    }
+
+    [Fact]
     public void MatchesPinnedConstants()
     {
         var constants = Fixture().GetProperty("constants");

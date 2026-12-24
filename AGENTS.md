@@ -7,6 +7,28 @@ La documentación está organizada por categoría en [docs/README.md](docs/READM
 - [docs/general/](docs/general/README.md): elementos generales transversales (dirección visual, temas, pantallas comunes, iconos, novedades, auditorías e historial).
 - [docs/superpowers/](docs/superpowers/README.md): especificaciones de diseño (`specs/`) y planes de implementación (`plans/`).
 
+# Reglas obligatorias
+
+Se aplican a todos los cambios, en todas las plataformas. Un cambio que incumpla cualquiera de las dos no está terminado.
+
+## 1. La misma lógica funcional en todas las plataformas
+
+Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites, estados, valores predeterminados, errores y casos límite.
+
+- Antes de implementar o corregir algo en una plataforma, lee cómo lo hacen las demás e iguala su comportamiento. No inventes una variante.
+- Si cambias el comportamiento, cámbialo en todas las plataformas que tengan esa función. Si alguna queda fuera, indica cuál y qué falta.
+- Solo pueden diferir la presentación con controles nativos y las excepciones reales de la plataforma: una restricción del sistema o una integración que solo existe allí. «Aún no se ha portado» es una diferencia pendiente, no una excepción.
+- Registra las excepciones y las diferencias pendientes en [docs/general/platform-parity.md](docs/general/platform-parity.md).
+- Fija las reglas compartidas con un contrato en `tests/fixtures/*-contract.json` y pruébalo en cada plataforma que implemente la función.
+
+## 2. La documentación se actualiza con el cambio
+
+- Actualiza en el mismo cambio las páginas de `docs/` afectadas: comportamiento, arquitectura, comandos, versiones de esquema, plataformas, limitaciones y la cabecera («Plataformas» y «Estado»).
+- Busca en `docs/` las afirmaciones que el cambio deja obsoletas y corrígelas.
+- Si creas una página, añádela a [docs/README.md](docs/README.md) y al README de su categoría.
+- Actualiza [CLAUDE.md](CLAUDE.md) y este archivo si cambian los comandos, la arquitectura o los contratos.
+- En la entrega, indica qué documentos actualizaste o que no hacía falta ninguno.
+
 # Diagnóstico de Openfy
 
 Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/system/session-diagnostics.md](docs/system/session-diagnostics.md).
@@ -42,7 +64,7 @@ Al editar o modificar cualquier elemento (componente, estilo, store, servidor, s
 - Actualiza en el mismo cambio los tests que dependan de lo que modificaste: selectores, textos, etiquetas `aria-label`, flujos y contratos. Un test que falla por un cambio intencionado se corrige; no se omite ni se borra.
 - Web y servidor: `npm run typecheck` y `npm test`. Si el cambio se ve en la interfaz o toca el service worker, ejecuta también `npm run build` y `npx playwright test` sobre las specs afectadas, con el Node privado de `.openfy-runtime.json`.
 - Dependencias de npm: después de cambiar `package.json` o `package-lock.json`, compila y ejecuta la suite e2e completa de Chromium (`npx playwright test --project=chromium`).
-- Nativo .NET: `dotnet test desktop/Openfy.Tests -c Release` con el SDK privado. En los contratos compartidos, cambia TypeScript, .NET, Android y el fixture juntos, y pasa Vitest y xUnit.
+- Nativo .NET: `dotnet test desktop/Openfy.Tests -c Release` con el SDK privado. En los contratos compartidos, cambia TypeScript, .NET, Android, iOS y el fixture juntos, y pasa las pruebas de cada plataforma.
 - Android: las pruebas unitarias de Gradle del módulo afectado.
 - iOS: ejecuta las pruebas de Xcode en el simulador de macOS mediante [GitHub Actions](.github/workflows/ios.yml), también cuando trabajes desde Windows. La falta de Xcode local no impide validar los cambios.
   - Si ya hay una ejecución para el mismo commit en `dev` o en un PR, comprueba su resultado. Para probar cambios locales antes de integrarlos, prepara una rama temporal `codex/...` con solo los cambios necesarios, súbela a `origin` y ejecuta `gh workflow run ios.yml --ref <rama> -f publish=false` sin indicar `tag`. El flujo manual ejecuta las pruebas y genera capturas sin crear ni publicar un IPA.

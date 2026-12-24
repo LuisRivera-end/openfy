@@ -230,6 +230,7 @@ public sealed partial class MainWindow
         var page = new StackPanel { Padding = new(36, Ui.IsClay ? 100 : 18, 36, Ui.IsMinimal ? 32 : ActivePlayerInset), Spacing = 0 };
         shellNotices.Children.Add(updateNotice);
         var error = Ui.Text("", 13); error.Foreground = Ui.Brush(Ui.P.Danger); Ui.Bind(error, TextBlock.TextProperty, model, nameof(model.Error)); error.Margin = new(0, 0, 0, 12); error.Visibility = Visibility.Collapsed; AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite); shellNotices.Children.Add(error);
+        var retryPlayback = Ui.Button(I18n.T("common.retry"), () => _ = model.RunAsync(model.ToggleAsync)); retryPlayback.Margin = new(0, 0, 0, 12); retryPlayback.HorizontalAlignment = HorizontalAlignment.Left; retryPlayback.Visibility = Visibility.Collapsed; shellNotices.Children.Add(retryPlayback);
         main.RowDefinitions.Insert(1, new() { Height = GridLength.Auto }); Grid.SetRow(shellNotices, 1); Canvas.SetZIndex(shellNotices, 5); main.Children.Add(shellNotices);
         SizeChangedEventHandler noticesSized = (_, _) => LayoutPageInsets();
         shellNotices.SizeChanged += noticesSized;
@@ -418,7 +419,7 @@ public sealed partial class MainWindow
             if (nextTrimmed != submittedQuery.Trim() && search.FocusState != FocusState.Unfocused)
                 _ = LoadSuggestionsAsync(nextTrimmed);
             var token = (debounce = new()).Token;
-            try { await Task.Delay(350, token); Search(submit: false); } catch (OperationCanceledException) { }
+            try { await Task.Delay(300, token); Search(submit: false); } catch (OperationCanceledException) { }
         };
         KeyEventHandler rootKeyDown = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); } };
         KeyEventHandler navKeyDown = (_, args) => {
@@ -472,7 +473,7 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Position) && model.MainWindowVisible && !sideLyricsStale) HighlightLyrics();
             if (args.PropertyName == nameof(model.Playing)) UpdateLyricsSweep();
             if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
-            if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible;
+            if (args.PropertyName == nameof(model.Error)) { error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible; retryPlayback.Visibility = model.CanRetryPlayback ? Visibility.Visible : Visibility.Collapsed; }
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && (AlbumSurfacePage || Ui.IsClay || Ui.IsMinimal)) ApplyPageTrackStyle();
         };
@@ -765,6 +766,7 @@ public sealed partial class MainWindow
             debounce?.Cancel();
             CloseSuggestions();
             submittedQuery = search.Text;
+            model.RecordSearch(search.Text);
         }
         model.Query = search.Text;
         if (search.Text.Trim().Length < SearchSuggestions.MinChars) model.EmptySearch();
