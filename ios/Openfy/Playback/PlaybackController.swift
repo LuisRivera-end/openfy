@@ -287,7 +287,7 @@ final class PlaybackController: ObservableObject {
     // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
     private let deckA = AVPlayer()
     private let deckB = AVPlayer()
-    private var activeDeck: AVPlayer
+    private(set) var activeDeck: AVPlayer
     private var standbyDeck: AVPlayer
     private var fadingOutDeck: AVPlayer?
 
@@ -361,7 +361,10 @@ final class PlaybackController: ObservableObject {
     private var activeTransition: ActiveTransition?
     private var preparationTask: Task<Void, Never>?
     private var handoffTask: Task<Void, Never>?
-    private var recovery: BeatmatchRecovery?
+    /// A beatmatched song still playing at the transition tempo, and when to return it to its own.
+    private var tempoReset: (dueHost: Double, attempts: Int)?
+    private var tempoTask: Task<Void, Never>?
+    private var isTempoFading = false
     private var indexedOrigin: IndexedAudioOrigin?
     private var playTask: Task<Void, Never>?
     private(set) var waitingForVideo = false
@@ -1674,7 +1677,8 @@ final class PlaybackController: ObservableObject {
         let finalPosition = outgoingDeck.currentTime().seconds
         if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
         sampleListening(forceFlush: true)
-        recovery = BeatmatchRecovery(plan: plan, hostStart: hostStart, hold: hold)
+        tempoReset = plan.rateRecoverSec > 0 && plan.initialPlaybackRate != plan.targetPlaybackRate
+            ? (hostStart + hold, 0) : nil
         incomingDeck.automaticallyWaitsToMinimizeStalling = true
 
         // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
@@ -1699,28 +1703,7 @@ final class PlaybackController: ObservableObject {
         }
 
         standbyItemObservation = nil
-        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
-        if let incomingItem = incomingDeck.currentItem {
-            activeItemObservation = incomingItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-                let failed = item.status == .failed
-                let ready = item.status == .readyToPlay
-                Task { @MainActor in
-                    guard let self, self.activeDeck.currentItem === item else { return }
-                    if failed { self.fail(nextTrack) }
-                    if ready { self.updateDuration(for: nextTrack, item: item) }
-                }
-            }
-            activeEndObserver = NotificationCenter.default.addObserver(
-                forName: AVPlayerItem.didPlayToEndTimeNotification,
-                object: incomingItem,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.activeDeck.currentItem === incomingItem else { return }
-                    self.handleActiveItemEnded()
-                }
-            }
-        }
+        if let incomingItem = incomingDeck.currentItem { observeActiveItem(incomingItem, track: nextTrack) }
 
         activeTransition = ActiveTransition(
             plan: plan,
@@ -1766,6 +1749,91 @@ final class PlaybackController: ObservableObject {
         } else if !stepTransitionRamp() {
             startTransitionRampLoop()
         }
+    }
+
+    private func observeActiveItem(_ item: AVPlayerItem, track: Track) {
+        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
+        activeItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let failed = item.status == .failed
+            let ready = item.status == .readyToPlay
+            Task { @MainActor in
+                guard let self, self.activeDeck.currentItem === item else { return }
+                if failed { self.fail(track) }
+                if ready { self.updateDuration(for: track, item: item) }
+            }
+        }
+        activeEndObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.activeDeck.currentItem === item else { return }
+                self.handleActiveItemEnded()
+            }
+        }
+    }
+
+    // MARK: - Return to the song's own tempo
+
+    /// Opens the current song at normal speed on the idle deck once the overlap has finished.
+    /// If it cannot be aligned the song keeps its tempo: a small difference beats an audible gap.
+    private func startTempoHandoffIfDue() {
+        guard let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
+              scheduledStart == nil, status == .playing, activeDeck.timeControlStatus == .playing,
+              Self.hostSeconds >= pending.dueHost, let track = audibleTrack else { return }
+        guard activeDeck.rate != 1 else {
+            tempoReset = nil
+            return
+        }
+        guard let asset = makeAsset(for: track) else { return }
+        let old = activeDeck
+        let new = standbyDeck
+        let item = makeItem(asset: asset, track: track, buffer: 20)
+        new.pause()
+        new.automaticallyWaitsToMinimizeStalling = false
+        new.volume = 0
+        new.defaultRate = 1
+        new.replaceCurrentItem(with: item)
+        tempoTask = Task { @MainActor [weak self] in
+            let aligned = await TempoHandoff.align(active: old, standby: new, attempt: pending.attempts) {
+                await AudioEffects.shared.preparation(for: item)?.value
+            }
+            // Whoever cancels the task also clears the idle deck.
+            guard !Task.isCancelled, let self else { return }
+            guard aligned, self.activeDeck === old, self.standbyDeck === new else {
+                self.tempoTask = nil
+                self.clearDeck(self.standbyDeck)
+                let attempts = pending.attempts + 1
+                self.tempoReset = attempts < TempoHandoff.maxAttempts
+                    ? (Self.hostSeconds + TempoHandoff.retrySec, attempts) : nil
+                DiagnosticsLog.warn("Mixup", "Tempo handoff not aligned, attempt=\(attempts)")
+                return
+            }
+            self.tempoReset = nil
+            self.isTempoFading = true
+            self.activeDeck = new
+            self.standbyDeck = old
+            new.automaticallyWaitsToMinimizeStalling = true
+            self.observeActiveItem(item, track: track)
+            self.refreshNowPlaying()
+            await TempoHandoff.fade(from: old, to: new)
+            guard !Task.isCancelled else { return }
+            self.isTempoFading = false
+            self.tempoTask = nil
+            self.clearDeck(old)
+            DiagnosticsLog.info("Mixup", "Tempo handoff done, attempt=\(pending.attempts + 1)")
+            self.monitorTransition()
+        }
+    }
+
+    /// The pending reset survives, so the next tick can try again after a cancelled preload.
+    private func cancelTempoHandoff() {
+        guard let tempoTask else { return }
+        tempoTask.cancel()
+        self.tempoTask = nil
+        if isTempoFading { activeDeck.volume = 1 }
+        isTempoFading = false
     }
 
     private func startTransitionRampLoop() {
@@ -1825,6 +1893,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelPreloadOnly() {
+        cancelTempoHandoff()
         preparationTask?.cancel()
         preparationTask = nil
         handoffTask?.cancel()
@@ -1848,7 +1917,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelTransitionAndPreload() {
-        recovery = nil
+        tempoReset = nil
         if activeTransition != nil { completeTransition() }
         activeDeck.defaultRate = 1
         if activeDeck.timeControlStatus == .playing && activeDeck.rate != 1 { activeDeck.rate = 1 }
@@ -1906,16 +1975,6 @@ final class PlaybackController: ObservableObject {
         // A queued zero or a sample from a cancelled seek must not overwrite the
         // paused position mapped by switchRecording or selected by the user.
         if musicVideo?.clipID != nil, status == .paused { return }
-        // Only retime a running deck. A delayed callback after a stall or screen
-        // lock goes straight to the current step, never replaying missed changes.
-        if activeTransition == nil, deck.timeControlStatus == .playing,
-           let rate = recovery?.nextRate(at: Self.hostSeconds) {
-            if recovery?.isComplete == true {
-                recovery = nil
-                if deck.defaultRate != rate { deck.defaultRate = rate }
-            }
-            if deck.rate != rate { deck.rate = rate }
-        }
         // Queued observer samples may still reference the previous recording.
         let seconds = musicVideo?.isEnabled == true || counterpart != nil ? deck.currentTime().seconds : time.seconds
         if seconds.isFinite { position = track.playbackPosition(seconds) }
@@ -1927,6 +1986,7 @@ final class PlaybackController: ObservableObject {
             }
         }
         monitorTransition()
+        startTempoHandoffIfDue()
         save(force: false)
     }
 
