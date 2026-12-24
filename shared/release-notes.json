@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "0.19.4",
+      "date": "2026-12-24",
+      "summary": "Openfy se comporta igual en todos tus dispositivos.",
+      "items": [
+        { "type": "improved", "text": "Openfy funciona con las mismas reglas en Windows, Android, iPhone y la web: cola, búsqueda, filtros y errores." },
+        { "type": "new", "text": "Windows y web: Buscar guarda tus búsquedas recientes. Puedes repetirlas, quitar una o borrarlas todas." },
+        { "type": "improved", "text": "Si una canción de YouTube no está disponible, Openfy pasa a la siguiente. Se detiene tras tres seguidas. Si falla la conexión, reintenta dos veces y conserva tu cola." },
+        { "type": "improved", "text": "AutoMix también analiza la siguiente canción en streaming para mezclarla mejor. Con datos móviles o una red de uso medido solo lo hace si lo permites en Transiciones y mezcla." },
+        { "type": "improved", "text": "Los vídeos musicales piden permiso antes de gastar datos móviles o de una red de uso medido." },
+        { "type": "improved", "text": "Las búsquedas y los filtros de tu biblioteca encuentran la música aunque no escribas los acentos." },
+        { "type": "new", "text": "Android: activa «Mantener descargado» en un álbum para tener siempre sus canciones sin conexión." },
+        { "type": "new", "text": "Web: el temporizador detiene la música cuando te vas a dormir." },
+        { "type": "new", "text": "iPhone: las descargas incluyen letra y portada, y puedes compartir los registros de diagnóstico desde Ajustes." },
+        { "type": "fixed", "text": "iPhone: la música ya no se corta un instante cuando una canción vuelve a su velocidad después de una mezcla de AutoMix." }
+      ]
+    },
+    {
       "version": "0.19.3",
       "date": "2026-12-21",
       "summary": "Descubre qué canción está sonando a tu alrededor.",
