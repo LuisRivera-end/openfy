@@ -342,7 +342,7 @@ final class PlaybackController: ObservableObject {
     private var manualKeys: Set<String> = []
     private var origin: ListeningContextWire?
     private var addedKeys: Set<String> = []
-    private var recovery = QueueRecovery()
+    private var queueRecovery = QueueRecovery()
     private var recoveryTask: Task<Void, Never>?
     private var confirmTask: Task<Void, Never>?
     private var recoveryNotice: RecoveryNotice?
@@ -761,7 +761,7 @@ final class PlaybackController: ObservableObject {
         queueEntryKeys = keys
         manualKeys = []
         addedKeys = []
-        recovery.newQueue()
+        queueRecovery.newQueue()
         queue = tracks
 
         if shuffleMode != .off && tracks.count > 1 {
@@ -1116,7 +1116,7 @@ final class PlaybackController: ObservableObject {
         cancelRecovery()
         cancelTransitionAndPreload()
         sampleListening(forceFlush: true)
-        if newIndex != index || round != nil { recovery.changedItem() }
+        if newIndex != index || round != nil { queueRecovery.changedItem() }
         adopt(round)
         index = newIndex
         let song = queue[newIndex]
@@ -1358,18 +1358,18 @@ final class PlaybackController: ObservableObject {
         let kind = loader.failureKind(for: track.videoId) ?? (NetworkReachability.shared.isOnline ? nil : .transport)
         switch kind {
         case .restriction:
-            return recovery.restricted(track.songId,
+            return queueRecovery.restricted(track.songId,
                                        hasNext: wasPlaying && recoveryTarget != nil && !shouldStopForSleep())
         case .transport:
             guard wasPlaying else { return nil }
-            return recovery.transport(track.songId, online: NetworkReachability.shared.isOnline)
+            return queueRecovery.transport(track.songId, online: NetworkReachability.shared.isOnline)
         case .access, .other, nil:
             return nil
         }
     }
 
     private var recoveryTarget: Int? {
-        recovery.nextIndex(index, ids: queue.map(\.songId), repeatOne: repeatMode == .one)
+        queueRecovery.nextIndex(index, ids: queue.map(\.songId), repeatOne: repeatMode == .one)
     }
 
     /// Any user action, a pause or another song cancels the pending step.
@@ -1403,11 +1403,11 @@ final class PlaybackController: ObservableObject {
     /// Three seconds of uninterrupted playback end the count of failures.
     private func confirmRecovery() {
         confirmTask?.cancel()
-        guard recovery.needsConfirmation else { return }
+        guard queueRecovery.needsConfirmation else { return }
         confirmTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .milliseconds(QueueRecovery.confirmMs)) } catch { return }
             guard let self, !Task.isCancelled, self.status == .playing else { return }
-            self.recovery.confirmed()
+            self.queueRecovery.confirmed()
         }
     }
 
