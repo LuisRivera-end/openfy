@@ -124,6 +124,42 @@ final class SharedRulesContractTests: XCTestCase {
         }
     }
 
+    // MARK: - Metered networks
+
+    func testMusicVideoAccess() throws {
+        struct Contract: Decodable {
+            struct Case: Decodable { let name, network, access: String; let consent: Bool; let quality: Int }
+            let access: [Case]
+        }
+        for item in try fixture("music-video-contract", as: Contract.self).access {
+            let network: MusicVideoPlayer.NetworkState = switch item.network {
+            case "unmetered": .unrestricted
+            case "metered": .cellular
+            default: .constrained
+            }
+            let expected: MusicVideoPlayer.Access = switch item.access {
+            case "stream": .stream(cellular: item.quality == 360)
+            case "consent": .consent
+            default: .constrained
+            }
+            XCTAssertEqual(MusicVideoPlayer.access(for: network, consent: item.consent), expected, item.name)
+        }
+    }
+
+    func testStreamAnalysisPolicy() throws {
+        struct Contract: Decodable {
+            struct Case: Decodable { let mode, network: String; let online, allowMetered, smartDuration, analyze: Bool }
+            let streamAnalysis: [Case]
+        }
+        for item in try fixture("mix-contract", as: Contract.self).streamAnalysis {
+            let result = MixNetworkPolicy.shouldAnalyzeStream(
+                isOnline: item.online, isExpensive: item.network != "unmetered", isConstrained: item.network == "saver",
+                analyzeOnCellular: item.allowMetered, transitionMode: try XCTUnwrap(TransitionMode(rawValue: item.mode)),
+                smartDuration: item.smartDuration)
+            XCTAssertEqual(result, item.analyze, "\(item)")
+        }
+    }
+
     // MARK: - Release notes
 
     func testReleaseNotes() throws {

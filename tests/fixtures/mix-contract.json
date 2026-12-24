@@ -1848,5 +1848,16 @@
         "expected": true
       }
     ]
-  }
+  },
+  "streamAnalysis": [
+    {"mode": "automix", "network": "unmetered", "online": true, "allowMetered": false, "smartDuration": true, "analyze": true},
+    {"mode": "automix", "network": "unmetered", "online": true, "allowMetered": false, "smartDuration": false, "analyze": true},
+    {"mode": "crossfade", "network": "unmetered", "online": true, "allowMetered": false, "smartDuration": true, "analyze": true},
+    {"mode": "crossfade", "network": "unmetered", "online": true, "allowMetered": false, "smartDuration": false, "analyze": false},
+    {"mode": "off", "network": "unmetered", "online": true, "allowMetered": true, "smartDuration": true, "analyze": false},
+    {"mode": "automix", "network": "unmetered", "online": false, "allowMetered": true, "smartDuration": true, "analyze": false},
+    {"mode": "automix", "network": "metered", "online": true, "allowMetered": false, "smartDuration": true, "analyze": false},
+    {"mode": "automix", "network": "metered", "online": true, "allowMetered": true, "smartDuration": true, "analyze": true},
+    {"mode": "automix", "network": "saver", "online": true, "allowMetered": true, "smartDuration": true, "analyze": false}
+  ]
 }
