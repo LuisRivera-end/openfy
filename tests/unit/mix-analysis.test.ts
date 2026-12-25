@@ -39,6 +39,22 @@ import {
 import type { ShuffleMode, TransitionMode } from '../../shared/types/music'
 import fixture from '../fixtures/mix-contract.json'
 
+describe('beatmatched endings', () => {
+  it('never drops the outgoing song before its audible end, wherever the bar falls', () => {
+    const base = { bpm: 137, beatOffsetMs: 0, camelot: '4A', bpmConfidence: 0.9, keyConfidence: 0.9, analyzedAt: 1 }
+    for (let shift = 0; shift < 1752; shift += 73) {
+      const plan = computeTransitionPlan(
+        { durationSec: 200, analysis: { ...base, outroFadeStartMs: 198300, audibleEndMs: 198900, outroBpm: 137, outroDownbeatMs: 170000 + shift, outroGridConfidence: 0.8 } },
+        { durationSec: 180, analysis: { ...base, introBpm: 137, introDownbeatMs: 300, introGridConfidence: 0.8 } },
+        { mode: 'automix', crossfadeSeconds: 6, smartDuration: true },
+      )
+      expect(plan.kind).toBe('beatmatch')
+      expect(plan.outgoingStartSec + plan.durationSec).toBeCloseTo(198.9, 6)
+      expect(plan.outHold).toBe(0.5)
+    }
+  })
+})
+
 describe('shared mix-analysis contract', () => {
   it.each(fixture.streamAnalysis)('streaming analysis: $mode on $network', ({ analyze, ...options }) => {
     expect(shouldAnalyzeStream(options as Parameters<typeof shouldAnalyzeStream>[0])).toBe(analyze)
@@ -306,7 +322,9 @@ describe('shared mix-analysis contract', () => {
       const inBars = (plan.incomingStartSec - into!.introDownbeatMs! / 1000) / inBar
       expect(Math.abs(outBars - Math.round(outBars)), c.name).toBeLessThan(1e-6)
       expect(Math.abs(inBars - Math.round(inBars)), c.name).toBeLessThan(1e-6)
-      expect([2, 4, 8], c.name).toContain(Math.round(plan.durationSec / bar))
+      // 2, 4 or 8 bars, plus whatever the start was brought forward: always less than one bar.
+      const bars = plan.durationSec / bar
+      expect([2, 4, 8].some(count => bars > count - 1e-6 && bars < count + 1), `${c.name}: ${bars}`).toBe(true)
     }
     expect(beats).toBeGreaterThan(12)
   })

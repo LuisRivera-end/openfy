@@ -365,7 +365,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 8,
+        "durationSec": 9.900000000000006,
         "outgoingStartSec": 180.1,
         "incomingStartSec": 7.869047619047619,
         "bassSwap": true,
@@ -375,9 +375,9 @@
         "compatibilityScore": 0.8780000000000001,
         "outCurvePower": 1,
         "inCurvePower": 1,
-        "rateHoldSec": 8,
+        "rateHoldSec": 9.900000000000006,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -600,7 +600,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 7.68,
+        "durationSec": 7.849999999999994,
         "outgoingStartSec": 192.15,
         "incomingStartSec": 4.04,
         "bassSwap": true,
@@ -610,9 +610,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1,
-        "rateHoldSec": 7.68,
+        "rateHoldSec": 7.849999999999994,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -649,7 +649,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 5.8799999999999955,
         "outgoingStartSec": 194.12,
         "incomingStartSec": 0.18,
         "bassSwap": true,
@@ -659,9 +659,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1,
-        "rateHoldSec": 4,
+        "rateHoldSec": 5.8799999999999955,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1092,7 +1092,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 5.8700000000000045,
         "outgoingStartSec": 194.13,
         "incomingStartSec": 0.3099999999999987,
         "bassSwap": true,
@@ -1102,9 +1102,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1,
-        "rateHoldSec": 4,
+        "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1427,7 +1427,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 3.870967741935484,
+        "durationSec": 5.75645161290322,
         "outgoingStartSec": 174.24354838709678,
         "incomingStartSec": 0.05,
         "bassSwap": true,
@@ -1437,9 +1437,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.25,
-        "rateHoldSec": 3.870967741935484,
+        "rateHoldSec": 5.75645161290322,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1546,7 +1546,7 @@
         "inCurvePower": 0.82,
         "rateHoldSec": 4,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1898,17 +1898,17 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 15.238095238095237,
+        "durationSec": 15.860000000000014,
         "outgoingStartSec": 200.14,
         "incomingStartSec": 2.1147619047619046,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 21.238095238095237,
+        "preloadLeadSec": 21.860000000000014,
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 0.9105263157894736,
-        "rateHoldSec": 15.238095238095237,
+        "rateHoldSec": 15.860000000000014,
         "rateRecoverSec": 8,
         "outHold": 0.5,
         "watchEnding": false,
@@ -1951,17 +1951,17 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 7.868852459016393,
+        "durationSec": 9.067540983606563,
         "outgoingStartSec": 188.93245901639344,
         "incomingStartSec": 0.22,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 15,
+        "preloadLeadSec": 15.067540983606563,
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1.0010526315789474,
-        "rateHoldSec": 7.868852459016393,
+        "rateHoldSec": 9.067540983606563,
         "rateRecoverSec": 8,
         "outHold": 0.5,
         "watchEnding": false,
@@ -2111,7 +2111,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 5.8700000000000045,
         "outgoingStartSec": 194.13,
         "incomingStartSec": 0.3099999999999987,
         "bassSwap": true,
@@ -2121,9 +2121,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 4,
+        "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2168,7 +2168,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 4.8700000000000045,
         "outgoingStartSec": 194.13,
         "incomingStartSec": 0.3099999999999987,
         "bassSwap": true,
@@ -2178,7 +2178,7 @@
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 4,
+        "rateHoldSec": 4.8700000000000045,
         "rateRecoverSec": 8,
         "outHold": 0.5,
         "watchEnding": false,
@@ -2283,7 +2283,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 5.8700000000000045,
         "outgoingStartSec": 190.13,
         "incomingStartSec": 0.3099999999999987,
         "bassSwap": true,
@@ -2293,9 +2293,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 4,
+        "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2340,7 +2340,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 3.8594516362466833,
+        "durationSec": 5.2194676368899025,
         "outgoingStartSec": 204.7805323631101,
         "incomingStartSec": 0.07323389494548849,
         "bassSwap": true,
@@ -2350,9 +2350,9 @@
         "compatibilityScore": 0.9832465166130759,
         "outCurvePower": 1.25,
         "inCurvePower": 1.1205473684210525,
-        "rateHoldSec": 3.8594516362466833,
+        "rateHoldSec": 5.2194676368899025,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2568,7 +2568,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 4,
+        "durationSec": 5.8700000000000045,
         "outgoingStartSec": 194.13,
         "incomingStartSec": 1.7914814814814797,
         "bassSwap": true,
@@ -2578,9 +2578,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 4,
+        "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2625,7 +2625,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 3.4285714285714284,
+        "durationSec": 4.727142857142866,
         "outgoingStartSec": 195.27285714285713,
         "incomingStartSec": 0.028309859154926897,
         "bassSwap": true,
@@ -2635,9 +2635,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 3.4285714285714284,
+        "rateHoldSec": 4.727142857142866,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2682,7 +2682,7 @@
       },
       "expected": {
         "kind": "beatmatch",
-        "durationSec": 6.666666666666667,
+        "durationSec": 8.536666666666662,
         "outgoingStartSec": 191.46333333333334,
         "incomingStartSec": 0.028309859154926897,
         "bassSwap": true,
@@ -2692,9 +2692,9 @@
         "compatibilityScore": 1,
         "outCurvePower": 1.25,
         "inCurvePower": 1.091578947368421,
-        "rateHoldSec": 6.666666666666667,
+        "rateHoldSec": 8.536666666666662,
         "rateRecoverSec": 8,
-        "outHold": 0,
+        "outHold": 0.5,
         "watchEnding": false,
         "reason": "beat"
       }

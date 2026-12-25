@@ -365,6 +365,9 @@ export function computeTransitionPlan(
     // The first beat of a bar at or before the ideal start: at most one bar early, never late.
     const outBar = Math.floor((startFor(durationSec) - grids.out!.downbeatSec) / barSec + 1e-9)
     outgoingStartSec = grids.out!.downbeatSec + outBar * barSec
+    // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+    const reach = end - outgoingStartSec
+    if (reach > durationSec && reach < durationSec + barSec) durationSec = Math.max(durationSec, Math.min(reach, maxDur))
     const inBarSec = 240 / grids.in!.bpm
     const first = Math.ceil(-grids.in!.downbeatSec / inBarSec - 1e-9)
     const last = Math.floor((inDur * 0.25 - grids.in!.downbeatSec) / inBarSec)
@@ -405,7 +408,7 @@ export function computeTransitionPlan(
     inCurvePower,
     rateHoldSec: kind === 'beatmatch' ? durationSec : 0,
     rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
-    outHold: fades ? 0.5 : 0,
+    outHold: fades || kind === 'beatmatch' ? 0.5 : 0,
     watchEnding,
     reason,
   }

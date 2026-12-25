@@ -352,6 +352,9 @@ public static partial class MixAnalysis
             // The first beat of a bar at or before the ideal start: at most one bar early, never late.
             double outBar = Math.Floor((StartFor(durationSec) - grids.Out.DownbeatSec) / barSec + 1e-9);
             outgoingStartSec = grids.Out.DownbeatSec + outBar * barSec;
+            // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+            double reach = end - outgoingStartSec;
+            if (reach > durationSec && reach < durationSec + barSec) durationSec = Math.Max(durationSec, Math.Min(reach, maxDur));
             double inBarSec = 240.0 / grids.In.Bpm;
             double first = Math.Ceiling(-grids.In.DownbeatSec / inBarSec - 1e-9);
             double last = Math.Floor((inDur * 0.25 - grids.In.DownbeatSec) / inBarSec);
@@ -399,7 +402,7 @@ public static partial class MixAnalysis
             InCurvePower: inCurvePower,
             RateHoldSec: kind == "beatmatch" ? durationSec : 0,
             RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0,
-            OutHold: fades ? 0.5 : 0,
+            OutHold: fades || kind == "beatmatch" ? 0.5 : 0,
             WatchEnding: watchEnding,
             Reason: reason);
     }
