@@ -13,10 +13,10 @@ npm --prefix site run typecheck
 npm --prefix site run build      # genera site/dist
 npm --prefix site run preview    # sirve site/dist en http://127.0.0.1:5181
 npm --prefix site test           # Playwright (requiere build; usa la API de GitHub simulada)
-node site/tests/capture.mjs <dir> # capturas de revisión a 375/768/1440 px (con `vite preview` en 5181)
+node site/tests/capture.mjs <dir> # capturas de revisión a 375/768/1024/1440 px (con `vite preview` en 5181)
 ```
 
-Las pruebas cubren ambos idiomas, la resolución de descargas (incluida una release solo de Android), la caída a `/releases/latest`, movimiento reducido, ausencia de scroll horizontal y errores de consola, y que al cambiar de tamaño o de preferencia de movimiento a mitad de la secuencia fijada no se pierda la posición de lectura.
+Las pruebas cubren ambos idiomas, que ninguna tarjeta de descarga corte su contenido entre 320 y 1920 px, el menú de pantallas pequeñas, las etiquetas de «Próxima versión», la resolución de descargas (incluida una release solo de Android), la caída a `/releases/latest`, movimiento reducido, ausencia de scroll horizontal y errores de consola, y que al cambiar de tamaño o de preferencia de movimiento a mitad de la secuencia fijada no se pierda la posición de lectura.
 
 `site/dist` contiene la landing compilada. Vite genera rutas relativas (`base: './'`) para que el HTML, los scripts y los medios funcionen bajo `/openfy/`.
 
@@ -34,11 +34,16 @@ La dirección pública es [luisrivera-end.github.io/openfy](https://luisrivera-e
 
 `site/src/lib/releases.ts` consulta `GET /repos/LuisRivera-end/openfy/releases/latest` y busca `Openfy-Setup-*-x64.exe`, `Openfy-*-release.apk` y `SHA256SUMS.txt`. Si GitHub no responde en 6 s, los botones conservan el enlace a `/releases/latest`. La versión web/PWA no es un enlace: es una guía, porque cada persona sirve su propia biblioteca desde su PC con Tailscale.
 
+La app nativa de iPhone todavía no se ofrece como descarga: su tarjeta indica que está en camino, sin fecha, y conserva la guía de la web app. Al publicar el primer `.ipa` hay que actualizar esa tarjeta, la pregunta frecuente y los textos de `how` y `hero`.
+
+`site/src/lib/since.ts` compara la versión en la que llegó cada función con la última release. Si la release es anterior, muestra «Próxima versión» junto a la función o la entrada de Novedades. La etiqueta desaparece sola al publicar una release que la incluya, y no se muestra si GitHub no responde.
+
 ## Estructura
 
 - `src/main.ts` monta las secciones en orden y arranca el movimiento.
 - `src/types.ts` define el contrato de sección: `render(t)` devuelve el HTML; `animate(root, ctx)` crea todo el movimiento dentro de `ctx.mm.add(CONDITIONS, …)`, de modo que se revierte al cambiar de tamaño o de preferencia de movimiento.
 - `src/lib/devices.ts` dibuja en HTML/CSS el teléfono (Inicio y reproductor de Android) y la ventana de Big Picture, a imagen de la app actual. `src/lib/art.ts` genera las portadas ficticias que representan archivos locales en Biblioteca.
+- `src/sections/more.ts` dibuja con las mismas tarjetas «En el coche» (`#car`) y «Más funciones» (`#more`). CarPlay se presenta como preparado y pendiente de la autorización de Apple ([detalles](../car-audio.md)).
 - El fondo del inicio reutiliza el renderizador ambiental de la app (`app/lib/ambient-gl.ts` y `shared/utils/ambient.ts`) con paletas de las portadas generadas; sin WebGL2 usa degradados CSS.
 
 ## Medios reales
@@ -58,6 +63,7 @@ Los archivos se nombran por su hash y Vite los vuelve a firmar al construir, de 
 
 - Con `prefers-reduced-motion: reduce` no hay desplazamiento suave, secciones fijadas ni animaciones ligadas al scroll; todo el contenido se muestra completo.
 - En pantallas de menos de 768 px no se fija ninguna sección: cada paso de la secuencia muestra su propia pantalla debajo del texto.
+- En tablets en vertical (768–1023 px), la secuencia fijada coloca el dispositivo encima del texto. Por debajo de 900 px, los enlaces de la barra se abren desde un botón de menú.
 - Solo se animan `transform` y `opacity`. El fondo WebGL se detiene cuando el inicio sale de pantalla o la pestaña se oculta.
 - Openfy es oscuro por identidad; las secciones de contenido usan una paleta clara si el sistema la prefiere. Inicio, la secuencia, letras y Big Picture permanecen oscuros.
 
