@@ -91,7 +91,7 @@ test.describe('Importar de Spotify', () => {
     await page.goto('/settings')
     await page.locator('.settings-category-row', { hasText: 'Importar de Spotify' }).click()
     await expect(page).toHaveURL(/\/settings\/spotify-import$/)
-    await expect(page.getByRole('heading', { level: 2, name: 'Importar de Spotify', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Importar de Spotify', exact: true })).toBeVisible()
     await shot(page, info, '01-choose')
 
     // Upload the synthetic zip through the hidden file input.

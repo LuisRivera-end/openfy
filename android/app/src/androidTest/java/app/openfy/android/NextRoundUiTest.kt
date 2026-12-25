@@ -97,7 +97,7 @@ class NextRoundUiTest {
         compose.onAllNodesWithText("Entendido").fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let {
             compose.onAllNodesWithText("Entendido").onFirst().performClick(); compose.waitForIdle()
         }
-        compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+        compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Mostrar cola").assertExists() }.isSuccess }
         compose.onNodeWithContentDescription("Mostrar cola").performClick()
         val heading = "Siguiente vuelta · 4 canciones"

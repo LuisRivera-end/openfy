@@ -23,6 +23,8 @@ import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.OutboxRow
+import app.openfy.android.data.SavedAlbums
+import app.openfy.android.data.applySavedAlbums
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.SyncMeta
 import kotlinx.coroutines.CancellationException
@@ -379,6 +381,16 @@ class SyncClient(private val app: OpenfyApplication) {
                 }
         }
 
+        app.scope.launch {
+            app.database.library().observePendingSavedAlbums()
+                .drop(1)
+                .collect { count ->
+                    if (count > 0 && linked && readPreferences().syncLibrary) {
+                        triggerLocalDebounce()
+                    }
+                }
+        }
+
         // Observe local listening session saves (2 s debounce).
         app.scope.launch {
             app.telemetry.localChanges.collect {
@@ -693,6 +705,9 @@ class SyncClient(private val app: OpenfyApplication) {
             val dao = app.database.library()
             dao.putMeta(SyncMeta("cursor", "0"))
             dao.resetSyncRevisions()
+            dao.putMeta(SyncMeta("savedAlbumsCursor", "0"))
+            dao.deleteSavedAlbumTombstones()
+            dao.markSavedAlbumsPending()
             // Existing local edits are already in the outbox. Seed any imported favorites/playlists once.
             var sequence = dao.meta("sequence")?.toLongOrNull() ?: 0
             for (song in dao.songs().filter { it.source == "youtube" && it.favorite }) {
@@ -886,6 +901,11 @@ class SyncClient(private val app: OpenfyApplication) {
                     put("listeningDeviceId", listeningDeviceId)
                     put("preferences", currentPrefs.toJsonObject())
                     put("telemetryCursor", currentTelemetryCursor)
+                    if (currentPrefs.syncLibrary) {
+                        // Older PCs ignore both fields and return nothing: the changes stay pending.
+                        put("savedAlbumsCursor", dao.meta("savedAlbumsCursor")?.toLongOrNull() ?: 0L)
+                        put("savedAlbums", JsonArray(dao.pendingSavedAlbums(SavedAlbums.BATCH).map(SavedAlbums::toWire)))
+                    }
                     if (currentPrefs.syncTelemetry) {
                         put("sessions", JsonArray(pendingSessions))
                     }
@@ -913,6 +933,7 @@ class SyncClient(private val app: OpenfyApplication) {
                     telemetryActivatedNow = true
                 }
 
+                var moreSavedAlbums = false
                 val libraryReenabled = !latestStoredPrefs.syncLibrary && mergedPrefs.syncLibrary
                 if (!mergedPrefs.syncLibrary) {
                     app.database.withTransaction { clearOutboxLocked(dao) }
@@ -936,6 +957,7 @@ class SyncClient(private val app: OpenfyApplication) {
                         result["cursor"]?.jsonPrimitive?.longOrNull?.let { nextCursor ->
                             dao.putMeta(SyncMeta("cursor", nextCursor.toString()))
                         }
+                        (result["savedAlbums"] as? JsonObject)?.let { moreSavedAlbums = app.repository.applySavedAlbums(it) }
                     }
                 }
 
@@ -981,11 +1003,11 @@ class SyncClient(private val app: OpenfyApplication) {
                     (telemetryActivatedNow && app.telemetry.pending(1).isNotEmpty()) ||
                         (pendingSessions.size >= 100 && acceptedCount > 0 && app.telemetry.pending(1).isNotEmpty())
                     )
-                more = libHasMore || telHasMore || moreLibPending || moreTelPending || libraryReenabled
+                more = libHasMore || moreSavedAlbums || telHasMore || moreLibPending || moreTelPending || libraryReenabled
             } while (more)
 
             app.downloads.syncCollections()
-            status.value = "Favoritos y playlists al día"
+            status.value = "Biblioteca al día"
             refreshState(
                 connectionStatus = if (_state.value.liveConnected) SyncConnectionStatus.ConnectedLive else SyncConnectionStatus.Synced,
                 syncing = false,

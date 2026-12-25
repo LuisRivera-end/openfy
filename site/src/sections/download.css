@@ -15,7 +15,7 @@
   max-width: 46ch;
 }
 
-/* 4-Card Grid: 2×2 on desktop, 4 columns on very wide screens, stacked on mobile */
+/* Four cards: 2×2 from tablets up, stacked on phones */
 .download-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -127,7 +127,7 @@
 /* Card Content Elements (above radial ::before) */
 .download-card-header,
 .download-card-note,
-.download-steps,
+.download-web,
 .download-card-action {
   position: relative;
   z-index: 1;
@@ -239,6 +239,9 @@
   width: 100%;
   font-size: clamp(15px, 1.2vw, 17px);
   min-height: 48px;
+  padding: 8px 16px;
+  white-space: normal;
+  text-align: center;
 }
 
 /* Release Metadata */
@@ -335,12 +338,8 @@
   }
 }
 
-@media (min-width: 1360px) {
-  .download-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
 /* Responsive Breakpoints */
-@media (max-width: 960px) {
+@media (max-width: 767px) {
   .download-grid {
     grid-template-columns: 1fr;
     max-width: 520px;
@@ -372,11 +371,12 @@
 
 /* Wide screens: the cards of a row share rows (header, body, button, release info), so every
    call to action sits on the same line whatever the length of the text above it. */
-@media (min-width: 961px) {
+@media (min-width: 768px) {
   .download-grid { grid-template-rows: auto; row-gap: 0; }
-  .download-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: clamp(18px, 2.4vw, 28px); }
+  .download-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: clamp(18px, 2.4vw, 28px); }
   .download-card-action { display: contents; }
-  .download-card-note, .download-steps { align-self: start; margin-bottom: 28px; }
+  .download-card-note, .download-web { align-self: start; margin-bottom: 28px; }
+  .download-web > * { margin-bottom: 0; }
   .download-btn { align-self: end; position: relative; z-index: 1; }
   .download-card-meta { position: relative; z-index: 1; }
 }

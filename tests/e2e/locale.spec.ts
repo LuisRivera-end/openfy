@@ -9,10 +9,10 @@ test.describe('Locale support (es-MX & en-US)', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalización')
 
-    const select = page.getByRole('combobox', { name: 'Idioma' })
-    await expect(select).toHaveValue('system')
+    const languageGroup = page.getByRole('radiogroup', { name: 'Idioma' })
+    await expect(languageGroup.locator('[data-value="system"]')).toHaveAttribute('aria-checked', 'true')
 
-    await select.selectOption('en-US')
+    await languageGroup.locator('[data-value="en-US"]').click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
     await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
@@ -20,9 +20,9 @@ test.describe('Locale support (es-MX & en-US)', () => {
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
-    await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en-US')
+    await expect(page.getByRole('radiogroup', { name: 'Language' }).locator('[data-value="en-US"]')).toHaveAttribute('aria-checked', 'true')
 
-    await page.getByRole('combobox', { name: 'Language' }).selectOption('es-MX')
+    await page.getByRole('radiogroup', { name: 'Language' }).locator('[data-value="es-MX"]').click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalización')
 
@@ -40,7 +40,7 @@ test.describe('Locale support (es-MX & en-US)', () => {
     await page.goto('/settings/personalization?tab=language')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
-    await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('system')
+    await expect(page.getByRole('radiogroup', { name: 'Language' }).locator('[data-value="system"]')).toHaveAttribute('aria-checked', 'true')
 
     await context.close()
   })

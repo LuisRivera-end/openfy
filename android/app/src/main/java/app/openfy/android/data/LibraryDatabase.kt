@@ -95,6 +95,10 @@ data class ScanTarget(val id: String, val path: String)
 @Entity(tableName = "playlists")
 data class PlaylistRow(@PrimaryKey val id: String, val name: String, val entries: String = "[]",
     val revision: Long = 0, val syncRevision: Long = 0, val keepDownloaded: Boolean = false, val localOnly: Boolean = false)
+/** An album kept whole in the library. A removed one stays as a tombstone until every device knows. */
+@Entity(tableName = "saved_albums")
+data class SavedAlbumRow(@PrimaryKey val id: String, val title: String, val artists: String, val artwork: String?, val year: Int?,
+    val songs: String, val savedAt: Long, val updatedAt: Long, val deleted: Boolean = false, val dirty: Boolean = false)
 @Entity(tableName = "downloads")
 data class DownloadRow(@PrimaryKey val id: String, val state: String = "queued", val bytes: Long = 0,
     val total: Long = 0, val hash: String? = null, val error: String? = null)
@@ -186,6 +190,15 @@ interface LibraryDao {
     @Query("UPDATE listening_sessions SET syncedSequence=0 WHERE remote=0") suspend fun resetSyncedSequences()
     @Query("UPDATE listening_sessions SET syncedSequence=:sequence WHERE id=:id AND remote=0 AND syncedSequence<:sequence AND sequence>=:sequence")
     suspend fun acknowledgeSession(id: String, sequence: Int)
+    @Query("SELECT * FROM saved_albums WHERE deleted=0") fun observeSavedAlbums(): Flow<List<SavedAlbumRow>>
+    @Query("SELECT * FROM saved_albums WHERE deleted=0") suspend fun savedAlbums(): List<SavedAlbumRow>
+    @Query("SELECT * FROM saved_albums WHERE id=:id") suspend fun savedAlbum(id: String): SavedAlbumRow?
+    @Upsert suspend fun putSavedAlbum(row: SavedAlbumRow)
+    @Query("SELECT * FROM saved_albums WHERE dirty=1 ORDER BY updatedAt, id LIMIT :limit") suspend fun pendingSavedAlbums(limit: Int): List<SavedAlbumRow>
+    @Query("SELECT COUNT(*) FROM saved_albums WHERE dirty=1") fun observePendingSavedAlbums(): Flow<Int>
+    @Query("UPDATE saved_albums SET dirty=0 WHERE id=:id AND updatedAt=:updatedAt") suspend fun acknowledgeSavedAlbum(id: String, updatedAt: Long)
+    @Query("DELETE FROM saved_albums WHERE deleted=1") suspend fun deleteSavedAlbumTombstones()
+    @Query("UPDATE saved_albums SET dirty=1") suspend fun markSavedAlbumsPending()
     @Query("SELECT COUNT(*) FROM outbox") fun observeOutboxCount(): Flow<Int>
     @Query("SELECT * FROM outbox ORDER BY sequence LIMIT 100") suspend fun pending(): List<OutboxRow>
     @Query("SELECT * FROM outbox WHERE entityId=:id ORDER BY sequence") suspend fun pendingFor(id: String): List<OutboxRow>
@@ -198,7 +211,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class], version=7, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class,SavedAlbumRow::class], version=8, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -273,6 +286,13 @@ abstract class LibraryDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE songs ADD COLUMN disc INTEGER")
                 // Re-queue local tracks scanned by the previous analyzer so confidence scores are computed.
                 db.execSQL("UPDATE songs SET mixScanned = 0 WHERE source = 'local' AND mixScanned = 1")
+            }
+        }
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `saved_albums` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `artists` TEXT NOT NULL, " +
+                    "`artwork` TEXT, `year` INTEGER, `songs` TEXT NOT NULL, `savedAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                    "`deleted` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, PRIMARY KEY(`id`))")
             }
         }
     }

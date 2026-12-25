@@ -103,7 +103,7 @@ class ScenesIconsUiTest {
             }
             compose.waitUntil(10_000) {
                 !vm.player.value.playing &&
-                    compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()
             }
 
             val row = LyricsRow(
@@ -130,7 +130,7 @@ class ScenesIconsUiTest {
                     compose.waitForIdle()
                 }
             }
-            compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+            compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
             compose.onNodeWithContentDescription("Abrir Big Picture").performClick()
             compose.waitUntil(5_000) {
                 compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

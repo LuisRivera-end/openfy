@@ -113,7 +113,7 @@ final class AppServices {
     }
 
     func makeDetail(_ target: DetailModel.Target) -> DetailModel {
-        DetailModel(target: target, catalog: catalog)
+        DetailModel(target: target, catalog: catalog, storedAlbum: { [library] in library.savedAlbum(id: $0)?.detail })
     }
 }
 

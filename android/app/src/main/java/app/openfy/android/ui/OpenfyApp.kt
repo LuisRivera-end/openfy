@@ -7,9 +7,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -169,6 +172,7 @@ import kotlin.math.abs
         val sysLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) configuration.locales[0] else @Suppress("DEPRECATION") configuration.locale
         LocaleManager.strings(context, languagePref, sysLocale)
     }
+    if (uiStrings !== strings) uiStrings = strings
     val rootReducedMotion = rememberReducedMotion()
     val effectiveMotionUi = motionUiPref && !rootReducedMotion
     val rootMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, theme.liquid, theme.style)
@@ -200,6 +204,7 @@ import kotlin.math.abs
         var settings by rememberSaveable { mutableStateOf(false) }
         var showSleepTimer by rememberSaveable { mutableStateOf(false) }
         var playerEqualizer by rememberSaveable { mutableStateOf(false) }
+        var playerTransitions by rememberSaveable { mutableStateOf(false) }
         var expanded by rememberSaveable { mutableStateOf(false) }
         // Touching a music video (search, artist shelf) opens the full player in video mode.
         val expandPlayerRequest by vm.expandPlayerRequest.collectAsStateWithLifecycle()
@@ -216,14 +221,24 @@ import kotlin.math.abs
         var removeDownload by remember { mutableStateOf<Song?>(null) }
         var deleteLocalSong by remember { mutableStateOf<Song?>(null) }
         var deletePlaylist by remember { mutableStateOf<PlaylistRow?>(null) }
-        var query by rememberSaveable(tab,page?.id) { mutableStateOf("") }
+        var playlistSong by remember { mutableStateOf<Song?>(null) }
+        var rankingFacet by rememberSaveable { mutableStateOf(RankingFacet.Songs) }
         var period by rememberSaveable { mutableStateOf("30d") }
         var libraryMode by rememberSaveable { mutableStateOf("Canciones") }
         val artistPage = page?.takeIf { it.kind == "artist" || it.kind == "localartist" }
         val filterKey=page?.let { "${it.kind}:${it.id}" } ?: "tab:$tab"
+        // A page keeps its search while it stays open in any tab.
+        val queries = rememberSaveable(saver = QueriesSaver) { mutableStateMapOf<String, String>() }
+        val query = queries[filterKey].orEmpty()
+        fun search(value: String) { if (value.isEmpty()) queries.remove(filterKey) else queries[filterKey] = value }
+        LaunchedEffect(filterKey) {
+            val open = vm.openPageKeys()
+            queries.keys.toList().filter { !it.startsWith("tab:") && it !in open }.forEach(queries::remove)
+        }
         var filters by remember(filterKey) { mutableStateOf(Filters()) }
         val persistedFilters=if(artistPage==null) preferences[stringPreferencesKey("filters:$filterKey")] else null
         LaunchedEffect(filterKey,persistedFilters) { filters=persistedFilters?.let { runCatching { Json.decodeFromString<Filters>(it) }.getOrNull() } ?: Filters() }
+        val keptAlbumTitles by vm.keptAlbumTitles.collectAsStateWithLifecycle()
         var filterDialog by remember { mutableStateOf(false) }
         var pendingReleaseNotes by remember { mutableStateOf<PendingReleaseNotes?>(null) }
         var showReleaseNotes by rememberSaveable { mutableStateOf(false) }
@@ -256,9 +271,9 @@ import kotlin.math.abs
             if(android.os.Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         fun download(song: Song) { requestNotifications(); vm.download(song) }
-        fun createPlaylist() { rename=null; create=true }
+        fun createPlaylist(song: Song? = null) { rename=null; playlistSong=song; create=true }
         fun clearFilters() {
-            query=""; val cleared=filters.clearFilters(); filters=cleared
+            search(""); val cleared=filters.clearFilters(); filters=cleared
             vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(cleared) } }
         }
 
@@ -268,7 +283,7 @@ import kotlin.math.abs
         val recapMuted by vm.recapMuted.collectAsStateWithLifecycle()
         val hasSheetOrDialog = showSleepTimer || actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || showReleaseNotes || activeRecapSummary != null
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
-        PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
+        PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !playerTransitions && !hasSheetOrDialog) { progress ->
             try {
                 progress.collect { event -> detailBackProgress = event.progress }
                 detailBackProgress = 0f
@@ -307,6 +322,14 @@ import kotlin.math.abs
             else -> page.songs
         }
         val tracks=if(artistPage!=null) source else remember(filters,source,query,stats) { filters.apply(source,query,stats) }
+        // A saved album shows while any of its songs passes the filters.
+        val shownAlbums=remember(filters,library.savedAlbums,songMap,query,stats,page==null && tab==2) {
+            if(page==null && tab==2) library.savedAlbums.filter { album -> filters.apply(album.songs.map { songMap[it.id] ?: it },query,stats).isNotEmpty() } else emptyList()
+        }
+        // Playlists only match the filters, not the text that searches their names.
+        val filteredIds=remember(filters,library.songs,stats,page==null && tab==2) {
+            if(page==null && tab==2 && filters.hasActiveFilters) filters.apply(library.songs,"",stats).mapTo(mutableSetOf()) { it.id } else emptySet()
+        }
         val rankingArtwork=remember(stats,songMap) { stats.entries.sortedByDescending { (_,rows) -> rows.sumOf { it.plays } }.mapNotNull { songMap[it.key]?.artwork }.distinct().take(4) }
         val route=page?.let { "${it.kind}:${it.id}" } ?: "tab:$tab:$libraryMode"
         val scrolls=remember { linkedMapOf<String,LazyListState>() }
@@ -444,7 +467,7 @@ import kotlin.math.abs
         val isTintedPage = isAlbumPage || isArtistPage
         // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
         val effectiveDarkBars = when {
-            playerEqualizer -> dark
+            playerEqualizer || playerTransitions -> dark
             expanded && current != null -> true
             settings -> dark
             else -> dark || isTintedPage
@@ -566,22 +589,10 @@ import kotlin.math.abs
         var lastExpandedSong by remember { mutableStateOf(current) }
         if (current != null) lastExpandedSong = current
 
-        val detailBackStack = remember { mutableStateListOf<String>() }
         val navState = remember(tab, page?.kind, page?.id) {
-            if (page == null) {
-                detailBackStack.clear()
-                NavRouteState(tab = tab, detailKind = null, detailId = null, depth = 0)
-            } else {
-                val key = "detail:${page.kind}:${page.id}"
-                val idx = detailBackStack.indexOf(key)
-                if (idx >= 0) {
-                    while (detailBackStack.size > idx + 1) detailBackStack.removeAt(detailBackStack.lastIndex)
-                } else {
-                    detailBackStack.add(key)
-                }
-                NavRouteState(tab = tab, detailKind = page.kind, detailId = page.id, depth = detailBackStack.size)
-            }
+            NavRouteState(tab = tab, detailKind = page?.kind, detailId = page?.id, depth = if (page == null) 0 else vm.detailDepth)
         }
+        val gridColumns = libraryGridColumns(LocalConfiguration.current.screenWidthDp, density.fontScale)
 
         val pageTintedClay = if (isTintedPage && theme.style == OpenfyThemeStyle.Clay) activeTintedClay else null
         @OptIn(ExperimentalSharedTransitionApi::class)
@@ -596,24 +607,7 @@ import kotlin.math.abs
                 isTintedPage -> TintedPageText
                 else -> MaterialTheme.colorScheme.onBackground
             },
-            snackbarHost = {
-                if (theme.style == OpenfyThemeStyle.Minimal) {
-                    SnackbarHost(snack) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalControlShape),
-                            shape = MinimalControlShape,
-                            containerColor = colors.surface,
-                            contentColor = colors.text,
-                            actionColor = colors.accent
-                        )
-                    }
-                } else {
-                    SnackbarHost(snack)
-                }
-            },
+            snackbarHost = { if (!expanded) NoticeHost(snack) },
             topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
                 0 -> strings.t("home.title")
@@ -840,6 +834,13 @@ import kotlin.math.abs
                             !motionUi.active -> fadeIn(snap()) togetherWith fadeOut(snap())
                             theme.style == OpenfyThemeStyle.Minimal ->
                                 fadeIn(tween(MinimalQuietMotionMs)) togetherWith fadeOut(tween(MinimalQuietMotionMs))
+                            targetState.tab != initialState.tab -> {
+                                val dir = if (targetState.tab > initialState.tab) 1 else -1
+                                (slideInHorizontally(motionUi.specs.defaultSpatial()) { dir * driftPx } +
+                                    fadeIn(motionUi.specs.fastEffects())) togetherWith
+                                    (slideOutHorizontally(motionUi.specs.fastSpatial()) { -dir * driftPx } +
+                                        fadeOut(motionUi.specs.fastEffects()))
+                            }
                             targetState.depth > initialState.depth -> {
                                 (slideInHorizontally(motionUi.specs.defaultSpatial()) { (it * 0.14f).toInt() } +
                                     scaleIn(motionUi.specs.defaultSpatial(), initialScale = 0.96f) +
@@ -854,13 +855,6 @@ import kotlin.math.abs
                                     fadeIn(motionUi.specs.fastEffects())) togetherWith
                                     (slideOutHorizontally(motionUi.specs.defaultSpatial()) { (it * 0.14f).toInt() } +
                                         scaleOut(motionUi.specs.defaultEffects(), targetScale = 0.96f) +
-                                        fadeOut(motionUi.specs.fastEffects()))
-                            }
-                            targetState.depth == 0 && initialState.depth == 0 && targetState.tab != initialState.tab -> {
-                                val dir = if (targetState.tab > initialState.tab) 1 else -1
-                                (slideInHorizontally(motionUi.specs.defaultSpatial()) { dir * driftPx } +
-                                    fadeIn(motionUi.specs.fastEffects())) togetherWith
-                                    (slideOutHorizontally(motionUi.specs.fastSpatial()) { -dir * driftPx } +
                                         fadeOut(motionUi.specs.fastEffects()))
                             }
                             else -> fadeIn(motionUi.specs.fastEffects()) togetherWith fadeOut(motionUi.specs.fastEffects())
@@ -907,7 +901,10 @@ import kotlin.math.abs
                                 period = period,
                                 onPeriod = { period = it },
                                 query = query,
-                                onQuery = { query = it },
+                                onQuery = ::search,
+                                rankingFacet = rankingFacet,
+                                onRankingFacet = { rankingFacet = it },
+                                rankingByMinutes = filters.sort == "minutes",
                                 onFilters = { filterDialog = true },
                                 requestNotifications = ::requestNotifications,
                                 onRename = { rename = it; create = true },
@@ -935,15 +932,15 @@ import kotlin.math.abs
                                     if (tab == 1) searchPositions[search.kind] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
                                     vm.selectSearchCategory(nextKind)
                                 })
-                                2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
-                                    query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
-                                    createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
-                                    rankingArtwork=rankingArtwork,isPlaying=player.playing)
-                                3 -> downloadsItems(vm,library.downloads,songMap,current?.id,::download,onRemove={ removeDownload=it },onSongActions={ actions=it })
+                                2 -> libraryItems(vm,librarySongs,library.savedAlbums,shownAlbums,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
+                                    query=query,onQuery=::search,onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
+                                    createPlaylist={ createPlaylist() },onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,filteredIds=filteredIds,
+                                    rankingArtwork=rankingArtwork,isPlaying=player.playing,gridColumns=gridColumns)
+                                3 -> downloadsItems(vm,library.downloads,library.playlists,keptAlbumTitles,songMap,current?.id,strings,::download,onRemove={ removeDownload=it },onSongActions={ actions=it })
                             }
                         }
                         if (importing) gutterItem {
-                            Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text("Importando música…") }
+                            Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text(uiText("android.ui.importingMusic")) }
                         }
                     }
                     if (theme.style == OpenfyThemeStyle.Clay && !isTintedPage) {
@@ -992,7 +989,7 @@ import kotlin.math.abs
                 importFiles = ::launchFiles,
                 importFolder = ::launchFolder,
                 notice = notice,
-                backEnabled = !expanded && !playerEqualizer,
+                backEnabled = !expanded && !playerEqualizer && !playerTransitions,
                 onPreviewColor = { styleId, choice -> liveColorOverride = styleId to choice },
                 onReleaseNotes = {
                     // Ajustes → Novedades: show the release notes history up to the running version.
@@ -1032,8 +1029,9 @@ import kotlin.math.abs
                 val shared = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
                 val playerContent: @Composable () -> Unit = {
                     FullPlayer(vm,song,player,library,effects,motion,{ expanded=false },{ actions=song },
+                        onOpenMixup={ playerTransitions=true },
                         contextTitle=player.context,upcomingIndices=player.upcoming,
-                        overlayOpen=showSleepTimer || actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer,
+                        overlayOpen=showSleepTimer || actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer || playerTransitions,
                         sharedTransition=shared)
                 }
                 if (theme.material || theme.style == OpenfyThemeStyle.Clay || theme.style == OpenfyThemeStyle.Minimal) {
@@ -1053,6 +1051,28 @@ import kotlin.math.abs
         ) {
             EqualizerScreen(vm) { playerEqualizer = false }
         }
+        AnimatedVisibility(
+            visible = playerTransitions,
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+        ) {
+            BackHandler { playerTransitions = false }
+            Box(Modifier.fillMaxSize().blockUnderlyingTouches()) {
+                SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
+                Surface(Modifier.fillMaxSize(), color = colors.bg, contentColor = colors.text) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, active = OpenfyTheme.isGlass)
+                            .safeDrawingPadding()
+                    ) {
+                        TransitionsSettingsPage(vm) { playerTransitions = false }
+                    }
+                }
+            }
+        }
+        // The expanded player covers the scaffold, so its notices need a host above it.
+        if (expanded) NoticeHost(snack, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
         activeRecapSummary?.let { recapSummary ->
             RecapStoryOverlay(
                 summary = recapSummary,
@@ -1081,21 +1101,22 @@ import kotlin.math.abs
         }
         playlistPicker?.let { song ->
             PlaylistPickerSheet(library.playlists,dismiss={ playlistPicker=null },onSelect={ row ->
-                vm.run { vm.app.repository.addToPlaylist(row,song) }
-            },onCreate=::createPlaylist)
+                vm.addToPlaylist(row,song)
+            },onCreate={ createPlaylist(song) },songMap=songMap)
         }
         if(create) {
             val editing=rename
-            PlaylistNameDialog(editing,dismiss={ create=false },save={ name ->
-                vm.run { if(editing==null) vm.app.repository.createPlaylist(name) else vm.app.repository.savePlaylist(editing.copy(name=name.trim())) }
-                create=false
+            PlaylistNameDialog(editing,dismiss={ create=false; playlistSong=null },save={ name ->
+                if(editing==null) vm.createPlaylist(name,playlistSong)
+                else vm.run { vm.app.repository.savePlaylist(editing.copy(name=name.trim())) }
+                create=false; playlistSong=null
             })
         }
         RecoveryPanel(vm, player, expanded)
-        removeDownload?.let { song -> Confirm("¿Eliminar la descarga?","La canción seguirá en tu biblioteca y playlists.",{ removeDownload=null }) { vm.app.downloads.remove(song.id); removeDownload=null } }
+        removeDownload?.let { song -> Confirm(uiText("android.ui.removeDownloadTitle"),uiText("android.ui.removeDownloadBody"),{ removeDownload=null }) { vm.app.downloads.remove(song.id); removeDownload=null } }
         deleteLocalSong?.let { song -> Confirm(strings.t("player.deleteFromLibraryTitle", "title" to song.title), strings.t("player.deleteFromLibraryBody"), { deleteLocalSong = null }) { vm.deleteLocalSong(song); deleteLocalSong = null } }
-        deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
-        if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
+        deletePlaylist?.let { row -> Confirm(uiText("android.ui.deleteNamed", "name" to row.name),uiText("android.ui.deletePlaylistBody"),{ deletePlaylist=null }) { vm.deletePlaylist(row); deletePlaylist=null } }
+        if(filterDialog) FilterDialog(filters,source,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
         pendingReleaseNotes?.let { pending ->
             if (showReleaseNotes) {
                 ReleaseNotesSheet(
@@ -1120,7 +1141,7 @@ import kotlin.math.abs
     TextButton(onClick=onClick) {
         Icon(Icons.Default.SystemUpdate,null)
         Spacer(Modifier.width(8.dp))
-        Text("Actualización disponible · $version")
+        Text(uiText("android.ui.updateAvailable", "version" to version))
     }
 }
 
@@ -1266,7 +1287,7 @@ internal fun detailTopBarTargetFill(
                                     ) {
                                         Icon(
                                             Icons.Default.PlayArrow,
-                                            contentDescription = "Reproducir $title",
+                                            contentDescription = uiText("search.playItem", "title" to title),
                                             tint = OpenfyTheme.darkColors.onAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -1303,7 +1324,7 @@ internal fun detailTopBarTargetFill(
                                     ) {
                                         Icon(
                                             Icons.Default.PlayArrow,
-                                            contentDescription = "Reproducir $title",
+                                            contentDescription = uiText("search.playItem", "title" to title),
                                             tint = eff.colors.onAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -1316,7 +1337,7 @@ internal fun detailTopBarTargetFill(
                                 ) {
                                     Icon(
                                         Icons.Default.PlayArrow,
-                                        contentDescription = "Reproducir $title",
+                                        contentDescription = uiText("search.playItem", "title" to title),
                                         tint = compactPlayInk ?: TintedPageBg,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -1820,6 +1841,32 @@ internal fun clayDockMetrics(fontScale: Float): ClayDockMetrics =
             maxLines = 1
         )
     }
+
+@Composable
+private fun NoticeHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    val colors = OpenfyTheme.colors
+    if (OpenfyTheme.style == OpenfyThemeStyle.Minimal) {
+        SnackbarHost(state, modifier) { data ->
+            Snackbar(
+                snackbarData = data,
+                modifier = Modifier
+                    .padding(12.dp)
+                    .border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalControlShape),
+                shape = MinimalControlShape,
+                containerColor = colors.surface,
+                contentColor = colors.text,
+                actionColor = colors.accent
+            )
+        }
+    } else {
+        SnackbarHost(state, modifier)
+    }
+}
+
+private val QueriesSaver = listSaver<SnapshotStateMap<String, String>, String>(
+    save = { queries -> queries.flatMap { listOf(it.key, it.value) } },
+    restore = { saved -> mutableStateMapOf<String, String>().apply { saved.chunked(2).forEach { put(it[0], it[1]) } } },
+)
 
 private data class NavRouteState(
     val tab: Int,

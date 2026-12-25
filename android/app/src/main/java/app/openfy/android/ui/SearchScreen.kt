@@ -80,7 +80,7 @@ private fun SearchField(vm: OpenfyViewModel, query: String) {
         searchText(strings, "search.youtubePlaceholder", "¿Qué quieres escuchar?"),
         Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         height = 52.dp,
-        clearLabel = "Borrar búsqueda",
+        clearLabel = uiText("search.clear"),
         onSubmit = {
             draft?.let(vm::pickSuggestion) ?: vm.submitSearch()
             draft = null
@@ -254,11 +254,11 @@ internal fun LazyListScope.searchItems(
     if(!hasResults) {
         when {
             error != null -> gutterItem("search:error") {
-                Retry(error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar") { vm.retrySearch(search.kind) }
+                Retry(error, if (bucket.expired) uiText("android.ui.refreshSearch") else uiText("common.retry")) { vm.retrySearch(search.kind) }
             }
             bucket.loading || bucket.status == SearchBucketStatus.Idle -> skeletons("search:loading")
             else -> gutterItem("search:no-results") {
-                Empty("Sin resultados","Prueba con otro título o nombre.")
+                Empty(uiText("android.ui.noResults"),uiText("android.ui.tryOther"))
             }
         }
         return
@@ -285,24 +285,18 @@ internal fun LazyListScope.searchItems(
     }
     when {
         error != null -> gutterItem("search:page-error") {
-            Retry(error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar") { vm.retrySearch(search.kind) }
+            Retry(error, if (bucket.expired) uiText("android.ui.refreshSearch") else uiText("common.retry")) { vm.retrySearch(search.kind) }
         }
         bucket.loading -> gutterItem("search:page-loading") {
             Box(Modifier.fillMaxWidth().padding(16.dp),contentAlignment=Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp).semantics {
-                    contentDescription="Cargando más resultados"
+                    contentDescription=uiText("android.ui.loadingMore")
                 },strokeWidth=2.dp)
             }
         }
         bucket.cursor == null -> gutterItem("search:page-end") {
-            val label = when (search.kind) {
-                "songs" -> "canciones"
-                "artists" -> "artistas"
-                "videos" -> "vídeos"
-                else -> "álbumes"
-            }
             Text(
-                "No hay más $label para esta búsqueda.",
+                uiText("android.ui.searchEnd"),
                 Modifier.padding(vertical = 12.dp),
                 color = OpenfyTheme.colors.textMuted,
                 style = MaterialTheme.typography.bodySmall
@@ -375,7 +369,7 @@ private fun LazyListScope.searchOverviewItems(
             swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         )
     }
-    searchOverviewStatus("songs", search.songBucket, "canciones", previewSongs.isEmpty()) { vm.retrySearch("songs") }
+    searchOverviewStatus("songs", search.songBucket, previewSongs.isEmpty()) { vm.retrySearch("songs") }
 
     gutterItem("search:all:artists-title") {
         val strings = LocalStrings.current
@@ -391,7 +385,7 @@ private fun LazyListScope.searchOverviewItems(
             Cards(previewArtists, "artist", vm::openSearchResult)
         }
     }
-    searchOverviewStatus("artists", search.artistBucket, "artistas", previewArtists.isEmpty()) { vm.retrySearch("artists") }
+    searchOverviewStatus("artists", search.artistBucket, previewArtists.isEmpty()) { vm.retrySearch("artists") }
 
     gutterItem("search:all:albums-title") {
         val strings = LocalStrings.current
@@ -407,26 +401,25 @@ private fun LazyListScope.searchOverviewItems(
             Cards(previewAlbums, "album", vm::openSearchResult, showYear = true)
         }
     }
-    searchOverviewStatus("albums", search.albumBucket, "álbumes", previewAlbums.isEmpty()) { vm.retrySearch("albums") }
+    searchOverviewStatus("albums", search.albumBucket, previewAlbums.isEmpty()) { vm.retrySearch("albums") }
 }
 
 private fun <T> LazyListScope.searchOverviewStatus(
     kind: String,
     bucket: SearchBucket<T>,
-    pluralLabel: String,
     empty: Boolean,
     onRetry: () -> Unit,
 ) {
     when {
         bucket.status == SearchBucketStatus.Idle || bucket.loading -> gutterItem("search:all:$kind-status") {
-            SearchLoadingNote("Buscando $pluralLabel…")
+            SearchLoadingNote(uiText("common.searching"))
         }
         bucket.error != null -> gutterItem("search:all:$kind-status") {
-            Retry(bucket.error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar", onRetry)
+            Retry(bucket.error, if (bucket.expired) uiText("android.ui.refreshSearch") else uiText("common.retry"), onRetry)
         }
         empty -> gutterItem("search:all:$kind-status") {
             Text(
-                "No hay $pluralLabel que coincidan. Prueba con otro título o artista.",
+                uiText("android.ui.searchNone"),
                 color = OpenfyTheme.colors.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -524,7 +517,7 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                val cardSemantic = "${if (kind == "artist") "Artista" else "Álbum"}: $name"
+                val cardSemantic = "${uiText(if (kind == "artist") "common.artist" else "common.album")}: $name"
                 if (isMinimal) {
                     Column(
                         Modifier.weight(1f).padding(bottom = 16.dp)
@@ -616,7 +609,7 @@ private fun FeaturedCard(
                     .clickable(
                         interactionSource = null,
                         indication = minimalPressIndication(MinimalPanelShape),
-                        onClickLabel = "Abrir ${featured.title}",
+                        onClickLabel = uiText("android.ui.open", "title" to featured.title),
                         role = Role.Button,
                         onClick = onClick
                     )
@@ -656,7 +649,7 @@ private fun FeaturedCard(
                             role = Role.Button,
                             onClick = onPlay
                         )
-                        .semantics { contentDescription = "Reproducir ${featured.title}" },
+                        .semantics { contentDescription = uiText("search.playItem", "title" to featured.title) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -718,7 +711,7 @@ private fun FeaturedCard(
 
     Box(
         cardModifier
-            .clickable(onClickLabel = "Abrir ${featured.title}", role = Role.Button, onClick = onClick)
+            .clickable(onClickLabel = uiText("android.ui.open", "title" to featured.title), role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${featured.subtitle}: ${featured.title}"
             }
@@ -765,7 +758,7 @@ private fun FeaturedCard(
                                 focusable = true
                             )
                             .clickable(role = Role.Button, onClick = onPlay)
-                            .semantics { contentDescription = "Reproducir ${featured.title}" },
+                            .semantics { contentDescription = uiText("search.playItem", "title" to featured.title) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -783,7 +776,7 @@ private fun FeaturedCard(
                         modifier = Modifier
                             .size(56.dp)
                             .background(playBg, CircleShape)
-                            .semantics { contentDescription = "Reproducir ${featured.title}" }
+                            .semantics { contentDescription = uiText("search.playItem", "title" to featured.title) }
                     ) {
                         Icon(
                             Icons.Default.PlayArrow,

@@ -1,4 +1,4 @@
-import type { LibraryItem, SavedYouTubeSong, Track } from '../types/music'
+import type { LibraryItem, SavedAlbum, SavedYouTubeSong, Track } from '../types/music'
 import { describePlayback } from './playback'
 
 export function collectionMap(tracks: Track[], saved: SavedYouTubeSong[] = []) {
@@ -15,4 +15,13 @@ export function collectionMap(tracks: Track[], saved: SavedYouTubeSong[] = []) {
     items.set(item.id, item)
   }
   return items
+}
+
+/** Songs of a saved album as library items; the ones that are not in the library carry no favorite or download. */
+export function savedAlbumItems(album: SavedAlbum, collection: Map<string, LibraryItem>): LibraryItem[] {
+  return album.songs.map(song => {
+    const entry = { source: 'youtube' as const, song }
+    return collection.get(`youtube:${song.videoId}`)
+      ?? { ...describePlayback(entry, new Map())!, entry, addedAt: album.savedAt, albumId: album.id, genres: song.genres || [] }
+  })
 }

@@ -239,8 +239,12 @@ public sealed partial class MainWindow
             {
                 var localAlbums = model.Library.Tracks.ToDictionary(track => track.Id, track => track.AlbumId);
                 var albums = model.Songs.GroupBy(row => row.Entry.Source == "local" ? localAlbums.GetValueOrDefault(row.Key, row.Key) : MainViewModel.SavedAlbumKey(row.Entry.Song!)).ToArray();
-                results.Children.Add(CatalogCards(albums.Select(album => new CatalogTile(album.First().Album, album.First().Artist, album.FirstOrDefault(track => track.Artwork != null)?.Artwork, () => LocalAlbum(album.Key)))));
-                if (albums.Length == 0) results.Children.Add(CatalogEmptyState("music", "No hay álbumes aquí todavía.", "Importa tus archivos o prueba con otra búsqueda."));
+                var saved = (model.Library.SavedAlbums ?? []).Select(album => (album.Id, Videos: album.Songs.Select(song => song.VideoId).ToHashSet())).ToArray();
+                albums = albums.Where(group => !saved.Any(album => SavedAlbums.CoversGroup(album.Id, album.Videos, group.Select(row => row.Entry)))).ToArray();
+                var whole = model.VisibleSavedAlbums();
+                results.Children.Add(CatalogCards(whole.Select(album => new CatalogTile(album.Title, string.Join(", ", album.Artists.Select(artist => artist.Name)), album.Artwork,
+                    () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)))).Concat(albums.Select(album => new CatalogTile(album.First().Album, album.First().Artist, album.FirstOrDefault(track => track.Artwork != null)?.Artwork, () => LocalAlbum(album.Key))))));
+                if (albums.Length + whole.Length == 0) results.Children.Add(CatalogEmptyState("music", "No hay álbumes aquí todavía.", "Importa tus archivos o prueba con otra búsqueda."));
             }
             else if (libraryTab == "artists")
             {
@@ -373,6 +377,12 @@ public sealed partial class MainWindow
             StyleAlbumButton(download);
             actions.Children.Add(download);
         }
+        if (model.CanSaveAlbum)
+        {
+            var save = Ui.AsyncButton(I18n.T(model.AlbumSaved ? "collection.removeFromLibrary" : "collection.saveToLibrary"), model, model.ToggleSavedAlbumAsync);
+            StyleAlbumButton(save);
+            actions.Children.Add(save);
+        }
         var options = Ui.IconButton("more", I18n.T("collection.albumOptions"), () => { }, 48);
         StyleAlbumButton(options);
         options.Padding = new(0);
@@ -440,6 +450,7 @@ public sealed partial class MainWindow
             toggle.Click += (_, _) => _ = model.RunAsync(model.ToggleCollectionDownloadAsync);
             menu.Items.Add(toggle);
         }
+        if (model.CanSaveAlbum) Item(model.AlbumSaved ? "collection.removeFromLibrary" : "collection.saveToLibrary", model.ToggleSavedAlbumAsync);
         if (!string.IsNullOrWhiteSpace(model.CatalogAlbumDescription?.Text))
             Item("collection.aboutAlbum", () => ShowAlbumDescriptionAsync(title, trigger));
         return menu;

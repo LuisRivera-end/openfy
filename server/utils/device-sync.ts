@@ -6,6 +6,7 @@ import { libraryConnection } from '../database'
 import { notifyDesktop } from './desktop-events'
 import { closeSyncEventStreams } from './sync-events'
 import { bumpListeningGeneration, ingestListeningDetailed, wireListeningSessionSchema } from './telemetry'
+import { exchangeSavedAlbums } from './saved-albums'
 import { getStandaloneSyncState, readExistingSyncIdentity } from './sync-lan'
 import { translate } from '../../shared/utils/locale'
 import { listeningDay } from '../../shared/utils/telemetry'
@@ -505,6 +506,8 @@ export interface ExchangeSyncOptions {
   preferences?: SyncPreferences
   telemetryCursor?: number
   sessions?: unknown[]
+  savedAlbums?: unknown[]
+  savedAlbumsCursor?: number
 }
 
 export function exchangeSync(
@@ -641,6 +644,14 @@ export function exchangeSync(
     libraryChanged = operations.length > 0
   }
 
+  // Saved albums travel apart from the journal: older apps reject operation kinds they do not know.
+  let savedAlbums: SyncExchange['savedAlbums']
+  if (preferences.syncLibrary && options.savedAlbumsCursor !== undefined) {
+    const result = exchangeSavedAlbums(options.savedAlbums ?? [], options.savedAlbumsCursor)
+    savedAlbums = result.exchange
+    libraryChanged ||= result.applied > 0
+  }
+
   if (libraryChanged) notifyDesktop('libraryChanged')
 
   // 3) Telemetry sync (validate and ingest session by session so invalid entries never abort library or batch).
@@ -726,5 +737,5 @@ export function exchangeSync(
   }
 
   if (telemetryApplied > 0) notifyDesktop('telemetryChanged')
-  return { acknowledgements, changes, cursor: nextCursor, hasMore, preferences, telemetry }
+  return { acknowledgements, changes, cursor: nextCursor, hasMore, preferences, telemetry, ...(savedAlbums ? { savedAlbums } : {}) }
 }

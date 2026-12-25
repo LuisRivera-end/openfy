@@ -26,6 +26,9 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
     const libRow = page.locator('.settings-category-row', { hasText: 'Tu biblioteca personal' })
     const eqRow = page.locator('.settings-category-row', { hasText: 'Ecualizador' })
 
+    await expect(persRow.locator('.settings-category-icon svg')).toBeVisible()
+    await expect(libRow.locator('.settings-category-icon svg')).toBeVisible()
+    await expect(eqRow.locator('.settings-category-icon svg')).toBeVisible()
     await expect(persRow.locator('.settings-category-summary')).toHaveText('Clásico · Sistema')
     await expect(libRow.locator('.settings-category-summary')).toHaveText('Conectado')
     await expect(libRow.locator('.settings-category-summary')).toHaveClass(/is-accent/)
@@ -117,12 +120,13 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
 
     await languageTab.click()
     await expect(page).toHaveURL(/\/settings\/personalization\?tab=language$/)
-    await expect(page.getByRole('combobox', { name: 'Idioma' })).toBeVisible()
+    await expect(page.locator('.theme-live-preview')).toBeVisible()
+    await expect(page.getByRole('radiogroup', { name: 'Idioma' })).toBeVisible()
 
     // Reloading preserves the selected tab.
     await page.reload()
     await expect(tabs.getByRole('tab', { name: 'Idioma' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('combobox', { name: 'Idioma' })).toBeVisible()
+    await expect(page.getByRole('radiogroup', { name: 'Idioma' })).toBeVisible()
 
     // Back returns straight to /settings Hub because tabs use router.replace.
     await page.locator('.settings-detail-bar .detail-back').click()

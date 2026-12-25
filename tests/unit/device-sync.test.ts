@@ -96,7 +96,7 @@ afterAll(async () => {
 })
 
 describe('Android private synchronization', () => {
-  it('migrates additively to schema 11 and pairs without OPENFY_ORIGIN', () => {
+  it('migrates additively to schema 13 and pairs without OPENFY_ORIGIN', () => {
     expect(librarySchema()).toBe(13)
 
     process.env.OPENFY_SYNC_LAN = 'off'

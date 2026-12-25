@@ -2283,6 +2283,30 @@
   padding: 8px;
 }
 
+:root[data-theme="clay"][data-mode] .settings-choice-chip {
+  background-color: var(--surface);
+  border-color: transparent;
+  box-shadow: var(--lc-molded-light);
+}
+
+:root[data-theme="clay"][data-mode] .settings-choice-chip.is-selected {
+  background-color: var(--clay-well);
+  border-color: var(--accent);
+  color: var(--text-strong);
+  box-shadow: var(--lc-pressed);
+}
+
+:root[data-theme="clay"][data-mode] .theme-live-preview-player,
+:root[data-theme="clay"][data-mode] .theme-live-preview-dock {
+  background-color: var(--surface);
+  box-shadow: var(--lc-molded-light);
+}
+
+:root[data-theme="clay"][data-mode] .theme-live-preview-tab.is-active {
+  background-color: var(--clay-well);
+  color: var(--accent);
+}
+
 :root[data-theme="clay"][data-mode] .settings-category-row {
   border-radius: var(--clay-radius-control);
   transition: transform var(--lc-dur-fast) var(--lc-ease), box-shadow var(--lc-dur-fast) var(--lc-ease), background-color var(--lc-dur-fast) var(--lc-ease);

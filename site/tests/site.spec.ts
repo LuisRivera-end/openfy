@@ -24,7 +24,7 @@ test('Spanish page renders the hero and links to English', async ({ page }) => {
   await expect(page.locator('#footer')).toContainText('Android e iOS bajo GPLv3 · Resto bajo MIT')
   await expect(page.locator('#hero-title')).toContainText('Toda tu música')
   await expect(page.locator('.nav-lang')).toHaveAttribute('href', './en/')
-  for (const id of ['features', 'library', 'lyrics', 'offline', 'big-picture', 'privacy', 'how', 'download', 'faq', 'news']) await expect(page.locator(`#${id}`)).toHaveCount(1)
+  for (const id of ['features', 'library', 'lyrics', 'offline', 'car', 'big-picture', 'more', 'privacy', 'how', 'download', 'faq', 'news']) await expect(page.locator(`#${id}`)).toHaveCount(1)
 })
 
 test('English page uses the English dictionary', async ({ page }) => {
@@ -54,6 +54,59 @@ test('download buttons fall back to the releases page when GitHub is unreachable
   const download = page.locator('#download')
   await expect(download.locator('a[href="https://github.com/LuisRivera-end/openfy/releases/latest"]')).toHaveCount(3)
   await expect(download).toContainText('No se pudo conectar con GitHub')
+})
+
+test('download cards never clip their buttons or text', async ({ page }) => {
+  test.skip(test.info().project.name !== 'chromium')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await mockRelease(page)
+  for (const path of ['/', '/en/']) {
+    for (const width of [320, 375, 767, 768, 900, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(path)
+      await expect(page.locator('#download')).toContainText('9.8.7')
+      const clipped = await page.locator('.download-card').evaluateAll(cards => cards.flatMap(card => {
+        const edge = card.getBoundingClientRect().right
+        return [...card.querySelectorAll('*')].filter(child => child.getBoundingClientRect().right > edge).map(child => child.className)
+      }))
+      expect(clipped, `${path} at ${width}px`).toEqual([])
+    }
+  }
+})
+
+test('features the public release lacks are tagged as next version', async ({ page }) => {
+  await page.route(API, route => route.fulfill({ json: { ...release, tag_name: 'v0.9.0-build.1' } }))
+  await page.goto('/')
+  const card = (name: string) => page.locator('.more-card', { hasText: name })
+  // The cards appear when their grid scrolls into view.
+  await page.locator('#car .more-grid').evaluate(grid => grid.scrollIntoView({ block: 'center' }))
+  await expect(card('Android Auto').locator('.since')).toBeVisible()
+  await expect(card('Android Auto').locator('.since')).toHaveText('Próxima versión')
+  await expect(card('Ecualizador').locator('.since')).toHaveCount(0)
+})
+
+test('no next-version tags once the release includes everything', async ({ page }) => {
+  await mockRelease(page)
+  await page.goto('/')
+  await expect(page.locator('#download')).toContainText('9.8.7')
+  await expect(page.locator('.since:not([hidden])')).toHaveCount(0)
+})
+
+test('the menu opens the section links on small screens', async ({ page }) => {
+  await mockRelease(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  const menu = page.locator('.nav-menu'), links = page.locator('.nav-links')
+  await expect(links).toBeHidden()
+  await menu.click()
+  await expect(menu).toHaveAttribute('aria-expanded', 'true')
+  await expect(links).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(links).toBeHidden()
+  await menu.click()
+  await links.locator('a[href="#car"]').click()
+  await expect(links).toBeHidden()
+  await expect(page.locator('#car-title')).toBeInViewport()
 })
 
 test('reduced motion shows every sequence step without pinning', async ({ page }) => {
@@ -160,7 +213,7 @@ test('FAQ section renders items and accordion opens on click', async ({ page }) 
   await expect(faq).toHaveCount(1)
 
   const items = faq.locator('.faq-item')
-  await expect(items).toHaveCount(8)
+  await expect(items).toHaveCount(10)
 
   await faq.scrollIntoViewIfNeeded()
   await expect(faq.locator('#faq-title')).toBeVisible()

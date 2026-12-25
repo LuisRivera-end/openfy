@@ -76,11 +76,12 @@ struct DownloadsView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
 
     @State private var usedBytes: Int64 = 0
 
+    @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
     @State private var updateError: String?
-    @State private var menuEntry: Entry?
 
     private var maintainedPlaylists: [PlaylistRecord] {
         library.playlists.filter(\.keepDownloaded)
@@ -123,14 +124,6 @@ struct DownloadsView: View {
             Button("Aceptar", role: .cancel) {}
         } message: {
             Text(updateError ?? "")
-        }
-        .sheet(item: $menuEntry) { entry in
-            OpenfySheetMenu(
-                header: OpenfySheetMenuHeader(title: entry.song.title),
-                items: library.downloads[entry.id].map { downloadMenuItems(for: $0) } ?? []
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.hidden)
         }
         .modifier(DownloadStorageUsage(bytes: $usedBytes, active: isActive))
         .task(id: listVersion) {
@@ -212,32 +205,24 @@ struct DownloadsView: View {
                             playReady(startingAt: entry)
                         }
 
-                        HStack {
-                            if entry.record.downloadState != .ready {
-                                downloadStatusBanner(for: entry.record)
-                            }
-                            Spacer(minLength: 0)
-                            Button {
-                                menuEntry = entry
-                            } label: {
-                                Image(systemName: "arrow.down.circle")
-                                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(colors.text)
-                            .accessibilityLabel("Opciones de descarga de \(entry.song.title)")
+                        if entry.record.downloadState != .ready {
+                            downloadStatusBanner(for: entry.record)
                         }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(colors.line)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            downloads.remove(entry.record.id)
+                        // Without the destructive role, List keeps the row until the user confirms.
+                        Button {
+                            requestDownloadRemoval(entry.record.id)
                         } label: {
-                            Label("Quitar", systemImage: "trash")
+                            Label(
+                                LocalizedStringKey(DownloadRemoval.title(for: entry.record.downloadState)),
+                                systemImage: "trash"
+                            )
                         }
+                        .tint(colors.danger)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         leadingSwipeAction(for: entry.record)
@@ -253,26 +238,35 @@ struct DownloadsView: View {
     @ViewBuilder
     private var queueControls: some View {
         let states = snapshot.states
-        if states.contains(.queued) || states.contains(.downloading) {
-            queueAction("Pausar todo", icon: "pause.circle") { downloads.pauseAll() }
-        }
-        if states.contains(.paused) {
-            queueAction("Reanudar todo", icon: "play.circle") { downloads.resumeAll() }
-        }
-        if states.contains(.error) {
-            queueAction("Reintentar fallidas", icon: "arrow.clockwise") { downloads.retryFailed() }
+        let canPause = states.contains(.queued) || states.contains(.downloading)
+        if canPause || states.contains(.paused) || states.contains(.error) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    if canPause {
+                        queueAction("Pausar todo", icon: "pause.circle") { downloads.pauseAll() }
+                    }
+                    if states.contains(.paused) {
+                        queueAction("Reanudar todo", icon: "play.circle") { downloads.resumeAll() }
+                    }
+                    if states.contains(.error) {
+                        queueAction("Reintentar fallidas", icon: "arrow.clockwise") { downloads.retryFailed() }
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .padding(.vertical, Theme.Spacing.xxs)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
     private func queueAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .foregroundStyle(colors.accentText)
-        .listRowBackground(colors.surface)
-        .accessibilityLabel(title)
+        OpenfyPill(
+            AppearancePreferences.localized(title, locale: locale), systemImage: icon, action: action
+        )
+        .fixedSize()
     }
 
     private func maintainedRow(_ title: String, action: @escaping () -> Void) -> some View {
@@ -341,33 +335,6 @@ struct DownloadsView: View {
         .buttonStyle(AccentPillButtonStyle())
         .layoutPriority(1)
         .accessibilityLabel("Reproducir descargas")
-    }
-
-    private func downloadMenuItems(for record: DownloadRecord) -> [OpenfySheetMenuItem] {
-        var items: [OpenfySheetMenuItem] = []
-        switch record.downloadState {
-        case .queued, .downloading:
-            items.append(OpenfySheetMenuItem(title: "Pausar", systemImage: "pause.circle") {
-                downloads.pause(record.id)
-            })
-        case .paused:
-            items.append(OpenfySheetMenuItem(title: "Reanudar", systemImage: "play.circle") {
-                downloads.resume(record.id)
-            })
-        case .error:
-            items.append(OpenfySheetMenuItem(title: "Reintentar", systemImage: "arrow.clockwise") {
-                downloads.retry(record.id)
-            })
-        case .ready, .verifying, .removing, .removed:
-            break
-        }
-        items.append(OpenfySheetMenuItem(
-            title: "Quitar descarga", systemImage: "trash", role: .destructive,
-            isDisabled: record.downloadState == .removing || record.downloadState == .removed
-        ) {
-            downloads.remove(record.id)
-        })
-        return items
     }
 
     @ViewBuilder
@@ -474,8 +441,6 @@ struct DownloadsView: View {
         guard entry.record.downloadState == .ready else {
             if let track = entry.song.track {
                 playback.play([track], startAt: 0)
-            } else {
-                menuEntry = entry
             }
             return
         }

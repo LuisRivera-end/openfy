@@ -333,7 +333,7 @@ internal fun MobileBigPicture(
                     Box(Modifier.fillMaxWidth()) {
                         ActionIcon(
                             Icons.Default.FullscreenExit,
-                            "Salir de Big Picture",
+                            uiText("player.exitBigPicture"),
                             tint = PlayerText,
                             modifier = Modifier.align(Alignment.CenterStart),
                             action = exit,
@@ -387,8 +387,8 @@ internal fun MobileBigPicture(
                                     )
                                 }
                             }
-                            ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", tint = PlayerText, action = queue)
-                            ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
+                            ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, uiText("player.queue"), tint = PlayerText, action = queue)
+                            ActionIcon(Icons.Default.MoreVert, uiText("player.songOptions"), tint = PlayerText, action = actions)
                         }
                     }
                 }
@@ -712,9 +712,9 @@ private fun PictureCountdownText(
         derivedStateOf {
             val remaining = (duration - positionState.value).takeIf { duration > 0 && it in 0..PreviewMillis }
             when {
-                buffering || remaining == null || remaining == 0L -> "Preparando reproducción…"
-                !playing -> "En pausa · ${(remaining + 999) / 1000} s"
-                else -> "Empieza en ${(remaining + 999) / 1000} s"
+                buffering || remaining == null || remaining == 0L -> uiText("android.ui.preparingPlayback")
+                !playing -> "${uiText("player.pausedStatus")} · ${(remaining + 999) / 1000} s"
+                else -> uiText("android.ui.startsIn", "seconds" to (remaining + 999) / 1000)
             }
         }
     }
@@ -747,7 +747,7 @@ private fun PictureNextCard(
             Cover(song.artwork, Modifier.size(coverSize).clip(RoundedCornerShape(6.dp))
                 .onGloballyPositioned { position(it.boundsInRoot()) }, sizePx = 128, background = PlayerSurface)
             Column(Modifier.weight(1f)) {
-                Text("A continuación", color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 12.sp)
+                Text(uiText("player.upNext"), color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 12.sp)
                 Text(song.title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = PlayerText, fontSize = 13.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

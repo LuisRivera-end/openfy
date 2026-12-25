@@ -439,7 +439,7 @@ struct ArtistDetailPage: View {
                 systemImage: "text.insert"
             ) {
                 recordRecentContext()
-                playback.playNext(model.songs.map(Track.init(song:)))
+                playback.userPlayNext(model.songs.map(Track.init(song:)))
             })
 
             items.append(OpenfySheetMenuItem(
@@ -448,7 +448,7 @@ struct ArtistDetailPage: View {
                 systemImage: "text.append"
             ) {
                 recordRecentContext()
-                playback.addToQueue(model.songs.map(Track.init(song:)))
+                playback.userAddToQueue(model.songs.map(Track.init(song:)))
             })
         }
 

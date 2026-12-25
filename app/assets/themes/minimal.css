@@ -2660,6 +2660,16 @@
   border-radius: var(--lm-radius-control);
 }
 
+:root[data-theme="minimal"] .settings-panel {
+  background-color: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 14px 0 18px;
+  margin-bottom: 14px;
+  box-shadow: none;
+}
+
 :root[data-theme="minimal"] .settings-panel.settings-hub-card {
   background-color: transparent;
   border: 1px solid var(--line);
@@ -2668,6 +2678,48 @@
   margin-top: 20px;
   overflow: hidden;
   box-shadow: none;
+}
+
+:root[data-theme="minimal"] .settings-choice-chip {
+  border-radius: var(--lm-radius-control);
+  background-color: var(--surface);
+  border-color: var(--glass-border);
+  color: var(--text);
+}
+
+:root[data-theme="minimal"] .settings-choice-chip.is-selected {
+  background-color: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+
+:root[data-theme="minimal"] .theme-live-preview-frame {
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="minimal"] .theme-live-preview-player,
+:root[data-theme="minimal"] .theme-live-preview-dock {
+  border-radius: var(--lm-radius-control);
+  background: var(--surface);
+}
+
+:root[data-theme="minimal"] .theme-live-preview-tab {
+  border-radius: 0;
+}
+
+:root[data-theme="minimal"] .theme-live-preview-tab.is-active {
+  background: transparent;
+  color: var(--text);
+}
+
+:root[data-theme="minimal"] .theme-live-preview-tab.is-active::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 18%;
+  right: 18%;
+  height: 2px;
+  background: var(--accent);
 }
 
 :root[data-theme="minimal"] .settings-category-row {

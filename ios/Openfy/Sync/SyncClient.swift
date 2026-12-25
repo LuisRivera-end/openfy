@@ -33,6 +33,10 @@ protocol SyncStore: Sendable {
     func resetSentSessions() async
     func clearPendingOperations() async
     func resetAndSeedLibrary() async
+    func savedAlbumsCursor() async -> Int64
+    func pendingSavedAlbums(limit: Int) async -> [SavedAlbumWire]
+    /// Returns whether another exchange is needed.
+    func applySavedAlbums(_ exchange: SyncSavedAlbumsExchange) async -> Bool
 }
 
 extension SyncStore {
@@ -83,6 +87,9 @@ extension SyncStore {
     func resetSentSessions() async {}
     func clearPendingOperations() async {}
     func resetAndSeedLibrary() async {}
+    func savedAlbumsCursor() async -> Int64 { 0 }
+    func pendingSavedAlbums(limit: Int) async -> [SavedAlbumWire] { [] }
+    func applySavedAlbums(_ exchange: SyncSavedAlbumsExchange) async -> Bool { false }
 }
 
 /// Persisted state of the active LAN link with Openfy on Windows.
@@ -506,6 +513,8 @@ actor SyncClient {
                 ? Array((await store.pendingSessions(limit: SyncProtocol.maxSessionsPerExchange)).prefix(SyncProtocol.maxSessionsPerExchange))
                 : []
             let listeningDeviceId = await store.listeningDeviceId()
+            let savedAlbums = currentPrefs.syncLibrary ? await store.pendingSavedAlbums(limit: SavedAlbums.batch) : nil
+            let savedAlbumsCursor = currentPrefs.syncLibrary ? await store.savedAlbumsCursor() : nil
 
             try Task.checkCancellation()
             guard linkGeneration == generation else { break }
@@ -517,7 +526,9 @@ actor SyncClient {
                 listeningDeviceId: listeningDeviceId,
                 preferences: currentPrefs,
                 telemetryCursor: link.telemetryCursor,
-                sessions: sendTelemetry ? pendingSessions : nil
+                sessions: sendTelemetry ? pendingSessions : nil,
+                savedAlbums: savedAlbums,
+                savedAlbumsCursor: savedAlbumsCursor
             )
 
             pinned.delegate.resetVerificationState()
@@ -565,6 +576,7 @@ actor SyncClient {
 
             let libraryReenabled = !prevPrefs.syncLibrary && mergedPrefs.syncLibrary
             var nextCursor = link.cursor
+            var moreSavedAlbums = false
             if !mergedPrefs.syncLibrary {
                 guard isActiveGeneration(generation) else { break }
                 await store.clearPendingOperations()
@@ -582,6 +594,10 @@ actor SyncClient {
                     guard isActiveGeneration(generation) else { break }
                     await store.apply(response.changes)
                     totalAppliedChanges += response.changes.count
+                }
+                if let exchange = response.savedAlbums {
+                    guard isActiveGeneration(generation) else { break }
+                    moreSavedAlbums = await store.applySavedAlbums(exchange)
                 }
                 nextCursor = response.cursor
             }
@@ -635,7 +651,7 @@ actor SyncClient {
                 moreTelPending = false
             }
 
-            hasMore = libHasMore || telHasMore || moreLibPending || moreTelPending || libraryReenabled
+            hasMore = libHasMore || moreSavedAlbums || telHasMore || moreLibPending || moreTelPending || libraryReenabled
         } while hasMore
 
         return SyncResult(

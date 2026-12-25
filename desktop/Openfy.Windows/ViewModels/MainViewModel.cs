@@ -572,9 +572,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         {
             var album = offline != null ? new AlbumDetail(id, offline.Title, remembered?.Artists ?? [], offline.Artwork, remembered?.Year,
                 offline.Entries.Where(entry => entry.Song != null).Select(entry => entry.Song!).ToArray(), remembered?.Description)
-                : remembered ?? await Api.GetAsync<AlbumDetail>("api/music/albums/" + Uri.EscapeDataString(id), cancellation);
+                : remembered ?? await FetchAlbumAsync(id, cancellation);
             if (own != contentGeneration) return;
-            if (remembered == null && offline == null) RememberPage(albumPages, id, album);
+            catalogAlbum = album;
             page = "album"; catalogId = id; Heading = album.Title; CatalogArtwork = album.Artwork; CatalogKind = ""; nextCursor = null;
             CatalogAlbumArtists = album.Artists.Length > 0 ? album.Artists : AlbumTrackArtists(album.Songs.FirstOrDefault());
             CatalogAlbumYear = album.Year;
@@ -587,6 +587,38 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
         finally { FinishContentNavigation(own); }
+    }
+    private AlbumDetail? catalogAlbum;
+    /// <summary>A saved album opens with its stored tracks when YouTube Music cannot answer.</summary>
+    private async Task<AlbumDetail> FetchAlbumAsync(string id, CancellationToken cancellation)
+    {
+        var saved = Library.SavedAlbums?.Find(album => album.Id == id);
+        var stored = saved == null ? null : new AlbumDetail(saved.Id, saved.Title, saved.Artists, saved.Artwork, saved.Year, saved.Songs);
+        if (stored != null && !InternetAvailable) return stored;
+        try
+        {
+            var album = await Api.GetAsync<AlbumDetail>("api/music/albums/" + Uri.EscapeDataString(id), cancellation);
+            RememberPage(albumPages, id, album);
+            return album;
+        }
+        catch (Exception) when (stored != null && !cancellation.IsCancellationRequested) { return stored; }
+    }
+    public bool CanSaveAlbum => page == "album" && catalogAlbum?.Id == catalogId && (AlbumSaved || catalogAlbum?.Songs.Length > 0);
+    public bool AlbumSaved => page == "album" && Library.SavedAlbums?.Exists(album => album.Id == catalogId) == true;
+    /// <summary>Keeps the whole album in the library; it neither downloads audio nor adds loose songs.</summary>
+    public async Task ToggleSavedAlbumAsync()
+    {
+        if (!CanSaveAlbum || catalogAlbum is not { } album) return;
+        string path = "api/music/saved-albums/" + Uri.EscapeDataString(album.Id);
+        if (AlbumSaved) await Api.SendAsync<JsonElement>(path, HttpMethod.Delete);
+        else await Api.SendAsync<SavedAlbum>(path, HttpMethod.Put, new { album.Title, album.Artists, album.Artwork, album.Year, album.Songs });
+        await RefreshAsync(); ContentChanged?.Invoke();
+    }
+    /// <summary>Saved albums with at least one song that passes the filters of the open library view.</summary>
+    public SavedAlbum[] VisibleSavedAlbums()
+    {
+        var filters = Filters with { Query = libraryFilter, Sort = "default" };
+        return SavedAlbums.NewestFirst(Library.SavedAlbums ?? []).Where(album => ApplyFilters(album.Songs.Select(song => Describe(new("youtube", Song: song))), filters).Any()).ToArray();
     }
     public async Task MoreAsync() { if (page == "search" && nextCursor != null) await SearchAsync(true); else if (page == "artist" && (!artistSongsStarted || nextCursor != null)) await ArtistSongsAsync(); }
     private void SaveSearch() { if (page == "search" && Songs.Count + Artists.Count + Albums.Count + Videos.Count > 0) { SearchLeaving?.Invoke(); savedSearch = new(Query, Songs.ToArray(), Artists.ToArray(), Albums.ToArray(), nextCursor, artistCursor, albumCursor, Videos.ToArray(), videoCursor); } }
@@ -623,6 +655,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         var rows = (collection ?? [song]).ToArray();
         return StartCollectionAsync(rows, Math.Max(0, Array.IndexOf(rows, song)), false, context);
     }
+    public Task PlayOrToggleAsync(SongRow song, IEnumerable<SongRow>? collection = null, ListeningContext? context = null) =>
+        !VideoMode && Current?.Key == song.Key ? ToggleAsync() : PlayAsync(song, collection, context);
     public Task PlayCollectionAsync(IEnumerable<SongRow> collection, bool shuffled = false, ListeningContext? context = null) => StartCollectionAsync(collection.ToArray(), 0, shuffled, context);
     private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context, bool asVideos = false)
     {

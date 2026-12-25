@@ -46,8 +46,11 @@ final class DetailModel: ObservableObject {
 
     private let catalog: Catalog
     private var artistSongsCursor: String?
+    /// A saved album opens with its stored tracks when YouTube Music cannot answer.
+    private let storedAlbum: @MainActor (String) -> YouTubeAlbumDetail?
 
-    init(target: Target, catalog: Catalog) {
+    init(target: Target, catalog: Catalog, storedAlbum: @escaping @MainActor (String) -> YouTubeAlbumDetail? = { _ in nil }) {
+        self.storedAlbum = storedAlbum
         self.target = target
         self.catalog = catalog
         switch target {
@@ -90,7 +93,13 @@ final class DetailModel: ObservableObject {
         do {
             switch target {
             case let .album(id, _):
-                let album = try await catalog.album(id)
+                let album: YouTubeAlbumDetail
+                do {
+                    album = try await catalog.album(id)
+                } catch {
+                    guard !Task.isCancelled, let stored = storedAlbum(id) else { throw error }
+                    album = stored
+                }
                 title = album.title
                 albumArtists = album.artists
                 albumYear = album.year

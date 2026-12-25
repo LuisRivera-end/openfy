@@ -475,7 +475,7 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
             if (args.PropertyName == nameof(model.Error)) { error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible; retryPlayback.Visibility = model.CanRetryPlayback ? Visibility.Visible : Visibility.Collapsed; }
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
-            if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && (AlbumSurfacePage || Ui.IsClay || Ui.IsMinimal)) ApplyPageTrackStyle();
+            if (args.PropertyName is nameof(model.Current) or nameof(model.Playing)) ApplyPageTrackStyle();
         };
         Action lyricsChanged = () => {
             if (!lyricsVisible) return;
@@ -1279,8 +1279,14 @@ public sealed partial class MainWindow
             void TintAction()
             {
                 bool fav = favorite && model.Library.IsFavorite(song.Entry);
-                if (favorite) Ui.SetActive(button, fav,
-                    Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage) : null);
+                if (favorite)
+                {
+                    Ui.SetActive(button, fav,
+                        Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage) : null);
+                    string favLabel = (fav ? "Quitar de favoritos: " : "Añadir a favoritos: ") + song.Title;
+                    AutomationProperties.SetName(button, favLabel);
+                    ToolTipService.SetToolTip(button, favLabel);
+                }
                 if (button.Content is FrameworkElement icon) {
                     if (ArtistSurfacePage && (!Ui.IsClay || !fav)) Ui.Tint(icon, artistTrackText);
                     else if (AlbumSurfacePage && !fav) Ui.Tint(icon, albumMuted);
@@ -1288,8 +1294,16 @@ public sealed partial class MainWindow
             }
             TintAction();
             if (Ui.IsClay) RegisterClayTintRepaint(button, TintAction);
-            AutomationProperties.SetName(button, favorite ? "Marcar favorito: " + song.Title : "Opciones de " + song.Title); ToolTipService.SetToolTip(button, favorite ? "Favorito" : "Opciones");
-            RoutedEventHandler handler = (_, _) => { if (favorite) _ = model.RunAsync(async () => { await model.FavoriteAsync(song); TintAction(); }); else SongMenu(song).ShowAt(button); }; button.Click += handler; Ui.OnRelease(button, () => button.Click -= handler);
+            if (!favorite) { AutomationProperties.SetName(button, "Opciones de " + song.Title); ToolTipService.SetToolTip(button, "Opciones"); }
+            RoutedEventHandler handler = (_, _) => { if (favorite) _ = model.RunAsync(async () => { await model.FavoriteAsync(song); TintAction(); }); else SongMenu(song).ShowAt(button); };
+            button.Click += handler;
+            if (favorite)
+            {
+                System.ComponentModel.PropertyChangedEventHandler libChanged = (_, e) => { if (e.PropertyName == nameof(model.Library)) TintAction(); };
+                model.PropertyChanged += libChanged;
+                Ui.OnRelease(button, () => { button.Click -= handler; model.PropertyChanged -= libChanged; });
+            }
+            else Ui.OnRelease(button, () => button.Click -= handler);
         }
         if (AlbumSurfacePage) StyleAlbumTrackState(args.ItemContainer, template);
         Appearance.Apply(template);

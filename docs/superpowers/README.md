@@ -19,6 +19,7 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-11-26-lila-minimal-design.md](specs/2026-11-26-lila-minimal-design.md) | General · Temas (0.7.4) | Web/PWA, Windows, Android | Implementada (0.7.4, Puerta 2 aprobada) | Lote 3 Lila Minimal: minimalismo de líneas finas, plano y opaco (`surface: "minimal"`) en claro y oscuro |
 | [2026-12-08-big-picture-video-memoria-y-cola.md](specs/2026-12-08-big-picture-video-memoria-y-cola.md) | Sistema y Plataformas · Big Picture Vídeo | Compartido, Web/PWA, Windows, Android | Implementado (pendiente iPhone físico y confirmación del propietario) | Fuga de memoria en Big Picture Vídeo (Windows), cola «Resolver visibles» (`queueCard`), letras, telemetría y parpadeo en PWA |
 | [2026-12-24-automix-fundamentos-design.md](specs/2026-12-24-automix-fundamentos-design.md) | Sistema general · Mixup | Servidor, Web/PWA, Windows, Android, iOS | Aprobado, en implementación | AutoMix, entrega 1: mezclas sin silencio, compás con compás y sin cambiar el tono |
+| [2026-12-24-settings-android-design-parity.md](specs/2026-12-24-settings-android-design-parity.md) | General · Diseño UI | Windows, Web/PWA | Implementado | Paridad visual de Ajustes (Hub y subpáginas) con el diseño de tarjetas, chips e iconos de Android |
 
 ## Planes de implementación (`plans/`)
 

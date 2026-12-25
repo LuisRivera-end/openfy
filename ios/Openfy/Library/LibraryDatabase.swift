@@ -173,6 +173,20 @@ final class LibraryDatabase: @unchecked Sendable {
                 if !names.contains("keyConfidence") { t.add(column: "keyConfidence", .double) }
             }
         }
+        migrator.registerMigration("v7-saved-albums") { db in
+            try db.create(table: "saved_albums") { t in
+                t.primaryKey("id", .text)
+                t.column("title", .text).notNull()
+                t.column("artists", .text).notNull()
+                t.column("artwork", .text)
+                t.column("year", .integer)
+                t.column("songs", .text).notNull()
+                t.column("savedAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+                t.column("deleted", .integer).notNull().defaults(to: 0)
+                t.column("dirty", .integer).notNull().defaults(to: 0)
+            }
+        }
         return migrator
     }
 }

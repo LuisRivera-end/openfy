@@ -87,11 +87,11 @@ private fun RecoveryCard(modifier: Modifier, title: String, body: String, action
                 if (action != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = confirm) { Text(action) }
-                        if (retry != null) TextButton(onClick = retry) { Text("Reintentar") }
+                        if (retry != null) TextButton(onClick = retry) { Text(uiText("common.retry")) }
                     }
                 }
             }
-            IconButton(onClick = dismiss) { Icon(Icons.Default.Close, "Cerrar aviso") }
+            IconButton(onClick = dismiss) { Icon(Icons.Default.Close, uiText("recovery.dismiss")) }
         }
     }
 }
@@ -108,14 +108,14 @@ private fun VerificationPrompt(vm: OpenfyViewModel, url: String, modifier: Modif
     }
     fun unavailable() {
         step = VerificationStep.Offer
-        vm.notice.value = "Necesitas un navegador compatible con pestañas integradas para verificar esta canción."
+        vm.notice.value = uiText("android.ui.verify.noBrowser")
     }
     when (step) {
         VerificationStep.Offer -> RecoveryCard(
-            modifier, "Verificación de YouTube",
-            "Abre la canción en YouTube para verificarte y escucharla allí. Openfy no recibe tu sesión.",
+            modifier, uiText("android.ui.verify.title"),
+            uiText("android.ui.verify.body"),
             dismiss = { step = VerificationStep.Closed },
-            action = "Ver en YouTube",
+            action = uiText("android.ui.verify.open"),
             retry = { if (step == VerificationStep.Offer) vm.retryBlockedAudio(url) },
         ) {
             if (step != VerificationStep.Offer || vm.player.value.verificationUrl != url) return@RecoveryCard
@@ -130,10 +130,10 @@ private fun VerificationPrompt(vm: OpenfyViewModel, url: String, modifier: Modif
             }
         }
         VerificationStep.Returned -> RecoveryCard(
-            modifier, "¿Volver a intentar la reproducción?",
-            "La verificación del navegador puede no funcionar en Openfy. Tu cola se conserva.",
+            modifier, uiText("android.ui.verify.againTitle"),
+            uiText("android.ui.verify.againBody"),
             dismiss = { step = VerificationStep.Closed },
-            action = "Reintentar en Openfy",
+            action = uiText("android.ui.verify.retry"),
         ) {
             if (step != VerificationStep.Returned) return@RecoveryCard
             // A fast second denial can arrive before Compose observes the intermediate loading state.

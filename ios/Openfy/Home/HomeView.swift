@@ -27,11 +27,14 @@ struct HomeView: View {
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
 
     @AppStorage(RecapSeenStore.storageKey) private var seenRecapPeriods = ""
 
     @State private var playlistTarget: SongActionTarget?
     @State private var actionErrorMessage: String?
+    @State private var isImporterPresented = false
+    @State private var isImporting = false
     @State private var annualRecap: RecapAnnual?
     @State private var presentedRecap: RecapSummary?
 
@@ -230,6 +233,7 @@ struct HomeView: View {
         .onChange(of: playback.current?.songId) { _, newValue in
             home.setActiveSongId(newValue)
         }
+        .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
         .fullScreenCover(item: $presentedRecap) { summary in
             RecapStoryView(summary: summary)
         }
@@ -358,16 +362,7 @@ struct HomeView: View {
                     }
                 }
             } else if home.discoveryState == .loading {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ProgressView()
-                        .tint(colors.accent)
-                    Text("Buscando sugerencias…")
-                        .openfyFont(.bodyMedium)
-                        .foregroundStyle(colors.secondaryForeground)
-                }
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .padding(.horizontal, horizontalPadding)
-                .accessibilityElement(children: .combine)
+                SuggestionRailSkeleton(horizontalPadding: horizontalPadding)
             } else if let errorMessage = discoveryErrorMessage {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text(errorMessage)
@@ -470,13 +465,34 @@ struct HomeView: View {
                 .foregroundStyle(colors.secondaryForeground)
                 .fixedSize(horizontal: false, vertical: true)
 
-            OpenfyPill("Buscar música", systemImage: "magnifyingglass", variant: .primary) {
-                onOpenSearch()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.xs) { emptyStateActions }
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) { emptyStateActions }
             }
             .padding(.top, Theme.Spacing.xxs)
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.top, Theme.Spacing.sm)
+    }
+
+    @ViewBuilder
+    private var emptyStateActions: some View {
+        OpenfyPill(translated("Buscar música"), systemImage: "magnifyingglass", variant: .primary) {
+            onOpenSearch()
+        }
+        .fixedSize()
+        OpenfyPill(
+            translated(isImporting ? "Importando archivos…" : "Importar archivos"),
+            systemImage: "square.and.arrow.down"
+        ) {
+            isImporterPresented = true
+        }
+        .fixedSize()
+        .disabled(isImporting)
+    }
+
+    private func translated(_ key: String) -> String {
+        AppearancePreferences.localized(key, locale: locale)
     }
 
     // MARK: - Navigation & card helpers

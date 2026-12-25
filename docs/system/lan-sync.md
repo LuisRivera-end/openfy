@@ -1,6 +1,6 @@
 # Sincronización LAN (Android–PC sin Tailscale)
 
-> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** En curso (0.12.0, 2026-12-07) | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
+> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** En curso (0.12.0, 2026-12-07) | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
 
 Android se vincula con el PC que está en la misma red Wi-Fi, sin Tailscale. Cuando ambos están en la misma red, la biblioteca y la telemetría se sincronizan en vivo. Diseño completo en `docs/superpowers/specs/2026-12-07-android-lan-sync-design.md`; contrato y reparto en `docs/superpowers/plans/2026-12-07-android-lan-sync-plan.md`.
 
@@ -70,10 +70,25 @@ Los vínculos antiguos por Tailscale no tienen `pin`. Android los borra al arran
 - Desactivar `syncTelemetry` desde cualquier extremo **purga** de forma reversible: el PC borra las sesiones del teléfono y reconstruye `listening_days`; el teléfono borra las remotas y resta sus minutos de `ListeningRow`. Reactivar vuelve a enviar todo desde cero (cursores a 0).
 - Cuando una lista entra en conflicto al sincronizarse desde un dispositivo vinculado (Android o iOS), el servidor conserva una copia nombrada `«<lista> (conflicto <dispositivo>)»` usando el nombre real del dispositivo vinculado (en lugar de «Android» fijo).
 
+## Álbumes guardados
+
+Los álbumes guardados completos viajan en el mismo `exchange`, fuera del diario de operaciones:
+
+- El teléfono envía `savedAlbums` (tandas de 10; el PC acepta hasta 50) y `savedAlbumsCursor`, solo con `syncLibrary` activo.
+- El PC responde `savedAlbums: { accepted, changes, cursor, hasMore }`. `accepted` repite el `updatedAt` recibido, y el teléfono deja de marcar ese cambio como pendiente si no lo ha vuelto a editar.
+- Cada registro lleva el álbum completo: `id`, `title`, `artists`, `artwork`, `year`, `songs`, `savedAt`, `updatedAt` y `deleted`. En cada canción, `album`, `artwork` y `duration` deben aparecer aunque valgan `null`.
+- Gana el `updatedAt` mayor; en empate se conserva el guardado. Una edición siempre supera a la versión que ya tenía el dispositivo, aunque su reloj vaya atrasado.
+- Quitar un álbum deja una marca de borrado sin canciones, para que los demás dispositivos lo quiten.
+- Al vincular de nuevo, el teléfono vuelve a ofrecer todos sus álbumes.
+- Un PC con una versión anterior no devuelve `savedAlbums`: los cambios quedan pendientes hasta que se actualice.
+
+Las reglas están fijadas por `tests/fixtures/saved-albums-contract.json`.
+
 ## Esquema y migración
 
 - SQLite pasa al **esquema 10** (`PRAGMA user_version`). Añade a `sync_devices` las columnas de preferencias, `telemetry_cursor` y `listening_device_id`, y crea `listening_changes`, que registra cada versión nueva de una sesión. La migración rellena una fila por sesión existente.
-- `maxLibrarySchema` y `maxSchema` valen 10 en `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` y `desktop/Openfy.Setup/Transaction.cs`.
+- El **esquema 12** añade la tabla `saved_albums`. En Android equivale a Room 8 y en iOS a la migración `v7-saved-albums`.
+- `maxLibrarySchema` y `maxSchema` valen 12 en `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` y `desktop/Openfy.Setup/Transaction.cs`.
 
 ## Variables de entorno
 

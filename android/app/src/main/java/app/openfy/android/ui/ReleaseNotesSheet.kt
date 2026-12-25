@@ -195,7 +195,7 @@ internal fun ReleaseNotesSheet(
 
                         val versionPrefix = strings.t("releaseNotes.versionHeading", "version" to release.version)
                             .takeIf { it != "releaseNotes.versionHeading" }
-                            ?: "Versión ${release.version}"
+                            ?: uiText("android.ui.version", "version" to release.version)
                         val formattedDate = ReleaseNotes.formatDate(release.date, strings.locale)
                         Text(
                             text = buildAnnotatedString {

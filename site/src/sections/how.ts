@@ -1,5 +1,6 @@
 import type { SectionModule } from '../types'
 import { icon } from '../lib/icons'
+import { since } from '../lib/since'
 import { CONDITIONS, EASE, gsap } from '../lib/motion'
 import './how.css'
 
@@ -69,6 +70,7 @@ export const how: SectionModule = {
               <div class="how-card">
                 <h3 class="how-card-title">${t('how.android')}</h3>
                 <p class="body how-card-body">${t('how.androidCaption')}</p>
+                <p class="body how-card-body how-sync">${t('how.androidSync')} ${since('0.12.0')}</p>
               </div>
             </div>
           </div>
@@ -144,6 +146,7 @@ export const how: SectionModule = {
               <div class="how-m-content">
                 <h3 class="how-card-title">${t('how.android')}</h3>
                 <p class="body how-card-body">${t('how.androidCaption')}</p>
+                <p class="body how-card-body how-sync">${t('how.androidSync')} ${since('0.12.0')}</p>
               </div>
             </div>
           </div>

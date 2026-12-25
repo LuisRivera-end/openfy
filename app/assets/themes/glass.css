@@ -1496,6 +1496,17 @@
   padding: 8px;
 }
 
+:root[data-theme="glass"] .theme-live-preview-player,
+:root[data-theme="glass"] .theme-live-preview-dock {
+  background: var(--glass);
+  border-color: var(--glass-border);
+}
+
+:root[data-theme="glass"] .theme-live-preview-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
 :root[data-theme="glass"] .settings-category-row {
   border-radius: 14px;
 }

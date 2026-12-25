@@ -3,6 +3,7 @@ package app.openfy.android.ui
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.RecentContext
 import app.openfy.android.data.Song
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -14,6 +15,13 @@ import java.time.ZonedDateTime
 private val homeZone = ZoneId.of("America/Mexico_City")
 private val quickAccessKinds = setOf("playlist", "album", "artist")
 internal val homeFavorites = RecentContext("favorites", "favorites", "Tus favoritas")
+
+/** The built-in collections store their Spanish title; it is translated only to show it. */
+internal fun contextTitle(kind: String, title: String): String = when (kind) {
+    "favorites" -> uiText("nav.favorites")
+    "top" -> uiText("mostPlayed.title")
+    else -> title
+}
 
 internal fun homeYear() = ZonedDateTime.now(homeZone).year
 
@@ -35,6 +43,40 @@ internal fun currentYearReleases(releases: List<JsonObject>, year: Int = homeYea
         .distinctBy { it.homeAlbumId }
         .take(12)
         .toList()
+
+/** Favorites already lead the shelf of favorites and playlists. */
+internal fun homeRecents(recents: List<RecentContext>, collections: List<RecentContext>): List<RecentContext> =
+    if (collections.any { it.kind == "favorites" }) recents.filter { it.kind != "favorites" } else recents
+
+/** Releases without the albums already shown in the shelves next to them. */
+internal fun distinctReleases(
+    releases: List<JsonObject>,
+    recents: List<RecentContext>,
+    recentSongs: List<Song>,
+    quick: List<RecentContext> = emptyList(),
+): List<JsonObject> {
+    val ids = mutableSetOf<String>()
+    val signatures = mutableSetOf<String>()
+    fun mark(id: String?, title: String, artist: String) {
+        id?.removePrefix("youtube:")?.takeIf(String::isNotBlank)?.let(ids::add)
+        releaseSignature(title, artist)?.let(signatures::add)
+    }
+    (recents + quick).filter { it.kind == "album" }.forEach { mark(it.id, it.title, it.subtitle) }
+    if (recents.isEmpty()) recentSongs.forEach { mark(it.albumId, it.album, it.artist) }
+    return releases.filter { album ->
+        val artist = (album["artists"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            ((entry as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+        }.joinToString(", ")
+        val signature = releaseSignature((album["title"] as? JsonPrimitive)?.contentOrNull.orEmpty(), artist)
+        album.homeAlbumId.orEmpty() !in ids && (signature == null || signatures.add(signature))
+    }
+}
+
+private fun releaseSignature(title: String, artist: String): String? {
+    val cleanTitle = discoveryText(title).replace(titleQualifiers, " ").replace(nonWords, " ").trim()
+    val cleanArtist = discoveryArtist(artist)
+    return if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) null else "$cleanArtist\u001f$cleanTitle"
+}
 
 internal val JsonObject.homeAlbumId: String?
     get() = (this["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

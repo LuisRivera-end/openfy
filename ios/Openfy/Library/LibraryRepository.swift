@@ -62,6 +62,10 @@ final class LibraryRepository: ObservableObject {
     @Published private(set) var songsById: [String: SongRecord] = [:]
     @Published private(set) var favorites: [SongRecord] = []
     @Published private(set) var playlists: [PlaylistRecord] = []
+    /// Albums kept whole, newest first. Observed apart: their track lists must not be decoded on every song change.
+    @Published private(set) var savedAlbums: [SavedAlbumRecord] = []
+    private(set) var savedAlbumRevision: UInt64 = 0
+    private var savedAlbumsCancellable: (any DatabaseCancellable)?
     private let downloadIndex = DownloadIndex()
     var downloads: [String: DownloadRecord] { downloadIndex.records }
     func downloadRow(_ id: String) -> DownloadRecord? { downloadIndex[id] }
@@ -121,6 +125,15 @@ final class LibraryRepository: ObservableObject {
             }
         )
 
+        savedAlbumsCancellable = ValueObservation.tracking { try SavedAlbums.live($0) }.start(
+            in: database.writer,
+            scheduling: .immediate,
+            onError: { _ in },
+            onChange: { [weak self] albums in
+                MainActor.assumeIsolated { self?.applySavedAlbumRows(albums) }
+            }
+        )
+
         let listeningObservation = ValueObservation.tracking { db -> ListeningFingerprint in
             try Self.fetchListeningFingerprint(db)
         }
@@ -148,6 +161,16 @@ final class LibraryRepository: ObservableObject {
             let favorites: [String]
             let playlists: [ListData]
             let songs: [YouTubeSong]
+            var savedAlbums: [AlbumData]? = nil
+        }
+        struct AlbumData: Codable, Sendable {
+            let id: String
+            let title: String
+            let artists: [YouTubeArtistRef]
+            let artwork: String?
+            let year: Int?
+            let songs: [PortableSong]
+            let savedAt: Int64
         }
         let version: Int
         let library: Contents
@@ -161,7 +184,11 @@ final class LibraryRepository: ObservableObject {
             return Self.youtubeSong(from: record)
         }
         return try JSONEncoder().encode(Backup(version: 1, library: .init(
-            favorites: favoriteIds.sorted(), playlists: lists, songs: remote
+            favorites: favoriteIds.sorted(), playlists: lists, songs: remote,
+            savedAlbums: savedAlbums.isEmpty ? nil : savedAlbums.map {
+                .init(id: $0.id, title: $0.title, artists: $0.artists, artwork: $0.artwork, year: $0.year,
+                      songs: $0.songs.map(PortableSong.init), savedAt: $0.savedAt)
+            }
         )))
     }
 
@@ -215,9 +242,63 @@ final class LibraryRepository: ObservableObject {
                                               payload: Self.playlistPayload(db: db, playlist: row))
                 }
             }
+            for album in backup.savedAlbums ?? [] where !album.songs.isEmpty {
+                if let existing = try SavedAlbums.stored(db, id: album.id), !existing.deleted { continue }
+                try SavedAlbums.save(db, album: YouTubeAlbumDetail(
+                    id: album.id, title: album.title, artists: album.artists, artwork: album.artwork, year: album.year,
+                    songs: album.songs.map(\.song), description: nil
+                ), savedAt: album.savedAt, now: Self.nowMs())
+            }
         }
         reloadSnapshot()
+        reloadSavedAlbums()
         localChanges.send(())
+    }
+
+    // MARK: - Saved albums
+
+    func savedAlbum(id: String) -> SavedAlbumRecord? {
+        savedAlbums.first { $0.id == id }
+    }
+
+    /// Keeps the whole album in the library, or removes it; it neither downloads audio nor adds loose songs.
+    func toggleSavedAlbum(_ album: YouTubeAlbumDetail) throws {
+        try database.writer.write { db in
+            if let stored = try SavedAlbums.stored(db, id: album.id), !stored.deleted {
+                try SavedAlbums.remove(db, id: album.id, now: Self.nowMs())
+            } else {
+                guard !album.songs.isEmpty else { throw LibraryError.notFound }
+                try SavedAlbums.save(db, album: album, now: Self.nowMs())
+            }
+        }
+        reloadSavedAlbums()
+        localChanges.send(())
+    }
+
+    nonisolated func pendingSavedAlbums(limit: Int) -> [SavedAlbumWire] {
+        ((try? database.writer.read { try SavedAlbums.pending($0, limit: limit) }) ?? []).map(SavedAlbumWire.init)
+    }
+
+    nonisolated func savedAlbumsCursor() -> Int64 {
+        let value = try? database.writer.read { db in
+            try String.fetchOne(db, sql: "SELECT value FROM sync_meta WHERE key = ?", arguments: [SavedAlbums.cursorKey])
+        }
+        return value.flatMap { Int64($0) } ?? 0
+    }
+
+    /// Returns whether another exchange is needed.
+    nonisolated func applySavedAlbums(_ exchange: SyncSavedAlbumsExchange) -> Bool {
+        (try? database.writer.write { try SavedAlbums.apply($0, exchange: exchange) }) ?? false
+    }
+
+    private func reloadSavedAlbums() {
+        if let albums = try? database.writer.read({ try SavedAlbums.live($0) }) { applySavedAlbumRows(albums) }
+    }
+
+    private func applySavedAlbumRows(_ albums: [SavedAlbumRecord]) {
+        guard albums != savedAlbums else { return }
+        savedAlbumRevision &+= 1
+        savedAlbums = albums
     }
 
     // MARK: - Songs & favorites
@@ -1367,6 +1448,7 @@ final class LibraryRepository: ObservableObject {
     nonisolated func resetAndSeedLibrary() throws {
         try database.writer.write { db in
             try db.execute(sql: "DELETE FROM sync_meta WHERE key LIKE 'revision:%'")
+            try SavedAlbums.reset(db)
             var sequence = (try String.fetchOne(
                 db,
                 sql: "SELECT value FROM sync_meta WHERE key = 'sequence'"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ListeningContext } from '../../../../shared/types/telemetry'
-import type { YouTubeAlbumDetail } from '../../../../shared/types/music'
+import type { SavedAlbum, YouTubeAlbumDetail } from '../../../../shared/types/music'
 import { formatTime } from '../../../../shared/utils/media'
 import { songCount } from '../../../../shared/utils/text'
 import { useAlbumPresentation, type AlbumPresentationIdentity } from '../../../composables/useAlbumPresentation'
@@ -15,7 +15,12 @@ const { data: album, status, error, refresh } = await useFetch<YouTubeAlbumDetai
 const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || t('catalog.albumLoadError'))
 const artist = computed(() => album.value?.artists.find(item => item.id))
 const cached = computed(() => downloads.collections[`album:${String(route.params.id)}`])
-const visibleAlbum = computed(() => album.value || (cached.value ? { id: cached.value.id, title: cached.value.title,
+const saved = computed<SavedAlbum | undefined>(() => library.savedAlbumMap.get(String(route.params.id)))
+// Removing it without a connection must not empty the open page.
+const stored = shallowRef<SavedAlbum>()
+watch(saved, value => { if (value) stored.value = value }, { immediate: true })
+const fallback = computed(() => stored.value?.id === String(route.params.id) ? stored.value : undefined)
+const visibleAlbum = computed<YouTubeAlbumDetail | null>(() => album.value || fallback.value || (cached.value ? { id: cached.value.id, title: cached.value.title,
   artists: [], artwork: cached.value.artwork, year: null, songs: cached.value.entries.flatMap(entry => entry.source === 'youtube' ? [entry.song] : []) } : null))
 const listeningContext = computed<ListeningContext | undefined>(() => visibleAlbum.value ? { kind: 'album', id: 'youtube:' + visibleAlbum.value.id, title: visibleAlbum.value.title, subtitle: visibleAlbum.value.artists.map(artist => artist.name).join(', '), artwork: visibleAlbum.value.artwork } : undefined)
 const duration = computed(() => visibleAlbum.value?.songs.reduce((sum, song) => sum + (song.duration || 0), 0) || 0)
@@ -79,6 +84,9 @@ useHead({ title: () => album.value ? `${album.value.title} · Openfy` : `${t('co
           <OIcon name="play" :size="19" /><span class="button-label">{{ t('collection.play') }}</span>
         </button>
         <DownloadCollectionButton kind="album" :id="visibleAlbum.id" :title="visibleAlbum.title" :artwork="visibleAlbum.artwork" :entries="visibleAlbum.songs.map(song => ({ source: 'youtube' as const, song }))" />
+        <button class="button subtle" :aria-label="saved ? t('collection.removeFromLibrary') : t('collection.saveToLibrary')" :disabled="!library.connected || (!saved && !visibleAlbum.songs.length)" @click="library.toggleSavedAlbum(visibleAlbum)">
+          <OIcon :name="saved ? 'bookmarked' : 'bookmark'" :size="18" /><span class="button-label">{{ saved ? t('collection.saved') : t('collection.saveToLibrary') }}</span>
+        </button>
       </div>
       <div class="album-summary muted">
         <span>{{ songCount(visibleAlbum.songs.length) }}</span>

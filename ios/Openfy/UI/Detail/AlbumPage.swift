@@ -43,6 +43,26 @@ struct AlbumDetailPage: View {
         keptAlbums.isKeptDownloaded(albumId: albumId)
     }
 
+    private var isSaved: Bool {
+        library.savedAlbum(id: albumId) != nil
+    }
+
+    private var saveLabel: String {
+        isSaved ? "Quitar de tu biblioteca" : "Guardar en tu biblioteca"
+    }
+
+    /// Keeps the whole album in the library, without downloading it or adding loose songs.
+    private func toggleSaved() {
+        do {
+            try library.toggleSavedAlbum(YouTubeAlbumDetail(
+                id: albumId, title: model.title, artists: model.albumArtists, artwork: model.artwork,
+                year: model.albumYear, songs: model.songs, description: nil
+            ))
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
     private var filteredSongs: [YouTubeSong] {
         CollectionFilterEngine.apply(
             songs: model.songs,
@@ -51,6 +71,12 @@ struct AlbumDetailPage: View {
             songsById: library.songsById,
             stats: filterStats
         )
+    }
+
+    private var filterableSongs: [SongFilterOptions.Song] {
+        model.songs.map { song in
+            SongFilterOptions.Song(song: song, record: library.songsById[SongRecord.youtubeId(song.videoId)])
+        }
     }
 
     private var originalTrackNumbersByVideoId: [String: Int] {
@@ -161,7 +187,7 @@ struct AlbumDetailPage: View {
         ))
         .remembersFilters($filterState, stats: $filterStats, key: "album:\(albumId)")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(state: $filterState, songs: filterableSongs)
                 .environment(\.openfyColors, active)
                 .environment(\.colorScheme, .dark)
         }
@@ -399,6 +425,16 @@ struct AlbumDetailPage: View {
                     handleAlbumDownloadButtonTap()
                 }
                 .disabled(model.songs.isEmpty || isPlaceholder)
+
+                IconCircleButton(
+                    systemImage: isSaved ? "bookmark.fill" : "bookmark",
+                    accessibilityLabel: saveLabel,
+                    style: secondaryStyle,
+                    size: 44
+                ) {
+                    toggleSaved()
+                }
+                .disabled(model.songs.isEmpty || isPlaceholder)
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OpenfyLayout.gutter)
@@ -516,7 +552,7 @@ struct AlbumDetailPage: View {
                 systemImage: "text.insert"
             ) {
                 recordRecentContext()
-                playback.playNext(filteredSongs.map(Track.init(song:)))
+                playback.userPlayNext(filteredSongs.map(Track.init(song:)))
             })
 
             items.append(OpenfySheetMenuItem(
@@ -525,7 +561,7 @@ struct AlbumDetailPage: View {
                 systemImage: "text.append"
             ) {
                 recordRecentContext()
-                playback.addToQueue(filteredSongs.map(Track.init(song:)))
+                playback.userAddToQueue(filteredSongs.map(Track.init(song:)))
             })
 
             items.append(OpenfySheetMenuItem(
@@ -537,6 +573,14 @@ struct AlbumDetailPage: View {
                 isChecked: isKeepDownloaded
             ) {
                 requestToggleKeepDownloaded()
+            })
+
+            items.append(OpenfySheetMenuItem(
+                id: "album.saveToLibrary",
+                title: saveLabel,
+                systemImage: isSaved ? "bookmark.fill" : "bookmark"
+            ) {
+                toggleSaved()
             })
         }
 

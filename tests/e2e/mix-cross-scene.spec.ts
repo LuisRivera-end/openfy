@@ -207,13 +207,13 @@ test('mix layout appears in Reproducción y apariencia', async ({ page }) => {
 
 test('mix layout setting persists and unknown values fall back to pair', async ({ page }) => {
   await page.goto('/settings/playback')
-  const select = page.getByTestId('mix-layout')
-  await expect(select).toHaveAccessibleName('Diseño de la mezcla')
-  await select.selectOption('stacked')
+  const group = page.getByTestId('mix-layout')
+  await expect(group).toHaveAccessibleName('Diseño de la mezcla')
+  await group.locator('[data-value="stacked"]').click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openfy-mix-layout'))).toBe('stacked')
   await page.reload()
-  await expect(select).toHaveValue('stacked')
+  await expect(group.locator('[data-value="stacked"]')).toHaveAttribute('aria-checked', 'true')
   await page.evaluate(() => localStorage.setItem('openfy-mix-layout', 'unknown'))
   await page.reload()
-  await expect(select).toHaveValue('pair')
+  await expect(group.locator('[data-value="pair"]')).toHaveAttribute('aria-checked', 'true')
 })

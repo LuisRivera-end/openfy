@@ -12,6 +12,7 @@ suspend fun LibraryRepository.exportLibrary(): String = db.withTransaction {
     val all = dao.songs()
     val favorites = all.filter { it.favorite }.map { it.id }
     val ids = favorites.toSet() + lists.flatMap { CollectionRules.entries(it.entries) }
+    val albums = SavedAlbums.newestFirst(dao.savedAlbums())
     buildJsonObject {
         put("version", 1)
         putJsonObject("library") {
@@ -23,6 +24,7 @@ suspend fun LibraryRepository.exportLibrary(): String = db.withTransaction {
                 put("name", row.name)
                 put("trackIds", Json.parseToJsonElement(row.entries))
             } }))
+            if (albums.isNotEmpty()) put("savedAlbums", JsonArray(albums.map { JsonObject(SavedAlbums.toWire(it) - setOf("updatedAt", "deleted")) }))
         }
     }.toString()
 }
@@ -51,6 +53,12 @@ suspend fun LibraryRepository.importLibrary(text: String) {
             val entries = CollectionRules.entries(row.entries)
             val merged = (entries + backupIds(list.getValue("trackIds")).filter { it in available }).distinct()
             if (prior == null || entries != merged) savePlaylist(row.copy(entries = CollectionRules.encode(merged)))
+        }
+        for (value in backup["savedAlbums"]?.jsonArray.orEmpty()) {
+            val album = SavedAlbums.fromWire(value.jsonObject, updatedAt = 0)
+            if (dao.savedAlbum(album.id)?.deleted == false) continue
+            saveAlbum(album.id, album.title, value.jsonObject.getValue("artists").jsonArray, album.artwork, album.year,
+                value.jsonObject.getValue("songs").jsonArray.map { it.jsonObject }, album.savedAt)
         }
     }
     onChanged()

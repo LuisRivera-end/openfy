@@ -54,10 +54,15 @@ public sealed partial class MainWindow
             UpdatePlaybackTransparency();
             CheckPlaybackBrushes(glass);
         }
-        async Task SelectTransparency(ComboBox selector, string mode, bool glass)
+        async Task SelectTransparency(string mode, bool glass)
         {
             int operations = model.Operations;
-            selector.SelectedIndex = Array.IndexOf(TransparencyModes, mode);
+            var chip = Elements(catalog).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "transparency-choice-" + mode);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(chip);
+            var invoke = peer?.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
+            Require(invoke != null, $"El chip de transparencia '{mode}' no expone Invoke.");
+            invoke!.Invoke();
             Require(model.Settings.Transparency == mode, "El selector no aplicó la opción de transparencia.");
             CheckPlaybackBrushes(glass);
             for (int attempt = 0; attempt < 40 && model.Operations > operations; attempt++)
@@ -717,16 +722,18 @@ public sealed partial class MainWindow
             model.ShowLocal("settings", "playback");
             if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false, checkPlayback: true);
-            var transparencySelector = Elements(catalog).OfType<ComboBox>()
-                .Single(combo => AutomationProperties.GetName(combo) == TransparencyLabel);
-            Require(transparencySelector.SelectedIndex == Array.IndexOf(TransparencyModes, originalTransparency),
+            var transparencyGroup = Elements(catalog).OfType<FrameworkElement>()
+                .Single(el => AutomationProperties.GetAutomationId(el) == "transparency-choice");
+            var initialTransparencyChip = Elements(catalog).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "transparency-choice-" + originalTransparency);
+            Require(AutomationProperties.GetItemStatus(initialTransparencyChip) == I18n.T("settings.personalization.selectedState"),
                 "El selector no muestra la opción de transparencia guardada.");
-            await SelectTransparency(transparencySelector, "on", true);
-            await SelectTransparency(transparencySelector, "off", false);
-            await SelectTransparency(transparencySelector, "default", systemTransparency);
-            await SelectTransparency(transparencySelector, originalTransparency,
+            await SelectTransparency("on", true);
+            await SelectTransparency("off", false);
+            await SelectTransparency("default", systemTransparency);
+            await SelectTransparency(originalTransparency,
                 originalTransparency == "on" || (originalTransparency == "default" && systemTransparency));
-            transparencySelector.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            transparencyGroup.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
             await Capture("13-settings-transparency");
             steps["transparency-settings"] = true;
             AppWindow.Resize(WindowsIntegration.Scaled(this, 960, 760)); model.ShowLocal("home"); await Capture("14-home-compact"); model.ShowLocal("library"); await Capture("15-library-compact"); model.ShowLocal("settings"); await Capture("16-settings-compact");

@@ -16,7 +16,7 @@ export default defineNitroPlugin((nitro) => {
   const closeBridge = startDesktopBridge()
   nitro.hooks.hook('afterResponse', event => {
     if (['PUT', 'DELETE'].includes(event.method) && /^\/api\/playlists\//.test(event.path)) reconcileOfflineCollections()
-    if (['POST', 'PUT', 'DELETE'].includes(event.method) && /^\/api\/(?:imports|playlists|tracks|conversions|music\/saved)(?:\/|$)/.test(event.path)) notifyDesktop('libraryChanged')
+    if (['POST', 'PUT', 'DELETE'].includes(event.method) && /^\/api\/(?:imports|playlists|tracks|conversions|music\/saved(?:-albums)?)(?:\/|$)/.test(event.path)) notifyDesktop('libraryChanged')
   })
   nitro.hooks.hook('close', async () => { registerLyricsBackfill(null); await Promise.all([stopWorkers(), lyricsBackfill.stop()]); closeDatabase(); await acknowledgeClose(); closeBridge() })
 })

@@ -1,16 +1,19 @@
 import { defineStore } from 'pinia'
 import { readLocal, writeLocal } from '../lib/local'
-import type { Album, Artist, ImportJob, Library, Playlist, SavedYouTubeSong, YouTubeSong } from '../../shared/types/music'
+import type { Album, Artist, ImportJob, Library, Playlist, SavedAlbum, SavedYouTubeSong, YouTubeAlbumDetail, YouTubeSong } from '../../shared/types/music'
 import { collectionMap as buildCollectionMap } from '../../shared/utils/collections'
+import { newestAlbumsFirst } from '../../shared/utils/saved-albums'
 import { deadlineSignal, REACHABILITY_TIMEOUT, REQUEST_TIMEOUT } from '../../shared/utils/startup'
 
 export const useLibraryStore = defineStore('library', () => {
   const tracks = ref<Library['tracks']>([])
   const playlists = ref<Playlist[]>([])
   const youtubeSongs = ref<SavedYouTubeSong[]>([])
+  const savedAlbums = ref<SavedAlbum[]>([])
+  const savedAlbumMap = computed(() => new Map(savedAlbums.value.map(album => [album.id, album])))
   const youtubeSongMap = computed(() => new Map(youtubeSongs.value.map(saved => [saved.song.videoId, saved])))
   const collectionMap = computed(() => buildCollectionMap(tracks.value, youtubeSongs.value))
-  function cache() { return writeLocal('library', { tracks: tracks.value, playlists: playlists.value, youtubeSongs: youtubeSongs.value }) }
+  function cache() { return writeLocal('library', { tracks: tracks.value, playlists: playlists.value, youtubeSongs: youtubeSongs.value, savedAlbums: savedAlbums.value }) }
   const jobs = ref<ImportJob[]>([])
   const connected = ref(false)
   const loading = ref(true)
@@ -20,10 +23,10 @@ export const useLibraryStore = defineStore('library', () => {
   const conversionPaused = ref(false)
   function pinArtwork() {
     const ids = new Set(playlists.value.flatMap(list => list.trackIds))
-    const sources = [...tracks.value.map(track => track.artwork), ...youtubeSongs.value.filter(saved => saved.favorite || saved.localAudio || ids.has('youtube:' + saved.song.videoId)).map(saved => saved.localAudio ? saved.localAudio.artwork : saved.song.artwork)].filter(Boolean)
+    const sources = [...tracks.value.map(track => track.artwork), ...youtubeSongs.value.filter(saved => saved.favorite || saved.localAudio || ids.has('youtube:' + saved.song.videoId)).map(saved => saved.localAudio ? saved.localAudio.artwork : saved.song.artwork), ...savedAlbums.value.map(album => album.artwork)].filter(Boolean)
     navigator.serviceWorker?.controller?.postMessage({ type: 'ARTWORK_PINS', sources })
   }
-  watch([tracks, playlists, youtubeSongs], pinArtwork, { deep: true })
+  watch([tracks, playlists, youtubeSongs, savedAlbums], pinArtwork, { deep: true })
   if (import.meta.client) navigator.serviceWorker?.addEventListener('controllerchange', pinArtwork)
   const trackMap = computed(() => new Map(tracks.value.map(track => [track.id, track])))
   const albums = computed<Album[]>(() => {
@@ -74,6 +77,7 @@ export const useLibraryStore = defineStore('library', () => {
       tracks.value = snapshot.tracks
       youtubeSongs.value = snapshot.youtubeSongs ?? []
       playlists.value = snapshot.playlists
+      savedAlbums.value = snapshot.savedAlbums ?? []
       jobs.value = importJobs
       connected.value = true
       conversionPaused.value = status.conversionPaused
@@ -93,7 +97,7 @@ export const useLibraryStore = defineStore('library', () => {
   async function initialize(signal?: AbortSignal) {
     const saved = await readLocal<Library>('library').catch(() => undefined)
     signal?.throwIfAborted()
-    if (saved) { tracks.value = saved.tracks; playlists.value = saved.playlists; youtubeSongs.value = saved.youtubeSongs ?? [] }
+    if (saved) { tracks.value = saved.tracks; playlists.value = saved.playlists; youtubeSongs.value = saved.youtubeSongs ?? []; savedAlbums.value = saved.savedAlbums ?? [] }
     // With music saved on this device, an unreachable PC must not hold the opening: a short probe
     // decides, and the full synchronization only runs once the PC has answered.
     if (saved && !await reachable(signal)) { connected.value = false; loading.value = false; return }
@@ -140,6 +144,23 @@ export const useLibraryStore = defineStore('library', () => {
     else youtubeSongs.value[index] = saved
     await cache()
     return saved
+  }
+
+  /** Keeps the whole album in the library; it neither downloads audio nor adds loose songs. */
+  async function toggleSavedAlbum(album: YouTubeAlbumDetail) {
+    if (!connected.value) return
+    const path = `/api/music/saved-albums/${encodeURIComponent(album.id)}`
+    try {
+      if (savedAlbumMap.value.has(album.id)) {
+        await $fetch(path, { method: 'DELETE', retry: 0 })
+        savedAlbums.value = savedAlbums.value.filter(item => item.id !== album.id)
+      } else {
+        const { title, artists, artwork, year, songs } = album
+        const saved = await $fetch<SavedAlbum>(path, { method: 'PUT', body: { title, artists, artwork, year, songs }, retry: 0 })
+        savedAlbums.value = [saved, ...savedAlbums.value.filter(item => item.id !== saved.id)].sort(newestAlbumsFirst)
+      }
+      await cache()
+    } catch { error.value = 'No se pudo guardar el álbum. Comprueba la conexión con el PC.' }
   }
 
   async function favoriteYouTube(song: YouTubeSong) {
@@ -203,6 +224,6 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
-  return { tracks, trackMap, youtubeSongs, youtubeSongMap, collectionMap, playlists, albums, artists, jobs, connected, loading, importing, importLabel, error,
+  return { tracks, trackMap, youtubeSongs, youtubeSongMap, savedAlbums, savedAlbumMap, toggleSavedAlbum, collectionMap, playlists, albums, artists, jobs, connected, loading, importing, importLabel, error,
     conversionPaused, initialize, refresh, importFiles, favorite, favoriteYouTube, addYouTubeToPlaylist, createPlaylist, updatePlaylist, deletePlaylist, deleteTrack }
 })

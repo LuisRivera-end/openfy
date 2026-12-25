@@ -1,4 +1,4 @@
-import type { PlaybackEntry, YouTubeSong } from './music'
+import type { PlaybackEntry, SavedAlbumRecord, YouTubeSong } from './music'
 import type { ListeningSession } from './telemetry'
 
 export interface SyncPlaylist { name: string; trackIds: string[]; songs: YouTubeSong[] }
@@ -60,6 +60,13 @@ export interface SyncTelemetryExchange {
   cursor: number
   hasMore: boolean
 }
+/** Only answered to phones that send `savedAlbumsCursor`; older apps and servers ignore the fields. */
+export interface SyncSavedAlbumsExchange {
+  accepted: { id: string; updatedAt: number }[]
+  changes: SavedAlbumRecord[]
+  cursor: number
+  hasMore: boolean
+}
 export interface SyncExchange {
   acknowledgements: SyncAcknowledgement[]
   changes: SyncChange[]
@@ -67,6 +74,7 @@ export interface SyncExchange {
   hasMore: boolean
   preferences: SyncPreferences
   telemetry: SyncTelemetryExchange
+  savedAlbums?: SyncSavedAlbumsExchange
 }
 export interface PairingPayload {
   v: 1

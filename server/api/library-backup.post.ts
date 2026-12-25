@@ -4,6 +4,7 @@ import { getDatabase, libraryConnection } from '../database'
 import { playlists, tracks, youtubeSongs } from '../database/schema'
 import { capturePlaylist } from '../utils/device-sync'
 import { collectionIdSchema, saveYouTubeSong, setYouTubeFavorite } from '../utils/saved-music'
+import { readSavedAlbums, saveAlbum, savedAlbumSchema } from '../utils/saved-albums'
 import { youtubeSongSchema } from '../utils/youtube-schemas'
 
 const backupSchema = z.object({
@@ -12,6 +13,7 @@ const backupSchema = z.object({
   playlists: z.array(z.object({
     id: z.string().uuid(), name: z.string().trim().min(1).max(100), trackIds: z.array(collectionIdSchema),
   })),
+  savedAlbums: z.array(savedAlbumSchema).default([]),
 })
 
 export default defineEventHandler(async event => {
@@ -42,6 +44,8 @@ export default defineEventHandler(async event => {
       else db.insert(playlists).values({ ...list, ...changes }).run()
       capturePlaylist(list.id)
     }
+    const albums = new Set(readSavedAlbums().map(album => album.id))
+    for (const { id, savedAt, ...album } of backup.savedAlbums) if (!albums.has(id)) saveAlbum(id, album, savedAt)
     return { ok: true }
   })()
 })

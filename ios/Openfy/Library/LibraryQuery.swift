@@ -214,7 +214,7 @@ struct LibraryFilters: Codable, Equatable, Hashable, Sendable {
 }
 
 extension String {
-    /// Search and filters never depend on case or accents, in any section.
+    /// Search never depends on case or accents, in any section.
     func containsFolded(_ needle: String) -> Bool {
         range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], locale: nil) != nil
     }
@@ -260,9 +260,6 @@ enum LibraryQuery {
         listeningStats: [String: SongListeningStats] = [:]
     ) -> [SongRecord] {
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedArtist = filters.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedAlbum = filters.album.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedGenre = filters.genre.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let filtered = songs.filter { song in
             if !trimmedSearch.isEmpty {
@@ -275,23 +272,13 @@ enum LibraryQuery {
                 }
             }
 
-            if !trimmedArtist.isEmpty {
-                let matchesArtist = song.artist.containsFolded(trimmedArtist)
-                    || song.artists.contains(where: { $0.containsFolded(trimmedArtist) })
-                if !matchesArtist { return false }
+            if !SongFilterOptions.matches(filters.artist, song.artist)
+                || !SongFilterOptions.matches(filters.album, song.album) {
+                return false
             }
-
-            if !trimmedAlbum.isEmpty {
-                guard let album = song.album, album.containsFolded(trimmedAlbum) else {
-                    return false
-                }
-            }
-
-            if !trimmedGenre.isEmpty {
-                let songGenres = genres(for: song)
-                guard songGenres.contains(where: { $0.containsFolded(trimmedGenre) }) else {
-                    return false
-                }
+            // Genres need a JSON decode, so skip it without a genre filter.
+            if !SongFilterOptions.matchesGenre(filters.genre, record: song) {
+                return false
             }
 
             switch filters.source {
@@ -419,15 +406,25 @@ enum LibraryQuery {
     }
 
     /// Groups songs by album and album artist, sorted either alphabetically or by most recently added.
+    /// A saved album shows complete and replaces the group its loose songs would form.
     static func albumGroups(
         from songs: [SongRecord],
+        saved: [SavedAlbumRecord] = [],
         sort: CollectionSortOrder = .alphabetical
     ) -> [LocalCollectionGroup] {
         let grouped = Dictionary(grouping: songs) { song -> AlbumKey in
             let hasAlbum = !(song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             return AlbumKey(name: albumName(song), artist: hasAlbum ? artistKey(albumArtist(song)) : "")
         }
-        let items = grouped.map { key, groupSongs in
+        let whole = saved.map { album in
+            LocalCollectionGroup(kind: .album, name: album.title, artist: album.artistNames.isEmpty ? nil : album.artistNames,
+                                 artwork: album.artwork, count: album.songs.count, latestAddedAt: album.savedAt, albumId: album.id)
+        }
+        let known = saved.map { (id: $0.id, songIds: Set($0.songs.map { SongRecord.youtubeId($0.videoId) })) }
+        let loose = grouped.filter { _, songs in
+            !known.contains { SavedAlbums.coversGroup(albumId: $0.id, songIds: $0.songIds, group: songs) }
+        }
+        let items = whole + loose.map { key, groupSongs in
             LocalCollectionGroup(
                 kind: .album,
                 name: key.name,

@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     {
         personalizationTab = NormalizePersonalizationTab(personalizationTab);
         catalog.Children.Add(PersonalizationTabBar());
+        catalog.Children.Add(ThemeLivePreview());
         var section = personalizationSection = SettingsSection();
 
         var restart = new InfoBar
@@ -152,67 +153,272 @@ public sealed partial class MainWindow
         return tabsHost;
     }
 
+    private FrameworkElement ThemeLivePreview()
+    {
+        string themeId = Themes.IsKnown(model.Settings.Theme) ? model.Settings.Theme : Themes.ClassicId;
+        string themeKey = $"settings.personalization.themes.{themeId}.name";
+        string themeName = I18n.T(themeKey);
+        if (themeName == themeKey) themeName = Themes.Name(themeId);
+
+        var rootBox = new StackPanel { Spacing = 8, Margin = new(0, 6, 0, 16) };
+        AutomationProperties.SetName(rootBox, I18n.T("settings.personalization.color.preview", ("style", themeName)));
+
+        var chipLabel = Ui.Muted(I18n.T("settings.personalization.color.previewChip"), 12);
+        chipLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        AutomationProperties.SetAccessibilityView(chipLabel, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        rootBox.Children.Add(chipLabel);
+
+        var surfaceBrush = Ui.IsGlass ? (Brush)Ui.Glass(Ui.P.GlassSolid, .82) : Ui.Brush(Ui.IsMinimal || Ui.IsClay ? Ui.P.Surface : Ui.P.Raised);
+        var borderBrush = Ui.Brush(Ui.IsGlass ? Ui.P.GlassBorder : Ui.P.Line);
+        var frameRadius = new CornerRadius(Ui.IsMinimal ? MinimalVisuals.PanelRadius : 16);
+        var playerRadius = new CornerRadius(Ui.IsMinimal ? MinimalVisuals.ControlRadius : 12);
+        var dockRadius = new CornerRadius(Ui.IsMinimal ? MinimalVisuals.ControlRadius : 24);
+
+        var art = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new(Ui.IsMinimal ? 2 : 7),
+            Background = Ui.Gradient(Ui.P.Accent, Ui.P.Focus),
+            Tag = ClayVisuals.KeepGeometryTag,
+        };
+        var songTitle = Ui.Text(I18n.T("player.nowPlaying"), 12, true);
+        songTitle.MaxLines = 1;
+        songTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+        var songSub = Ui.Muted($"Openfy · {themeName}", 10.5);
+        songSub.MaxLines = 1;
+        songSub.TextTrimming = TextTrimming.CharacterEllipsis;
+        var songMeta = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        songMeta.Children.Add(songTitle);
+        songMeta.Children.Add(songSub);
+        Grid.SetColumn(songMeta, 1);
+
+        var playIcon = Ui.Icon("play", 15);
+        Ui.Tint(playIcon, Ui.Brush(Ui.P.Text));
+        var nextIcon = Ui.Icon("next", 15);
+        Ui.Tint(nextIcon, Ui.Brush(Ui.P.Text));
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        controls.Children.Add(playIcon);
+        controls.Children.Add(nextIcon);
+        Grid.SetColumn(controls, 2);
+
+        var playerRow = new Grid { ColumnSpacing = 10, Padding = new(12, 8, 12, 8) };
+        playerRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        playerRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        playerRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        playerRow.Children.Add(art);
+        playerRow.Children.Add(songMeta);
+        playerRow.Children.Add(controls);
+
+        var progressTrack = new Grid { Height = 2, Background = Ui.Brush(Ui.P.Line) };
+        progressTrack.ColumnDefinitions.Add(new() { Width = new(42, GridUnitType.Star) });
+        progressTrack.ColumnDefinitions.Add(new() { Width = new(58, GridUnitType.Star) });
+        progressTrack.Children.Add(new Border { Background = Ui.Brush(Ui.P.Accent) });
+
+        var playerStack = new StackPanel { Spacing = 0 };
+        playerStack.Children.Add(playerRow);
+        playerStack.Children.Add(progressTrack);
+
+        var playerCard = new Border
+        {
+            CornerRadius = playerRadius,
+            Background = surfaceBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new(1),
+            Child = playerStack,
+            Tag = ClayVisuals.KeepGeometryTag,
+        };
+
+        var dockGrid = new Grid { ColumnSpacing = 4, Padding = new(4) };
+        var dockTabs = new[]
+        {
+            ("home", I18n.T("nav.home"), true),
+            ("search", I18n.T("nav.search"), false),
+            ("library", I18n.T("nav.library"), false),
+            ("download", I18n.T("nav.downloads"), false),
+        };
+        for (int i = 0; i < dockTabs.Length; i++)
+        {
+            dockGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            var (iconName, labelText, active) = dockTabs[i];
+            string tintHex = active ? (Ui.IsMinimal || !Ui.Themed ? Ui.P.Text : Ui.P.Accent) : Ui.P.TextMuted;
+            var tabIcon = Ui.Icon(iconName, 15);
+            Ui.Tint(tabIcon, Ui.Brush(tintHex));
+            tabIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            var tabLabel = Ui.Text(labelText, 10, active);
+            tabLabel.Foreground = Ui.Brush(tintHex);
+            tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            tabLabel.MaxLines = 1;
+            tabLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+            var tabStack = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            tabStack.Children.Add(tabIcon);
+            tabStack.Children.Add(tabLabel);
+
+            var cell = new Grid { Padding = new(4, 6, 4, 6) };
+            if (active && Ui.IsMinimal)
+            {
+                cell.Children.Add(new Border
+                {
+                    Height = 2,
+                    Background = Ui.Brush(Ui.P.Accent),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new(12, -6, 12, 0),
+                });
+            }
+            cell.Children.Add(tabStack);
+
+            var tabBorder = new Border
+            {
+                CornerRadius = new(Ui.IsMinimal ? 0 : 20),
+                Child = cell,
+                Tag = ClayVisuals.KeepGeometryTag,
+            };
+            if (active && !Ui.IsMinimal)
+            {
+                tabBorder.Background = Ui.IsClay
+                    ? ClayVisuals.WellFill()
+                    : Ui.Brush(Ui.IsGlass
+                        ? ThemePalette.WithAlpha(Ui.P.Accent, ThemeStartup.Light ? (byte)0x1F : (byte)0x2E)
+                        : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A));
+            }
+            Grid.SetColumn(tabBorder, i);
+            dockGrid.Children.Add(tabBorder);
+        }
+
+        var dockBar = new Border
+        {
+            CornerRadius = dockRadius,
+            Background = surfaceBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new(1),
+            Child = dockGrid,
+            Tag = ClayVisuals.KeepGeometryTag,
+        };
+
+        var frameInner = new StackPanel { Spacing = 8 };
+        frameInner.Children.Add(playerCard);
+        frameInner.Children.Add(dockBar);
+
+        var frame = new Border
+        {
+            CornerRadius = frameRadius,
+            Background = Ui.Brush(Ui.P.Bg),
+            BorderBrush = Ui.Brush(Ui.P.Line),
+            BorderThickness = new(1),
+            Padding = new(10),
+            Child = frameInner,
+            IsHitTestVisible = false,
+            Tag = ClayVisuals.KeepGeometryTag,
+        };
+        AutomationProperties.SetAccessibilityView(frame, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        rootBox.Children.Add(frame);
+        return rootBox;
+    }
+
     private void LanguageSettingsSection(StackPanel section)
     {
-        var languageModes = Locales.Preferences;
-        var languageCombo = new ComboBox
-        {
-            ItemsSource = new[] { I18n.T("locale.system"), I18n.T("locale.esMX"), I18n.T("locale.enUS") },
-            SelectedIndex = Math.Max(0, Array.IndexOf(languageModes, model.Settings.Language)),
-        };
-        if (Ui.IsClay) ClayVisuals.StyleInput(languageCombo);
-        AutomationProperties.SetName(languageCombo, I18n.T("locale.title"));
-        SelectionChangedEventHandler languageChanged = (_, _) =>
-        {
-            if (languageCombo.SelectedIndex < 0) return;
-            var chosen = languageModes[languageCombo.SelectedIndex];
-            if (chosen == model.Settings.Language) return;
-            model.Settings.Language = chosen;
-            _ = model.RunAsync(async () =>
+        var (row, _) = SettingsChoiceRow(
+            I18n.T("locale.title"),
+            I18n.T("locale.description"),
+            [
+                ("system", I18n.T("locale.system"), "system"),
+                ("es-MX", I18n.T("locale.esMX"), "es-MX"),
+                ("en-US", I18n.T("locale.enUS"), "en-US"),
+            ],
+            model.Settings.Language,
+            chosen =>
             {
-                await model.PersistAsync();
-                await ((App)Application.Current).ApplyLanguageAsync(fromPersonalization: true);
-            });
-        };
-        languageCombo.SelectionChanged += languageChanged;
-        Ui.OnRelease(languageCombo, () => languageCombo.SelectionChanged -= languageChanged);
-        section.Children.Add(SettingRow(I18n.T("locale.title"), I18n.T("locale.description"), languageCombo));
+                if (chosen == model.Settings.Language) return;
+                model.Settings.Language = chosen;
+                _ = model.RunAsync(async () =>
+                {
+                    await model.PersistAsync();
+                    await ((App)Application.Current).ApplyLanguageAsync(fromPersonalization: true);
+                });
+            },
+            automationPrefix: "language-choice");
+        section.Children.Add(row);
     }
 
     private void ThemeSettingsSection(StackPanel section, InfoBar restart)
     {
         var themeModeLabels = new[] { I18n.T("settings.personalization.modes.light"), I18n.T("settings.personalization.modes.dark"), I18n.T("settings.personalization.modes.system") };
+        var themeModeIcons = new[] { "sun", "moon", "monitor" };
         section.Children.Add(Ui.Muted(I18n.T("settings.personalization.subtitle"), 12));
         Grid cards = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup() : new Grid();
         cards.ColumnSpacing = cards.RowSpacing = 14;
         cards.Margin = new(0, 16, 0, 8);
-        var mode = new RadioButtons { MaxColumns = 3, ItemsSource = themeModeLabels, SelectedIndex = Array.IndexOf(ThemeModes, model.Settings.ThemeMode) };
-        AutomationProperties.SetName(mode, I18n.T("settings.personalization.modeTitle"));
-        var modeSegments = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup { ColumnSpacing = 6, RowSpacing = 6 } : null;
-        FrameworkElement modeControl = mode;
-        if (modeSegments != null)
+
+        Grid modeSegments = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup() : new Grid();
+        modeSegments.ColumnSpacing = 6;
+        modeSegments.RowSpacing = 6;
+        AutomationProperties.SetName(modeSegments, I18n.T("settings.personalization.modeTitle"));
+
+        Border modeWell = new()
         {
-            AutomationProperties.SetName(modeSegments, I18n.T("settings.personalization.modeTitle"));
-            var well = new Border
-            {
-                Child = modeSegments, Padding = new(6),
-                BorderBrush = Ui.Brush(ClayVisuals.Tokens.Boundary), BorderThickness = new(ClayVisuals.Rim),
-                Background = ClayVisuals.WellFill()
-            };
-            AutomationProperties.SetName(well, I18n.T("settings.personalization.modeTitle"));
-            modeControl = well;
-        }
+            Child = modeSegments,
+            Padding = new(Ui.IsMinimal ? 4 : 6),
+            BorderBrush = Ui.Brush(Ui.IsClay ? ClayVisuals.Tokens.Boundary : Ui.P.Line),
+            BorderThickness = new(Ui.IsClay ? ClayVisuals.Rim : 1),
+            Background = Ui.IsClay ? ClayVisuals.WellFill() : Ui.Brush(Ui.IsMinimal ? Ui.P.Bg : Ui.P.Raised),
+            CornerRadius = new(Ui.IsMinimal ? MinimalVisuals.ControlRadius : 22),
+            Tag = ClayVisuals.KeepGeometryTag,
+        };
+        AutomationProperties.SetName(modeWell, I18n.T("settings.personalization.modeTitle"));
+
         var modeNote = Ui.Muted("", 12);
-        bool updating = false, switching = false;
+        bool switching = false;
+        int currentModeIndex = Math.Max(0, Array.IndexOf(ThemeModes, model.Settings.ThemeMode));
+        var modeButtonMeta = new List<(Button Button, FrameworkElement Icon, TextBlock Label)>(themeModeLabels.Length);
 
         static Button? CardButton(UIElement element) => element as Button ?? Ui.Find<Button>(element);
+
+        void PaintModeSegments(int selectedIndex, bool enabled)
+        {
+            for (int i = 0; i < modeButtonMeta.Count; i++)
+            {
+                var (seg, segIcon, segLabel) = modeButtonMeta[i];
+                bool selected = i == selectedIndex;
+                seg.IsEnabled = enabled;
+                if (Ui.IsClay)
+                {
+                    ClayVisuals.StyleChoice(seg, selected, raisedSelection: true);
+                    segLabel.Foreground = seg.Foreground;
+                    Ui.Tint(segIcon, seg.Foreground);
+                }
+                else if (Ui.IsMinimal)
+                {
+                    MinimalVisuals.Chip(seg, selected);
+                    segLabel.Foreground = seg.Foreground;
+                    Ui.Tint(segIcon, seg.Foreground);
+                }
+                else
+                {
+                    var bg = selected ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x00);
+                    var fg = selected ? Ui.P.OnChipSelected : Ui.P.TextMuted;
+                    var hoverBg = selected ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D);
+                    seg.Background = Ui.Brush(bg);
+                    seg.Foreground = Ui.Brush(fg);
+                    seg.BorderThickness = new(0);
+                    segLabel.Foreground = Ui.Brush(fg);
+                    segLabel.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                    Ui.Tint(segIcon, Ui.Brush(fg));
+                    StateBrushes.Register(seg,
+                        "ButtonBackgroundPointerOver", "ButtonBackgroundPressed",
+                        "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed",
+                        "ButtonForegroundPointerOver", "ButtonForegroundPressed")
+                        .Set(ArtistThemes.Color(hoverBg), "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                        .Set(global::Windows.UI.Color.FromArgb(0, 0, 0, 0), "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed")
+                        .Set(ArtistThemes.Color(selected ? Ui.P.OnChipSelected : Ui.P.Text), "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                }
+                AutomationProperties.SetItemStatus(seg, selected ? I18n.T("settings.personalization.selectedState") : "");
+            }
+        }
 
         void SetControlsEnabled(bool enabled)
         {
             bool single = Themes.Modes(model.Settings.Theme).Count == 1;
-            mode.IsEnabled = enabled && !single;
-            if (modeSegments != null)
-                foreach (var segment in modeSegments.Children.OfType<Button>()) segment.IsEnabled = mode.IsEnabled;
+            PaintModeSegments(currentModeIndex, enabled && !single);
             for (int i = 0; i < cards.Children.Count; i++)
                 if (CardButton(cards.Children[i]) is { } card) card.IsEnabled = enabled;
         }
@@ -220,18 +426,10 @@ public sealed partial class MainWindow
         void Refresh()
         {
             bool single = Themes.Modes(model.Settings.Theme).Count == 1;
-            mode.IsEnabled = !switching && !single;
             // A single-mode theme shows the mode it really uses, not the stored preference.
-            updating = true; mode.SelectedIndex = single ? Array.IndexOf(ThemeModes, Themes.Modes(model.Settings.Theme)[0]) : Array.IndexOf(ThemeModes, model.Settings.ThemeMode); updating = false;
-            if (modeSegments != null)
-            {
-                for (int i = 0; i < modeSegments.Children.Count; i++)
-                {
-                    var segment = (Button)modeSegments.Children[i];
-                    segment.IsEnabled = mode.IsEnabled;
-                    ClayVisuals.StyleChoice(segment, i == mode.SelectedIndex, raisedSelection: true);
-                }
-            }
+            currentModeIndex = single ? Array.IndexOf(ThemeModes, Themes.Modes(model.Settings.Theme)[0]) : Array.IndexOf(ThemeModes, model.Settings.ThemeMode);
+            if (currentModeIndex < 0) currentModeIndex = 2;
+            PaintModeSegments(currentModeIndex, !switching && !single);
             modeNote.Text = single ? I18n.T("settings.personalization.modeLockedNote") : I18n.T("settings.personalization.modeNote");
             for (int i = 0; i < cards.Children.Count; i++) if (CardButton(cards.Children[i]) is { Tag: string id } card) PaintThemeCard(card, id == model.Settings.Theme);
         }
@@ -257,23 +455,32 @@ public sealed partial class MainWindow
         var items = Themes.Ids.Select(ThemeCardItem).Concat(Themes.Ids.Count < 4 ? [ComingSoonCard()] : Array.Empty<FrameworkElement>()).ToArray();
         FrameworkElement ThemeCardItem(string id) => ThemeCard(id, () => Choose(id));
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
-        if (modeSegments != null)
+
+        for (int i = 0; i < themeModeLabels.Length; i++)
         {
-            for (int i = 0; i < themeModeLabels.Length; i++)
+            int index = i;
+            var segIcon = Ui.Icon(themeModeIcons[i], 15);
+            var segLabel = Ui.Text(themeModeLabels[i], 13);
+            var segContent = Ui.Row(segIcon, segLabel);
+            segContent.Spacing = 6;
+            segContent.HorizontalAlignment = HorizontalAlignment.Center;
+            var segment = Ui.Button(themeModeLabels[i], () =>
             {
-                int index = i;
-                var segment = Ui.Button(themeModeLabels[i], () =>
-                {
-                    if (switching || !mode.IsEnabled || mode.SelectedIndex == index) return;
-                    model.Settings.ThemeMode = ThemeModes[index];
-                    _ = model.RunAsync(ApplyChoiceAsync);
-                }, choice: true);
-                segment.MinHeight = 36;
-                segment.Padding = new(12, 0, 12, 0);
-                segment.HorizontalAlignment = HorizontalAlignment.Stretch;
-                modeSegments.Children.Add(segment);
-            }
+                bool single = Themes.Modes(model.Settings.Theme).Count == 1;
+                if (switching || single || currentModeIndex == index) return;
+                model.Settings.ThemeMode = ThemeModes[index];
+                _ = model.RunAsync(ApplyChoiceAsync);
+            }, choice: true);
+            segment.Content = segContent;
+            segment.MinHeight = 36;
+            segment.Height = 36;
+            segment.Padding = new(14, 0, 14, 0);
+            segment.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (!Ui.IsMinimal) segment.CornerRadius = new(Ui.IsClay ? ClayVisuals.PillRadius : 18);
+            modeButtonMeta.Add((segment, segIcon, segLabel));
+            modeSegments.Children.Add(segment);
         }
+
         void Layout(double width)
         {
             int columns = Ui.IsMinimal ? MinimalPickerColumns(width, cards.ColumnSpacing) : width < 560 ? 2 : 4;
@@ -281,21 +488,19 @@ public sealed partial class MainWindow
             for (int c = 0; c < columns; c++) cards.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             for (int r = 0; r < (items.Length + columns - 1) / columns; r++) cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
             for (int i = 0; i < items.Length; i++) { Grid.SetColumn(items[i], i % columns); Grid.SetRow(items[i], i / columns); }
-            if (Ui.IsMinimal) mode.MaxColumns = width < 460 || transparencySettings.TextScaleFactor > 1.3 ? 1 : 3;
-            else if (modeSegments != null)
+
+            bool stacked = width < 460 || (Ui.IsMinimal && transparencySettings.TextScaleFactor > 1.3);
+            modeSegments.ColumnDefinitions.Clear();
+            modeSegments.RowDefinitions.Clear();
+            for (int i = 0; i < modeSegments.Children.Count; i++)
             {
-                bool stacked = width < 460;
-                modeSegments.ColumnDefinitions.Clear();
-                modeSegments.RowDefinitions.Clear();
-                for (int i = 0; i < modeSegments.Children.Count; i++)
-                {
-                    if (stacked) modeSegments.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                    else modeSegments.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-                    Grid.SetColumn((FrameworkElement)modeSegments.Children[i], stacked ? 0 : i);
-                    Grid.SetRow((FrameworkElement)modeSegments.Children[i], stacked ? i : 0);
-                }
-                ClayVisuals.SetPill(modeControl, stacked ? ClayVisuals.ContainerRadius : ClayVisuals.PillRadius);
+                if (stacked) modeSegments.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                else modeSegments.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+                Grid.SetColumn((FrameworkElement)modeSegments.Children[i], stacked ? 0 : i);
+                Grid.SetRow((FrameworkElement)modeSegments.Children[i], stacked ? i : 0);
             }
+            if (Ui.IsClay) ClayVisuals.SetPill(modeWell, stacked ? ClayVisuals.ContainerRadius : ClayVisuals.PillRadius);
+            else if (!Ui.IsMinimal) modeWell.CornerRadius = new(stacked ? 14 : 22);
         }
         Layout(900);
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
@@ -309,14 +514,10 @@ public sealed partial class MainWindow
                 await ApplyChoiceAsync();
             })));
 
-        SelectionChangedEventHandler modeChanged = (_, _) => {
-            if (updating || switching || mode.SelectedIndex < 0 || !mode.IsEnabled) return;
-            model.Settings.ThemeMode = ThemeModes[mode.SelectedIndex];
-            _ = model.RunAsync(ApplyChoiceAsync);
-        };
-        mode.SelectionChanged += modeChanged; Ui.OnRelease(mode, () => mode.SelectionChanged -= modeChanged);
-        var modeBlock = new StackPanel { Spacing = 6 }; modeBlock.Children.Add(modeControl); modeBlock.Children.Add(modeNote);
-        section.Children.Add(SettingRow(I18n.T("settings.personalization.modeTitle"), I18n.T("desktop.personalization.modeDescription"), modeBlock));
+        var modeBlock = new StackPanel { Spacing = 8 };
+        modeBlock.Children.Add(modeWell);
+        modeBlock.Children.Add(modeNote);
+        AddSettingRow(section, SettingRow(I18n.T("settings.personalization.modeTitle"), I18n.T("desktop.personalization.modeDescription"), modeBlock));
         section.Children.Add(restart);
         Refresh();
     }

@@ -31,6 +31,21 @@ final class BackSwipeTests: XCTestCase {
         XCTAssertTrue(mini.isHittable)
     }
 
+    func testPlayerOpensSwipingUpAndClosesDraggingTheCoverDown() {
+        let mini = app.buttons["openfy.shell.miniPlayer"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        let handle = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: -140)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
+        let close = app.buttons["Cerrar reproductor"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        let cover = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        cover.press(forDuration: 0.05, thenDragTo: cover.withOffset(CGVector(dx: 0, dy: 220)),
+                    withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(mini.isHittable)
+    }
+
     func testSettingsBackOneLevelAtATime() {
         let settings = app.buttons["openfy.shell.settings.home"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))

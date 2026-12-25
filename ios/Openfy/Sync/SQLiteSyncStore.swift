@@ -62,7 +62,7 @@ actor SQLiteSyncStore: SyncStore {
             try? tokenStore.delete()
             try? await database.writer.write { db in
                 try db.execute(
-                    sql: "DELETE FROM sync_meta WHERE key = ? OR key = 'cursor' OR key LIKE 'revision:%'",
+                    sql: "DELETE FROM sync_meta WHERE key = ? OR key IN ('cursor', 'savedAlbumsCursor') OR key LIKE 'revision:%'",
                     arguments: [Self.linkMetaKey]
                 )
             }
@@ -303,6 +303,18 @@ actor SQLiteSyncStore: SyncStore {
 
     func apply(_ changes: [SyncChange]) async {
         try? library.applyRemote(changes)
+    }
+
+    func savedAlbumsCursor() async -> Int64 {
+        library.savedAlbumsCursor()
+    }
+
+    func pendingSavedAlbums(limit: Int) async -> [SavedAlbumWire] {
+        library.pendingSavedAlbums(limit: limit)
+    }
+
+    func applySavedAlbums(_ exchange: SyncSavedAlbumsExchange) async -> Bool {
+        library.applySavedAlbums(exchange)
     }
 
     func clearPendingOperations() async {

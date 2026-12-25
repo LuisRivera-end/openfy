@@ -32,12 +32,11 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(indicator, "Descargada en este PC · Disponible sin conexión");
         void Update() => indicator.Visibility = model.IsDownloaded(song.Entry) ? Visibility.Visible : Visibility.Collapsed;
         System.ComponentModel.PropertyChangedEventHandler changed = (_, args) => { if (args.PropertyName == nameof(model.Library)) Update(); };
-        RoutedEventHandler loaded = (_, _) => { model.PropertyChanged -= changed; model.PropertyChanged += changed; Update(); };
-        RoutedEventHandler unloaded = (_, _) => model.PropertyChanged -= changed;
-        indicator.Loaded += loaded; indicator.Unloaded += unloaded;
-        if (indicator.IsLoaded) model.PropertyChanged += changed;
+        RoutedEventHandler loaded = (_, _) => Update();
+        indicator.Loaded += loaded;
+        model.PropertyChanged += changed;
         Update();
-        Ui.OnRelease(indicator, () => { model.PropertyChanged -= changed; indicator.Loaded -= loaded; indicator.Unloaded -= unloaded; });
+        Ui.OnRelease(indicator, () => { model.PropertyChanged -= changed; indicator.Loaded -= loaded; });
     }
 
     private void BuildDownloadsCatalog()
