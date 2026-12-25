@@ -45,6 +45,7 @@ struct MiniPlayerView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("mini")
         if let track = playback.current {
             miniPlayerBody(for: track)
         }

@@ -148,6 +148,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("library")
         withTriggers
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -730,9 +731,7 @@ struct LibrarySongRow: View {
 
     var body: some View {
         SongRowView(
-            record: record,
-            isCurrent: playback.current?.songId == record.id,
-            isPlaying: playback.isPlaying(songId: record.id)
+            record: record
         ) {
             let tracks = songs.compactMap(\.track)
             guard let startIndex = tracks.firstIndex(where: { $0.songId == record.id }) else { return }

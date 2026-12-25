@@ -24,10 +24,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         changes = Publishers.MergeMany([
             library.$songsById.map { _ in () }.eraseToAnyPublisher(),
             library.$playlists.map { _ in () }.eraseToAnyPublisher(),
-            playback.$queue.map { _ in () }.eraseToAnyPublisher(),
-            playback.$index.map { _ in () }.eraseToAnyPublisher(),
-            playback.$shuffleMode.map { _ in () }.eraseToAnyPublisher(),
-            playback.$repeatMode.map { _ in () }.eraseToAnyPublisher()
+            playback.queueChanges.eraseToAnyPublisher()
         ]).debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
             .sink { [weak self] in self?.refresh() }
         observeTransport()

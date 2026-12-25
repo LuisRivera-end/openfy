@@ -177,6 +177,7 @@ struct MostPlayedView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("mostPlayed")
         let visibleSongs = filteredRankedSongs
         let visibleArtists = filteredArtists
         let visibleAlbums = filteredAlbums
@@ -343,8 +344,10 @@ struct MostPlayedView: View {
 
                 Spacer(minLength: Theme.Spacing.sm)
 
-                PlayCircleButton(isPlaying: isRankingPlaying, size: 48) {
-                    if isRankingPlaying { playback.pause() } else { playVisible(startingAt: 0) }
+                PlayingScope({ isRankingPlaying }) { isPlaying in
+                    PlayCircleButton(isPlaying: isPlaying, size: 48) {
+                        if isPlaying { playback.pause() } else { playVisible(startingAt: 0) }
+                    }
                 }
                 .disabled(!canPlay)
             }
@@ -882,7 +885,7 @@ struct MostPlayedView: View {
     }
 
     private func rankedSongRow(item: MostPlayedSong, rank: Int, maxValue: Int64) -> some View {
-        let isCurrent = playback.current?.songId == item.song.id
+        let isCurrent = playback.isCurrent(songId: item.song.id)
         let value = songMetricValue(item)
         let fraction = max(0.04, min(1.0, Double(value) / Double(max(Int64(1), maxValue))))
         let target = SongActionTarget.record(item.song)

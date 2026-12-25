@@ -82,6 +82,8 @@ struct MixCrossSceneView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
         }
+        .onAppear { MixStallTrace.shared.event("scene.appear") }
+        .onDisappear { MixStallTrace.shared.event("scene.disappear") }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(announcement(description)))

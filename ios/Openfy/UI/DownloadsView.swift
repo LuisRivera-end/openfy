@@ -102,6 +102,7 @@ struct DownloadsView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("downloads")
         Group {
             if !hasLoaded {
                 Color.clear
@@ -198,8 +199,6 @@ struct DownloadsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         SongRowView(
                             record: entry.song,
-                            isCurrent: playback.current?.songId == entry.song.id,
-                            isPlaying: playback.isPlaying(songId: entry.song.id),
                             swipeActions: .none
                         ) {
                             playReady(startingAt: entry)

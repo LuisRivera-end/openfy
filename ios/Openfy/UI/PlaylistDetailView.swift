@@ -119,6 +119,7 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("playlist")
         Group {
             if isReordering {
                 reorderListView
@@ -257,23 +258,25 @@ struct PlaylistDetailView: View {
         let rawCount = playlist?.entryIds.count ?? entries.count
 
         return SongList {
-            CollectionHeader(
-                artwork: .mosaic(mosaicArtworks),
-                title: playlistName,
-                meta: headerMeta,
-                appearance: .standard,
-                isPlaying: isPlaylistPlaying,
-                canPlay: !visible.isEmpty,
-                downloadState: downloadState,
-                searchText: $filterState.query,
-                hasActiveFilters: filterState.hasActiveFilters,
-                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                onPlay: { if isPlaylistPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                onShuffle: { playShuffled() },
-                onDownload: { handleDownloadButtonTap() },
-                onMore: playlist != nil ? { showOptionsSheet = true } : nil,
-                onFilter: { showFilterSheet = true }
-            )
+            PlayingScope({ isPlaylistPlaying }) { isPlaying in
+                CollectionHeader(
+                    artwork: .mosaic(mosaicArtworks),
+                    title: playlistName,
+                    meta: headerMeta,
+                    appearance: .standard,
+                    isPlaying: isPlaying,
+                    canPlay: !visible.isEmpty,
+                    downloadState: downloadState,
+                    searchText: $filterState.query,
+                    hasActiveFilters: filterState.hasActiveFilters,
+                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                    onPlay: { if isPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                    onShuffle: { playShuffled() },
+                    onDownload: { handleDownloadButtonTap() },
+                    onMore: playlist != nil ? { showOptionsSheet = true } : nil,
+                    onFilter: { showFilterSheet = true }
+                )
+            }
 
             if entries.isEmpty {
                 VStack(spacing: Theme.Spacing.sm) {
@@ -298,8 +301,6 @@ struct PlaylistDetailView: View {
                     VStack(spacing: 0) {
                         SongRowView(
                             record: entry.song,
-                            isCurrent: playback.current?.songId == entry.song.id,
-                            isPlaying: playback.isPlaying(songId: entry.song.id),
                             leading: .artwork,
                             playlistContext: PlaylistActionContext(
                                 id: playlistId,
@@ -327,8 +328,6 @@ struct PlaylistDetailView: View {
                 ForEach(entries) { entry in
                     SongRowView(
                         record: entry.song,
-                        isCurrent: playback.current?.songId == entry.song.id,
-                        isPlaying: playback.isPlaying(songId: entry.song.id),
                         playlistContext: PlaylistActionContext(
                             id: playlistId,
                             index: entry.index,

@@ -182,6 +182,7 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("home")
         ScrollView {
             LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
                 if shouldShowQuickAccess {
@@ -231,7 +232,7 @@ struct HomeView: View {
             }
         }
         .onChange(of: playback.current?.songId) { _, newValue in
-            home.setActiveSongId(newValue)
+            MixStallTrace.shared.measure("home.recompute") { home.setActiveSongId(newValue) }
         }
         .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
         .fullScreenCover(item: $presentedRecap) { summary in
@@ -348,7 +349,7 @@ struct HomeView: View {
                     ForEach(Array(home.suggestions.enumerated()), id: \.element.videoId) { index, song in
                         HomeSuggestionCard(
                             song: song,
-                            isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
+                            isCurrent: playback.isCurrent(songId: SongRecord.youtubeId(song.videoId)),
                             onPlay: {
                                 playSuggestions(startingAt: index)
                             },

@@ -4,12 +4,34 @@ import Foundation
 import Observation
 import OSLog
 
-/// SwiftUI tracks the playhead only where it is read (progress, lyrics and video).
+/// SwiftUI tracks each value only where it is read. As `@Published` in the controller, every change
+/// would redraw all the tabs and song rows that stay mounted under the player, freezing the mix.
 @MainActor
 @Observable
 final class PlaybackClock {
     var position: Double = 0
     var status: PlaybackController.Status = .idle
+    var duration: Double = 0
+    var mixScene: MixSceneSnapshot?
+    var isTransitionActive = false
+    var queue: [Track] = []
+    var index = 0
+    var queueEntryKeys: [String] = []
+    var manualKeys: Set<String> = []
+    var counterpart: Track?
+    var hasCurrent = false
+    var shuffleMode: ShuffleMode = .off
+    var queueContext: String?
+    var repeatMode: RepeatMode = .off
+    var sleepTimerEnd: Date?
+    var sleepAtTrackEnd = false
+}
+
+/// Tells one song whether it is the current one, so a song change redraws two rows and not the whole list.
+@MainActor
+@Observable
+private final class SongMarker {
+    var isCurrent = false
 }
 
 struct MixSceneSnapshot {
@@ -151,8 +173,60 @@ final class PlaybackController: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var queue: [Track] = []
-    @Published private(set) var index = 0
+    private(set) var queue: [Track] {
+        get { clock.queue }
+        set {
+            MixStallTrace.shared.event("set.queue")
+            clock.queue = newValue
+            currentChanged()
+        }
+    }
+    private(set) var index: Int {
+        get { clock.index }
+        set {
+            guard clock.index != newValue else { return }
+            MixStallTrace.shared.event("set.index")
+            clock.index = newValue
+            currentChanged()
+        }
+    }
+    /// Fires on subscription and after the queue, the index or a playback mode changes, for observers outside SwiftUI.
+    let queueChanges = CurrentValueSubject<Void, Never>(())
+    private var markers: [String: SongMarker] = [:]
+    private var markedSongId: String?
+
+    private func currentChanged() {
+        let id = current?.songId
+        if id != markedSongId {
+            if let markedSongId { markers[markedSongId]?.isCurrent = false }
+            if let id { markers[id]?.isCurrent = true }
+            markedSongId = id
+        }
+        if clock.hasCurrent != (id != nil) { clock.hasCurrent = id != nil }
+        queueChanges.send()
+    }
+
+    private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<PlaybackClock, Value>,
+                                          _ value: Value, _ name: String) {
+        guard clock[keyPath: path] != value else { return }
+        MixStallTrace.shared.event("set.\(name)")
+        clock[keyPath: path] = value
+    }
+
+    /// Prefer these two in lists: reading `current` there redraws every row when the song changes.
+    func isCurrent(songId: String) -> Bool {
+        if let marker = markers[songId] { return marker.isCurrent }
+        let marker = SongMarker()
+        marker.isCurrent = markedSongId == songId
+        markers[songId] = marker
+        return marker.isCurrent
+    }
+
+    func isPlaying(songId: String) -> Bool {
+        isCurrent(songId: songId) && isPlaying
+    }
+
+    var hasCurrent: Bool { clock.hasCurrent }
     // Only views that render transport state should refresh on pause or resume.
     private(set) var status: Status {
         get { clock.status }
@@ -166,17 +240,47 @@ final class PlaybackController: ObservableObject {
         set { if clock.position != newValue { clock.position = newValue } }
     }
     /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
-    @Published private(set) var duration: Double = 0
+    private(set) var duration: Double {
+        get { clock.duration }
+        set { if clock.duration != newValue { clock.duration = newValue } }
+    }
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
-    @Published private(set) var shuffleMode: ShuffleMode = .off
-    @Published private(set) var queueContext: String?
-    @Published private(set) var repeatMode: RepeatMode = .off
-    @Published private(set) var sleepTimerEnd: Date?
-    @Published private(set) var sleepAtTrackEnd = false
+    private(set) var shuffleMode: ShuffleMode {
+        get { clock.shuffleMode }
+        set {
+            update(\.shuffleMode, newValue, "shuffleMode")
+            queueChanges.send()
+        }
+    }
+    private(set) var queueContext: String? {
+        get { clock.queueContext }
+        set { update(\.queueContext, newValue, "queueContext") }
+    }
+    private(set) var repeatMode: RepeatMode {
+        get { clock.repeatMode }
+        set {
+            update(\.repeatMode, newValue, "repeatMode")
+            queueChanges.send()
+        }
+    }
+    private(set) var sleepTimerEnd: Date? {
+        get { clock.sleepTimerEnd }
+        set { update(\.sleepTimerEnd, newValue, "sleepTimerEnd") }
+    }
+    private(set) var sleepAtTrackEnd: Bool {
+        get { clock.sleepAtTrackEnd }
+        set { update(\.sleepAtTrackEnd, newValue, "sleepAtTrackEnd") }
+    }
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
-    @Published private(set) var mixScene: MixSceneSnapshot?
-    @Published private(set) var isTransitionActive = false
+    var mixScene: MixSceneSnapshot? { clock.mixScene }
+    var isTransitionActive: Bool { clock.isTransitionActive }
+
+    /// Internal so tests can check that a mix does not invalidate every view observing the controller.
+    func publishMix(_ scene: MixSceneSnapshot?, active: Bool) {
+        if clock.mixScene != nil || scene != nil { clock.mixScene = scene }
+        if clock.isTransitionActive != active { clock.isTransitionActive = active }
+    }
 
     var transitionLabel: String {
         activeTransition?.plan.kind == .beatmatch ? "AutoMix" : "Fundido"
@@ -188,7 +292,10 @@ final class PlaybackController: ObservableObject {
     // The queue, history, favorites and lyrics retain the song identity. Only the
     // active asset, duration, effects and transport use the selected recording.
     private let musicVideo: MusicVideoPlayer?
-    private var counterpart: Track?
+    private var counterpart: Track? {
+        get { clock.counterpart }
+        set { update(\.counterpart, newValue, "counterpart") }
+    }
     var audibleTrack: Track? { counterpart ?? current }
     var songPosition: Double {
         guard counterpart != nil else { return position }
@@ -209,9 +316,6 @@ final class PlaybackController: ObservableObject {
         return (playing && time.isFinite ? time : position, playing, playing ? activeDeck.rate : 1)
     }
 
-    func isPlaying(songId: String) -> Bool {
-        current?.songId == songId && isPlaying
-    }
     // Explicit skips bypass repeat-one. Only natural completion loops the current song.
     private var nextIndex: Int? {
         PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
@@ -337,9 +441,15 @@ final class PlaybackController: ObservableObject {
     private var needsItem = false
 
     // Queue order tracking for 3-state Shuffle / Smart Shuffle.
-    private var queueEntryKeys: [String] = []
+    private var queueEntryKeys: [String] {
+        get { clock.queueEntryKeys }
+        set { update(\.queueEntryKeys, newValue, "queueEntryKeys") }
+    }
     private var originalOrder: [String] = []
-    private var manualKeys: Set<String> = []
+    private var manualKeys: Set<String> {
+        get { clock.manualKeys }
+        set { update(\.manualKeys, newValue, "manualKeys") }
+    }
     private var origin: ListeningContextWire?
     private var addedKeys: Set<String> = []
     private var queueRecovery = QueueRecovery()
@@ -888,7 +998,7 @@ final class PlaybackController: ObservableObject {
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false
         cancelTransitionAndPreload()
-        activeDeck.pause()
+        MixStallTrace.shared.measure("pause.deck") { activeDeck.pause() }
         if current != nil, !status.isFailure { status = .paused }
         save(force: true)
         refreshNowPlaying()
@@ -1638,10 +1748,14 @@ final class PlaybackController: ObservableObject {
         }
         scheduledStart = (start, timing.hold)
         if timing.duration == 0 { AudioEffects.shared.setBass(nil, on: standbyDeck.currentItem) }
+        let trace = MixStallTrace.shared
+        if timing.duration > 0 { trace.start(host: start) }
         standbyDeck.volume = timing.duration == 0 ? 1 : 0
-        standbyDeck.setRate(Float(plan.initialPlaybackRate),
-                            time: CMTime(seconds: timing.offset, preferredTimescale: 1_000_000),
-                            atHostTime: CMTime(seconds: start, preferredTimescale: 1_000_000_000))
+        trace.measure("schedule.setRate") {
+            standbyDeck.setRate(Float(plan.initialPlaybackRate),
+                                time: CMTime(seconds: timing.offset, preferredTimescale: 1_000_000),
+                                atHostTime: CMTime(seconds: start, preferredTimescale: 1_000_000_000))
+        }
         // Audio is already scheduled. This task only promotes the deck and starts the UI ramp.
         handoffTask = Task { @MainActor [weak self] in
             let wait = max(0, start - Self.hostSeconds)
@@ -1657,6 +1771,9 @@ final class PlaybackController: ObservableObject {
     }
 
     private func beginTransition(plan: TransitionPlan, effectiveDurationSec: Double, hostStart: Double, hold: Double) {
+        let trace = MixStallTrace.shared
+        trace.event("begin")
+        defer { trace.event("begin.end") }
         handoffTask?.cancel()
         handoffTask = nil
         scheduledStart = nil
@@ -1674,12 +1791,12 @@ final class PlaybackController: ObservableObject {
             outgoingDeck.volume = 0
             incomingDeck.volume = 1
         }
-        let finalPosition = outgoingDeck.currentTime().seconds
+        let finalPosition = trace.measure("begin.outTime") { outgoingDeck.currentTime().seconds }
         if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
-        sampleListening(forceFlush: true)
+        trace.measure("begin.flush") { sampleListening(forceFlush: true) }
         tempoReset = plan.rateRecoverSec > 0 && plan.initialPlaybackRate != plan.targetPlaybackRate
             ? (hostStart + hold, 0) : nil
-        incomingDeck.automaticallyWaitsToMinimizeStalling = true
+        trace.measure("begin.autoWait") { incomingDeck.automaticallyWaitsToMinimizeStalling = true }
 
         // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
         // advance to the incoming track while the outgoing deck fades out (matching Android).
@@ -1703,7 +1820,9 @@ final class PlaybackController: ObservableObject {
         }
 
         standbyItemObservation = nil
-        if let incomingItem = incomingDeck.currentItem { observeActiveItem(incomingItem, track: nextTrack) }
+        if let incomingItem = incomingDeck.currentItem {
+            trace.measure("begin.observe") { observeActiveItem(incomingItem, track: nextTrack) }
+        }
 
         activeTransition = ActiveTransition(
             plan: plan,
@@ -1712,6 +1831,7 @@ final class PlaybackController: ObservableObject {
             incomingDeck: incomingDeck,
             hostStart: hostStart
         )
+        var scene: MixSceneSnapshot?
         if effectiveDurationSec > 0, let outgoing = current {
             func analysis(_ track: Track) -> MixScene.Analysis? {
                 mixStore.cachedAnalysis(songId: track.songId, videoId: track.videoId).map {
@@ -1721,9 +1841,9 @@ final class PlaybackController: ObservableObject {
             let input = MixScene.DescribeInput(mode: mixSettings.transitionMode.wire, durationSec: effectiveDurationSec,
                                                planKind: plan.kind.wire, outgoing: analysis(outgoing),
                                                incoming: analysis(nextTrack))
-            mixScene = MixSceneSnapshot(hostStart: hostStart, outgoing: outgoing, incoming: nextTrack, input: input)
+            scene = MixSceneSnapshot(hostStart: hostStart, outgoing: outgoing, incoming: nextTrack, input: input)
         }
-        isTransitionActive = effectiveDurationSec > 0
+        trace.measure("begin.publishScene") { publishMix(scene, active: effectiveDurationSec > 0) }
         preloadedKey = nil
         preloadedPlan = nil
         preloadedEntryID = nil
@@ -1732,18 +1852,18 @@ final class PlaybackController: ObservableObject {
         isStandbyReady = false
         failedPreloadKey = nil
 
-        adopt(wrapRound(for: nextIndex))
-        index = nextIndex
-        status = incomingDeck.timeControlStatus == .playing ? .playing : .loading
-        let incomingPos = incomingDeck.currentTime().seconds
+        trace.measure("begin.adopt") { adopt(wrapRound(for: nextIndex)) }
+        trace.measure("begin.publishIndex") { index = nextIndex }
+        trace.measure("begin.status") { status = incomingDeck.timeControlStatus == .playing ? .playing : .loading }
+        let incomingPos = trace.measure("begin.inTime") { incomingDeck.currentTime().seconds }
         position = nextTrack.playbackPosition((incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec)
-        duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem)
+        trace.measure("begin.duration") { duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem) }
 
-        resetListening(for: nextTrack)
-        sampleListening(forceFlush: false)
-        save(force: true)
-        refreshNowPlaying()
-        scheduleUpcomingAnalysis()
+        trace.measure("begin.resetListening") { resetListening(for: nextTrack) }
+        trace.measure("begin.sample") { sampleListening(forceFlush: false) }
+        trace.measure("begin.save") { save(force: true) }
+        trace.measure("begin.nowPlaying") { refreshNowPlaying() }
+        trace.measure("begin.analysis") { scheduleUpcomingAnalysis() }
         if effectiveDurationSec == 0 {
             completeTransition()
         } else if !stepTransitionRamp() {
@@ -1842,7 +1962,7 @@ final class PlaybackController: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 50_000_000) // ~50 ms ramp step
                 guard !Task.isCancelled, let self else { return }
-                if self.stepTransitionRamp() {
+                if MixStallTrace.shared.measure("ramp", { self.stepTransitionRamp() }) {
                     return
                 }
             }
@@ -1870,6 +1990,12 @@ final class PlaybackController: ObservableObject {
     }
 
     private func completeTransition() {
+        let trace = MixStallTrace.shared
+        trace.event("complete")
+        defer {
+            trace.event("complete.end")
+            trace.settle()
+        }
         transitionTask?.cancel()
         transitionTask = nil
 
@@ -1880,16 +2006,17 @@ final class PlaybackController: ObservableObject {
 
         if let transition = activeTransition {
             clearDeck(transition.outgoingDeck)
-            transition.incomingDeck.volume = 1.0
-            AudioEffects.shared.setBass(nil, on: transition.incomingDeck.currentItem)
+            trace.measure("complete.volume") { transition.incomingDeck.volume = 1.0 }
+            trace.measure("complete.bass") {
+                AudioEffects.shared.setBass(nil, on: transition.incomingDeck.currentItem)
+            }
         } else if let fadingOutDeck {
             clearDeck(fadingOutDeck)
         }
 
         fadingOutDeck = nil
         activeTransition = nil
-        mixScene = nil
-        isTransitionActive = false
+        publishMix(nil, active: false)
     }
 
     private func cancelPreloadOnly() {
@@ -1925,9 +2052,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func clearDeck(_ deck: AVPlayer) {
-        deck.cancelPendingPrerolls()
-        deck.pause()
-        deck.replaceCurrentItem(with: nil)
+        let trace = MixStallTrace.shared
+        trace.measure("clear.prerolls") { deck.cancelPendingPrerolls() }
+        trace.measure("clear.pause") { deck.pause() }
+        trace.measure("clear.replaceItem") { deck.replaceCurrentItem(with: nil) }
         deck.volume = 1.0
         deck.defaultRate = 1.0
     }
@@ -1985,9 +2113,10 @@ final class PlaybackController: ObservableObject {
                 sampleListening(forceFlush: false)
             }
         }
-        monitorTransition()
-        startTempoHandoffIfDue()
-        save(force: false)
+        let trace = MixStallTrace.shared
+        trace.measure("tick.monitor") { monitorTransition() }
+        trace.measure("tick.tempo") { startTempoHandoffIfDue() }
+        trace.measure("tick.save") { save(force: false) }
     }
 
     private func handle(_ event: AudioSessionCoordinator.Event) {

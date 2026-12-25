@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import Openfy
 
@@ -78,6 +79,61 @@ final class MixPlaybackTests: XCTestCase {
                 return XCTFail("Expected wraparound transition for \(mode)")
             }
         }
+    }
+
+    /// Views on every tab observe the controller. A mix must only redraw the ones that read its state.
+    @MainActor
+    func testMixStateReachesItsReadersWithoutInvalidatingEveryView() {
+        let suite = "mix-state-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let playback = PlaybackController(loader: YouTubeResourceLoader { id in
+            YouTubeAudioStream(videoId: id, resolve: { _, _ in throw AudioStreamError.resolveFailed },
+                               fetch: { _, _ in throw AudioStreamError.resolveFailed })
+        }, store: PlaybackSessionStore(defaults: defaults))
+        var invalidations = 0
+        let observer = playback.objectWillChange.sink { invalidations += 1 }
+        defer { observer.cancel() }
+        let song = track(60)
+        let scene = MixSceneSnapshot(hostStart: 1, outgoing: song, incoming: song, input: .init(
+            mode: "automix", durationSec: 6, planKind: nil, outgoing: nil, incoming: nil))
+        for (next, active) in [(MixSceneSnapshot?.some(scene), true), (nil, false)] {
+            let notified = expectation(description: "Readers of the scene are notified")
+            withObservationTracking { _ = playback.mixScene } onChange: { notified.fulfill() }
+            playback.publishMix(next, active: active)
+            wait(for: [notified], timeout: 0)
+            XCTAssertEqual(playback.isTransitionActive, active)
+            XCTAssertEqual(playback.mixScene != nil, active)
+        }
+        XCTAssertEqual(invalidations, 0)
+    }
+
+    /// A favorites list can keep hundreds of rows mounted under the player.
+    @MainActor
+    func testSongChangeOnlyNotifiesTheTwoAffectedRows() {
+        let suite = "song-marker-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let playback = PlaybackController(loader: YouTubeResourceLoader { id in
+            YouTubeAudioStream(videoId: id, resolve: { _, _ in throw AudioStreamError.resolveFailed },
+                               fetch: { _, _ in throw AudioStreamError.resolveFailed })
+        }, store: PlaybackSessionStore(defaults: defaults))
+        defer { playback.pause() }
+        let tracks = (0..<5).map {
+            Track(videoId: "marker0000\($0)", title: "Song", artists: [], album: nil, artwork: nil, duration: 60)
+        }
+        playback.play(tracks, startAt: 1)
+        XCTAssertEqual(tracks.map { playback.isCurrent(songId: $0.songId) }, [false, true, false, false, false])
+        final class Changes: @unchecked Sendable { var ids: Set<String> = [] }
+        let changes = Changes()
+        for id in tracks.map(\.songId) {
+            withObservationTracking { _ = playback.isCurrent(songId: id) } onChange: { changes.ids.insert(id) }
+        }
+        playback.next()
+        XCTAssertEqual(playback.index, 2)
+        XCTAssertEqual(changes.ids, [tracks[1].songId, tracks[2].songId])
+        XCTAssertEqual(tracks.map { playback.isCurrent(songId: $0.songId) }, [false, false, true, false, false])
+        XCTAssertTrue(playback.hasCurrent)
     }
 
     func testMixTargetRespectsSleepAndRepeatExclusions() {

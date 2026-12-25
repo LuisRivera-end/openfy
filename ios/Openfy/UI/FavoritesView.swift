@@ -64,27 +64,30 @@ struct FavoritesView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("favorites")
         let active = activeColors
         let visible = filteredFavorites
 
         SongList {
-            CollectionHeader(
-                artwork: .favorites,
-                title: "Tus favoritas",
-                meta: headerMeta,
-                appearance: .standard,
-                isPlaying: isFavoritesPlaying,
-                canPlay: !visible.isEmpty,
-                downloadState: downloadState,
-                searchText: $filterState.query,
-                hasActiveFilters: filterState.hasActiveFilters,
-                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                onPlay: { if isFavoritesPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                onShuffle: { playShuffled() },
-                onDownload: { handleDownloadButtonTap() },
-                onMore: { showOptionsSheet = true },
-                onFilter: { showFilterSheet = true }
-            )
+            PlayingScope({ isFavoritesPlaying }) { isPlaying in
+                CollectionHeader(
+                    artwork: .favorites,
+                    title: "Tus favoritas",
+                    meta: headerMeta,
+                    appearance: .standard,
+                    isPlaying: isPlaying,
+                    canPlay: !visible.isEmpty,
+                    downloadState: downloadState,
+                    searchText: $filterState.query,
+                    hasActiveFilters: filterState.hasActiveFilters,
+                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                    onPlay: { if isPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                    onShuffle: { playShuffled() },
+                    onDownload: { handleDownloadButtonTap() },
+                    onMore: { showOptionsSheet = true },
+                    onFilter: { showFilterSheet = true }
+                )
+            }
 
             if library.favorites.isEmpty {
                 VStack(spacing: Theme.Spacing.sm) {
@@ -109,8 +112,6 @@ struct FavoritesView: View {
                     VStack(spacing: 0) {
                         SongRowView(
                             record: song,
-                            isCurrent: playback.current?.songId == song.id,
-                            isPlaying: playback.isPlaying(songId: song.id),
                             leading: .artwork,
                             onSelect: { playVisible(startingAt: index) }
                         )

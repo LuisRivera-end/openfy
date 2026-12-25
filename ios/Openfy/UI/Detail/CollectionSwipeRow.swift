@@ -19,6 +19,19 @@ struct SongList<Rows: View>: View {
     }
 }
 
+/// Reads the playing state in its own body, so a song change redraws this control and not the list around it.
+struct PlayingScope<Content: View>: View {
+    private let isPlaying: () -> Bool
+    private let content: (Bool) -> Content
+
+    init(_ isPlaying: @escaping () -> Bool, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.isPlaying = isPlaying
+        self.content = content
+    }
+
+    var body: some View { content(isPlaying()) }
+}
+
 struct SongSwipeActions: ViewModifier {
     @Environment(\.openfyColors) private var colors
 

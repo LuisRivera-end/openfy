@@ -80,6 +80,7 @@ struct ArtistDetailPage: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("artist")
         let active = activeColors
 
         GeometryReader { proxy in
@@ -364,7 +365,7 @@ struct ArtistDetailPage: View {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
 
-            artistPlayCircleButton(colors: active, isEnabled: canPlay && !isPlaceholder)
+            PlayingScope({ isArtistPlaying }) { _ in artistPlayCircleButton(colors: active, isEnabled: canPlay && !isPlaceholder) }
 
             IconCircleButton(
                 systemImage: "shuffle",
@@ -551,8 +552,6 @@ struct ArtistDetailPage: View {
                     VStack(spacing: 0) {
                         SongRowView(
                             song: song,
-                            isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                            isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                             leading: .artwork,
                             onSelect: {
                                 recordRecentContext()

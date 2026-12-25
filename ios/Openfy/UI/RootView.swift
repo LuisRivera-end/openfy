@@ -43,6 +43,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("root")
         if ScreenshotFixtures.active && ProcessInfo.processInfo.arguments.contains("-openfyComponentGallery") {
             NavigationStack { ComponentsGallery() }
                 .preferredColorScheme(themeStore.preferredColorScheme)
@@ -126,8 +127,8 @@ struct RootView: View {
         .onChange(of: selectedTab) { _, _ in
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
-        .onChange(of: playback.current == nil) { _, isEmpty in
-            if isEmpty {
+        .onChange(of: playback.hasCurrent) { _, hasCurrent in
+            if !hasCurrent {
                 isPlayerPresented = false
             }
         }
@@ -279,7 +280,7 @@ struct RootView: View {
                 state: dockState,
                 selectedTab: $selectedTab,
                 atRoot: isSelectedTabAtRoot,
-                hasPlayer: playback.current != nil,
+                hasPlayer: playback.hasCurrent,
                 onExpand: { dockState.expand(for: selectedTab, atRoot: isSelectedTabAtRoot) },
                 onReselect: resetTab,
                 onOpenPlayer: { isPlayerPresented = true }
