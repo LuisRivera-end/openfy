@@ -11,6 +11,11 @@ final class MixStallTraceTests: XCTestCase {
         XCTAssertEqual(lines.flatMap { $0.split(separator: " ") }.count, 200)
     }
 
+    func testRedrawSummaryIsStable() {
+        XCTAssertEqual(MixStallTrace.summary([:]), "")
+        XCTAssertEqual(MixStallTrace.summary(["row": 12, "home": 1]), "[home=1,row=12]")
+    }
+
     @MainActor
     func testMeasureReturnsTheResult() {
         XCTAssertEqual(MixStallTrace.shared.measure("idle") { 7 }, 7)

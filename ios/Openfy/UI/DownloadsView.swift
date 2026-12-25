@@ -101,6 +101,7 @@ struct DownloadsView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("downloads")
         Group {
             if !hasLoaded {
                 Color.clear

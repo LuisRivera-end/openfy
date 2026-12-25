@@ -117,6 +117,7 @@ struct AlbumDetailPage: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("album")
         let active = activeColors
 
         GeometryReader { proxy in

@@ -179,6 +179,7 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("home")
         ScrollView {
             LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
                 if shouldShowQuickAccess {
@@ -228,7 +229,7 @@ struct HomeView: View {
             }
         }
         .onChange(of: playback.current?.songId) { _, newValue in
-            home.setActiveSongId(newValue)
+            MixStallTrace.shared.measure("home.recompute") { home.setActiveSongId(newValue) }
         }
         .fullScreenCover(item: $presentedRecap) { summary in
             RecapStoryView(summary: summary)

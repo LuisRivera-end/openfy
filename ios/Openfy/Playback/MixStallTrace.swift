@@ -27,6 +27,7 @@ final class MixStallTrace: NSObject {
     private var stopAt = Double.infinity
     private var entries: [Entry] = []
     private var link: CADisplayLink?
+    private var redraws: [String: Int] = [:]
 
     var running: Bool { link != nil }
 
@@ -37,6 +38,7 @@ final class MixStallTrace: NSObject {
         lastFrame = nil
         frames = 0
         entries = []
+        redraws = [:]
         stopAt = max(host, CACurrentMediaTime()) + Self.maxSec
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
         link.add(to: .main, forMode: .common)
@@ -52,6 +54,12 @@ final class MixStallTrace: NSObject {
     func event(_ name: String) {
         guard running else { return }
         add(name, CACurrentMediaTime(), 0)
+    }
+
+    /// Counts how often a view was rebuilt since the last frame, to explain a `GAP`.
+    func redraw(_ view: String) {
+        guard running else { return }
+        redraws[view, default: 0] += 1
     }
 
     @discardableResult
@@ -70,9 +78,10 @@ final class MixStallTrace: NSObject {
         let now = CACurrentMediaTime()
         frames += 1
         if let lastFrame, (now - lastFrame) * 1000 >= Self.minGapMs {
-            add("GAP", lastFrame, (now - lastFrame) * 1000)
+            add("GAP" + Self.summary(redraws), lastFrame, (now - lastFrame) * 1000)
         }
         lastFrame = now
+        if !redraws.isEmpty { redraws.removeAll(keepingCapacity: true) }
         if now >= stopAt { finish(reason: "done") }
     }
 
@@ -88,6 +97,11 @@ final class MixStallTrace: NSObject {
         DiagnosticsLog.info("MixTrace", header)
         for line in Self.lines(entries) { DiagnosticsLog.info("MixTrace", line) }
         entries = []
+    }
+
+    nonisolated static func summary(_ redraws: [String: Int]) -> String {
+        guard !redraws.isEmpty else { return "" }
+        return "[" + redraws.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") + "]"
     }
 
     /// `name@start+duration`, in milliseconds from the start of the mix, in chronological order.

@@ -44,6 +44,7 @@ struct SearchView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("search")
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 OpenfySearchField(text: $search.query, placeholder: translated("¿Qué quieres escuchar?"), identifier: "openfy.search.field", onSubmit: { search.submit() })

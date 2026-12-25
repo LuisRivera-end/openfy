@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import Openfy
 
@@ -78,6 +79,33 @@ final class MixPlaybackTests: XCTestCase {
                 return XCTFail("Expected wraparound transition for \(mode)")
             }
         }
+    }
+
+    /// Views on every tab observe the controller. A mix must only redraw the ones that read its state.
+    @MainActor
+    func testMixStateReachesItsReadersWithoutInvalidatingEveryView() {
+        let suite = "mix-state-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let playback = PlaybackController(loader: YouTubeResourceLoader { id in
+            YouTubeAudioStream(videoId: id, resolve: { _, _ in throw AudioStreamError.resolveFailed },
+                               fetch: { _, _ in throw AudioStreamError.resolveFailed })
+        }, store: PlaybackSessionStore(defaults: defaults))
+        var invalidations = 0
+        let observer = playback.objectWillChange.sink { invalidations += 1 }
+        defer { observer.cancel() }
+        let song = track(60)
+        let scene = MixSceneSnapshot(hostStart: 1, outgoing: song, incoming: song, input: .init(
+            mode: "automix", durationSec: 6, planKind: nil, outgoing: nil, incoming: nil))
+        for (next, active) in [(MixSceneSnapshot?.some(scene), true), (nil, false)] {
+            let notified = expectation(description: "Readers of the scene are notified")
+            withObservationTracking { _ = playback.mixScene } onChange: { notified.fulfill() }
+            playback.publishMix(next, active: active)
+            wait(for: [notified], timeout: 0)
+            XCTAssertEqual(playback.isTransitionActive, active)
+            XCTAssertEqual(playback.mixScene != nil, active)
+        }
+        XCTAssertEqual(invalidations, 0)
     }
 
     func testMixTargetRespectsSleepAndRepeatExclusions() {

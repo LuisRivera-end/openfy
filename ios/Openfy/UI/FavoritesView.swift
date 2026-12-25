@@ -64,6 +64,7 @@ struct FavoritesView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("favorites")
         let active = activeColors
         let visible = filteredFavorites
 

@@ -119,6 +119,7 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("playlist")
         Group {
             if isReordering {
                 reorderListView

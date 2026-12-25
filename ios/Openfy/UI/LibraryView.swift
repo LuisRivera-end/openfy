@@ -156,6 +156,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("library")
         withTriggers
             .navigationDestination(for: Route.self) { route in
                 switch route {

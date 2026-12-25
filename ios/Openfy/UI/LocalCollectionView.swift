@@ -89,6 +89,7 @@ struct LocalCollectionView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("local")
         let active = activeColors
         let visible = filteredSongs
 

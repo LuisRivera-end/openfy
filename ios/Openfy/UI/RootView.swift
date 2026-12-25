@@ -43,6 +43,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("root")
         if ScreenshotFixtures.active && ProcessInfo.processInfo.arguments.contains("-openfyComponentGallery") {
             NavigationStack { ComponentsGallery() }
                 .preferredColorScheme(themeStore.preferredColorScheme)

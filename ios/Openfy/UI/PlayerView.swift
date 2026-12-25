@@ -97,6 +97,7 @@ struct PlayerView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("player")
         NavigationStack {
             GeometryReader { proxy in
                 if let track = playback.current {
@@ -580,14 +581,8 @@ struct PlayerView: View {
             metadata(track, target: target, compact: compact)
                 .mixHidden(replacesInfo)
 
-            WavyProgress(
-                position: playback.position,
-                duration: playback.duration,
-                isPlaying: playback.isPlaying,
-                compact: compact,
-                onSeek: { playback.seek(to: $0) }
-            )
-            .id(track.songId)
+            PlayerProgress(compact: compact)
+                .id(track.songId)
             .mixHidden(replacesInfo)
 
             transport(size: wide ? 54 : compact ? 60 : 72)
@@ -1295,6 +1290,22 @@ private extension RepeatMode {
         case .all: return "Repetición: toda la cola"
         case .one: return "Repetición: una canción"
         }
+    }
+}
+
+/// Reads the playhead on its own, so its two updates per second never redraw the whole player.
+private struct PlayerProgress: View {
+    let compact: Bool
+    @EnvironmentObject private var playback: PlaybackController
+
+    var body: some View {
+        WavyProgress(
+            position: playback.position,
+            duration: playback.duration,
+            isPlaying: playback.isPlaying,
+            compact: compact,
+            onSeek: { playback.seek(to: $0) }
+        )
     }
 }
 

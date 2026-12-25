@@ -80,6 +80,7 @@ struct ArtistDetailPage: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("artist")
         let active = activeColors
 
         GeometryReader { proxy in

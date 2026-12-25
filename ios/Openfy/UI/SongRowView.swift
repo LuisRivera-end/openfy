@@ -111,6 +111,7 @@ struct SongRowView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("row")
         HStack(spacing: Theme.Spacing.xxs) {
             Button(action: onSelect) {
                 HStack(spacing: Theme.Spacing.sm) {

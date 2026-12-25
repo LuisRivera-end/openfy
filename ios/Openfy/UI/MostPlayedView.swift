@@ -177,6 +177,7 @@ struct MostPlayedView: View {
     }
 
     var body: some View {
+        let _ = MixStallTrace.shared.redraw("mostPlayed")
         let visibleSongs = filteredRankedSongs
         let visibleArtists = filteredArtists
         let visibleAlbums = filteredAlbums

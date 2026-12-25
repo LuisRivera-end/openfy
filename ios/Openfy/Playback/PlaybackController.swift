@@ -4,12 +4,16 @@ import Foundation
 import Observation
 import OSLog
 
-/// SwiftUI tracks the playhead only where it is read (progress, lyrics and video).
+/// SwiftUI tracks these values only where they are read (progress, lyrics, video and the mix scene).
+/// As `@Published` they would redraw every tab and song row under the player, freezing the mix.
 @MainActor
 @Observable
 final class PlaybackClock {
     var position: Double = 0
     var status: PlaybackController.Status = .idle
+    var duration: Double = 0
+    var mixScene: MixSceneSnapshot?
+    var isTransitionActive = false
 }
 
 struct MixSceneSnapshot {
@@ -166,7 +170,10 @@ final class PlaybackController: ObservableObject {
         set { if clock.position != newValue { clock.position = newValue } }
     }
     /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
-    @Published private(set) var duration: Double = 0
+    private(set) var duration: Double {
+        get { clock.duration }
+        set { if clock.duration != newValue { clock.duration = newValue } }
+    }
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
     @Published private(set) var shuffleMode: ShuffleMode = .off
     @Published private(set) var queueContext: String?
@@ -175,8 +182,14 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var sleepAtTrackEnd = false
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
-    @Published private(set) var mixScene: MixSceneSnapshot?
-    @Published private(set) var isTransitionActive = false
+    var mixScene: MixSceneSnapshot? { clock.mixScene }
+    var isTransitionActive: Bool { clock.isTransitionActive }
+
+    /// Internal so tests can check that a mix does not invalidate every view observing the controller.
+    func publishMix(_ scene: MixSceneSnapshot?, active: Bool) {
+        if clock.mixScene != nil || scene != nil { clock.mixScene = scene }
+        if clock.isTransitionActive != active { clock.isTransitionActive = active }
+    }
 
     var transitionLabel: String {
         activeTransition?.plan.kind == .beatmatch ? "AutoMix" : "Fundido"
@@ -1721,6 +1734,7 @@ final class PlaybackController: ObservableObject {
             incomingDeck: incomingDeck,
             hostStart: hostStart
         )
+        var scene: MixSceneSnapshot?
         if effectiveDurationSec > 0, let outgoing = current {
             func analysis(_ track: Track) -> MixScene.Analysis? {
                 mixStore.cachedAnalysis(songId: track.songId, videoId: track.videoId).map {
@@ -1730,11 +1744,9 @@ final class PlaybackController: ObservableObject {
             let input = MixScene.DescribeInput(mode: mixSettings.transitionMode.wire, durationSec: effectiveDurationSec,
                                                planKind: plan.kind.wire, outgoing: analysis(outgoing),
                                                incoming: analysis(nextTrack))
-            trace.measure("begin.publishScene") {
-                mixScene = MixSceneSnapshot(hostStart: hostStart, outgoing: outgoing, incoming: nextTrack, input: input)
-            }
+            scene = MixSceneSnapshot(hostStart: hostStart, outgoing: outgoing, incoming: nextTrack, input: input)
         }
-        isTransitionActive = effectiveDurationSec > 0
+        trace.measure("begin.publishScene") { publishMix(scene, active: effectiveDurationSec > 0) }
         preloadedKey = nil
         preloadedPlan = nil
         preloadedEntryID = nil
@@ -1907,8 +1919,7 @@ final class PlaybackController: ObservableObject {
 
         fadingOutDeck = nil
         activeTransition = nil
-        mixScene = nil
-        isTransitionActive = false
+        publishMix(nil, active: false)
     }
 
     private func cancelPreloadOnly() {
