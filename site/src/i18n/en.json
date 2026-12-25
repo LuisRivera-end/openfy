@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Openfy · Your personal music library",
-    "description": "A personal music library for Windows, Android, and iPhone. Local files and YouTube Music together, with synced lyrics and offline downloads."
+    "description": "A personal music library for Windows, Android, Linux, and iPhone. Local files and YouTube Music together, with synced lyrics and offline downloads."
   },
   "nav": {
     "features": "Features",
@@ -10,13 +10,15 @@
     "faq": "FAQ",
     "news": "Updates",
     "cta": "Get Openfy",
-    "langLabel": "Español"
+    "langLabel": "Español",
+    "car": "In the car",
+    "menu": "Menu"
   },
   "hero": {
     "eyebrow": "Personal music library",
     "titleLine1": "All your music.",
     "titleLine2": "Truly your own.",
-    "subtitle": "Combine your local tracks and YouTube Music into one private library with zero accounts or tracking. Enjoy synced lyrics, dynamic visuals, and verified offline playback across Windows, Android, and iPhone.",
+    "subtitle": "Bring your files and YouTube Music into one library, with no accounts or tracking. Listen on Windows, on Android and, for now through Safari, on your iPhone.",
     "ctaPrimary": "Download free",
     "ctaSecondary": "How it works",
     "scrollHint": "Scroll to explore"
@@ -78,11 +80,11 @@
   "offline": {
     "kicker": "Real Downloads",
     "title": "Your music travels with you",
-    "body": "Download whole albums or playlists. Every file is checked by size and SHA-256 before it is marked ready, so it plays in airplane mode without your PC.",
+    "body": "Download songs, albums or whole playlists. Openfy checks every file before marking it ready, so it plays in airplane mode without your PC.",
     "stat1Value": "SHA-256",
     "stat1Label": "Verified integrity",
     "stat2Value": "256 kbps",
-    "stat2Label": "AAC copies for iPhone from your FLAC files",
+    "stat2Label": "Your songs in AAC, to save space",
     "stat3Value": "0",
     "stat3Label": "Accounts needed"
   },
@@ -94,32 +96,33 @@
   "privacy": {
     "kicker": "Privacy by Design",
     "title": "Your listening habits are yours",
-    "body": "Openfy requires no accounts, no signups, and zero third-party telemetry. Your listening stats and playback history are stored strictly on your personal hardware.",
+    "body": "Openfy has no accounts and no servers of its own that receive your data. Your library and stats are stored on your devices.",
     "points": [
-      "No accounts, logins, or cloud passwords.",
-      "Listening stats are saved exclusively on your PC.",
-      "Plays are counted accurately upon reaching 90% listened.",
-      "Private end-to-end access with no exposed public ports."
+      "No accounts, logins, or passwords.",
+      "Your listening stats are stored on your own devices.",
+      "Outside services are only used for music, lyrics, covers or recognizing a song.",
+      "Your PC and iPhone connect over a private network, with no open ports."
     ]
   },
   "how": {
     "kicker": "Architecture",
     "title": "Private, distributed, and simple",
-    "body": "Your Windows PC serves as the central host. Your mobile devices connect privately over your own secure network without intermediate third-party cloud servers.",
-    "pc": "Your Windows PC",
-    "pcCaption": "The native .NET/WinUI app hosts your library and Node server, delivering WASAPI audio and managing downloads.",
+    "body": "Your PC stores the library and shares it over your private network. The Android app works on its own, and the iPhone app will too.",
+    "pc": "Your PC",
+    "pcCaption": "Stores your library and shares it with your devices. Windows has a native app; Linux uses the web app.",
     "tailscale": "Tailscale Private Serve",
     "tailscaleCaption": "Tailscale Serve publishes a private HTTPS origin for your devices only, opening zero router ports and keeping your music secure.",
-    "phone": "iPhone & Web Browsers",
-    "phoneCaption": "A responsive PWA served by your PC. Streams while your machine is awake and keeps verified downloads for offline playback.",
-    "android": "Standalone Native Android",
-    "androidCaption": "Standalone Kotlin app that plays and downloads independently without the PC, with optional sync for favorites and playlists.",
-    "hostTag": "Host"
+    "phone": "iPhone and browsers",
+    "phoneCaption": "Today they use the web app your PC opens, with downloads for offline listening. The native iPhone app is on its way.",
+    "android": "Android on its own",
+    "androidCaption": "Searches, plays and downloads without the PC.",
+    "hostTag": "Host",
+    "androidSync": "It can sync favorites and playlists with Windows."
   },
   "download": {
     "kicker": "Downloads",
     "title": "Start listening today",
-    "body": "Download official, free and open-source builds for Windows, Linux and Android directly from GitHub Releases. No signups, no subscriptions.",
+    "body": "Download the official, free and open-source builds for Windows, Linux and Android. The iPhone app will come later.",
     "latest": "Version {version}",
     "published": "Released on {date}",
     "checksums": "SHA-256 checksums",
@@ -137,17 +140,18 @@
     "androidName": "Openfy for Android",
     "androidReq": "Android 10 or later · ARM64",
     "androidCta": "Download package (.apk)",
-    "androidNote": "Standalone native app with in-app update checks via GitHub Releases.",
-    "webName": "Openfy PWA (iPhone / Web)",
-    "webReq": "Safari on iPhone or any modern browser",
-    "webCta": "Setup guide",
+    "androidNote": "Native app that searches, plays and downloads music without your PC.",
+    "webName": "Openfy for iPhone",
+    "webReq": "Native app on its way, no date yet",
+    "webCta": "See the full guide",
     "webSteps": [
       "Install and launch Openfy on your Windows or Linux PC.",
-      "Enable Tailscale Serve to generate a private HTTPS address.",
+      "Install Tailscale on the PC and the iPhone, and turn on Tailscale Serve on the PC.",
       "Open that private address in Safari on your iPhone.",
       "Tap Share and select 'Add to Home Screen'."
     ],
-    "missing": "This release does not include this installer; find it in an earlier release."
+    "missing": "This release does not include this installer; find it in an earlier release.",
+    "webNote": "It will search, play and download music without your PC. Until then, you can use the web app in Safari:"
   },
   "faq": {
     "kicker": "Frequently Asked Questions",
@@ -160,7 +164,15 @@
       },
       {
         "q": "Which devices and platforms are supported?",
-        "a": "Openfy features a native app for Windows 11 (built with .NET and WinUI 3), an independent native app for Android (Android 10+ in Kotlin), and a Progressive Web App (PWA) tailored for Safari on iPhone and modern web browsers."
+        "a": "There's a native app for Windows 11 and another for Android 10 or later. On Linux, Openfy stores your library and opens the web app in your browser. On iPhone you use it through Safari for now, while we prepare the native app."
+      },
+      {
+        "q": "When is the iPhone app coming out?",
+        "a": "There's no date yet. The app exists and we're testing it before release. It will search, play and download music without relying on your PC. When it's ready, you'll be able to get it from this page."
+      },
+      {
+        "q": "Does it work with Android Auto and CarPlay?",
+        "a": "Android Auto works with the Android app from version 0.19.2. CarPlay is ready in the iPhone app, but Apple has to authorize it before it can be turned on."
       },
       {
         "q": "Do I need an account or sign-up?",
@@ -168,11 +180,11 @@
       },
       {
         "q": "Where are my music and listening data stored?",
-        "a": "Everything is stored locally on your own machine. The SQLite database and files live in your personal storage. Your listening stats, favorites, and playlists are never sent to external servers or shared with third parties."
+        "a": "On your own devices. The PC keeps its library and stats, and the Android app keeps its own. Openfy doesn't send them to any server of its own. It does use outside services to work: YouTube Music, LRCLIB for lyrics, Apple Music for animated covers, and Shazam if you recognize a song."
       },
       {
         "q": "How does remote access work away from home?",
-        "a": "Openfy uses Tailscale Serve to connect your mobile devices to your Windows PC over a private, encrypted HTTPS tunnel. You don't need to open ports on your router or expose your library to the public internet."
+        "a": "The Android app doesn't need the PC. To use the web app on iPhone away from home, Openfy relies on Tailscale, a private, encrypted network between your devices. You don't have to open router ports, but the PC must be on to play anything you haven't downloaded."
       },
       {
         "q": "How do offline downloads work?",
@@ -201,7 +213,7 @@
     "tagline": "Your music, your files, your control.",
     "github": "GitHub Repository",
     "license": "Android and iOS under GPLv3 · Rest under MIT",
-    "disclaimer": "YouTube Music streaming and search operate via an unofficial interface. Openfy is an independent project and is not affiliated with YouTube, Google, or Apple.",
+    "disclaimer": "YouTube Music streaming and search operate via an unofficial interface. Openfy is an independent project and is not affiliated with YouTube, Google, Apple, or Shazam.",
     "madeWith": "Crafted with passion for music lovers.",
     "media": "Covers and animated covers shown in the demos belong to their respective owners and appear only as examples; the lyric excerpt comes from LRCLIB."
   },
@@ -221,5 +233,64 @@
     "upNext": "Up next",
     "remaining": "{seconds} s remaining",
     "downloads": "Downloads"
+  },
+  "nextVersion": "Next version",
+  "car": {
+    "kicker": "In the car",
+    "title": "Your library, on the road too",
+    "body": "Your phone brings the music and you choose from the car's screen. Your PC doesn't need to be on.",
+    "items": [
+      {
+        "icon": "android",
+        "title": "Android Auto",
+        "since": "0.19.2",
+        "body": "Connect your Android phone and open your favorites, playlists, songs and downloads. You can search your library too."
+      },
+      {
+        "icon": "phone",
+        "title": "CarPlay",
+        "body": "It's ready in the iPhone app that will come later. Turning it on requires authorization from Apple, so it won't be in the first version you can download."
+      }
+    ]
+  },
+  "more": {
+    "kicker": "More features",
+    "title": "And there's more",
+    "body": "Details you notice when you listen to music every day.",
+    "items": [
+      {
+        "icon": "shuffle",
+        "title": "Mixup and AutoMix",
+        "body": "Joins the end of one song with the start of the next, adjusting the tempo so they fit."
+      },
+      {
+        "icon": "search",
+        "title": "Recognize songs",
+        "since": "0.19.3",
+        "body": "Tap the microphone in Search and your phone tells you what's playing around you."
+      },
+      {
+        "icon": "volume",
+        "title": "Equalizer",
+        "body": "Ten bands, ready-made presets and even volume between songs."
+      },
+      {
+        "icon": "sparkle",
+        "title": "Themes your way",
+        "body": "Classic, Glass, Clay or Minimal, with 12 colors to choose from."
+      },
+      {
+        "icon": "play",
+        "title": "Music videos",
+        "since": "0.11.0",
+        "body": "Switch from the song to its video without leaving the player."
+      },
+      {
+        "icon": "heart",
+        "title": "Your Recap",
+        "since": "0.19.0",
+        "body": "Your year in music, told in stories you can save and share."
+      }
+    ]
   }
 }

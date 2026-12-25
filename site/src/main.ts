@@ -3,11 +3,13 @@ import type { SectionModule } from './types'
 import { t } from './lib/i18n'
 import { CONDITIONS, startMotion, scrollToTarget, ScrollTrigger } from './lib/motion'
 import { watchMotionVideos } from './lib/motion-video'
+import { revealPending } from './lib/since'
 import { watchAmbient } from './lib/ambient-pool'
 import { nav } from './sections/nav'
 import { hero } from './sections/hero'
 import { statement } from './sections/statement'
 import { sequence } from './sections/sequence'
+import { car, more } from './sections/more'
 import { library } from './sections/library'
 import { lyrics } from './sections/lyrics'
 import { offline } from './sections/offline'
@@ -19,7 +21,7 @@ import { faq } from './sections/faq'
 import { news } from './sections/news'
 import { footer } from './sections/footer'
 
-const page: SectionModule[] = [hero, statement, sequence, library, lyrics, offline, bigPicture, privacy, how, download, faq, news]
+const page: SectionModule[] = [hero, statement, sequence, library, lyrics, offline, car, bigPicture, more, privacy, how, download, faq, news]
 
 function render(module: SectionModule): [SectionModule, HTMLElement][] {
   const template = document.createElement('template')
@@ -45,6 +47,7 @@ for (const [module, root] of mounted) {
 }
 watchMotionVideos(app)
 watchAmbient(app)
+void revealPending(app).then(() => ScrollTrigger.refresh())
 
 // In-page links go through the smooth scroller and move focus to their section.
 document.addEventListener('click', event => {
