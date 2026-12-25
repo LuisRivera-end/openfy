@@ -83,6 +83,7 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 - Buscar muestra hasta cuatro sugerencias sin repetir (`search-suggestions-contract.json`) y conserva las 20 búsquedas recientes. Si los resultados caducan al pedir más, repite la búsqueda sin borrar lo que ya se ve.
 - Novedades lee `shared/release-notes.json`, incluido en la app. Tras actualizar muestra una sola vez las versiones que el usuario no ha visto, como lista y sin la presentación animada de las demás plataformas.
 - **Ajustes › Compartir logs** exporta un archivo con los registros recientes de reproducción y descargas (`DiagnosticsLog.swift`, hasta 256 KB). Los enlaces firmados, las consultas de URL y los tokens se quitan antes de escribirlos.
+- **Medición de las mezclas.** Con AutoMix o Fundido, `MixStallTrace.swift` anota en esos registros, con la etiqueta `MixTrace`, los pasos del hilo principal que tardan 2 ms o más y las pausas de dibujo de 30 ms o más (`GAP`). El formato es `paso@inicio+duración`, en milisegundos desde el comienzo de la mezcla. Escribe tres segundos después de terminar para no añadir trabajo a la animación y no guarda títulos ni identificadores.
 
 ## Archivos clave
 
