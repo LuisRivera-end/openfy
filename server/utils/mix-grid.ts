@@ -32,14 +32,16 @@ const SLOTS = 8
  * against the first beat, because real songs put cymbals and accents there.
  */
 const BAR_WEIGHTS = [
-  [1.32, -0.08, -0.56, -0.06, -0.26, 0.19, -0.41, -0.15], // kick
-  [1.18, -1.00, 0.06, -0.03, 0.04, 0.19, -0.15, -0.29], // low mids
-  [0.00, 0.09, 0.03, 0.09, -0.09, 0.17, 0.20, -0.48], // mids
-  [0.00, -0.18, 0.30, 0.19, 0.00, -0.07, 0.04, -0.27], // highs
-  [0.16, -0.39, 0.37, -0.25, 0.11, -0.33, 0.41, -0.08], // snare body
-  [0.38, -0.21, -0.38, -0.24, -0.05, -0.17, 0.18, 0.49], // chord change
-  [0.40, 0.10, -0.26, -0.09, -0.15, -0.20, 0.23, -0.03], // bass note change
+  [1.70, 0.22, -0.88, -0.17, -0.47, 0.27, -0.40, -0.27], // kick
+  [1.53, -1.63, 0.33, 0.06, 0.03, 0.34, -0.33, -0.31], // low mids
+  [0.00, 0.31, -0.33, 0.17, 0.21, 0.27, 0.00, -0.63], // mids
+  [0.00, -0.28, -0.28, 0.24, 1.22, 0.08, -0.77, -0.22], // highs
+  [0.41, -0.51, 0.37, -0.34, 0.18, -0.42, 0.42, -0.11], // snare body
+  [0.32, -0.27, -0.39, -0.25, -0.06, -0.14, 0.19, 0.60], // chord change
+  [0.39, 0.15, -0.25, -0.14, -0.16, -0.19, 0.26, -0.06], // bass note change
 ] as const
+/** `[cue, weight]` of a backbeat: how much both the second and the fourth beat stand out from the first and the third. */
+const BACKBEAT_WEIGHTS = [[3, 1.46], [2, 0.84]] as const
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
@@ -219,6 +221,10 @@ function firstSlot(cues: number[][]) {
   const scores = Array.from({ length: SLOTS }, (_, slot) => {
     let score = 0
     BAR_WEIGHTS.forEach((weights, cue) => weights.forEach((weight, k) => { score += weight * profiles[cue]![(k + slot) % SLOTS]! }))
+    for (const [cue, weight] of BACKBEAT_WEIGHTS) {
+      const at = (k: number) => profiles[cue]![(k + slot) % SLOTS]!
+      score += weight * (Math.min(at(2), at(6)) - Math.max(at(0), at(4)))
+    }
     return score
   })
   const best = scores.indexOf(Math.max(...scores))

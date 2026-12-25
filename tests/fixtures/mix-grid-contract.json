@@ -74,6 +74,7 @@
       "seed": 14,
       "durationSec": 120,
       "mixes": true,
+      "ambiguous": true,
       "drift": 0.004
     },
     {
