@@ -1128,12 +1128,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             return;
         }
 
-        AnalyzeUpcomingStream(nextRow);
+        AnalyzeMixStreams(current, nextRow);
         var plan = MixAnalysis.ComputeTransitionPlan(
             TransitionInputFor(current, Duration),
             TransitionInputFor(nextRow, nextRow.Duration),
             new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds,
                 AudioEffects.SmartDuration, InOrder: !ShuffleEnabled));
+        bool endingHeard = EndingHeard(current, plan.WatchEnding);
 
         if (preparingNext || preparedNextGeneration != 0)
         {
@@ -1141,15 +1142,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 && preparedNextQueueId == nextRow.Entry.QueueId
                 && preparedNextIndex == nextIdx
                 && preparedNextStartsNewRound == startsNewRound
-                && preparedNextPlan == plan)
+                && (preparedNextPlan == plan || endingHeard))
+            {
+                // A song without cues that is already fading out: bring the prepared one in now, once.
+                if (endingHeard && !preparingNext && preparedNextPlan is { Reason: not "watcher" } armed)
+                {
+                    var early = MixAnalysis.WatchedEndingPlan(armed, Engine.Position, Duration);
+                    if (Engine.StartPreparedNow(preparedNextGeneration, early)) preparedNextPlan = early;
+                }
                 return;
+            }
             int previousSelection = selectionGeneration;
             InvalidatePreparedNext();
             if (selectionGeneration != previousSelection) return;
         }
 
         double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
-        if (Position < preloadAt) return;
+        if (Position < preloadAt && !endingHeard) return;
 
         if (failedPreload is { } failed
             && failed.Key == nextRow.Key
@@ -1248,7 +1257,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
 
         if (plan is { Kind: not "none", DurationSec: > 0 })
-            MixStarting?.Invoke(new(incomingGen, plan.DurationSec, startsNewRound ? roundSnapshot![targetIndex] : Queue[targetIndex], plan, Current));
+        {
+            var incomingRow = startsNewRound ? roundSnapshot![targetIndex] : Queue[targetIndex];
+            LogMix(plan, Current, incomingRow);
+            MixStarting?.Invoke(new(incomingGen, plan.DurationSec, incomingRow, plan, Current));
+        }
 
         if (engineKey == Current?.Key)
         {

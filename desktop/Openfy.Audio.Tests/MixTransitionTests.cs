@@ -1011,6 +1011,84 @@ public class MixTransitionTests
     }
 
     [Theory]
+    [InlineData(-12, 1.0)]
+    [InlineData(0, 1.06)]
+    public void LevelsArriveEveryTenthOfASecondWithoutTheNormalization(double normalizationDb, double rate)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deck = new DeckChannel(new FiniteSamplesProvider(Sine(500, 0.4, 8), 2, MixRate), normalizationDb);
+        mixer.SetActiveDeck(new DeckChannel(new FiniteSamplesProvider(new float[MixRate * 2 * 8], 2, MixRate)));
+        mixer.BeginTransition(deck, Plan("beatmatch", durationSec: 6, initialRate: rate));
+        RenderFrames(mixer, MixRate * 4);
+        var levels = new List<(double At, double Rms)>();
+        while (deck.TryReadLevel(out double at, out double rms)) levels.Add((at, rms));
+        Assert.Equal(40, levels.Count);
+        Assert.All(levels, item => Assert.InRange(item.Rms, 0.27, 0.295));
+        for (int i = 0; i < levels.Count; i++) Assert.InRange(levels[i].At, (i + 1) * 0.1 * rate - 0.015, (i + 1) * 0.1 * rate + 0.015);
+        // Nobody reading must neither block nor allocate: the oldest levels stay and the rest are dropped.
+        RenderFrames(mixer, MixRate);
+        Assert.True(deck.TryReadLevel(out double next, out _));
+        Assert.InRange(next, 4.1 * rate - 0.015, 4.1 * rate + 0.015);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFadingSongWithoutCuesIsMixedBeforeItGoesSilent(bool watched)
+    {
+        const double duration = 90, fadeFrom = 68;
+        var ending = Sine(500, 0.4, duration);
+        for (int i = 0; i < ending.Length; i++) ending[i] *= (float)Math.Pow(Math.Clamp(1 - (i / 2 / (double)MixRate - fadeFrom) / 16, 0, 1), 2);
+        var plan = MixAnalysis.ComputeTransitionPlan(new(duration), new(200), new("automix", 6));
+        Assert.True(plan.WatchEnding);
+        var mixer = new DeckMixerProvider(MixRate);
+        var outgoing = new DeckChannel(new FiniteSamplesProvider(ending, 2, MixRate));
+        var incoming = new DeckChannel(new FiniteSamplesProvider(Sine(900, 0.4, 40), 2, MixRate), 0, 2);
+        outgoing.MarkEof();
+        mixer.SetActiveDeck(outgoing);
+        mixer.ScheduleTransition(outgoing, incoming, plan, 0);
+        var watch = new EndingWatch(duration);
+        int blocks = 0, quiet = 0, longest = 0;
+        for (; blocks < 960; blocks++)
+        {
+            var audio = RenderFrames(mixer, MixRate / 10);
+            while (outgoing.TryReadLevel(out double at, out double rms))
+                if (watched && watch.Sample(at, rms) && !mixer.HasStarted(incoming))
+                    Assert.True(mixer.TryStartScheduledNow(MixAnalysis.WatchedEndingPlan(plan, outgoing.ConsumedSourceSeconds, duration)));
+            quiet = Rms(audio, 0, audio.Length / 2) < 0.4 / Math.Sqrt(2) * 0.1 ? quiet + 1 : 0;
+            longest = Math.Max(longest, quiet);
+        }
+        if (watched) Assert.True(longest < 20, $"{longest / 10.0} s below -20 dB");
+        else Assert.True(longest >= 20, "The case must be silent without the watcher.");
+    }
+
+    [Fact]
+    public async Task StartPreparedNowOnlyMovesTheSongThatIsStillWaiting()
+    {
+        string pathA = CreateTempWav(440, 8.0), pathB = CreateTempWav(660, 6.0);
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+            var started = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.TransitionStarted += g => started.TrySetResult(g);
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(durationSec: 1, outgoingStartSec: 7);
+            Assert.False(engine.StartPreparedNow(2, plan));
+            await engine.PrepareNextAsync(pathB, false, 0, 0, 2, plan);
+            Assert.False(engine.StartPreparedNow(3, plan));
+            double now = engine.Position;
+            Assert.True(engine.StartPreparedNow(2, MixAnalysis.WatchedEndingPlan(plan, now, engine.Duration)));
+            Assert.Equal(2, await started.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.False(engine.StartPreparedNow(2, plan));
+            Assert.InRange(engine.Position, 0, 2.5);
+            Assert.InRange(engine.TransitionLateSeconds, 0, 0.25);
+        }
+        finally { File.Delete(pathA); File.Delete(pathB); }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AudioEngineAutoMixTransitionCompletesWithoutFiringEndedOnOutgoingDeck(bool gapless)

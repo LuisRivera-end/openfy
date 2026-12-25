@@ -64,6 +64,16 @@ public sealed class DeckChannel
     private long bufferedEndSnapshot;
     private int sourceDry;
 
+    // Render -> control levels for EndingWatch: one writer, one reader, dropped when nobody reads.
+    private const int LevelQueueSize = 256;
+    private readonly double[] levelPositions = new double[LevelQueueSize];
+    private readonly double[] levelValues = new double[LevelQueueSize];
+    private long levelsWritten, levelsRead;
+    private double levelSum;
+    /// <summary>Last level rendered (render thread only).</summary>
+    internal double LastLevel { get; private set; }
+    private int levelFrames;
+
     public DeckChannel(IWaveProvider source, double normalizationDb = 0, long generation = 0)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -114,6 +124,32 @@ public sealed class DeckChannel
             long end = Volatile.Read(ref bufferedEndSnapshot);
             return consumed < end - 1e-6;
         }
+    }
+
+    /// <summary>Next RMS level (linear, before normalization and mix gains), one every <see cref="EndingWatch.SampleMs"/>
+    /// of playback, with the source position where it ends. One reader at a time.</summary>
+    internal bool TryReadLevel(out double positionSec, out double rms)
+    {
+        long read = levelsRead;
+        if (read >= Volatile.Read(ref levelsWritten)) { positionSec = rms = 0; return false; }
+        positionSec = levelPositions[read % LevelQueueSize];
+        rms = levelValues[read % LevelQueueSize];
+        Volatile.Write(ref levelsRead, read + 1);
+        return true;
+    }
+
+    private void PushLevel()
+    {
+        LastLevel = Math.Sqrt(levelSum / (2.0 * levelFrames));
+        long written = levelsWritten;
+        if (written - Volatile.Read(ref levelsRead) < LevelQueueSize)
+        {
+            levelPositions[written % LevelQueueSize] = clockFrames / SourceSampleRate;
+            levelValues[written % LevelQueueSize] = LastLevel;
+            Volatile.Write(ref levelsWritten, written + 1);
+        }
+        levelSum = 0;
+        levelFrames = 0;
     }
 
     /// <summary>Marks clean decoder EOF (called by producer after pushing all samples).</summary>
@@ -208,6 +244,7 @@ public sealed class DeckChannel
             normRampPos = 0;
         }
 
+        int levelEvery = Math.Max(1, mixerSampleRate * EndingWatch.SampleMs / 1000);
         for (int i = 0; i < count; i++)
         {
             double norm = normCurrent;
@@ -248,6 +285,8 @@ public sealed class DeckChannel
                 if (Volatile.Read(ref eofMarked) != 0) clockFrames = Math.Max(clockFrames, endFrame);
             }
 
+            levelSum += l * l + r * r;
+            if (++levelFrames >= levelEvery) PushLevel();
             l *= norm;
             r *= norm;
 
@@ -491,6 +530,7 @@ public sealed class DeckMixerProvider : IWaveProvider
     private long activeTransitionSeq;
     private ScheduledTransition? scheduled;
     private DeckChannel? startedDeck;
+    private long startedLateBits, startedLevelBits;
 
     private sealed record ScheduledTransition(DeckChannel Incoming, TransitionPlan Plan, double Offset,
         long Seq, DeckChannel Outgoing, double SkippedSeconds);
@@ -595,6 +635,24 @@ public sealed class DeckMixerProvider : IWaveProvider
     }
 
     internal bool HasStarted(DeckChannel deck) => ReferenceEquals(Volatile.Read(ref startedDeck), deck);
+
+    /// <summary>Seconds between the planned start of the last scheduled mix and the moment it was rendered.</summary>
+    internal double StartedLateSeconds => BitConverter.Int64BitsToDouble(Volatile.Read(ref startedLateBits));
+
+    /// <summary>Linear RMS of the outgoing song when the last scheduled mix started.</summary>
+    internal double StartedOutgoingLevel => BitConverter.Int64BitsToDouble(Volatile.Read(ref startedLevelBits));
+
+    /// <summary>Swaps the plan of the armed mix, usually for one that starts at once. False once it started or was cancelled.</summary>
+    internal bool TryStartScheduledNow(TransitionPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        lock (controlLock)
+        {
+            // The render thread may claim the armed mix at any moment; only one of the two exchanges wins.
+            return Volatile.Read(ref scheduled) is { } armed
+                && ReferenceEquals(Interlocked.CompareExchange(ref scheduled, armed with { Plan = plan }, armed), armed);
+        }
+    }
 
     internal bool TryCancelScheduledTransition()
     {
@@ -711,6 +769,8 @@ public sealed class DeckMixerProvider : IWaveProvider
         if (!ReferenceEquals(Interlocked.CompareExchange(ref scheduled, null, pending), pending)) return count;
 
         Volatile.Write(ref activeTransitionSeq, pending.Seq);
+        Volatile.Write(ref startedLateBits, BitConverter.DoubleToInt64Bits(gapless ? 0 : delta));
+        Volatile.Write(ref startedLevelBits, BitConverter.DoubleToInt64Bits(current.LastLevel));
         Volatile.Write(ref startedDeck, pending.Incoming);
         StartTransition(pending.Incoming, plan, pending.Seq, late, available == 0 || plan.DurationSec - late < 0.25);
         return count;
