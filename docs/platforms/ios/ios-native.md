@@ -71,7 +71,7 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 
 ## Diseño iOS 26/27 (Liquid Glass)
 
-- **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación.
+- **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación. Durante la transición, las cuatro pestañas conservan su ancho y aparecen cuando el icono compacto ya se ha desvanecido.
 - **Minimal** mantiene la barra fija de borde a borde y el mini reproductor encima.
 - **Avisos:** al añadir a la cola o a una playlist, o al quitar de una playlist, aparece un aviso breve encima de la barra inferior, o arriba en el reproductor y en Big Picture (`Shell/Notices.swift`). No bloquea los toques y VoiceOver lo lee. Los cambios automáticos de la cola no avisan.
 - **Reproductor completo:**

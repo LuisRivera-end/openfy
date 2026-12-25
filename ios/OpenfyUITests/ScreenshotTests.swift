@@ -70,6 +70,13 @@ final class ScreenshotTests: XCTestCase {
                 if album.exists, album.isHittable {
                     capture("69-artista-discografia")
                     XCTAssertGreaterThanOrEqual(singles.frame.minY - album.frame.maxY, 26)
+                    let expand = app.buttons[ShellID.expandTabs]
+                    XCTAssertTrue(expand.waitForExistence(timeout: 3))
+                    expand.tap()
+                    let home = app.buttons[ShellID.tabHome]
+                    XCTAssertTrue(home.waitForExistence(timeout: 3))
+                    XCTAssertTrue(home.isSelected && home.isHittable)
+                    XCTAssertTrue(singles.isHittable)
                     checkedReleases = true
                 }
             }

@@ -113,6 +113,25 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    func testTabLabelsKeepTheirWidthAndNeverOverlapTheCompactIcon() {
+        for width: CGFloat in [296, 366, 406, 820] {
+            for playerHeight: CGFloat? in [nil, 62] {
+                for step in 0...100 {
+                    let layout = OpenfyDockLayout(progress: CGFloat(step) / 100)
+                    let capsule = layout.frames(width: width, playerHeight: playerHeight).tabs
+                    let reveal = TabBarReveal(width: capsule.width, expandedWidth: width)
+                    XCTAssertEqual(reveal.stripWidth, width, accuracy: 0.01)
+                    XCTAssertEqual(reveal.tabsOpacity * reveal.iconOpacity, 0)
+                    if capsule.width <= OpenfyShellMetrics.tabBarHeight * 2 {
+                        XCTAssertEqual(reveal.tabsOpacity, 0)
+                    }
+                    if step == 0 { XCTAssertEqual(reveal.tabsOpacity, 1) }
+                    if step == 100 { XCTAssertEqual(reveal.iconOpacity, 1) }
+                }
+            }
+        }
+    }
+
     func testDockMotionRoundsTheCornerWithoutResizingTheScrollViewport() throws {
         for height: CGFloat in [62, 80, 110] {
             for width: CGFloat in [296, 366, 406, 1024] {
