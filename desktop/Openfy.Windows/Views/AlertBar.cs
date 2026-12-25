@@ -23,7 +23,7 @@ internal sealed partial class AlertBar : UserControl
     {
         this.model = model;
         retry = Ui.Button(I18n.T("common.retry"), () => _ = model.RetryErrorAsync());
-        retry.MinHeight = 40;
+        retry.MinHeight = 40; retry.Margin = new(0, -4, 0, -4);
         AutomationProperties.SetLiveSetting(bar, AutomationLiveSetting.Polite);
         Content = bar; Visibility = Visibility.Collapsed;
         timer.Tick += Expire; bar.CloseButtonClick += Close; model.PropertyChanged += Changed;

@@ -382,6 +382,17 @@ public sealed partial class MainWindow
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, dpi = WindowsIntegration.Dpi(this), steps }, Contracts.Json));
                 return;
             }
+            if (arguments.Contains("--visual-alerts-only")) {
+                AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("403 Forbidden", null, System.Net.HttpStatusCode.Forbidden)); await Capture("alert-forbidden");
+                Require(model.Error.Length > 0 && !model.Error.Contains("403") && !model.CanRetryError, "La alerta muestra el código o un reintento inútil.");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("502", null, System.Net.HttpStatusCode.BadGateway)); await Capture("alert-retry");
+                Require(!model.Error.Contains("502") && model.CanRetryError, "La alerta no ofrece reintentar.");
+                model.ShowAlert(AlertSeverity.Success, I18n.T("settings.contact.copied")); await Capture("alert-success");
+                await WaitForAsync(() => model.Error.Length == 0, "La confirmación no desapareció.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
             if (arguments.Contains("--visual-contact-only")) {
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("settings"); await Task.Delay(300);
                 pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(300); await Capture("contact-hub");

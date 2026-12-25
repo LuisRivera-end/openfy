@@ -60,7 +60,7 @@ $exe = 'desktop/Openfy.Windows/bin/Release/net10.0-windows10.0.26100.0/win-x64/O
 & $exe --workspace E:\openfy --data-dir E:\openfy\output\review\data --state-dir E:\openfy\output\review\state --port 4197 --visual-check E:\openfy\output\review\screenshots --visual-fixtures E:\openfy\output\native-design-qa\fixtures --visual-online
 ```
 
-`--visual-online` añade las tres vistas reales del catálogo; omítelo para revisar solo la biblioteca local. `--visual-contact-only` captura solo la tarjeta Contacto y sus formularios, y guarda en `contact-report.txt` el reporte que se enviaría, sin abrir el correo. El proceso termina por sí mismo y deja `visual-check.json` junto a los PNG. El informe de smoke está en `output/native-design-qa/smoke-state/native-smoke.json`.
+`--visual-online` añade las tres vistas reales del catálogo; omítelo para revisar solo la biblioteca local. `--visual-alerts-only` captura una alerta sin acción, otra con «Reintentar» y una confirmación. `--visual-contact-only` captura solo la tarjeta Contacto y sus formularios, y guarda en `contact-report.txt` el reporte que se enviaría, sin abrir el correo. El proceso termina por sí mismo y deja `visual-check.json` junto a los PNG. El informe de smoke está en `output/native-design-qa/smoke-state/native-smoke.json`.
 
 Los resultados visuales finales están en `output/native-design-qa/release`. La comprobación posterior de restauración está en `output/native-design-qa/restore-2/visual-check.json`: recuperó exactamente 200 px en la lista y 180 px en la página. Para repetir únicamente ese recorrido sobre una biblioteca de prueba ya poblada, usa también `--visual-catalog-only`.
 
