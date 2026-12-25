@@ -464,6 +464,20 @@ final class MixGridTests: XCTestCase {
         }
     }
 
+    /// 100 s of music and 20 s of silence: the mix ends with the music, keeps the tempo and never waits for the silence.
+    func testSkipsALongSilenceAtTheEnd() throws {
+        let (music, _) = Song.club(duration: 100).synthesize()
+        let pcm = music + [Float](repeating: 0, count: 20 * rate)
+        for result in Self.bothWays(pcm, duration: 120) {
+            let analysis = try XCTUnwrap(result)
+            XCTAssertEqual(Double(try XCTUnwrap(analysis.audibleEndMs)), 100_000, accuracy: 300)
+            let plan = MixAnalysis.computeTransitionPlan(
+                trackA: analysis, trackB: analysis, durationASec: 120, durationBSec: 120, mode: .automix)
+            XCTAssertEqual(plan.kind, .beatmatch, plan.reason)
+            XCTAssertLessThanOrEqual(plan.outgoingStartSec + plan.durationSec, 100.5)
+        }
+    }
+
     func testAudibleEndIsTheEndOfASongThatStopsAtFullLevel() throws {
         let (pcm, _) = Song.club(duration: 90).synthesize()
         let analysis = try XCTUnwrap(MixScan.analyzePcmForMix(pcm, now: 1))

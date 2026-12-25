@@ -75,7 +75,18 @@ Las canciones populares del perfil de Tainy llegaban sin duración. Se completan
 
 El reproductor escucha `loadedmetadata` y `durationchange`, conserva únicamente duraciones finitas positivas y comparte la duración medida con las listas y la cola guardada. Chromium reprodujo el audio correcto desde DATA: 206.343741 segundos reales, que se muestran como 3:26 tanto en la lista como en el reproductor. Se comprobó un salto al segundo 100 y la continuación del audio sin errores. El segundo de diferencia respecto al catálogo corresponde a su redondeo.
 
-Validación de esta corrección: 66 pruebas unitarias correctas, revisión de tipos y compilación de producción correctas, y 36 pruebas de catálogo y YouTube correctas en Chromium y WebKit móvil. La regresión nueva comprueba una duración de catálogo incorrecta, su corrección al cargar el audio, el rango de seek y la duración al restaurar la cola pausada. WebKit utiliza audio de prueba; esta comprobación no sustituye la validación física de YouTube en iPhone.
+### Duraciones al doble
+
+El sistema de audio de Apple puede dar cerca del doble de la duración real en los MP4 fragmentados de YouTube. La web en Safari guardaba ese número en la canción y, al marcarla como favorita, llegaba a la biblioteca y a los teléfonos: «De las 2» aparecía con 8:40 y dura 4:20. La regla está en `shared/utils/song-length.ts` y la fija `tests/fixtures/song-length-contract.json`: una duración que es el doble de otra ya conocida de la misma grabación, con 3 segundos de tolerancia, es ese error.
+
+- **Web:** el reproductor usa la duración conocida para la cola, la barra, las mezclas y la telemetría, y termina la canción 1,5 s después de su final real. Sin una duración conocida no puede saber que el dato está mal.
+- **Servidor:** no acepta el doble al guardar ni al sincronizar. Al arrancar y al terminar una descarga compara lo guardado con el archivo descargado al PC, corrige la canción y envía el cambio a los teléfonos.
+- **iPhone:** mide el archivo descargado, corrige la biblioteca y termina la canción a tiempo. Tampoco acepta el doble al sincronizar.
+- **Windows y Android:** sus reproductores miden bien. Reciben la corrección con la biblioteca del PC.
+
+Las escuchas antiguas conservan la duración con la que se registraron. La duración doble se simuló en Chromium y WebKit de pruebas; falta comprobarla en Safari de un iPhone.
+
+Validación de la corrección de duraciones de catálogo: 66 pruebas unitarias correctas, revisión de tipos y compilación de producción correctas, y 36 pruebas de catálogo y YouTube correctas en Chromium y WebKit móvil. La regresión nueva comprueba una duración de catálogo incorrecta, su corrección al cargar el audio, el rango de seek y la duración al restaurar la cola pausada. WebKit utiliza audio de prueba; esta comprobación no sustituye la validación física de YouTube en iPhone.
 
 Capturas de la comprobación real en `output/playwright/tainy-popular-durations.png` y `output/playwright/lo-siento-audio-player.png`. Para aplicar el cambio a una cola antigua hay que volver a elegir la canción desde la página actualizada; sus identificadores guardados no se sustituyen a ciegas.
 

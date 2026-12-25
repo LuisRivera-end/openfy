@@ -134,7 +134,8 @@ final class MixStore: @unchecked Sendable {
 
     // MARK: - SQLite persistence
 
-    static let analyzerVersion = 4
+    /// Analyzer v4 of every platform. 5 only repeats the iPhone scans that lost the ending of downloaded songs.
+    static let analyzerVersion = 5
 
     /// Reads the `v4-mix` columns for a single song from `songs`.
     func load(songId: String) async throws -> StoredMixRecord? {
@@ -231,6 +232,14 @@ final class MixStore: @unchecked Sendable {
         }
 
         return result
+    }
+
+    /// Corrects the stored length of a downloaded song while its file is being analysed.
+    func correctLength(songId: String, url: URL) async {
+        guard let database, let seconds = MixAnalysisScheduler.indexedDurationSec(of: url) else { return }
+        _ = try? await database.writer.write { db in
+            try SongLength.correct(songId: songId, seconds: seconds, in: db)
+        }
     }
 
     /// Saves `analysis` to the in-memory cache and updates only the mix columns of `songs`

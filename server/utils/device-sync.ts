@@ -36,6 +36,7 @@ import type {
   SyncPreferences,
 } from '../../shared/types/sync'
 import type { ListeningContext, StoredListeningSession } from '../../shared/types/telemetry'
+import { withRealLength } from './song-length'
 
 export class SyncError extends Error {
   constructor(message: string, public statusCode = 400) { super(message) }
@@ -175,6 +176,30 @@ export function capturePlaylist(id: string, device = 'windows') {
   const songs = trackIds.map(key => db.prepare('SELECT song FROM youtube_songs WHERE video_id=?').get(key.slice(8)) as { song: string } | undefined)
     .filter((item): item is { song: string } => !!item).map(item => JSON.parse(item.song))
   return record('playlist', id, { name: row.name, trackIds, songs }, device)
+}
+
+/**
+ * Libraries saved before the Safari length fix can hold songs at twice their length. The file downloaded to the PC
+ * tells the real one; a corrected song reaches the phones as an ordinary change.
+ */
+export function repairDoubledLengths(videoId?: string) {
+  const db = libraryConnection()
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT s.video_id AS id, s.song FROM youtube_songs s JOIN youtube_audio a ON a.video_id=s.video_id
+      ${videoId ? 'WHERE s.video_id=?' : ''}`).all(...(videoId ? [videoId] : [])) as { id: string; song: string }[]
+    const repaired = rows.flatMap(row => {
+      const song = JSON.parse(row.song) as YouTubeSong, fixed = withRealLength(song)
+      if (fixed === song) return []
+      db.prepare('UPDATE youtube_songs SET song=? WHERE video_id=?').run(JSON.stringify(fixed), row.id)
+      return [`youtube:${row.id}`]
+    })
+    if (!repaired.length) return 0
+    for (const key of repaired) captureFavorite(key.slice(8))
+    for (const list of db.prepare('SELECT id,track_ids FROM playlists').all() as { id: string; track_ids: string }[]) {
+      if ((JSON.parse(list.track_ids) as string[]).some(key => repaired.includes(key))) capturePlaylist(list.id)
+    }
+    return repaired.length
+  })()
 }
 
 export function seedSync() {
@@ -382,7 +407,9 @@ export function revokeSyncDevice(id: string) {
   return { ok: true }
 }
 
-function saveSong(song: YouTubeSong) {
+function saveSong(received: YouTubeSong) {
+  const previous = libraryConnection().prepare('SELECT song FROM youtube_songs WHERE video_id=?').get(received.videoId) as { song: string } | undefined
+  const song = withRealLength(received, previous && JSON.parse(previous.song))
   libraryConnection().prepare(`INSERT INTO youtube_songs(video_id,song,favorite,added_at) VALUES(?,?,0,?)
     ON CONFLICT(video_id) DO UPDATE SET song=excluded.song`).run(song.videoId, JSON.stringify(song), Date.now())
 }
