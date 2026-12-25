@@ -77,7 +77,7 @@ interface MockAudioContextInstance {
   destination: MockNode
   resume: ReturnType<typeof vi.fn>
   createGain: () => MockGainNode
-  createAnalyser: () => MockNode & { fftSize: number; smoothingTimeConstant: number; frequencyBinCount: number; getByteFrequencyData: ReturnType<typeof vi.fn> }
+  createAnalyser: () => MockNode & { fftSize: number; smoothingTimeConstant: number; frequencyBinCount: number; getByteFrequencyData: ReturnType<typeof vi.fn>; getFloatTimeDomainData: ReturnType<typeof vi.fn> }
   createDynamicsCompressor: () => MockNode & { threshold: MockAudioParam; knee: MockAudioParam; ratio: MockAudioParam; attack: MockAudioParam; release: MockAudioParam }
   createWaveShaper: () => MockNode & { curve: Float32Array | null; oversample: OverSampleType }
   createBiquadFilter: () => MockBiquadFilterNode
@@ -128,6 +128,7 @@ function createMockAudioContextClass(paramOptions: { supportsHold?: boolean; thr
       smoothingTimeConstant: 0,
       frequencyBinCount: 1024,
       getByteFrequencyData: vi.fn(),
+      getFloatTimeDomainData: vi.fn((data: Float32Array) => { data.fill(0.25) }),
       connect: vi.fn(),
       disconnect: vi.fn(),
     })
@@ -176,9 +177,10 @@ function createMockAudioContextClass(paramOptions: { supportsHold?: boolean; thr
   return { MockAudioContext, instances }
 }
 
-function createDeckAudio(paused = false): HTMLAudioElement {
+function createDeckAudio(paused = false, volume = 1): HTMLAudioElement {
   return {
     paused,
+    volume,
     ended: false,
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
@@ -390,6 +392,38 @@ describe('web audio dual-deck graph', () => {
     expect(graph.audioGraphState().active).toBe(true)
     vi.advanceTimersByTime(250)
     expect(graph.audioGraphState()).toMatchObject({ active: false, limiter: false, mixActive: false, activeDeck: 'b' })
+  })
+
+  it('measures the level of each deck only while the graph runs', async () => {
+    const { MockAudioContext, instances } = createMockAudioContextClass()
+    globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
+    const graph = await import('../../app/lib/audio-graph')
+
+    expect(graph.deckLevel('a')).toBeNull()
+    graph.connectAudioDecks(createDeckAudio(false), createDeckAudio(true))
+    expect(graph.deckLevel('a')).toBeCloseTo(0.25, 6)
+    // The browser already applied the element volume to these samples.
+    graph.connectAudioDecks(createDeckAudio(false, 0.5), createDeckAudio(true, 0))
+    expect(graph.deckLevel('a')).toBeCloseTo(0.5, 6)
+    expect(graph.deckLevel('b')).toBeNull()
+    instances[0]!.state = 'suspended'
+    expect(graph.deckLevel('a')).toBeNull()
+  })
+
+  it('shortens an overlap to a quick fade that ends at full level', async () => {
+    const { MockAudioContext, instances } = createMockAudioContextClass()
+    globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
+    const graph = await import('../../app/lib/audio-graph')
+    graph.connectAudioDecks(createDeckAudio(false), createDeckAudio(false))
+    const ctx = instances[0]!
+    ctx.currentTime = 20
+    graph.scheduleMixTransition('a', 'b', samplePlan)
+    ctx.currentTime = 22
+    const [out, into] = [ctx.gains[4]!.gain, ctx.gains[6]!.gain]
+    out.clearCalls(); into.clearCalls()
+    graph.shortenMixTransition('a', 'b', 1)
+    expect(out.calls).toContainEqual({ op: 'linearRampToValueAtTime', args: [0, 23] })
+    expect(into.calls).toContainEqual({ op: 'linearRampToValueAtTime', args: [1, 23] })
   })
 
   it('exposes audioClockTime only while AudioContext is running', async () => {

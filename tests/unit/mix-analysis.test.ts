@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALIGN_GIVE_UP_SECONDS,
   BEATMATCH_BARS,
   BEATMATCH_MAX_DIFF,
   DEFAULT_CROSSFADE_SECONDS,
@@ -19,6 +20,7 @@ import {
   PRELOAD_LEAD_SECONDS,
   RATE_RECOVER_SECONDS,
   UNANALYZED_PRELOAD_SECONDS,
+  alignmentRate,
   bpmCompatibilityScore,
   bpmMatch,
   camelotCompatibilityScore,
@@ -26,6 +28,7 @@ import {
   computeTransitionPlan,
   equalPowerGains,
   isAlbumContinuation,
+  mixLogText,
   nextShuffleMode,
   normalizeShuffleMode,
   parseCamelot,
@@ -352,6 +355,19 @@ describe('shared mix-analysis contract', () => {
       if (watch.sample(t, db <= -80 ? 0 : 10 ** (db / 20))) fired.push(i)
     }
     expect(fired).toEqual(c.firesAtSample === null ? [] : [c.firesAtSample])
+  })
+
+  it('writes a log line with numbers and no song data', () => {
+    const analysis = { bpm: 120, beatOffsetMs: 0, camelot: '8A', analyzedAt: 1, outroBpm: 121.456, outroGridConfidence: 0.7 }
+    const plan = computeTransitionPlan({ durationSec: 180, analysis }, { durationSec: 200 }, { mode: 'automix', crossfadeSeconds: 6, smartDuration: true })
+    const line = mixLogText(plan, analysis, null, 0.0123, 0.1)
+    expect(line).toMatch(/^kind=\S+ reason=\S+ durationSec=[\d.]+ lateMs=12.3 outgoingLevelDb=-20 rate=1 outgoingBpm=121.46 incomingBpm=- outgoingConfidence=0.7 incomingConfidence=-$/)
+  })
+
+  it('corrects a small start error and leaves the rest alone', () => {
+    expect(ALIGN_GIVE_UP_SECONDS).toBe(fixture.alignment.giveUpSeconds)
+    for (const { offsetSec, rate } of fixture.alignment.rates) expect(alignmentRate(offsetSec)).toBeCloseTo(rate, 9)
+    expect(alignmentRate(Number.NaN)).toBe(1)
   })
 
   it('brings the prepared song in with a short fade that never outlasts the outgoing one', () => {

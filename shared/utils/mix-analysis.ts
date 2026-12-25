@@ -420,6 +420,38 @@ export function computeTransitionPlan(
   }
 }
 
+/** One line per mix for the diagnostics of a client: only numbers and reasons, never titles or addresses. */
+export function mixLogText(
+  plan: TransitionPlan, outgoing: TrackMixAnalysis | null | undefined, incoming: TrackMixAnalysis | null | undefined,
+  lateSec: number, outgoingLevel: number | null,
+): string {
+  const number = (value: number | null | undefined, digits: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value * 10 ** digits) / 10 ** digits) : '-'
+  return Object.entries({
+    kind: plan.kind,
+    reason: plan.reason,
+    durationSec: number(plan.durationSec, 2),
+    lateMs: number(lateSec * 1000, 1),
+    outgoingLevelDb: number(outgoingLevel ? 20 * Math.log10(outgoingLevel) : null, 1),
+    rate: number(plan.initialPlaybackRate, 4),
+    outgoingBpm: number(outgoing?.outroBpm ?? outgoing?.bpm, 2),
+    incomingBpm: number(incoming?.introBpm ?? incoming?.bpm, 2),
+    outgoingConfidence: number(outgoing?.outroGridConfidence, 2),
+    incomingConfidence: number(incoming?.introGridConfidence, 2),
+  }).map(([name, value]) => `${name}=${value}`).join(' ')
+}
+
+/** A beatmatch on two independent players that is still this far off after its first quarter ends as a quick fade. */
+export const ALIGN_GIVE_UP_SECONDS = 0.04
+const ALIGN_TOLERANCE_SECONDS = 0.015
+const ALIGN_MAX_RATE = 0.02
+
+/** Rate factor that brings the incoming song back on the beat; `offsetSec` is positive when it runs ahead. */
+export function alignmentRate(offsetSec: number): number {
+  if (!Number.isFinite(offsetSec) || Math.abs(offsetSec) <= ALIGN_TOLERANCE_SECONDS) return 1
+  return 1 - Math.min(ALIGN_MAX_RATE, Math.max(-ALIGN_MAX_RATE, offsetSec * 2))
+}
+
 /** Milliseconds between two levels given to `EndingWatch`. */
 export const ENDING_SAMPLE_MS = 100
 const ENDING_WINDOW_SECONDS = 30

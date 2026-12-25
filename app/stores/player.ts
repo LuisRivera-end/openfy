@@ -8,6 +8,7 @@ import {
   compensateTransitionLatency,
   computeBeatmatchRate,
   connectAudioDecks,
+  deckLevel,
   finishMixTransition,
   mixElapsedSec,
   prepareMixGraph,
@@ -15,16 +16,23 @@ import {
   setActiveAudioDeck,
   setDeckNormalizationGain,
   setMixVolume,
+  shortenMixTransition,
   type AudioDeckId,
 } from '../lib/audio-graph'
 import { normalizationGain, youtubeLoudnessToLufs } from '../../shared/utils/loudness'
 import { parseLoudness, rememberLoudness, serializeLoudness } from '../../shared/utils/loudness-cache'
 import {
+  ALIGN_GIVE_UP_SECONDS,
+  ENDING_SAMPLE_MS,
+  EndingWatch,
+  alignmentRate,
   computeTransitionPlan,
   equalPowerGains,
+  mixLogText,
   nextShuffleMode,
   normalizeShuffleMode,
   shouldAnalyzeStream,
+  watchedEndingPlan,
   type TransitionPlan,
   type TransitionPlanOptions,
   type TransitionTrackInput,
@@ -129,17 +137,21 @@ ext) or at the end of the queue. Per device. */
   /** Cues of streaming songs, analyzed in memory by the server; used by transitions only, so an answer never reorders a shuffled queue. */
   const streamMix = new Map<string, TrackMixAnalysis | null>()
   let streamMixRequest: { id: string; controller: AbortController } | null = null
-  function analyzeUpcomingStream(entry?: PlaybackEntry) {
-    const id = entry?.source === 'youtube' ? entry.song.videoId : null
-    const wanted = id && shouldAnalyzeStream({
+  /** One analysis at a time: the current song first, because its ending is needed sooner, then the next one. */
+  function analyzeStreams(...entries: PlaybackEntry[]) {
+    const allowed = shouldAnalyzeStream({
       mode: effects.transitionMode, smartDuration: effects.smartDuration, online: library.connected && navigator.onLine,
       // The PC fetches the audio: this device spends no mobile data.
       network: 'unmetered', allowMetered: false,
-    }) ? id : null
-    if (streamMixRequest?.id === wanted) return
-    streamMixRequest?.controller.abort()
-    streamMixRequest = null
-    if (!wanted || streamMix.has(wanted)) return
+    })
+    const ids = allowed ? entries.flatMap(entry => entry.source === 'youtube' ? [entry.song.videoId] : []) : []
+    if (streamMixRequest) {
+      if (ids.includes(streamMixRequest.id)) return
+      streamMixRequest.controller.abort()
+      streamMixRequest = null
+    }
+    const wanted = ids.find(id => !streamMix.has(id))
+    if (!wanted) return
     const request = streamMixRequest = { id: wanted, controller: new AbortController() }
     void $fetch<{ analysis: TrackMixAnalysis | null }>(`/api/music/youtube/${encodeURIComponent(wanted)}/mix-analysis`, { signal: request.controller.signal, retry: 0 })
       // A failure is not retried during this session, like the other clients.
@@ -313,7 +325,16 @@ ext) or at the end of the queue. Per device. */
     useAudioClock: boolean
     holdSec: number
     recoverSec: number
+    /** While the incoming song is quiet: the outgoing one, where both should be and the last measured errors. */
+    align: { outgoing: AudioDeckId; plan: TransitionPlan; untilSec: number; offsets: number[]; learned?: boolean } | null
   } | null = null
+  let ending: { entry: PlaybackEntry; durationSec: number; watch: EndingWatch; heard: boolean; last: number } | null = null
+  let endingTimer: ReturnType<typeof setInterval> | undefined
+
+  /** How late a deck starts after play(): about 60 ms and steady on each device, so a beatmatch starts that much further in. */
+  let startLeadSec = 0.06
+  const incomingLead = (plan: TransitionPlan) => plan.kind === 'beatmatch' ? startLeadSec * plan.initialPlaybackRate : 0
+  const incomingStart = (plan: TransitionPlan) => plan.incomingStartSec + incomingLead(plan)
 
   const preparedDeckKey = (): AudioDeckId | null => preparedKey ? otherDeckKey(activeDeckKey) : null
 
@@ -976,8 +997,8 @@ ext) or at the end of the queue. Per device. */
         } else {
           preparedSeekPending = null
         }
-      } else if (updatedPlan.incomingStartSec > 0.05 && Math.abs(standbyEl.currentTime - updatedPlan.incomingStartSec) > 0.25) {
-        preparedSeekPending = updatedPlan.incomingStartSec
+      } else if (incomingStart(updatedPlan) > 0.05 && Math.abs(standbyEl.currentTime - incomingStart(updatedPlan)) > 0.25) {
+        preparedSeekPending = incomingStart(updatedPlan)
         preparedSeekAttempts = 0
       }
     }
@@ -1028,6 +1049,37 @@ ext) or at the end of the queue. Per device. */
     invalidatePreparedNext()
   }
 
+  /** Two media elements never start exactly together: corrects the difference while the incoming song is still quiet. */
+  function alignBeatmatch(el: HTMLAudioElement, state: NonNullable<typeof beatmatchState>, elapsedSec: number): number {
+    const align = state.align
+    if (!align) return 1
+    const out = deckElement(align.outgoing)
+    if (!out || out.paused || fadingOutDeckKey !== align.outgoing) { state.align = null; return 1 }
+    // The first positions after play() are not settled yet.
+    if (elapsedSec < 0.3) return 1
+    const { plan, offsets } = align
+    offsets.push(el.currentTime - plan.incomingStartSec - (out.currentTime - plan.outgoingStartSec) * state.initialRate)
+    if (offsets.length < 3) return 1
+    if (offsets.length > 5) offsets.shift()
+    const offset = [...offsets].sort((a, b) => a - b)[offsets.length >> 1]!
+    if (!align.learned) {
+      align.learned = true
+      startLeadSec = Math.max(0, Math.min(0.25, startLeadSec - offset))
+      log('mix-start', `${Math.round(offset * 1000)} ms`)
+    }
+    if (elapsedSec < align.untilSec) return alignmentRate(offset)
+    state.align = null
+    log('mix-align', `${Math.round(offset * 1000)} ms`)
+    if (Math.abs(offset) > ALIGN_GIVE_UP_SECONDS && typeof AudioContext !== 'undefined') {
+      const incoming = state.deck
+      shortenMixTransition(align.outgoing, incoming, 1)
+      state.holdSec = elapsedSec
+      clearTimeout(transitionFinishTimer)
+      transitionFinishTimer = setTimeout(() => { completeActiveTransition(align.outgoing, incoming) }, 1080)
+    }
+    return 1
+  }
+
   function stepBeatmatch() {
     const state = beatmatchState
     if (!state) { stopBeatmatchRamp(); return }
@@ -1039,13 +1091,15 @@ ext) or at the end of the queue. Per device. */
     const now = state.useAudioClock ? audioClockTime() : performance.now() / 1000
     if (now === null) return
     const elapsedSec = Math.max(0, now - state.startedAt)
-    const { rate, done } = computeBeatmatchRate(
+    const correction = alignBeatmatch(el, state, elapsedSec)
+    const { rate: plannedRate, done } = computeBeatmatchRate(
       elapsedSec,
       state.initialRate,
       state.targetRate,
       state.holdSec,
       state.recoverSec,
     )
+    const rate = plannedRate * correction
     if (Math.abs(el.playbackRate - rate) > 1e-4) setPlaybackRate(el, rate)
     if (done) {
       setPlaybackRate(el, state.targetRate)
@@ -1267,9 +1321,11 @@ ext) or at the end of the queue. Per device. */
     const originKey = preparedKey
     const originQueueId = preparedQueueId
 
-    if (Math.abs(incomingEl.currentTime - preComp.incomingStartSec) > 0.02) {
-      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : preComp.incomingStartSec
-      incomingEl.currentTime = Math.max(0, Math.min(preComp.incomingStartSec, maxIn))
+    const lead = preComp.directCut ? 0 : incomingLead(preComp.effectivePlan)
+    const startSec = preComp.incomingStartSec + lead
+    if (Math.abs(incomingEl.currentTime - startSec) > 0.02) {
+      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : startSec
+      incomingEl.currentTime = Math.max(0, Math.min(startSec, maxIn))
     }
 
     const plan = preComp.effectivePlan
@@ -1318,9 +1374,11 @@ ext) or at the end of the queue. Per device. */
     }
 
     const postComp = compensateTransitionLatency(basePlan, outgoingEl.currentTime, activeDur, hiddenAtTrigger)
-    if (Math.abs(incomingEl.currentTime - postComp.incomingStartSec) > 0.02) {
-      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : postComp.incomingStartSec
-      incomingEl.currentTime = Math.max(0, Math.min(postComp.incomingStartSec, maxIn))
+    // A beatmatch corrects small errors with its rate: a seek while playing would start late again.
+    const resumeSec = postComp.incomingStartSec + lead
+    if (Math.abs(incomingEl.currentTime - resumeSec) > (lead ? 0.12 : 0.02)) {
+      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : resumeSec
+      incomingEl.currentTime = Math.max(0, Math.min(resumeSec, maxIn))
     }
     if (preComp.directCut || postComp.directCut || outgoingEl.ended) {
       const outgoingPos = activeDur > 0
@@ -1356,6 +1414,7 @@ ext) or at the end of the queue. Per device. */
     telemetry.sample(outgoingPos, activeDur, playing.value && !buffering.value)
     void telemetry.checkpoint()
 
+    const outgoingAnalysis = transitionTrackInput(currentEntry.value, 0).analysis, outgoingLevel = deckLevel(outgoingKey)
     scheduleMixTransition(outgoingKey, incomingKey, finalPlan)
 
     const startedAtMs = performance.now()
@@ -1422,7 +1481,7 @@ ext) or at the end of the queue. Per device. */
     updateMediaPosition()
     registerMediaActions()
     void persist()
-    log('mix-transition', finalPlan.kind)
+    log('mix-transition', mixLogText(finalPlan, outgoingAnalysis, transitionTrackInput(targetEntry, 0).analysis, postComp.latencySec, outgoingLevel))
 
     const targetRate = finalPlan.targetPlaybackRate || 1
     if (finalPlan.kind === 'beatmatch' && Math.abs(initialRate - targetRate) > 0.002) {
@@ -1436,6 +1495,7 @@ ext) or at the end of the queue. Per device. */
         useAudioClock,
         holdSec: finalPlan.rateHoldSec,
         recoverSec: finalPlan.rateRecoverSec,
+        align: { outgoing: outgoingKey, plan: basePlan, untilSec: Math.max(0.6, finalPlan.durationSec / 4), offsets: [] },
       }
       beatmatchTimer = setInterval(stepBeatmatch, BEATMATCH_TICK_MS)
     }
@@ -1502,6 +1562,31 @@ ext) or at the end of the queue. Per device. */
     }
   }
 
+  /** Safety net for a song without cues: listens to its level and brings the prepared song in when it goes quiet. */
+  function watchEnding(entry: PlaybackEntry | null, durationSec: number) {
+    if (!entry) { stopWatchingEnding(); return }
+    if (ending?.entry === entry && ending.durationSec === durationSec) return
+    ending = { entry, durationSec, watch: new EndingWatch(durationSec), heard: false, last: 0 }
+    endingTimer ??= setInterval(stepEnding, ENDING_SAMPLE_MS)
+  }
+  function stopWatchingEnding() {
+    clearInterval(endingTimer); endingTimer = undefined
+    ending = null
+  }
+  function stepEnding() {
+    const el = activeAudio()
+    if (!ending || !el || currentEntry.value !== ending.entry) { stopWatchingEnding(); return }
+    if (!playing.value || buffering.value || el.seeking || transitionStarting || fadingOutDeckKey !== null) return
+    const level = deckLevel(activeDeckKey), at = el.currentTime
+    if (level === null) return
+    if (Math.abs(at - ending.last) > 1.5) ending.heard = false
+    ending.last = at
+    if (ending.watch.sample(at, level)) ending.heard = true
+    if (!ending.heard || !preparedReady || !preparedPlan?.watchEnding) return
+    preparedPlan = watchedEndingPlan(preparedPlan, at, ending.durationSec)
+    void startPreparedTransition()
+  }
+
   function maybePreloadOrTransition() {
     if (
       !deckA
@@ -1531,7 +1616,7 @@ ext) or at the end of the queue. Per device. */
       return
     }
 
-    analyzeUpcomingStream(candidate.entry)
+    analyzeStreams(curEntry, candidate.entry)
     const candidateKey = playbackKey(candidate.entry)
     const candidateDur = candidate.track?.duration
       || (candidate.entry.source === 'local' ? library.trackMap.get(candidate.entry.trackId)?.duration : songDuration(candidate.entry.song))
@@ -1545,6 +1630,8 @@ ext) or at the end of the queue. Per device. */
       transitionTrackInput(candidate.entry, nextDur),
       transitionPlanOptions(candidate.entry),
     )
+
+    watchEnding(plan.watchEnding ? curEntry : null, activeDur)
 
     const pos = activeEl.currentTime
     const remaining = activeDur - pos
@@ -1591,7 +1678,7 @@ ext) or at the end of the queue. Per device. */
     preparedAsset = asset
     preparedDuration = nextDur
     preparedReady = false
-    preparedSeekPending = plan.kind !== 'none' && plan.incomingStartSec > 0.05 ? plan.incomingStartSec : null
+    preparedSeekPending = plan.kind !== 'none' && incomingStart(plan) > 0.05 ? incomingStart(plan) : null
     preparedSeekAttempts = 0
 
     standbyEl.pause()
@@ -1984,7 +2071,7 @@ ext) or at the end of the queue. Per device. */
     // The toggle and the local track's measurement (it arrives after a scan) both change the current gain.
     watch([() => effects.normalize, () => library.trackMap.get((currentEntry.value as { trackId?: string } | undefined)?.trackId ?? '')?.loudness], applyNormalization)
     watch(() => effects.transitionMode, (mode) => {
-      if (mode === 'off') analyzeUpcomingStream()
+      if (mode === 'off') analyzeStreams()
       failedPreload = null
       invalidatePreparedNext()
       if (mode === 'off') abortActiveTransition(false)
