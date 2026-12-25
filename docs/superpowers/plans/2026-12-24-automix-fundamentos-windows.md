@@ -139,6 +139,8 @@ Con 240 canciones generadas con patrones variados de bombo, caja, bajo, acordes 
 
 ### Tarea 8: audios para el dueño
 
-- [ ] Renderizar antes y después con el mezclador real para tres casos: apagado largo, dos canciones a distinto tempo, y sin análisis.
-- [ ] Suite completa: tipos, Vitest, `test:mix`, las dos de .NET.
+- [x] Renderizar antes y después con el mezclador real para tres casos: apagado largo, dos canciones a distinto tempo, y sin análisis.
+- [x] Suite completa: tipos, Vitest, `test:mix`, las dos de .NET.
 - [ ] Entregar los audios y esperar su opinión antes de web, Android e iOS (plan aparte, con la documentación final y Novedades).
+
+**Resultado de la tarea 7 bis:** en 200 canciones generadas que no se usaron para ajustar, 84 aceptadas y 1 con el compás equivocado. El mínimo sigue en 0,5, que ahora equivale a un 95 % de probabilidad. Límites conocidos: el detector duda más cuando los acordes son agudos, y no se ha medido con música comercial.
