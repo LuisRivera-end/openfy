@@ -1,3 +1,5 @@
+using Openfy.Core;
+using Openfy.Windows.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -40,7 +42,7 @@ public sealed partial class MainWindow
         await CaptureSectionAsync("search-summary");
         double available = searchSurface.ActualHeight;
         await model.RunAsync(() => Task.FromException(new IOException("Aviso de reproducción de prueba"))); root.UpdateLayout();
-        if (!DownloadText(shellNotices).Contains("Aviso de reproducción de prueba") || searchSurface.ActualHeight >= available) throw new IOException("La búsqueda oculta los avisos generales.");
+        if (!shellNotices.Children.OfType<AlertBar>().Any(bar => bar.Text == I18n.Explain("action", AlertReason.Unknown)) || searchSurface.ActualHeight >= available) throw new IOException("La búsqueda oculta los avisos generales.");
         await model.RunAsync(() => Task.CompletedTask); root.UpdateLayout();
         SelectSearchCategory("song"); await Task.Delay(250); root.UpdateLayout();
         var firstRowContainer = searchSongRows.ContainerFromIndex(0) as FrameworkElement

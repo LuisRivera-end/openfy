@@ -47,7 +47,6 @@ let seekPointerId: number | null = null
 let flipAnimations: Animation[] = []
 const { available: mobileAvailable, active: mobile, turned, enter, leave } = useMobileBigPicture(computed(() => player.playing && !player.buffering))
 provide(turnedPlayerKey, turned)
-const fullscreenError = ref('')
 const fullscreenAvailable = ref(false)
 const viewport = ref({ width: 0, height: 0 })
 const measure = () => { viewport.value = { width: window.innerWidth, height: window.innerHeight } }
@@ -158,8 +157,8 @@ function favoriteCurrent() {
 }
 async function fullscreen() {
   // The Fullscreen API excludes <dialog>; keep the modal over the fullscreen document on desktop.
-  try { await (bigPicture.value ? document.documentElement : dialog.value)?.requestFullscreen(); fullscreenError.value = '' }
-  catch { fullscreenError.value = t('player.fullscreenUnavailable') }
+  try { await (bigPicture.value ? document.documentElement : dialog.value)?.requestFullscreen() }
+  catch { useAlertsStore().notify('warning', t('player.fullscreenUnavailable')) }
 }
 /** Queue opens as a slide-up drawer over the expanded player instead of leaving Big Picture. */
 function openQueue() {
@@ -304,7 +303,7 @@ onBeforeUnmount(() => {
   <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
-    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :restricted="musicVideo.restricted.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
+    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :restricted="musicVideo.restricted.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
     <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
@@ -366,7 +365,6 @@ onBeforeUnmount(() => {
           <OIcon name="chevronUp" :size="20" />
         </button>
       </div>
-      <p v-if="player.message || fullscreenError" class="notice" role="status">{{ player.message || fullscreenError }}</p>
     </div>
     <MixCrossScene
       :slot-el="artworkSlotRef"
@@ -392,5 +390,6 @@ onBeforeUnmount(() => {
     <!-- Sheets open over the player (nested modal dialogs stay in the top layer). -->
     <SongActionsSheet show-equalizer :item="menu" :context="entry?.context" @close="menu = null" />
     <MotionToast embedded />
+    <AlertNotice embedded />
   </dialog>
 </template>

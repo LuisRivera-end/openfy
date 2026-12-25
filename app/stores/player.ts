@@ -1,3 +1,4 @@
+import { playbackRetry } from '../../shared/utils/alerts'
 import { defineStore } from 'pinia'
 import {
   ambientAnalysis,
@@ -97,7 +98,7 @@ ext) or at the end of the queue. Per device. */
   const shuffle = computed(() => shuffleMode.value !== 'off')
   const volume = ref(0.75)
   const error = ref('')
-  const localAudioUnavailable = 'No se pudo abrir la copia descargada. Vuelve a descargar esta canción.'
+  const localAudioUnavailable = () => t('alerts.reasons.damagedCopy')
   const expanded = ref(false)
   const queueOpen = ref(false)
   const events = ref<PlaybackEvent[]>([])
@@ -232,8 +233,7 @@ ext) or at the end of the queue. Per device. */
   })
   /** What the playback notice shows: the recovery step in progress or the last error. */
   const message = computed(() => recoveryText.value || error.value)
-  const canRetry = computed(() => !!recoveryNotice.value && !['skip', 'retry'].includes(recoveryNotice.value.action)
-    && (recoveryNotice.value.action !== 'offline' || reachable.value))
+  const canRetry = computed(() => !!message.value && playbackRetry(recoveryNotice.value?.action, reachable.value))
   function dismissMessage() { error.value = ''; if (!recoveryPending) recoveryNotice.value = null }
 
   let deckA: HTMLAudioElement | undefined
@@ -1731,8 +1731,8 @@ ext) or at the end of the queue. Per device. */
     const asset = chooseAsset()
     if (!asset) {
       audio.removeAttribute('src'); audio.load()
-      error.value = current.value.source === 'youtube' ? 'Para escuchar YouTube Music necesitas conexión con tu PC e Internet.'
-        : library.connected ? 'Esta canción sigue preparándose en el PC. Puedes saltarla.' : 'Esta canción no está descargada. Puedes saltarla.'
+      error.value = current.value.source === 'youtube' ? t('alerts.playback.youtubeNeedsConnection')
+        : t(library.connected ? 'alerts.playback.preparing' : 'alerts.playback.notDownloaded')
       playing.value = false
       buffering.value = false
       log('unavailable')
@@ -1780,8 +1780,7 @@ ext) or at the end of the queue. Per device. */
     if (own !== recoveryGeneration) return
     const kind = classifyPlaybackFailure(failure)
     if (kind === 'access' || kind === 'other') {
-      error.value = kind === 'access' ? t(failure.accessReason === 'HUMAN_CHECK' ? 'recovery.humanCheck' : 'recovery.signIn')
-        : 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
+      error.value = useAlertsStore().describe('play', failure)
       stopAfterFailure()
       return
     }
@@ -1814,7 +1813,7 @@ ext) or at the end of the queue. Per device. */
 
   function requestPlay(waitForPicture = false) {
     if (videoStart.value) return
-    if (serverMaintenance) { error.value = 'Openfy está reiniciando el servidor. Vuelve a intentarlo en unos segundos.'; void activity(); return }
+    if (serverMaintenance) { error.value = t('alerts.playback.restarting'); void activity(); return }
     const audio = activeAudio()
     if (!audio || !current.value) return
     if (!audio.getAttribute('src') || audio.error) { loadCurrent(true, position.value); return }
@@ -1830,9 +1829,8 @@ ext) or at the end of the queue. Per device. */
       if (reason.name !== 'NotAllowedError' && current.value?.source === 'youtube' && !currentAsset.startsWith('/api/assets/')) { log('play-rejected', reason.name); return }
       buffering.value = false
       playing.value = false
-      error.value = reason.name === 'NotAllowedError' ? 'Toca reproducir para continuar.'
-        : current.value?.source === 'youtube' ? localAudioUnavailable
-          : 'No se pudo reproducir. Revisa la conexión o salta esta canción.'
+      error.value = reason.name === 'NotAllowedError' ? t('alerts.playback.tapToPlay')
+        : current.value?.source === 'youtube' ? localAudioUnavailable() : t('alerts.playback.failed')
       log('play-rejected', reason.name)
     })
   }
@@ -1909,7 +1907,7 @@ ext) or at the end of the queue. Per device. */
     }
     audio.pause()
     buffering.value = false
-    error.value = 'No quedan canciones disponibles en esta cola.'
+    error.value = t('alerts.playback.queueUnavailable')
   }
 
   function seek(seconds: number) {
@@ -1974,6 +1972,7 @@ ext) or at the end of the queue. Per device. */
   function enqueue(id: string, context?: ListeningContext) { enqueueEntry({ source: 'local', trackId: id, ...(context ? { context: { ...context } } : {}) }) }
   function enqueueYouTube(song: YouTubeSong, context?: ListeningContext) { enqueueEntry({ source: 'youtube', song, ...(context ? { context: { ...context } } : {}) }) }
   function enqueueEntry(entry: PlaybackEntry) {
+    useAlertsStore().notify('success', t(queuePosition.value === 'next' ? 'player.addedNext' : 'player.addedToQueue'))
     const added: PlaybackEntry = { ...entry, queueId: crypto.randomUUID() }
     if (queuePosition.value === 'next' && queue.value[index.value]) {
       // Insert after the current track and after items previously added the same way, so they play in the order added.
@@ -2208,7 +2207,7 @@ ext) or at the end of the queue. Per device. */
           abortActiveTransition(true)
           invalidatePreparedNext()
           wantsPlayback = false; el.pause(); playing.value = false; buffering.value = false
-          error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
+          error.value = t('alerts.playback.notStarted')
           activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: el.duration, currentTime: el.currentTime })); return
         }
         if (!sleepDue() && preparedEntry && preparedReady && preparedPlan?.kind === 'none' && !videoTransitionsBlocked(preparedEntry) && repeat.value !== 'one') {
@@ -2237,7 +2236,7 @@ ext) or at the end of the queue. Per device. */
         invalidatePreparedNext()
         if (entry?.source === 'youtube' && currentAsset.startsWith('/api/assets/')) {
           void downloads.invalidate(playbackKey(entry))
-          error.value = localAudioUnavailable
+          error.value = localAudioUnavailable()
           wantsPlayback = false; playing.value = false; activity(); log('youtube-local-unavailable'); return
         }
         if (track?.mobile && currentAsset === track.original.id && track.mobile.id !== currentAsset) {
@@ -2252,7 +2251,7 @@ ext) or at the end of the queue. Per device. */
         if (entry?.source === 'youtube') { void recoverStream(entry, currentAsset); return }
         if (entry) failedTracks.add(playbackKey(entry))
         if (failedTracks.size < queue.value.length && index.value < queue.value.length - 1) advance(1, true)
-        else { error.value = 'No se pudo reproducir esta canción. Comprueba la descarga o la conexión con el PC.'; playing.value = false; activity() }
+        else { error.value = t('alerts.playback.failed'); playing.value = false; activity() }
       })
     }
 
@@ -2365,7 +2364,7 @@ ext) or at the end of the queue. Per device. */
       if (report.preferences?.themeColors !== undefined) appearance.themeColors = normalizeThemeColors(report.preferences.themeColors)
       if (isThemeMode(report.preferences?.themeMode)) appearance.themeMode = report.preferences.themeMode
       await savePlayback()
-    } catch { error.value = 'No se pudo importar la sesión. Comprueba el archivo de Openfy.' }
+    } catch { useAlertsStore().notify('error', t('alerts.session')) }
   }
   async function exportDesktopSession() {
     await savePlayback()

@@ -131,7 +131,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public bool MoreSinglesAvailable => !singlesStarted || singlesCursor != null;
     public Playlist? CurrentPlaylist => page == "playlist" ? Library.Playlists.Find(list => list.Id == playlistId) : null;
     public string Status { get => status; private set { status = value; Notify(); } }
-    public string Error { get => error; private set { error = value; Notify(); } }
+    public string Error { get => error; private set { error = value; if (value.Length == 0) errorAlert = null; Notify(); } }
     public string Title { get => title; private set { title = value; Notify(); } }
     public string Artist { get => artist; private set { artist = value; Notify(); } }
     public string Album { get => album; private set { album = value; Notify(); } }
@@ -276,8 +276,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 Notify(nameof(Library));
                 if (!Engine.IsTransitionActive) { failedPreload = null; _ = MaybePrepareNextAsync(); }
             });
-            if (type == "libraryChanged") ui(() => _ = RunAsync(RefreshAsync));
-            if (type == "lyricsChanged") ui(() => { if (WantsLyrics && Current?.Key == payload.GetProperty("key").GetString()) _ = RunAsync(() => LoadLyricsAsync()); });
+            if (type == "libraryChanged") ui(() => _ = RunAsync(RefreshAsync, background: true));
+            if (type == "lyricsChanged") ui(() => { if (WantsLyrics && Current?.Key == payload.GetProperty("key").GetString()) _ = RunAsync(() => LoadLyricsAsync(), background: true); });
             if (type == "telemetryChanged") ui(QueueTelemetryRefresh);
             if (type == "importProgress") ui(() => Status = "Importando: " + payload.GetProperty("filename").GetString());
             if (type == "conversionProgress") ui(() => Status = "Preparando audio para iPhone: " + payload.GetProperty("progress").GetInt32() + "%");
@@ -392,11 +392,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public int Operations => Volatile.Read(ref operations);
     public string ActivityId => ClientId;
     public DesktopUpdates? Updates { get; set; }
-    public async Task RunAsync(Func<Task> action)
+    /// <param name="background">Not started by the user: it leaves the alert on screen alone unless it fails.</param>
+    public async Task RunAsync(Func<Task> action, bool background = false)
     {
         Interlocked.Increment(ref operations);
-        try { Error = ""; await action(); }
-        catch (Exception failure) { SessionLog.Write("app.operation", "failed", error: failure); Error = failure.Message; }
+        try { if (!background) Error = ""; await action(); }
+        catch (Exception failure) { SessionLog.Write("app.operation", "failed", error: failure); ShowFailure(failure, () => RunAsync(action)); }
         finally { Interlocked.Decrement(ref operations); }
     }
     public Task RefreshAsync() => RefreshAsync(CancellationToken.None);
@@ -532,7 +533,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             ResetArtistVideos(profile);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
+        catch (Exception failure) { if (own == contentGeneration) PageLoadError = I18n.T(Alerts.ReasonKey(Alerts.From(failure))); }
         finally { FinishContentNavigation(own); }
     }
     public async Task ArtistSongsAsync(bool reset = false)
@@ -585,7 +586,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             Description = CatalogAlbumDescription?.Text ?? "";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
+        catch (Exception failure) { if (own == contentGeneration) PageLoadError = I18n.T(Alerts.ReasonKey(Alerts.From(failure))); }
         finally { FinishContentNavigation(own); }
     }
     private AlbumDetail? catalogAlbum;
@@ -793,7 +794,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         } catch (Exception failure) {
             if (Engine.VideoStart is { } pending && pending.Generation == own) pending.Release();
             FailDiscordSelection(own);
-            if (!autoplay || !TryRecover(row, own, restore, failure)) throw;
+            if (!autoplay || !TryRecover(row, own, restore, failure)) { Alerts.Mark(failure, "play", replace: true); throw; }
             return false;
         }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
@@ -867,7 +868,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             await PersistAsync();
             return true;
         }
-        catch (Exception failure) { FailDiscordSelection(own); if (!playing || !TryRecover(row, own, target, failure)) throw; return true; }
+        catch (Exception failure) { FailDiscordSelection(own); if (!playing || !TryRecover(row, own, target, failure)) { Alerts.Mark(failure, "play", replace: true); throw; } return true; }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
     /// <summary>Opens the current row's audible source at <paramref name="restore"/>; returns the YouTube id streamed, if any.</summary>
@@ -882,7 +883,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own, openGain); }
                 catch (Exception failure) when (failure is IOException or System.Net.Http.HttpRequestException or InvalidOperationException) {
                     SessionLog.Write("audio.local", "failed", row.Key, error: failure);
-                    throw new IOException("No se pudo abrir la copia descargada. Vuelve a descargar esta canción.", failure);
+                    throw new AlertException(AlertReason.DamagedCopy, "The downloaded copy could not be opened.", failure);
                 }
             }
             else
@@ -894,7 +895,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else
         {
             engineRemote = false;
-            var track = Library.Tracks.Find(track => track.Id == row.Entry.TrackId) ?? throw new IOException("La canción ya no está en la biblioteca.");
+            var track = Library.Tracks.Find(track => track.Id == row.Entry.TrackId) ?? throw new AlertException(AlertReason.Unavailable, "The song is no longer in the library.");
             var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
             try { await Engine.OpenAsync(original.Path, false, restore, autoplay, own, openGain); }
             catch when (track.Mobile != null && track.Mobile.Id != track.Original.Id)
@@ -1001,10 +1002,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task CreatePlaylistAsync(string name) { await Api.SendAsync<Playlist>("api/playlists", HttpMethod.Post, new { name }); await RefreshAsync(); }
     public async Task AddToPlaylistAsync(SongRow song, Playlist list)
     {
+        try {
         if (song.Entry.Source == "youtube") await Api.SendAsync<SavedYouTubeSong>("api/music/saved", HttpMethod.Put, new { song = song.Entry.Song });
         // A save can refresh the sidebar while this menu still holds an older playlist.
         list = Library.Playlists.Find(current => current.Id == list.Id) ?? list;
-        await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { list.Name, trackIds = list.TrackIds.Append(song.Key).Distinct(), list.Revision }); await RefreshAsync();
+        await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { list.Name, trackIds = list.TrackIds.Append(song.Key).Distinct(), list.Revision });
+        } catch (Exception failure) { Alerts.Mark(failure, "addToPlaylist", replace: true); throw; }
+        await RefreshAsync();
     }
     public async Task EditPlaylistAsync(Playlist list, string? name = null, string? remove = null)
     { await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { name = name ?? list.Name, trackIds = list.TrackIds.Where(id => id != remove), list.Revision }); await RefreshAsync(); }
@@ -1235,7 +1239,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             else
             {
                 var track = Library.Tracks.Find(item => item.Id == nextRow.Entry.TrackId)
-                    ?? throw new IOException("La canción ya no está en la biblioteca.");
+                    ?? throw new AlertException(AlertReason.Unavailable, "The song is no longer in the library.");
                 var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
                 if (nextGen != preparedNextGeneration || disposed) return;
                 try

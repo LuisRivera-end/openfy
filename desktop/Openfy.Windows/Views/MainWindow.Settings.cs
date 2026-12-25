@@ -793,7 +793,8 @@ public sealed partial class MainWindow
     {
         if (error.Message.Contains("errors.syncLanUnavailable", StringComparison.Ordinal))
             return I18n.T("errors.syncLanUnavailable");
-        return string.IsNullOrWhiteSpace(error.Message) ? I18n.T("errors.syncLanUnavailable") : error.Message;
+        SessionLog.Write("lanSync.ui", "failed", error: error);
+        return I18n.Explain(error, "sync");
     }
 
     private static string FormatSyncTimestamp(long unixMs)

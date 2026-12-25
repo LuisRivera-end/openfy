@@ -23,7 +23,7 @@ watch(id, () => {
 })
 
 const { data: artist, status, error, refresh } = await useFetch<YouTubeArtistProfile>(() => `/api/music/artists/${encodeURIComponent(id.value)}`, { lazy: true, timeout: 20000, retry: 0 })
-const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || t('catalog.artistLoadError'))
+const loadError = computed(() => useAlertsStore().explain(error.value, 'load'))
 useStartupContent(() => disconnected.value || status.value === 'success' || status.value === 'error')
 const songs = useMusicCollection<YouTubeSong>(() => `/api/music/artists/${encodeURIComponent(id.value)}/songs`, 'songs')
 const albums = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'albums' })

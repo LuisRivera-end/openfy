@@ -24,14 +24,6 @@ internal data class AudioLoginRequirement(val mediaId: String, val reason: Strin
         if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
         return "https://www.youtube.com/watch?v=$id"
     }
-
-    val notice: String get() = when (reason) {
-        "HUMAN_CHECK" -> "YouTube solicita iniciar sesión para comprobar que no eres un robot."
-        "AGE_CHECK" -> "YouTube solicita iniciar sesión para confirmar tu edad."
-        "PRIVATE" -> "YouTube indica que este contenido es privado."
-        "MEMBERS_ONLY" -> "YouTube restringe este contenido a miembros del canal."
-        else -> "YouTube solicita iniciar sesión para reproducir esta canción."
-    }
 }
 
 internal fun terminalAudioFailure(error: Throwable): ProviderException? =

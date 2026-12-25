@@ -181,7 +181,6 @@ internal fun SettingsScreen(
     dismiss: () -> Unit,
     importFiles: () -> Unit,
     importFolder: () -> Unit,
-    notice: String?,
     backEnabled: Boolean = true,
     onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
     onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)? = null,
@@ -278,7 +277,6 @@ internal fun SettingsScreen(
                             onDismiss = dismiss,
                             onOpenPage = { pageName = it.name },
                             onOpenEqualizer = { equalizer = true },
-                            notice = notice,
                             onReleaseNotes = onReleaseNotes,
                         )
                         SettingsPage.Personalization -> PersonalizationSettingsPage(
@@ -320,12 +318,10 @@ internal fun SettingsScreen(
                         )
                         SettingsPage.Sync -> SyncSettingsPage(
                             vm = vm,
-                            notice = notice,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Storage -> StorageSettingsPage(
                             vm = vm,
-                            notice = notice,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                     }
@@ -424,7 +420,6 @@ private fun SettingsHubPage(
     onDismiss: () -> Unit,
     onOpenPage: (SettingsPage) -> Unit,
     onOpenEqualizer: () -> Unit,
-    notice: String?,
     onReleaseNotes: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -642,11 +637,6 @@ private fun SettingsHubPage(
                         }
                     }
                 }
-            }
-        }
-        if (notice != null) {
-            item(key = "notice") {
-                Text(notice, color = colors.textMuted, style = typography.bodyMedium)
             }
         }
     }
@@ -1377,7 +1367,6 @@ private fun TelemetryChoiceOption(
 @Composable
 private fun SyncSettingsPage(
     vm: OpenfyViewModel,
-    notice: String?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -1754,12 +1743,6 @@ private fun SyncSettingsPage(
                     }
                 }
             }
-
-            if (notice != null) {
-                item(key = "sync:notice") {
-                    Text(notice, color = colors.textMuted, style = typography.bodyMedium)
-                }
-            }
         }
 
         if (showScanner) {
@@ -1831,7 +1814,6 @@ private fun SyncSettingsPage(
 @Composable
 private fun StorageSettingsPage(
     vm: OpenfyViewModel,
-    notice: String?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -1849,11 +1831,6 @@ private fun StorageSettingsPage(
                 Text(strings.t("android.recognition.credits"), style = typography.bodySmall, color = colors.textMuted)
                 Text(strings.t("android.recognition.notice"), style = typography.bodySmall, color = colors.textMuted)
                 TextButton(onClick = { licenses = true }) { Text(strings.t("android.settings.openSourceLicenses")) }
-            }
-        }
-        if (notice != null) {
-            item(key = "storage:notice") {
-                Text(notice, color = colors.textMuted, style = typography.bodyMedium)
             }
         }
     }

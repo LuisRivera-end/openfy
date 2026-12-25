@@ -79,7 +79,7 @@ async function addTo(id: string) {
   const list = library.playlists.find(item => item.id === id)
   if (!list || !shown.value) return
   if (song.value) await library.addYouTubeToPlaylist(list, song.value)
-  else if (!list.trackIds.includes(shown.value.id)) await library.updatePlaylist(list, { trackIds: [...list.trackIds, shown.value.id] })
+  else if (!list.trackIds.includes(shown.value.id)) await library.addToPlaylist(list, shown.value.id)
   close()
 }
 async function editPlaylist(mode: 'remove' | 'up' | 'down') {

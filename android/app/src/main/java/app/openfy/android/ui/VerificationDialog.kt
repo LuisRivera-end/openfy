@@ -13,11 +13,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.playback.RecoveryAction
+import kotlinx.coroutines.delay
 
 private enum class VerificationStep { Offer, Browsing, Returned, Closed }
 
@@ -52,9 +55,24 @@ internal fun BoxScope.RecoveryPanel(vm: OpenfyViewModel, player: PlayerState, ex
         key(player.id, url) { VerificationPrompt(vm, url, modifier) }
         return
     }
-    val message = notice?.takeIf { it.mediaId == player.id } ?: return
     val online by vm.networkOnline.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
+    val message = notice?.takeIf { it.mediaId == player.id }
+    if (message == null) {
+        val current by vm.alert.collectAsStateWithLifecycle()
+        val alert = current?.takeIf { it.mediaId == null || it.mediaId == player.id && player.failed } ?: return
+        val accessibility = LocalAccessibilityManager.current
+        LaunchedEffect(alert) {
+            // What stopped the song stays while it is stopped.
+            val duration = Alerts.duration(alert.severity, alert.action != null)?.takeIf { alert.mediaId == null } ?: return@LaunchedEffect
+            delay(accessibility?.calculateRecommendedTimeoutMillis(duration, containsText = true, containsControls = true) ?: duration)
+            vm.alert.compareAndSet(alert, null)
+        }
+        RecoveryCard(modifier, alert.title, alert.body, alert.action,
+            dismiss = { vm.alert.compareAndSet(alert, null) },
+            confirm = { vm.alert.compareAndSet(alert, null); alert.retry?.invoke() })
+        return
+    }
     val (title, body) = when (message.action) {
         RecoveryAction.Skip -> strings.t("recovery.unavailableTitle") to strings.t("recovery.skipBody")
         RecoveryAction.Limit -> strings.t("recovery.pausedTitle") to strings.t("recovery.limitBody")
@@ -64,8 +82,7 @@ internal fun BoxScope.RecoveryPanel(vm: OpenfyViewModel, player: PlayerState, ex
         RecoveryAction.Retry -> strings.t("recovery.retryTitle") to strings.t("recovery.retryBody", "number" to message.number.toString())
         RecoveryAction.NetworkStopped -> strings.t("recovery.pausedTitle") to strings.t("recovery.networkBody")
     }
-    val pending = message.action == RecoveryAction.Skip || message.action == RecoveryAction.Retry
-    val retry = !pending && (message.action != RecoveryAction.Offline || online)
+    val retry = Alerts.playbackRetry(message.action, online)
     RecoveryCard(modifier, title, body, if (retry) strings.t("common.retry") else null,
         dismiss = { vm.app.recoveryNotice.compareAndSet(message, null) },
         confirm = { vm.retryAudio(message.mediaId) })
@@ -82,7 +99,7 @@ private fun RecoveryCard(modifier: Modifier, title: String, body: String, action
         Row(Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
             Column(Modifier.weight(1f).padding(top = 6.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted,
+                if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted,
                     modifier = Modifier.padding(top = 3.dp, bottom = 6.dp))
                 if (action != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

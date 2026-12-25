@@ -126,6 +126,8 @@ class OpenfyApplication : Application() {
 
     // MediaSession does not preserve the original provider exception across the controller boundary.
     internal var audioLoginRequirement: AudioLoginRequirement? = null
+    /** Why the song with this media id stopped, for the alert; same boundary as above. */
+    @Volatile internal var playbackFailure: Pair<String, Throwable>? = null
     internal val recoveryNotice = MutableStateFlow<RecoveryNotice?>(null)
     // Instrumented debug tests can supply deterministic failures without contacting a provider.
     @Volatile internal var testAudioSource: DataSource.Factory? = null

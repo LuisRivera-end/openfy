@@ -1540,5 +1540,68 @@
     "humanCheck": "YouTube solicita iniciar sesión para comprobar que no eres un robot.",
     "signIn": "YouTube solicita iniciar sesión para reproducir esta canción.",
     "dismiss": "Cerrar aviso"
+  },
+  "alerts": {
+    "reasons": {
+      "offline": "Sin conexión a internet. Revisa tu red y vuelve a intentarlo.",
+      "timeout": "La respuesta tardó demasiado. Vuelve a intentarlo.",
+      "pcUnavailable": "Tu PC no responde. Comprueba que Openfy esté abierto en el PC.",
+      "libraryUnavailable": "Openfy está recuperando tu biblioteca. Vuelve a intentarlo en unos segundos.",
+      "unavailable": "Este contenido ya no está disponible.",
+      "restricted": "YouTube restringe este contenido: puede ser privado, solo para miembros o tener límite de edad.",
+      "signIn": "YouTube pide iniciar sesión para reproducirlo. Prueba con otra canción.",
+      "humanCheck": "YouTube pide comprobar que no eres un robot. Espera un rato o prueba con otra canción.",
+      "rateLimited": "Hubo demasiadas solicitudes seguidas. Espera unos minutos y vuelve a intentarlo.",
+      "server": "El servicio no responde en este momento. Vuelve a intentarlo.",
+      "noSpace": "No queda espacio suficiente. Libera espacio y vuelve a intentarlo.",
+      "permission": "Openfy no tiene permiso para hacerlo. Revisa los permisos.",
+      "invalidFile": "El archivo está dañado o no es compatible.",
+      "damagedCopy": "No se pudo abrir la copia descargada. Vuelve a descargar esta canción.",
+      "conflict": "Los datos cambiaron en otro dispositivo. Revísalos y vuelve a intentarlo.",
+      "expired": "La información caducó. Actualízala para continuar.",
+      "inUse": "El archivo está en uso. Pausa la canción y vuelve a intentarlo.",
+      "unknown": "Algo salió mal. Vuelve a intentarlo."
+    },
+    "operations": {
+      "action": "No se pudo completar la acción",
+      "play": "No se pudo reproducir la canción",
+      "load": "No se pudo cargar el contenido",
+      "search": "No se pudo completar la búsqueda",
+      "suggestions": "No se pudieron actualizar las sugerencias",
+      "lyrics": "No se pudieron consultar las letras",
+      "download": "No se pudo descargar la canción",
+      "storage": "No se pudo guardar en este dispositivo",
+      "import": "No se pudo importar la música",
+      "favorite": "No se pudo guardar el favorito",
+      "saveAlbum": "No se pudo guardar el álbum",
+      "addToPlaylist": "No se pudo añadir la canción a la playlist",
+      "createPlaylist": "No se pudo crear la playlist",
+      "updatePlaylist": "No se pudo actualizar la playlist",
+      "deletePlaylist": "No se pudo eliminar la playlist",
+      "deleteSong": "No se pudo eliminar la canción",
+      "sync": "No se pudo sincronizar con el PC",
+      "update": "No se pudo actualizar Openfy"
+    },
+    "success": {
+      "imported_one": "Se añadió 1 archivo a tu biblioteca",
+      "imported_other": "Se añadieron {count} archivos a tu biblioteca"
+    },
+    "importFailed_one": "No se pudo importar «{name}»",
+    "importFailed_other": "No se pudieron importar {count} archivos",
+    "importUnsupported": "Selecciona archivos MP3, AAC, M4A o FLAC.",
+    "openFailed": "No se pudo abrir Openfy",
+    "copyAddress": "No se pudo copiar. Copia la dirección desde la barra del navegador.",
+    "session": "No se pudo importar la sesión. Comprueba que el archivo sea de Openfy.",
+    "offlineNotReady": "Abre la versión instalada de Openfy y espera a que esté preparada para funcionar sin conexión.",
+    "playback": {
+      "youtubeNeedsConnection": "Para escuchar YouTube Music necesitas conexión con tu PC e internet.",
+      "preparing": "Esta canción sigue preparándose en el PC. Puedes saltarla.",
+      "notDownloaded": "Esta canción no está descargada. Puedes saltarla.",
+      "restarting": "Openfy se está reiniciando. Vuelve a intentarlo en unos segundos.",
+      "tapToPlay": "Toca reproducir para continuar.",
+      "notStarted": "El audio no pudo empezar. Vuelve a intentarlo.",
+      "queueUnavailable": "No quedan canciones disponibles en esta cola.",
+      "failed": "No se pudo reproducir la canción. Comprueba la conexión o elige otra."
+    }
   }
 }

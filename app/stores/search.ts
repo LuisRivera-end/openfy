@@ -66,8 +66,8 @@ export const useSearchStore = defineStore('search', () => {
       if (refresh) positions[kind] = 0
     } catch (reason) {
       if (own !== generation) return
-      const failure = reason as { statusCode?: number; data?: { statusCode?: number; message?: string } }
-      bucket.error = failure.data?.message || 'No se pudo completar la búsqueda. Vuelve a intentarlo.'
+      const failure = reason as { statusCode?: number; data?: { statusCode?: number } }
+      bucket.error = useAlertsStore().explain(reason, 'search')
       bucket.expired = failure.statusCode === 410 || failure.data?.statusCode === 410; bucket.status = 'error'
     } finally { if (controllers.get(kind) === controller) controllers.delete(kind) }
   }

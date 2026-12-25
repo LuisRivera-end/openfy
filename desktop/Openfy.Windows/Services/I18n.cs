@@ -16,6 +16,13 @@ internal static class I18n
     public static string T(string key, params (string Key, object? Value)[] args) =>
         Locales.T(CurrentLocale, key, args);
 
+    /// <summary>What failed and why, in plain words.</summary>
+    public static string Explain(string operation, AlertReason reason) => T("alerts.operations." + operation) + ". " + T(Alerts.ReasonKey(reason));
+    public static string Explain(Exception error, string? operation = null) => Explain(operation ?? Alerts.OperationOf(error), Alerts.From(error));
+
+    /// <summary>Whether an exception carries one of our own texts, already meant for the user.</summary>
+    public static bool IsText(string message) => Locales.GetDictionary(CurrentLocale).Values.Contains(message);
+
     public static string Tp(string baseKey, int count, params (string Key, object? Value)[] args) =>
         Locales.Tp(CurrentLocale, baseKey, count, args);
 }

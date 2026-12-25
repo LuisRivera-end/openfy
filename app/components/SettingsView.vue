@@ -110,7 +110,7 @@ async function copyAddress() {
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copying.value = false }, 1800)
   } catch {
-    library.error = 'Copia la dirección desde la barra del navegador.'
+    useAlertsStore().notify('warning', t('alerts.copyAddress'))
   }
 }
 
@@ -119,8 +119,8 @@ async function resumeConversions() {
   try {
     await $fetch('/api/conversions', { method: 'POST' })
     await library.refresh()
-  } catch {
-    library.error = 'No se pudo conectar con el PC.'
+  } catch (failure) {
+    useAlertsStore().fail(failure, 'action', resumeConversions)
   }
 }
 

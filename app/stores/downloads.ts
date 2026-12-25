@@ -7,13 +7,16 @@ import { collectionProgress, downloadTarget } from '../../shared/utils/offline'
 import type { Asset, DownloadRecord, Track, PlaybackEntry, OfflineCollection, OfflineAlbumPresentation, AudioDownloadJob } from '../../shared/types/music'
 import { getCachedPresentation } from '../composables/useAlbumPresentation'
 
+/** A download that failed for a known reason: its message is already meant for the user and trying again right away would not help. */
+class DownloadFailure extends Error {}
+
 export const useDownloadsStore = defineStore('downloads', () => {
+  const { t } = useI18n()
   const records = ref<Record<string, DownloadRecord>>({})
   const usage = ref(0)
   const quota = ref(0)
   const persistent = ref(false)
   const available = ref(false)
-  const storageError = ref('')
   const controllers = new Map<string, AbortController>()
   const pending: NonNullable<ReturnType<typeof downloadTarget>>[] = []
   const collections = ref<Record<string, OfflineCollection>>({})
@@ -58,12 +61,12 @@ export const useDownloadsStore = defineStore('downloads', () => {
       await updateStorage()
       navigator.serviceWorker?.addEventListener('controllerchange', () => { void updateStorage() })
       void reconcile()
-    } catch { storageError.value = 'No se puede acceder al almacenamiento local. Comprueba que no estés en navegación privada.' }
+    } catch (failure) { useAlertsStore().fail(failure, 'storage') }
   }
 
   async function storeAsset(track: { id: string; artwork: string | null }, asset: Asset, signal: AbortSignal) {
     const response = await fetch(assetUrl(asset.id), { signal, cache: 'no-store' })
-    if (response.status !== 200 || !response.body) throw new Error('El PC no devolvió un archivo completo. Reintenta la descarga.')
+    if (response.status !== 200 || !response.body) throw new DownloadFailure('El PC no devolvió un archivo completo. Reintenta la descarga.')
     const cache = await caches.open(AUDIO_CACHE)
     const reader = response.body.getReader()
     const hash = sha256.create()
@@ -76,12 +79,12 @@ export const useDownloadsStore = defineStore('downloads', () => {
           const { done, value } = await reader.read()
           if (done) {
             const digest = Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('')
-            if (bytes !== asset.bytes || digest !== asset.hash) throw new Error('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
+            if (bytes !== asset.bytes || digest !== asset.hash) throw new DownloadFailure('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
             controller.close()
             return
           }
           bytes += value.byteLength
-          if (bytes > asset.bytes) throw new Error('El tamaño del archivo no coincide.')
+          if (bytes > asset.bytes) throw new DownloadFailure('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
           hash.update(value)
           controller.enqueue(value)
           if (Date.now() - lastSaved > 350) {
@@ -114,13 +117,12 @@ export const useDownloadsStore = defineStore('downloads', () => {
         try {
           await updateStorage()
           controller.signal.throwIfAborted()
-          if (quota.value && quota.value - usage.value < asset.bytes * 1.1) throw new Error('No hay espacio suficiente. Elimina alguna descarga e inténtalo de nuevo.')
+          if (quota.value && quota.value - usage.value < asset.bytes * 1.1) throw new DownloadFailure(t('alerts.reasons.noSpace'))
           await save({ trackId: track.id, assetId: asset.id, state: 'downloading', bytes: 0, total: asset.bytes, error: null, updatedAt: Date.now() })
           for (let attempt = 0; ; attempt++) {
             try { await storeAsset(track, asset, controller.signal); break }
             catch (error) {
-              if (controller.signal.aborted || attempt === 2 || (error as Error)?.name === 'QuotaExceededError'
-                || /incompleta|verificación|tamaño|completo/i.test((error as Error)?.message || '')) throw error
+              if (controller.signal.aborted || attempt === 2 || (error as Error)?.name === 'QuotaExceededError' || error instanceof DownloadFailure) throw error
               await new Promise<void>((resolve, reject) => {
                 const aborted = () => { clearTimeout(timer); reject(controller.signal.reason) }
                 const timer = setTimeout(() => { controller.signal.removeEventListener('abort', aborted); resolve() }, attempt === 0 ? 2000 : 10000)
@@ -137,12 +139,11 @@ export const useDownloadsStore = defineStore('downloads', () => {
             await (await caches.open(AUDIO_CACHE)).delete(assetUrl(asset.id)).catch(() => {})
           }
           const message = controller.signal.aborted ? 'Descarga cancelada. Puedes reintentarla.'
-            : error instanceof DOMException && error.name === 'QuotaExceededError' ? 'No hay espacio suficiente. Libera espacio y reintenta.'
-              : error instanceof Error ? error.message : 'No se pudo guardar la descarga.'
+            : error instanceof DownloadFailure ? error.message : useAlertsStore().explain(error, 'download')
           await save({ trackId: track.id, assetId: asset.id, state: 'error', bytes: 0, total: asset.bytes, error: message, updatedAt: Date.now() })
         } finally { controllers.delete(track.id); await updateStorage() }
       }
-    } catch { storageError.value = 'No se pudo escribir en el almacenamiento del dispositivo.' }
+    } catch (failure) { useAlertsStore().fail(failure, 'storage') }
   }
 
   async function download(tracks: Track[]) {
@@ -152,9 +153,8 @@ export const useDownloadsStore = defineStore('downloads', () => {
   async function downloadEntries(entries: PlaybackEntry[], intent: 'manual' | 'automatic' = 'manual') {
     if (clearing.value) return
     const { signal } = generation
-    storageError.value = ''
     await updateStorage()
-    if (!available.value) { storageError.value = 'Abre la versión instalada de Openfy y espera a que esté preparada para funcionar sin conexión.'; return }
+    if (!available.value) { useAlertsStore().notify('warning', t('alerts.offlineNotReady')); return }
     await navigator.storage?.persist?.().catch(() => false)
     for (const entry of entries) {
       if (signal.aborted) return
@@ -299,7 +299,6 @@ export const useDownloadsStore = defineStore('downloads', () => {
   async function removeAll() {
     if (clearing.value) return
     clearing.value = true
-    storageError.value = ''
     try {
       generation.abort()
       pending.length = 0
@@ -323,6 +322,6 @@ export const useDownloadsStore = defineStore('downloads', () => {
       clearing.value = false
     }
   }
-  return { records, readyIds, usage, quota, persistent, available, storageError, collections, serverJobs, initialize, download, downloadEntries, clearing, removeAll,
+  return { records, readyIds, usage, quota, persistent, available, collections, serverJobs, initialize, download, downloadEntries, clearing, removeAll,
     reconcile, toggleCollection, savePresentation, progress, preparationLabel, retry, invalidate, cancel, remove, updateStorage }
 })

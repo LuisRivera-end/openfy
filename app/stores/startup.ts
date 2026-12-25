@@ -1,7 +1,10 @@
 import { defineStore } from 'pinia'
 import { startupDeadline, STARTUP_ESSENTIAL_TIMEOUT, waitForStartupContent } from '../../shared/utils/startup'
+import { classifyAlert } from '../../shared/utils/alerts'
+import { alertFailure } from '../lib/alert-failure'
 
 export const useStartupStore = defineStore('startup', () => {
+  const { t } = useI18n()
   const phase = ref<'loading' | 'revealing' | 'ready' | 'error'>('loading')
   const coreReady = ref(false), error = ref('')
   const blocked = computed(() => phase.value !== 'ready')
@@ -48,7 +51,7 @@ export const useStartupStore = defineStore('startup', () => {
         phase.value = 'revealing'
       } catch (failure) {
         if (own !== generation || signal.aborted) return
-        error.value = failure instanceof Error ? failure.message : 'No se pudo abrir Openfy. Vuelve a intentarlo.'
+        error.value = `${t('alerts.openFailed')}. ${t(`alerts.reasons.${classifyAlert(alertFailure(failure, { online: true, connected: true }))}`)}`
         phase.value = 'error'
       } finally { if (own === generation) running = undefined }
     })()

@@ -127,7 +127,7 @@ function classifySyncError(error: unknown): { kind: 'unavailable' | 'loopback' |
   if (status === 403 || message.includes(t('errors.syncLoopbackOnly'))) {
     return { kind: 'loopback', message: t('lanSync.loopbackOnly') }
   }
-  return { kind: 'other', message: message || t('lanSync.unavailable') }
+  return { kind: 'other', message: useAlertsStore().explain(error, 'sync') }
 }
 
 function upsertDevice(updated: SyncDeviceInfo) {
