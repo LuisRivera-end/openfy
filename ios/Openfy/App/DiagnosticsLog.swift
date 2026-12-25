@@ -16,7 +16,7 @@ enum DiagnosticsLog {
             (#"https?://[^\s\])'"]*googlevideo\.com[^\s\])'"]*"#, "https://<redacted-googlevideo>"),
             (#"(https?://[^\s\])'"?]+)\?[^\s\])'"]*"#, "$1?<redacted>"),
             (#"Bearer\s+[A-Za-z0-9._~+/=-]+"#, "Bearer <redacted>"),
-            (#"\b(sig|signature|s|token|key)=[^&\s\])'"]+"#, "$1=<redacted>"),
+            (#"(sig|signature|\bs|token|key)=[^&\s\])'"]+"#, "$1=<redacted>"),
         ] {
             text = text.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
         }

@@ -4,7 +4,7 @@
 
 Motor de transiciones musicales estilo DJ (**Crossfade**, **AutoMix** con *equal-power*, *bass swap* y *beat-matching*, y empalme **gapless** sin huecos) y ciclo de reproducción aleatoria de **3 estados** (`Desactivado → Aleatorio → Aleatorio inteligente`).
 
-Mixup funciona en todas las plataformas del proyecto: servidor Node/Nitro (`server/`), Web/PWA (`app/`), Windows Desktop (`desktop/`), Android (`android/`) e iOS nativo (`ios/`). Todas comparten el **contrato v2 del plan de transición** fijado en [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.json) y la fórmula de análisis v3 (`MIX_ANALYZER_VERSION = 3`). El plan completo de paridad con Apple Music AutoMix y Spotify Mix, incluida la Fase 1 ya integrada y las fases posteriores, está documentado en [2026-12-13-automix-paridad-apple-spotify.md](../superpowers/specs/2026-12-13-automix-paridad-apple-spotify.md).
+Mixup funciona en todas las plataformas del proyecto: servidor Node/Nitro (`server/`), Web/PWA (`app/`), Windows Desktop (`desktop/`), Android (`android/`) e iOS nativo (`ios/`). Todas comparten el **contrato v3 del plan de transición** fijado en [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.json) y la fórmula de análisis v4 (`MIX_ANALYZER_VERSION = 4`), cuyo detector de compases fija [mix-grid-contract.json](../../tests/fixtures/mix-grid-contract.json). El plan completo de paridad con Apple Music AutoMix y Spotify Mix, incluida la Fase 1 ya integrada y las fases posteriores, está documentado en [2026-12-13-automix-paridad-apple-spotify.md](../superpowers/specs/2026-12-13-automix-paridad-apple-spotify.md). Las reglas de silencios, compases y finales vienen de [2026-12-24-automix-fundamentos-design.md](../superpowers/specs/2026-12-24-automix-fundamentos-design.md): una mezcla nunca corta la última palabra y, ante la duda, es un fundido limpio.
 
 ---
 
@@ -13,12 +13,12 @@ Mixup funciona en todas las plataformas del proyecto: servidor Node/Nitro (`serv
 ```mermaid
 flowchart LR
     subgraph Server["Backend Node / Nitro (server/)"]
-        FFmpeg["ffmpeg-static (PCM mono 22050 Hz)"] --> MixScan["mix-scan.ts v3 (BPM, BeatOffset, Camelot, Confianza, Energía)"]
-        MixScan --> SQLite["SQLite v11 (tracks)"]
+        FFmpeg["ffmpeg-static (PCM mono 22050 Hz)"] --> MixScan["mix-scan.ts v4 (BPM, Camelot, Energía, compases, final audible)"]
+        MixScan --> SQLite["SQLite v13 (tracks)"]
         SQLite --> API["/api/library + Desktop Bridge"]
     end
 
-    subgraph Contract["Contrato v2 (mix-contract.json, tol. 1e-9)"]
+    subgraph Contract["Contrato v3 (mix-contract.json, tol. 1e-9)"]
         Plan["computeTransitionPlan (TS / C# / Kotlin / Swift)"]
         Queue["orderPending / SmartMix (TS / C# / Kotlin / Swift)"]
     end
@@ -44,11 +44,11 @@ flowchart LR
 ### Tipos y compatibilidad (`shared/types/music.ts`, `shared/utils/mix-analysis.ts`)
 - **`ShuffleMode`:** `'off' | 'shuffle' | 'smart'`.
 - **`TransitionMode`:** `'off' | 'crossfade' | 'automix'`.
-- **`TrackMixAnalysis`:** `bpm`, `beatOffsetMs`, `camelot` (ej. `'8A'`, `'11B'`), `bpmConfidence?` (`0..1`), `keyConfidence?` (`0..1`), `introEndMs?`, `introPeakMs?`, `outroFadeStartMs?`, `outroStartMs?`, `analyzedAt`. Si `bpmConfidence` o `keyConfidence` están ausentes (análisis antiguos previos a la v3), se tratan como fiables (`1`).
+- **`TrackMixAnalysis`:** `bpm`, `beatOffsetMs`, `camelot` (ej. `'8A'`, `'11B'`), `bpmConfidence?` (`0..1`), `keyConfidence?` (`0..1`), `introEndMs?`, `introPeakMs?`, `outroFadeStartMs?`, `outroStartMs?`, `audibleEndMs?` (último instante que se oye), `introBpm?`/`introDownbeatMs?`/`introGridConfidence?` y `outroBpm?`/`outroDownbeatMs?`/`outroGridConfidence?` (tempo, primer tiempo de compás y confianza de cada extremo), `analyzedAt`. Si `bpmConfidence` o `keyConfidence` están ausentes (análisis antiguos previos a la v3), se tratan como fiables (`1`).
 - **`TransitionTrackInput`:** además de duración y `mixAnalysis`, acepta `albumId?: string | null`, `disc?: number | null` y `trackNumber?: number | null`.
 - **`Track` y `NowPlaying`:** incluyen `mixAnalysis?: TrackMixAnalysis`.
 - **`PlaybackSnapshotV3`:** incorpora `shuffleMode?: ShuffleMode` conservando `shuffle: boolean` para compatibilidad con sesiones v1/v2/v3 previas.
-- **`TransitionPlan`:** incluye siempre `rateHoldSec` (segundos de reloj manteniendo `initialPlaybackRate` fijo; igual a `durationSec` en `beatmatch` y `0` en el resto) y `rateRecoverSec` (segundos de reloj para volver linealmente de `initialPlaybackRate` a `targetPlaybackRate` tras el solapamiento; `RATE_RECOVER_SECONDS = 8` en `beatmatch` y `0` en el resto).
+- **`TransitionPlan`:** incluye siempre `rateHoldSec` (segundos de reloj manteniendo `initialPlaybackRate` fijo; igual a `durationSec` en `beatmatch` y `0` en el resto) y `rateRecoverSec` (segundos de reloj para volver linealmente de `initialPlaybackRate` a `targetPlaybackRate` tras el solapamiento; `RATE_RECOVER_SECONDS = 8` en `beatmatch` y `0` en el resto), `outHold` (parte inicial de la mezcla en la que la saliente no baja), `watchEnding` (la saliente no tiene análisis y hay que vigilar su final) y `reason` (por qué se eligió el tipo; solo diagnóstico).
 
 ### Matemática de mezcla y planificación (`shared/utils/mix-analysis.ts`)
 Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.json) con tolerancia `1e-9` y replicada de forma idéntica en C# (`desktop/Openfy.Core/MixAnalysis.cs`), Kotlin (`android/app/src/main/java/app/openfy/android/playback/MixAnalysis.kt`) y Swift (`ios/Openfy/Mix/MixAnalysis.swift`):
@@ -59,28 +59,30 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
   - `BEATMATCH_MAX_DIFF = 0.08` (±8 %), `PRELOAD_LEAD_SECONDS = 15`.
   - `MIN_BPM_CONFIDENCE = 0.35`, `MIN_KEY_CONFIDENCE = 0.35`.
   - `RATE_RECOVER_SECONDS = 8`, `GAPLESS_PRELOAD_SECONDS = 10`.
+  - `MIN_GRID_CONFIDENCE = 0.5`, `BEATMATCH_BARS = 2, 4, 8`, `FADE_OUT_MIN_SECONDS = 2`, `UNANALYZED_PRELOAD_SECONDS = 35`, `ENDING_SAMPLE_MS = 100`.
 - **Confianza del análisis:**
   - `isBpmReliable(a)` exige `bpm` finito `> 0` y `bpmConfidence` ausente o `>= 0.35`.
   - `isKeyReliable(a)` exige `camelot` válido y `keyConfidence` ausente o `>= 0.35`.
   - En `trackCompatibilityScore(a, b)`, cada dimensión solo puntúa si ambas pistas son fiables en esa dimensión; en caso contrario se usa el valor neutro `0.5` (`0.5` total si ninguna dimensión es fiable).
-  - El modo `beatmatch` solo se permite cuando ambas pistas tienen BPM fiable (`hasBpm`).
+  - El modo `beatmatch` exige compases fiables en los dos tramos que suenan juntos: el final de la saliente y el principio de la entrante.
 - **Rueda Camelot (`parseCamelot`, `camelotDistance`, `camelotCompatibilityScore`):** distancia circular de 12 horas (`0` = misma clave → `1.0`; `1` = relativo `A↔B` o paso `±1` → `0.9`; `2` → `0.65`; `3` → `0.4`; `0.5` neutro sin análisis fiable).
 - **BPM (`bpmMatch`, `bpmCompatibilityScore`):** evalúa `1x`, `2x` y `0.5x`, calcula `ratio = fromBpm / matchedToBpm` y `diffFraction` (`1.0` hasta `2%`, `0.72` en `8%`, `0.35` en `16%`).
 - **Puntaje combinado (`trackCompatibilityScore`):** `0.55 * bpmScore + 0.45 * camelotScore` (`0.5` si ambas pistas carecen de análisis fiable).
 - **Curva *equal-power* (`equalPowerGains`):** $\cos(t \cdot \pi / 2)$ saliente y $\sin(t \cdot \pi / 2)$ entrante.
-- **Duración inteligente (`smartDuration`) y marcas de energía:** cuando `smartDuration` está activo (`true` por defecto), el plan aprovecha las ventanas de energía de salida (`outroFadeStartMs`, `outroStartMs`, hasta `MAX_SMART_OUTRO_WINDOW_SECONDS = 25 s`) y entrada (`introEndMs`, `introPeakMs`) y cuantiza la duración del `beatmatch` a frases en pulsos (`PHRASE_BEAT_COUNTS`: `2, 4, 8, 12, 16, 24, 32, 48, 64`).
+- **Duración inteligente (`smartDuration`) y marcas de energía:** cuando `smartDuration` está activo (`true` por defecto), el plan aprovecha las ventanas de energía de salida (`outroFadeStartMs`, `outroStartMs`, hasta `MAX_SMART_OUTRO_WINDOW_SECONDS = 25 s`) y entrada (`introEndMs`, `introPeakMs`). El `beatmatch` dura 2, 4 u 8 compases, lo más cercano a la duración deseada.
+- **Final audible:** la mezcla termina en `audibleEndMs` (o en `outroStartMs` si falta), no en la duración del archivo. Si la grabación ya se apaga sola durante más de 2 s, la mezcla empieza a más tardar donde empieza ese fundido y la saliente conserva su nivel la primera mitad (`outHold = 0,5`).
 - **Plan de transición (`computeTransitionPlan`):**
   1. **Transiciones desactivadas o pistas `<= 1 s`:** devuelve plan `none` gapless.
   2. **Regla de álbum continuo (`inOrder`):** si `options.inOrder === true` (cola en orden original, con aleatorio en `'off'`) y `isAlbumContinuation(outgoing, incoming)` es cierto —mismo `albumId` no vacío, `trackNumber` enteros `> 0`, y o bien mismo disco con `trackNumber` consecutivo (`+1`) o bien disco siguiente (`disc + 1`) con `trackNumber === 1`— devuelve plan `none` gapless para no mezclar ni cortar álbumes en directo o conceptuales.
   3. **Plan `none` (gapless):** `kind: 'none'`, `durationSec: 0`, `outgoingStartSec: max(0, outDur)`, `incomingStartSec: 0`, `bassSwap: false`, velocidades en `1`, `rateHoldSec: 0`, `rateRecoverSec: 0` y `preloadLeadSec: min(10, max(0, outDur))` (`GAPLESS_PRELOAD_SECONDS = 10`). Aplica tanto a álbumes continuos como cuando `mode === 'off'`.
   4. **`'crossfade'`:** `kind: 'crossfade'`, `bassSwap: false`, `rateHoldSec: 0`, `rateRecoverSec: 0`.
   5. **`'automix'`:**
-     - `hasBpm`, `diffFraction <= 0.08` y `compatibilityScore >= 0.65` → `kind: 'beatmatch'`, `bassSwap: true`, `initialPlaybackRate` en `[0.92, 1.08]` hacia `1.0`.
+     - compases de ambos extremos con confianza `>= 0.5`, `diffFraction <= 0.08` y `compatibilityScore >= 0.65` → `kind: 'beatmatch'`, `bassSwap: true`, `initialPlaybackRate` en `[0.92, 1.08]` hacia `1.0`.
      - `compatibilityScore >= 0.4` → `kind: 'crossfade'`, `bassSwap: true`.
      - En otro caso → `kind: 'fade'` (`<= 4 s`, `bassSwap: false`).
-  6. **Alineación al pulso y velocidad fija en `beatmatch`:**
-     - **Salida al pulso:** `outgoingStartSec` se ajusta hacia atrás al pulso anterior de la pista saliente (`snapOutgoingStartToBeat`), y se recalculan `durationSec` y `preloadLeadSec`.
-     - **Entrada al pulso:** `incomingStartSec` se alinea siempre al pulso más cercano de la entrante (`snapIncomingStartToBeat`, también cuando parte de `0`), dentro de `[0, inDur * 0.25]`.
+  6. **Alineación al compás y velocidad fija en `beatmatch`:**
+     - **Salida:** empieza en un primer tiempo de compás, como mucho un compás antes de lo ideal y nunca después. Si por eso terminaría antes del final audible, se alarga hasta él y la saliente mantiene su nivel solo durante el tiempo añadido (`outHold`), para no cortar la última palabra.
+     - **Entrada:** `incomingStartSec` es el primer tiempo de compás más cercano al fin de la intro, dentro de `[0, inDur * 0.25]`.
      - **Retención y recuperación de velocidad:** `rateHoldSec = durationSec` y `rateRecoverSec = 8` (`RATE_RECOVER_SECONDS`), de modo que la velocidad permanece fija durante todo el solapamiento y solo vuelve a `1.0` una vez finalizada la saliente.
 
 ### Aleatorio inteligente y preferencias (`shared/utils/queue.ts`, `equalizer.ts`, `audio-effects-state.ts`)
@@ -90,16 +92,19 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
 
 ---
 
-## 2. Backend, persistencia y analizador PCM (`MIX_ANALYZER_VERSION = 3`)
+## 2. Backend, persistencia y analizador PCM (`MIX_ANALYZER_VERSION = 4`)
 
 ### Esquema y persistencia
-- **Servidor SQLite v11 (`server/database/schema.ts`, `server/database/index.ts`):** la tabla `tracks` guarda `bpm`, `beat_offset_ms`, `camelot`, `bpm_confidence`, `key_confidence`, `intro_end_ms`, `intro_peak_ms`, `outro_fade_start_ms`, `outro_start_ms`, `mix_analyzed_at` y `mix_scanned` (`0 = pendiente`, `1 = medido`, `2 = no medible/silencio`). La migración **v10 → v11** añade `bpm_confidence` y `key_confidence` y marca los registros previos a la versión 3 para reescaneo en segundo plano. `maxSchema` / `maxLibrarySchema = 11` se mantiene sincronizado en `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts`, `scripts/package-desktop.ps1` y `desktop/Openfy.Setup/Transaction.cs`.
+- **Servidor SQLite v11 (`server/database/schema.ts`, `server/database/index.ts`):** la tabla `tracks` guarda `bpm`, `beat_offset_ms`, `camelot`, `bpm_confidence`, `key_confidence`, `intro_end_ms`, `intro_peak_ms`, `outro_fade_start_ms`, `outro_start_ms`, `mix_analyzed_at` y `mix_scanned` (`0 = pendiente`, `1 = medido`, `2 = no medible/silencio`). La migración **v10 → v11** añade `bpm_confidence` y `key_confidence` y marca los registros previos a la versión 3 para reescaneo en segundo plano. `maxSchema` / `maxLibrarySchema = 11` se sincronizó entonces (hoy vale 13) en `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts`, `scripts/package-desktop.ps1` y `desktop/Openfy.Setup/Transaction.cs`.
+- **Servidor v13:** la migración **v12 → v13** añade las siete columnas de compases y final audible (`intro_bpm`, `intro_downbeat_ms`, `intro_grid_confidence`, sus equivalentes `outro_*` y `audible_end_ms`) y vuelve a analizar en segundo plano. `maxSchema` / `maxLibrarySchema` valen 13.
+- **Android Room 9 y iOS `v8-mix-grids`:** añaden las mismas columnas y repiten el análisis anterior a la v4.
 - **Android Room 7 (`android/app/src/main/java/app/openfy/android/data/LibraryDatabase.kt`):** incorpora `bpmConfidence`, `keyConfidence`, `trackNumber` y `disc` (poblados desde el servidor y desde metadatos locales) y relanza el análisis local en segundo plano para pistas anteriores a `MIX_ANALYZER_VERSION = 3`.
-- **iOS `MixStore` (`ios/Openfy/Playback/MixStore.swift`):** invalida automáticamente las entradas cacheadas con versión de analizador inferior a `3`, forzando el reanálisis con `MixScan.swift` (archivos locales/descargas) o `StreamMixAnalyzer.swift` (streaming de YouTube en memoria).
+- **iOS `MixStore` (`ios/Openfy/Playback/MixStore.swift`):** invalida automáticamente las entradas cacheadas con versión de analizador inferior a `4`, forzando el reanálisis con `MixScan.swift` (archivos locales/descargas) o `StreamMixAnalyzer.swift` (streaming de YouTube en memoria).
 
 ### Analizador PCM (`server/utils/mix-scan.ts`, gemelos en `MixScan.kt` y `MixScan.swift`)
 - Decodifica audio con `ffmpeg-static` (`OPENFY_FFMPEG`) en el servidor (y decodificadores nativos en Android e iOS) a PCM mono `f32le` `22050 Hz` (límite `256 MiB` en servidor, soporte de `AbortSignal` / `interruptMixScan`).
-- **`analyzePcmForMix` (`MIX_ANALYZER_VERSION = 3`):**
+- **Compases de los extremos y final audible (v4, `server/utils/mix-grid.ts`, `MixGrid.kt`, `MixGrid.swift`):** cada extremo ajusta su propio tempo y busca el primer tiempo del compás. La confianza se calcula de forma que `0,5` equivale a un 70 % de probabilidad de acertar el compás; por debajo no hay mezcla a tempo. Las canciones sintéticas y los arreglos de `mix-grid-contract.json` fijan el resultado en los tres lenguajes.
+- **`analyzePcmForMix`:**
   - **Marcas de energía (envolvente RMS de `50 ms`):** estima `introEndMs` (`<= 25%`), `introPeakMs`, `outroFadeStartMs` y `outroStartMs` (`>= 65%` y `< durationMs - 1000`).
   - **Tempo y `bpmConfidence`:** flujo log-espectral en 6 bandas por FFT sobre hasta `120 s` centrales, autocorrelación (`65–185 BPM`) con prior gaussiano y peine circular para `beatOffsetMs`. La confianza combina periodicidad normalizada `(peakAcf - meanAcf) / (acf0 + ε)` con `energyFactor = clamp(acf0 / 0.25, 0, 1)`, redondeada a 3 decimales. Si falla o no hay señal suficiente, devuelve la reserva `bpm = 120`, `beatOffsetMs = 0` con **`bpmConfidence = 0`**.
   - **Tonalidad y `keyConfidence`:** cromagrama de 12 notas por Goertzel (Hanning, MIDI `36..83`, `A4 = 440 Hz`) correlacionado contra perfiles Krumhansl-Schmuckler (`1A–12A`, `1B–12B`). La confianza combina contraste tonal del cromagrama (`chromaCv`), correlación principal (`bestCorr`) y margen frente a la segunda mejor tonalidad (`bestCorr - secondCorr`). Si el cromagrama es nulo, devuelve la reserva `camelot = '8B'` con **`keyConfidence = 0`**.
@@ -107,7 +112,7 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
 
 ### Canciones en streaming
 
-La siguiente canción de YouTube se analiza mientras suena la actual, solo si las transiciones necesitan marcas: AutoMix, o Fundido con duración inteligente. Se leen los primeros y los últimos ~45 s con `analyzeHeadAndTailForMix` (gemelos en `mix-scan.ts`, `MixScan.kt` y `MixScan.swift`), de una en una, en memoria y con 8 MiB como máximo. Si existe la descarga, se usa esa copia. Un fallo no se reintenta durante la sesión, y sin análisis la transición sigue su plan de reserva.
+Se analizan la canción de YouTube que suena y después la siguiente, solo si las transiciones necesitan marcas: AutoMix, o Fundido con duración inteligente. Se leen los primeros y los últimos ~45 s con `analyzeHeadAndTailForMix` (gemelos en `mix-scan.ts`, `MixScan.kt` y `MixScan.swift`), de una en una, en memoria y con 8 MiB como máximo. Si existe la descarga, se usa esa copia. Un fallo no se reintenta durante la sesión, y sin análisis la transición sigue su plan de reserva.
 
 - **Web y Windows:** el servidor hace el trabajo en `GET /api/music/youtube/<id>/mix-analysis` (`server/utils/stream-mix.ts`). Localiza los fragmentos con el índice `sidx`, los decodifica con FFmpeg por la entrada estándar y guarda hasta 200 resultados en memoria, sin SQLite. Las peticiones simultáneas de una canción comparten el trabajo, que se cancela cuando ningún cliente lo espera. El resultado se usa en las transiciones y en la escena «Cruce», no en el orden del aleatorio inteligente.
 - **Android:** `StreamMixSource.kt` da a `MediaExtractor` rangos del audio en memoria y `PlaybackService` guarda el resultado durante la sesión. `StreamMixTest` lo comprueba en un dispositivo con un M4A fragmentado (`-e mixFile <ruta>`) o con YouTube (`-e mixVideoId <id>`). El 24 de diciembre de 2026 pasó con un archivo sintético de 240 s en el emulador API 29, leyendo 2,1 de 3,9 MB; la prueba con YouTube quedó pendiente porque pidió verificación humana.
@@ -129,8 +134,27 @@ Todos los motores implementan el mismo conjunto de reglas de ejecución sobre `T
 - **M4 (Web con página oculta):** si `document.hidden` al disparar un `beatmatch`, se ejecuta como `crossfade` (velocidad `1,0`, manteniendo curvas y *bass swap*). La rampa de velocidad usa un temporizador sobre `AudioContext.currentTime` (o `performance.now()` sin Web Audio), nunca `requestAnimationFrame`.
 - **M5 (Álbum e `inOrder`):** cada cliente pasa `albumId`, `disc`, `trackNumber` (cuando están disponibles; YouTube puede no tenerlos) e `inOrder` (`true` cuando el aleatorio está en `'off'`).
 
+### Vigilante del final (`EndingWatch`)
+
+Red de seguridad para una canción sin análisis (`watchEnding`). Cada cliente mide el nivel de la canción cada 100 ms, antes de la normalización, el ecualizador y el volumen. En los últimos 30 s de una canción de más de 60 s, si el nivel pasa un segundo 12 dB por debajo de lo normal, la siguiente entra con un fundido de 3 s como máximo (`watchedEndingPlan`, `reason = 'watcher'`). La precarga se adelanta a 35 s del final para que esté lista. Una búsqueda reinicia la vigilancia. La regla está fijada en el grupo `endingWatch` de `mix-contract.json`.
+
+| Plataforma | Dónde se mide | Cómo se evita adelantarse a lo que se oye |
+| --- | --- | --- |
+| Windows | `DeckMixerProvider` | El mezclador trabaja sobre la muestra que se reproduce |
+| Web/PWA | un analizador por deck (`deckLevel`) | Mide lo que suena. Descuenta el volumen del elemento, que el navegador aplica antes. Sin Web Audio no hay vigilancia |
+| Android | `EffectsAudioProcessor` (`LevelMeter`) | Cada nivel espera 0,6 s, por la reserva de `AudioTrack` (`EndingListener`) |
+| iOS | `AudioEffectsTap` (`LevelMeter`) | Cada nivel lleva su tiempo en la canción y espera a que se alcance (`EndingListener`) |
+
+### Arranque en compás con dos reproductores (web y Android)
+
+Windows mezcla en un solo flujo e iOS programa el arranque con el reloj del sistema. En la web y Android, `play()` tarda en sonar, así que un `beatmatch` empieza ese tiempo más adentro de la canción. El valor se aprende en cada mezcla durante la sesión. En la web parte de 60 ms: en Chromium el desfase medido el 25 de diciembre de 2026 bajó de 57–69 ms a menos de 10 ms. En Android parte de 25 ms y el deck entrante hace siempre una búsqueda al arrancar, porque desde la pausa tarda 80 ms o más. En nueve arranques en el emulador API 37 el error final no pasó de 33 ms. No se ha medido en un teléfono ni en Safari. Lo que quede se corrige con `alignmentRate` (hasta un 2 % de velocidad, durante el primer cuarto de la mezcla) y, si al acabar ese cuarto sigue por encima de 40 ms, la mezcla se convierte en un fundido de 1 s.
+
+### Registro de cada mezcla
+
+Cada mezcla deja una línea con tipo, motivo, duración, retraso, nivel de la saliente, tempos y confianzas, sin títulos ni direcciones: `mix.transition` en `native.jsonl` (Windows), en el registro de diagnóstico (Android; iOS con la etiqueta `Mixup`) y el evento `mix-transition` de IndexedDB (web). La web y Android añaden el desfase medido (`mix-start` y `mix-align`; `mix.start` y `mix.align`). Un fallo del registro no afecta a la reproducción.
+
 ### Windows Desktop (`desktop/Openfy.Core` y `desktop/Openfy.Windows`)
-- **Gemelo .NET (`desktop/Openfy.Core/`):** `Contracts.cs`, `MixAnalysis.cs` (contrato v2), `Equalizer.cs` (`TransitionMode`, `CrossfadeSeconds`, `SmartDuration`) y `CollectionQueue.cs` (`SmartMix` y `SmartNextRound`).
+- **Gemelo .NET (`desktop/Openfy.Core/`):** `Contracts.cs`, `MixAnalysis.cs` (contrato v3), `Equalizer.cs` (`TransitionMode`, `CrossfadeSeconds`, `SmartDuration`) y `CollectionQueue.cs` (`SmartMix` y `SmartNextRound`).
 - **Motor de doble deck WASAPI (`DeckMixerProvider.cs`, `EffectsProvider.cs`, `AudioEngine.cs`):**
   - Bus estéreo `32-bit IEEE float` a frecuencia fija alimentando un `WasapiPlayer` persistente, con hilo de render (`Read`) **sin locks bloqueantes ni asignaciones en heap**.
   - Por deck: adaptación multicanal, remuestreo Hermite de 4 puntos con *varispeed* (`playbackRate`), normalización LUFS individual con rampa de `50 ms`, curva *equal-power* y filtro *low-shelf* biquad Butterworth a `220 Hz` (`0 → -18 dB` saliente, `-18 → 0 dB` entrante). `EffectsProvider` mantiene activo el limitador *lookahead* (`5 ms`, `-1 dBFS`) mediante `SetForceLimiter`.
@@ -142,11 +166,11 @@ Todos los motores implementan el mismo conjunto de reglas de ejecución sobre `T
 - **Fase 1:** rampa de velocidad gobernada por temporizador sobre el reloj de audio (`AudioContext.currentTime`, o `performance.now()` sin Web Audio) sin depender de `requestAnimationFrame`; degradación `beatmatch → crossfade` cuando `document.hidden` está activo; compensación de retraso `L` y recolocación tras `play()`; plan `none` gapless «lo mejor posible» precargando el deck en espera y con vuelta al avance normal si el empalme falla; el modo vídeo bloquea el empalme hacia pistas de YouTube.
 
 ### Android (`android/app/src/main/java/app/openfy/android/playback/`)
-- Gemelos `MixAnalysis.kt` (contrato v2) y `MixScan.kt` (`MIX_ANALYZER_VERSION = 3`) respaldados por Room 7 (`LibraryDatabase.kt`, `LibraryRepository.kt`).
+- Gemelos `MixAnalysis.kt` (contrato v3) y `MixScan.kt` (`MIX_ANALYZER_VERSION = 4`) respaldados por Room 9 (`LibraryDatabase.kt`, `LibraryRepository.kt`).
 - **Fase 1 en `PlaybackService.kt`:** doble deck para cruces (`fade`, `crossfade`, `beatmatch`) con `PlaybackParameters(rate, 1.0f)` manteniendo la velocidad fija durante el solapamiento y recuperándola después, compensación del retraso de disparo `L`, y delegación del plan `none` a la **línea temporal nativa de ExoPlayer** (sin usar doble deck, tanto en modo `off` como en álbumes continuos con `automix`/`crossfade`).
 
 ### iOS nativo (`ios/Openfy/Mix/`, `ios/Openfy/Playback/`)
-- Gemelos `MixAnalysis.swift` (contrato v2), `MixScan.swift` (`MIX_ANALYZER_VERSION = 3`) y `StreamMixAnalyzer.swift` (análisis en memoria de MP4/AAC fragmentado de YouTube sin escribir a disco), con caché en `MixStore.swift` que invalida versiones `< 3`.
+- Gemelos `MixAnalysis.swift` (contrato v3), `MixScan.swift` (`MIX_ANALYZER_VERSION = 4`) y `StreamMixAnalyzer.swift` (análisis en memoria de MP4/AAC fragmentado de YouTube sin escribir a disco), con caché en `MixStore.swift` que invalida versiones `< 4`.
 - **Fase 1 en `MixEngine.swift`, `PlaybackController.swift` y `AudioEffectsTap.swift`:**
   - Arranque de la pista entrante sincronizado por reloj del host con `setRate(_:time:atHostTime:)`, tanto en cruces como en empalmes gapless (`none`).
   - Velocidad fija durante el solapamiento (`rateHoldSec`).
@@ -188,5 +212,5 @@ Las letras se preparan ocultas durante el reposo. El título y el mini-progreso 
 
 - **Web, servidor y contratos (`shared/`):** `npm run typecheck`, `npm test` (`mix-analysis`, `mix-scan`, `audio-graph`, `queue-v3`, `audio-effects-state`), `npm run test:mix` y Playwright `tests/e2e/mixup-playback.spec.ts`.
 - **Windows (.NET):** `dotnet test desktop/Openfy.Tests -c Release` (paridad `1e-9` contra `mix-contract.json`) y `dotnet test desktop/Openfy.Audio.Tests -c Release` (`MixTransitionTests.cs`: 0 bytes en heap en `Read`, *equal-power*, *bass swap*, disparo exacto, gapless, corte directo y cancelación tardía).
-- **Android (Gradle):** pruebas unitarias `MixContractTests`, `MixScanTests` y `DatabaseMigrationTest` (migración a Room 7).
-- **iOS (CI `macos-26`, `.github/workflows/ios.yml`):** `MixContractTests`, `MixSceneContractTests`, `MixScanTests`, `MixStoreTests`, `MixPlaybackTests` y `AudioEffectsTests` (el workflow también se dispara cuando cambia `tests/fixtures/mix-contract.json`).
+- **Android (Gradle):** pruebas unitarias `MixContractTests`, `MixScanTests`, `MixGridTests` y `MixLevelsTests`; en un dispositivo, `DatabaseMigrationTest` (hasta Room 9) y `MixPlaybackTest` (vigilante del final y desfase real entre los dos reproductores).
+- **iOS (CI `macos-26`, `.github/workflows/ios.yml`):** `MixContractTests`, `MixSceneContractTests`, `MixScanTests`, `MixGridTests`, `EndingListenerTests`, `MixStoreTests`, `MixPlaybackTests` y `AudioEffectsTests` (el workflow también se dispara cuando cambia `tests/fixtures/mix-contract.json`).

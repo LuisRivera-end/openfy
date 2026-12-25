@@ -602,6 +602,8 @@ class PlaybackService : MediaLibraryService() {
     private var streamMixId: String? = null
     private val failedStreamMix = HashSet<String>()
     private val endingListener = EndingListener()
+    /** How late a deck starts after play(): learned from every beatmatch on this device. */
+    private var startLeadSec = 0.025
     @Volatile private var mixAnalyzeOnCellular = false
     private val warmingSongIds = ConcurrentHashMap.newKeySet<String>()
 
@@ -2408,12 +2410,18 @@ class PlaybackService : MediaLibraryService() {
         return 200L
     }
 
+    /** Where the incoming song starts, further in by the time this device needs to start a deck. */
+    private fun incomingStartMs(plan: TransitionPlan, lagSec: Double = 0.0): Long {
+        val lead = if (plan.kind == TransitionKind.Beatmatch) startLeadSec else 0.0
+        return ((plan.incomingStartSec + (lagSec + lead) * plan.incomingInitialRate) * 1000.0).toLong().coerceAtLeast(0L)
+    }
+
     private fun prepareStandbyDeck(nextItem: MediaItem, target: PreloadTarget, plan: TransitionPlan) {
         cancelPreloadOnly()
         preloadedTarget = target
         preloadedPlan = plan
 
-        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val seekMs = incomingStartMs(plan)
         val initialRate = if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
             plan.incomingInitialRate.toFloat()
         } else 1.0f
@@ -2460,7 +2468,7 @@ class PlaybackService : MediaLibraryService() {
         standbyEffects.setForceLimiter(true)
         standbyDeck.playbackParameters = PlaybackParameters(initialRate, 1.0f)
         // Always seek so EffectsAudioProcessor.onFlush discards stale pre-buffered AudioTrack PCM and restarts at progress = 0.0.
-        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val seekMs = incomingStartMs(plan)
         standbyDeck.seekTo(seekMs)
     }
 
@@ -2516,8 +2524,7 @@ class PlaybackService : MediaLibraryService() {
         }
         incomingEffects.setForceLimiter(true)
 
-        val compensatedIncomingStartSec = plan.incomingStartSec + lagSec * plan.incomingInitialRate
-        val incomingStartMs = (compensatedIncomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val incomingStartMs = incomingStartMs(plan, lagSec)
 
         suppressActiveCallbacks = true
         try {
@@ -2553,7 +2560,8 @@ class PlaybackService : MediaLibraryService() {
             incomingDeck.repeatMode = outgoingDeck.repeatMode
             incomingDeck.shuffleModeEnabled = false
             incomingDeck.volume = if (ducked) 0.2f else 1f
-            if (lagSec > 0.005) {
+            // Measured: a deck starts about 25 ms late after a seek, and 80 ms or more from its paused buffer.
+            if (lagSec > 0.005 || plan.kind == TransitionKind.Beatmatch) {
                 incomingDeck.seekTo(incomingStartMs)
             }
             incomingDeck.playWhenReady = true
@@ -2693,6 +2701,9 @@ class PlaybackService : MediaLibraryService() {
         val start = SystemClock.elapsedRealtime()
         delay(ALIGN_SETTLE_MS)
         val before = beatmatchOffset(plan, outgoing, incoming, rate)
+        if (before.isNaN()) return false
+        DiagnosticsLog.info(TAG, "mix.start offsetMs=${(before * 1000).toInt()}")
+        startLeadSec = (startLeadSec - before / 2).coerceIn(0.0, 0.25)
         val factor = alignmentRate(before)
         if (factor == 1.0) return false
         incoming.playbackParameters = PlaybackParameters((rate * factor).toFloat(), 1.0f)
