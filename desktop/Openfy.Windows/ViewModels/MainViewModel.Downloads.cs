@@ -98,6 +98,6 @@ public sealed partial class MainViewModel
         JsonElement result;
         try { result = await Host.CallAsync<JsonElement>("removeAllDownloads"); }
         finally { await RefreshAsync(); }
-        if (result.GetProperty("failed").GetInt32() > 0) Error = I18n.T("downloads.removeAllLocked");
+        if (result.GetProperty("failed").GetInt32() > 0) ShowAlert(AlertSeverity.Warning, I18n.T("downloads.removeAllLocked"));
     }
 }

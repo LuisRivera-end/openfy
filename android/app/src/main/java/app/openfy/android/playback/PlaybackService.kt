@@ -462,6 +462,7 @@ class PlaybackService : MediaLibraryService() {
         cancelRecovery()
         val item = deck.currentMediaItem ?: return
         val id = item.mediaId
+        app.playbackFailure = id to error
         if (!id.startsWith("youtube:")) return
         val failure = terminalAudioFailure(error)
         val decision = when {

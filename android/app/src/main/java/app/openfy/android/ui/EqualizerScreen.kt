@@ -1785,7 +1785,7 @@ private fun PresetNameDialog(
                         errorMessage = (err as? EqualizerException)?.let { e ->
                             if (e.error == EqualizerError.Full) strings.t("settings.equalizer.errors.full", "max" to e.max)
                             else strings.t("settings.equalizer.errors." + e.error.key)
-                        } ?: err.message
+                        } ?: strings.t("alerts.reasons.unknown")
                     }
                 },
                 modifier = Modifier.heightIn(min = 48.dp)

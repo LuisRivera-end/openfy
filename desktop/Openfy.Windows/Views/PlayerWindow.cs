@@ -72,6 +72,7 @@ public sealed partial class PlayerWindow : Window
     public double TargetFps => surface?.Target ?? 0;
     public double ActualFps => surface?.ActualFps ?? 0;
     public string Layout => layout;
+    private readonly AlertBar alertBar;
     private ClayVisuals.ShadowBinding? pebbleShadow;
 
     internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true, fixedDark: true);
@@ -258,7 +259,10 @@ public sealed partial class PlayerWindow : Window
             });
         }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        layer = scroll; root.Children.Add(scroll); Content = root; Appearance.Attach(root);
+        layer = scroll; root.Children.Add(scroll);
+        // Over the picture, clear of the header and the transport.
+        alertBar = new AlertBar(model) { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new(12, full ? 76 : 44, 12, 0) };
+        Canvas.SetZIndex(alertBar, 20); root.Children.Add(alertBar); Content = root; Appearance.Attach(root);
         if (!full)
         {
             // Let Windows own the gesture from press through release, including touch and cross-monitor moves.
@@ -664,7 +668,7 @@ public sealed partial class PlayerWindow : Window
     public void Destroy() { destroying = true; ReleaseResources(); base.Close(); }
     private void ReleaseResources()
     {
-        if (released) return; released = true;
+        if (released) return; released = true; alertBar.Detach();
         StopSweep(); ReleaseMotion(); if (Full) { model.VideoChanged -= SyncVideoStage; DisposeVideo(); }
         AppWindow.Changed -= SavePlacement; AppWindow.Closing -= OnClosing;
         if (sleepButton?.Flyout is MenuFlyout sleepMenu)

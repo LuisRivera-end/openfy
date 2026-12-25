@@ -184,7 +184,7 @@ test.describe('lyrics player', () => {
     await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).first().click()
     await expect.poll(async () => page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.duration)).toBeLessThan(36)
     const panel = await openLyrics(page)
-    await expect(panel.getByText('Servicio temporalmente no disponible.')).toBeVisible()
+    await expect(panel.getByText('El servicio no responde en este momento.')).toBeVisible()
     await panel.getByRole('button', { name: 'Reintentar letras', exact: true }).click()
     await expect(panel.getByText('Empieza el camino', { exact: true })).toBeVisible()
     expect(measured).toBeGreaterThan(34); expect(measured).toBeLessThan(36)

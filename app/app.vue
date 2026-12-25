@@ -259,7 +259,6 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
         <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
       </header>
       <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
-        <Transition name="notice"><div v-if="library.error || downloads.storageError || player.message" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.message }}</span><button v-if="!library.error && !downloads.storageError && player.canRetry" @click="player.toggle">{{ t('common.retry') }}</button><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.dismissMessage()"><OIcon name="close" :size="17" /></button></div></Transition>
         <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>
         <Transition name="notice"><div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div></Transition>
         <Transition name="notice"><div v-if="updates.available && route.path !== '/settings'" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
@@ -267,6 +266,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
       </main>
     </div>
     <PlayerBar />
+    <AlertNotice v-if="!player.expanded" />
     <MobileTabBar
       :items="[...nav, { to: '/downloads', icon: 'download', label: t('nav.downloads') }]"
       :active-tab="activeTab"

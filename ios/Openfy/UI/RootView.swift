@@ -109,7 +109,7 @@ struct RootView: View {
                         }
                     }
             }
-            .noticeOverlay(inset: dockHeight + Theme.Spacing.xs)
+            .noticeOverlay(inset: dockHeight + Theme.Spacing.xs, failures: !isPlayerPresented)
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .confirmsDownloadRemoval()
         .fullScreenCover(isPresented: $isPlayerPresented) {
@@ -127,6 +127,8 @@ struct RootView: View {
         .onChange(of: selectedTab) { _, _ in
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
+        // Always alive below the player and Big Picture, so each failure is announced once.
+        .background { PlaybackFailureAnnouncer() }
         .onChange(of: playback.hasCurrent) { _, hasCurrent in
             if !hasCurrent {
                 isPlayerPresented = false

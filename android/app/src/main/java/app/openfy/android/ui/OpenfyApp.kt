@@ -262,8 +262,8 @@ import kotlin.math.abs
             pendingReleaseNotes = pending
             showReleaseNotes = true
         }
-        val importFiles=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.run { vm.app.repository.importUris(uris) } }
-        val importFolder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if(uri!=null) vm.run { vm.app.repository.importFolder(uri) } }
+        val importFiles=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importUris(uris) }
+        val importFolder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if(uri!=null) vm.importFolder(uri) }
         val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
         fun launchFiles() { importFiles.launch(arrayOf("audio/*")) }
         fun launchFolder() { importFolder.launch(null) }
@@ -607,7 +607,7 @@ import kotlin.math.abs
                 isTintedPage -> TintedPageText
                 else -> MaterialTheme.colorScheme.onBackground
             },
-            snackbarHost = { if (!expanded) NoticeHost(snack) },
+            snackbarHost = { if (!expanded && !settings) NoticeHost(snack) },
             topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
                 0 -> strings.t("home.title")
@@ -988,7 +988,6 @@ import kotlin.math.abs
                 dismiss = { settings = false },
                 importFiles = ::launchFiles,
                 importFolder = ::launchFolder,
-                notice = notice,
                 backEnabled = !expanded && !playerEqualizer && !playerTransitions,
                 onPreviewColor = { styleId, choice -> liveColorOverride = styleId to choice },
                 onReleaseNotes = {
@@ -1071,8 +1070,9 @@ import kotlin.math.abs
                 }
             }
         }
-        // The expanded player covers the scaffold, so its notices need a host above it.
+        // The expanded player and Ajustes cover the scaffold, so their notices need a host above it.
         if (expanded) NoticeHost(snack, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        else if (settings) NoticeHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         activeRecapSummary?.let { recapSummary ->
             RecapStoryOverlay(
                 summary = recapSummary,
@@ -1108,7 +1108,7 @@ import kotlin.math.abs
             val editing=rename
             PlaylistNameDialog(editing,dismiss={ create=false; playlistSong=null },save={ name ->
                 if(editing==null) vm.createPlaylist(name,playlistSong)
-                else vm.run { vm.app.repository.savePlaylist(editing.copy(name=name.trim())) }
+                else vm.run("updatePlaylist") { vm.app.repository.savePlaylist(editing.copy(name=name.trim())) }
                 create=false; playlistSong=null
             })
         }

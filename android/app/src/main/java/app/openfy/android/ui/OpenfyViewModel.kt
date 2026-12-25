@@ -260,7 +260,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     val position: StateFlow<Long> = positionClock.asStateFlow()
     val search=MutableStateFlow(SearchState())
     val detail=MutableStateFlow<DetailState?>(null)
+    /** Confirmations, as a snackbar that goes away by itself. */
     val notice=MutableStateFlow<String?>(null)
+    /** The one failure on screen; a newer one replaces it. */
+    internal val alert=MutableStateFlow<AppAlert?>(null)
     val lyrics=MutableStateFlow<LyricsRow?>(null)
     private val _expandPlayerRequest = MutableStateFlow(0L)
     /** Monotonic counter incremented when an action (e.g. tapping a music video) requests opening FullPlayer. */
@@ -495,12 +498,16 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                         val id = controller?.currentMediaItem?.mediaId
                         val requirement = app.audioLoginRequirement?.takeIf { it.mediaId == id }
                         if (app.recoveryNotice.value?.mediaId != id && requirement?.verificationUrlFor(id) == null) {
-                            notice.value = requirement?.notice ?: uiText("android.ui.errPlay")
+                            val failure = app.playbackFailure?.takeIf { it.first == id }?.second ?: error
+                            val detail = if (requirement != null) AlertFailure(code = "LOGIN_REQUIRED", accessReason = requirement.reason)
+                                else Alerts.failure(failure, networkAvailable)
+                            alert.value = AppAlert(uiText("alerts.operations.play"), uiText("alerts.reasons." + Alerts.classify(detail).key),
+                                mediaId = id, action = uiText("common.retry"), retry = id?.let { { retryAudio(it) } })
                         }
                     }
                 })
                 updatePlayer()
-            }.onFailure { notice.value=uiText("android.ui.errPlayer") }
+            }.onFailure { alert.value=AppAlert(uiText("android.ui.errPlayer"),"") }
         },ContextCompat.getMainExecutor(application))
         viewModelScope.launch {
             positionClock.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { subscribed ->
@@ -574,12 +581,34 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setMixAnalyzeOnCellular(enabled: Boolean) = run { app.preferences.edit { it[MixAnalyzeOnCellularKey] = enabled } }
     fun setSmartDuration(enabled: Boolean) = editEffects { EqualizerEdits.setSmartDuration(it, enabled) }
 
-    fun run(action: suspend () -> Unit) = viewModelScope.launch {
+    fun run(operation: String = "action", action: suspend () -> Unit): Job = viewModelScope.launch {
         try { action() } catch(error: Exception) {
             // Rethrow only a real cancellation of this job; any other CancellationException is a failure.
             currentCoroutineContext().ensureActive()
-            notice.value=error.message?.takeIf { !it.contains("https://") }?.take(200) ?: uiText("android.ui.errAction")
+            fail(error, operation) { run(operation, action) }
         }
+    }
+    /** Explains a failure; [retry] repeats the same operation and is offered only when the reason says it can help. */
+    internal fun fail(error: Throwable, operation: String, title: String = uiText("alerts.operations.$operation"), retry: (() -> Unit)? = null) {
+        DiagnosticsLog.error("OpenfyViewModel", "Operation failed: $operation", error)
+        // Thrown here with one of our own texts.
+        if (error is UserMessage) { alert.value = AppAlert(error.text, "", AlertSeverity.Warning); return }
+        val reason = Alerts.classify(Alerts.failure(error, networkAvailable))
+        val action = when (reason.action) { AlertAction.Retry -> "common.retry"; AlertAction.Refresh -> "common.refresh"; AlertAction.None -> null }
+        alert.value = AppAlert(title, uiText("alerts.reasons." + reason.key), reason.severity,
+            action = action?.takeIf { retry != null }?.let { uiText(it) }, retry = retry)
+    }
+    private class UserMessage(val text: String) : IllegalStateException(text)
+    private fun stop(key: String): Nothing = throw UserMessage(uiText(key))
+
+    fun importUris(uris: List<android.net.Uri>) { if (uris.isNotEmpty()) run("import") { announceImport(app.repository.importUris(uris)) } }
+    fun importFolder(uri: android.net.Uri) = run("import") { announceImport(app.repository.importFolder(uri)) }
+    private suspend fun announceImport(result: app.openfy.android.data.ImportResult) {
+        val error = result.error
+        if (error != null) fail(error, "import", uiStrings.tp("alerts.importFailed", result.failed.size, "name" to result.failed.first().second)) {
+            run("import") { announceImport(app.repository.importAll(result.failed)) }
+        } else if (result.imported > 0) notice.value = uiStrings.tp("alerts.success.imported", result.imported)
+        else alert.value = AppAlert(uiText("alerts.importUnsupported"), "", AlertSeverity.Warning)
     }
     private fun updatePlayer(events: Player.Events? = null) {
         val c = controller ?: return
@@ -666,7 +695,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun openPageKeys(): Set<String> =
         (history + listOfNotNull(detail.value) + tabPages.all()).mapTo(mutableSetOf()) { "${it.kind}:${it.id}" }
 
-    fun deletePlaylist(row: PlaylistRow) = run {
+    fun deletePlaylist(row: PlaylistRow) = run("deletePlaylist") {
         app.repository.deletePlaylist(row)
         val deleted: (DetailState) -> Boolean = { it.kind == "playlist" && it.id == row.id }
         tabPages.remove(deleted)
@@ -690,8 +719,8 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }, ContextCompat.getMainExecutor(app))
     }
 
-    fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
-        if (app.playbackCommands == null && controller == null) error(uiText("android.ui.errPreparing"))
+    fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run("play") {
+        if (app.playbackCommands == null && controller == null) stop("android.ui.errPreparing")
         val source=detail.value
         val playlistsSnapshot=library.value.playlists
         val prepared = withContext(Dispatchers.Default) {
@@ -733,7 +762,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             val startIndex = if (shuffled) -1 else resolvedIndex
             bridge.playQueue(items, startIndex, shuffled)
         } else {
-            val c = controller ?: error(uiText("android.ui.errPreparing"))
+            val c = controller ?: stop("android.ui.errPreparing")
             VideoModeStore.ensureInitialized(app)
             VideoModeStore.setVideoMode(false)
             c.setMediaItems(items, resolvedIndex, 0)
@@ -744,9 +773,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Starts playing a list of music videos in Video mode and requests expanding the full player. */
-    fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
+    fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run("play") {
         if (videos.isEmpty()) return@run
-        if (app.playbackCommands == null && controller == null) error(uiText("android.ui.errPreparing"))
+        if (app.playbackCommands == null && controller == null) stop("android.ui.errPreparing")
         val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
         app.prepareMusicVideo(videos[safeIndex].videoId)
         val source = detail.value
@@ -780,7 +809,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             bridge.playVideoQueue(items, resolvedIndex, shuffled)
         } else {
             VideoModeStore.setVideoMode(true)
-            val c = controller ?: error(uiText("android.ui.errPreparing"))
+            val c = controller ?: stop("android.ui.errPreparing")
             c.setMediaItems(items, resolvedIndex, 0)
             c.shuffleModeEnabled = shuffled
             c.prepare()
@@ -883,12 +912,12 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
         val kind = if (featured.isArtist) "artist" else "album"
         val token = featuredPlayGeneration
-        featuredPlayJob = run {
+        featuredPlayJob = run("play") {
             val value = app.provider.call(kind, buildJsonObject { put("id", id) })
             if (token != featuredPlayGeneration || currentFeaturedThemeKey() != featured.themeKey) return@run
             val songs = (value[if (featured.isArtist) "topSongs" else "songs"] as? JsonArray)
                 .orEmpty().map { remoteSong(it.jsonObject) }
-            val first = songs.firstOrNull() ?: error(uiText("android.ui.errNothingToPlay"))
+            val first = songs.firstOrNull() ?: stop("android.ui.errNothingToPlay")
             val context = RecentContext(kind, "youtube:$id", featured.title, featured.subtitle, featured.artwork ?: first.artwork)
             play(first, songs, explicitContext = context)
         }
@@ -903,6 +932,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val c = controller ?: return
         if (c.currentMediaItem?.mediaId != id || c.playerError == null || c.isPlaying) return
         app.recoveryNotice.value = null
+        alert.value = null
         c.prepare()
         c.play()
     }
@@ -1082,13 +1112,13 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref]).t(key, *args)
     }
 
-    fun addToPlaylist(playlist: PlaylistRow, song: Song) = run {
+    fun addToPlaylist(playlist: PlaylistRow, song: Song) = run("addToPlaylist") {
         app.repository.addToPlaylist(playlist, song)
         notify("player.addedToPlaylist", "name" to playlist.name)
     }
 
     /** Creates a playlist and, when it was started from a song, adds that song to it. */
-    fun createPlaylist(name: String, song: Song?) = run {
+    fun createPlaylist(name: String, song: Song?) = run("createPlaylist") {
         val created = app.repository.createPlaylist(name)
         if (song != null) {
             app.repository.addToPlaylist(created, song)
@@ -1099,7 +1129,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setDownloadsPaused(ids: List<String>, paused: Boolean) = ids.forEach { app.downloads.pause(it, paused) }
 
     fun removeFromPlaylist(playlist: PlaylistRow, song: Song) {
-        run {
+        run("updatePlaylist") {
             val current = dao.playlist(playlist.id) ?: return@run
             val ids = CollectionRules.entries(current.entries)
             if (song.id !in ids) return@run
@@ -1123,10 +1153,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        run { app.repository.deleteLocalSong(song.id) }
+        run("deleteSong") { app.repository.deleteLocalSong(song.id) }
     }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }
-    fun favorite(song: Song) = run {
+    fun favorite(song: Song) = run("favorite") {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
         app.repository.favorite(app.database.library().song(song.id) ?: song)
     }
@@ -1157,7 +1187,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Keeps the open album whole in the library, without downloading it or adding loose songs. */
-    fun toggleSavedAlbum(id: String) = run {
+    fun toggleSavedAlbum(id: String) = run("saveAlbum") {
         if (dao.savedAlbum(id)?.deleted == false) { app.repository.removeSavedAlbum(id); return@run }
         val page = detail.value?.takeIf { it.kind == "album" && it.id == id && it.songs.isNotEmpty() } ?: return@run
         app.repository.saveAlbum(id, page.title, JsonArray(page.artistRefs.filter { it.name.isNotBlank() }.map { artist ->
@@ -1190,7 +1220,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun download(song: Song) = run {
+    fun download(song: Song) = run("download") {
         if(song.source=="youtube") { val saved=app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject); app.database.library().save(song.id); app.downloads.add(saved) }
     }
     fun livePositionMs(): Long = controller?.currentPosition ?: positionClock.value
@@ -1225,7 +1255,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if (!keepVisible) {
             lyrics.value = null
         }
-        lyricsJob = run {
+        lyricsJob = run("lyrics") {
             val song = dao.song(id) ?: return@run
             val cached = dao.lyrics(id)
             if (player.value.id == id && cached != null && cached.status != "error") {
@@ -1567,7 +1597,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadRemote(kind: String,id: String,title: String) {
         detailJob?.cancel(); val token=++generation
         detail.value=DetailState(kind,id,title,loading=true)
-        detailJob=run {
+        detailJob=run("load") {
             if(!networkAvailable) storedAlbum(kind,id)?.let { if(token==generation) detail.value=it; return@run }
             try {
                 val value=app.provider.call(kind,buildJsonObject { put("id",id) })
@@ -1604,7 +1634,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val old=detail.value ?: return
         if(old.loading) return
         val token=generation
-        detailJob=run {
+        detailJob=run("load") {
             detail.value=old.copy(loading=true)
             try {
                 val value=app.provider.call("artistSongs",buildJsonObject { put("id",old.id); old.cursor?.let { put("cursor",it) } })
@@ -1618,7 +1648,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val old=detail.value ?: return
         if(old.loading) return
         val token=generation
-        detailJob=run {
+        detailJob=run("load") {
             detail.value=old.copy(loading=true)
             try {
                 val value=app.provider.call("artistReleases",buildJsonObject { put("id",old.id); put("kind",kind); old.releaseCursors[kind]?.let { put("cursor",it) } })
@@ -1640,7 +1670,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             app.prepareAudioForSearch(video = true)
         }
         val token = generation
-        detailJob = run {
+        detailJob = run("load") {
             detail.value = old.copy(loading = true)
             try {
                 val page = app.provider.artistVideos(old.id, old.videoCursor)

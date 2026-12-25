@@ -169,7 +169,7 @@ struct BigPictureView: View {
             }
         }
         .statusBarHidden(true)
-        .noticeOverlay(edge: .top, inset: 64)
+        .noticeOverlay(edge: .top, inset: 64, failures: true)
         .confirmsDownloadRemoval($downloadRemoval)
         .persistentSystemOverlays(effectiveIdle ? .hidden : .automatic)
         .onAppear {

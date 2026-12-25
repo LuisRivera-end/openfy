@@ -1,3 +1,4 @@
+using Openfy.Windows.Services;
 using Openfy.Core;
 using System.Collections.ObjectModel;
 
@@ -58,7 +59,7 @@ public sealed partial class MainViewModel
             ShowLocalCore(target, id);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
+        catch (Exception failure) { if (own == contentGeneration) PageLoadError = I18n.T(Alerts.ReasonKey(Alerts.From(failure))); }
         finally { FinishContentNavigation(own); }
     }
     public Task NavigateSettingsAsync(string? section = null) => NavigateLocalAsync("settings", section);

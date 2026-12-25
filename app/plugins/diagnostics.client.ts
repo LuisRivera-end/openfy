@@ -10,8 +10,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   addEventListener('unhandledrejection', event => recordBrowserEvent('E', 'Promise', describe(event.reason)))
   nuxtApp.hook('vue:error', error => recordBrowserEvent('E', 'Vue', describe(error)))
   nuxtApp.hook('app:mounted', () => {
-    const player = usePlayerStore(), library = useLibraryStore()
+    const player = usePlayerStore()
     watch(() => player.error, message => { if (message) recordBrowserEvent('W', 'Playback', message) })
-    watch(() => library.error, message => { if (message) recordBrowserEvent('W', 'Library', message) })
   })
 })

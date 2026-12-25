@@ -1620,5 +1620,68 @@
     "humanCheck": "YouTube asks you to sign in to confirm you're not a robot.",
     "signIn": "YouTube asks you to sign in to play this song.",
     "dismiss": "Close notice"
+  },
+  "alerts": {
+    "reasons": {
+      "offline": "No internet connection. Check your network and try again.",
+      "timeout": "The response took too long. Try again.",
+      "pcUnavailable": "Your PC isn't responding. Make sure Openfy is open on the PC.",
+      "libraryUnavailable": "Openfy is recovering your library. Try again in a few seconds.",
+      "unavailable": "This content is no longer available.",
+      "restricted": "YouTube restricts this content: it may be private, members-only or age-restricted.",
+      "signIn": "YouTube asks you to sign in to play it. Try another song.",
+      "humanCheck": "YouTube asks to confirm you're not a robot. Wait a while or try another song.",
+      "rateLimited": "Too many requests in a row. Wait a few minutes and try again.",
+      "server": "The service isn't responding right now. Try again.",
+      "noSpace": "There isn't enough space. Free up some space and try again.",
+      "permission": "Openfy doesn't have permission to do that. Check the permissions.",
+      "invalidFile": "The file is damaged or not supported.",
+      "damagedCopy": "Couldn't open the downloaded copy. Download this song again.",
+      "conflict": "The data changed on another device. Review it and try again.",
+      "expired": "This information expired. Refresh it to continue.",
+      "inUse": "The file is in use. Pause the song and try again.",
+      "unknown": "Something went wrong. Try again."
+    },
+    "operations": {
+      "action": "Couldn't complete the action",
+      "play": "Couldn't play the song",
+      "load": "Couldn't load the content",
+      "search": "Couldn't complete the search",
+      "suggestions": "Couldn't refresh the suggestions",
+      "lyrics": "Couldn't look up the lyrics",
+      "download": "Couldn't download the song",
+      "storage": "Couldn't save on this device",
+      "import": "Couldn't import the music",
+      "favorite": "Couldn't save the favorite",
+      "saveAlbum": "Couldn't save the album",
+      "addToPlaylist": "Couldn't add the song to the playlist",
+      "createPlaylist": "Couldn't create the playlist",
+      "updatePlaylist": "Couldn't update the playlist",
+      "deletePlaylist": "Couldn't delete the playlist",
+      "deleteSong": "Couldn't delete the song",
+      "sync": "Couldn't sync with the PC",
+      "update": "Couldn't update Openfy"
+    },
+    "success": {
+      "imported_one": "1 file added to your library",
+      "imported_other": "{count} files added to your library"
+    },
+    "importFailed_one": "Couldn't import “{name}”",
+    "importFailed_other": "Couldn't import {count} files",
+    "importUnsupported": "Choose MP3, AAC, M4A or FLAC files.",
+    "openFailed": "Couldn't open Openfy",
+    "copyAddress": "Couldn't copy it. Copy the address from the browser bar.",
+    "session": "Couldn't import the session. Make sure the file comes from Openfy.",
+    "offlineNotReady": "Open the installed version of Openfy and wait until it is ready to work offline.",
+    "playback": {
+      "youtubeNeedsConnection": "YouTube Music needs a connection to your PC and the internet.",
+      "preparing": "This song is still being prepared on the PC. You can skip it.",
+      "notDownloaded": "This song isn't downloaded. You can skip it.",
+      "restarting": "Openfy is restarting. Try again in a few seconds.",
+      "tapToPlay": "Tap play to continue.",
+      "notStarted": "The audio couldn't start. Try again.",
+      "queueUnavailable": "No songs are available in this queue.",
+      "failed": "Couldn't play the song. Check the connection or choose another one."
+    }
   }
 }
