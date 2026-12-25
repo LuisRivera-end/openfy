@@ -67,7 +67,9 @@ final class MotionArtTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 48, width: 48, height: 48))
         }
         let source = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
+        let started = ContinuousClock.now
         let preview = await source.preview()
+        let previewed = started.duration(to: .now)
         XCTAssertEqual(preview?.size, CGSize(width: 900, height: 1200))
         let beforeVideo = await provider.calls
         XCTAssertEqual(beforeVideo, 0)
@@ -75,7 +77,7 @@ final class MotionArtTests: XCTestCase {
         let process = ProcessInfo.processInfo
         let report = await store.lastReport ?? "no encode, lowPower=\(process.isLowPowerModeEnabled) thermal=\(process.thermalState.rawValue)"
         // Also kept in the result bundle when the test only runs out of time.
-        print("Ambient loop: \(report)")
+        print("Ambient loop: preview=\(previewed) asset=\(started.duration(to: .now)) \(report)")
         let url = try XCTUnwrap(asset?.url, report)
         XCTAssertEqual(asset?.preview.size, CGSize(width: 900, height: 1200))
         XCTAssertTrue(url.lastPathComponent.hasPrefix("ambient-v2-"))
@@ -111,6 +113,7 @@ final class MotionArtTests: XCTestCase {
         XCTAssertEqual(try url.resourceValues(forKeys: [.creationDateKey]).creationDate, before)
         let calls = await provider.calls
         XCTAssertEqual(calls, 1)
+        print("Ambient loop: checked=\(started.duration(to: .now))")
     }
 
     @MainActor

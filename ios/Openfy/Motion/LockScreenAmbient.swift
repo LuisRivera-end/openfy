@@ -150,6 +150,7 @@ struct LockScreenAmbient {
         let started = ContinuousClock.now
         var written = 0
         var longestWait = Duration.zero
+        var waited = Duration.zero, drawn = Duration.zero, setup = Duration.zero
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
@@ -161,7 +162,7 @@ struct LockScreenAmbient {
         ])
         func summary(_ stage: String) -> String {
             var text = "stage=\(stage) frames=\(written) elapsed=\(started.duration(to: .now)) "
-                + "longestWait=\(longestWait) writer=\(writer.status.rawValue) "
+                + "setup=\(setup) drawing=\(drawn) waiting=\(waited) longestWait=\(longestWait) writer=\(writer.status.rawValue) "
                 + "thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
             if let error = writer.error as NSError? {
                 text += " error=\(error.domain) \(error.code)"
@@ -177,6 +178,7 @@ struct LockScreenAmbient {
         defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime: .zero)
         guard let pool = adaptor.pixelBufferPool else { throw Failure(summary: summary("pool")) }
+        setup = started.duration(to: .now)
         let front = try foreground()
         let count = Self.fps * Self.seconds
         let step = 5
@@ -184,6 +186,7 @@ struct LockScreenAmbient {
         var previous = next
         for frame in 0..<count {
             try Task.checkCancellation()
+            let preparing = ContinuousClock.now
             if frame % step == 0 {
                 previous = next
                 let angle = 2 * Double.pi * Double(frame + step) / Double(count)
@@ -192,16 +195,21 @@ struct LockScreenAmbient {
             // Only time out a stalled encoder. Progress on earlier frames must
             // not consume the timeout for the next buffer on a busy device.
             let waiting = ContinuousClock.now
+            drawn += preparing.duration(to: waiting)
             let deadline = waiting.advanced(by: .seconds(15))
             while !input.isReadyForMoreMediaData {
                 try Task.checkCancellation()
                 guard writer.status == .writing, ContinuousClock.now < deadline else {
-                    longestWait = max(longestWait, waiting.duration(to: .now))
+                    let wait = waiting.duration(to: .now)
+                    waited += wait
+                    longestWait = max(longestWait, wait)
                     throw Failure(summary: summary(writer.status == .writing ? "stalled" : "writer"))
                 }
                 try await Task.sleep(for: .milliseconds(5))
             }
-            longestWait = max(longestWait, waiting.duration(to: .now))
+            let ready = ContinuousClock.now
+            waited += waiting.duration(to: ready)
+            longestWait = max(longestWait, waiting.duration(to: ready))
             try autoreleasepool {
                 var pixelBuffer: CVPixelBuffer?
                 guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess,
@@ -215,6 +223,7 @@ struct LockScreenAmbient {
                 guard adaptor.append(buffer, withPresentationTime: time) else { throw Failure(summary: summary("append")) }
                 written += 1
             }
+            drawn += ready.duration(to: .now)
         }
         input.markAsFinished()
         await writer.finishWriting()

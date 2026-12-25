@@ -77,10 +77,11 @@ actor MotionArtStore {
         guard (retry[key] ?? .distantPast) <= Date() else { return nil }
         let temporary = root.appendingPathComponent(UUID().uuidString + ".partial")
         defer { try? files.removeItem(at: temporary) }
+        let started = ContinuousClock.now
         do {
             try files.createDirectory(at: root, withIntermediateDirectories: true)
             let timings = try await LockScreenAmbient(cover: cover).write(to: temporary)
-            report("Ambient encoded " + timings)
+            report("Ambient encoded total=\(started.duration(to: .now)) " + timings)
             try Task.checkCancellation()
             try files.moveItem(at: temporary, to: url)
             try trim(songs: songs, currentDownload: nil)
@@ -89,7 +90,8 @@ actor MotionArtStore {
         } catch {
             if !Task.isCancelled {
                 retry[key] = Date().addingTimeInterval(900)
-                report("Ambient failed", error: error)
+                // The total also covers cancelling the writer, which waits for its encoder.
+                report("Ambient failed total=\(started.duration(to: .now))", error: error)
             }
             return nil
         }
