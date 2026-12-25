@@ -86,6 +86,15 @@ final class MotionArtTests: XCTestCase {
         XCTAssertEqual(duration.seconds, 8, accuracy: 0.1)
         let audio = try await movie.loadTracks(withMediaType: .audio)
         XCTAssertTrue(audio.isEmpty)
+        let videos = try await movie.loadTracks(withMediaType: .video)
+        let reader = try AVAssetReader(asset: movie)
+        let samples = AVAssetReaderTrackOutput(track: try XCTUnwrap(videos.first), outputSettings: nil)
+        reader.add(samples)
+        XCTAssertTrue(reader.startReading())
+        var encodedFrames = 0
+        while let sample = samples.copyNextSampleBuffer() { encodedFrames += CMSampleBufferGetNumSamples(sample) }
+        XCTAssertEqual(reader.status, .completed)
+        XCTAssertEqual(encodedFrames, 120)
         let generator = AVAssetImageGenerator(asset: movie)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero

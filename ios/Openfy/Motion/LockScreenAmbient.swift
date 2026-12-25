@@ -17,6 +17,8 @@ struct LockScreenAmbient {
     private let gain: Double
     private let cover: CGImage
     private static let width = 900, height = 1200, fps = 15, seconds = 8
+    /// Frames drawn but not yet encoded, about 4.3 MB each.
+    private static let maxBuffers = 12
 
     init(cover: CGImage) throws {
         guard let detail = AmbientCover.sample(cover, size: 16),
@@ -156,6 +158,9 @@ struct LockScreenAmbient {
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_500_000]
         ])
+        // On a saturated system the default mode kept the input unready past the stall timeout.
+        // Readiness no longer limits the queue in this mode: maxBuffers does.
+        input.expectsMediaDataInRealTime = true
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: Self.width, kCVPixelBufferHeightKey as String: Self.height
@@ -182,6 +187,7 @@ struct LockScreenAmbient {
         let front = try foreground()
         let count = Self.fps * Self.seconds
         let step = 5
+        let limit = [kCVPixelBufferPoolAllocationThresholdKey as String: Self.maxBuffers] as CFDictionary
         var next = try background(0)
         var previous = next
         for frame in 0..<count {
@@ -197,8 +203,17 @@ struct LockScreenAmbient {
             let waiting = ContinuousClock.now
             drawn += preparing.duration(to: waiting)
             let deadline = waiting.advanced(by: .seconds(15))
-            while !input.isReadyForMoreMediaData {
+            var pixelBuffer: CVPixelBuffer?
+            while true {
                 try Task.checkCancellation()
+                if input.isReadyForMoreMediaData {
+                    // Fails once every allowed buffer is still held by the encoder.
+                    let result = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &pixelBuffer)
+                    if result == kCVReturnSuccess { break }
+                    guard result == kCVReturnWouldExceedAllocationThreshold else {
+                        throw Failure(summary: summary("buffer"))
+                    }
+                }
                 guard writer.status == .writing, ContinuousClock.now < deadline else {
                     let wait = waiting.duration(to: .now)
                     waited += wait
@@ -210,10 +225,8 @@ struct LockScreenAmbient {
             let ready = ContinuousClock.now
             waited += waiting.duration(to: ready)
             longestWait = max(longestWait, waiting.duration(to: ready))
+            guard let buffer = pixelBuffer else { throw Failure(summary: summary("buffer")) }
             try autoreleasepool {
-                var pixelBuffer: CVPixelBuffer?
-                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess,
-                      let buffer = pixelBuffer else { throw Failure(summary: summary("buffer")) }
                 do {
                     try draw(buffer, from: previous, to: next, mix: CGFloat(frame % step) / CGFloat(step), front: front)
                 } catch {
