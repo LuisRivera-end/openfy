@@ -44,6 +44,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Búsquedas recientes | Hasta 20, guardadas en cada dispositivo y sin repetir por acentos o mayúsculas. `recent-searches-contract.json` |
 | Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
 | Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |
+| Guardar un álbum completo | «Guardar en tu biblioteca» lo muestra entero en Álbumes, sin descargarlo ni añadir sus canciones a Canciones. Sustituye al grupo de canciones sueltas del mismo álbum. Se sincroniza y entra en la copia de la biblioteca. `saved-albums-contract.json` |
 | Vídeo con datos móviles | Se pregunta antes de usarlo |
 | Mixup en streaming | Analiza la siguiente canción en memoria. Un ajuste permite hacerlo con datos móviles |
 | Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |
