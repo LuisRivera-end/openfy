@@ -154,6 +154,8 @@ function onCancel(event: Event) {
 }
 
 function onNativeClose() {
+  // The close event is asynchronous: when the dialog was reopened meanwhile, it belongs to the previous opening.
+  if (element.value?.open) return
   closeToken++
   cleanupCloseAnimation()
   pendingRelease = undefined

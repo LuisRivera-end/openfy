@@ -162,7 +162,7 @@ test.describe('Settings -> Android LAN sync (default harness with OPENFY_SYNC_LA
 
     await page.goto('https://openfy-test.example/settings/android')
     await expect(page).toHaveURL('https://openfy-test.example/settings')
-    await expect(page.locator('.settings-hub-card')).toBeVisible()
+    await expect(page.locator('.settings-hub-card').first()).toBeVisible()
   })
 })
 
