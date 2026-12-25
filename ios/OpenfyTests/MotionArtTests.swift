@@ -72,7 +72,11 @@ final class MotionArtTests: XCTestCase {
         let beforeVideo = await provider.calls
         XCTAssertEqual(beforeVideo, 0)
         let asset = await source.asset(wifi: true)
-        let url = try XCTUnwrap(asset?.url)
+        let process = ProcessInfo.processInfo
+        let report = await store.lastReport ?? "no encode, lowPower=\(process.isLowPowerModeEnabled) thermal=\(process.thermalState.rawValue)"
+        // Also kept in the result bundle when the test only runs out of time.
+        print("Ambient loop: \(report)")
+        let url = try XCTUnwrap(asset?.url, report)
         XCTAssertEqual(asset?.preview.size, CGSize(width: 900, height: 1200))
         XCTAssertTrue(url.lastPathComponent.hasPrefix("ambient-v2-"))
         let movie = AVURLAsset(url: url)

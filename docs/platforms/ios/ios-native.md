@@ -82,7 +82,8 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 
 - Buscar muestra hasta cuatro sugerencias sin repetir (`search-suggestions-contract.json`) y conserva las 20 búsquedas recientes. Si los resultados caducan al pedir más, repite la búsqueda sin borrar lo que ya se ve.
 - Novedades lee `shared/release-notes.json`, incluido en la app. Tras actualizar muestra una sola vez las versiones que el usuario no ha visto, como lista y sin la presentación animada de las demás plataformas.
-- **Ajustes › Compartir logs** exporta un archivo con los registros recientes de reproducción y descargas (`DiagnosticsLog.swift`, hasta 256 KB). Los enlaces firmados, las consultas de URL y los tokens se quitan antes de escribirlos.
+- **Ajustes › Compartir logs** exporta un archivo con los registros recientes de reproducción, descargas y portada animada de la pantalla de bloqueo (`DiagnosticsLog.swift`, hasta 256 KB). Los enlaces firmados, las consultas de URL y los tokens se quitan antes de escribirlos.
+  - Las líneas `Motion` indican si el fondo ambiente se codificó (`Ambient encoded`) o falló (`Ambient failed`), con etapa (`stage`), fotogramas entregados (`frames`), tiempo total (`elapsed`), espera más larga al codificador (`longestWait`), estado de `AVAssetWriter`, estado térmico y dominio y código del error. `stage=stalled` significa que el codificador no aceptó otro fotograma en 15 s. `Video frame read failed` corresponde a la lectura del primer fotograma. No incluyen rutas, títulos, artistas ni identificadores.
 
 ## Archivos clave
 

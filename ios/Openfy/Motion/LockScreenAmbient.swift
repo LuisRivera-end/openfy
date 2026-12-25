@@ -5,6 +5,11 @@ import UIKit
 /// Sample its two blurred texture levels on a small CPU grid, then composite the
 /// original cover at full resolution. Only the background moves.
 struct LockScreenAmbient {
+    /// Why an encode stopped. Holds only codes and timings: it is written to the shareable log.
+    struct Failure: Error {
+        let summary: String
+    }
+
     private typealias Point = SIMD2<Double>
     private typealias RGB = SIMD3<Double>
     private let detail: [UInt8]
@@ -140,7 +145,11 @@ struct LockScreenAmbient {
         context.draw(front, in: bounds)
     }
 
-    func write(to url: URL) async throws {
+    /// Returns the timings of the finished encode, for diagnostics.
+    func write(to url: URL) async throws -> String {
+        let started = ContinuousClock.now
+        var written = 0
+        var longestWait = Duration.zero
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
@@ -150,12 +159,24 @@ struct LockScreenAmbient {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: Self.width, kCVPixelBufferHeightKey as String: Self.height
         ])
-        guard writer.canAdd(input) else { throw MotionFailure.unavailable }
+        func summary(_ stage: String) -> String {
+            var text = "stage=\(stage) frames=\(written) elapsed=\(started.duration(to: .now)) "
+                + "longestWait=\(longestWait) writer=\(writer.status.rawValue) "
+                + "thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
+            if let error = writer.error as NSError? {
+                text += " error=\(error.domain) \(error.code)"
+                if let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+                    text += " cause=\(cause.domain) \(cause.code)"
+                }
+            }
+            return text
+        }
+        guard writer.canAdd(input) else { throw Failure(summary: summary("input")) }
         writer.add(input)
-        guard writer.startWriting() else { throw MotionFailure.unavailable }
+        guard writer.startWriting() else { throw Failure(summary: summary("start")) }
         defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime: .zero)
-        guard let pool = adaptor.pixelBufferPool else { throw MotionFailure.unavailable }
+        guard let pool = adaptor.pixelBufferPool else { throw Failure(summary: summary("pool")) }
         let front = try foreground()
         let count = Self.fps * Self.seconds
         let step = 5
@@ -170,23 +191,34 @@ struct LockScreenAmbient {
             }
             // Only time out a stalled encoder. Progress on earlier frames must
             // not consume the timeout for the next buffer on a busy device.
-            let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+            let waiting = ContinuousClock.now
+            let deadline = waiting.advanced(by: .seconds(15))
             while !input.isReadyForMoreMediaData {
                 try Task.checkCancellation()
-                guard writer.status == .writing, ContinuousClock.now < deadline else { throw MotionFailure.unavailable }
+                guard writer.status == .writing, ContinuousClock.now < deadline else {
+                    longestWait = max(longestWait, waiting.duration(to: .now))
+                    throw Failure(summary: summary(writer.status == .writing ? "stalled" : "writer"))
+                }
                 try await Task.sleep(for: .milliseconds(5))
             }
+            longestWait = max(longestWait, waiting.duration(to: .now))
             try autoreleasepool {
                 var pixelBuffer: CVPixelBuffer?
                 guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess,
-                      let buffer = pixelBuffer else { throw MotionFailure.unavailable }
-                try draw(buffer, from: previous, to: next, mix: CGFloat(frame % step) / CGFloat(step), front: front)
+                      let buffer = pixelBuffer else { throw Failure(summary: summary("buffer")) }
+                do {
+                    try draw(buffer, from: previous, to: next, mix: CGFloat(frame % step) / CGFloat(step), front: front)
+                } catch {
+                    throw Failure(summary: summary("draw"))
+                }
                 let time = CMTime(value: Int64(frame), timescale: Int32(Self.fps))
-                guard adaptor.append(buffer, withPresentationTime: time) else { throw MotionFailure.unavailable }
+                guard adaptor.append(buffer, withPresentationTime: time) else { throw Failure(summary: summary("append")) }
+                written += 1
             }
         }
         input.markAsFinished()
         await writer.finishWriting()
-        guard writer.status == .completed else { throw MotionFailure.unavailable }
+        guard writer.status == .completed else { throw Failure(summary: summary("finish")) }
+        return summary("done")
     }
 }
