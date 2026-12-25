@@ -24,6 +24,7 @@ struct PlayerView: View {
     @State private var showOptionsMenu = false
     @State private var menuPage: MenuPage = .main
     @State private var pendingSheetAction: PendingSheetAction?
+    @State private var downloadRemoval: String?
     @State private var playlistTarget: SongActionTarget?
     @State private var shareTarget: ShareURLItem?
     @State private var deleteLocalTarget: SongActionTarget?
@@ -35,6 +36,7 @@ struct PlayerView: View {
     @State private var bigPictureHasOverlay = false
     @State private var videoQueueToggle = 0
     @State private var videoQueueRevealed = false
+    @State private var drag = PlayerDrag()
 
     private enum Mode { case art, lyrics, queue }
 
@@ -46,6 +48,7 @@ struct PlayerView: View {
 
     private enum PendingSheetAction {
         case addToPlaylist(SongActionTarget)
+        case removeDownload(String)
         case deleteLocal(SongActionTarget)
         case equalizer
         case share(URL)
@@ -177,11 +180,16 @@ struct PlayerView: View {
                 && !showEqualizer
                 && !showOptionsMenu
                 && shareTarget == nil
+                && downloadRemoval == nil
                 && !bigPictureHasOverlay
             )
             .toolbar(.hidden, for: .navigationBar)
         }
         .backSwipe(enabled: !showBigPicture && !bigPictureHasOverlay) { dismiss() }
+        .noticeOverlay(edge: .top, inset: 64)
+        .modifier(PlayerDismissMotion(drag: drag))
+        .accessibilityAction(.escape) { dismiss() }
+        .confirmsDownloadRemoval($downloadRemoval)
         .sheet(isPresented: $showOptionsMenu, onDismiss: performPendingSheetAction) {
             if let track = playback.current {
                 optionsSheet(track: track, target: actionTarget(track))
@@ -451,6 +459,23 @@ struct PlayerView: View {
             .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel("Opciones de la canción")
         }
+        .modifier(PlayerDragGesture(
+            drag: drag,
+            isEnabled: headerDragEnabled,
+            onDismiss: { dismiss() }
+        ))
+    }
+
+    /// At accessibility sizes the header scrolls with the rest of the player.
+    private var headerDragEnabled: Bool {
+        !typeSize.isAccessibilitySize && !(showingVideo && videoQueueRevealed)
+    }
+
+    private func skipFromArtwork(_ skip: PlayerGesture.Skip) {
+        switch skip {
+        case .next: playback.next()
+        case .previous: playback.previous()
+        }
     }
 
     // MARK: - Center Stage
@@ -571,6 +596,14 @@ struct PlayerView: View {
                 .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
                 .accessibilityHidden(true)
         }
+        .modifier(PlayerDragGesture(
+            drag: drag,
+            isEnabled: scene == nil && !typeSize.isAccessibilitySize,
+            allowsSkip: true,
+            hasNext: playback.hasNext,
+            onDismiss: { dismiss() },
+            onSkip: skipFromArtwork
+        ))
     }
 
     // MARK: - Controls
@@ -907,7 +940,7 @@ struct PlayerView: View {
                     title: "Reproducir a continuación",
                     systemImage: "text.insert"
                 ) {
-                    playback.playNext([playable])
+                    playback.userPlayNext([playable])
                 }
             )
             items.append(
@@ -916,7 +949,7 @@ struct PlayerView: View {
                     title: "Añadir a la cola",
                     systemImage: "text.append"
                 ) {
-                    playback.addToQueue([playable])
+                    playback.userAddToQueue([playable])
                 }
             )
         }
@@ -1052,34 +1085,37 @@ struct PlayerView: View {
                 OpenfySheetMenuItem(id: "pause-download", title: "Pausar descarga", systemImage: "pause.circle") {
                     downloads.pause(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                }
+                removeDownloadItem(target, state: state)
             ]
         case .paused:
             return [
                 OpenfySheetMenuItem(id: "resume-download", title: "Reanudar descarga", systemImage: "play.circle") {
                     downloads.resume(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                }
+                removeDownloadItem(target, state: state)
             ]
         case .verifying, .ready:
             return [
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                }
+                removeDownloadItem(target, state: state)
             ]
         case .error:
             return [
                 OpenfySheetMenuItem(id: "retry-download", title: "Reintentar descarga", systemImage: "arrow.clockwise") {
                     downloads.retry(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                }
+                removeDownloadItem(target, state: state)
             ]
+        }
+    }
+
+    private func removeDownloadItem(_ target: SongActionTarget, state: DownloadState?) -> OpenfySheetMenuItem {
+        OpenfySheetMenuItem(
+            id: "remove-download",
+            title: DownloadRemoval.title(for: state),
+            systemImage: "trash",
+            role: .destructive
+        ) {
+            pendingSheetAction = .removeDownload(target.songId)
         }
     }
 
@@ -1178,6 +1214,8 @@ struct PlayerView: View {
         switch action {
         case let .addToPlaylist(target):
             playlistTarget = target
+        case let .removeDownload(songId):
+            downloadRemoval = songId
         case let .deleteLocal(target):
             deleteLocalTarget = target
         case .equalizer:

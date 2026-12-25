@@ -9,11 +9,19 @@ struct LibraryFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft: LibraryFilters
+    @State private var options = SongFilterOptions()
+
+    private let songs: [SongFilterOptions.Song]
 
     private let collectionSort: Binding<CollectionSortOrder>?
     @State private var draftCollectionSort: CollectionSortOrder
 
-    init(filters: Binding<LibraryFilters>, collectionSort: Binding<CollectionSortOrder>? = nil) {
+    init(
+        filters: Binding<LibraryFilters>,
+        collectionSort: Binding<CollectionSortOrder>? = nil,
+        songs: [SongFilterOptions.Song]
+    ) {
+        self.songs = songs
         self.collectionSort = collectionSort
         self._draftCollectionSort = State(initialValue: collectionSort?.wrappedValue ?? .alphabetical)
         self._filters = filters
@@ -24,43 +32,22 @@ struct LibraryFilterSheet: View {
         NavigationStack {
             Form {
                 Section("Filtrar por") {
-                    LabeledContent("Artista") {
-                        TextField(
-                            "Artista",
-                            text: $draft.artist,
-                            prompt: Text("Artista").foregroundStyle(colors.secondaryForeground)
-                        )
-                        .foregroundStyle(colors.text)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    }
+                    FilterOptionRow(
+                        title: "Artista", allTitle: "Todos los artistas",
+                        values: options.artists, selection: $draft.artist
+                    )
                     .listRowBackground(colors.surface)
 
-                    LabeledContent("Álbum") {
-                        TextField(
-                            "Álbum",
-                            text: $draft.album,
-                            prompt: Text("Álbum").foregroundStyle(colors.secondaryForeground)
-                        )
-                        .foregroundStyle(colors.text)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    }
+                    FilterOptionRow(
+                        title: "Álbum", allTitle: "Todos los álbumes",
+                        values: options.albums, selection: $draft.album
+                    )
                     .listRowBackground(colors.surface)
 
-                    LabeledContent("Género") {
-                        TextField(
-                            "Género",
-                            text: $draft.genre,
-                            prompt: Text("Género").foregroundStyle(colors.secondaryForeground)
-                        )
-                        .foregroundStyle(colors.text)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    }
+                    FilterOptionRow(
+                        title: "Género", allTitle: "Todos los géneros",
+                        values: options.genres, selection: $draft.genre
+                    )
                     .listRowBackground(colors.surface)
                 }
 
@@ -132,6 +119,7 @@ struct LibraryFilterSheet: View {
                 }
             }
         }
+        .loadsFilterOptions(from: songs, into: $options)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(themeStore.preferredColorScheme)

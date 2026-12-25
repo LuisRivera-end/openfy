@@ -162,7 +162,9 @@ struct PlaylistDetailView: View {
         }
         .remembersFilters($filterState, stats: $filterStats, key: "playlist:\(playlistId)")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState, forPlaylist: true)
+            CollectionFilterSheet(
+                state: $filterState, forPlaylist: true, songs: songs.map(SongFilterOptions.Song.init(record:))
+            )
                 .environment(\.openfyColors, colors)
         }
         .openfySheetMenu(
@@ -397,7 +399,7 @@ struct PlaylistDetailView: View {
                 systemImage: "text.insert"
             ) {
                 recordRecentContext()
-                playback.playNext(visibleTracks)
+                playback.userPlayNext(visibleTracks)
             })
 
             items.append(OpenfySheetMenuItem(
@@ -406,7 +408,7 @@ struct PlaylistDetailView: View {
                 systemImage: "text.append"
             ) {
                 recordRecentContext()
-                playback.addToQueue(visibleTracks)
+                playback.userAddToQueue(visibleTracks)
             })
         }
 
@@ -553,6 +555,7 @@ struct PlaylistDetailView: View {
                 try library.removeFromPlaylist(id: playlistId, at: rawIndex)
             }
             reloadEntries()
+            if !rawIndices.isEmpty { NoticeCenter.shared.show(.removedFromPlaylist) }
         } catch {
             errorMessage = libraryErrorMessage(error)
         }

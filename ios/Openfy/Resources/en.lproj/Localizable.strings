@@ -65,7 +65,6 @@
 "Acerca del artista" = "About the artist";
 "Activado" = "On";
 "Actualizando sugerencias" = "Refreshing suggestions";
-"Actualizando…" = "Updating…";
 "Actualizar" = "Refresh";
 "Actualizar sugerencias" = "Refresh suggestions";
 "Ahora suena" = "Now playing";
@@ -378,7 +377,6 @@
 "Omitir" = "Skip";
 "Omitir %@" = "Skip %@";
 "Opciones" = "Options";
-"Opciones de descarga de %@" = "Download options for %@";
 "Opciones de la canción" = "Song options";
 "Opciones de la colección" = "Collection options";
 "Opciones de la lista" = "Playlist options";
@@ -422,7 +420,6 @@
 "Quitar de esta playlist" = "Remove from this playlist";
 "Quitar de favoritas" = "Remove from favorites";
 "Quitar de la cola" = "Remove from queue";
-"Quitar descarga" = "Remove download";
 "Reanudar" = "Resume";
 "Reanudar descarga" = "Resume download";
 "Reanudar todo" = "Resume all";
@@ -641,3 +638,17 @@
 "Compartir logs" = "Share logs";
 "Registros recientes de reproducción y descargas, sin enlaces privados ni tokens." = "Recent playback and download logs, without private links or tokens.";
 "No se pudieron exportar los logs. Reintenta." = "Could not export logs. Try again.";
+"Sonará a continuación" = "Playing next";
+"%lld canciones sonarán a continuación" = "%lld songs playing next";
+"Añadida a la cola" = "Added to queue";
+"%lld canciones añadidas a la cola" = "%lld songs added to queue";
+"Quitada de esta playlist" = "Removed from this playlist";
+"Añadida a %@" = "Added to %@";
+"¿Eliminar la descarga?" = "Remove the download?";
+"La canción seguirá en tu biblioteca y playlists." = "The song stays in your library and playlists.";
+"Cancelar descarga" = "Cancel download";
+"Todos los artistas" = "All artists";
+"Todos los álbumes" = "All albums";
+"Todos los géneros" = "All genres";
+"Sin género" = "No genre";
+"Editar «%@»" = "Edit “%@”";

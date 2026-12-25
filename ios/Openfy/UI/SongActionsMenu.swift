@@ -185,12 +185,11 @@ struct SongActionsMenuContent: View {
     let onError: (String) -> Void
     var playlist: PlaylistActionContext? = nil
     var canNavigate = true
-    var showsEqualizer = true
     var present: ((OpenfySheetMenuItem) -> Void)? = nil
-    var onEqualizer: () -> Void = {}
     var onShare: (URL) -> Void = { _ in }
     var onDeleteLocal: (() -> Void)? = nil
     @Environment(\.openfyOpenSongDetail) private var openDetail
+    @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
     @EnvironmentObject private var playback: PlaybackController
 
     @EnvironmentObject private var library: LibraryRepository
@@ -230,8 +229,6 @@ struct SongActionsMenuContent: View {
             ForEach(items) { item in
                 if item.id == "share", let url = shareURL {
                     ShareLink(item: url) { Label(item.title, systemImage: item.systemImage) }
-                } else if item.id == "equalizer" {
-                    NavigationLink { EqualizerView().aboveOpenfyDock() } label: { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "album", let album = target.albumTarget {
                     NavigationLink(value: album) { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "artist", let artist = target.artistTarget {
@@ -253,10 +250,10 @@ struct SongActionsMenuContent: View {
         )]
         if let track = playableTrack {
             result.append(.init(title: "Reproducir a continuación", systemImage: "text.insert") {
-                playback.playNext([track])
+                playback.userPlayNext([track])
             })
             result.append(.init(title: "Añadir a la cola", systemImage: "text.append") {
-                playback.addToQueue([track])
+                playback.userAddToQueue([track])
             })
         }
         if target.canDownload {
@@ -279,10 +276,6 @@ struct SongActionsMenuContent: View {
         }
         result.append(.init(title: "Añadir a playlist", systemImage: "text.badge.plus",
                             hasSubmenu: true, action: onAddToPlaylist))
-        if showsEqualizer {
-            result.append(.init(id: "equalizer", title: "Ecualizador", systemImage: "slider.horizontal.3",
-                                hasSubmenu: true, action: onEqualizer))
-        }
         if let url = shareURL {
             result.append(.init(id: "share", title: "Compartir", systemImage: "square.and.arrow.up") {
                 onShare(url)
@@ -317,8 +310,8 @@ struct SongActionsMenuContent: View {
         case .retry:
             return .init(title: "Reintentar descarga", systemImage: "arrow.clockwise") { downloads.retry(target.songId) }
         case .remove:
-            return .init(title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                downloads.remove(target.songId)
+            return .init(title: DownloadRemoval.title(for: downloadState), systemImage: "trash", role: .destructive) {
+                requestDownloadRemoval(target.songId)
             }
         }
     }
@@ -342,6 +335,7 @@ struct SongActionsMenuContent: View {
                 try library.movePlaylistEntry(id: context.id, from: context.index, to: context.index + delta)
             } else {
                 try library.removeFromPlaylist(id: context.id, at: context.index)
+                NoticeCenter.shared.show(.removedFromPlaylist)
             }
         } catch { onError(libraryErrorMessage(error)) }
     }
@@ -382,7 +376,6 @@ struct SongMoreButton: View {
 
     @State private var showActions = false
     @State private var pendingAction: OpenfySheetMenuItem?
-    @State private var showEqualizer = false
     @State private var sharedSong: SharedSong?
     @State private var confirmDeleteLocal = false
 
@@ -403,14 +396,12 @@ struct SongMoreButton: View {
                 onError: onError,
                 playlist: playlist,
                 present: { pendingAction = $0 },
-                onEqualizer: { showEqualizer = true },
                 onShare: { sharedSong = SharedSong(url: $0) },
                 onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
         }
-        .sheet(isPresented: $showEqualizer) { EqualizerView(standalone: true) }
         .sheet(item: $sharedSong) { song in SongShareView(url: song.url) }
         .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
             Button("Cancelar", role: .cancel) {}
@@ -575,7 +566,7 @@ struct AddToPlaylistSheet: View {
                     Section("Tus playlists") {
                         ForEach(library.playlists) { playlist in
                             Button {
-                                add(to: playlist.id)
+                                add(to: playlist)
                             } label: {
                                 HStack(spacing: Theme.Spacing.sm) {
                                     ArtworkView(
@@ -656,14 +647,15 @@ struct AddToPlaylistSheet: View {
         return nil
     }
 
-    private func add(to playlistId: String) {
+    private func add(to playlist: PlaylistRecord) {
         do {
             switch target {
             case let .youtube(song):
-                try library.addToPlaylist(id: playlistId, song: song)
+                try library.addToPlaylist(id: playlist.id, song: song)
             case let .record(record):
-                try library.addToPlaylist(id: playlistId, songId: record.id)
+                try library.addToPlaylist(id: playlist.id, songId: record.id)
             }
+            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
             dismiss()
         } catch {
             errorMessage = libraryErrorMessage(error)
@@ -684,6 +676,7 @@ struct AddToPlaylistSheet: View {
             case let .record(record):
                 try library.addToPlaylist(id: playlist.id, songId: record.id)
             }
+            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
             dismiss()
         } catch {
             errorMessage = libraryErrorMessage(error)

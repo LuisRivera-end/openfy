@@ -578,8 +578,8 @@ final class ScreenshotTests: XCTestCase {
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             requireMiniPlayer(context: "Biblioteca")
-            guard pageTitle("Biblioteca", route: "library.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Biblioteca"); return }
-            shot("05-biblioteca", anchor: pageTitle("Biblioteca", route: "library.root"))
+            guard pageTitle("Tu biblioteca", route: "library.root").waitForExistence(timeout: 8) else { failRequired("Falta la cabecera de Biblioteca"); return }
+            shot("05-biblioteca", anchor: pageTitle("Tu biblioteca", route: "library.root"))
             requireWithinWidth(byIdentifier("openfy.library.favorites"), named: "Tus favoritas en Biblioteca")
             if tapLabel("Filtros y orden") {
                 shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])
@@ -671,11 +671,11 @@ final class ScreenshotTests: XCTestCase {
         launch(extraArguments: ["-openfyScreenshotCollections"])
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             for (section, subtitle, name) in [
-                ("Álbumes", "Álbum · ", "32-biblioteca-albumes"),
+                ("Álbumes", " · ", "32-biblioteca-albumes"),
                 ("Artistas", "Artista · ", "33-biblioteca-artistas"),
             ] {
                 guard selectLibrarySection(section) else { continue }
-                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", subtitle))
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", subtitle, " canci"))
                 guard waitUntil({ cards.count >= 2 && cards.firstMatch.isHittable }) else {
                     failRequired("Faltan tarjetas en la rejilla de \(section)")
                     continue
@@ -684,7 +684,7 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         if tapTab(ShellID.tabDownloads, named: "Descargas") {
-            let rowMenu = app.buttons["Opciones de descarga de Blinding Lights"]
+            let rowMenu = app.buttons["Más opciones de Blinding Lights"]
             let progress = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@", "Descargando 42 %")).firstMatch
             if !waitUntil({ rowMenu.exists && rowMenu.isHittable && progress.exists }) {
@@ -747,8 +747,11 @@ final class ScreenshotTests: XCTestCase {
                 failRequired("Falta el cambio a vídeo junto a Letras")
             }
             let cover = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            cover.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.60)))
-            XCTAssertTrue(element("Cerrar reproductor").isHittable, "El arrastre cerró el reproductor")
+            cover.press(
+                forDuration: 0.1, thenDragTo: cover.withOffset(CGVector(dx: 0, dy: 35)),
+                withVelocity: .slow, thenHoldForDuration: 0.3
+            )
+            XCTAssertTrue(waitUntil({ element("Cerrar reproductor").isHittable }), "Un arrastre corto cerró el reproductor")
             if tapLabel("Letras") {
                 if waitUntil({ app.buttons["Letras"].isSelected }) {
                     shot("15-reproductor-letras", anchor: app.descendants(matching: .any)["openfy.player.lyrics"])

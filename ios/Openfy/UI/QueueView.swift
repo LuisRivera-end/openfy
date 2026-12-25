@@ -102,7 +102,13 @@ struct QueueView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Opciones de la pista")
                 }
-                .modifier(TrackSwipeActions(track: item.track))
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        removeFromQueue(item)
+                    } label: {
+                        Label("Quitar de la cola", systemImage: "minus.circle")
+                    }
+                }
                 .moveDisabled(items.count < 2)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -178,7 +184,7 @@ struct QueueView: View {
                         systemImage: "minus.circle",
                         role: .destructive
                     ) {
-                        playback.removeUpcoming(id: item.id)
+                        removeFromQueue(item)
                     },
                 ],
                 dismissesSheet: true,
@@ -369,6 +375,11 @@ struct QueueView: View {
     }
 
     // MARK: - Helpers
+
+    private func removeFromQueue(_ item: QueueItem) {
+        playback.removeUpcoming(id: item.id)
+        Haptics.light()
+    }
 
     private func move(_ id: String, down: Bool) {
         guard let offset = playback.upcoming.firstIndex(where: { $0.id == id }) else { return }
