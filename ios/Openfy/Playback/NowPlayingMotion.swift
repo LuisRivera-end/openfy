@@ -116,7 +116,10 @@ final class NowPlayingMotion {
             guard valid else { throw MotionFailure.invalid }
             return Asset(url: url, preview: UIImage(cgImage: frame))
         } catch {
-            if !Task.isCancelled { await store.discard(url) }
+            if !Task.isCancelled {
+                await store.discard(url)
+                await store.report("Video frame read failed", error: error)
+            }
             return nil
         }
     }

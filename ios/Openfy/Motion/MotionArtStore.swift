@@ -22,6 +22,8 @@ actor MotionArtStore {
     private let provider: any MotionProvider
     private let files = FileManager.default
     private var retry: [String: Date] = [:]
+    /// Outcome of the last ambient loop or video read: stage, codes and timings only.
+    private(set) var lastReport: String?
 
     init(root: URL = URL.cachesDirectory.appendingPathComponent("motion", isDirectory: true),
          limit: Int = 1024 * 1024 * 1024, provider: any MotionProvider = AppleMotion()) {
@@ -75,18 +77,36 @@ actor MotionArtStore {
         guard (retry[key] ?? .distantPast) <= Date() else { return nil }
         let temporary = root.appendingPathComponent(UUID().uuidString + ".partial")
         defer { try? files.removeItem(at: temporary) }
+        let started = ContinuousClock.now
         do {
             try files.createDirectory(at: root, withIntermediateDirectories: true)
-            try await LockScreenAmbient(cover: cover).write(to: temporary)
+            let timings = try await LockScreenAmbient(cover: cover).write(to: temporary)
+            report("Ambient encoded total=\(started.duration(to: .now)) " + timings)
             try Task.checkCancellation()
             try files.moveItem(at: temporary, to: url)
             try trim(songs: songs, currentDownload: nil)
             retry[key] = nil
             return url
         } catch {
-            if !Task.isCancelled { retry[key] = Date().addingTimeInterval(900) }
+            if !Task.isCancelled {
+                retry[key] = Date().addingTimeInterval(900)
+                // The total also covers cancelling the writer, which waits for its encoder.
+                report("Ambient failed total=\(started.duration(to: .now))", error: error)
+            }
             return nil
         }
+    }
+
+    /// Never include paths, titles or keys: the log can be shared from Ajustes.
+    func report(_ message: String, error: Error? = nil) {
+        var text = message
+        if let failure = error as? LockScreenAmbient.Failure {
+            text += " " + failure.summary
+        } else if let error = error as NSError? {
+            text += " error=\(error.domain) \(error.code)"
+        }
+        lastReport = text
+        if error == nil { DiagnosticsLog.info("Motion", text) } else { DiagnosticsLog.warn("Motion", text) }
     }
 
     func discard(_ url: URL) {

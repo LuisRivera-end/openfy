@@ -67,12 +67,18 @@ final class MotionArtTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 48, width: 48, height: 48))
         }
         let source = NowPlayingMotion(request: request, library: nil, store: store, coverSource: "local.jpg") { image.cgImage }
+        let started = ContinuousClock.now
         let preview = await source.preview()
+        let previewed = started.duration(to: .now)
         XCTAssertEqual(preview?.size, CGSize(width: 900, height: 1200))
         let beforeVideo = await provider.calls
         XCTAssertEqual(beforeVideo, 0)
         let asset = await source.asset(wifi: true)
-        let url = try XCTUnwrap(asset?.url)
+        let process = ProcessInfo.processInfo
+        let report = await store.lastReport ?? "no encode, lowPower=\(process.isLowPowerModeEnabled) thermal=\(process.thermalState.rawValue)"
+        // Also kept in the result bundle when the test only runs out of time.
+        print("Ambient loop: preview=\(previewed) asset=\(started.duration(to: .now)) \(report)")
+        let url = try XCTUnwrap(asset?.url, report)
         XCTAssertEqual(asset?.preview.size, CGSize(width: 900, height: 1200))
         XCTAssertTrue(url.lastPathComponent.hasPrefix("ambient-v2-"))
         let movie = AVURLAsset(url: url)
@@ -80,6 +86,15 @@ final class MotionArtTests: XCTestCase {
         XCTAssertEqual(duration.seconds, 8, accuracy: 0.1)
         let audio = try await movie.loadTracks(withMediaType: .audio)
         XCTAssertTrue(audio.isEmpty)
+        let videos = try await movie.loadTracks(withMediaType: .video)
+        let reader = try AVAssetReader(asset: movie)
+        let samples = AVAssetReaderTrackOutput(track: try XCTUnwrap(videos.first), outputSettings: nil)
+        reader.add(samples)
+        XCTAssertTrue(reader.startReading())
+        var encodedFrames = 0
+        while let sample = samples.copyNextSampleBuffer() { encodedFrames += CMSampleBufferGetNumSamples(sample) }
+        XCTAssertEqual(reader.status, .completed)
+        XCTAssertEqual(encodedFrames, 120)
         let generator = AVAssetImageGenerator(asset: movie)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
@@ -107,6 +122,7 @@ final class MotionArtTests: XCTestCase {
         XCTAssertEqual(try url.resourceValues(forKeys: [.creationDateKey]).creationDate, before)
         let calls = await provider.calls
         XCTAssertEqual(calls, 1)
+        print("Ambient loop: checked=\(started.duration(to: .now))")
     }
 
     @MainActor
