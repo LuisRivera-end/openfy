@@ -671,11 +671,11 @@ final class ScreenshotTests: XCTestCase {
         launch(extraArguments: ["-openfyScreenshotCollections"])
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             for (section, subtitle, name) in [
-                ("Álbumes", "Álbum · ", "32-biblioteca-albumes"),
+                ("Álbumes", " · ", "32-biblioteca-albumes"),
                 ("Artistas", "Artista · ", "33-biblioteca-artistas"),
             ] {
                 guard selectLibrarySection(section) else { continue }
-                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", subtitle))
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", subtitle, " canci"))
                 guard waitUntil({ cards.count >= 2 && cards.firstMatch.isHittable }) else {
                     failRequired("Faltan tarjetas en la rejilla de \(section)")
                     continue
