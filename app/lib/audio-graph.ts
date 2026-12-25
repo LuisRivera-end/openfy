@@ -353,7 +353,7 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
     const inCurve = new Float32Array(CURVE_SAMPLES)
     for (let i = 0; i < CURVE_SAMPLES; i++) {
       const p = i / (CURVE_SAMPLES - 1)
-      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower)
+      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower, plan.outHold)
       outCurve[i] = i === 0 ? 1 : i === CURVE_SAMPLES - 1 ? 0 : Math.max(0, Math.min(1, gains.outGain))
       inCurve[i] = i === 0 ? 0 : i === CURVE_SAMPLES - 1 ? 1 : Math.max(0, Math.min(1, gains.inGain))
     }

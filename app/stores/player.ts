@@ -1381,7 +1381,7 @@ ext) or at the end of the queue. Per device. */
       clearInterval(fallbackMixTimer)
       fallbackMixTimer = setInterval(() => {
         const p = Math.min(1, Math.max(0, (performance.now() - startedAtMs) / durationMs))
-        const gains = equalPowerGains(p, finalPlan.outCurvePower, finalPlan.inCurvePower)
+        const gains = equalPowerGains(p, finalPlan.outCurvePower, finalPlan.inCurvePower, finalPlan.outHold)
         outgoingEl.volume = Math.max(0, Math.min(1, volume.value * gains.outGain))
         incomingEl.volume = Math.max(0, Math.min(1, volume.value * gains.inGain))
         if (p >= 1) {
