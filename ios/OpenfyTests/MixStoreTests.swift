@@ -47,7 +47,10 @@ final class MixStoreTests: XCTestCase {
             outroStartMs: 198_000,
             introPeakMs: 14_000,
             outroFadeStartMs: 186_000,
-            mixAnalyzedAt: 1_700_000_123_456
+            mixAnalyzedAt: 1_700_000_123_456,
+            introBpm: 124.51, introDownbeatMs: 1_290, introGridConfidence: 0.7,
+            outroBpm: 124.49, outroDownbeatMs: 188_400, outroGridConfidence: 0.6,
+            audibleEndMs: 197_000
         )
 
         let updated = try await store.save(songId: originalSong.id, videoId: "MixStore001", analysis: expected)
@@ -127,6 +130,25 @@ final class MixStoreTests: XCTestCase {
                 XCTAssertTrue(Set(["mixAnalyzerVersion", "bpmConfidence", "keyConfidence"]).isSubset(of: names))
             }
         }
+    }
+
+    func testGridMigrationKeepsTheOldAnalysisAndAsksForANewOne() throws {
+        let queue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(queue, upTo: "v7-saved-albums")
+        try queue.write { db in
+            try SongRecord(id: "youtube:aaaaaaaaaaa", title: "Uno").save(db)
+            try db.execute(sql: "UPDATE songs SET mixScanned = 1, bpm = 120, beatOffsetMs = 1, camelot = '8A', mixAnalyzerVersion = 3")
+        }
+        try LibraryDatabase.migrator.migrate(queue)
+        let row = try queue.read { db in
+            try Row.fetchOne(db, sql: "SELECT bpm, mixScanned, outroGridConfidence, audibleEndMs FROM songs")
+        }
+        let song = try XCTUnwrap(row)
+        XCTAssertEqual(song["bpm"] as Double?, 120)
+        XCTAssertEqual(song["mixScanned"] as Int?, 1)
+        XCTAssertNil(song["outroGridConfidence"] as Double?)
+        XCTAssertNil(song["audibleEndMs"] as Int?)
+        XCTAssertNotEqual(MixStore.analyzerVersion, 3)
     }
 
     func testMigrationAddsColumnsBeforeFirstStoreAccessAndHandlesUnversionedRows() async throws {

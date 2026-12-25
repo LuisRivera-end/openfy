@@ -187,6 +187,18 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.column("dirty", .integer).notNull().defaults(to: 0)
             }
         }
+        // Beat grids of both ends and the audible end. `mixAnalyzerVersion` re-queues the songs measured before.
+        migrator.registerMigration("v8-mix-grids") { db in
+            try db.alter(table: "songs") { t in
+                t.add(column: "introBpm", .double)
+                t.add(column: "introDownbeatMs", .integer)
+                t.add(column: "introGridConfidence", .double)
+                t.add(column: "outroBpm", .double)
+                t.add(column: "outroDownbeatMs", .integer)
+                t.add(column: "outroGridConfidence", .double)
+                t.add(column: "audibleEndMs", .integer)
+            }
+        }
         return migrator
     }
 }

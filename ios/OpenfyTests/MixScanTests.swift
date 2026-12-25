@@ -179,7 +179,10 @@ final class MixScanTests: XCTestCase {
             outroStartMs: 195_000,
             introPeakMs: 14_000,
             outroFadeStartMs: 180_000,
-            mixAnalyzedAt: 9999
+            mixAnalyzedAt: 9999,
+            introBpm: 126.0, introDownbeatMs: 120, introGridConfidence: 0.8,
+            outroBpm: 126.0, outroDownbeatMs: 180_120, outroGridConfidence: 0.8,
+            audibleEndMs: 190_000
         )
         XCTAssertNil(MixScan.finalizeMixAnalysis(nil, capped: true))
         XCTAssertEqual(MixScan.finalizeMixAnalysis(sample, capped: false), sample)
@@ -193,6 +196,9 @@ final class MixScanTests: XCTestCase {
         XCTAssertEqual(stripped.mixAnalyzedAt, 9999)
         XCTAssertNil(stripped.outroStartMs)
         XCTAssertNil(stripped.outroFadeStartMs)
+        XCTAssertEqual(stripped.introGridConfidence, 0.8)
+        XCTAssertNil(stripped.outroGridConfidence)
+        XCTAssertNil(stripped.audibleEndMs)
     }
 
     func testHeadAndTailAnalysisDetectsBpmKeyIntroAndOutroOnDisjointSlices() throws {

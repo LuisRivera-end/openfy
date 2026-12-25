@@ -12,6 +12,11 @@ enum MixScan {
     private static let tempoPriorCenterBpm: Double = 120.0
     private static let tempoPriorSigmaOctaves: Double = 0.75
 
+    /// Length of the first and last sections whose beat grid is measured.
+    private static let gridSeconds = 45
+    /// 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard.
+    private static let audibleRatio: Double = pow(10.0, -15.0 / 20.0)
+
     private static let krumhanslMajor: [Double] = [
         6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88
     ]
@@ -32,6 +37,8 @@ enum MixScan {
         let introPeakMs: Int
         let outroFadeStartMs: Int
         let outroStartMs: Int?
+        let audibleEndMs: Int?
+        let activeEndMs: Int
     }
 
     private struct CentralSegment {
@@ -62,8 +69,49 @@ enum MixScan {
         if capped {
             result.outroStartMs = nil
             result.outroFadeStartMs = nil
+            result.audibleEndMs = nil
+            result.outroBpm = nil
+            result.outroDownbeatMs = nil
+            result.outroGridConfidence = nil
         }
         return result
+    }
+
+    /// Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early.
+    private static func audibleEnd(rawMs: Int, fadeStartMs: Int, outroEndMs: Int, durationMs: Double) -> Int? {
+        let endMs = clampInt(rawMs, min(fadeStartMs, outroEndMs), outroEndMs)
+        return Double(endMs) >= durationMs * 0.6 ? endMs : nil
+    }
+
+    /// Adds the beat grids of the first and last sections. `lead` and `end` are the sounding limits, in samples of each buffer.
+    private static func addGrids(
+        to result: inout MixAnalysisResult,
+        head: ArraySlice<Float>, lead: Double, tail: ArraySlice<Float>, end: Double, tailStartSec: Double, sampleRate: Int
+    ) {
+        let length = gridSeconds * sampleRate
+        func measure(_ source: ArraySlice<Float>, from: Int, to: Int, offsetSec: Double, atStart: Bool) -> (SectionGrid, Int)? {
+            let section = Array(source[(source.startIndex + from)..<(source.startIndex + to)])
+            // Its own tempo: a song may start and end at different ones.
+            let (bpm, _, _) = detectTempoAndOffset(
+                samples: section, segStart: 0, segLen: section.count,
+                segRms: computeBufferRms(section, count: section.count), sampleRate: sampleRate, baseTimeOffsetMs: 0.0
+            )
+            guard let grid = MixGrid.fitSection(section, sampleRate: sampleRate, approxBpm: bpm, atStart: atStart) else { return nil }
+            let seconds = offsetSec + Double(from) / Double(sampleRate) + grid.downbeatSec
+            return (grid, Int(mixJsRound(seconds * 1000.0)))
+        }
+        let introFrom = clampInt(Int(mixJsRound(lead)), 0, head.count)
+        let outroTo = clampInt(Int(mixJsRound(end)), 0, tail.count)
+        if let (grid, downbeatMs) = measure(head, from: introFrom, to: min(head.count, introFrom + length), offsetSec: 0.0, atStart: true) {
+            result.introBpm = grid.bpm
+            result.introDownbeatMs = downbeatMs
+            result.introGridConfidence = grid.confidence
+        }
+        if let (grid, downbeatMs) = measure(tail, from: max(0, outroTo - length), to: outroTo, offsetSec: tailStartSec, atStart: false) {
+            result.outroBpm = grid.bpm
+            result.outroDownbeatMs = downbeatMs
+            result.outroGridConfidence = grid.confidence
+        }
     }
 
     /// Analyzes a full mono PCM Float32 buffer and returns `MixAnalysisResult`,
@@ -110,7 +158,7 @@ enum MixScan {
             sampleRate: sampleRate
         )
 
-        return MixAnalysisResult(
+        var result = MixAnalysisResult(
             bpm: bpm,
             beatOffsetMs: beatOffsetMs,
             camelot: camelot,
@@ -120,8 +168,17 @@ enum MixScan {
             outroStartMs: io.outroStartMs,
             introPeakMs: io.introPeakMs,
             outroFadeStartMs: io.outroFadeStartMs,
-            mixAnalyzedAt: now
+            mixAnalyzedAt: now,
+            audibleEndMs: io.audibleEndMs
         )
+        let perMs = Double(sampleRate) / 1000.0
+        addGrids(
+            to: &result,
+            head: mono22k[0..<count], lead: Double(io.introEndMs ?? 0) * perMs,
+            tail: mono22k[0..<count], end: Double(io.activeEndMs) * perMs,
+            tailStartSec: 0.0, sampleRate: sampleRate
+        )
+        return result
     }
 
     /// Analyzes disjoint head (~45 s from start) and tail (~45 s from `tailStartSec`) mono PCM buffers
@@ -325,6 +382,12 @@ enum MixScan {
         }
         let outroFadeStartMs = clampInt(rawOutroFadeMs, 0, outroEndMs)
 
+        var audibleWin = lastActive
+        while audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
+        let audibleSample = min(tail.count, (audibleWin + 1) * winSamples)
+        let audibleMs = Int(mixJsRound(tailStartMs + (Double(audibleSample) / Double(sampleRate)) * 1000.0))
+        let audibleEndMs = audibleEnd(rawMs: audibleMs, fadeStartMs: outroFadeStartMs, outroEndMs: outroEndMs, durationMs: durationMs)
+
         // Tempo, beat offset, and Camelot key from the primary active segment (prefer head).
         let useHead = head.count >= sampleRate * 2 && headRmsScalar >= 1e-4
         let primarySamples = useHead ? head : tail
@@ -352,7 +415,7 @@ enum MixScan {
             sampleRate: sampleRate
         )
 
-        return MixAnalysisResult(
+        var result = MixAnalysisResult(
             bpm: bpm,
             beatOffsetMs: beatOffsetMs,
             camelot: camelot,
@@ -362,8 +425,17 @@ enum MixScan {
             outroStartMs: outroStartMs,
             introPeakMs: introPeakMs,
             outroFadeStartMs: outroFadeStartMs,
-            mixAnalyzedAt: now
+            mixAnalyzedAt: now,
+            audibleEndMs: audibleEndMs
         )
+        let perMs = Double(sampleRate) / 1000.0
+        addGrids(
+            to: &result,
+            head: head[...], lead: Double(introFloorMs) * perMs,
+            tail: tail[...], end: (Double(outroEndMs) - tailStartMs) * perMs,
+            tailStartSec: tailStartSec, sampleRate: sampleRate
+        )
+        return result
     }
 
     // MARK: - Internal DSP stages
@@ -569,13 +641,20 @@ enum MixScan {
         }
         let outroFadeStartMs = clampInt(rawOutroFadeMs, 0, outroEndMs)
 
+        var audibleWin = min(lastActive, numWindows - 1)
+        while audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
+        let audibleSample = min(sampleCount, (audibleWin + 1) * winSamples)
+        let audibleMs = Int(mixJsRound((Double(audibleSample) / Double(sampleRate)) * 1000.0))
+
         return IntroOutroResult(
             windowRms: windowRms,
             winSamples: winSamples,
             introEndMs: introEndMs,
             introPeakMs: introPeakMs,
             outroFadeStartMs: outroFadeStartMs,
-            outroStartMs: outroStartMs
+            outroStartMs: outroStartMs,
+            audibleEndMs: audibleEnd(rawMs: audibleMs, fadeStartMs: outroFadeStartMs, outroEndMs: outroEndMs, durationMs: durationMs),
+            activeEndMs: outroEndMs
         )
     }
 
