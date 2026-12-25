@@ -94,23 +94,25 @@ struct LocalCollectionView: View {
         let visible = filteredSongs
 
         SongList {
-            CollectionHeader(
-                artwork: .remote(artwork),
-                title: title,
-                meta: subtitle,
-                appearance: isTintedAlbum ? .tinted(tintHex: dominantTintHex) : .standard,
-                isPlaying: isCollectionPlaying,
-                canPlay: !visible.isEmpty,
-                downloadState: downloadState,
-                searchText: $filterState.query,
-                hasActiveFilters: filterState.hasActiveFilters,
-                filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
-                onPlay: { if isCollectionPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                onShuffle: { playShuffled() },
-                onDownload: downloadState != nil ? { requestDownloadAll() } : nil,
-                onMore: !visible.isEmpty ? { showOptionsSheet = true } : nil,
-                onFilter: { showFilterSheet = true }
-            )
+            PlayingScope({ isCollectionPlaying }) { isPlaying in
+                CollectionHeader(
+                    artwork: .remote(artwork),
+                    title: title,
+                    meta: subtitle,
+                    appearance: isTintedAlbum ? .tinted(tintHex: dominantTintHex) : .standard,
+                    isPlaying: isPlaying,
+                    canPlay: !visible.isEmpty,
+                    downloadState: downloadState,
+                    searchText: $filterState.query,
+                    hasActiveFilters: filterState.hasActiveFilters,
+                    filteredCount: filterState.isFilteringOrSearching ? visible.count : nil,
+                    onPlay: { if isPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                    onShuffle: { playShuffled() },
+                    onDownload: downloadState != nil ? { requestDownloadAll() } : nil,
+                    onMore: !visible.isEmpty ? { showOptionsSheet = true } : nil,
+                    onFilter: { showFilterSheet = true }
+                )
+            }
 
             if songs.isEmpty {
                 Text("No hay canciones en esta colección.")
@@ -127,8 +129,6 @@ struct LocalCollectionView: View {
                     VStack(spacing: 0) {
                         SongRowView(
                             record: song,
-                            isCurrent: playback.current?.songId == song.id,
-                            isPlaying: playback.isPlaying(songId: song.id),
                             leading: kind == .album ? .number(index + 1) : .artwork,
                             onSelect: { playVisible(startingAt: index) }
                         )

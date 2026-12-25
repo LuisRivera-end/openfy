@@ -206,8 +206,6 @@ struct DownloadsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         SongRowView(
                             record: entry.song,
-                            isCurrent: playback.current?.songId == entry.song.id,
-                            isPlaying: playback.isPlaying(songId: entry.song.id),
                             swipeActions: .none
                         ) {
                             playReady(startingAt: entry)

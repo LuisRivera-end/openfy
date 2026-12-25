@@ -4,8 +4,8 @@ import Foundation
 import Observation
 import OSLog
 
-/// SwiftUI tracks these values only where they are read (progress, lyrics, video and the mix scene).
-/// As `@Published` they would redraw every tab and song row under the player, freezing the mix.
+/// SwiftUI tracks each value only where it is read. As `@Published` in the controller, every change
+/// would redraw all the tabs and song rows that stay mounted under the player, freezing the mix.
 @MainActor
 @Observable
 final class PlaybackClock {
@@ -14,6 +14,24 @@ final class PlaybackClock {
     var duration: Double = 0
     var mixScene: MixSceneSnapshot?
     var isTransitionActive = false
+    var queue: [Track] = []
+    var index = 0
+    var queueEntryKeys: [String] = []
+    var manualKeys: Set<String> = []
+    var counterpart: Track?
+    var hasCurrent = false
+    var shuffleMode: ShuffleMode = .off
+    var queueContext: String?
+    var repeatMode: RepeatMode = .off
+    var sleepTimerEnd: Date?
+    var sleepAtTrackEnd = false
+}
+
+/// Tells one song whether it is the current one, so a song change redraws two rows and not the whole list.
+@MainActor
+@Observable
+private final class SongMarker {
+    var isCurrent = false
 }
 
 struct MixSceneSnapshot {
@@ -155,8 +173,60 @@ final class PlaybackController: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var queue: [Track] = []
-    @Published private(set) var index = 0
+    private(set) var queue: [Track] {
+        get { clock.queue }
+        set {
+            MixStallTrace.shared.event("set.queue")
+            clock.queue = newValue
+            currentChanged()
+        }
+    }
+    private(set) var index: Int {
+        get { clock.index }
+        set {
+            guard clock.index != newValue else { return }
+            MixStallTrace.shared.event("set.index")
+            clock.index = newValue
+            currentChanged()
+        }
+    }
+    /// Fires on subscription and after the queue, the index or a playback mode changes, for observers outside SwiftUI.
+    let queueChanges = CurrentValueSubject<Void, Never>(())
+    private var markers: [String: SongMarker] = [:]
+    private var markedSongId: String?
+
+    private func currentChanged() {
+        let id = current?.songId
+        if id != markedSongId {
+            if let markedSongId { markers[markedSongId]?.isCurrent = false }
+            if let id { markers[id]?.isCurrent = true }
+            markedSongId = id
+        }
+        if clock.hasCurrent != (id != nil) { clock.hasCurrent = id != nil }
+        queueChanges.send()
+    }
+
+    private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<PlaybackClock, Value>,
+                                          _ value: Value, _ name: String) {
+        guard clock[keyPath: path] != value else { return }
+        MixStallTrace.shared.event("set.\(name)")
+        clock[keyPath: path] = value
+    }
+
+    /// Prefer these two in lists: reading `current` there redraws every row when the song changes.
+    func isCurrent(songId: String) -> Bool {
+        if let marker = markers[songId] { return marker.isCurrent }
+        let marker = SongMarker()
+        marker.isCurrent = markedSongId == songId
+        markers[songId] = marker
+        return marker.isCurrent
+    }
+
+    func isPlaying(songId: String) -> Bool {
+        isCurrent(songId: songId) && isPlaying
+    }
+
+    var hasCurrent: Bool { clock.hasCurrent }
     // Only views that render transport state should refresh on pause or resume.
     private(set) var status: Status {
         get { clock.status }
@@ -175,11 +245,32 @@ final class PlaybackController: ObservableObject {
         set { if clock.duration != newValue { clock.duration = newValue } }
     }
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
-    @Published private(set) var shuffleMode: ShuffleMode = .off
-    @Published private(set) var queueContext: String?
-    @Published private(set) var repeatMode: RepeatMode = .off
-    @Published private(set) var sleepTimerEnd: Date?
-    @Published private(set) var sleepAtTrackEnd = false
+    private(set) var shuffleMode: ShuffleMode {
+        get { clock.shuffleMode }
+        set {
+            update(\.shuffleMode, newValue, "shuffleMode")
+            queueChanges.send()
+        }
+    }
+    private(set) var queueContext: String? {
+        get { clock.queueContext }
+        set { update(\.queueContext, newValue, "queueContext") }
+    }
+    private(set) var repeatMode: RepeatMode {
+        get { clock.repeatMode }
+        set {
+            update(\.repeatMode, newValue, "repeatMode")
+            queueChanges.send()
+        }
+    }
+    private(set) var sleepTimerEnd: Date? {
+        get { clock.sleepTimerEnd }
+        set { update(\.sleepTimerEnd, newValue, "sleepTimerEnd") }
+    }
+    private(set) var sleepAtTrackEnd: Bool {
+        get { clock.sleepAtTrackEnd }
+        set { update(\.sleepAtTrackEnd, newValue, "sleepAtTrackEnd") }
+    }
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
     var mixScene: MixSceneSnapshot? { clock.mixScene }
@@ -201,7 +292,10 @@ final class PlaybackController: ObservableObject {
     // The queue, history, favorites and lyrics retain the song identity. Only the
     // active asset, duration, effects and transport use the selected recording.
     private let musicVideo: MusicVideoPlayer?
-    private var counterpart: Track?
+    private var counterpart: Track? {
+        get { clock.counterpart }
+        set { update(\.counterpart, newValue, "counterpart") }
+    }
     var audibleTrack: Track? { counterpart ?? current }
     var songPosition: Double {
         guard counterpart != nil else { return position }
@@ -222,9 +316,6 @@ final class PlaybackController: ObservableObject {
         return (playing && time.isFinite ? time : position, playing, playing ? activeDeck.rate : 1)
     }
 
-    func isPlaying(songId: String) -> Bool {
-        current?.songId == songId && isPlaying
-    }
     // Explicit skips bypass repeat-one. Only natural completion loops the current song.
     private var nextIndex: Int? {
         PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
@@ -350,9 +441,15 @@ final class PlaybackController: ObservableObject {
     private var needsItem = false
 
     // Queue order tracking for 3-state Shuffle / Smart Shuffle.
-    private var queueEntryKeys: [String] = []
+    private var queueEntryKeys: [String] {
+        get { clock.queueEntryKeys }
+        set { update(\.queueEntryKeys, newValue, "queueEntryKeys") }
+    }
     private var originalOrder: [String] = []
-    private var manualKeys: Set<String> = []
+    private var manualKeys: Set<String> {
+        get { clock.manualKeys }
+        set { update(\.manualKeys, newValue, "manualKeys") }
+    }
     private var origin: ListeningContextWire?
     private var addedKeys: Set<String> = []
     private var queueRecovery = QueueRecovery()

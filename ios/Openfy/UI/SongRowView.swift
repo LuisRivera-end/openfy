@@ -13,8 +13,6 @@ struct SongRowView: View {
     }
 
     let target: SongActionTarget
-    let isCurrent: Bool
-    let isPlaying: Bool
     let leading: Leading
     let playlistContext: PlaylistActionContext?
     let swipeActionsMode: SwipeActionsMode
@@ -32,16 +30,12 @@ struct SongRowView: View {
 
     init(
         song: YouTubeSong,
-        isCurrent: Bool,
-        isPlaying: Bool,
         leading: Leading = .artwork,
         playlistContext: PlaylistActionContext? = nil,
         swipeActions: SwipeActionsMode = .default,
         onSelect: @escaping () -> Void
     ) {
         self.target = .youtube(song)
-        self.isCurrent = isCurrent
-        self.isPlaying = isPlaying
         self.leading = leading
         self.playlistContext = playlistContext
         self.swipeActionsMode = swipeActions
@@ -50,21 +44,20 @@ struct SongRowView: View {
 
     init(
         record: SongRecord,
-        isCurrent: Bool,
-        isPlaying: Bool,
         leading: Leading = .artwork,
         playlistContext: PlaylistActionContext? = nil,
         swipeActions: SwipeActionsMode = .default,
         onSelect: @escaping () -> Void
     ) {
         self.target = .record(record)
-        self.isCurrent = isCurrent
-        self.isPlaying = isPlaying
         self.leading = leading
         self.playlistContext = playlistContext
         self.swipeActionsMode = swipeActions
         self.onSelect = onSelect
     }
+
+    private var isCurrent: Bool { playback.isCurrent(songId: target.songId) }
+    private var isPlaying: Bool { playback.isPlaying(songId: target.songId) }
 
     private var isFavorite: Bool {
         library.favoriteIds.contains(target.songId)

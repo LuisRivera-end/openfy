@@ -35,12 +35,9 @@ final class LyricsModel: ObservableObject {
         self.library = library
         self.networkRefreshDelayNanoseconds = networkRefreshDelayNanoseconds
 
-        Publishers.CombineLatest(playback.$queue, playback.$index)
-            .map { queue, index -> Track? in
-                queue.indices.contains(index) ? queue[index] : nil
-            }
-            .sink { [weak self] track in
-                self?.handleTrackChange(track)
+        playback.queueChanges
+            .sink { [weak self, weak playback] in
+                self?.handleTrackChange(playback?.current)
             }
             .store(in: &cancellables)
 

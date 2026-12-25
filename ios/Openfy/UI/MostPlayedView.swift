@@ -184,23 +184,25 @@ struct MostPlayedView: View {
 
         SongList {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                CollectionHeader(
-                    artwork: headerArtwork,
-                    title: "Más reproducidas",
-                    meta: headerMeta,
-                    appearance: .standard,
-                    isPlaying: isRankingPlaying,
-                    canPlay: !visibleSongs.isEmpty,
-                    downloadState: downloadState,
-                    searchText: $filterState.query,
-                    hasActiveFilters: selectedFacet == .songs && filterState.hasActiveFilters,
-                    filteredCount: activeFilteredCount,
-                    onPlay: { if isRankingPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                    onShuffle: { playShuffled() },
-                    onDownload: { requestDownloadAll() },
-                    onMore: !visibleSongs.isEmpty ? { showOptionsSheet = true } : nil,
-                    onFilter: selectedFacet == .songs ? { showFilterSheet = true } : nil
-                )
+                PlayingScope({ isRankingPlaying }) { isPlaying in
+                    CollectionHeader(
+                        artwork: headerArtwork,
+                        title: "Más reproducidas",
+                        meta: headerMeta,
+                        appearance: .standard,
+                        isPlaying: isPlaying,
+                        canPlay: !visibleSongs.isEmpty,
+                        downloadState: downloadState,
+                        searchText: $filterState.query,
+                        hasActiveFilters: selectedFacet == .songs && filterState.hasActiveFilters,
+                        filteredCount: activeFilteredCount,
+                        onPlay: { if isPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
+                        onShuffle: { playShuffled() },
+                        onDownload: { requestDownloadAll() },
+                        onMore: !visibleSongs.isEmpty ? { showOptionsSheet = true } : nil,
+                        onFilter: selectedFacet == .songs ? { showFilterSheet = true } : nil
+                    )
+                }
 
                 periodPicker
 
@@ -829,7 +831,7 @@ struct MostPlayedView: View {
     }
 
     private func rankedSongRow(item: MostPlayedSong, rank: Int, maxValue: Int64) -> some View {
-        let isCurrent = playback.current?.songId == item.song.id
+        let isCurrent = playback.isCurrent(songId: item.song.id)
         let value = songMetricValue(item)
         let fraction = max(0.04, min(1.0, Double(value) / Double(max(Int64(1), maxValue))))
         let target = SongActionTarget.record(item.song)

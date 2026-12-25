@@ -513,9 +513,7 @@ struct SearchView: View {
                     ForEach(Array(preview.enumerated()), id: \.element.videoId) { index, song in
                         VStack(spacing: 0) {
                             SongRowView(
-                                song: song,
-                                isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                                isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId))
+                                song: song
                             ) {
                                 search.recordCurrentSearchIfNeeded()
                                 recents.record(RecentContext(
@@ -623,9 +621,7 @@ struct SearchView: View {
             ForEach(Array(search.songs.enumerated()), id: \.element.videoId) { index, song in
                 VStack(spacing: 0) {
                     SongRowView(
-                        song: song,
-                        isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                        isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId))
+                        song: song
                     ) {
                         search.recordCurrentSearchIfNeeded()
                         recents.record(RecentContext(

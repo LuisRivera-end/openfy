@@ -345,7 +345,7 @@ struct HomeView: View {
                     ForEach(Array(home.suggestions.enumerated()), id: \.element.videoId) { index, song in
                         HomeSuggestionCard(
                             song: song,
-                            isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
+                            isCurrent: playback.isCurrent(songId: SongRecord.youtubeId(song.videoId)),
                             onPlay: {
                                 playSuggestions(startingAt: index)
                             },

@@ -384,12 +384,14 @@ struct AlbumDetailPage: View {
                 }
                 .disabled(filteredSongs.isEmpty || isPlaceholder)
 
-                PlayCircleButton(
-                    isPlaying: isAlbumPlaying,
-                    size: 56,
-                    accessibilityLabel: isAlbumPlaying ? "Pausar" : "Reproducir"
-                ) {
-                    if isAlbumPlaying { playback.pause() } else { playVisible(startingAt: 0) }
+                PlayingScope({ isAlbumPlaying }) { isPlaying in
+                    PlayCircleButton(
+                        isPlaying: isPlaying,
+                        size: 56,
+                        accessibilityLabel: isPlaying ? "Pausar" : "Reproducir"
+                    ) {
+                        if isPlaying { playback.pause() } else { playVisible(startingAt: 0) }
+                    }
                 }
                 .disabled(filteredSongs.isEmpty || isPlaceholder)
 
@@ -489,8 +491,6 @@ struct AlbumDetailPage: View {
                 VStack(spacing: 0) {
                     SongRowView(
                         song: song,
-                        isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                        isPlaying: playback.isPlaying(songId: SongRecord.youtubeId(song.videoId)),
                         leading: .number(trackNumber),
                         onSelect: {
                             playVisible(startingAt: index)
