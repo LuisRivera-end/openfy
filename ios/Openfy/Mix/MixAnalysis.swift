@@ -65,7 +65,16 @@ enum MixConstants {
     static let defaultSmartDuration: Bool = true
     static let minSmartDurationSeconds: Double = 1.0
     static let maxSmartOutroWindowSeconds: Double = 25.0
-    static let beatPhraseCandidates: [Int] = [2, 4, 8, 12, 16, 24, 32, 48, 64]
+    /// Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch.
+    static let minGridConfidence: Double = 0.5
+    /// Bars a beatmatched overlap may last.
+    static let beatmatchBars: [Int] = [2, 4, 8]
+    /// A recording that fades for longer than this is mixed from the start of its fade.
+    static let fadeOutMinSeconds: Double = 2.0
+    /// Without cues the next song is ready this long before the end, so the ending watch can bring it in.
+    static let unanalyzedPreloadSeconds: Double = 35.0
+    /// Milliseconds between two levels given to `EndingWatch`.
+    static let endingSampleMs = 100
     static let bassSwapFreqHz: Double = 220.0
     static let bassSwapCutDb: Double = -18.0
     static let bassSwapQ: Double = 0.7071067811865475 // 1 / sqrt(2) Butterworth shelf
@@ -83,6 +92,13 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
     var introPeakMs: Int?
     var outroFadeStartMs: Int?
     var mixAnalyzedAt: Int64
+    var introBpm: Double?
+    var introDownbeatMs: Int?
+    var introGridConfidence: Double?
+    var outroBpm: Double?
+    var outroDownbeatMs: Int?
+    var outroGridConfidence: Double?
+    var audibleEndMs: Int?
 
     var analyzedAt: Int64 {
         get { mixAnalyzedAt }
@@ -99,7 +115,14 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
         outroStartMs: Int? = nil,
         introPeakMs: Int? = nil,
         outroFadeStartMs: Int? = nil,
-        mixAnalyzedAt: Int64 = 0
+        mixAnalyzedAt: Int64 = 0,
+        introBpm: Double? = nil,
+        introDownbeatMs: Int? = nil,
+        introGridConfidence: Double? = nil,
+        outroBpm: Double? = nil,
+        outroDownbeatMs: Int? = nil,
+        outroGridConfidence: Double? = nil,
+        audibleEndMs: Int? = nil
     ) {
         self.keyConfidence = keyConfidence
         self.bpmConfidence = bpmConfidence
@@ -111,6 +134,13 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
         self.introPeakMs = introPeakMs
         self.outroFadeStartMs = outroFadeStartMs
         self.mixAnalyzedAt = mixAnalyzedAt
+        self.introBpm = introBpm
+        self.introDownbeatMs = introDownbeatMs
+        self.introGridConfidence = introGridConfidence
+        self.outroBpm = outroBpm
+        self.outroDownbeatMs = outroDownbeatMs
+        self.outroGridConfidence = outroGridConfidence
+        self.audibleEndMs = audibleEndMs
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -124,6 +154,13 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
         case introPeakMs
         case outroFadeStartMs
         case mixAnalyzedAt = "analyzedAt"
+        case introBpm
+        case introDownbeatMs
+        case introGridConfidence
+        case outroBpm
+        case outroDownbeatMs
+        case outroGridConfidence
+        case audibleEndMs
     }
 }
 
@@ -168,6 +205,12 @@ struct TransitionPlan: Equatable, Hashable, Sendable {
     let preloadLeadSec: Double
     let compatibilityScore: Double
     let targetPlaybackRate: Double
+    /// Share of the mix (0...1) in which the outgoing song keeps its level.
+    let outHold: Double
+    /// The outgoing song has no cues: `EndingWatch` listens to its level and may bring the mix forward.
+    let watchEnding: Bool
+    /// Why this kind was chosen; diagnostics only.
+    let reason: String
 
     var rateHoldSec: Double { kind == .beatmatch ? durationSec : 0 }
     var rateRecoverSec: Double { kind == .beatmatch ? MixConstants.rateRecoverSeconds : 0 }
@@ -185,7 +228,10 @@ struct TransitionPlan: Equatable, Hashable, Sendable {
         inCurvePower: Double = 1.0,
         preloadLeadSec: Double = MixConstants.preloadLeadSeconds,
         compatibilityScore: Double = 0.5,
-        targetPlaybackRate: Double = 1.0
+        targetPlaybackRate: Double = 1.0,
+        outHold: Double = 0.0,
+        watchEnding: Bool = false,
+        reason: String = "none"
     ) {
         self.kind = kind
         self.durationSec = durationSec
@@ -198,6 +244,9 @@ struct TransitionPlan: Equatable, Hashable, Sendable {
         self.preloadLeadSec = preloadLeadSec
         self.compatibilityScore = compatibilityScore
         self.targetPlaybackRate = targetPlaybackRate
+        self.outHold = outHold
+        self.watchEnding = watchEnding
+        self.reason = reason
     }
 }
 
@@ -353,16 +402,6 @@ enum MixAnalysis {
         return (discDelta == 0 && b - a == 1) || (discDelta == 1 && b == 1)
     }
 
-    static func snapOutgoingStartToBeat(_ start: Double, _ analysis: MixAnalysisResult?) -> Double {
-        guard start.isFinite, let analysis, isBpmReliable(analysis) else { return start }
-        let period = 60 / analysis.bpm
-        let offset = Double(analysis.beatOffsetMs) / 1000
-        let k = floor((start - offset) / period + 1e-9)
-        var snapped = offset + k * period
-        if snapped < 0 { snapped = offset + (k + 1) * period }
-        return snapped.isFinite ? snapped : start
-    }
-
     static func trackCompatibilityScore(_ a: MixAnalysisResult?, _ b: MixAnalysisResult?) -> Double {
         guard let a, let b else { return 0.5 }
         let hasBpm = isBpmReliable(a) && isBpmReliable(b)
@@ -374,8 +413,10 @@ enum MixAnalysis {
     }
 
     /// Outgoing equal-power curve gain in [0, 1].
-    static func equalPowerOutGain(progress: Double, outCurvePower: Double = 1.0) -> Double {
-        let t = progress.isFinite ? mixClamp(progress, 0.0, 1.0) : 0.0
+    static func equalPowerOutGain(progress: Double, outCurvePower: Double = 1.0, outHold: Double = 0.0) -> Double {
+        let hold = outHold.isFinite ? mixClamp(outHold, 0.0, 0.9) : 0.0
+        let raw = progress.isFinite ? mixClamp(progress, 0.0, 1.0) : 0.0
+        let t = hold == 0.0 ? raw : max(0.0, (raw - hold) / (1.0 - hold))
         let outPower = outCurvePower.isFinite ? mixClamp(outCurvePower, 0.5, 2.0) : 1.0
         let tOut = outPower == 1.0 ? t : pow(t, outPower)
         return cos((tOut * Double.pi) / 2.0)
@@ -392,10 +433,11 @@ enum MixAnalysis {
     static func equalPowerGains(
         progress: Double,
         outCurvePower: Double = 1.0,
-        inCurvePower: Double = 1.0
+        inCurvePower: Double = 1.0,
+        outHold: Double = 0.0
     ) -> EqualPowerGains {
         EqualPowerGains(
-            outGain: equalPowerOutGain(progress: progress, outCurvePower: outCurvePower),
+            outGain: equalPowerOutGain(progress: progress, outCurvePower: outCurvePower, outHold: outHold),
             inGain: equalPowerInGain(progress: progress, inCurvePower: inCurvePower)
         )
     }
@@ -416,172 +458,38 @@ enum MixAnalysis {
         )
     }
 
-    private static func snapIncomingStartToBeat(
-        incomingStartSec: Double,
-        inDur: Double,
-        analysis: MixAnalysisResult?
-    ) -> Double {
-        guard let analysis, analysis.bpm.isFinite, analysis.bpm > 0.0 else {
-            return incomingStartSec
+    private struct Grid {
+        let bpm: Double
+        let downbeatSec: Double
+
+        init?(_ bpm: Double?, _ downbeatMs: Int?) {
+            guard let bpm, bpm.isFinite, bpm > 0.0, let downbeatMs else { return nil }
+            self.bpm = bpm
+            downbeatSec = Double(downbeatMs) / 1000.0
         }
-        let beatPeriod = 60.0 / analysis.bpm
-        let offsetSec = Double(analysis.beatOffsetMs) / 1000.0
-        let maxWindow = inDur * 0.25
-        let kMin = ceil((0.0 - offsetSec) / beatPeriod)
-        let kMax = floor((maxWindow - offsetSec) / beatPeriod)
-        if kMin > kMax { return incomingStartSec }
-        let k = mixClamp(mixJsRound((incomingStartSec - offsetSec) / beatPeriod), kMin, kMax)
-        return mixClamp(offsetSec + k * beatPeriod, 0.0, maxWindow)
     }
 
-    private static func computeSmartTransitionPlan(
-        mode: TransitionMode,
-        outDur: Double,
-        inDur: Double,
-        outAnalysis: MixAnalysisResult?,
-        inAnalysis: MixAnalysisResult?,
-        compatibilityScore: Double
-    ) -> TransitionPlan {
-        let maxSafeDur = min(outDur * 0.4, inDur * 0.4)
-        if maxSafeDur < 0.5 {
-            return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
-        }
+    private struct GridMatch {
+        let reason: String
+        var grids: (out: Grid, into: Grid, rate: Double)?
+    }
 
-        let outroStartMsVal = outAnalysis?.outroStartMs.map(Double.init) ?? Double.nan
-        let hasValidOutro = outroStartMsVal.isFinite &&
-            outroStartMsVal > outDur * 0.6 * 1000.0 &&
-            outroStartMsVal <= outDur * 1000.0
-        let outActiveEnd = hasValidOutro ? outroStartMsVal / 1000.0 : outDur
-
-        let maxOutDecay = max(0.5, min(MixConstants.maxSmartOutroWindowSeconds, outDur * 0.38))
-        let outroFadeStartMs = outAnalysis?.outroFadeStartMs.map(Double.init)
-        let outDecaySec: Double
-        if let outroFadeStartMs,
-           outroFadeStartMs.isFinite,
-           outroFadeStartMs >= outDur * 0.55 * 1000.0,
-           outroFadeStartMs <= outActiveEnd * 1000.0 {
-            outDecaySec = mixClamp(outActiveEnd - outroFadeStartMs / 1000.0, 0.5, maxOutDecay)
-        } else if hasValidOutro && outroStartMsVal < outDur * 1000.0 {
-            outDecaySec = mixClamp((outDur - outActiveEnd) * 1.4, 2.0, 14.0)
-        } else {
-            outDecaySec = mixClamp(outDur * 0.045, 3.0, 12.0)
-        }
-
-        let maxIntroSec = min(inDur * 0.25, 20.0)
-        let introEndMsVal = inAnalysis?.introEndMs.map(Double.init) ?? Double.nan
-        let hasValidIntro = introEndMsVal.isFinite &&
-            introEndMsVal > 0.0 &&
-            introEndMsVal <= maxIntroSec * 1000.0
-        let inEntry = hasValidIntro ? introEndMsVal / 1000.0 : 0.0
-
-        let maxInRise = max(0.5, min(MixConstants.maxSmartOutroWindowSeconds, inDur * 0.38))
-        let introPeakMs = inAnalysis?.introPeakMs.map(Double.init)
-        let inRiseSec: Double
-        if let introPeakMs,
-           introPeakMs.isFinite,
-           introPeakMs >= inEntry * 1000.0,
-           introPeakMs <= min(inDur * 0.35, MixConstants.maxSmartOutroWindowSeconds + inEntry) * 1000.0 {
-            inRiseSec = mixClamp(introPeakMs / 1000.0 - inEntry, 0.5, maxInRise)
-        } else if hasValidIntro {
-            inRiseSec = mixClamp(inEntry * 1.2 + 2.0, 2.0, 14.0)
-        } else {
-            inRiseSec = mixClamp(inDur * 0.04, 3.0, 12.0)
-        }
-
-        let avg = 0.55 * outDecaySec + 0.45 * inRiseSec
-        let minSide = min(outDecaySec, inRiseSec)
-        let maxSide = max(outDecaySec, inRiseSec)
-        let rawSmartDur = (minSide < 2.5 && maxSide > 8.0)
-            ? (0.45 * avg + 0.55 * max(minSide * 2.2, 2.5))
-            : avg
-
-        let minDur = min(MixConstants.minSmartDurationSeconds, maxSafeDur)
-        let kind: TransitionKind
-        var durationSec: Double
-        let bassSwap: Bool
-        var initialPlaybackRate = 1.0
-
-        if mode == .crossfade {
-            kind = .crossfade
-            bassSwap = false
-            durationSec = mixClamp(rawSmartDur, minDur, maxSafeDur)
-        } else {
-            let match: BpmMatchResult?
-            if let outAnalysis, let inAnalysis, isBpmReliable(outAnalysis), isBpmReliable(inAnalysis) {
-                match = bpmMatch(fromBpm: outAnalysis.bpm, toBpm: inAnalysis.bpm)
-            } else {
-                match = nil
-            }
-            if let match,
-               let outAnalysis,
-               match.diffFraction <= MixConstants.beatmatchMaxDiff,
-               compatibilityScore >= 0.65 {
-                kind = .beatmatch
-                bassSwap = true
-                initialPlaybackRate = mixClamp(
-                    match.ratio,
-                    1.0 - MixConstants.beatmatchMaxDiff,
-                    1.0 + MixConstants.beatmatchMaxDiff
-                )
-                let scale = mixClamp(1.0 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15)
-                let targetDur = mixClamp(rawSmartDur * scale, minDur, maxSafeDur)
-                let beatSec = 60.0 / outAnalysis.bpm
-                var bestCand = targetDur
-                var bestDiff = Double.infinity
-                for beats in MixConstants.beatPhraseCandidates {
-                    let cand = Double(beats) * beatSec
-                    if cand >= minDur && cand <= maxSafeDur {
-                        let diff = abs(cand - targetDur)
-                        if diff < bestDiff {
-                            bestDiff = diff
-                            bestCand = cand
-                        }
-                    }
-                }
-                durationSec = bestCand
-            } else if compatibilityScore >= 0.4 {
-                kind = .crossfade
-                bassSwap = true
-                durationSec = mixClamp(rawSmartDur * 0.85, minDur, maxSafeDur)
-            } else {
-                kind = .fade
-                bassSwap = false
-                durationSec = mixClamp(rawSmartDur * 0.5, min(1.2, maxSafeDur), min(4.5, maxSafeDur))
-            }
-        }
-
-        let rawOutStart = max(outDur * 0.55, min(outDur - durationSec, outActiveEnd - durationSec))
-        var outgoingStartSec = mixClamp(rawOutStart, 0.0, max(0.0, outDur - 0.5))
-        durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
-
-        var incomingStartSec = inEntry
-        if kind == .beatmatch {
-            outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outAnalysis)
-            durationSec = min(durationSec, max(0, outDur - outgoingStartSec))
-            incomingStartSec = snapIncomingStartToBeat(
-                incomingStartSec: incomingStartSec,
-                inDur: inDur,
-                analysis: inAnalysis
-            )
-        }
-
-        let outCurvePower = lerpClamp(outDecaySec, inMin: 2.5, inMax: 12.0, outMin: 1.25, outMax: 0.85)
-        let inCurvePower = lerpClamp(inRiseSec, inMin: 2.5, inMax: 12.0, outMin: 1.25, outMax: 0.82)
-        let preloadLeadSec = min(outgoingStartSec, max(MixConstants.preloadLeadSeconds, durationSec + 6.0))
-
-        return TransitionPlan(
-            kind: kind,
-            durationSec: durationSec,
-            outgoingStartSec: outgoingStartSec,
-            incomingStartSec: incomingStartSec,
-            initialPlaybackRate: initialPlaybackRate,
-            bassSwap: bassSwap,
-            outCurvePower: outCurvePower,
-            inCurvePower: inCurvePower,
-            preloadLeadSec: preloadLeadSec,
-            compatibilityScore: compatibilityScore,
-            targetPlaybackRate: 1.0
-        )
+    /// Decides whether both songs can share a tempo, using only the two sections that overlap.
+    private static func matchGrids(
+        _ outgoing: MixAnalysisResult?, _ incoming: MixAnalysisResult?, compatibility: Double
+    ) -> GridMatch {
+        guard let outgoing, let incoming else { return GridMatch(reason: "no-analysis") }
+        guard let out = Grid(outgoing.outroBpm, outgoing.outroDownbeatMs),
+              let into = Grid(incoming.introBpm, incoming.introDownbeatMs),
+              let outConfidence = outgoing.outroGridConfidence, outConfidence.isFinite,
+              let inConfidence = incoming.introGridConfidence, inConfidence.isFinite
+        else { return GridMatch(reason: "no-grid") }
+        guard min(outConfidence, inConfidence) >= MixConstants.minGridConfidence else { return GridMatch(reason: "confidence") }
+        guard let match = bpmMatch(fromBpm: out.bpm, toBpm: into.bpm), match.diffFraction <= MixConstants.beatmatchMaxDiff
+        else { return GridMatch(reason: "tempo") }
+        guard compatibility >= 0.65 else { return GridMatch(reason: "compatibility") }
+        let delta = MixConstants.beatmatchMaxDiff
+        return GridMatch(reason: "beat", grids: (out, into, mixClamp(match.ratio, 1.0 - delta, 1.0 + delta)))
     }
 
     static func computeTransitionPlan(
@@ -596,110 +504,145 @@ enum MixAnalysis {
         incoming: TransitionTrackInput = .init(),
         inOrder: Bool = false
     ) -> TransitionPlan {
-        let cleanMode = sanitizeTransitionMode(mode)
         let outDur = durationASec.isFinite ? max(0.0, durationASec) : 0.0
         let inDur = durationBSec.isFinite ? max(0.0, durationBSec) : 0.0
         let compatibilityScore = trackCompatibilityScore(trackA, trackB)
-
-        if cleanMode == .off || outDur <= 1.0 || inDur <= 1.0 {
+        let maxDur = min(outDur, inDur) * (smartDuration ? 0.4 : 0.35)
+        if mode == .off || outDur <= 1.0 || inDur <= 1.0 || maxDur < 0.5
+            || (inOrder && isAlbumContinuation(outgoing, incoming)) {
             return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
         }
 
-        if inOrder && isAlbumContinuation(outgoing, incoming) {
-            return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
+        // Where the outgoing song stops being worth hearing, and where its own fade starts.
+        func mark(_ ms: Int?) -> Double? {
+            guard let ms, Double(ms) > outDur * 600.0, Double(ms) <= outDur * 1000.0 else { return nil }
+            return Double(ms) / 1000.0
+        }
+        let marked = mark(trackA?.audibleEndMs) ?? mark(trackA?.outroStartMs)
+        let end = marked ?? outDur
+        var fadeStart: Double?
+        if let ms = trackA?.outroFadeStartMs, Double(ms) >= outDur * 550.0, Double(ms) <= end * 1000.0 {
+            fadeStart = Double(ms) / 1000.0
         }
 
+        let maxIntroSec = min(inDur * 0.25, 20.0)
+        var introEnd: Double?
+        if let ms = trackB?.introEndMs, ms > 0, Double(ms) <= maxIntroSec * 1000.0 { introEnd = Double(ms) / 1000.0 }
+        let entry = introEnd ?? 0.0
+
+        let target: Double
+        var outCurvePower = 1.0
+        var inCurvePower = 1.0
         if smartDuration {
-            return computeSmartTransitionPlan(
-                mode: cleanMode,
-                outDur: outDur,
-                inDur: inDur,
-                outAnalysis: trackA,
-                inAnalysis: trackB,
-                compatibilityScore: compatibilityScore
-            )
-        }
-
-        let maxDur = min(sanitizeCrossfadeSeconds(crossfadeSeconds), min(outDur * 0.35, inDur * 0.35))
-        if maxDur < 0.5 {
-            return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
-        }
-
-        if cleanMode == .crossfade {
-            let durationSec = maxDur
-            let outgoingStartSec = max(0.0, outDur - durationSec)
-            return TransitionPlan(
-                kind: .crossfade,
-                durationSec: durationSec,
-                outgoingStartSec: outgoingStartSec,
-                incomingStartSec: 0.0,
-                initialPlaybackRate: 1.0,
-                bassSwap: false,
-                outCurvePower: 1.0,
-                inCurvePower: 1.0,
-                preloadLeadSec: min(MixConstants.preloadLeadSeconds, outgoingStartSec),
-                compatibilityScore: compatibilityScore,
-                targetPlaybackRate: 1.0
-            )
-        }
-
-        let match: BpmMatchResult?
-        if let trackA, let trackB, isBpmReliable(trackA), isBpmReliable(trackB) {
-            match = bpmMatch(fromBpm: trackA.bpm, toBpm: trackB.bpm)
+            let window = MixConstants.maxSmartOutroWindowSeconds
+            let outDecaySec: Double
+            if let fadeStart {
+                outDecaySec = mixClamp(end - fadeStart, 0.5, max(0.5, min(window, outDur * 0.38)))
+            } else if marked != nil && end < outDur {
+                outDecaySec = mixClamp((outDur - end) * 1.4, 2.0, 14.0)
+            } else {
+                outDecaySec = mixClamp(outDur * 0.045, 3.0, 12.0)
+            }
+            let inRiseSec: Double
+            if let ms = trackB?.introPeakMs, Double(ms) >= entry * 1000.0,
+               Double(ms) <= min(inDur * 0.35, window + entry) * 1000.0 {
+                inRiseSec = mixClamp(Double(ms) / 1000.0 - entry, 0.5, max(0.5, min(window, inDur * 0.38)))
+            } else if introEnd != nil {
+                inRiseSec = mixClamp(entry * 1.2 + 2.0, 2.0, 14.0)
+            } else {
+                inRiseSec = mixClamp(inDur * 0.04, 3.0, 12.0)
+            }
+            let avg = 0.55 * outDecaySec + 0.45 * inRiseSec
+            let minSide = min(outDecaySec, inRiseSec)
+            let uneven = minSide < 2.5 && max(outDecaySec, inRiseSec) > 8.0
+            target = uneven ? 0.45 * avg + 0.55 * max(minSide * 2.2, 2.5) : avg
+            outCurvePower = lerpClamp(outDecaySec, inMin: 2.5, inMax: 12.0, outMin: 1.25, outMax: 0.85)
+            inCurvePower = lerpClamp(inRiseSec, inMin: 2.5, inMax: 12.0, outMin: 1.25, outMax: 0.82)
         } else {
-            match = nil
+            target = min(sanitizeCrossfadeSeconds(crossfadeSeconds), maxDur)
         }
-        let kind: TransitionKind
-        var durationSec = maxDur
-        let bassSwap: Bool
-        var initialPlaybackRate = 1.0
 
-        if let match,
-           match.diffFraction <= MixConstants.beatmatchMaxDiff,
-           compatibilityScore >= 0.65 {
+        // A recording that already fades is mixed from the start of its fade and only pulled down in the second half.
+        var ownFade: Double?
+        if let fadeStart, end - fadeStart > MixConstants.fadeOutMinSeconds { ownFade = fadeStart }
+        if ownFade != nil { outCurvePower = 1.0 }
+        var outHold = ownFade != nil ? 0.5 : 0.0
+        let earliest = outDur * 0.55
+        func startFor(_ duration: Double) -> Double {
+            max(earliest, min(end - duration, ownFade ?? Double.infinity))
+        }
+
+        let match = mode == .automix
+            ? matchGrids(trackA, trackB, compatibility: compatibilityScore) : GridMatch(reason: "fixed")
+        var reason = match.reason
+        var bars = 0
+        if let grids = match.grids {
+            let barSec = 240.0 / grids.out.bpm
+            let scale = mixClamp(1.0 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15)
+            let wanted = smartDuration ? target * scale : target
+            let longest = min(maxDur, end - earliest)
+            var bestDiff = Double.infinity
+            for count in MixConstants.beatmatchBars {
+                let length = Double(count) * barSec
+                let diff = abs(length - wanted)
+                if length <= longest && diff < bestDiff {
+                    bestDiff = diff
+                    bars = count
+                }
+            }
+            if bars == 0 { reason = "too-short" }
+        }
+
+        let kind: TransitionKind
+        var bassSwap = false
+        var durationSec: Double
+        let outgoingStartSec: Double
+        var incomingStartSec = entry
+        var initialPlaybackRate = 1.0
+        if let grids = match.grids, bars > 0 {
             kind = .beatmatch
             bassSwap = true
-            initialPlaybackRate = mixClamp(
-                match.ratio,
-                1.0 - MixConstants.beatmatchMaxDiff,
-                1.0 + MixConstants.beatmatchMaxDiff
-            )
-        } else if compatibilityScore >= 0.4 {
-            kind = .crossfade
-            bassSwap = true
+            initialPlaybackRate = grids.rate
+            let barSec = 240.0 / grids.out.bpm
+            let planned = Double(bars) * barSec
+            durationSec = planned
+            // The first beat of a bar at or before the ideal start: at most one bar early, never late.
+            let outBar = floor((startFor(planned) - grids.out.downbeatSec) / barSec + 1e-9)
+            outgoingStartSec = grids.out.downbeatSec + outBar * barSec
+            // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+            let reach = end - outgoingStartSec
+            if reach > planned && reach < planned + barSec {
+                durationSec = max(planned, min(reach, maxDur))
+                // It holds its level only for the added time, then leaves over the planned length.
+                if ownFade == nil { outHold = (durationSec - planned) / durationSec }
+            }
+            let inBarSec = 240.0 / grids.into.bpm
+            let first = ceil(-grids.into.downbeatSec / inBarSec - 1e-9)
+            let last = floor((inDur * 0.25 - grids.into.downbeatSec) / inBarSec)
+            let nearest = mixJsRound((entry - grids.into.downbeatSec) / inBarSec)
+            incomingStartSec = max(0.0, grids.into.downbeatSec + max(first, min(last, nearest)) * inBarSec)
         } else {
-            kind = .fade
-            durationSec = min(maxDur, 4.0)
-            bassSwap = false
+            if mode == .crossfade {
+                kind = .crossfade
+                durationSec = target
+            } else if compatibilityScore >= 0.4 {
+                kind = .crossfade
+                bassSwap = true
+                durationSec = smartDuration ? target * 0.85 : target
+            } else {
+                kind = .fade
+                durationSec = smartDuration ? mixClamp(target * 0.5, 1.2, 4.5) : min(target, 4.0)
+            }
+            durationSec = mixClamp(durationSec, min(MixConstants.minSmartDurationSeconds, maxDur), maxDur)
+            outgoingStartSec = startFor(durationSec)
+            durationSec = min(durationSec, end - outgoingStartSec)
         }
 
-        let baseOut = max(0.0, outDur - durationSec)
-        var outgoingStartSec = baseOut
-        if let outroStartMs = trackA?.outroStartMs {
-            let outroSec = Double(outroStartMs) / 1000.0
-            if outroSec.isFinite && outroSec >= outDur * 0.6 && outroSec <= outDur - min(durationSec, 2.0) {
-                if outDur - outroSec <= durationSec * 1.5 {
-                    outgoingStartSec = min(baseOut, outroSec)
-                } else {
-                    outgoingStartSec = max(outDur * 0.65, min(baseOut, outroSec))
-                }
-                outgoingStartSec = max(outDur * 0.6, min(baseOut, outgoingStartSec))
-                durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
-            }
-        }
-
-        var incomingStartSec = 0.0
-        let maxIntroSec = min(inDur * 0.25, 20.0)
-        if let introEndMs = trackB?.introEndMs {
-            let introMs = Double(introEndMs)
-            if introMs.isFinite && introMs > 0.0 && introMs <= maxIntroSec * 1000.0 {
-                incomingStartSec = introMs / 1000.0
-            }
-        }
-        if kind == .beatmatch {
-            outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, trackA)
-            durationSec = min(durationSec, max(0, outDur - outgoingStartSec))
-            incomingStartSec = snapIncomingStartToBeat(incomingStartSec: incomingStartSec, inDur: inDur, analysis: trackB)
+        let watchEnding = trackA == nil
+        var preloadLeadSec = MixConstants.preloadLeadSeconds
+        if smartDuration { preloadLeadSec = max(preloadLeadSec, durationSec + 6.0) }
+        if watchEnding {
+            preloadLeadSec = max(preloadLeadSec, outgoingStartSec - (outDur - MixConstants.unanalyzedPreloadSeconds))
         }
 
         return TransitionPlan(
@@ -709,12 +652,83 @@ enum MixAnalysis {
             incomingStartSec: incomingStartSec,
             initialPlaybackRate: initialPlaybackRate,
             bassSwap: bassSwap,
-            outCurvePower: 1.0,
-            inCurvePower: 1.0,
-            preloadLeadSec: min(MixConstants.preloadLeadSeconds, outgoingStartSec),
+            outCurvePower: outCurvePower,
+            inCurvePower: inCurvePower,
+            preloadLeadSec: min(outgoingStartSec, preloadLeadSec),
             compatibilityScore: compatibilityScore,
-            targetPlaybackRate: 1.0
+            targetPlaybackRate: 1.0,
+            outHold: outHold,
+            watchEnding: watchEnding,
+            reason: reason
         )
+    }
+
+    /// The quick fade `EndingWatch` asks for, keeping the entry point of the song that is already prepared.
+    static func watchedEndingPlan(_ plan: TransitionPlan, positionSec: Double, durationSec: Double) -> TransitionPlan {
+        TransitionPlan(
+            kind: .fade,
+            durationSec: max(0.0, min(3.0, durationSec - positionSec)),
+            outgoingStartSec: positionSec,
+            incomingStartSec: plan.incomingStartSec,
+            initialPlaybackRate: 1.0,
+            bassSwap: false,
+            preloadLeadSec: 0.0,
+            compatibilityScore: plan.compatibilityScore,
+            reason: "watcher"
+        )
+    }
+}
+
+/// Safety net for a song without cues: tells when it has become much quieter than it normally is, near its end.
+/// The normal level is the 70th percentile of what was heard so far, in a 0.5 dB histogram from -80 to 0 dB.
+struct EndingWatch {
+    private static let smoothSamples = 5
+    private let durationSec: Double
+    private var histogram = [Int](repeating: 0, count: 160)
+    private var recent = [Double](repeating: 0.0, count: EndingWatch.smoothSamples)
+    private var heard = 0
+    private var recentCount = 0
+    private var quiet = 0
+    private var last = Double.nan
+    private var fired = false
+
+    init(durationSec: Double) { self.durationSec = durationSec }
+
+    /// One RMS level (linear, 0...1) every `endingSampleMs`. True once, when the next song should come in now.
+    mutating func sample(positionSec: Double, level: Double) -> Bool {
+        guard positionSec.isFinite else { return false }
+        if abs(positionSec - last) > 0.5 {
+            recentCount = 0
+            quiet = 0
+            fired = false
+        }
+        last = positionSec
+        let rms = level.isFinite && level > 0.0 ? level : 0.0
+        let db = min(0.0, 20.0 * log10(max(rms, 1e-4)))
+        if db > -60.0 {
+            histogram[min(159, Int(floor((db + 80.0) * 2.0)))] += 1
+            heard += 1
+        }
+        recent[recentCount % Self.smoothSamples] = rms
+        recentCount += 1
+        let left = durationSec - positionSec
+        guard !fired, recentCount >= Self.smoothSamples, heard >= 100, durationSec > 60.0, left <= 30.0, left > 0.5 else {
+            quiet = 0
+            return false
+        }
+        let smoothDb = 20.0 * log10(max(recent.reduce(0.0, +) / Double(Self.smoothSamples), 1e-4))
+        quiet = smoothDb < normalDb() - 12.0 ? quiet + 1 : 0
+        fired = quiet >= 10
+        return fired
+    }
+
+    private func normalDb() -> Double {
+        var seen = 0
+        for bin in histogram.indices {
+            seen += histogram[bin]
+            if Double(seen) >= Double(heard) * 0.7 { return -80.0 + (Double(bin) + 0.5) * 0.5 }
+        }
+        return 0.0
     }
 }
 

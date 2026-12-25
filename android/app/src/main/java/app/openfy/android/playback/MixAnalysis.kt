@@ -8,6 +8,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -77,7 +78,16 @@ object MixConstants {
     const val RATE_RECOVER_SECONDS = 8.0
     /** Lead time to preload the next track for a gapless ('none') join. */
     const val GAPLESS_PRELOAD_SECONDS = 10.0
-    val BEAT_PHRASE_CANDIDATES = intArrayOf(2, 4, 8, 12, 16, 24, 32, 48, 64)
+    /** Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch. */
+    const val MIN_GRID_CONFIDENCE = 0.5
+    /** Bars a beatmatched overlap may last. */
+    val BEATMATCH_BARS = intArrayOf(2, 4, 8)
+    /** A recording that fades for longer than this is mixed from the start of its fade. */
+    const val FADE_OUT_MIN_SECONDS = 2.0
+    /** Without cues the next song is ready this long before the end, so the ending watch can bring it in. */
+    const val UNANALYZED_PRELOAD_SECONDS = 35.0
+    /** Milliseconds between two levels given to [EndingWatch]. */
+    const val ENDING_SAMPLE_MS = 100
     const val BASS_SWAP_FREQ_HZ = 220.0
     const val BASS_SWAP_CUT_DB = -18.0
     const val BASS_SWAP_Q = 0.7071067811865475 // 1 / sqrt(2) Butterworth shelf
@@ -95,6 +105,13 @@ data class TrackMixAnalysis(
     val analyzedAt: Long = 0L,
     val bpmConfidence: Double? = null,
     val keyConfidence: Double? = null,
+    val introBpm: Double? = null,
+    val introDownbeatMs: Int? = null,
+    val introGridConfidence: Double? = null,
+    val outroBpm: Double? = null,
+    val outroDownbeatMs: Int? = null,
+    val outroGridConfidence: Double? = null,
+    val audibleEndMs: Int? = null,
 )
 
 data class TransitionTrackInput(
@@ -128,6 +145,12 @@ data class TransitionPlan(
     val targetPlaybackRate: Double = 1.0,
     val rateHoldSec: Double = 0.0,
     val rateRecoverSec: Double = 0.0,
+    /** Share of the mix (0..1) in which the outgoing song keeps its level. */
+    val outHold: Double = 0.0,
+    /** The outgoing song has no cues: [EndingWatch] listens to its level and may bring the mix forward. */
+    val watchEnding: Boolean = false,
+    /** Why this kind was chosen; diagnostics only. */
+    val reason: String = "none",
 ) {
     val initialPlaybackRate: Double get() = incomingInitialRate
 }
@@ -255,8 +278,10 @@ fun trackCompatibilityScore(a: TrackMixAnalysis?, b: TrackMixAnalysis?): Double 
 }
 
 /** Allocation-free outgoing equal-power curve gain in [0, 1]. */
-fun equalPowerOutGain(progress: Double, outCurvePower: Double = 1.0): Double {
-    val t = if (progress.isFinite()) progress.coerceIn(0.0, 1.0) else 0.0
+fun equalPowerOutGain(progress: Double, outCurvePower: Double = 1.0, outHold: Double = 0.0): Double {
+    val hold = if (outHold.isFinite()) outHold.coerceIn(0.0, 0.9) else 0.0
+    val raw = if (progress.isFinite()) progress.coerceIn(0.0, 1.0) else 0.0
+    val t = if (hold == 0.0) raw else max(0.0, (raw - hold) / (1.0 - hold))
     val outPower = if (outCurvePower.isFinite()) outCurvePower.coerceIn(0.5, 2.0) else 1.0
     val tOut = if (outPower == 1.0) t else t.pow(outPower)
     return cos((tOut * PI) / 2.0)
@@ -270,8 +295,8 @@ fun equalPowerInGain(progress: Double, inCurvePower: Double = 1.0): Double {
     return sin((tIn * PI) / 2.0)
 }
 
-fun equalPowerGains(progress: Double, outCurvePower: Double = 1.0, inCurvePower: Double = 1.0): EqualPowerGains =
-    EqualPowerGains(equalPowerOutGain(progress, outCurvePower), equalPowerInGain(progress, inCurvePower))
+fun equalPowerGains(progress: Double, outCurvePower: Double = 1.0, inCurvePower: Double = 1.0, outHold: Double = 0.0): EqualPowerGains =
+    EqualPowerGains(equalPowerOutGain(progress, outCurvePower, outHold), equalPowerInGain(progress, inCurvePower))
 
 private fun discOf(track: TransitionTrackInput): Int {
     val d = track.disc
@@ -308,174 +333,27 @@ private fun nonePlan(outgoingDurationSec: Double, compatibilityScore: Double): T
     )
 }
 
-fun snapOutgoingStartToBeat(outgoingStartSec: Double, analysis: TrackMixAnalysis?): Double {
-    if (!outgoingStartSec.isFinite() || !isBpmReliable(analysis)) {
-        return outgoingStartSec
-    }
-    val beatPeriod = 60.0 / analysis!!.bpm
-    val offsetSec = analysis.beatOffsetMs / 1000.0
-    val k = floor((outgoingStartSec - offsetSec) / beatPeriod + 1e-9)
-    var snapped = offsetSec + k * beatPeriod
-    if (snapped < 0.0) snapped = offsetSec + (k + 1.0) * beatPeriod
-    return if (snapped.isFinite()) snapped else outgoingStartSec
-}
+private class Grid(val bpm: Double, val downbeatSec: Double)
 
-private fun snapIncomingStartToBeat(
-    incomingStartSec: Double,
-    inDur: Double,
-    analysis: TrackMixAnalysis?,
-): Double {
-    if (analysis == null || !analysis.bpm.isFinite() || analysis.bpm <= 0.0) {
-        return incomingStartSec
-    }
-    val beatPeriod = 60.0 / analysis.bpm
-    val offsetSec = analysis.beatOffsetMs / 1000.0
-    val maxWindow = inDur * 0.25
-    val kMin = ceil((0.0 - offsetSec) / beatPeriod)
-    val kMax = floor((maxWindow - offsetSec) / beatPeriod)
-    if (kMin > kMax) return incomingStartSec
-    val k = jsRound((incomingStartSec - offsetSec) / beatPeriod).coerceIn(kMin, kMax)
-    return (offsetSec + k * beatPeriod).coerceIn(0.0, maxWindow)
-}
+private class GridMatch(val reason: String, val out: Grid? = null, val into: Grid? = null, val rate: Double = 1.0)
 
-private fun computeSmartTransitionPlan(
-    mode: TransitionMode,
-    outDur: Double,
-    inDur: Double,
-    outAnalysis: TrackMixAnalysis?,
-    inAnalysis: TrackMixAnalysis?,
-    compatibilityScore: Double,
-): TransitionPlan {
-    val maxSafeDur = min(outDur * 0.4, inDur * 0.4)
-    if (maxSafeDur < 0.5) return nonePlan(outDur, compatibilityScore)
+private fun sectionGrid(bpm: Double?, downbeatMs: Int?): Grid? =
+    if (bpm != null && bpm.isFinite() && bpm > 0.0 && downbeatMs != null) Grid(bpm, downbeatMs / 1000.0) else null
 
-    val outroStartMsVal = outAnalysis?.outroStartMs?.toDouble() ?: Double.NaN
-    val hasValidOutro = outroStartMsVal.isFinite() &&
-        outroStartMsVal > outDur * 0.6 * 1000.0 &&
-        outroStartMsVal <= outDur * 1000.0
-    val outActiveEnd = if (hasValidOutro) outroStartMsVal / 1000.0 else outDur
-
-    val maxOutDecay = max(0.5, min(MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS, outDur * 0.38))
-    val outroFadeStartMs = outAnalysis?.outroFadeStartMs?.toDouble()
-    val outDecaySec = when {
-        outroFadeStartMs != null &&
-            outroFadeStartMs.isFinite() &&
-            outroFadeStartMs >= outDur * 0.55 * 1000.0 &&
-            outroFadeStartMs <= outActiveEnd * 1000.0 ->
-            (outActiveEnd - outroFadeStartMs / 1000.0).coerceIn(0.5, maxOutDecay)
-        hasValidOutro && outroStartMsVal < outDur * 1000.0 ->
-            ((outDur - outActiveEnd) * 1.4).coerceIn(2.0, 14.0)
-        else ->
-            (outDur * 0.045).coerceIn(3.0, 12.0)
-    }
-
-    val maxIntroSec = min(inDur * 0.25, 20.0)
-    val introEndMsVal = inAnalysis?.introEndMs?.toDouble() ?: Double.NaN
-    val hasValidIntro = introEndMsVal.isFinite() &&
-        introEndMsVal > 0.0 &&
-        introEndMsVal <= maxIntroSec * 1000.0
-    val inEntry = if (hasValidIntro) introEndMsVal / 1000.0 else 0.0
-
-    val maxInRise = max(0.5, min(MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS, inDur * 0.38))
-    val introPeakMs = inAnalysis?.introPeakMs?.toDouble()
-    val inRiseSec = when {
-        introPeakMs != null &&
-            introPeakMs.isFinite() &&
-            introPeakMs >= inEntry * 1000.0 &&
-            introPeakMs <= min(inDur * 0.35, MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS + inEntry) * 1000.0 ->
-            (introPeakMs / 1000.0 - inEntry).coerceIn(0.5, maxInRise)
-        hasValidIntro ->
-            (inEntry * 1.2 + 2.0).coerceIn(2.0, 14.0)
-        else ->
-            (inDur * 0.04).coerceIn(3.0, 12.0)
-    }
-
-    val avg = 0.55 * outDecaySec + 0.45 * inRiseSec
-    val minSide = min(outDecaySec, inRiseSec)
-    val maxSide = max(outDecaySec, inRiseSec)
-    val rawSmartDur = if (minSide < 2.5 && maxSide > 8.0) {
-        0.45 * avg + 0.55 * max(minSide * 2.2, 2.5)
-    } else {
-        avg
-    }
-
-    val minDur = min(MixConstants.MIN_SMART_DURATION_SECONDS, maxSafeDur)
-    val kind: TransitionKind
-    var durationSec: Double
-    val bassSwap: Boolean
-    var initialPlaybackRate = 1.0
-
-    if (mode == TransitionMode.Crossfade) {
-        kind = TransitionKind.Crossfade
-        bassSwap = false
-        durationSec = rawSmartDur.coerceIn(minDur, maxSafeDur)
-    } else {
-        val hasBpm = isBpmReliable(outAnalysis) && isBpmReliable(inAnalysis)
-        val match = if (hasBpm) bpmMatch(outAnalysis!!.bpm, inAnalysis!!.bpm) else null
-        if (match != null && match.diffFraction <= MixConstants.BEATMATCH_MAX_DIFF && compatibilityScore >= 0.65) {
-            kind = TransitionKind.Beatmatch
-            bassSwap = true
-            initialPlaybackRate = match.ratio.coerceIn(
-                1.0 - MixConstants.BEATMATCH_MAX_DIFF,
-                1.0 + MixConstants.BEATMATCH_MAX_DIFF,
-            )
-            val scale = (1.0 + (compatibilityScore - 0.75) * 0.35).coerceIn(0.95, 1.15)
-            val targetDur = (rawSmartDur * scale).coerceIn(minDur, maxSafeDur)
-            val beatSec = 60.0 / outAnalysis!!.bpm
-            var bestCand = targetDur
-            var bestDiff = Double.POSITIVE_INFINITY
-            for (beats in MixConstants.BEAT_PHRASE_CANDIDATES) {
-                val cand = beats * beatSec
-                if (cand in minDur..maxSafeDur) {
-                    val diff = abs(cand - targetDur)
-                    if (diff < bestDiff) {
-                        bestDiff = diff
-                        bestCand = cand
-                    }
-                }
-            }
-            durationSec = bestCand
-        } else if (compatibilityScore >= 0.4) {
-            kind = TransitionKind.Crossfade
-            bassSwap = true
-            durationSec = (rawSmartDur * 0.85).coerceIn(minDur, maxSafeDur)
-        } else {
-            kind = TransitionKind.Fade
-            bassSwap = false
-            durationSec = (rawSmartDur * 0.5).coerceIn(min(1.2, maxSafeDur), min(4.5, maxSafeDur))
-        }
-    }
-
-    val rawOutStart = max(outDur * 0.55, min(outDur - durationSec, outActiveEnd - durationSec))
-    var outgoingStartSec = rawOutStart.coerceIn(0.0, max(0.0, outDur - 0.5))
-    durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
-
-    var incomingStartSec = inEntry
-    if (kind == TransitionKind.Beatmatch) {
-        outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outAnalysis)
-        durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
-        incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, inAnalysis)
-    }
-
-    val outCurvePower = lerpClamp(outDecaySec, 2.5, 12.0, 1.25, 0.85)
-    val inCurvePower = lerpClamp(inRiseSec, 2.5, 12.0, 1.25, 0.82)
-    val preloadLeadSec = min(outgoingStartSec, max(MixConstants.PRELOAD_LEAD_SECONDS, durationSec + 6.0))
-
-    return TransitionPlan(
-        kind = kind,
-        durationSec = durationSec,
-        outgoingStartSec = outgoingStartSec,
-        incomingStartSec = incomingStartSec,
-        incomingInitialRate = initialPlaybackRate,
-        bassSwap = bassSwap,
-        outCurvePower = outCurvePower,
-        inCurvePower = inCurvePower,
-        preloadLeadSec = preloadLeadSec,
-        compatibilityScore = compatibilityScore,
-        targetPlaybackRate = 1.0,
-        rateHoldSec = if (kind == TransitionKind.Beatmatch) durationSec else 0.0,
-        rateRecoverSec = if (kind == TransitionKind.Beatmatch) MixConstants.RATE_RECOVER_SECONDS else 0.0,
-    )
+/** Decides whether both songs can share a tempo, using only the two sections that overlap. */
+private fun matchGrids(outgoing: TrackMixAnalysis?, incoming: TrackMixAnalysis?, compatibility: Double): GridMatch {
+    if (outgoing == null || incoming == null) return GridMatch("no-analysis")
+    val out = sectionGrid(outgoing.outroBpm, outgoing.outroDownbeatMs)
+    val into = sectionGrid(incoming.introBpm, incoming.introDownbeatMs)
+    val outConfidence = outgoing.outroGridConfidence?.takeIf { it.isFinite() }
+    val inConfidence = incoming.introGridConfidence?.takeIf { it.isFinite() }
+    if (out == null || into == null || outConfidence == null || inConfidence == null) return GridMatch("no-grid")
+    if (min(outConfidence, inConfidence) < MixConstants.MIN_GRID_CONFIDENCE) return GridMatch("confidence")
+    val match = bpmMatch(out.bpm, into.bpm)
+    if (match == null || match.diffFraction > MixConstants.BEATMATCH_MAX_DIFF) return GridMatch("tempo")
+    if (compatibility < 0.65) return GridMatch("compatibility")
+    val rate = match.ratio.coerceIn(1.0 - MixConstants.BEATMATCH_MAX_DIFF, 1.0 + MixConstants.BEATMATCH_MAX_DIFF)
+    return GridMatch("beat", out, into, rate)
 }
 
 fun computeTransitionPlan(
@@ -486,98 +364,131 @@ fun computeTransitionPlan(
     smartDuration: Boolean = MixConstants.DEFAULT_SMART_DURATION,
     inOrder: Boolean = false,
 ): TransitionPlan {
-    val cleanMode = sanitizeTransitionMode(mode)
     val outDur = if (outgoing.durationSec.isFinite()) max(0.0, outgoing.durationSec) else 0.0
     val inDur = if (incoming.durationSec.isFinite()) max(0.0, incoming.durationSec) else 0.0
-    val trackA = outgoing.analysis
-    val trackB = incoming.analysis
-    val compatibilityScore = trackCompatibilityScore(trackA, trackB)
+    val outAnalysis = outgoing.analysis
+    val inAnalysis = incoming.analysis
+    val compatibilityScore = trackCompatibilityScore(outAnalysis, inAnalysis)
 
-    if (cleanMode == TransitionMode.Off || outDur <= 1.0 || inDur <= 1.0) {
-        return nonePlan(outDur, compatibilityScore)
-    }
-    if (inOrder && isAlbumContinuation(outgoing, incoming)) {
-        return nonePlan(outDur, compatibilityScore)
-    }
+    if (mode == TransitionMode.Off || outDur <= 1.0 || inDur <= 1.0) return nonePlan(outDur, compatibilityScore)
+    if (inOrder && isAlbumContinuation(outgoing, incoming)) return nonePlan(outDur, compatibilityScore)
 
-    if (smartDuration) {
-        return computeSmartTransitionPlan(cleanMode, outDur, inDur, trackA, trackB, compatibilityScore)
-    }
-
-    val maxDur = min(sanitizeCrossfadeSeconds(crossfadeSeconds), min(outDur * 0.35, inDur * 0.35))
+    val maxDur = min(outDur, inDur) * (if (smartDuration) 0.4 else 0.35)
     if (maxDur < 0.5) return nonePlan(outDur, compatibilityScore)
 
-    if (cleanMode == TransitionMode.Crossfade) {
-        val durationSec = maxDur
-        val outgoingStartSec = max(0.0, outDur - durationSec)
-        return TransitionPlan(
-            kind = TransitionKind.Crossfade,
-            durationSec = durationSec,
-            outgoingStartSec = outgoingStartSec,
-            incomingStartSec = 0.0,
-            incomingInitialRate = 1.0,
-            bassSwap = false,
-            outCurvePower = 1.0,
-            inCurvePower = 1.0,
-            preloadLeadSec = min(MixConstants.PRELOAD_LEAD_SECONDS, outgoingStartSec),
-            compatibilityScore = compatibilityScore,
-            targetPlaybackRate = 1.0,
-            rateHoldSec = 0.0,
-            rateRecoverSec = 0.0,
-        )
+    // Where the outgoing song stops being worth hearing, and where its own fade starts.
+    fun mark(ms: Int?): Double? = if (ms != null && ms > outDur * 600.0 && ms <= outDur * 1000.0) ms / 1000.0 else null
+    val marked = mark(outAnalysis?.audibleEndMs) ?: mark(outAnalysis?.outroStartMs)
+    val end = marked ?: outDur
+    val fadeStart = outAnalysis?.outroFadeStartMs
+        ?.takeIf { it >= outDur * 550.0 && it <= end * 1000.0 }?.let { it / 1000.0 }
+
+    val maxIntroSec = min(inDur * 0.25, 20.0)
+    val introEndMs = inAnalysis?.introEndMs?.takeIf { it > 0 && it <= maxIntroSec * 1000.0 }
+    val entry = if (introEndMs != null) introEndMs / 1000.0 else 0.0
+
+    val target: Double
+    var outCurvePower = 1.0
+    var inCurvePower = 1.0
+    if (smartDuration) {
+        val outDecaySec = when {
+            fadeStart != null -> (end - fadeStart)
+                .coerceIn(0.5, max(0.5, min(MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS, outDur * 0.38)))
+            marked != null && end < outDur -> ((outDur - end) * 1.4).coerceIn(2.0, 14.0)
+            else -> (outDur * 0.045).coerceIn(3.0, 12.0)
+        }
+        val introPeakMs = inAnalysis?.introPeakMs
+        val inRiseSec = when {
+            introPeakMs != null && introPeakMs >= entry * 1000.0 &&
+                introPeakMs <= min(inDur * 0.35, MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS + entry) * 1000.0 ->
+                (introPeakMs / 1000.0 - entry)
+                    .coerceIn(0.5, max(0.5, min(MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS, inDur * 0.38)))
+            introEndMs != null -> (entry * 1.2 + 2.0).coerceIn(2.0, 14.0)
+            else -> (inDur * 0.04).coerceIn(3.0, 12.0)
+        }
+        val avg = 0.55 * outDecaySec + 0.45 * inRiseSec
+        val minSide = min(outDecaySec, inRiseSec)
+        target = if (minSide < 2.5 && max(outDecaySec, inRiseSec) > 8.0) 0.45 * avg + 0.55 * max(minSide * 2.2, 2.5) else avg
+        outCurvePower = lerpClamp(outDecaySec, 2.5, 12.0, 1.25, 0.85)
+        inCurvePower = lerpClamp(inRiseSec, 2.5, 12.0, 1.25, 0.82)
+    } else {
+        target = min(sanitizeCrossfadeSeconds(crossfadeSeconds), maxDur)
     }
 
-    val hasBpm = isBpmReliable(trackA) && isBpmReliable(trackB)
-    val match = if (hasBpm) bpmMatch(trackA!!.bpm, trackB!!.bpm) else null
-    val kind: TransitionKind
-    var durationSec = maxDur
-    val bassSwap: Boolean
-    var initialPlaybackRate = 1.0
+    // A recording that already fades is mixed from the start of its fade and only pulled down in the second half.
+    val fades = fadeStart != null && end - fadeStart > MixConstants.FADE_OUT_MIN_SECONDS
+    if (fades) outCurvePower = 1.0
+    var outHold = if (fades) 0.5 else 0.0
+    val earliest = outDur * 0.55
+    fun startFor(duration: Double) = max(earliest, if (fades) min(end - duration, fadeStart!!) else end - duration)
 
-    if (match != null && match.diffFraction <= MixConstants.BEATMATCH_MAX_DIFF && compatibilityScore >= 0.65) {
+    val grids = if (mode == TransitionMode.Automix) matchGrids(outAnalysis, inAnalysis, compatibilityScore) else GridMatch("fixed")
+    var reason = grids.reason
+    val outGrid = grids.out
+    val inGrid = grids.into
+    val barSec = if (outGrid != null) 240.0 / outGrid.bpm else 0.0
+    var bars = 0
+    if (outGrid != null) {
+        val wanted = if (smartDuration) target * (1.0 + (compatibilityScore - 0.75) * 0.35).coerceIn(0.95, 1.15) else target
+        val longest = min(maxDur, end - earliest)
+        var bestDiff = Double.POSITIVE_INFINITY
+        for (count in MixConstants.BEATMATCH_BARS) {
+            val diff = abs(count * barSec - wanted)
+            if (count * barSec <= longest && diff < bestDiff) {
+                bestDiff = diff
+                bars = count
+            }
+        }
+        if (bars == 0) reason = "too-short"
+    }
+
+    val kind: TransitionKind
+    var bassSwap = false
+    var durationSec: Double
+    val outgoingStartSec: Double
+    var incomingStartSec = entry
+    var initialPlaybackRate = 1.0
+    if (outGrid != null && inGrid != null && bars > 0) {
         kind = TransitionKind.Beatmatch
         bassSwap = true
-        initialPlaybackRate = match.ratio.coerceIn(
-            1.0 - MixConstants.BEATMATCH_MAX_DIFF,
-            1.0 + MixConstants.BEATMATCH_MAX_DIFF,
-        )
-    } else if (compatibilityScore >= 0.4) {
-        kind = TransitionKind.Crossfade
-        bassSwap = true
-    } else {
-        kind = TransitionKind.Fade
-        durationSec = min(maxDur, 4.0)
-        bassSwap = false
-    }
-
-    val baseOut = max(0.0, outDur - durationSec)
-    var outgoingStartSec = baseOut
-    val outroStartMs = trackA?.outroStartMs?.toDouble()
-    if (outroStartMs != null && outroStartMs.isFinite()) {
-        val outroSec = outroStartMs / 1000.0
-        if (outroSec >= outDur * 0.6 && outroSec <= outDur - min(durationSec, 2.0)) {
-            outgoingStartSec = if (outDur - outroSec <= durationSec * 1.5) {
-                min(baseOut, outroSec)
-            } else {
-                max(outDur * 0.65, min(baseOut, outroSec))
-            }
-            outgoingStartSec = max(outDur * 0.6, min(baseOut, outgoingStartSec))
-            durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
+        initialPlaybackRate = grids.rate
+        durationSec = bars * barSec
+        // The first beat of a bar at or before the ideal start: at most one bar early, never late.
+        val outBar = floor((startFor(durationSec) - outGrid.downbeatSec) / barSec + 1e-9)
+        outgoingStartSec = outGrid.downbeatSec + outBar * barSec
+        // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+        val reach = end - outgoingStartSec
+        if (reach > durationSec && reach < durationSec + barSec) {
+            val planned = durationSec
+            durationSec = max(planned, min(reach, maxDur))
+            // It holds its level only for the added time, then leaves over the planned length.
+            if (!fades) outHold = (durationSec - planned) / durationSec
         }
+        val inBarSec = 240.0 / inGrid.bpm
+        val first = ceil(-inGrid.downbeatSec / inBarSec - 1e-9)
+        val last = floor((inDur * 0.25 - inGrid.downbeatSec) / inBarSec)
+        val nearest = jsRound((entry - inGrid.downbeatSec) / inBarSec)
+        incomingStartSec = max(0.0, inGrid.downbeatSec + max(first, min(last, nearest)) * inBarSec)
+    } else {
+        if (mode == TransitionMode.Crossfade) {
+            kind = TransitionKind.Crossfade
+            durationSec = target
+        } else if (compatibilityScore >= 0.4) {
+            kind = TransitionKind.Crossfade
+            bassSwap = true
+            durationSec = if (smartDuration) target * 0.85 else target
+        } else {
+            kind = TransitionKind.Fade
+            durationSec = if (smartDuration) (target * 0.5).coerceIn(1.2, 4.5) else min(target, 4.0)
+        }
+        durationSec = durationSec.coerceIn(min(MixConstants.MIN_SMART_DURATION_SECONDS, maxDur), maxDur)
+        outgoingStartSec = startFor(durationSec)
+        durationSec = min(durationSec, end - outgoingStartSec)
     }
 
-    var incomingStartSec = 0.0
-    val maxIntroSec = min(inDur * 0.25, 20.0)
-    val introEndMs = trackB?.introEndMs?.toDouble()
-    if (introEndMs != null && introEndMs.isFinite() && introEndMs > 0.0 && introEndMs <= maxIntroSec * 1000.0) {
-        incomingStartSec = introEndMs / 1000.0
-    }
-
-    if (kind == TransitionKind.Beatmatch) {
-        outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, trackA)
-        durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
-        incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, trackB)
-    }
+    val watchEnding = outAnalysis == null
+    var preloadLeadSec = if (smartDuration) max(MixConstants.PRELOAD_LEAD_SECONDS, durationSec + 6.0) else MixConstants.PRELOAD_LEAD_SECONDS
+    if (watchEnding) preloadLeadSec = max(preloadLeadSec, outgoingStartSec - (outDur - MixConstants.UNANALYZED_PRELOAD_SECONDS))
 
     return TransitionPlan(
         kind = kind,
@@ -586,15 +497,99 @@ fun computeTransitionPlan(
         incomingStartSec = incomingStartSec,
         incomingInitialRate = initialPlaybackRate,
         bassSwap = bassSwap,
-        outCurvePower = 1.0,
-        inCurvePower = 1.0,
-        preloadLeadSec = min(MixConstants.PRELOAD_LEAD_SECONDS, outgoingStartSec),
+        outCurvePower = outCurvePower,
+        inCurvePower = inCurvePower,
+        preloadLeadSec = min(outgoingStartSec, preloadLeadSec),
         compatibilityScore = compatibilityScore,
         targetPlaybackRate = 1.0,
         rateHoldSec = if (kind == TransitionKind.Beatmatch) durationSec else 0.0,
         rateRecoverSec = if (kind == TransitionKind.Beatmatch) MixConstants.RATE_RECOVER_SECONDS else 0.0,
+        outHold = outHold,
+        watchEnding = watchEnding,
+        reason = reason,
     )
 }
+
+/**
+ * Safety net for a song without cues: tells when it has become much quieter than it normally is, near its end.
+ * The normal level is the 70th percentile of what was heard so far, in a 0.5 dB histogram from -80 to 0 dB.
+ */
+class EndingWatch(private val durationSec: Double) {
+    private val histogram = IntArray(160)
+    private val recent = DoubleArray(SMOOTH_SAMPLES)
+    private var heard = 0
+    private var recentCount = 0
+    private var quiet = 0
+    private var last = Double.NaN
+    private var fired = false
+
+    /** One RMS level (linear, 0..1) every [MixConstants.ENDING_SAMPLE_MS]. True once, when the next song should come in now. */
+    fun sample(positionSec: Double, level: Double): Boolean {
+        if (!positionSec.isFinite()) return false
+        if (abs(positionSec - last) > 0.5) {
+            recentCount = 0
+            quiet = 0
+            fired = false
+        }
+        last = positionSec
+        val rms = if (level.isFinite() && level > 0.0) level else 0.0
+        val db = min(0.0, 20.0 * log10(max(rms, 1e-4)))
+        if (db > -60.0) {
+            histogram[min(159, floor((db + 80.0) * 2.0).toInt())]++
+            heard++
+        }
+        recent[recentCount++ % SMOOTH_SAMPLES] = rms
+        val left = durationSec - positionSec
+        if (fired || recentCount < SMOOTH_SAMPLES || heard < MIN_HISTORY ||
+            !(durationSec > MIN_TRACK_SECONDS) || left > WINDOW_SECONDS || left <= 0.5
+        ) {
+            quiet = 0
+            return false
+        }
+        val smoothDb = 20.0 * log10(max(recent.sum() / SMOOTH_SAMPLES, 1e-4))
+        quiet = if (smoothDb < normalDb() - DROP_DB) quiet + 1 else 0
+        fired = quiet >= HOLD_SAMPLES
+        return fired
+    }
+
+    private fun normalDb(): Double {
+        var seen = 0
+        for (bin in histogram.indices) {
+            seen += histogram[bin]
+            if (seen >= heard * 0.7) return -80.0 + (bin + 0.5) * 0.5
+        }
+        return 0.0
+    }
+
+    private companion object {
+        const val WINDOW_SECONDS = 30.0
+        const val MIN_TRACK_SECONDS = 60.0
+        const val DROP_DB = 12.0
+        const val SMOOTH_SAMPLES = 5
+        const val HOLD_SAMPLES = 10
+        const val MIN_HISTORY = 100
+    }
+}
+
+private const val ENDING_FADE_SECONDS = 3.0
+
+/** The quick fade [EndingWatch] asks for, keeping the entry point of the song that is already prepared. */
+fun watchedEndingPlan(plan: TransitionPlan, positionSec: Double, durationSec: Double): TransitionPlan = plan.copy(
+    kind = TransitionKind.Fade,
+    durationSec = max(0.0, min(ENDING_FADE_SECONDS, durationSec - positionSec)),
+    outgoingStartSec = positionSec,
+    bassSwap = false,
+    incomingInitialRate = 1.0,
+    targetPlaybackRate = 1.0,
+    preloadLeadSec = 0.0,
+    outCurvePower = 1.0,
+    inCurvePower = 1.0,
+    rateHoldSec = 0.0,
+    rateRecoverSec = 0.0,
+    outHold = 0.0,
+    watchEnding = false,
+    reason = "watcher",
+)
 
 fun computeTransitionPlan(
     trackA: TrackMixAnalysis?,

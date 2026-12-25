@@ -56,6 +56,11 @@ final class MixContractTests: XCTestCase {
             let defaultSmartDuration: Bool
             let minSmartDurationSeconds: Double
             let maxSmartOutroWindowSeconds: Double
+            let minGridConfidence: Double
+            let beatmatchBars: [Int]
+            let fadeOutMinSeconds: Double
+            let unanalyzedPreloadSeconds: Double
+            let endingSampleMs: Int
         }
 
         struct CamelotCase: Decodable {
@@ -91,6 +96,13 @@ final class MixContractTests: XCTestCase {
             let bpmConfidence: Double?
             let keyConfidence: Double?
             let analyzedAt: Int64?
+            let introBpm: Double?
+            let introDownbeatMs: Int?
+            let introGridConfidence: Double?
+            let outroBpm: Double?
+            let outroDownbeatMs: Int?
+            let outroGridConfidence: Double?
+            let audibleEndMs: Int?
 
             func toModel() -> MixAnalysisResult {
                 MixAnalysisResult(
@@ -103,7 +115,14 @@ final class MixContractTests: XCTestCase {
                     outroStartMs: outroStartMs,
                     introPeakMs: introPeakMs,
                     outroFadeStartMs: outroFadeStartMs,
-                    mixAnalyzedAt: analyzedAt ?? 0
+                    mixAnalyzedAt: analyzedAt ?? 0,
+                    introBpm: introBpm,
+                    introDownbeatMs: introDownbeatMs,
+                    introGridConfidence: introGridConfidence,
+                    outroBpm: outroBpm,
+                    outroDownbeatMs: outroDownbeatMs,
+                    outroGridConfidence: outroGridConfidence,
+                    audibleEndMs: audibleEndMs
                 )
             }
         }
@@ -141,6 +160,9 @@ final class MixContractTests: XCTestCase {
             let compatibilityScore: Double
             let outCurvePower: Double
             let inCurvePower: Double
+            let outHold: Double
+            let watchEnding: Bool
+            let reason: String
         }
 
         struct PlanCase: Decodable {
@@ -163,6 +185,21 @@ final class MixContractTests: XCTestCase {
             let inCurvePower: Double
             let outGain: Double
             let inGain: Double
+        }
+
+        struct EqualPowerHoldCase: Decodable {
+            let progress: Double
+            let outHold: Double
+            let outGain: Double
+            let inGain: Double
+        }
+
+        struct EndingWatchCase: Decodable {
+            let name: String
+            let durationSec: Double
+            let start: Double
+            let levels: [[Double]]
+            let firesAtSample: Int?
         }
 
         struct ShuffleModes: Decodable {
@@ -205,6 +242,8 @@ final class MixContractTests: XCTestCase {
         let smartTransitionPlans: [PlanCase]
         let equalPower: [EqualPowerCase]
         let equalPowerCurved: [EqualPowerCurvedCase]
+        let equalPowerHold: [EqualPowerHoldCase]
+        let endingWatch: [EndingWatchCase]
         let shuffleModes: ShuffleModes
         let transitionSettings: TransitionSettings
     }
@@ -247,6 +286,11 @@ final class MixContractTests: XCTestCase {
         XCTAssertEqual(MixConstants.defaultSmartDuration, f.constants.defaultSmartDuration)
         XCTAssertEqual(MixConstants.minSmartDurationSeconds, f.constants.minSmartDurationSeconds, accuracy: tol)
         XCTAssertEqual(MixConstants.maxSmartOutroWindowSeconds, f.constants.maxSmartOutroWindowSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.minGridConfidence, f.constants.minGridConfidence, accuracy: tol)
+        XCTAssertEqual(MixConstants.beatmatchBars, f.constants.beatmatchBars)
+        XCTAssertEqual(MixConstants.fadeOutMinSeconds, f.constants.fadeOutMinSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.unanalyzedPreloadSeconds, f.constants.unanalyzedPreloadSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.endingSampleMs, f.constants.endingSampleMs)
     }
 
     func testCamelotDistanceAndScoresMatchContract() throws {
@@ -321,6 +365,9 @@ final class MixContractTests: XCTestCase {
             XCTAssertEqual(plan.compatibilityScore, exp.compatibilityScore, accuracy: tol, "\(item.name) compatibilityScore")
             XCTAssertEqual(plan.outCurvePower, exp.outCurvePower, accuracy: tol, "\(item.name) outCurvePower")
             XCTAssertEqual(plan.inCurvePower, exp.inCurvePower, accuracy: tol, "\(item.name) inCurvePower")
+            XCTAssertEqual(plan.outHold, exp.outHold, accuracy: tol, "\(item.name) outHold")
+            XCTAssertEqual(plan.watchEnding, exp.watchEnding, "\(item.name) watchEnding")
+            XCTAssertEqual(plan.reason, exp.reason, "\(item.name) reason")
         }
     }
 
@@ -352,6 +399,34 @@ final class MixContractTests: XCTestCase {
             )
             XCTAssertEqual(gains.outGain, item.outGain, accuracy: tol)
             XCTAssertEqual(gains.inGain, item.inGain, accuracy: tol)
+        }
+    }
+
+    func testHeldGainAndEndingWatchMatchContract() throws {
+        let f = try loadFixture()
+        XCTAssertFalse(f.equalPowerHold.isEmpty)
+        for item in f.equalPowerHold {
+            let gains = MixAnalysis.equalPowerGains(progress: item.progress, outHold: item.outHold)
+            XCTAssertEqual(gains.outGain, item.outGain, accuracy: f.tolerance)
+            XCTAssertEqual(gains.inGain, item.inGain, accuracy: f.tolerance)
+        }
+        XCTAssertFalse(f.endingWatch.isEmpty)
+        for item in f.endingWatch {
+            var watch = EndingWatch(durationSec: item.durationSec)
+            var fired: Int?
+            var i = 0
+            while fired == nil {
+                let t = item.start + Double(i) / 10
+                if t > item.durationSec + 1e-9 { break }
+                var k = 0
+                while k < item.levels.count - 2 && item.levels[k + 1][0] <= t { k += 1 }
+                let from = item.levels[k], to = item.levels[k + 1]
+                let share = min(1, max(0, (t - from[0]) / (to[0] - from[0])))
+                let db = from[1] + (to[1] - from[1]) * share
+                if watch.sample(positionSec: t, level: db <= -80 ? 0 : pow(10, db / 20)) { fired = i }
+                i += 1
+            }
+            XCTAssertEqual(fired, item.firesAtSample, item.name)
         }
     }
 

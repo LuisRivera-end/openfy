@@ -2350,6 +2350,7 @@ class PlaybackService : MediaLibraryService() {
                 plan.bassSwap != priorPlan.bassSwap ||
                 plan.outCurvePower != priorPlan.outCurvePower ||
                 plan.inCurvePower != priorPlan.inCurvePower ||
+                abs(plan.outHold - priorPlan.outHold) > 0.01 ||
                 abs(plan.incomingInitialRate - priorPlan.incomingInitialRate) > 0.002 ||
                 abs(plan.rateHoldSec - priorPlan.rateHoldSec) > 0.25 ||
                 abs(plan.rateRecoverSec - priorPlan.rateRecoverSec) > 0.25
@@ -2401,6 +2402,7 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         standbyEffects.setForceLimiter(true)
@@ -2429,6 +2431,7 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         standbyEffects.setForceLimiter(true)
@@ -2472,6 +2475,7 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         outgoingEffects.setForceLimiter(true)
@@ -2483,6 +2487,7 @@ class PlaybackService : MediaLibraryService() {
                     outCurvePower = plan.outCurvePower,
                     inCurvePower = plan.inCurvePower,
                     bassSwap = plan.bassSwap,
+                    outHold = plan.outHold,
                 )
             )
         }
