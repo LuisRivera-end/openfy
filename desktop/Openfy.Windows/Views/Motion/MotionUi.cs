@@ -525,6 +525,36 @@ internal static class MotionUi
         batch.End();
     }
 
+    public static void SetScale(FrameworkElement element, float scale, int durationMs = 140, bool requireRich = true)
+    {
+        var att = GetOrCreate(element);
+        bool animate = durationMs > 0 && (requireRich ? RichMotion : BaseMotion);
+        var target = new Vector3(scale, scale, 1f);
+        if (!animate)
+        {
+            if (att.Visual != null)
+            {
+                att.Visual.StopAnimation("Scale");
+                att.Visual.Scale = target;
+            }
+            return;
+        }
+
+        var visual = EnsureVisual(element, att, center: true);
+        if (Math.Abs(visual.Scale.X - scale) < 0.005f && Math.Abs(visual.Scale.Y - scale) < 0.005f)
+        {
+            visual.Scale = target;
+            return;
+        }
+
+        var compositor = visual.Compositor;
+        using var ease = scale >= visual.Scale.X ? MotionTokens.EaseStandard(compositor) : MotionTokens.EaseExit(compositor);
+        using var anim = compositor.CreateVector3KeyFrameAnimation();
+        anim.InsertKeyFrame(1f, target, ease);
+        anim.Duration = TimeSpan.FromMilliseconds(durationMs);
+        visual.StartAnimation("Scale", anim);
+    }
+
     public static void SetVisible(FrameworkElement element, bool visible, int durationMs = 180, float slideY = 0f, float scaleFrom = 1f, bool requireRich = true)
     {
         var att = GetOrCreate(element);

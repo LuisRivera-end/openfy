@@ -61,10 +61,20 @@ public sealed partial class MainWindow
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (Ui.IsMinimal) searchOverviewScroll.Margin = new(0);
         else KeepAbovePlayer(searchOverview, searchOverviewScroll);
-        searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? ActivePlayerInset : 0) };
+        searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? ActivePlayerInset : 0) };
+        searchSongRows.Resources["ListViewItemBackgroundPointerOver"] = Ui.Brush("#00000000");
+        searchSongRows.Resources["ListViewItemBackgroundPressed"] = Ui.Brush("#00000000");
+        searchSongRows.Resources["ListViewItemBackgroundSelected"] = Ui.Brush("#00000000");
+        searchSongRows.Resources["ListViewItemBackgroundSelectedPointerOver"] = Ui.Brush("#00000000");
+        searchSongRows.Resources["ListViewItemBackgroundSelectedPressed"] = Ui.Brush("#00000000");
+        searchSongRows.ItemContainerStyle = (Style)XamlReader.Load($$"""
+            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="64"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="{{(Ui.IsMinimal ? 0 : 8)}}"/></Style>
+            """);
         searchSongRows.ItemTemplate = SearchHostTemplate();
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> prepareSearchSong = PrepareSearchSong;
+        ItemClickEventHandler searchSongClick = (_, args) => { if (args.ClickedItem is SongRow clicked) OpenResult(() => model.PlayAsync(clicked, model.Songs.ToArray(), new("song"))); };
         searchSongRows.ContainerContentChanging += prepareSearchSong;
+        searchSongRows.ItemClick += searchSongClick;
         searchSongRows.Header = SearchSongHeading();
         AutomationProperties.SetName(searchSongRows, "Canciones de YouTube Music");
         searchArtistCards = SearchCards("artist"); searchAlbumCards = SearchCards("album"); searchVideoCards = SearchCards("video");
@@ -81,6 +91,7 @@ public sealed partial class MainWindow
         detach.Add(() => {
             MotionUi.Changed -= searchMotionChanged;
             searchSongRows.ContainerContentChanging -= prepareSearchSong;
+            searchSongRows.ItemClick -= searchSongClick;
             searchOverviewScroll.ViewChanged -= overviewScrolled;
             searchSurface.SizeChanged -= surfaceSized;
             searchSelectionPill?.Dispose();
@@ -442,36 +453,103 @@ public sealed partial class MainWindow
     }
     private FrameworkElement SearchSongHeading()
     {
-        var row = new Grid { Height = 38, ColumnSpacing = 12, Margin = new(24, 0, 24, 0) };
+        var row = new Grid
+        {
+            Height = 38,
+            ColumnSpacing = 12,
+            Padding = new(12, 0, 12, 0),
+            Margin = new(0, 0, 0, 4),
+            BorderBrush = Ui.IsMinimal ? frameEdge : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)),
+            BorderThickness = new(0, 0, 0, 1),
+        };
         foreach (var width in new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) }) row.ColumnDefinitions.Add(new() { Width = width });
-        foreach (var (column, label) in new[] { (0, "#"), (2, "Título"), (3, "Álbum"), (4, "Duración") }) { var text = Ui.Muted(label, 12); text.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(text, column); row.Children.Add(text); }
+        foreach (var (column, label) in new[] { (0, "#"), (2, "Título"), (3, "Álbum"), (4, "Duración") }) { var text = Ui.Muted(label, 12); text.VerticalAlignment = VerticalAlignment.Center; if (column == 4) text.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(text, column); row.Children.Add(text); }
         SizeChangedEventHandler sized = (_, args) => { row.ColumnDefinitions[0].Width = new(args.NewSize.Width < 500 ? 0 : 28); row.ColumnDefinitions[3].Width = args.NewSize.Width < 650 ? new(0) : new(1, GridUnitType.Star); foreach (var text in row.Children.OfType<FrameworkElement>()) if (Grid.GetColumn(text) is 0 or 3) text.Visibility = Grid.GetColumn(text) == 0 ? args.NewSize.Width < 500 ? Visibility.Collapsed : Visibility.Visible : args.NewSize.Width < 650 ? Visibility.Collapsed : Visibility.Visible; };
         row.SizeChanged += sized;
         Ui.OnRelease(row, () => row.SizeChanged -= sized);
         return row;
     }
+    private static bool IsWithinElement(DependencyObject? source, DependencyObject stopAt, Func<DependencyObject, bool> predicate)
+    {
+        var current = source;
+        while (current != null && !ReferenceEquals(current, stopAt))
+        {
+            if (predicate(current)) return true;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return false;
+    }
     private FrameworkElement SearchSongRow(SongRow song, bool compact = true, int number = 0)
     {
-        var row = new Grid { ColumnSpacing = 12, Padding = new(8), MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch };
-        if (compact) {
-            var rowBg = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-            row.Background = rowBg; row.CornerRadius = new(8);
-            PointerEventHandler entered = (_, _) => rowBg.Color = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
-            PointerEventHandler exited = (_, _) => rowBg.Color = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-            row.PointerEntered += entered; row.PointerExited += exited;
-            row.PointerCanceled += exited; row.PointerCaptureLost += exited;
-            Ui.OnRelease(row, () => {
-                row.PointerEntered -= entered; row.PointerExited -= exited;
-                row.PointerCanceled -= exited; row.PointerCaptureLost -= exited;
-            });
-        }
-        else
+        var rowBg = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+        var row = new Grid
         {
-            row.Background = Ui.Brush("#00000000");
+            ColumnSpacing = 12,
+            Padding = Ui.IsMinimal ? new(12, 6, 12, 6) : new(12, 8, 12, 8),
+            MinHeight = 64,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = rowBg,
+            CornerRadius = new(Ui.IsMinimal ? 0 : 8),
+        };
+        if (Ui.IsMinimal)
+        {
+            row.BorderBrush = frameEdge;
+            MinimalVisuals.Hairline(row, px => row.BorderThickness = new(0, 0, 0, px));
         }
-        var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto, GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) };
+        var widths = compact
+            ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto, GridLength.Auto }
+            : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) };
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
-        if (!compact) { var index = Ui.Muted(number.ToString(), 12); index.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(index); }
+
+        var activeBar = new Border
+        {
+            Width = Ui.IsMinimal ? 2 : 3,
+            Height = 32,
+            CornerRadius = new(Ui.IsMinimal ? 0 : 1.5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(-10, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+        };
+        AutomationProperties.SetAccessibilityView(activeBar, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        Grid.SetColumnSpan(activeBar, widths.Length);
+        row.Children.Add(activeBar);
+
+        Grid? indexSlot = null;
+        TextBlock? indexText = null;
+        FontIcon? activeIcon = null;
+        Border? activeEq = null;
+        if (!compact)
+        {
+            indexSlot = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            indexText = Ui.Muted(number.ToString(), 12);
+            indexText.VerticalAlignment = VerticalAlignment.Center;
+            activeIcon = new FontIcon
+            {
+                Glyph = "\uE768",
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetAccessibilityView(activeIcon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            activeEq = new Border
+            {
+                Width = 14,
+                Height = 14,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetAccessibilityView(activeEq, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            indexSlot.Children.Add(indexText);
+            indexSlot.Children.Add(activeIcon);
+            indexSlot.Children.Add(activeEq);
+            Grid.SetColumn(indexSlot, 0);
+            row.Children.Add(indexSlot);
+        }
+
         Action play = () => OpenResult(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
         double artRadius = Ui.IsClay ? ClayVisuals.ArtRadius : 5;
         var playIcon = Ui.Icon("play", 18);
@@ -480,7 +558,7 @@ public sealed partial class MainWindow
         playIcon.VerticalAlignment = VerticalAlignment.Center;
         var playOverlay = new Border
         {
-            Background = Ui.Brush("#99000000"),
+            Background = Ui.Brush("#000000B3"),
             CornerRadius = new(artRadius),
             IsHitTestVisible = false,
             Child = playIcon,
@@ -488,62 +566,245 @@ public sealed partial class MainWindow
         var artworkBox = new Grid { Width = 44, Height = 44 };
         artworkBox.Children.Add(CatalogArtworkView(song.Artwork, 44));
         artworkBox.Children.Add(playOverlay);
-        var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = artworkBox; artwork.Padding = new(0); artwork.Width = artwork.Height = 44; ClayVisuals.SetPill(artwork, artRadius); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
-        bool rowHovered = false, artworkHovered = false, rowFocused = false, artworkFocused = false;
-        void UpdatePlayOverlay(bool instant = false) =>
-            MotionUi.SetOpacity(playOverlay, rowHovered || artworkHovered || rowFocused || artworkFocused ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
-        UpdatePlayOverlay(instant: true);
-        PointerEventHandler rowEntered = (_, _) => { rowHovered = true; UpdatePlayOverlay(); };
-        PointerEventHandler rowExited = (_, _) => { rowHovered = false; UpdatePlayOverlay(); };
-        PointerEventHandler artEntered = (_, _) => { artworkHovered = true; UpdatePlayOverlay(); };
-        PointerEventHandler artExited = (_, _) => { artworkHovered = false; UpdatePlayOverlay(); };
-        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdatePlayOverlay(); };
-        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdatePlayOverlay(); };
-        RoutedEventHandler artGotFocus = (_, _) => { artworkFocused = true; UpdatePlayOverlay(); };
-        RoutedEventHandler artLostFocus = (_, _) => { artworkFocused = false; UpdatePlayOverlay(); };
-        row.PointerEntered += rowEntered; row.PointerExited += rowExited;
-        row.PointerCanceled += rowExited; row.PointerCaptureLost += rowExited;
-        row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
-        artwork.PointerEntered += artEntered; artwork.PointerExited += artExited;
-        artwork.PointerCanceled += artExited; artwork.PointerCaptureLost += artExited;
-        artwork.GotFocus += artGotFocus; artwork.LostFocus += artLostFocus;
-        Ui.OnRelease(row, () => {
-            row.PointerEntered -= rowEntered; row.PointerExited -= rowExited;
-            row.PointerCanceled -= rowExited; row.PointerCaptureLost -= rowExited;
-            row.GotFocus -= rowGotFocus; row.LostFocus -= rowLostFocus;
-        });
-        Ui.OnRelease(artwork, () => {
-            artwork.PointerEntered -= artEntered; artwork.PointerExited -= artExited;
-            artwork.PointerCanceled -= artExited; artwork.PointerCaptureLost -= artExited;
-            artwork.GotFocus -= artGotFocus; artwork.LostFocus -= artLostFocus;
-        });
+        var artwork = Ui.Button("", play, "Reproducir " + song.Title);
+        artwork.Content = artworkBox;
+        artwork.Padding = new(0);
+        artwork.Width = artwork.Height = 44;
+        artwork.Background = Ui.Brush("#00000000");
+        foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" })
+            artwork.Resources[key] = Ui.Brush("#00000000");
+        ClayVisuals.SetPill(artwork, artRadius);
+        artwork.BorderThickness = new(0);
+        Grid.SetColumn(artwork, compact ? 0 : 1);
+        row.Children.Add(artwork);
+
+        var titleText = CatalogTruncatedText(song.Title, 14, true);
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
-        var title = Ui.Button(song.Title, play); title.Content = CatalogTruncatedText(song.Title, 14, true); title.MinHeight = 24; title.Padding = new(0); title.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); title.BorderThickness = new(0); title.HorizontalContentAlignment = HorizontalAlignment.Left; title.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var title = Ui.Button(song.Title, play);
+        title.Content = titleText;
+        title.MinHeight = 24;
+        title.Padding = new(0);
+        title.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+        title.BorderThickness = new(0);
+        title.HorizontalContentAlignment = HorizontalAlignment.Left;
+        title.HorizontalAlignment = HorizontalAlignment.Left;
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) title.Resources[key] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-        copy.Children.Add(title); var artist = NewArtistLink(12, Ui.P.TextMuted); artist.Set(song.Artist, ArtistTarget(song)); copy.Children.Add(artist); Grid.SetColumn(copy, compact ? 1 : 2); row.Children.Add(copy);
-        if (!compact) {
-            var album = NewAlbumLink(12, Ui.P.TextMuted); album.Set(song.Album, AlbumTarget(song)); album.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(album, 3); row.Children.Add(album);
-            SizeChangedEventHandler rowSized = (_, args) => { bool small = args.NewSize.Width < 650; album.Visibility = small ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[3].Width = small ? new(0) : new(1, GridUnitType.Star); bool narrow = args.NewSize.Width < 500; row.Children[0].Visibility = narrow ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[0].Width = new(narrow ? 0 : 28); };
+
+        var downloadIndicator = new ContentControl
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Visibility = Visibility.Collapsed,
+        };
+        PrepareDownloadIndicator(downloadIndicator, song);
+
+        var titleLine = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        titleLine.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        titleLine.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(title, 0);
+        Grid.SetColumn(downloadIndicator, 1);
+        titleLine.Children.Add(title);
+        titleLine.Children.Add(downloadIndicator);
+        copy.Children.Add(titleLine);
+
+        var artist = NewArtistLink(12, Ui.P.TextMuted);
+        artist.Set(song.Artist, ArtistTarget(song));
+        copy.Children.Add(artist);
+        Grid.SetColumn(copy, compact ? 1 : 2);
+        row.Children.Add(copy);
+
+        TrackLink? album = null;
+        if (!compact)
+        {
+            album = NewAlbumLink(12, Ui.P.TextMuted);
+            album.Set(song.Album, AlbumTarget(song));
+            album.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(album, 3);
+            row.Children.Add(album);
+            SizeChangedEventHandler rowSized = (_, args) =>
+            {
+                bool small = args.NewSize.Width < 650;
+                album.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
+                row.ColumnDefinitions[3].Width = small ? new(0) : new(1, GridUnitType.Star);
+                bool narrow = args.NewSize.Width < 500;
+                if (indexSlot != null) indexSlot.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+                row.ColumnDefinitions[0].Width = new(narrow ? 0 : 28);
+            };
             row.SizeChanged += rowSized;
             Ui.OnRelease(row, () => row.SizeChanged -= rowSized);
         }
-        var length = Ui.Muted(song.Length, 12); length.VerticalAlignment = VerticalAlignment.Center; length.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(length, compact ? 2 : 4); row.Children.Add(length);
-        var favorite = Ui.IconButton("heart", "Marcar favorito: " + song.Title, () => { }, 36); ToolTipService.SetToolTip(favorite, "Favorito");
+
+        var length = Ui.Muted(song.Length, 12);
+        length.VerticalAlignment = VerticalAlignment.Center;
+        length.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(length, compact ? 2 : 4);
+        row.Children.Add(length);
+
+        var favorite = Ui.IconButton("heart", "Marcar favorito: " + song.Title, () => { }, 36);
+        ToolTipService.SetToolTip(favorite, "Favorito");
         void PaintFavorite()
         {
             bool fav = model.Library.IsFavorite(song.Entry);
             Ui.SetActive(favorite, fav, Ui.IsClay ? ClayVisuals.EffectivePalette(false) : null);
             string label = (fav ? "Quitar de favoritos: " : "Añadir a favoritos: ") + song.Title;
-            AutomationProperties.SetName(favorite, label); ToolTipService.SetToolTip(favorite, label);
+            AutomationProperties.SetName(favorite, label);
+            ToolTipService.SetToolTip(favorite, label);
         }
         PaintFavorite();
         RoutedEventHandler favoriteClick = (_, _) => _ = model.RunAsync(async () => { await model.FavoriteAsync(song); PaintFavorite(); });
         System.ComponentModel.PropertyChangedEventHandler favoriteChanged = (_, args) => { if (args.PropertyName == nameof(model.Library)) PaintFavorite(); };
-        favorite.Click += favoriteClick; model.PropertyChanged += favoriteChanged;
+        favorite.Click += favoriteClick;
+        model.PropertyChanged += favoriteChanged;
         Ui.OnRelease(favorite, () => { favorite.Click -= favoriteClick; model.PropertyChanged -= favoriteChanged; });
-        Grid.SetColumn(favorite, compact ? 3 : 5); row.Children.Add(favorite);
-        var options = Ui.IconButton("more", "Opciones de " + song.Title, () => SongMenu(song, new("song")).ShowAt(row)); Grid.SetColumn(options, compact ? 4 : 6); row.Children.Add(options);
-        row.ContextFlyout = SongMenu(song, new("song")); return row;
+        Grid.SetColumn(favorite, compact ? 3 : 5);
+        row.Children.Add(favorite);
+
+        var options = Ui.IconButton("more", "Opciones de " + song.Title, () => SongMenu(song, new("song")).ShowAt(row));
+        Grid.SetColumn(options, compact ? 4 : 6);
+        row.Children.Add(options);
+
+        bool rowHovered = false, artworkHovered = false, rowFocused = false, artworkFocused = false, rowPressed = false;
+        bool IsCurrent() => model.Current?.Key == song.Key;
+        void PaintRowState(bool instant = false)
+        {
+            bool current = IsCurrent();
+            bool activeHover = rowHovered || artworkHovered;
+            bool showPlay = activeHover || rowFocused || artworkFocused;
+            string accentHex = Ui.IsClay ? ClayVisuals.EffectivePalette(false).Accent : Ui.P.Accent;
+            var accentColor = ArtistThemes.Color(accentHex);
+
+            if (Ui.IsMinimal)
+            {
+                rowBg.Color = rowPressed ? frameSurfacePressed.Color : activeHover ? frameSurfaceHover.Color : Microsoft.UI.Colors.Transparent;
+            }
+            else if (Ui.IsClay)
+            {
+                rowBg.Color = rowPressed
+                    ? ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x20))
+                    : activeHover
+                        ? ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14))
+                        : current
+                            ? ArtistThemes.Color(ThemePalette.WithAlpha(accentHex, 0x1A))
+                            : Microsoft.UI.Colors.Transparent;
+            }
+            else
+            {
+                rowBg.Color = rowPressed
+                    ? ArtistThemes.Color(ThemePalette.WithAlpha(current ? accentHex : Ui.P.Overlay, current ? (byte)0x2C : (byte)0x22))
+                    : activeHover
+                        ? ArtistThemes.Color(ThemePalette.WithAlpha(current ? accentHex : Ui.P.Overlay, current ? (byte)0x22 : (byte)0x16))
+                        : current
+                            ? ArtistThemes.Color(ThemePalette.WithAlpha(accentHex, 0x14))
+                            : Microsoft.UI.Colors.Transparent;
+            }
+
+            activeBar.Background = Ui.Brush(accentHex);
+            activeBar.Visibility = current && (Ui.IsClay || Ui.IsMinimal) ? Visibility.Visible : Visibility.Collapsed;
+
+            titleText.Foreground = Ui.Brush(current ? accentHex : Ui.P.Text);
+            if (Ui.IsMinimal)
+                titleText.FontWeight = current ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            AutomationProperties.SetItemStatus(row, current ? I18n.T("player.nowPlaying") : "");
+
+            if (indexText != null && activeIcon != null && activeEq != null)
+            {
+                indexText.Visibility = current ? Visibility.Collapsed : Visibility.Visible;
+                if (Ui.IsMinimal)
+                {
+                    activeIcon.Visibility = Visibility.Collapsed;
+                    activeEq.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+                    if (current && activeEq.Child == null)
+                    {
+                        var eqGlyph = Ui.Icon("equalizer", 14);
+                        Ui.Tint(eqGlyph, Ui.Brush(accentHex));
+                        activeEq.Child = eqGlyph;
+                    }
+                    else if (activeEq.Child is FrameworkElement eqGlyph) Ui.Tint(eqGlyph, Ui.Brush(accentHex));
+                }
+                else
+                {
+                    bool useAnimatedEq = current && MotionUi.RichMotion;
+                    activeIcon.Foreground = Ui.Brush(accentHex);
+                    activeIcon.Visibility = current && !useAnimatedEq ? Visibility.Visible : Visibility.Collapsed;
+                    activeEq.Visibility = useAnimatedEq ? Visibility.Visible : Visibility.Collapsed;
+                    MotionUi.UpdateEqualizer(activeEq, useAnimatedEq, model.Playing, accentColor);
+                }
+            }
+
+            MotionUi.SetOpacity(playOverlay, showPlay ? 1f : 0f, durationMs: instant ? 0 : 140, requireRich: false);
+            MotionUi.SetScale(playIcon, !showPlay ? (MotionUi.RichMotion ? 0.86f : 1f) : artworkHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
+        }
+        PaintRowState(instant: true);
+
+        bool IsSecondaryControl(DependencyObject? source) => IsWithinElement(source, row, element =>
+            ReferenceEquals(element, favorite)
+            || ReferenceEquals(element, options)
+            || (ReferenceEquals(element, artist) && artist.IsHitTestVisible)
+            || (album != null && ReferenceEquals(element, album) && album.IsHitTestVisible));
+
+        PointerEventHandler rowEntered = (_, _) => { rowHovered = true; PaintRowState(); };
+        PointerEventHandler rowExited = (_, _) => { rowHovered = false; rowPressed = false; PaintRowState(); };
+        PointerEventHandler rowDown = (_, args) =>
+        {
+            if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !args.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+            if (IsSecondaryControl(args.OriginalSource as DependencyObject)) return;
+            rowPressed = true;
+            PaintRowState();
+        };
+        PointerEventHandler rowUp = (_, _) => { if (rowPressed) { rowPressed = false; PaintRowState(); } };
+        PointerEventHandler artEntered = (_, _) => { artworkHovered = true; PaintRowState(); };
+        PointerEventHandler artExited = (_, _) => { artworkHovered = false; PaintRowState(); };
+        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; PaintRowState(); };
+        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; PaintRowState(); };
+        RoutedEventHandler artGotFocus = (_, _) => { artworkFocused = true; PaintRowState(); };
+        RoutedEventHandler artLostFocus = (_, _) => { artworkFocused = false; PaintRowState(); };
+        TappedEventHandler? rowTapped = null;
+        if (compact)
+        {
+            rowTapped = (_, args) =>
+            {
+                if (IsWithinElement(args.OriginalSource as DependencyObject, row, element => element is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)) return;
+                play();
+            };
+            row.Tapped += rowTapped;
+        }
+        System.ComponentModel.PropertyChangedEventHandler playbackChanged = (_, args) =>
+        {
+            if (args.PropertyName is nameof(model.Current) or nameof(model.Playing)) PaintRowState();
+        };
+        Action motionChanged = () => PaintRowState(instant: true);
+
+        row.PointerEntered += rowEntered; row.PointerExited += rowExited;
+        row.PointerCanceled += rowExited; row.PointerCaptureLost += rowExited;
+        row.AddHandler(UIElement.PointerPressedEvent, rowDown, true);
+        row.AddHandler(UIElement.PointerReleasedEvent, rowUp, true);
+        row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
+        artwork.PointerEntered += artEntered; artwork.PointerExited += artExited;
+        artwork.PointerCanceled += artExited; artwork.PointerCaptureLost += artExited;
+        artwork.GotFocus += artGotFocus; artwork.LostFocus += artLostFocus;
+        model.PropertyChanged += playbackChanged;
+        MotionUi.Changed += motionChanged;
+        Ui.OnRelease(row, () =>
+        {
+            row.PointerEntered -= rowEntered; row.PointerExited -= rowExited;
+            row.PointerCanceled -= rowExited; row.PointerCaptureLost -= rowExited;
+            row.RemoveHandler(UIElement.PointerPressedEvent, rowDown);
+            row.RemoveHandler(UIElement.PointerReleasedEvent, rowUp);
+            row.GotFocus -= rowGotFocus; row.LostFocus -= rowLostFocus;
+            if (rowTapped != null) row.Tapped -= rowTapped;
+            model.PropertyChanged -= playbackChanged;
+            MotionUi.Changed -= motionChanged;
+            if (activeEq != null) MotionUi.UpdateEqualizer(activeEq, false, false, default);
+        });
+        Ui.OnRelease(artwork, () =>
+        {
+            artwork.PointerEntered -= artEntered; artwork.PointerExited -= artExited;
+            artwork.PointerCanceled -= artExited; artwork.PointerCaptureLost -= artExited;
+            artwork.GotFocus -= artGotFocus; artwork.LostFocus -= artLostFocus;
+        });
+
+        row.ContextFlyout = SongMenu(song, new("song"));
+        return row;
     }
     private void ObserveSearchScroll(ListViewBase view, string kind)
     {

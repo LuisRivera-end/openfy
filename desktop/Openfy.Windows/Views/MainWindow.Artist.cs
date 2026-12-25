@@ -984,7 +984,7 @@ public sealed partial class MainWindow
         coverPlayIcon.VerticalAlignment = VerticalAlignment.Center;
         var coverPlayOverlay = new Border
         {
-            Background = Ui.Brush("#99000000"),
+            Background = Ui.Brush("#000000B3"),
             CornerRadius = new(6),
             IsHitTestVisible = false,
             Child = coverPlayIcon,
@@ -998,7 +998,21 @@ public sealed partial class MainWindow
         var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var title = CatalogTruncatedText(song.Title, 14, true);
         title.Foreground = Ui.Brush("#FFFFFF");
-        copy.Children.Add(title);
+        var downloadIndicator = new ContentControl
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Visibility = Visibility.Collapsed,
+        };
+        PrepareDownloadIndicator(downloadIndicator, song);
+        var titleLine = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
+        titleLine.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        titleLine.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(title, 0);
+        Grid.SetColumn(downloadIndicator, 1);
+        titleLine.Children.Add(title);
+        titleLine.Children.Add(downloadIndicator);
+        copy.Children.Add(titleLine);
 
         // Editorial metadata: album + duration (never repeating the page's own artist name when sole artist).
         string albumPart = !string.IsNullOrWhiteSpace(song.Album) ? song.Album : "";
@@ -1061,9 +1075,13 @@ public sealed partial class MainWindow
         row.Background = hoverBrush;
         Color surfaceColor = ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Surface);
         PaintArtist(theme => surfaceColor = ArtistThemes.Color(theme.Surface));
-        bool hovered = false, rowFocused = false, playHitFocused = false;
-        void UpdateCoverPlay(bool instant = false) =>
-            MotionUi.SetOpacity(coverPlayOverlay, hovered || rowFocused || playHitFocused ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
+        bool hovered = false, coverHovered = false, rowFocused = false, playHitFocused = false;
+        void UpdateCoverPlay(bool instant = false)
+        {
+            bool show = hovered || coverHovered || rowFocused || playHitFocused;
+            MotionUi.SetOpacity(coverPlayOverlay, show ? 1f : 0f, durationMs: instant ? 0 : 140, requireRich: false);
+            MotionUi.SetScale(coverPlayIcon, !show ? (MotionUi.RichMotion ? 0.86f : 1f) : coverHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
+        }
         UpdateCoverPlay(instant: true);
         PointerEventHandler enter = (_, _) =>
         {
@@ -1074,9 +1092,12 @@ public sealed partial class MainWindow
         PointerEventHandler exit = (_, _) =>
         {
             hovered = false;
+            coverHovered = false;
             hoverBrush.Color = Color.FromArgb(0, 0, 0, 0);
             UpdateCoverPlay();
         };
+        PointerEventHandler coverEnter = (_, _) => { coverHovered = true; UpdateCoverPlay(); };
+        PointerEventHandler coverExit = (_, _) => { coverHovered = false; UpdateCoverPlay(); };
         RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdateCoverPlay(); };
         RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdateCoverPlay(); };
         RoutedEventHandler playHitGotFocus = (_, _) => { playHitFocused = true; UpdateCoverPlay(); };
@@ -1087,12 +1108,14 @@ public sealed partial class MainWindow
         row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
         row.ContextRequested += ctx;
         playHit.GotFocus += playHitGotFocus; playHit.LostFocus += playHitLostFocus;
+        cover.PointerEntered += coverEnter; cover.PointerExited += coverExit; cover.PointerCanceled += coverExit; cover.PointerCaptureLost += coverExit;
         cover.PointerPressed += coverTap;
         Ui.OnRelease(row, () =>
         {
             row.PointerEntered -= enter; row.PointerExited -= exit; row.PointerCanceled -= exit; row.PointerCaptureLost -= exit;
             row.GotFocus -= rowGotFocus; row.LostFocus -= rowLostFocus;
             row.ContextRequested -= ctx;
+            cover.PointerEntered -= coverEnter; cover.PointerExited -= coverExit; cover.PointerCanceled -= coverExit; cover.PointerCaptureLost -= coverExit;
             cover.PointerPressed -= coverTap;
         });
         Ui.OnRelease(playHit, () => { playHit.GotFocus -= playHitGotFocus; playHit.LostFocus -= playHitLostFocus; });
