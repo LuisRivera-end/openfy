@@ -9,6 +9,7 @@ import type { TrackMixAnalysis } from '../../shared/types/music'
 import { dataPaths, getDatabase } from '../database'
 import { assets, tracks } from '../database/schema'
 import { notifyDesktop } from './desktop-events'
+import { fitSectionGrid } from './mix-grid'
 
 export const MIX_SAMPLE_RATE = 22050
 const KEEP_STDERR = 16 * 1024
@@ -18,6 +19,11 @@ const MAX_PCM_BYTES = 256 * 1024 * 1024
 /** After an unexpected failure the whole pass pauses this long. In memory only: a restart retries at once. */
 export const MIX_RETRY_MS = 10 * 60_000
 const FLUSH_EVERY = 25
+
+/** Length of the first and last sections whose beat grid is measured. */
+const GRID_SECONDS = 45
+/** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
+const AUDIBLE_RATIO = 10 ** (-15 / 20)
 
 const MIN_BPM = 65
 const MAX_BPM = 185
@@ -32,7 +38,7 @@ const KEY_CONFIDENCE_CV_SPAN = 0.35
 const KEY_CONFIDENCE_MARGIN_SCALE = 0.15
 
 /** Logical analyzer revision bumped when new fields require background re-analysis via SQLite migration. */
-export const MIX_ANALYZER_VERSION = 3
+export const MIX_ANALYZER_VERSION = 4
 
 const KRUMHANSL_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88] as const
 const KRUMHANSL_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17] as const
@@ -378,7 +384,37 @@ function analyzeIntroOutro(samples: Float32Array, sampleRate: number) {
         : outroEndMs)
   const outroFadeStartMs = Math.max(0, Math.min(outroEndMs, rawOutroFadeMs))
 
-  return { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs }
+  let audibleWin = Math.min(lastActive, numWindows - 1)
+  while (audibleWin >= 0 && smoothRms[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  const audibleEndMs = audibleEnd(Math.round((Math.min(samples.length, (audibleWin + 1) * winSamples) / sampleRate) * 1000), outroFadeStartMs, outroEndMs, durationMs)
+
+  return { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs, audibleEndMs, activeEndMs: outroEndMs }
+}
+
+/** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
+function audibleEnd(rawMs: number, fadeStartMs: number, outroEndMs: number, durationMs: number): number | undefined {
+  const endMs = clamp(rawMs, Math.min(fadeStartMs, outroEndMs), outroEndMs)
+  return endMs >= durationMs * 0.6 ? endMs : undefined
+}
+
+/** Beat grids of the first and last sections. `lead` and `end` are the sounding limits, in samples of each buffer. */
+function sectionGrids(
+  head: Float32Array, lead: number, tail: Float32Array, end: number, tailStartSec: number, sampleRate: number,
+): Pick<TrackMixAnalysis, 'introBpm' | 'introDownbeatMs' | 'introGridConfidence' | 'outroBpm' | 'outroDownbeatMs' | 'outroGridConfidence'> {
+  const length = Math.round(GRID_SECONDS * sampleRate)
+  const measure = (samples: Float32Array, from: number, offsetSec: number, edge: 'start' | 'end') => {
+    // Its own tempo: a song may start and end at different ones.
+    const { bpm } = detectTempoAndOffset(samples, 0, samples.length, computeBufferRms(samples), sampleRate)
+    const grid = fitSectionGrid(samples, sampleRate, bpm, edge)
+    return grid && { ...grid, downbeatMs: Math.round((offsetSec + from / sampleRate + grid.downbeatSec) * 1000) }
+  }
+  const introFrom = clamp(lead, 0, head.length), outroTo = clamp(end, 0, tail.length), outroFrom = Math.max(0, outroTo - length)
+  const intro = measure(head.subarray(introFrom, introFrom + length), introFrom, 0, 'start')
+  const outro = measure(tail.subarray(outroFrom, outroTo), outroFrom, tailStartSec, 'end')
+  return {
+    ...(intro ? { introBpm: intro.bpm, introDownbeatMs: intro.downbeatMs, introGridConfidence: intro.confidence } : {}),
+    ...(outro ? { outroBpm: outro.bpm, outroDownbeatMs: outro.downbeatMs, outroGridConfidence: outro.confidence } : {}),
+  }
 }
 
 function selectCentralSegment(samples: Float32Array, sampleRate: number, windowRms: Float64Array, winSamples: number) {
@@ -823,10 +859,12 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
   const rms = Math.sqrt(sumSq / samples.length)
   if (!Number.isFinite(rms) || rms < 1e-4) return null
 
-  const { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs } = analyzeIntroOutro(samples, sampleRate)
+  const { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs, audibleEndMs, activeEndMs } = analyzeIntroOutro(samples, sampleRate)
   const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, windowRms, winSamples)
   const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate)
   const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const perMs = sampleRate / 1000
+  const grids = sectionGrids(samples, Math.round((introEndMs ?? 0) * perMs), samples, Math.round(activeEndMs * perMs), 0, sampleRate)
 
   return {
     bpm,
@@ -838,6 +876,8 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
     introPeakMs,
     outroFadeStartMs,
     ...(outroStartMs !== undefined ? { outroStartMs } : {}),
+    ...(audibleEndMs !== undefined ? { audibleEndMs } : {}),
+    ...grids,
     analyzedAt: now,
   }
 }
@@ -845,7 +885,10 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
 /** Strips outro boundaries when decoding hit a cap and the true tail was not analyzed. */
 export function finalizeMixAnalysis(analysis: TrackMixAnalysis | null, capped: boolean): TrackMixAnalysis | null {
   if (!analysis || !capped) return analysis
-  const { outroStartMs: _start, outroFadeStartMs: _fade, ...rest } = analysis
+  const {
+    outroStartMs: _start, outroFadeStartMs: _fade, audibleEndMs: _audible,
+    outroBpm: _bpm, outroDownbeatMs: _downbeat, outroGridConfidence: _confidence, ...rest
+  } = analysis
   return rest
 }
 
@@ -966,18 +1009,27 @@ export function analyzeHeadAndTailForMix(
     : outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin]! < energyThreshold ? Math.round(Math.max(tailStartMs, outroMinMs))
       : outroEndMs
 
+  const outroFadeStartMs = clamp(rawOutroFadeMs, 0, outroEndMs)
+  let audibleWin = lastActive
+  while (audibleWin >= 0 && tailSmooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  const audibleEndMs = audibleEnd(tailEndMs(audibleWin), outroFadeStartMs, outroEndMs, durationMs)
+
   // Tempo, beat offset and key from the head unless it is silent.
   const useHead = head.length >= sampleRate * 2 && headRms >= 1e-4
   const samples = useHead ? head : tail
   const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, useHead ? headWindows : tailWindows, winSamples)
   const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate, useHead ? 0 : tailStartMs)
   const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const perMs = sampleRate / 1000
+  const grids = sectionGrids(head, Math.round((introEndMs ?? 0) * perMs), tail, Math.round((outroEndMs - tailStartMs) * perMs), tailStartSec, sampleRate)
   return {
     bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence,
     ...(introEndMs !== undefined ? { introEndMs } : {}),
     introPeakMs,
-    outroFadeStartMs: clamp(rawOutroFadeMs, 0, outroEndMs),
+    outroFadeStartMs,
     ...(outroStartMs !== undefined ? { outroStartMs } : {}),
+    ...(audibleEndMs !== undefined ? { audibleEndMs } : {}),
+    ...grids,
     analyzedAt: now,
   }
 }
@@ -1040,6 +1092,13 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       introPeakMs: analysis.introPeakMs ?? null,
       outroFadeStartMs: analysis.outroFadeStartMs ?? null,
       outroStartMs: analysis.outroStartMs ?? null,
+      audibleEndMs: analysis.audibleEndMs ?? null,
+      introBpm: analysis.introBpm ?? null,
+      introDownbeatMs: analysis.introDownbeatMs ?? null,
+      introGridConfidence: analysis.introGridConfidence ?? null,
+      outroBpm: analysis.outroBpm ?? null,
+      outroDownbeatMs: analysis.outroDownbeatMs ?? null,
+      outroGridConfidence: analysis.outroGridConfidence ?? null,
       mixAnalyzedAt: analysis.analyzedAt,
       mixScanned: 1,
     }).where(eq(tracks.id, id)).run()
@@ -1054,6 +1113,13 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       introPeakMs: null,
       outroFadeStartMs: null,
       outroStartMs: null,
+      audibleEndMs: null,
+      introBpm: null,
+      introDownbeatMs: null,
+      introGridConfidence: null,
+      outroBpm: null,
+      outroDownbeatMs: null,
+      outroGridConfidence: null,
       mixAnalyzedAt: null,
       mixScanned: 2,
     }).where(eq(tracks.id, id)).run()

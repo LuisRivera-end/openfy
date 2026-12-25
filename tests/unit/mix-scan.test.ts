@@ -370,6 +370,7 @@ describe('analyzeAudioFileForMix and persistence', () => {
       ...(row().introPeakMs != null ? { introPeakMs: row().introPeakMs } : {}),
       ...(row().outroFadeStartMs != null ? { outroFadeStartMs: row().outroFadeStartMs } : {}),
       ...(row().outroStartMs != null ? { outroStartMs: row().outroStartMs } : {}),
+      ...(row().audibleEndMs != null ? { audibleEndMs: row().audibleEndMs } : {}),
       analyzedAt: row().mixAnalyzedAt,
     })
     expect(readTracks([id])[0]!.mixAnalysis).toEqual(fromLibrary.mixAnalysis)
@@ -399,6 +400,10 @@ describe('analyzeAudioFileForMix and persistence', () => {
   })
 })
 
+const withoutGrid = {
+  audibleEndMs: null, introBpm: null, introDownbeatMs: null, introGridConfidence: null, outroBpm: null, outroDownbeatMs: null, outroGridConfidence: null,
+}
+
 describe('migration 8, 9 and 11', () => {
   it('adds mix columns to a version 7 library idempotently and preserves rows', () => {
     const before = readLibrary().tracks.map(track => track.id).sort()
@@ -421,7 +426,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     previous.close()
 
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -441,17 +446,17 @@ describe('migration 8, 9 and 11', () => {
     const half = new Database(filename)
     half.pragma('user_version = 7')
     half.close()
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
   })
 
-  it('migrates v8 -> v11 idempotently, adds contour and confidence columns, and resets scanned v8 tracks', () => {
+  it('migrates v8 -> v13 idempotently, adds contour and confidence columns, and resets scanned v8 tracks', () => {
     const allIds = readLibrary().tracks.filter(track => track.original != null).map(track => track.id).sort()
     expect(allIds.length).toBeGreaterThanOrEqual(2)
     const scannedId = allIds[0]!
     const unmeasurableId = allIds[1]!
     const db = getDatabase()
     db.update(tracks).set({
-      bpm: 120, beatOffsetMs: 0, camelot: '8A', bpmConfidence: null, keyConfidence: null, mixAnalyzedAt: 1000, mixScanned: 1,
+      ...withoutGrid, bpm: 120, beatOffsetMs: 0, camelot: '8A', bpmConfidence: null, keyConfidence: null, mixAnalyzedAt: 1000, mixScanned: 1,
     }).where(eq(tracks.id, scannedId)).run()
     db.update(tracks).set({
       bpm: null, beatOffsetMs: null, camelot: null, bpmConfidence: null, keyConfidence: null, mixAnalyzedAt: null, mixScanned: 2,
@@ -469,7 +474,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v8.close()
 
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     const rows = getDatabase().select().from(tracks).all()
     const scannedAfter = rows.find(r => r.id === scannedId)!
     const unmeasurableAfter = rows.find(r => r.id === unmeasurableId)!
@@ -494,13 +499,13 @@ describe('migration 8, 9 and 11', () => {
 
     // Re-running migration on a row that already has contours and confidences keeps mixScanned=1.
     getDatabase().update(tracks).set({
-      mixScanned: 1, introPeakMs: 500, outroFadeStartMs: 3500, bpmConfidence: 0.9, keyConfidence: 0.85,
+      mixScanned: 1, outroGridConfidence: 0.7, introPeakMs: 500, outroFadeStartMs: 3500, bpmConfidence: 0.9, keyConfidence: 0.85,
     }).where(eq(tracks.id, scannedId)).run()
     closeDatabase()
     const halfV8 = new Database(filename)
     halfV8.pragma('user_version = 8')
     halfV8.close()
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
   })
 
@@ -511,7 +516,7 @@ describe('migration 8, 9 and 11', () => {
     const unmeasurableId = allIds[1]!
     const db = getDatabase()
     db.update(tracks).set({
-      bpm: 124, beatOffsetMs: 50, camelot: '9A', introPeakMs: 400, outroFadeStartMs: 3200, mixAnalyzedAt: 2000, mixScanned: 1,
+      bpm: 124, beatOffsetMs: 50, camelot: '9A', introPeakMs: 400, outroFadeStartMs: 3200, ...withoutGrid, mixAnalyzedAt: 2000, mixScanned: 1,
     }).where(eq(tracks.id, scannedId)).run()
     db.update(tracks).set({
       bpm: null, beatOffsetMs: null, camelot: null, introPeakMs: null, outroFadeStartMs: null, mixAnalyzedAt: null, mixScanned: 2,
@@ -527,7 +532,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v10.close()
 
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     const scannedRow = getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!
     const unmeasurableRow = getDatabase().select().from(tracks).where(eq(tracks.id, unmeasurableId)).get()!
     expect(scannedRow.mixScanned).toBe(0)
@@ -551,18 +556,54 @@ describe('migration 8, 9 and 11', () => {
 
     // Once re-scanned with confidences, re-running v11 migration keeps mixScanned=1.
     getDatabase().update(tracks).set({
-      mixScanned: 1, bpmConfidence: 0.92, keyConfidence: 0.81,
+      mixScanned: 1, outroGridConfidence: 0.7, bpmConfidence: 0.92, keyConfidence: 0.81,
     }).where(eq(tracks.id, scannedId)).run()
     closeDatabase()
     const halfV10 = new Database(filename)
     halfV10.pragma('user_version = 10')
     halfV10.close()
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
     expect(readLibrary().tracks.find(t => t.id === scannedId)?.mixAnalysis).toMatchObject({
       bpmConfidence: 0.92,
       keyConfidence: 0.81,
     })
+  })
+})
+
+describe('migration 13', () => {
+  const gridColumns = ['audible_end_ms', 'intro_bpm', 'intro_downbeat_ms', 'intro_grid_confidence', 'outro_bpm', 'outro_downbeat_ms', 'outro_grid_confidence']
+  const grid = { audibleEndMs: 171000, introBpm: 124.37, introDownbeatMs: 21877, introGridConfidence: 0.9, outroBpm: 124.4, outroDownbeatMs: 157413, outroGridConfidence: 0.8 }
+
+  it('adds the grids to a version 11 library, keeps the old analysis and queues it once', () => {
+    const [scannedId, silentId] = readLibrary().tracks.filter(track => track.original != null).map(track => track.id).sort() as [string, string]
+    const row = (id: string) => getDatabase().select().from(tracks).where(eq(tracks.id, id)).get()!
+    getDatabase().update(tracks).set({
+      bpm: 124.4, beatOffsetMs: 50, camelot: '9A', bpmConfidence: 0.9, keyConfidence: 0.8, outroFadeStartMs: 3200, mixAnalyzedAt: 2000, mixScanned: 1,
+    }).where(eq(tracks.id, scannedId)).run()
+    getDatabase().update(tracks).set({ bpm: null, mixAnalyzedAt: null, mixScanned: 2 }).where(eq(tracks.id, silentId)).run()
+    const filename = join(dataPaths().root, 'openfy.sqlite')
+    closeDatabase()
+    const v11 = new Database(filename)
+    v11.exec(gridColumns.map(column => `ALTER TABLE tracks DROP COLUMN ${column};`).join('') + 'PRAGMA user_version = 11;')
+    v11.close()
+
+    expect(librarySchema()).toBe(13)
+    expect(row(scannedId)).toMatchObject({ mixScanned: 0, bpm: 124.4, outroGridConfidence: null })
+    expect(row(silentId).mixScanned).toBe(2)
+    const legacy = readLibrary().tracks.find(track => track.id === scannedId)!.mixAnalysis!
+    expect(legacy).toMatchObject({ bpm: 124.4, outroFadeStartMs: 3200 })
+    expect('outroBpm' in legacy).toBe(false)
+
+    getDatabase().update(tracks).set({ ...grid, mixScanned: 1 }).where(eq(tracks.id, scannedId)).run()
+    closeDatabase()
+    const half = new Database(filename)
+    half.pragma('user_version = 11')
+    half.close()
+    expect(librarySchema()).toBe(13)
+    expect(row(scannedId).mixScanned).toBe(1)
+    expect(readLibrary().tracks.find(track => track.id === scannedId)!.mixAnalysis).toMatchObject(grid)
+    expect(readTracks([scannedId])[0]!.mixAnalysis).toMatchObject(grid)
   })
 })
 

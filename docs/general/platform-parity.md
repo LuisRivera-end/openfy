@@ -22,6 +22,7 @@ La presentación con controles nativos no cuenta como diferencia si las reglas y
 | Análisis de Mixup con datos móviles en la web | Web | No hay ajuste porque el audio lo descarga el PC |
 | Ahorro de datos | Android, iOS, Web | Windows no tiene un estado equivalente |
 | Regreso al tempo original tras AutoMix en un solo paso | iOS | Cambiar `AVPlayer.rate` mientras suena corta el audio. Las demás lo recuperan de forma gradual en 8 s. Ver [Mixup](../system/mixup-automix.md) |
+| Corregir el arranque de una mezcla a tempo | Web, Android | Usan dos reproductores que tardan en sonar. Windows mezcla en un solo flujo e iOS programa el arranque con el reloj del sistema |
 | Fondo de pantalla animado | Android | Usa `WallpaperService`. Ver [Pantalla de bloqueo](../platforms/android/android-lock-screen.md) |
 
 ## Diferencias pendientes
@@ -53,7 +54,8 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Gestos del reproductor en los teléfonos | Arrastrar hacia abajo lo cierra (60) y deslizar la portada cambia de canción (72) |
 | Eliminar una descarga en los teléfonos | Siempre pide confirmación |
 | Vídeo con datos móviles | Se pregunta antes de usarlo |
-| Mixup en streaming | Analiza la siguiente canción en memoria. Un ajuste permite hacerlo con datos móviles |
+| Mixup en streaming | Analiza en memoria la canción que suena y después la siguiente. Un ajuste permite hacerlo con datos móviles |
+| Finales en Mixup | La mezcla termina en el último sonido audible y no corta la última palabra. Solo mezcla a tempo con compases fiables. Una canción sin análisis se vigila en sus últimos 30 s. `mix-contract.json`, `mix-grid-contract.json` |
 | Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |
 
 ## Pruebas de contrato que faltan

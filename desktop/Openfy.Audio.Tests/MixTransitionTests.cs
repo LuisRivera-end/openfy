@@ -108,10 +108,11 @@ public class MixTransitionTests
         double initialRate = 1.0,
         double targetRate = 1.0,
         double outCurvePower = 1.0,
-        double inCurvePower = 1.0)
+        double inCurvePower = 1.0,
+        double outHold = 0.0)
         => new(kind, durationSec, outgoingStartSec, incomingStartSec, bassSwap, initialRate, targetRate, 5.0, 0.8,
             outCurvePower, inCurvePower, kind == "beatmatch" ? durationSec : 0,
-            kind == "beatmatch" ? MixAnalysis.RateRecoverSeconds : 0);
+            kind == "beatmatch" ? MixAnalysis.RateRecoverSeconds : 0, outHold);
 
     private static string CreateTempWav(double frequencyHz, double durationSec, int sampleRate = MixRate, int channels = 2, double amplitude = 0.35)
     {
@@ -348,6 +349,171 @@ public class MixTransitionTests
                 Assert.Equal(rendered[f * 2], rendered[f * 2 + 1]);
         }
         Assert.InRange(deck.ConsumedSourceSeconds, 1.98, 2.02);
+    }
+
+    /// <summary>Renders a beatmatched entry over a silent outgoing deck, so only the incoming song is heard.</summary>
+    private static (float[] Audio, DeckChannel Deck) RenderEntry(float[] incoming, double rate, double seconds, int sourceRate = MixRate,
+        Action<DeckChannel>? each = null)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var silent = new DeckChannel(new FiniteSamplesProvider(new float[(int)(MixRate * 2 * (seconds + 1))], 2, MixRate));
+        var deck = new DeckChannel(new FiniteSamplesProvider(incoming, 2, sourceRate));
+        deck.MarkEof();
+        mixer.SetActiveDeck(silent);
+        mixer.BeginTransition(deck, Plan("beatmatch", durationSec: 4, initialRate: rate));
+        if (each == null) return (RenderFrames(mixer, (int)(seconds * MixRate)), deck);
+        var output = new float[(int)(seconds * 100) * 480 * 2];
+        for (int block = 0; block < output.Length / 960; block++)
+        {
+            RenderFrames(mixer, 480).CopyTo(output, block * 960);
+            each(deck);
+        }
+        return (output, deck);
+    }
+
+    [Theory]
+    [InlineData(0.92, 110, 48000)]
+    [InlineData(0.92, 440, 48000)]
+    [InlineData(1.08, 55, 48000)]
+    [InlineData(1.08, 110, 48000)]
+    [InlineData(1.08, 440, 48000)]
+    [InlineData(1.05, 440, 44100)]
+    [InlineData(1.05, 440, 96000)]
+    public void BeatmatchKeepsThePitchDuringTheMixAndTheReturnToTempo(double rate, double frequency, int sourceRate)
+    {
+        var (audio, _) = RenderEntry(Sine(frequency, 0.4, 26, 2, sourceRate), rate, 21, sourceRate);
+        // Phase of the tone every 250 ms: its slope is the pitch error.
+        const int window = MixRate / 4;
+        double last = double.NaN, worst = 0, largestStep = 0;
+        for (int from = MixRate / 2; from + window <= audio.Length / 2; from += window)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < window; i++)
+            {
+                double angle = 2 * Math.PI * frequency * (from + i) / MixRate, weight = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / window);
+                re += weight * audio[(from + i) * 2] * Math.Cos(angle);
+                im -= weight * audio[(from + i) * 2] * Math.Sin(angle);
+            }
+            double phase = Math.Atan2(im, re);
+            if (!double.IsNaN(last))
+            {
+                double turned = Math.IEEERemainder(phase - last, 2 * Math.PI) / (2 * Math.PI);
+                worst = Math.Max(worst, Math.Abs(1200 * Math.Log2(1 + turned / (0.25 * frequency))));
+            }
+            last = phase;
+            Assert.True(2 * Math.Sqrt(re * re + im * im) / (window * 0.5) > 0.01, $"The tone is gone at {from / (double)MixRate:F2} s");
+        }
+        // A splice out of phase would be heard as a click: a jump larger than the tone itself can make.
+        for (int i = MixRate / 2 + 1; i < audio.Length / 2; i++) largestStep = Math.Max(largestStep, Math.Abs(audio[i * 2] - audio[i * 2 - 2]));
+        Assert.True(worst < 5, $"{worst:F2} cents");
+        Assert.True(largestStep < 1.25 * 0.4 * 2 * Math.PI * frequency / MixRate, $"Step of {largestStep:F4}");
+    }
+
+    [Fact]
+    public void UnityRateIsBitExact()
+    {
+        var random = new Random(3);
+        var source = new float[MixRate * 4];
+        for (int i = 0; i < source.Length; i++) source[i] = (float)(random.NextDouble() - 0.5);
+        var mixer = new DeckMixerProvider(MixRate);
+        mixer.SetActiveDeck(new DeckChannel(new FiniteSamplesProvider(source, 2, MixRate)));
+        var rendered = RenderFrames(mixer, MixRate, 509);
+        Assert.True(rendered.AsSpan().SequenceEqual(source.AsSpan(0, rendered.Length)));
+    }
+
+    [Theory]
+    [InlineData(0.92)]
+    [InlineData(1.08)]
+    public void ChangingTheTempoForAMinuteAllocatesNothing(double rate)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        mixer.SetActiveDeck(new DeckChannel(new FiniteSamplesProvider(DualTone(110, 330, 0.2, 66), 2, MixRate)));
+        mixer.BeginTransition(new DeckChannel(new FiniteSamplesProvider(DualTone(131, 247, 0.2, 72), 2, MixRate)), Plan("beatmatch", durationSec: 64, initialRate: rate));
+        var buf = new byte[480 * 8];
+        for (int i = 0; i < 200; i++) mixer.Read(buf);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 6000; i++) mixer.Read(buf);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(mixer.IsTransitionActive);
+    }
+
+    [Theory]
+    [InlineData(0.93)]
+    [InlineData(1.06)]
+    public void BeatmatchKeepsEveryHitOnceAndInItsPlace(double rate)
+    {
+        // A dry hit every half second over a quiet chord.
+        const double period = 0.5;
+        int frames = 14 * MixRate;
+        var source = new float[frames * 2];
+        var random = new Random(5);
+        for (int i = 0; i < frames; i++)
+        {
+            double t = (double)i / MixRate, since = t % period;
+            double value = 0.03 * (Math.Sin(2 * Math.PI * 130.81 * t) + Math.Sin(2 * Math.PI * 196 * t) + Math.Sin(2 * Math.PI * 261.63 * t))
+                + 0.6 * Math.Exp(-since * 60) * (random.NextDouble() - 0.5) * 2;
+            source[i * 2] = source[i * 2 + 1] = (float)value;
+        }
+        var (audio, _) = RenderEntry(source, rate, 4);
+        // Onsets: 2 ms blocks much louder than the 20 ms before them.
+        const int block = 96;
+        var level = new double[audio.Length / 2 / block];
+        for (int b = 0; b < level.Length; b++) level[b] = Rms(audio, b * block, (b + 1) * block);
+        var hits = new List<double>();
+        for (int b = 260; b < level.Length; b++)
+        {
+            double gain = MixAnalysis.ComputeEqualPowerGains(b * block / (4.0 * MixRate)).InGain;
+            double before = level.AsSpan(b - 10, 10).ToArray().Average();
+            if (level[b] > 0.15 * gain && level[b] > 3 * before) { hits.Add(b * block / (double)MixRate); b += 20; }
+        }
+        var expected = Enumerable.Range(1, 40).Select(k => k * period / rate).Where(t => t > 260.0 * block / MixRate && t < 3.99).ToArray();
+        Assert.True(expected.Length == hits.Count, $"{expected.Length} hits expected, {hits.Count} heard: {string.Join(" ", hits.Select(h => h.ToString("F3")))}");
+        for (int i = 0; i < expected.Length; i++) Assert.InRange((hits[i] - expected[i]) * 1000, -14, 14);
+    }
+
+    [Theory]
+    [InlineData(0.92)]
+    [InlineData(1.08)]
+    public void TheClockStaysNearTheAudioAndNeverGoesBack(double rate)
+    {
+        double last = 0, worst = 0;
+        RenderEntry(DualTone(131, 247, 0.2, 26), rate, 21, each: deck =>
+        {
+            Assert.True(deck.ConsumedSourceSeconds >= last);
+            last = deck.ConsumedSourceSeconds;
+            worst = Math.Max(worst, Math.Abs(deck.ConsumedSourceSeconds - deck.AudibleSourceSeconds));
+        });
+        Assert.InRange(worst * 1000, 1, 13);
+    }
+
+    [Theory]
+    [InlineData(0.92)]
+    [InlineData(1.08)]
+    public void EndOfFileWhileTheTempoIsChangedStaysCleanAndDrains(double rate)
+    {
+        for (int extra = 0; extra < 12; extra++)
+        {
+            double length = 2 + extra * 0.013;
+            var (audio, deck) = RenderEntry(Sine(220, 0.4, length), rate, 3.5);
+            Assert.All(audio, value => Assert.True(float.IsFinite(value) && Math.Abs(value) <= 0.41));
+            Assert.True(deck.IsDrainedEof);
+            Assert.InRange(deck.ConsumedSourceSeconds, length - 0.013, length);
+        }
+    }
+
+    [Fact]
+    public void AFadingRecordingKeepsItsLevelThroughTheFirstHalf()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        mixer.SetActiveDeck(new DeckChannel(new FiniteSamplesProvider(Sine(500, 0.4, 6), 2, MixRate)));
+        mixer.BeginTransition(new DeckChannel(new FiniteSamplesProvider(Sine(1500, 0.4, 6), 2, MixRate)), Plan(durationSec: 4, outHold: 0.5));
+        var audio = RenderFrames(mixer, 4 * MixRate);
+        foreach (double t in new[] { 0.1, 0.45, 0.6, 0.75, 0.9 })
+        {
+            int center = (int)(t * 4 * MixRate);
+            double expected = 0.4 * MixAnalysis.ComputeEqualPowerGains(t, outHold: 0.5).OutGain;
+            Assert.InRange(ToneAmplitude(audio, center - 240, center + 240, 500), expected - 0.01, expected + 0.01);
+        }
     }
 
     [Fact]
@@ -808,10 +974,12 @@ public class MixTransitionTests
     {
         var outgoing = new TransitionTrackInput(
             180.0,
-            new TrackMixAnalysis(120.0, 0.0, "8A", OutroStartMs: 175_000, AnalyzedAt: 1000, OutroFadeStartMs: 155_000));
+            new TrackMixAnalysis(120.0, 0.0, "8A", OutroStartMs: 175_000, AnalyzedAt: 1000, OutroFadeStartMs: 155_000,
+                OutroBpm: 120.0, OutroDownbeatMs: 150_000, OutroGridConfidence: 0.9));
         var incoming = new TransitionTrackInput(
             180.0,
-            new TrackMixAnalysis(124.0, 0.0, "8A", IntroEndMs: 2_000, AnalyzedAt: 1000, IntroPeakMs: 18_000));
+            new TrackMixAnalysis(124.0, 0.0, "8A", IntroEndMs: 2_000, AnalyzedAt: 1000, IntroPeakMs: 18_000,
+                IntroBpm: 124.0, IntroDownbeatMs: 2_000, IntroGridConfidence: 0.9));
 
         var plan = MixAnalysis.ComputeTransitionPlan(outgoing, incoming, new TransitionOptions("automix", 6.0, SmartDuration: true));
         Assert.Equal("beatmatch", plan.Kind);
@@ -840,6 +1008,84 @@ public class MixTransitionTests
             (plan.DurationSec + postRenderSec) * plan.InitialPlaybackRate
             + (plan.TargetPlaybackRate - plan.InitialPlaybackRate) * postRenderSec * postRenderSec / (2 * plan.RateRecoverSec);
         Assert.InRange(deckB.ConsumedSourceSeconds, expectedConsumed - 0.02, expectedConsumed + 0.02);
+    }
+
+    [Theory]
+    [InlineData(-12, 1.0)]
+    [InlineData(0, 1.06)]
+    public void LevelsArriveEveryTenthOfASecondWithoutTheNormalization(double normalizationDb, double rate)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deck = new DeckChannel(new FiniteSamplesProvider(Sine(500, 0.4, 8), 2, MixRate), normalizationDb);
+        mixer.SetActiveDeck(new DeckChannel(new FiniteSamplesProvider(new float[MixRate * 2 * 8], 2, MixRate)));
+        mixer.BeginTransition(deck, Plan("beatmatch", durationSec: 6, initialRate: rate));
+        RenderFrames(mixer, MixRate * 4);
+        var levels = new List<(double At, double Rms)>();
+        while (deck.TryReadLevel(out double at, out double rms)) levels.Add((at, rms));
+        Assert.Equal(40, levels.Count);
+        Assert.All(levels, item => Assert.InRange(item.Rms, 0.27, 0.295));
+        for (int i = 0; i < levels.Count; i++) Assert.InRange(levels[i].At, (i + 1) * 0.1 * rate - 0.015, (i + 1) * 0.1 * rate + 0.015);
+        // Nobody reading must neither block nor allocate: the oldest levels stay and the rest are dropped.
+        RenderFrames(mixer, MixRate);
+        Assert.True(deck.TryReadLevel(out double next, out _));
+        Assert.InRange(next, 4.1 * rate - 0.015, 4.1 * rate + 0.015);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFadingSongWithoutCuesIsMixedBeforeItGoesSilent(bool watched)
+    {
+        const double duration = 90, fadeFrom = 68;
+        var ending = Sine(500, 0.4, duration);
+        for (int i = 0; i < ending.Length; i++) ending[i] *= (float)Math.Pow(Math.Clamp(1 - (i / 2 / (double)MixRate - fadeFrom) / 16, 0, 1), 2);
+        var plan = MixAnalysis.ComputeTransitionPlan(new(duration), new(200), new("automix", 6));
+        Assert.True(plan.WatchEnding);
+        var mixer = new DeckMixerProvider(MixRate);
+        var outgoing = new DeckChannel(new FiniteSamplesProvider(ending, 2, MixRate));
+        var incoming = new DeckChannel(new FiniteSamplesProvider(Sine(900, 0.4, 40), 2, MixRate), 0, 2);
+        outgoing.MarkEof();
+        mixer.SetActiveDeck(outgoing);
+        mixer.ScheduleTransition(outgoing, incoming, plan, 0);
+        var watch = new EndingWatch(duration);
+        int blocks = 0, quiet = 0, longest = 0;
+        for (; blocks < 960; blocks++)
+        {
+            var audio = RenderFrames(mixer, MixRate / 10);
+            while (outgoing.TryReadLevel(out double at, out double rms))
+                if (watched && watch.Sample(at, rms) && !mixer.HasStarted(incoming))
+                    Assert.True(mixer.TryStartScheduledNow(MixAnalysis.WatchedEndingPlan(plan, outgoing.ConsumedSourceSeconds, duration)));
+            quiet = Rms(audio, 0, audio.Length / 2) < 0.4 / Math.Sqrt(2) * 0.1 ? quiet + 1 : 0;
+            longest = Math.Max(longest, quiet);
+        }
+        if (watched) Assert.True(longest < 20, $"{longest / 10.0} s below -20 dB");
+        else Assert.True(longest >= 20, "The case must be silent without the watcher.");
+    }
+
+    [Fact]
+    public async Task StartPreparedNowOnlyMovesTheSongThatIsStillWaiting()
+    {
+        string pathA = CreateTempWav(440, 8.0), pathB = CreateTempWav(660, 6.0);
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+            var started = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.TransitionStarted += g => started.TrySetResult(g);
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(durationSec: 1, outgoingStartSec: 7);
+            Assert.False(engine.StartPreparedNow(2, plan));
+            await engine.PrepareNextAsync(pathB, false, 0, 0, 2, plan);
+            Assert.False(engine.StartPreparedNow(3, plan));
+            double now = engine.Position;
+            Assert.True(engine.StartPreparedNow(2, MixAnalysis.WatchedEndingPlan(plan, now, engine.Duration)));
+            Assert.Equal(2, await started.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.False(engine.StartPreparedNow(2, plan));
+            Assert.InRange(engine.Position, 0, 2.5);
+            Assert.InRange(engine.TransitionLateSeconds, 0, 0.25);
+        }
+        finally { File.Delete(pathA); File.Delete(pathB); }
     }
 
     [Theory]

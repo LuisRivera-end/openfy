@@ -64,6 +64,16 @@ const stored = <T>(page: Page, key: string) => page.evaluate(k => new Promise<T 
   }
 }), key)
 
+const playbackEvents = (page: Page) => page.evaluate(() => new Promise<{ type: string; detail?: string }[]>((resolve, reject) => {
+  const req = indexedDB.open('openfy')
+  req.onerror = () => reject(req.error)
+  req.onsuccess = () => {
+    const get = req.result.transaction('events').objectStore('events').getAll()
+    get.onsuccess = () => { resolve(get.result); req.result.close() }
+    get.onerror = () => reject(get.error)
+  }
+}))
+
 async function shuffleControl(page: Page, info: TestInfo) {
   if (!isPhone(info)) return page.locator('.player-bar').getByRole('button', { name: /^Aleatorio:/ })
   const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
@@ -242,9 +252,9 @@ test('executes AutoMix/crossfade transition cleanly across dual decks without er
 
   // Seek just ahead of outgoingStartSec (14 s) so preload finishes and crossfade triggers naturally.
   await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
-    a.currentTime = 13
+    a.currentTime = 9
   })
-  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(13)
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(9)
 
   await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 15000 })
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
@@ -280,7 +290,7 @@ test('aborts active beatmatch crossfade mid-transition, pausing standby and rest
             return { ...t, mixAnalysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroStartMs: 14000, analyzedAt: 1 } }
           }
           if (t.id === tracks[1]!.id) {
-            return { ...t, mixAnalysis: { bpm: 126, beatOffsetMs: 0, camelot: '8A', introEndMs: 0, analyzedAt: 1 } }
+            return { ...t, mixAnalysis: { bpm: 126, beatOffsetMs: 0, camelot: '8A', introBpm: 126, introDownbeatMs: 0, introGridConfidence: 0.9, introEndMs: 0, analyzedAt: 1 } }
           }
           return t
         }),
@@ -415,10 +425,10 @@ test('holds beatmatch rate through overlap and recovers linearly after outgoing 
         ...body,
         tracks: body.tracks.map(t => {
           if (t.id === tracks[0]!.id) {
-            return { ...t, albumId: 'album-a', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroStartMs: 18000, analyzedAt: 1 } }
+            return { ...t, albumId: 'album-a', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroBpm: 120, outroDownbeatMs: 0, outroGridConfidence: 0.9, outroStartMs: 18000, analyzedAt: 1 } }
           }
           if (t.id === tracks[1]!.id) {
-            return { ...t, albumId: 'album-b', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 126, beatOffsetMs: 0, camelot: '8A', introEndMs: 0, analyzedAt: 1 } }
+            return { ...t, albumId: 'album-b', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 126, beatOffsetMs: 0, camelot: '8A', introBpm: 126, introDownbeatMs: 0, introGridConfidence: 0.9, introEndMs: 0, analyzedAt: 1 } }
           }
           return t
         }),
@@ -435,7 +445,7 @@ test('holds beatmatch rate through overlap and recovers linearly after outgoing 
       customPresets: [],
       normalize: false,
       transitionMode: 'automix',
-      crossfadeSeconds: 2,
+      crossfadeSeconds: 4,
       smartDuration: false,
     },
     playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false },
@@ -446,20 +456,28 @@ test('holds beatmatch rate through overlap and recovers linearly after outgoing 
   await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
 
   await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
-    a.currentTime = 17
+    a.currentTime = 13
   })
 
-  // Transition starts: incoming deck holds initialPlaybackRate (~120/126 = 0.9524) during the 2 s overlap.
+  // Transition starts: incoming deck holds initialPlaybackRate (~120/126 = 0.9524) during the 4 s overlap, give or take the 2 % that aligns both decks.
   await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 15000 })
   const rateDuringOverlap = await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.playbackRate)
-  expect(rateDuringOverlap).toBeLessThan(0.97)
+  expect(rateDuringOverlap).toBeLessThan(0.98)
   expect(rateDuringOverlap).toBeGreaterThan(0.93)
 
-  // Wait for the 2 s overlap to finish (outgoing deck retired, mixActive becomes false).
+  // Wait for the 4 s overlap to finish (outgoing deck retired, mixActive becomes false).
   const webAudio = await page.evaluate(() => typeof AudioContext !== 'undefined')
   if (webAudio) {
     await expect.poll(() => page.evaluate(() => (globalThis as Record<string, () => { mixActive: boolean; activeDeck: string }>).__openfyAudioGraph()), { timeout: 10000 })
       .toMatchObject({ mixActive: false, activeDeck: 'b' })
+  }
+
+  // Both decks were measured after the first quarter and ended on the beat.
+  const events = await playbackEvents(page)
+  expect(events.find(event => event.type === 'mix-transition')?.detail).toMatch(/^kind=beatmatch reason=beat /)
+  if (webAudio) {
+    const align = events.find(event => event.type === 'mix-align')?.detail
+    expect(Math.abs(Number.parseInt(align ?? '', 10))).toBeLessThanOrEqual(40)
   }
 
   // M1: immediately after outgoing finishes, recovery ramp (8 s) is still in progress (rate < 0.99).
@@ -650,4 +668,46 @@ test('advances queue cleanly if standby play() rejects after concurrent error in
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
+})
+
+test('brings the next song in when a song without cues goes quiet before its end', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  const title = 'Mezcla final callado', path = join(directory, `${title}.m4a`)
+  generateAudio(path, { duration: 70, format: 'aac', frequency: 300, quietAfter: 50 })
+  expect((await request.post(`/api/imports?filename=${encodeURIComponent(`${title}.m4a`)}`, {
+    data: await readFile(path), headers: { 'Content-Type': 'application/octet-stream' },
+  })).status()).toBe(202)
+  const find = async () => ((await (await request.get('/api/library')).json()) as Library).tracks.find(t => t.title === title)
+  await expect.poll(async () => !!(await find())).toBe(true)
+  const quiet = (await find())!
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch()
+    const body = await response.json() as Library
+    await route.fulfill({ response, json: { ...body, tracks: body.tracks.map(t => ({ ...t, mixAnalysis: null })) } })
+  })
+
+  await page.goto('/library')
+  await expect(importButton(page)).toBeEnabled()
+  test.skip(await page.evaluate(() => typeof AudioContext === 'undefined'), 'Needs Web Audio to hear the level')
+  const queue = [quiet, tracks[1]!].map((track, i) => ({ source: 'local', trackId: track.id, queueId: `mix-quiet-${i}` }))
+  await seed(page, {
+    'audio-effects': {
+      equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 },
+      customPresets: [], normalize: false, transitionMode: 'automix', crossfadeSeconds: 6, smartDuration: true,
+    },
+    playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0.5, repeat: 'off', shuffle: false },
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).first().click()
+  const engine = page.getByTestId('audio-engine')
+  await expect.poll(() => engine.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+  await engine.evaluate((a: HTMLAudioElement) => { a.currentTime = 36 })
+
+  // Turning the volume down is not an ending: the song keeps playing until it is really quiet, at 50 s.
+  await expect.poll(() => engine.evaluate((a: HTMLAudioElement) => a.currentTime), { timeout: 20_000 }).toBeGreaterThan(47)
+  await engine.evaluate((a: HTMLAudioElement) => { a.volume = 0.05 })
+  await expect.poll(() => engine.evaluate((a: HTMLAudioElement) => a.currentTime), { timeout: 10_000 }).toBeGreaterThan(49.7)
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(title)
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 6000 })
+  expect((await playbackEvents(page)).find(event => event.type === 'mix-transition')?.detail).toMatch(/^kind=fade reason=watcher durationSec=3 /)
 })

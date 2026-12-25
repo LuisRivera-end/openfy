@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALIGN_GIVE_UP_SECONDS,
+  BEATMATCH_BARS,
   BEATMATCH_MAX_DIFF,
   DEFAULT_CROSSFADE_SECONDS,
   DEFAULT_SMART_DURATION,
   DEFAULT_TRANSITION_MODE,
+  ENDING_SAMPLE_MS,
+  EndingWatch,
+  FADE_OUT_MIN_SECONDS,
   GAPLESS_PRELOAD_SECONDS,
   MAX_CROSSFADE_SECONDS,
   MAX_SMART_OUTRO_WINDOW_SECONDS,
   MIN_BPM_CONFIDENCE,
   MIN_CROSSFADE_SECONDS,
+  MIN_GRID_CONFIDENCE,
   MIN_KEY_CONFIDENCE,
   MIN_SMART_DURATION_SECONDS,
   PRELOAD_LEAD_SECONDS,
   RATE_RECOVER_SECONDS,
+  UNANALYZED_PRELOAD_SECONDS,
+  alignmentRate,
   bpmCompatibilityScore,
   bpmMatch,
   camelotCompatibilityScore,
@@ -20,6 +28,7 @@ import {
   computeTransitionPlan,
   equalPowerGains,
   isAlbumContinuation,
+  mixLogText,
   nextShuffleMode,
   normalizeShuffleMode,
   parseCamelot,
@@ -27,11 +36,29 @@ import {
   sanitizeSmartDuration,
   sanitizeTransitionMode,
   shouldAnalyzeStream,
-  snapOutgoingStartToBeat,
   trackCompatibilityScore,
+  watchedEndingPlan,
 } from '../../shared/utils/mix-analysis'
 import type { ShuffleMode, TransitionMode } from '../../shared/types/music'
 import fixture from '../fixtures/mix-contract.json'
+
+describe('beatmatched endings', () => {
+  it('never drops the outgoing song before its audible end, wherever the bar falls', () => {
+    const base = { bpm: 137, beatOffsetMs: 0, camelot: '4A', bpmConfidence: 0.9, keyConfidence: 0.9, analyzedAt: 1 }
+    for (let shift = 0; shift < 1752; shift += 73) {
+      const plan = computeTransitionPlan(
+        { durationSec: 200, analysis: { ...base, outroFadeStartMs: 198300, audibleEndMs: 198900, outroBpm: 137, outroDownbeatMs: 170000 + shift, outroGridConfidence: 0.8 } },
+        { durationSec: 180, analysis: { ...base, introBpm: 137, introDownbeatMs: 300, introGridConfidence: 0.8 } },
+        { mode: 'automix', crossfadeSeconds: 6, smartDuration: true },
+      )
+      expect(plan.kind).toBe('beatmatch')
+      expect(plan.outgoingStartSec + plan.durationSec).toBeCloseTo(198.9, 6)
+      // The hold is exactly the time added to a whole number of bars.
+      const planned = plan.durationSec * (1 - plan.outHold) / (240 / 137)
+      expect(planned).toBeCloseTo(Math.round(planned), 6)
+    }
+  })
+})
 
 describe('shared mix-analysis contract', () => {
   it.each(fixture.streamAnalysis)('streaming analysis: $mode on $network', ({ analyze, ...options }) => {
@@ -52,6 +79,11 @@ describe('shared mix-analysis contract', () => {
     expect(MIN_KEY_CONFIDENCE).toBe(fixture.constants.minKeyConfidence)
     expect(RATE_RECOVER_SECONDS).toBe(fixture.constants.rateRecoverSeconds)
     expect(GAPLESS_PRELOAD_SECONDS).toBe(fixture.constants.gaplessPreloadSeconds)
+    expect(MIN_GRID_CONFIDENCE).toBe(fixture.constants.minGridConfidence)
+    expect([...BEATMATCH_BARS]).toEqual(fixture.constants.beatmatchBars)
+    expect(FADE_OUT_MIN_SECONDS).toBe(fixture.constants.fadeOutMinSeconds)
+    expect(UNANALYZED_PRELOAD_SECONDS).toBe(fixture.constants.unanalyzedPreloadSeconds)
+    expect(ENDING_SAMPLE_MS).toBe(fixture.constants.endingSampleMs)
   })
 
   it('computes Camelot distances and compatibility scores matching the fixture', () => {
@@ -100,6 +132,9 @@ describe('shared mix-analysis contract', () => {
       expect(plan.inCurvePower, c.name).toBeCloseTo(c.expected.inCurvePower, 9)
       expect(plan.rateHoldSec, c.name).toBeCloseTo(c.expected.rateHoldSec, 9)
       expect(plan.rateRecoverSec, c.name).toBeCloseTo(c.expected.rateRecoverSec, 9)
+      expect(plan.outHold, c.name).toBe(c.expected.outHold)
+      expect(plan.watchEnding, c.name).toBe(c.expected.watchEnding)
+      expect(plan.reason, c.name).toBe(c.expected.reason)
     }
   })
 
@@ -124,6 +159,9 @@ describe('shared mix-analysis contract', () => {
       expect(plan.inCurvePower, c.name).toBeCloseTo(c.expected.inCurvePower, 9)
       expect(plan.rateHoldSec, c.name).toBeCloseTo(c.expected.rateHoldSec, 9)
       expect(plan.rateRecoverSec, c.name).toBeCloseTo(c.expected.rateRecoverSec, 9)
+      expect(plan.outHold, c.name).toBe(c.expected.outHold)
+      expect(plan.watchEnding, c.name).toBe(c.expected.watchEnding)
+      expect(plan.reason, c.name).toBe(c.expected.reason)
     }
   })
 
@@ -174,13 +212,13 @@ describe('shared mix-analysis contract', () => {
       { bpm: 120, beatOffsetMs: 0, camelot: '8A', analyzedAt: 1 },
     )).toBeCloseTo(0.55 * 1 + 0.45 * 0.5, 9)
 
-    // Early outro within valid window [65%, baseOut] when tail > 1.5 * durationSec
+    // A long silence after the music: the mix ends where the music does, not inside the silence
     const earlyCue = computeTransitionPlan(
       { durationSec: 200, analysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroStartMs: 175000, analyzedAt: 1 } },
       { durationSec: 180, analysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', introEndMs: 25000, analyzedAt: 1 } },
       { mode: 'automix', crossfadeSeconds: 8 },
     )
-    expect(earlyCue.outgoingStartSec).toBe(175)
+    expect(earlyCue.outgoingStartSec).toBe(167)
     expect(earlyCue.durationSec).toBe(8)
     // introEndMs > 20s is ignored -> 0
     expect(earlyCue.incomingStartSec).toBe(0)
@@ -267,19 +305,77 @@ describe('shared mix-analysis contract', () => {
     )).toBe(false)
   })
 
-  it('snaps outgoing start backwards to the beat grid with snapOutgoingStartToBeat', () => {
-    const analysis120 = { bpm: 120, beatOffsetMs: 100, camelot: '8A', analyzedAt: 1 }
-    // Beat grid: 0.1, 0.6, 1.1, ..., 189.6, 190.1
-    expect(snapOutgoingStartToBeat(190, analysis120)).toBeCloseTo(189.6, 9)
-    // Already on a beat -> stays on that beat (no backwards jump)
-    expect(snapOutgoingStartToBeat(189.6, analysis120)).toBeCloseTo(189.6, 9)
-    // When previous beat would be < 0, advances to first non-negative beat
-    expect(snapOutgoingStartToBeat(0.05, analysis120)).toBeCloseTo(0.1, 9)
-
-    // Unreliable or missing analysis returns input unchanged
-    expect(snapOutgoingStartToBeat(190, null)).toBe(190)
-    expect(snapOutgoingStartToBeat(190, { bpm: 120, beatOffsetMs: 100, camelot: '8A', bpmConfidence: 0.2, analyzedAt: 1 })).toBe(190)
-    expect(snapOutgoingStartToBeat(190, { bpm: 0, beatOffsetMs: 100, camelot: '8A', analyzedAt: 1 })).toBe(190)
-    expect(snapOutgoingStartToBeat(Number.NaN, analysis120)).toBeNaN()
+  it('keeps every plan inside the audible part and on the bar (properties, not fixture values)', () => {
+    let beats = 0
+    for (const c of [...fixture.transitionPlans, ...fixture.smartTransitionPlans]) {
+      const plan = c.expected
+      if (plan.kind === 'none') continue
+      const analysis = c.outgoing.analysis as { audibleEndMs?: number; outroStartMs?: number; outroFadeStartMs?: number; outroBpm?: number; outroDownbeatMs?: number } | null
+      const into = c.incoming.analysis as { introBpm?: number; introDownbeatMs?: number } | null
+      const end = (analysis?.audibleEndMs ?? analysis?.outroStartMs ?? c.outgoing.durationSec * 1000) / 1000
+      expect(plan.outgoingStartSec + plan.durationSec, c.name).toBeLessThanOrEqual(end + 1e-9)
+      const bar = plan.kind === 'beatmatch' ? 240 / analysis!.outroBpm! : 0
+      if (analysis?.outroFadeStartMs !== undefined && end - analysis.outroFadeStartMs / 1000 > 2) {
+        expect(plan.outgoingStartSec, c.name).toBeLessThanOrEqual(analysis.outroFadeStartMs / 1000 + 1e-9)
+        expect(plan.outHold, c.name).toBe(0.5)
+        expect(analysis.outroFadeStartMs / 1000 - plan.outgoingStartSec, c.name).toBeLessThanOrEqual(plan.durationSec + bar)
+      }
+      if (!bar) { expect(plan.initialPlaybackRate, c.name).toBe(1); continue }
+      beats++
+      const inBar = 240 / into!.introBpm!
+      const outBars = (plan.outgoingStartSec - analysis!.outroDownbeatMs! / 1000) / bar
+      const inBars = (plan.incomingStartSec - into!.introDownbeatMs! / 1000) / inBar
+      expect(Math.abs(outBars - Math.round(outBars)), c.name).toBeLessThan(1e-6)
+      expect(Math.abs(inBars - Math.round(inBars)), c.name).toBeLessThan(1e-6)
+      // 2, 4 or 8 bars, plus whatever the start was brought forward: always less than one bar.
+      const bars = plan.durationSec / bar
+      expect([2, 4, 8].some(count => bars > count - 1e-6 && bars < count + 1), `${c.name}: ${bars}`).toBe(true)
+    }
+    expect(beats).toBeGreaterThan(12)
   })
+
+  it('holds the outgoing level through the first half when its recording already fades', () => {
+    for (const point of fixture.equalPowerHold) {
+      const gains = equalPowerGains(point.progress, 1, 1, point.outHold)
+      expect(gains.outGain).toBeCloseTo(point.outGain, 9)
+      expect(gains.inGain).toBeCloseTo(point.inGain, 9)
+      if (point.progress <= 0.5) expect(gains.outGain).toBe(1)
+    }
+    expect(equalPowerGains(0.5, 1, 1, Number.NaN)).toEqual(equalPowerGains(0.5))
+  })
+
+  it.each(fixture.endingWatch)('ending watch: $name', c => {
+    const watch = new EndingWatch(c.durationSec)
+    const fired: number[] = []
+    for (let i = 0; c.start + i / 10 <= c.durationSec + 1e-9; i++) {
+      const t = c.start + i / 10
+      const k = Math.max(0, c.levels.slice(0, -1).findLastIndex(([at]) => at! <= t))
+      const [t0, d0] = c.levels[k]!, [t1, d1] = c.levels[k + 1]!
+      const db = d0! + (d1! - d0!) * Math.min(1, Math.max(0, (t - t0!) / (t1! - t0!)))
+      if (watch.sample(t, db <= -80 ? 0 : 10 ** (db / 20))) fired.push(i)
+    }
+    expect(fired).toEqual(c.firesAtSample === null ? [] : [c.firesAtSample])
+  })
+
+  it('writes a log line with numbers and no song data', () => {
+    const analysis = { bpm: 120, beatOffsetMs: 0, camelot: '8A', analyzedAt: 1, outroBpm: 121.456, outroGridConfidence: 0.7 }
+    const plan = computeTransitionPlan({ durationSec: 180, analysis }, { durationSec: 200 }, { mode: 'automix', crossfadeSeconds: 6, smartDuration: true })
+    const line = mixLogText(plan, analysis, null, 0.0123, 0.1)
+    expect(line).toMatch(/^kind=\S+ reason=\S+ durationSec=[\d.]+ lateMs=12.3 outgoingLevelDb=-20 rate=1 outgoingBpm=121.46 incomingBpm=- outgoingConfidence=0.7 incomingConfidence=-$/)
+  })
+
+  it('corrects a small start error and leaves the rest alone', () => {
+    expect(ALIGN_GIVE_UP_SECONDS).toBe(fixture.alignment.giveUpSeconds)
+    for (const { offsetSec, rate } of fixture.alignment.rates) expect(alignmentRate(offsetSec)).toBeCloseTo(rate, 9)
+    expect(alignmentRate(Number.NaN)).toBe(1)
+  })
+
+  it('brings the prepared song in with a short fade that never outlasts the outgoing one', () => {
+    const plan = computeTransitionPlan({ durationSec: 200 }, { durationSec: 180, analysis: null }, { mode: 'automix', crossfadeSeconds: 6, smartDuration: true })
+    expect(plan.watchEnding).toBe(true)
+    expect(plan.outgoingStartSec - plan.preloadLeadSec).toBeCloseTo(165, 9)
+    expect(watchedEndingPlan(plan, 190, 200)).toMatchObject({ kind: 'fade', durationSec: 3, outgoingStartSec: 190, incomingStartSec: plan.incomingStartSec, initialPlaybackRate: 1, reason: 'watcher', watchEnding: false })
+    expect(watchedEndingPlan(plan, 198.5, 200).durationSec).toBeCloseTo(1.5, 9)
+  })
+
 })

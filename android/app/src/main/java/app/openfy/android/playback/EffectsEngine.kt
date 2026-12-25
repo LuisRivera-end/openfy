@@ -22,6 +22,7 @@ data class MixTransitionSpec(
     val outCurvePower: Double = 1.0,
     val inCurvePower: Double = 1.0,
     val bassSwap: Boolean = false,
+    val outHold: Double = 0.0,
 ) {
     companion object {
         val NONE = MixTransitionSpec(MixTransitionRole.None, 0.0)
@@ -93,6 +94,7 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
     private var activeRole = MixTransitionRole.None
     private var activeOutCurvePower = 1.0
     private var activeInCurvePower = 1.0
+    private var activeOutHold = 0.0
     private var activeBassSwap = false
     private var transitionElapsedFrames = 0L
     private var transitionTotalFrames = 0L
@@ -200,6 +202,7 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
         activeRole = spec.role
         activeOutCurvePower = if (spec.outCurvePower.isFinite()) spec.outCurvePower.coerceIn(0.5, 2.0) else 1.0
         activeInCurvePower = if (spec.inCurvePower.isFinite()) spec.inCurvePower.coerceIn(0.5, 2.0) else 1.0
+        activeOutHold = if (spec.outHold.isFinite()) spec.outHold.coerceIn(0.0, 0.9) else 0.0
         activeBassSwap = spec.bassSwap
         transitionTotalFrames = max(1L, jsRound(cleanDuration * sampleRate).toLong())
         transitionElapsedFrames = 0L
@@ -320,7 +323,7 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
                         (transitionElapsedFrames.toDouble() / transitionTotalFrames.toDouble()).coerceIn(0.0, 1.0)
                     } else 1.0
                     mixGain = if (activeRole == MixTransitionRole.Outgoing) {
-                        equalPowerOutGain(progress, activeOutCurvePower)
+                        equalPowerOutGain(progress, activeOutCurvePower, activeOutHold)
                     } else {
                         equalPowerInGain(progress, activeInCurvePower)
                     }

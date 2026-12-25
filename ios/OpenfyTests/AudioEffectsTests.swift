@@ -29,7 +29,7 @@ final class AudioEffectsTests: XCTestCase {
         let track = Track(videoId: "test", title: "Song", artists: [], album: nil, artwork: nil,
                           duration: 0.1, source: "local")
         let effects = AudioEffects.shared
-        effects.attach(to: item, track: track, automix: true)
+        effects.attach(to: item, track: track, mixes: true)
         await effects.preparation(for: item)?.value
         let mix = try XCTUnwrap(item.audioMix)
         effects.setBass(-12, on: item)

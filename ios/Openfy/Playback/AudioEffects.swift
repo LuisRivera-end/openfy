@@ -57,13 +57,14 @@ final class AudioEffects {
         var measurement: Loudness?
         var tap: AudioEffectsTap?
         var bassDb: Float?
-        let automix: Bool
+        /// Transitions are on: the tap measures the ending and swaps the bass.
+        let mixes: Bool
         var preparation: Task<Void, Never>?
-        var attemptedAutomixTap = false
+        var attemptedMixTap = false
         var removal: Task<Void, Never>?
 
-        init(_ item: AVPlayerItem, _ track: Track, automix: Bool) {
-            self.automix = automix
+        init(_ item: AVPlayerItem, _ track: Track, mixes: Bool) {
+            self.mixes = mixes
             self.item = item
             self.track = track
         }
@@ -99,9 +100,9 @@ final class AudioEffects {
         }
     }
 
-    func attach(to item: AVPlayerItem, track: Track, automix: Bool) {
+    func attach(to item: AVPlayerItem, track: Track, mixes: Bool) {
         decks.removeAll { $0.item == nil || $0.item === item }
-        let deck = Deck(item, track, automix: automix)
+        let deck = Deck(item, track, mixes: mixes)
         decks.append(deck)
         if !track.isLocal { deck.measurement = streams[track.videoId] }
         update(deck)
@@ -113,12 +114,18 @@ final class AudioEffects {
 
     func supportsBassSwap(_ item: AVPlayerItem?) -> Bool {
         guard let item else { return false }
-        return decks.contains { $0.item === item && $0.automix && $0.tap != nil }
+        return decks.contains { $0.item === item && $0.mixes && $0.tap != nil }
+    }
+
+    /// Levels of the song before its gains; nil while the item has no tap.
+    func levels(of item: AVPlayerItem?) -> LevelMeter? {
+        guard let item else { return nil }
+        return decks.first { $0.item === item }?.tap?.levels
     }
 
     // Only publish DSP parameters. Never change the item's audio mix during a swap.
     func setBass(_ db: Float?, on item: AVPlayerItem?) {
-        guard let item, let deck = decks.first(where: { $0.item === item }), deck.automix,
+        guard let item, let deck = decks.first(where: { $0.item === item }), deck.mixes,
               deck.bassDb != db else { return }
         deck.bassDb = db
         deck.tap?.publish(parameters(deck))
@@ -142,14 +149,14 @@ final class AudioEffects {
         guard let item = deck.item else { return }
         if let tap = deck.tap {
             tap.publish(parameters(deck))
-            if active || deck.automix {
+            if active || deck.mixes {
                 deck.removal?.cancel()
                 deck.removal = nil
             } else if deck.removal == nil {
                 // Allow the last buffer to ramp to dry before dropping the mix.
                 deck.removal = Task { @MainActor [weak deck] in
                     try? await Task.sleep(nanoseconds: 80_000_000)
-                    guard !Task.isCancelled, let deck, !self.active, !deck.automix else { return }
+                    guard !Task.isCancelled, let deck, !self.active, !deck.mixes else { return }
                     deck.item?.audioMix = nil
                     deck.tap = nil
                     deck.removal = nil
@@ -158,8 +165,8 @@ final class AudioEffects {
             return
         }
         // If preparation failed, don't retry on a playing item when metadata arrives.
-        guard active || deck.automix, deck.preparation == nil, !deck.attemptedAutomixTap else { return }
-        deck.attemptedAutomixTap = deck.automix
+        guard active || deck.mixes, deck.preparation == nil, !deck.attemptedMixTap else { return }
+        deck.attemptedMixTap = deck.mixes
         let asset = item.asset
         deck.preparation = Task { @MainActor [weak deck] in
             guard let deck else { return }
@@ -168,9 +175,9 @@ final class AudioEffects {
                 let stored = try? await Loudness.local(songId: deck.track.songId, database: database)
                 if deck.measurement == nil { deck.measurement = stored }
             }
-            guard self.active || deck.automix, deck.item != nil,
+            guard self.active || deck.mixes, deck.item != nil,
                   let tracks = try? await asset.loadTracks(withMediaType: .audio),
-                  let audio = tracks.first, self.active || deck.automix, let item = deck.item,
+                  let audio = tracks.first, self.active || deck.mixes, let item = deck.item,
                   self.decks.contains(where: { $0 === deck }) else { return }
             let tap = AudioEffectsTap(initial: self.parameters(deck))
             guard let processor = tap.makeProcessor() else { return }

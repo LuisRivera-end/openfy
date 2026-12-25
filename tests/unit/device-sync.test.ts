@@ -96,8 +96,8 @@ afterAll(async () => {
 })
 
 describe('Android private synchronization', () => {
-  it('migrates additively to schema 12 and pairs without OPENFY_ORIGIN', () => {
-    expect(librarySchema()).toBe(12)
+  it('migrates additively to schema 13 and pairs without OPENFY_ORIGIN', () => {
+    expect(librarySchema()).toBe(13)
 
     process.env.OPENFY_SYNC_LAN = 'off'
     expect(() => createPairing()).toThrow(/red local/)
@@ -218,7 +218,7 @@ describe('Android private synchronization', () => {
     try {
       closeDatabase()
       process.env.OPENFY_DATA_DIR = migDir
-      expect(librarySchema()).toBe(12)
+      expect(librarySchema()).toBe(13)
       const filename = join(dataPaths().root, 'openfy.sqlite')
       const seededSessionId = randomUUID()
       const seededDeviceId = randomUUID()
@@ -251,7 +251,7 @@ describe('Android private synchronization', () => {
       `)
       v9.close()
 
-      expect(librarySchema()).toBe(12)
+      expect(librarySchema()).toBe(13)
       const conn = libraryConnection()
       const cols = (conn.pragma('table_info(sync_devices)') as { name: string }[]).map(c => c.name)
       expect(cols).toEqual(expect.arrayContaining([
@@ -266,7 +266,7 @@ describe('Android private synchronization', () => {
       const half = new Database(filename)
       half.pragma('user_version = 9')
       half.close()
-      expect(librarySchema()).toBe(12)
+      expect(librarySchema()).toBe(13)
       const changesAfter = libraryConnection().prepare('SELECT session_id FROM listening_changes').all()
       expect(changesAfter).toHaveLength(1)
     } finally {

@@ -24,6 +24,13 @@ export function trackMixAnalysis(row: {
   introPeakMs: number | null
   outroFadeStartMs: number | null
   outroStartMs: number | null
+  audibleEndMs?: number | null
+  introBpm?: number | null
+  introDownbeatMs?: number | null
+  introGridConfidence?: number | null
+  outroBpm?: number | null
+  outroDownbeatMs?: number | null
+  outroGridConfidence?: number | null
   mixAnalyzedAt: number | null
   mixScanned: number
 }): Pick<Track, 'mixAnalysis'> {
@@ -45,6 +52,13 @@ export function trackMixAnalysis(row: {
       ...(row.introPeakMs != null ? { introPeakMs: row.introPeakMs } : {}),
       ...(row.outroFadeStartMs != null ? { outroFadeStartMs: row.outroFadeStartMs } : {}),
       ...(row.outroStartMs != null ? { outroStartMs: row.outroStartMs } : {}),
+      ...(row.audibleEndMs != null ? { audibleEndMs: row.audibleEndMs } : {}),
+      ...(row.introBpm != null ? { introBpm: row.introBpm } : {}),
+      ...(row.introDownbeatMs != null ? { introDownbeatMs: row.introDownbeatMs } : {}),
+      ...(row.introGridConfidence != null ? { introGridConfidence: row.introGridConfidence } : {}),
+      ...(row.outroBpm != null ? { outroBpm: row.outroBpm } : {}),
+      ...(row.outroDownbeatMs != null ? { outroDownbeatMs: row.outroDownbeatMs } : {}),
+      ...(row.outroGridConfidence != null ? { outroGridConfidence: row.outroGridConfidence } : {}),
       analyzedAt: row.mixAnalyzedAt,
     },
   }

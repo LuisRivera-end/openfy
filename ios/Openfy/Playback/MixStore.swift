@@ -30,6 +30,13 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
     let mixAnalyzerVersion: Int?
     let bpmConfidence: Double?
     let keyConfidence: Double?
+    let introBpm: Double?
+    let introDownbeatMs: Int?
+    let introGridConfidence: Double?
+    let outroBpm: Double?
+    let outroDownbeatMs: Int?
+    let outroGridConfidence: Double?
+    let audibleEndMs: Int?
 
     func toStoredRecord() -> StoredMixRecord {
         let state = MixScanState(rawValue: mixScanned) ?? .notScanned
@@ -52,7 +59,14 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
                 outroStartMs: outroStartMs,
                 introPeakMs: introPeakMs,
                 outroFadeStartMs: outroFadeStartMs,
-                mixAnalyzedAt: mixAnalyzedAt ?? 0
+                mixAnalyzedAt: mixAnalyzedAt ?? 0,
+                introBpm: introBpm,
+                introDownbeatMs: introDownbeatMs,
+                introGridConfidence: introGridConfidence,
+                outroBpm: outroBpm,
+                outroDownbeatMs: outroDownbeatMs,
+                outroGridConfidence: outroGridConfidence,
+                audibleEndMs: audibleEndMs
             )
         } else {
             analysis = nil
@@ -120,7 +134,7 @@ final class MixStore: @unchecked Sendable {
 
     // MARK: - SQLite persistence
 
-    static let analyzerVersion = 3
+    static let analyzerVersion = 4
 
     /// Reads the `v4-mix` columns for a single song from `songs`.
     func load(songId: String) async throws -> StoredMixRecord? {
@@ -130,7 +144,8 @@ final class MixStore: @unchecked Sendable {
                 db,
                 sql: """
                     SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, mixAnalyzerVersion, introEndMs, outroStartMs,
-                           introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned
+                           introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned,
+                           introBpm, introDownbeatMs, introGridConfidence, outroBpm, outroDownbeatMs, outroGridConfidence, audibleEndMs
                     FROM songs
                     WHERE id = ?
                     """,
@@ -193,7 +208,8 @@ final class MixStore: @unchecked Sendable {
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
             let sql = """
                 SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, mixAnalyzerVersion, introEndMs, outroStartMs,
-                       introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned
+                       introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned,
+                           introBpm, introDownbeatMs, introGridConfidence, outroBpm, outroDownbeatMs, outroGridConfidence, audibleEndMs
                 FROM songs
                 WHERE id IN (\(placeholders)) AND mixScanned = 1
                 """
@@ -236,6 +252,9 @@ final class MixStore: @unchecked Sendable {
                         outroFadeStartMs = ?,
                         mixAnalyzedAt = ?,
                         bpmConfidence = ?, keyConfidence = ?, mixAnalyzerVersion = ?,
+                        introBpm = ?, introDownbeatMs = ?, introGridConfidence = ?,
+                        outroBpm = ?, outroDownbeatMs = ?, outroGridConfidence = ?,
+                        audibleEndMs = ?,
                         mixScanned = 1
                     WHERE id = ?
                     """,
@@ -249,6 +268,13 @@ final class MixStore: @unchecked Sendable {
                     analysis.outroFadeStartMs,
                     analysis.mixAnalyzedAt,
                     analysis.bpmConfidence, analysis.keyConfidence, Self.analyzerVersion,
+                    analysis.introBpm,
+                    analysis.introDownbeatMs,
+                    analysis.introGridConfidence,
+                    analysis.outroBpm,
+                    analysis.outroDownbeatMs,
+                    analysis.outroGridConfidence,
+                    analysis.audibleEndMs,
                     songId,
                 ]
             )

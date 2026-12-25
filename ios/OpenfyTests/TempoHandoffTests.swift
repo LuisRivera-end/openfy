@@ -100,7 +100,9 @@ final class TempoHandoffTests: XCTestCase {
         let mixStore = MixStore()
         for (track, bpm) in zip(tracks, [126.0, 120.0]) {
             mixStore.cacheInMemory(songId: track.songId, videoId: track.videoId, analysis: MixAnalysisResult(
-                bpm: bpm, beatOffsetMs: 0, camelot: "8A", bpmConfidence: 1, keyConfidence: 1))
+                bpm: bpm, beatOffsetMs: 0, camelot: "8A", bpmConfidence: 1, keyConfidence: 1,
+                introBpm: bpm, introDownbeatMs: 0, introGridConfidence: 1,
+                outroBpm: bpm, outroDownbeatMs: 0, outroGridConfidence: 1))
         }
         let loader = YouTubeResourceLoader { id in
             YouTubeAudioStream(videoId: id, resolve: { requested, _ in

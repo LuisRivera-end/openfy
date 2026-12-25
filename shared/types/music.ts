@@ -24,6 +24,15 @@ export interface TrackMixAnalysis {
   introPeakMs?: number
   outroFadeStartMs?: number
   outroStartMs?: number
+  /** Last moment the song is clearly heard: its 1 s level is within 15 dB of its normal level. */
+  audibleEndMs?: number
+  /** Beat grid of the first and the last ~45 s: tempo, the first beat of one bar, and its 0..1 reliability. */
+  introBpm?: number
+  introDownbeatMs?: number
+  introGridConfidence?: number
+  outroBpm?: number
+  outroDownbeatMs?: number
+  outroGridConfidence?: number
   analyzedAt: number
 }
 

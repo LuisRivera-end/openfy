@@ -45,6 +45,8 @@ final class AudioEffectsTap {
     private var envelope: Float = 1
     private var release: Float = 0
     private var attack: Float = 0
+    /// What the song sounds like before its gains; see `EndingListener`.
+    let levels = LevelMeter()
     private let ceiling = Float(pow(10.0, Loudness.ceiling / 20))
 
     init(initial: SIMD16<Float> = .zero) {
@@ -119,11 +121,12 @@ final class AudioEffectsTap {
             unprepare: { tap in AudioEffectsTap.context(tap).takeUnretainedValue().reset() },
             process: { tap, requested, _, buffers, count, flags in
                 count.pointee = 0
-                guard MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, flags, nil, count) == noErr,
+                var range = CMTimeRange.invalid
+                guard MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, flags, &range, count) == noErr,
                       count.pointee > 0 else { return }
                 let state = AudioEffectsTap.context(tap).takeUnretainedValue()
                 if flags.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0 { state.clearHistory() }
-                state.process(buffers, frames: count.pointee)
+                state.process(buffers, frames: count.pointee, time: range.start.seconds)
             }
         )
         var tap: MTAudioProcessingTap?
@@ -135,6 +138,7 @@ final class AudioEffectsTap {
     private func clearHistory() {
         for i in 0..<8 { lanes[i] = Channel() }
         envelope = 1
+        levels.clear()
     }
 
     private func reset() {
@@ -209,7 +213,21 @@ final class AudioEffectsTap {
         }
     }
 
-    func process(_ buffers: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+    private func measure(frames: Int, time: Double) {
+        guard time.isFinite else { return }
+        for frame in 0..<frames {
+            var energy: Float = 0
+            for c in 0..<channels {
+                let lane = lanes.advanced(by: c)
+                let sample = lane.pointee.samples![frame * lane.pointee.stride]
+                energy += sample * sample
+            }
+            levels.add(energy: Double(energy) / Double(channels), time: time + Double(frame + 1) / rate, rate: rate)
+        }
+    }
+
+    /// `time` is the media time of the first frame.
+    func process(_ buffers: UnsafeMutablePointer<AudioBufferList>, frames: Int, time: Double = 0) {
         guard channels > 0, frames > 0 else { return }
         let list = UnsafeMutableAudioBufferListPointer(buffers)
         guard list.count == (planar ? channels : 1) else { return }
@@ -221,6 +239,7 @@ final class AudioEffectsTap {
             lanes[c].samples = base.advanced(by: planar ? 0 : c)
             lanes[c].stride = stride
         }
+        measure(frames: frames, time: time)
         receive()
         var offset = 0
         while offset < frames {

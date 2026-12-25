@@ -56,7 +56,7 @@ describe('saved albums on the server', () => {
     closeDatabase()
     const old = new Database(file)
     old.exec('DROP TABLE saved_albums; PRAGMA user_version = 11;'); old.close()
-    expect(librarySchema()).toBe(12)
+    expect(librarySchema()).toBe(13)
     expect(readSavedAlbums()).toEqual([])
   })
 

@@ -185,7 +185,8 @@ enum MixTransitionEvaluator {
         let gains = MixAnalysis.equalPowerGains(
             progress: progress,
             outCurvePower: plan.outCurvePower,
-            inCurvePower: plan.inCurvePower
+            inCurvePower: plan.inCurvePower,
+            outHold: plan.outHold
         )
 
         return MixRampFrame(

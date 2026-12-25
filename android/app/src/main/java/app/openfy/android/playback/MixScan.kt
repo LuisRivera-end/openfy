@@ -39,7 +39,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 const val MIX_SAMPLE_RATE = 22050
-const val MIX_ANALYZER_VERSION = 3
+const val MIX_ANALYZER_VERSION = 4
+/** Length of the first and last sections whose beat grid is measured. */
+private const val GRID_SECONDS = 45
+/** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
+private val AUDIBLE_RATIO = 10.0.pow(-15.0 / 20.0)
 private const val STREAM_WINDOW_SECONDS = 45
 private const val MIN_BPM = 65.0
 private const val MAX_BPM = 185.0
@@ -104,7 +108,41 @@ private data class IntroOutroResult(
     val introPeakMs: Int,
     val outroFadeStartMs: Int,
     val outroStartMs: Int?,
+    val audibleEndMs: Int?,
+    val activeEndMs: Int,
 )
+
+/** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
+private fun audibleEnd(rawMs: Int, fadeStartMs: Int, outroEndMs: Int, durationMs: Double): Int? =
+    rawMs.coerceIn(min(fadeStartMs, outroEndMs), outroEndMs).takeIf { it >= durationMs * 0.6 }
+
+/** Adds the beat grids of the first and last sections. [lead] and [end] are the sounding limits, in samples of each buffer. */
+private fun TrackMixAnalysis.withGrids(
+    head: FloatArray, headSize: Int, lead: Int, tail: FloatArray, tailSize: Int, end: Int, tailStartSec: Double, sampleRate: Int,
+): TrackMixAnalysis {
+    val length = GRID_SECONDS * sampleRate
+    fun measure(source: FloatArray, from: Int, to: Int, atStart: Boolean): SectionGrid? {
+        val section = source.copyOfRange(from, to)
+        // Its own tempo: a song may start and end at different ones.
+        val bpm = detectTempoAndOffset(section, 0, section.size, bufferRms(section), sampleRate).bpm
+        return fitSectionGrid(section, sampleRate, bpm, atStart)
+    }
+    fun ms(offsetSec: Double, from: Int, grid: SectionGrid) =
+        jsRound((offsetSec + from.toDouble() / sampleRate + grid.downbeatSec) * 1000.0).toInt()
+    val introFrom = lead.coerceIn(0, headSize)
+    val outroTo = end.coerceIn(0, tailSize)
+    val outroFrom = max(0, outroTo - length)
+    val intro = measure(head, introFrom, min(headSize, introFrom + length), atStart = true)
+    val outro = measure(tail, outroFrom, outroTo, atStart = false)
+    return copy(
+        introBpm = intro?.bpm,
+        introDownbeatMs = intro?.let { ms(0.0, introFrom, it) },
+        introGridConfidence = intro?.confidence,
+        outroBpm = outro?.bpm,
+        outroDownbeatMs = outro?.let { ms(tailStartSec, outroFrom, it) },
+        outroGridConfidence = outro?.confidence,
+    )
+}
 
 private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate: Int): IntroOutroResult {
     val durationMs = (sampleCount.toDouble() / sampleRate) * 1000.0
@@ -257,7 +295,14 @@ private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate:
     }
     val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
 
-    return IntroOutroResult(windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs)
+    var audibleWin = min(lastActive, numWindows - 1)
+    while (audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+    val audibleMs = jsRound(min(sampleCount, (audibleWin + 1) * winSamples).toDouble() / sampleRate * 1000.0).toInt()
+
+    return IntroOutroResult(
+        windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs,
+        audibleEnd(audibleMs, outroFadeStartMs, outroEndMs, durationMs), outroEndMs,
+    )
 }
 
 private data class CentralSegment(val segStart: Int, val segLen: Int, val segRms: Double)
@@ -738,6 +783,11 @@ fun analyzePcmForMix(
         analyzedAt = now,
         bpmConfidence = tempo.bpmConfidence,
         keyConfidence = key.keyConfidence,
+        audibleEndMs = io.audibleEndMs,
+    ).withGrids(
+        head = mono22k, headSize = sampleCount, lead = jsRound((io.introEndMs ?: 0) * sampleRate / 1000.0).toInt(),
+        tail = mono22k, tailSize = sampleCount, end = jsRound(io.activeEndMs * (sampleRate / 1000.0)).toInt(),
+        tailStartSec = 0.0, sampleRate = sampleRate,
     )
 }
 
@@ -880,6 +930,10 @@ fun analyzeHeadAndTailForMix(
         else -> outroEndMs
     }
 
+    val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
+    var audibleWin = lastActive
+    while (audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+
     // Tempo, beat offset and key from the head unless it is silent.
     val useHead = head.size >= sampleRate * 2 && headRms >= 1e-4
     val samples = if (useHead) head else tail
@@ -893,10 +947,15 @@ fun analyzeHeadAndTailForMix(
         introEndMs = introEndMs,
         outroStartMs = outroStartMs,
         introPeakMs = introPeakMs,
-        outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs),
+        outroFadeStartMs = outroFadeStartMs,
         analyzedAt = now,
         bpmConfidence = tempo.bpmConfidence,
         keyConfidence = key.keyConfidence,
+        audibleEndMs = audibleEnd(tailEndMs(audibleWin), outroFadeStartMs, outroEndMs, durationMs),
+    ).withGrids(
+        head = head, headSize = head.size, lead = jsRound(introFloorMs * (sampleRate / 1000.0)).toInt(),
+        tail = tail, tailSize = tail.size, end = jsRound((outroEndMs - tailStartMs) * (sampleRate / 1000.0)).toInt(),
+        tailStartSec = tailStartSec, sampleRate = sampleRate,
     )
 }
 
@@ -916,7 +975,10 @@ object MixScanner {
     /** Strips outro boundaries when PCM decoding hit the memory cap, since the true tail was not analyzed. */
     internal fun finalizeMixAnalysis(analysis: TrackMixAnalysis?, capped: Boolean): TrackMixAnalysis? {
         if (analysis == null) return null
-        return if (capped) analysis.copy(outroStartMs = null, outroFadeStartMs = null) else analysis
+        return if (capped) analysis.copy(
+            outroStartMs = null, outroFadeStartMs = null, audibleEndMs = null,
+            outroBpm = null, outroDownbeatMs = null, outroGridConfidence = null,
+        ) else analysis
     }
 
     private class Stop(val result: MixScanResult) : Exception()
@@ -1200,6 +1262,13 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         outroFadeStartMs = a.outroFadeStartMs,
                         analyzedAt = a.analyzedAt,
                         state = 1,
+                        introBpm = a.introBpm,
+                        introDownbeatMs = a.introDownbeatMs,
+                        introGridConfidence = a.introGridConfidence,
+                        outroBpm = a.outroBpm,
+                        outroDownbeatMs = a.outroDownbeatMs,
+                        outroGridConfidence = a.outroGridConfidence,
+                        audibleEndMs = a.audibleEndMs,
                     )
                     app.notifyMixAnalyzed(target.id, a)
                 }

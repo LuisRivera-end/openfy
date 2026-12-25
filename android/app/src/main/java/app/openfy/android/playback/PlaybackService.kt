@@ -597,10 +597,13 @@ class PlaybackService : MediaLibraryService() {
     private val songCache = ConcurrentHashMap<String, Song>()
     private val analysisCache = ConcurrentHashMap<String, TrackMixAnalysis>()
     private val fetchedSongIds = ConcurrentHashMap.newKeySet<String>()
-    // Next streaming song only, one at a time; results live in analysisCache for this session.
+    // Current streaming song first, then the next one, one at a time; results live in analysisCache for this session.
     private var streamMixJob: Job? = null
     private var streamMixId: String? = null
     private val failedStreamMix = HashSet<String>()
+    private val endingListener = EndingListener()
+    /** How late a deck starts after play(): learned from every beatmatch on this device. */
+    private var startLeadSec = 0.025
     @Volatile private var mixAnalyzeOnCellular = false
     private val warmingSongIds = ConcurrentHashMap.newKeySet<String>()
 
@@ -1078,6 +1081,13 @@ class PlaybackService : MediaLibraryService() {
                         introPeakMs = analysis.introPeakMs,
                         outroFadeStartMs = analysis.outroFadeStartMs,
                         mixAnalyzedAt = analysis.analyzedAt,
+                        introBpm = analysis.introBpm,
+                        introDownbeatMs = analysis.introDownbeatMs,
+                        introGridConfidence = analysis.introGridConfidence,
+                        outroBpm = analysis.outroBpm,
+                        outroDownbeatMs = analysis.outroDownbeatMs,
+                        outroGridConfidence = analysis.outroGridConfidence,
+                        audibleEndMs = analysis.audibleEndMs,
                         mixScanned = 1,
                     )
                 }
@@ -2174,10 +2184,16 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    /** Looks for the Mixup cues of the next YouTube song in memory; the explicit download is used when it exists. */
-    private fun analyzeUpcomingStream(mediaId: String, song: Song?) {
-        if (streamMixId != null && streamMixId != mediaId) cancelStreamMix()
-        if (song?.source != "youtube" || streamMixId == mediaId || analysisCache.containsKey(mediaId) || mediaId in failedStreamMix) return
+    /** One analysis at a time: the current song first, because its ending is needed sooner, then the next one. */
+    private fun analyzeStreams(currentId: String, current: Song?, nextId: String, next: Song?) {
+        if (streamMixId != null && streamMixId != currentId && streamMixId != nextId) cancelStreamMix()
+        analyzeStream(currentId, current)
+        analyzeStream(nextId, next)
+    }
+
+    /** Looks for the Mixup cues of a YouTube song in memory; the explicit download is used when it exists. */
+    private fun analyzeStream(mediaId: String, song: Song?) {
+        if (song?.source != "youtube" || streamMixId != null || analysisCache.containsKey(mediaId) || mediaId in failedStreamMix) return
         val offline = song.offlineReady
         if (!mayAnalyzeStream(offline)) return
         streamMixId = mediaId
@@ -2296,7 +2312,7 @@ class PlaybackService : MediaLibraryService() {
             else -> return 200L
         }
 
-        analyzeUpcomingStream(nextItem.mediaId, nextSong)
+        analyzeStreams(curItem.mediaId, curSong, nextItem.mediaId, nextSong)
         val curAnalysis = analysisCache[curItem.mediaId]
         val nextAnalysis = analysisCache[nextItem.mediaId]
 
@@ -2328,6 +2344,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         val curPosSec = activeDeck.currentPosition.coerceAtLeast(0L) / 1000.0
+        val endingHeard = endingListener.poll(queueIdOf(curItem), curDurSec, curPosSec, activeEffects::nextLevel)
         val leadRemaining = plan.outgoingStartSec - curPosSec
         if (leadRemaining > plan.preloadLeadSec + 2.0) return 200L
 
@@ -2350,6 +2367,7 @@ class PlaybackService : MediaLibraryService() {
                 plan.bassSwap != priorPlan.bassSwap ||
                 plan.outCurvePower != priorPlan.outCurvePower ||
                 plan.inCurvePower != priorPlan.inCurvePower ||
+                abs(plan.outHold - priorPlan.outHold) > 0.01 ||
                 abs(plan.incomingInitialRate - priorPlan.incomingInitialRate) > 0.002 ||
                 abs(plan.rateHoldSec - priorPlan.rateHoldSec) > 0.25 ||
                 abs(plan.rateRecoverSec - priorPlan.rateRecoverSec) > 0.25
@@ -2366,6 +2384,14 @@ class PlaybackService : MediaLibraryService() {
         val activePlan = preloadedPlan ?: plan
         if (standbyDeck.playbackState == Player.STATE_READY) {
             val triggerPosSec = activeDeck.currentPosition.coerceAtLeast(0L) / 1000.0
+            // A song without cues that is already fading out: bring the prepared one in now.
+            if (endingHeard && plan.watchEnding) {
+                val early = watchedEndingPlan(activePlan, triggerPosSec, curDurSec)
+                if (early.durationSec >= 0.25) {
+                    beginTransition(curIndex, currentPreload, early, early.durationSec, 0.0)
+                    return 200L
+                }
+            }
             val toTriggerSec = activePlan.outgoingStartSec - triggerPosSec
             if (toTriggerSec <= 0.0) {
                 val lagSec = maxOf(0.0, triggerPosSec - activePlan.outgoingStartSec)
@@ -2384,12 +2410,18 @@ class PlaybackService : MediaLibraryService() {
         return 200L
     }
 
+    /** Where the incoming song starts, further in by the time this device needs to start a deck. */
+    private fun incomingStartMs(plan: TransitionPlan, lagSec: Double = 0.0): Long {
+        val lead = if (plan.kind == TransitionKind.Beatmatch) startLeadSec else 0.0
+        return ((plan.incomingStartSec + (lagSec + lead) * plan.incomingInitialRate) * 1000.0).toLong().coerceAtLeast(0L)
+    }
+
     private fun prepareStandbyDeck(nextItem: MediaItem, target: PreloadTarget, plan: TransitionPlan) {
         cancelPreloadOnly()
         preloadedTarget = target
         preloadedPlan = plan
 
-        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val seekMs = incomingStartMs(plan)
         val initialRate = if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
             plan.incomingInitialRate.toFloat()
         } else 1.0f
@@ -2401,6 +2433,7 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         standbyEffects.setForceLimiter(true)
@@ -2429,12 +2462,13 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         standbyEffects.setForceLimiter(true)
         standbyDeck.playbackParameters = PlaybackParameters(initialRate, 1.0f)
         // Always seek so EffectsAudioProcessor.onFlush discards stale pre-buffered AudioTrack PCM and restarts at progress = 0.0.
-        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val seekMs = incomingStartMs(plan)
         standbyDeck.seekTo(seekMs)
     }
 
@@ -2472,10 +2506,11 @@ class PlaybackService : MediaLibraryService() {
                 outCurvePower = plan.outCurvePower,
                 inCurvePower = plan.inCurvePower,
                 bassSwap = plan.bassSwap,
+                outHold = plan.outHold,
             )
         )
         outgoingEffects.setForceLimiter(true)
-        if (abs(effectiveDurationSec - plan.durationSec) > 0.02) {
+        if (plan !== preloadedPlan || abs(effectiveDurationSec - plan.durationSec) > 0.02) {
             incomingEffects.setMixTransition(
                 MixTransitionSpec(
                     role = MixTransitionRole.Incoming,
@@ -2483,13 +2518,13 @@ class PlaybackService : MediaLibraryService() {
                     outCurvePower = plan.outCurvePower,
                     inCurvePower = plan.inCurvePower,
                     bassSwap = plan.bassSwap,
+                    outHold = plan.outHold,
                 )
             )
         }
         incomingEffects.setForceLimiter(true)
 
-        val compensatedIncomingStartSec = plan.incomingStartSec + lagSec * plan.incomingInitialRate
-        val incomingStartMs = (compensatedIncomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val incomingStartMs = incomingStartMs(plan, lagSec)
 
         suppressActiveCallbacks = true
         try {
@@ -2525,7 +2560,8 @@ class PlaybackService : MediaLibraryService() {
             incomingDeck.repeatMode = outgoingDeck.repeatMode
             incomingDeck.shuffleModeEnabled = false
             incomingDeck.volume = if (ducked) 0.2f else 1f
-            if (lagSec > 0.005) {
+            // Measured: a deck starts about 25 ms late after a seek, and 80 ms or more from its paused buffer.
+            if (lagSec > 0.005 || plan.kind == TransitionKind.Beatmatch) {
                 incomingDeck.seekTo(incomingStartMs)
             }
             incomingDeck.playWhenReady = true
@@ -2588,6 +2624,11 @@ class PlaybackService : MediaLibraryService() {
             incoming = mixSceneTrackFor(targetItem),
         )
 
+        DiagnosticsLog.info(
+            TAG,
+            mixLogLine(plan, analysisCache[outgoingItem.mediaId], analysisCache[targetItem.mediaId], lagSec, endingListener.level),
+        )
+
         publish()
         scope.launch { persist() }
 
@@ -2604,9 +2645,10 @@ class PlaybackService : MediaLibraryService() {
                 if (activeDeck === incomingDeck) {
                     incomingDeck.playbackParameters = PlaybackParameters(startRate.toFloat(), 1.0f)
                 }
-                if (holdMs > 0L) {
-                    delay(holdMs)
-                }
+                val holdStart = SystemClock.elapsedRealtime()
+                val quick = alignBeatmatch(plan, outgoingDeck, incomingDeck, startRate, durationMs / 4)
+                val held = SystemClock.elapsedRealtime() - holdStart
+                if (!quick && holdMs > held) delay(holdMs - held)
                 if (recoverMs > 0L) {
                     val rampStart = SystemClock.elapsedRealtime()
                     while (isActive) {
@@ -2633,6 +2675,63 @@ class PlaybackService : MediaLibraryService() {
         transitionCompletionJob?.cancel()
         transitionCompletionJob = scope.launch {
             delay(durationMs)
+            completeTransition()
+        }
+    }
+
+    /** Seconds the incoming song runs ahead of its beat; NaN when either player stopped. Median, because positions jitter. */
+    private suspend fun beatmatchOffset(plan: TransitionPlan, outgoing: Player, incoming: Player, rate: Double): Double {
+        val offsets = DoubleArray(7)
+        for (i in offsets.indices) {
+            if (activeDeck !== incoming || fadingOutDeck !== outgoing || !outgoing.isPlaying || !incoming.isPlaying) return Double.NaN
+            val expected = plan.incomingStartSec + (outgoing.currentPosition / 1000.0 - plan.outgoingStartSec) * rate
+            offsets[i] = incoming.currentPosition / 1000.0 - expected
+            delay(20)
+        }
+        offsets.sort()
+        return offsets[offsets.size / 2]
+    }
+
+    /**
+     * Two players never start exactly together: corrects the difference while the incoming song is still quiet. Speed changes
+     * sound only after the AudioTrack buffer, so it applies one correction of known length and measures again. True when the
+     * songs were still apart and the mix was shortened to a quick fade.
+     */
+    private suspend fun alignBeatmatch(plan: TransitionPlan, outgoing: Player, incoming: Player, rate: Double, quarterMs: Long): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        delay(ALIGN_SETTLE_MS)
+        val before = beatmatchOffset(plan, outgoing, incoming, rate)
+        if (before.isNaN()) return false
+        DiagnosticsLog.info(TAG, "mix.start offsetMs=${(before * 1000).toInt()}")
+        startLeadSec = (startLeadSec - before / 2).coerceIn(0.0, 0.25)
+        val factor = alignmentRate(before)
+        if (factor == 1.0) return false
+        incoming.playbackParameters = PlaybackParameters((rate * factor).toFloat(), 1.0f)
+        val neededMs = (abs(before / (factor - 1)) * 1000).toLong()
+        val leftMs = quarterMs - (SystemClock.elapsedRealtime() - start) - ALIGN_SETTLE_MS
+        delay(minOf(neededMs, leftMs.coerceAtLeast(ALIGN_SETTLE_MS)))
+        if (activeDeck !== incoming) return false
+        incoming.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
+        delay(ALIGN_SETTLE_MS)
+        val after = beatmatchOffset(plan, outgoing, incoming, rate)
+        DiagnosticsLog.info(TAG, "mix.align beforeMs=${(before * 1000).toInt()} afterMs=${if (after.isNaN()) "-" else (after * 1000).toInt()}")
+        if (after.isNaN() || abs(after) <= ALIGN_GIVE_UP_SECONDS) return false
+        shortenTransition(outgoing)
+        return true
+    }
+
+    /** Ends the current overlap as a one-second fade. */
+    private fun shortenTransition(outgoing: Player) {
+        if (!isTransitionActive || fadingOutDeck !== outgoing) return
+        activeEffects.clearMixTransition(QUICK_FADE_MS.toDouble())
+        transitionEndElapsedMs = SystemClock.elapsedRealtime() + QUICK_FADE_MS
+        transitionCompletionJob?.cancel()
+        transitionCompletionJob = scope.launch {
+            val from = outgoing.volume
+            for (step in 1..QUICK_FADE_STEPS) {
+                delay(QUICK_FADE_MS / QUICK_FADE_STEPS)
+                outgoing.volume = from * (QUICK_FADE_STEPS - step) / QUICK_FADE_STEPS
+            }
             completeTransition()
         }
     }
@@ -3468,6 +3567,10 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         private const val TAG = "PlaybackService"
+        /** Time for a speed change to be heard, and for the positions of a new player to settle. */
+        private const val ALIGN_SETTLE_MS = 500L
+        private const val QUICK_FADE_MS = 1000L
+        private const val QUICK_FADE_STEPS = 25
         private const val EXTRA_AUDIBLE_VIDEO_ID = "openfy.audibleVideoId"
         private const val EXTRA_AUDIBLE_DURATION_SEC = "openfy.audibleDurationSec"
         val SNAPSHOT = stringPreferencesKey("playback.v3")

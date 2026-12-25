@@ -115,6 +115,17 @@ public class CoreTests
             SessionLog.Write("request", "failed", "https://user:password@example.com/cover?token=secret", 12, error: new HttpRequestException("Failed https://example.com/cover?token=secret", null, HttpStatusCode.BadGateway));
             string log = File.ReadAllText(Path.Combine(directory, "native.jsonl"));
             Assert.DoesNotContain("secret", log); Assert.DoesNotContain("password", log); Assert.Contains("502", log);
+            var mix = MixAnalysis.ComputeTransitionPlan(new(200), new(180), new("automix", 6));
+            SessionLog.Write("mix.transition", "started", "youtube:abcdefghijk > local", detail: MixLogDetail.From(mix, null, new(120, 0, "8A"), double.NaN, 0.1));
+            string mixLine = File.ReadAllLines(Path.Combine(directory, "native.jsonl"))[^1];
+            Assert.DoesNotContain("http", mixLine);
+            var detail = JsonDocument.Parse(mixLine).RootElement.GetProperty("detail");
+            Assert.Equal("no-analysis", detail.GetProperty("reason").GetString());
+            Assert.Equal(-20, detail.GetProperty("outgoingLevelDb").GetDouble());
+            Assert.Equal(120, detail.GetProperty("incomingBpm").GetDouble());
+            Assert.Equal(JsonValueKind.Null, detail.GetProperty("lateMs").ValueKind);
+            SessionLog.Write("mix.transition", "started", detail: new { link = "https://example.com/audio?token=secret" });
+            Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(directory, "native.jsonl")));
             File.WriteAllText(Path.Combine(directory, "backend.jsonl"), "previous-session");
             SessionLog.Begin(directory);
             Assert.NotEqual(first, SessionLog.SessionId);

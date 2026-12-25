@@ -23,7 +23,14 @@ export const RATE_RECOVER_SECONDS = 8
 /** Lead time to preload the next track for a gapless ('none') join. */
 export const GAPLESS_PRELOAD_SECONDS = 10
 
-const PHRASE_BEAT_COUNTS = [2, 4, 8, 12, 16, 24, 32, 48, 64] as const
+/** Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch. */
+export const MIN_GRID_CONFIDENCE = 0.5
+/** Bars a beatmatched overlap may last. */
+export const BEATMATCH_BARS = [2, 4, 8] as const
+/** A recording that fades for longer than this is mixed from the start of its fade. */
+export const FADE_OUT_MIN_SECONDS = 2
+/** Without cues the next song is ready this long before the end, so the ending watch can bring it in. */
+export const UNANALYZED_PRELOAD_SECONDS = 35
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
@@ -140,15 +147,19 @@ export function trackCompatibilityScore(a?: TrackMixAnalysis | null, b?: TrackMi
   return 0.55 * bpmScore + 0.45 * camelotScore
 }
 
+/** `outHold` (0..1): share of the mix in which the outgoing song keeps its level, because its recording already fades. */
 export function equalPowerGains(
   progress: number,
   outCurvePower = 1,
   inCurvePower = 1,
+  outHold = 0,
 ): { outGain: number; inGain: number } {
   const t = Number.isFinite(progress) ? clamp(progress, 0, 1) : 0
   const outPower = Number.isFinite(outCurvePower) ? clamp(outCurvePower, 0.5, 2.0) : 1
   const inPower = Number.isFinite(inCurvePower) ? clamp(inCurvePower, 0.5, 2.0) : 1
-  const tOut = outPower === 1 ? t : Math.pow(t, outPower)
+  const hold = Number.isFinite(outHold) ? clamp(outHold, 0, 0.9) : 0
+  const leaving = hold === 0 ? t : Math.max(0, (t - hold) / (1 - hold))
+  const tOut = outPower === 1 ? leaving : Math.pow(leaving, outPower)
   const tIn = inPower === 1 ? t : Math.pow(t, inPower)
   return {
     outGain: Math.cos((tOut * Math.PI) / 2),
@@ -189,7 +200,15 @@ export interface TransitionPlan {
   rateHoldSec: number
   /** Wall-clock seconds of the linear ramp to `targetPlaybackRate` after `rateHoldSec` (beatmatch only, else 0). */
   rateRecoverSec: number
+  /** Share of the mix in which the outgoing song keeps its level (0 or 0.5). See `equalPowerGains`. */
+  outHold: number
+  /** The outgoing song has no cues: `EndingWatch` listens to its level and may bring the mix forward. */
+  watchEnding: boolean
+  /** Why this kind was chosen; diagnostics only. */
+  reason: TransitionReason
 }
+
+export type TransitionReason = 'beat' | 'tempo' | 'confidence' | 'no-grid' | 'no-analysis' | 'compatibility' | 'too-short' | 'fixed' | 'watcher' | 'none'
 
 function discOf(track: TransitionTrackInput): number {
   return typeof track.disc === 'number' && Number.isInteger(track.disc) && track.disc > 0 ? track.disc : 1
@@ -224,193 +243,42 @@ function nonePlan(outgoingDurationSec: number, compatibilityScore: number): Tran
     inCurvePower: 1,
     rateHoldSec: 0,
     rateRecoverSec: 0,
+    outHold: 0,
+    watchEnding: false,
+    reason: 'none',
   }
 }
 
-export function snapOutgoingStartToBeat(
-  outgoingStartSec: number,
-  analysis?: TrackMixAnalysis | null,
-): number {
-  if (
-    !Number.isFinite(outgoingStartSec)
-    || !isBpmReliable(analysis)
-    || !Number.isFinite(analysis.beatOffsetMs)
-  ) {
-    return outgoingStartSec
-  }
-  const beatPeriod = 60 / analysis.bpm
-  const offsetSec = analysis.beatOffsetMs / 1000
-  const k = Math.floor((outgoingStartSec - offsetSec) / beatPeriod + 1e-9)
-  let snapped = offsetSec + k * beatPeriod
-  if (snapped < 0) snapped = offsetSec + (k + 1) * beatPeriod
-  return Number.isFinite(snapped) ? snapped : outgoingStartSec
+const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** Where the outgoing song stops being worth hearing, and where its own fade starts (equal when it does not fade). */
+function outgoingEnding(outDur: number, analysis?: TrackMixAnalysis | null) {
+  const mark = (ms: number | undefined) => finite(ms) && ms > outDur * 600 && ms <= outDur * 1000 ? ms / 1000 : undefined
+  const marked = mark(analysis?.audibleEndMs) ?? mark(analysis?.outroStartMs)
+  const end = marked ?? outDur
+  const fadeMs = analysis?.outroFadeStartMs
+  const fadeStart = finite(fadeMs) && fadeMs >= outDur * 550 && fadeMs <= end * 1000 ? fadeMs / 1000 : undefined
+  return { end, fadeStart, marked: marked !== undefined }
 }
 
-function snapIncomingStartToBeat(
-  incomingStartSec: number,
-  inDur: number,
-  analysis?: TrackMixAnalysis | null,
-): number {
-  if (
-    !analysis
-    || !Number.isFinite(analysis.bpm)
-    || analysis.bpm <= 0
-    || !Number.isFinite(analysis.beatOffsetMs)
-  ) {
-    return incomingStartSec
-  }
-  const beatPeriod = 60 / analysis.bpm
-  const offsetSec = analysis.beatOffsetMs / 1000
-  const maxWindow = inDur * 0.25
-  const kMin = Math.ceil((0 - offsetSec) / beatPeriod)
-  const kMax = Math.floor((maxWindow - offsetSec) / beatPeriod)
-  if (kMin > kMax) return incomingStartSec
-  const k = clamp(Math.round((incomingStartSec - offsetSec) / beatPeriod), kMin, kMax)
-  return clamp(offsetSec + k * beatPeriod, 0, maxWindow)
+interface Grid { bpm: number; downbeatSec: number }
+
+function sectionGrid(bpm?: number, downbeatMs?: number): Grid | null {
+  return finite(bpm) && bpm > 0 && finite(downbeatMs) ? { bpm, downbeatSec: downbeatMs / 1000 } : null
 }
 
-function computeSmartTransitionPlan(
-  mode: 'crossfade' | 'automix',
-  outDur: number,
-  inDur: number,
-  outgoing: TransitionTrackInput,
-  incoming: TransitionTrackInput,
-  compatibilityScore: number,
-): TransitionPlan {
-  const maxSafeDur = Math.min(outDur * 0.4, inDur * 0.4)
-  if (maxSafeDur < 0.5) return nonePlan(outDur, compatibilityScore)
-
-  const outAnalysis = outgoing.analysis
-  const outroStartMs = outAnalysis?.outroStartMs
-  const hasValidOutro = typeof outroStartMs === 'number'
-    && Number.isFinite(outroStartMs)
-    && outroStartMs > outDur * 0.6 * 1000
-    && outroStartMs <= outDur * 1000
-  const outActiveEnd = hasValidOutro ? outroStartMs / 1000 : outDur
-
-  const maxOutDecay = Math.max(0.5, Math.min(MAX_SMART_OUTRO_WINDOW_SECONDS, outDur * 0.38))
-  const outroFadeStartMs = outAnalysis?.outroFadeStartMs
-  let outDecaySec: number
-  if (
-    typeof outroFadeStartMs === 'number'
-    && Number.isFinite(outroFadeStartMs)
-    && outroFadeStartMs >= outDur * 0.55 * 1000
-    && outroFadeStartMs <= outActiveEnd * 1000
-  ) {
-    outDecaySec = clamp(outActiveEnd - outroFadeStartMs / 1000, 0.5, maxOutDecay)
-  } else if (hasValidOutro && outroStartMs < outDur * 1000) {
-    outDecaySec = clamp((outDur - outActiveEnd) * 1.4, 2.0, 14.0)
-  } else {
-    outDecaySec = clamp(outDur * 0.045, 3.0, 12.0)
-  }
-
-  const inAnalysis = incoming.analysis
-  const maxIntroSec = Math.min(inDur * 0.25, 20)
-  const introEndMs = inAnalysis?.introEndMs
-  const hasValidIntro = typeof introEndMs === 'number'
-    && Number.isFinite(introEndMs)
-    && introEndMs > 0
-    && introEndMs <= maxIntroSec * 1000
-  const inEntry = hasValidIntro ? introEndMs / 1000 : 0
-
-  const maxInRise = Math.max(0.5, Math.min(MAX_SMART_OUTRO_WINDOW_SECONDS, inDur * 0.38))
-  const introPeakMs = inAnalysis?.introPeakMs
-  let inRiseSec: number
-  if (
-    typeof introPeakMs === 'number'
-    && Number.isFinite(introPeakMs)
-    && introPeakMs >= inEntry * 1000
-    && introPeakMs <= Math.min(inDur * 0.35, MAX_SMART_OUTRO_WINDOW_SECONDS + inEntry) * 1000
-  ) {
-    inRiseSec = clamp(introPeakMs / 1000 - inEntry, 0.5, maxInRise)
-  } else if (hasValidIntro) {
-    inRiseSec = clamp(inEntry * 1.2 + 2.0, 2.0, 14.0)
-  } else {
-    inRiseSec = clamp(inDur * 0.04, 3.0, 12.0)
-  }
-
-  const avg = 0.55 * outDecaySec + 0.45 * inRiseSec
-  const minSide = Math.min(outDecaySec, inRiseSec)
-  const maxSide = Math.max(outDecaySec, inRiseSec)
-  const rawSmartDur = (minSide < 2.5 && maxSide > 8)
-    ? 0.45 * avg + 0.55 * Math.max(minSide * 2.2, 2.5)
-    : avg
-
-  const minDur = Math.min(MIN_SMART_DURATION_SECONDS, maxSafeDur)
-  let kind: TransitionPlan['kind']
-  let durationSec: number
-  let bassSwap: boolean
-  let initialPlaybackRate = 1
-  const targetPlaybackRate = 1
-
-  if (mode === 'crossfade') {
-    kind = 'crossfade'
-    bassSwap = false
-    durationSec = clamp(rawSmartDur, minDur, maxSafeDur)
-  } else {
-    const hasBpm = isBpmReliable(outAnalysis) && isBpmReliable(inAnalysis)
-    const match = hasBpm ? bpmMatch(outAnalysis.bpm, inAnalysis.bpm) : null
-    if (match && match.diffFraction <= BEATMATCH_MAX_DIFF && compatibilityScore >= 0.65) {
-      kind = 'beatmatch'
-      bassSwap = true
-      initialPlaybackRate = clamp(match.ratio, 1 - BEATMATCH_MAX_DIFF, 1 + BEATMATCH_MAX_DIFF)
-      const scale = clamp(1.0 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15)
-      const targetDur = clamp(rawSmartDur * scale, minDur, maxSafeDur)
-      const beatSec = 60 / outAnalysis!.bpm
-      let bestCand = targetDur
-      let bestDiff = Number.POSITIVE_INFINITY
-      for (const beats of PHRASE_BEAT_COUNTS) {
-        const cand = beats * beatSec
-        if (cand >= minDur && cand <= maxSafeDur) {
-          const diff = Math.abs(cand - targetDur)
-          if (diff < bestDiff) {
-            bestDiff = diff
-            bestCand = cand
-          }
-        }
-      }
-      durationSec = bestCand
-    } else if (compatibilityScore >= 0.4) {
-      kind = 'crossfade'
-      bassSwap = true
-      durationSec = clamp(rawSmartDur * 0.85, minDur, maxSafeDur)
-    } else {
-      kind = 'fade'
-      bassSwap = false
-      durationSec = clamp(rawSmartDur * 0.5, Math.min(1.2, maxSafeDur), Math.min(4.5, maxSafeDur))
-    }
-  }
-
-  const rawOutStart = Math.max(outDur * 0.55, Math.min(outDur - durationSec, outActiveEnd - durationSec))
-  let outgoingStartSec = clamp(rawOutStart, 0, Math.max(0, outDur - 0.5))
-  durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
-
-  let incomingStartSec = inEntry
-  if (kind === 'beatmatch') {
-    outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outAnalysis)
-    durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
-    incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, inAnalysis)
-  }
-
-  const outCurvePower = lerpClamp(outDecaySec, 2.5, 12.0, 1.25, 0.85)
-  const inCurvePower = lerpClamp(inRiseSec, 2.5, 12.0, 1.25, 0.82)
-  const preloadLeadSec = Math.min(outgoingStartSec, Math.max(PRELOAD_LEAD_SECONDS, durationSec + 6))
-
-  return {
-    kind,
-    durationSec,
-    outgoingStartSec,
-    incomingStartSec,
-    bassSwap,
-    initialPlaybackRate,
-    targetPlaybackRate,
-    preloadLeadSec,
-    compatibilityScore,
-    outCurvePower,
-    inCurvePower,
-    rateHoldSec: kind === 'beatmatch' ? durationSec : 0,
-    rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
-  }
+/** Decides whether both songs can share a tempo, using only the two sections that overlap. */
+function matchGrids(outgoing: TrackMixAnalysis | null | undefined, incoming: TrackMixAnalysis | null | undefined, compatibility: number):
+  { reason: TransitionReason; out?: Grid; in?: Grid; rate?: number } {
+  if (!outgoing || !incoming) return { reason: 'no-analysis' }
+  const out = sectionGrid(outgoing.outroBpm, outgoing.outroDownbeatMs)
+  const into = sectionGrid(incoming.introBpm, incoming.introDownbeatMs)
+  if (!out || !into || !finite(outgoing.outroGridConfidence) || !finite(incoming.introGridConfidence)) return { reason: 'no-grid' }
+  if (Math.min(outgoing.outroGridConfidence, incoming.introGridConfidence) < MIN_GRID_CONFIDENCE) return { reason: 'confidence' }
+  const match = bpmMatch(out.bpm, into.bpm)
+  if (!match || match.diffFraction > BEATMATCH_MAX_DIFF) return { reason: 'tempo' }
+  if (compatibility < 0.65) return { reason: 'compatibility' }
+  return { reason: 'beat', out, in: into, rate: clamp(match.ratio, 1 - BEATMATCH_MAX_DIFF, 1 + BEATMATCH_MAX_DIFF) }
 }
 
 export function computeTransitionPlan(
@@ -426,85 +294,111 @@ export function computeTransitionPlan(
   if (mode === 'off' || outDur <= 1 || inDur <= 1) return nonePlan(outDur, compatibilityScore)
   if (options.inOrder === true && isAlbumContinuation(outgoing, incoming)) return nonePlan(outDur, compatibilityScore)
 
-  if (options.smartDuration === true) {
-    return computeSmartTransitionPlan(mode, outDur, inDur, outgoing, incoming, compatibilityScore)
-  }
-
-  const maxDur = Math.min(sanitizeCrossfadeSeconds(options.crossfadeSeconds), outDur * 0.35, inDur * 0.35)
+  const smart = options.smartDuration === true
+  const maxDur = Math.min(outDur, inDur) * (smart ? 0.4 : 0.35)
   if (maxDur < 0.5) return nonePlan(outDur, compatibilityScore)
 
-  if (mode === 'crossfade') {
-    const durationSec = maxDur
-    const outgoingStartSec = Math.max(0, outDur - durationSec)
-    return {
-      kind: 'crossfade',
-      durationSec,
-      outgoingStartSec,
-      incomingStartSec: 0,
-      bassSwap: false,
-      initialPlaybackRate: 1,
-      targetPlaybackRate: 1,
-      preloadLeadSec: Math.min(PRELOAD_LEAD_SECONDS, outgoingStartSec),
-      compatibilityScore,
-      outCurvePower: 1,
-      inCurvePower: 1,
-      rateHoldSec: 0,
-      rateRecoverSec: 0,
-    }
-  }
-
-  const outAnalysis = outgoing.analysis
-  const inAnalysis = incoming.analysis
-  const hasBpm = isBpmReliable(outAnalysis) && isBpmReliable(inAnalysis)
-  const match = hasBpm ? bpmMatch(outAnalysis.bpm, inAnalysis.bpm) : null
-
-  let kind: TransitionPlan['kind']
-  let durationSec = maxDur
-  let bassSwap: boolean
-  let initialPlaybackRate = 1
-  const targetPlaybackRate = 1
-
-  if (match && match.diffFraction <= BEATMATCH_MAX_DIFF && compatibilityScore >= 0.65) {
-    kind = 'beatmatch'
-    bassSwap = true
-    initialPlaybackRate = clamp(match.ratio, 1 - BEATMATCH_MAX_DIFF, 1 + BEATMATCH_MAX_DIFF)
-  } else if (compatibilityScore >= 0.4) {
-    kind = 'crossfade'
-    bassSwap = true
-  } else {
-    kind = 'fade'
-    durationSec = Math.min(maxDur, 4)
-    bassSwap = false
-  }
-
-  const baseOut = Math.max(0, outDur - durationSec)
-  let outgoingStartSec = baseOut
-  const outroStartMs = outgoing.analysis?.outroStartMs
-  if (typeof outroStartMs === 'number' && Number.isFinite(outroStartMs)) {
-    const outroSec = outroStartMs / 1000
-    if (outroSec >= outDur * 0.6 && outroSec <= outDur - Math.min(durationSec, 2)) {
-      if (outDur - outroSec <= durationSec * 1.5) {
-        outgoingStartSec = Math.min(baseOut, outroSec)
-      } else {
-        outgoingStartSec = Math.max(outDur * 0.65, Math.min(baseOut, outroSec))
-      }
-      outgoingStartSec = Math.max(outDur * 0.6, Math.min(baseOut, outgoingStartSec))
-      durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
-    }
-  }
-
-  let incomingStartSec = 0
+  const { end, fadeStart, marked } = outgoingEnding(outDur, outgoing.analysis)
   const maxIntroSec = Math.min(inDur * 0.25, 20)
   const introEndMs = incoming.analysis?.introEndMs
-  if (typeof introEndMs === 'number' && Number.isFinite(introEndMs) && introEndMs > 0 && introEndMs <= maxIntroSec * 1000) {
-    incomingStartSec = introEndMs / 1000
+  const hasIntro = finite(introEndMs) && introEndMs > 0 && introEndMs <= maxIntroSec * 1000
+  const entry = hasIntro ? introEndMs / 1000 : 0
+
+  let target: number
+  let outCurvePower = 1
+  let inCurvePower = 1
+  if (smart) {
+    const outDecaySec = fadeStart !== undefined
+      ? clamp(end - fadeStart, 0.5, Math.max(0.5, Math.min(MAX_SMART_OUTRO_WINDOW_SECONDS, outDur * 0.38)))
+      : marked && end < outDur ? clamp((outDur - end) * 1.4, 2, 14) : clamp(outDur * 0.045, 3, 12)
+    const introPeakMs = incoming.analysis?.introPeakMs
+    const inRiseSec = finite(introPeakMs) && introPeakMs >= entry * 1000
+      && introPeakMs <= Math.min(inDur * 0.35, MAX_SMART_OUTRO_WINDOW_SECONDS + entry) * 1000
+      ? clamp(introPeakMs / 1000 - entry, 0.5, Math.max(0.5, Math.min(MAX_SMART_OUTRO_WINDOW_SECONDS, inDur * 0.38)))
+      : hasIntro ? clamp(entry * 1.2 + 2, 2, 14) : clamp(inDur * 0.04, 3, 12)
+    const avg = 0.55 * outDecaySec + 0.45 * inRiseSec
+    const minSide = Math.min(outDecaySec, inRiseSec)
+    target = minSide < 2.5 && Math.max(outDecaySec, inRiseSec) > 8 ? 0.45 * avg + 0.55 * Math.max(minSide * 2.2, 2.5) : avg
+    outCurvePower = lerpClamp(outDecaySec, 2.5, 12, 1.25, 0.85)
+    inCurvePower = lerpClamp(inRiseSec, 2.5, 12, 1.25, 0.82)
+  } else {
+    target = Math.min(sanitizeCrossfadeSeconds(options.crossfadeSeconds), maxDur)
   }
 
-  if (kind === 'beatmatch') {
-    outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outgoing.analysis)
-    durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
-    incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, incoming.analysis)
+  // A recording that already fades is mixed from the start of its fade and only pulled down in the second half.
+  const fades = fadeStart !== undefined && end - fadeStart > FADE_OUT_MIN_SECONDS
+  if (fades) outCurvePower = 1
+  let outHold = fades ? 0.5 : 0
+  const earliest = outDur * 0.55
+  const startFor = (duration: number) => Math.max(earliest, fades ? Math.min(end - duration, fadeStart) : end - duration)
+
+  let kind: TransitionPlan['kind']
+  let reason: TransitionReason = 'fixed'
+  let bassSwap = false
+  let durationSec: number
+  let outgoingStartSec: number
+  let incomingStartSec = entry
+  let initialPlaybackRate = 1
+
+  const grids = mode === 'automix' ? matchGrids(outgoing.analysis, incoming.analysis, compatibilityScore) : null
+  let bars = 0
+  if (grids) {
+    reason = grids.reason
+    if (grids.reason === 'beat') {
+      const barSec = 240 / grids.out!.bpm
+      const wanted = smart ? target * clamp(1 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15) : target
+      const longest = Math.min(maxDur, end - earliest)
+      let bestDiff = Number.POSITIVE_INFINITY
+      for (const count of BEATMATCH_BARS) {
+        const diff = Math.abs(count * barSec - wanted)
+        if (count * barSec <= longest && diff < bestDiff) { bestDiff = diff; bars = count }
+      }
+      if (!bars) reason = 'too-short'
+    }
   }
+
+  if (grids && bars) {
+    kind = 'beatmatch'
+    bassSwap = true
+    initialPlaybackRate = grids.rate!
+    const barSec = 240 / grids.out!.bpm
+    durationSec = bars * barSec
+    // The first beat of a bar at or before the ideal start: at most one bar early, never late.
+    const outBar = Math.floor((startFor(durationSec) - grids.out!.downbeatSec) / barSec + 1e-9)
+    outgoingStartSec = grids.out!.downbeatSec + outBar * barSec
+    // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+    const reach = end - outgoingStartSec
+    if (reach > durationSec && reach < durationSec + barSec) {
+      const planned = durationSec
+      durationSec = Math.max(planned, Math.min(reach, maxDur))
+      // It holds its level only for the added time, then leaves over the planned length.
+      if (!fades) outHold = (durationSec - planned) / durationSec
+    }
+    const inBarSec = 240 / grids.in!.bpm
+    const first = Math.ceil(-grids.in!.downbeatSec / inBarSec - 1e-9)
+    const last = Math.floor((inDur * 0.25 - grids.in!.downbeatSec) / inBarSec)
+    const nearest = Math.round((entry - grids.in!.downbeatSec) / inBarSec)
+    incomingStartSec = Math.max(0, grids.in!.downbeatSec + Math.max(first, Math.min(last, nearest)) * inBarSec)
+  } else {
+    if (mode === 'crossfade') {
+      kind = 'crossfade'
+      durationSec = target
+    } else if (compatibilityScore >= 0.4) {
+      kind = 'crossfade'
+      bassSwap = true
+      durationSec = smart ? target * 0.85 : target
+    } else {
+      kind = 'fade'
+      durationSec = smart ? clamp(target * 0.5, 1.2, 4.5) : Math.min(target, 4)
+    }
+    durationSec = clamp(durationSec, Math.min(MIN_SMART_DURATION_SECONDS, maxDur), maxDur)
+    outgoingStartSec = startFor(durationSec)
+    durationSec = Math.min(durationSec, end - outgoingStartSec)
+  }
+
+  const watchEnding = !outgoing.analysis
+  let preloadLeadSec = smart ? Math.max(PRELOAD_LEAD_SECONDS, durationSec + 6) : PRELOAD_LEAD_SECONDS
+  if (watchEnding) preloadLeadSec = Math.max(preloadLeadSec, outgoingStartSec - (outDur - UNANALYZED_PRELOAD_SECONDS))
 
   return {
     kind,
@@ -513,13 +407,127 @@ export function computeTransitionPlan(
     incomingStartSec,
     bassSwap,
     initialPlaybackRate,
-    targetPlaybackRate,
-    preloadLeadSec: Math.min(PRELOAD_LEAD_SECONDS, outgoingStartSec),
+    targetPlaybackRate: 1,
+    preloadLeadSec: Math.min(outgoingStartSec, preloadLeadSec),
     compatibilityScore,
-    outCurvePower: 1,
-    inCurvePower: 1,
+    outCurvePower,
+    inCurvePower,
     rateHoldSec: kind === 'beatmatch' ? durationSec : 0,
     rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
+    outHold,
+    watchEnding,
+    reason,
+  }
+}
+
+/** One line per mix for the diagnostics of a client: only numbers and reasons, never titles or addresses. */
+export function mixLogText(
+  plan: TransitionPlan, outgoing: TrackMixAnalysis | null | undefined, incoming: TrackMixAnalysis | null | undefined,
+  lateSec: number, outgoingLevel: number | null,
+): string {
+  const number = (value: number | null | undefined, digits: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value * 10 ** digits) / 10 ** digits) : '-'
+  return Object.entries({
+    kind: plan.kind,
+    reason: plan.reason,
+    durationSec: number(plan.durationSec, 2),
+    lateMs: number(lateSec * 1000, 1),
+    outgoingLevelDb: number(outgoingLevel ? 20 * Math.log10(outgoingLevel) : null, 1),
+    rate: number(plan.initialPlaybackRate, 4),
+    outgoingBpm: number(outgoing?.outroBpm ?? outgoing?.bpm, 2),
+    incomingBpm: number(incoming?.introBpm ?? incoming?.bpm, 2),
+    outgoingConfidence: number(outgoing?.outroGridConfidence, 2),
+    incomingConfidence: number(incoming?.introGridConfidence, 2),
+  }).map(([name, value]) => `${name}=${value}`).join(' ')
+}
+
+/** A beatmatch on two independent players that is still this far off after its first quarter ends as a quick fade. */
+export const ALIGN_GIVE_UP_SECONDS = 0.04
+const ALIGN_TOLERANCE_SECONDS = 0.015
+const ALIGN_MAX_RATE = 0.02
+
+/** Rate factor that brings the incoming song back on the beat; `offsetSec` is positive when it runs ahead. */
+export function alignmentRate(offsetSec: number): number {
+  if (!Number.isFinite(offsetSec) || Math.abs(offsetSec) <= ALIGN_TOLERANCE_SECONDS) return 1
+  return 1 - Math.min(ALIGN_MAX_RATE, Math.max(-ALIGN_MAX_RATE, offsetSec * 2))
+}
+
+/** Milliseconds between two levels given to `EndingWatch`. */
+export const ENDING_SAMPLE_MS = 100
+const ENDING_WINDOW_SECONDS = 30
+const ENDING_MIN_TRACK_SECONDS = 60
+const ENDING_DROP_DB = 12
+const ENDING_SMOOTH_SAMPLES = 5
+const ENDING_HOLD_SAMPLES = 10
+const ENDING_MIN_HISTORY = 100
+const ENDING_FADE_SECONDS = 3
+
+/**
+ * Safety net for a song without cues: tells when it has become much quieter than it normally is, near its end.
+ * The normal level is the 70th percentile of what was heard so far, in a 0.5 dB histogram from -80 to 0 dB.
+ */
+export class EndingWatch {
+  private readonly histogram = new Float64Array(160)
+  private readonly recent = new Float64Array(ENDING_SMOOTH_SAMPLES)
+  private heard = 0
+  private recentCount = 0
+  private quiet = 0
+  private last = Number.NaN
+  private fired = false
+
+  constructor(private readonly durationSec: number) {}
+
+  /** One RMS level (linear, 0..1) every `ENDING_SAMPLE_MS`. True once, when the next song should come in now. */
+  sample(positionSec: number, level: number): boolean {
+    if (!Number.isFinite(positionSec)) return false
+    if (Math.abs(positionSec - this.last) > 0.5) { this.recentCount = 0; this.quiet = 0; this.fired = false }
+    this.last = positionSec
+    const rms = Number.isFinite(level) && level > 0 ? level : 0
+    const db = Math.min(0, 20 * Math.log10(Math.max(rms, 1e-4)))
+    if (db > -60) { this.histogram[Math.min(159, Math.floor((db + 80) * 2))]!++; this.heard++ }
+    this.recent[this.recentCount++ % ENDING_SMOOTH_SAMPLES] = rms
+    const left = this.durationSec - positionSec
+    if (this.fired || this.recentCount < ENDING_SMOOTH_SAMPLES || this.heard < ENDING_MIN_HISTORY
+      || !(this.durationSec > ENDING_MIN_TRACK_SECONDS) || left > ENDING_WINDOW_SECONDS || left <= 0.5) {
+      this.quiet = 0
+      return false
+    }
+    let sum = 0
+    for (let i = 0; i < ENDING_SMOOTH_SAMPLES; i++) sum += this.recent[i]!
+    const smoothDb = 20 * Math.log10(Math.max(sum / ENDING_SMOOTH_SAMPLES, 1e-4))
+    this.quiet = smoothDb < this.normalDb() - ENDING_DROP_DB ? this.quiet + 1 : 0
+    this.fired = this.quiet >= ENDING_HOLD_SAMPLES
+    return this.fired
+  }
+
+  private normalDb(): number {
+    let seen = 0
+    for (let bin = 0; bin < 160; bin++) {
+      seen += this.histogram[bin]!
+      if (seen >= this.heard * 0.7) return -80 + (bin + 0.5) * 0.5
+    }
+    return 0
+  }
+}
+
+/** The quick fade `EndingWatch` asks for, keeping the entry point of the song that is already prepared. */
+export function watchedEndingPlan(plan: TransitionPlan, positionSec: number, durationSec: number): TransitionPlan {
+  return {
+    ...plan,
+    kind: 'fade',
+    durationSec: Math.max(0, Math.min(ENDING_FADE_SECONDS, durationSec - positionSec)),
+    outgoingStartSec: positionSec,
+    bassSwap: false,
+    initialPlaybackRate: 1,
+    targetPlaybackRate: 1,
+    preloadLeadSec: 0,
+    outCurvePower: 1,
+    inCurvePower: 1,
+    rateHoldSec: 0,
+    rateRecoverSec: 0,
+    outHold: 0,
+    watchEnding: false,
+    reason: 'watcher',
   }
 }
 

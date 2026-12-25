@@ -31,7 +31,7 @@ object DiagnosticsLog {
 
     private val urlWithQueryRegex = Regex("https?://[^\\s\\])'\"]+")
     private val bearerRegex = Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+")
-    private val sigParamRegex = Regex("(?i)(sig|signature|s|token|key)=[^&\\s\\])'\"]+")
+    private val sigParamRegex = Regex("(?i)(sig|signature|\\bs|token|key)=[^&\\s\\])'\"]+")
 
     fun init(context: Context) {
         val dir = File(context.applicationContext.filesDir, "diagnostics")

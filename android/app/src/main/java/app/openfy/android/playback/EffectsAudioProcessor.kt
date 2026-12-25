@@ -35,6 +35,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
     private val transitionSeq = AtomicLong(0L)
     @Volatile private var latestTransition = TransitionCommand(0L, null, isClear = true, clearRampMs = 0.0)
     private var engine: EffectsEngine? = null
+    private val levels = LevelMeter()
     private var appliedEqualizer: EqParams? = null
     private var appliedGain = Double.NaN
     private var appliedForceLimiter = false
@@ -63,6 +64,9 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
     fun clearMixTransition(rampMs: Double = 10.0) {
         latestTransition = TransitionCommand(transitionSeq.incrementAndGet(), null, isClear = true, clearRampMs = rampMs)
     }
+
+    /** Next level of the decoded song, or NaN; see [LevelMeter]. */
+    fun nextLevel(): Double = levels.next()
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         val supported = (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
@@ -95,6 +99,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
             val samples = frames * current.channels
             if (scratchIn.size < samples || scratchOut.size < samples) { scratchIn = DoubleArray(samples); scratchOut = DoubleArray(samples) }
             decode(inputBuffer, samples)
+            levels.add(scratchIn, frames, current.channels, current.sampleRate)
             val eq = equalizer
             if (eq !== appliedEqualizer) { current.setEqualizer(eq); appliedEqualizer = eq }
             val gain = trackGainDb

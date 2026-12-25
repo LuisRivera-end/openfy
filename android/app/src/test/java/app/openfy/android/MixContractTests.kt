@@ -2,6 +2,8 @@ package app.openfy.android
 
 import app.openfy.android.data.Song
 import app.openfy.android.data.toMixAnalysis
+import app.openfy.android.playback.ALIGN_GIVE_UP_SECONDS
+import app.openfy.android.playback.alignmentRate
 import app.openfy.android.playback.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -60,6 +62,13 @@ class MixContractTests {
             analyzedAt = obj["analyzedAt"]?.jsonPrimitive?.longOrNull ?: 0L,
             bpmConfidence = obj["bpmConfidence"].nullableDouble(),
             keyConfidence = obj["keyConfidence"].nullableDouble(),
+            introBpm = obj["introBpm"].nullableDouble(),
+            introDownbeatMs = obj["introDownbeatMs"].nullableInt(),
+            introGridConfidence = obj["introGridConfidence"].nullableDouble(),
+            outroBpm = obj["outroBpm"].nullableDouble(),
+            outroDownbeatMs = obj["outroDownbeatMs"].nullableInt(),
+            outroGridConfidence = obj["outroGridConfidence"].nullableDouble(),
+            audibleEndMs = obj["audibleEndMs"].nullableInt(),
         )
     }
 
@@ -88,6 +97,11 @@ class MixContractTests {
         assertEquals(c.getValue("minKeyConfidence").jsonPrimitive.double, MixConstants.MIN_KEY_CONFIDENCE, tol)
         assertEquals(c.getValue("rateRecoverSeconds").jsonPrimitive.double, MixConstants.RATE_RECOVER_SECONDS, tol)
         assertEquals(c.getValue("gaplessPreloadSeconds").jsonPrimitive.double, MixConstants.GAPLESS_PRELOAD_SECONDS, tol)
+        assertEquals(c.getValue("minGridConfidence").jsonPrimitive.double, MixConstants.MIN_GRID_CONFIDENCE, tol)
+        assertEquals(c.getValue("beatmatchBars").jsonArray.map { it.jsonPrimitive.int }, MixConstants.BEATMATCH_BARS.toList())
+        assertEquals(c.getValue("fadeOutMinSeconds").jsonPrimitive.double, MixConstants.FADE_OUT_MIN_SECONDS, tol)
+        assertEquals(c.getValue("unanalyzedPreloadSeconds").jsonPrimitive.double, MixConstants.UNANALYZED_PRELOAD_SECONDS, tol)
+        assertEquals(c.getValue("endingSampleMs").jsonPrimitive.int, MixConstants.ENDING_SAMPLE_MS)
     }
 
     @Test
@@ -159,6 +173,9 @@ class MixContractTests {
             assertEquals("$name inCurvePower", exp.getValue("inCurvePower").jsonPrimitive.double, plan.inCurvePower, tol)
             assertEquals("$name rateHoldSec", exp.getValue("rateHoldSec").jsonPrimitive.double, plan.rateHoldSec, tol)
             assertEquals("$name rateRecoverSec", exp.getValue("rateRecoverSec").jsonPrimitive.double, plan.rateRecoverSec, tol)
+            assertEquals("$name outHold", exp.getValue("outHold").jsonPrimitive.double, plan.outHold, tol)
+            assertEquals("$name watchEnding", exp.getValue("watchEnding").jsonPrimitive.boolean, plan.watchEnding)
+            assertEquals("$name reason", exp.getValue("reason").jsonPrimitive.content, plan.reason)
         }
     }
 
@@ -185,6 +202,49 @@ class MixContractTests {
             )
             assertEquals(c.getValue("outGain").jsonPrimitive.double, gains.out, tol)
             assertEquals(c.getValue("inGain").jsonPrimitive.double, gains.`in`, tol)
+        }
+    }
+
+    @Test
+    fun heldOutgoingGainMatchesContract() {
+        for (c in fixture.getValue("equalPowerHold").jsonArray.map { it.jsonObject }) {
+            val gains = equalPowerGains(c.getValue("progress").jsonPrimitive.double, outHold = c.getValue("outHold").jsonPrimitive.double)
+            assertEquals(c.getValue("outGain").jsonPrimitive.double, gains.out, tol)
+            assertEquals(c.getValue("inGain").jsonPrimitive.double, gains.`in`, tol)
+        }
+    }
+
+    @Test
+    fun alignmentMatchesContract() {
+        val alignment = fixture.getValue("alignment").jsonObject
+        assertEquals(alignment.getValue("giveUpSeconds").jsonPrimitive.double, ALIGN_GIVE_UP_SECONDS, tol)
+        for (c in alignment.getValue("rates").jsonArray.map { it.jsonObject }) {
+            assertEquals(c.getValue("rate").jsonPrimitive.double, alignmentRate(c.getValue("offsetSec").jsonPrimitive.double), tol)
+        }
+        assertEquals(1.0, alignmentRate(Double.NaN), 0.0)
+    }
+
+    @Test
+    fun endingWatchMatchesContract() {
+        for (c in fixture.getValue("endingWatch").jsonArray.map { it.jsonObject }) {
+            val duration = c.getValue("durationSec").jsonPrimitive.double
+            val start = c.getValue("start").jsonPrimitive.double
+            val levels = c.getValue("levels").jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.double } }
+            val watch = EndingWatch(duration)
+            var fired: Int? = null
+            var i = 0
+            while (fired == null) {
+                val t = start + i / 10.0
+                if (t > duration + 1e-9) break
+                var k = 0
+                while (k < levels.size - 2 && levels[k + 1][0] <= t) k++
+                val (t0, d0) = levels[k]
+                val (t1, d1) = levels[k + 1]
+                val db = d0 + (d1 - d0) * ((t - t0) / (t1 - t0)).coerceIn(0.0, 1.0)
+                if (watch.sample(t, if (db <= -80.0) 0.0 else Math.pow(10.0, db / 20.0))) fired = i
+                i++
+            }
+            assertEquals(c.getValue("name").jsonPrimitive.content, c["firesAtSample"].nullableInt(), fired)
         }
     }
 

@@ -140,6 +140,36 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         return PrepareNextCoreAsync(source, remote, startPositionSec, normalizationDb, incomingGeneration, plan);
     }
 
+    /// <summary>Seconds between the planned start of the last mix and the moment it sounded.</summary>
+    public double TransitionLateSeconds => mixer?.StartedLateSeconds ?? 0;
+
+    /// <summary>Linear level of the outgoing song when the last mix started.</summary>
+    public double TransitionOutgoingLevel => mixer?.StartedOutgoingLevel ?? 0;
+
+    /// <summary>Starts the prepared song with <paramref name="plan"/> instead of waiting for its cue. False when that song
+    /// is not the prepared one any more, or its mix already started.</summary>
+    public bool StartPreparedNow(long generation, TransitionPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        lock (stateLock)
+        {
+            return !disposed && preparedDeck is { } prepared && prepared.Generation == generation && activeDeck != null
+                && activeDeck.Generation == Volatile.Read(ref requestedGeneration)
+                && mixer != null && mixer.TryStartScheduledNow(plan);
+        }
+    }
+
+    /// <summary>Next level of the current song, one every <see cref="EndingWatch.SampleMs"/> of playback. One reader at a time.</summary>
+    public bool TryReadLevel(out long generation, out double positionSec, out double rms)
+    {
+        var active = Volatile.Read(ref volatileActiveDeck);
+        generation = active?.Generation ?? 0;
+        positionSec = rms = 0;
+        if (active == null || !active.Channel.TryReadLevel(out positionSec, out rms)) return false;
+        positionSec += active.Offset;
+        return true;
+    }
+
     public void SetNextNormalizationGain(double db, long incomingGeneration)
     {
         double cleanDb = DeckChannel.SanitizeNormDb(db);

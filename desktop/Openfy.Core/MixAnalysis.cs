@@ -27,7 +27,10 @@ public sealed record TransitionPlan(
     double OutCurvePower = 1.0,
     double InCurvePower = 1.0,
     double RateHoldSec = 0,
-    double RateRecoverSec = 0);
+    double RateRecoverSec = 0,
+    double OutHold = 0,
+    bool WatchEnding = false,
+    string Reason = "none");
 
 /// <summary>
 /// Pure DJ-grade mixing, harmonic/BPM compatibility, and Smart Shuffle rules shared with
@@ -51,7 +54,15 @@ public static partial class MixAnalysis
     public const double RateRecoverSeconds = 8;
     public const double GaplessPreloadSeconds = 10;
 
-    private static readonly int[] PhraseBeatCounts = [2, 4, 8, 12, 16, 24, 32, 48, 64];
+    /// <summary>Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch.</summary>
+    public const double MinGridConfidence = 0.5;
+    /// <summary>A recording that fades for longer than this is mixed from the start of its fade.</summary>
+    public const double FadeOutMinSeconds = 2;
+    /// <summary>Without cues the next song is ready this long before the end, so the ending watch can bring it in.</summary>
+    public const double UnanalyzedPreloadSeconds = 35;
+
+    /// <summary>Bars a beatmatched overlap may last.</summary>
+    public static ReadOnlySpan<int> BeatmatchBars => [2, 4, 8];
 
     [GeneratedRegex(@"\A(0?[1-9]|1[0-2])([AB])\z")]
     private static partial Regex CamelotPattern();
@@ -200,23 +211,16 @@ public static partial class MixAnalysis
         return (to == from && b == a + 1) || (to == from + 1 && b == 1);
     }
 
-    public static double SnapOutgoingStartToBeat(double start, TrackMixAnalysis? analysis)
-    {
-        if (!double.IsFinite(start) || !IsBpmReliable(analysis) || !double.IsFinite(analysis!.BeatOffsetMs)) return start;
-        double period = 60.0 / analysis.Bpm;
-        double offset = analysis.BeatOffsetMs / 1000.0;
-        double k = Math.Floor((start - offset) / period + 1e-9);
-        double snapped = offset + k * period;
-        if (snapped < 0) snapped = offset + (k + 1) * period;
-        return double.IsFinite(snapped) ? snapped : start;
-    }
-
-    public static EqualPowerGains ComputeEqualPowerGains(double progress, double outCurvePower = 1.0, double inCurvePower = 1.0)
+    /// <summary><paramref name="outHold"/> (0..1): share of the mix in which the outgoing song keeps its level,
+    /// because its recording already fades.</summary>
+    public static EqualPowerGains ComputeEqualPowerGains(double progress, double outCurvePower = 1.0, double inCurvePower = 1.0, double outHold = 0.0)
     {
         double t = double.IsFinite(progress) ? Clamp(progress, 0.0, 1.0) : 0.0;
         double outPower = double.IsFinite(outCurvePower) ? Clamp(outCurvePower, 0.5, 2.0) : 1.0;
         double inPower = double.IsFinite(inCurvePower) ? Clamp(inCurvePower, 0.5, 2.0) : 1.0;
-        double tOut = outPower == 1.0 ? t : Math.Pow(t, outPower);
+        double hold = double.IsFinite(outHold) ? Clamp(outHold, 0.0, 0.9) : 0.0;
+        double leaving = hold == 0.0 ? t : Math.Max(0.0, (t - hold) / (1.0 - hold));
+        double tOut = outPower == 1.0 ? leaving : Math.Pow(leaving, outPower);
         double tIn = inPower == 1.0 ? t : Math.Pow(t, inPower);
         return new EqualPowerGains(Math.Cos((tOut * Math.PI) / 2.0), Math.Sin((tIn * Math.PI) / 2.0));
     }
@@ -232,184 +236,36 @@ public static partial class MixAnalysis
         PreloadLeadSec: Math.Min(GaplessPreloadSeconds, Math.Max(0, outgoingDurationSec)),
         CompatibilityScore: compatibilityScore);
 
-    private static double SnapIncomingStartToBeat(
-        double incomingStartSec,
-        double inDur,
-        TrackMixAnalysis? analysis)
+    private readonly record struct Grid(double Bpm, double DownbeatSec);
+    private readonly record struct GridMatch(string Reason, Grid Out = default, Grid In = default, double Rate = 1);
+
+    /// <summary>Where the outgoing song stops being worth hearing, and where its own fade starts (null when it does not fade).</summary>
+    private static (double End, double? FadeStart, bool Marked) OutgoingEnding(double outDur, TrackMixAnalysis? analysis)
     {
-        if (analysis == null
-            || !double.IsFinite(analysis.Bpm)
-            || analysis.Bpm <= 0.0
-            || !double.IsFinite(analysis.BeatOffsetMs))
-        {
-            return incomingStartSec;
-        }
-        double beatPeriod = 60.0 / analysis.Bpm;
-        double offsetSec = analysis.BeatOffsetMs / 1000.0;
-        double maxWindow = inDur * 0.25;
-        double kMin = Math.Ceiling((0.0 - offsetSec) / beatPeriod);
-        double kMax = Math.Floor((maxWindow - offsetSec) / beatPeriod);
-        if (kMin > kMax) return incomingStartSec;
-        double k = Clamp(JsRound((incomingStartSec - offsetSec) / beatPeriod), kMin, kMax);
-        return Clamp(offsetSec + k * beatPeriod, 0.0, maxWindow);
+        double? Mark(double? ms) => ms is { } v && double.IsFinite(v) && v > outDur * 600 && v <= outDur * 1000 ? v / 1000 : null;
+        double? marked = Mark(analysis?.AudibleEndMs) ?? Mark(analysis?.OutroStartMs);
+        double end = marked ?? outDur;
+        double? fadeStart = analysis?.OutroFadeStartMs is { } fadeMs && double.IsFinite(fadeMs)
+            && fadeMs >= outDur * 550 && fadeMs <= end * 1000 ? fadeMs / 1000 : null;
+        return (end, fadeStart, marked != null);
     }
 
-    private static TransitionPlan ComputeSmartTransitionPlan(
-        string mode,
-        double outDur,
-        double inDur,
-        TransitionTrackInput outgoing,
-        TransitionTrackInput incoming,
-        double compatibilityScore)
+    private static Grid? SectionGrid(double? bpm, double? downbeatMs) =>
+        bpm is { } tempo && double.IsFinite(tempo) && tempo > 0 && downbeatMs is { } beat && double.IsFinite(beat)
+            ? new Grid(tempo, beat / 1000) : null;
+
+    /// <summary>Decides whether both songs can share a tempo, using only the two sections that overlap.</summary>
+    private static GridMatch MatchGrids(TrackMixAnalysis? outgoing, TrackMixAnalysis? incoming, double compatibility)
     {
-        double maxSafeDur = Math.Min(outDur * 0.4, inDur * 0.4);
-        if (maxSafeDur < 0.5) return NonePlan(outDur, compatibilityScore);
-
-        var outAnalysis = outgoing.Analysis;
-        double outroStartMsVal = outAnalysis?.OutroStartMs ?? double.NaN;
-        bool hasValidOutro = double.IsFinite(outroStartMsVal)
-            && outroStartMsVal > outDur * 0.6 * 1000.0
-            && outroStartMsVal <= outDur * 1000.0;
-        double outActiveEnd = hasValidOutro ? outroStartMsVal / 1000.0 : outDur;
-
-        double maxOutDecay = Math.Max(0.5, Math.Min(MaxSmartOutroWindowSeconds, outDur * 0.38));
-        double outDecaySec;
-        if (outAnalysis?.OutroFadeStartMs is { } outroFadeStartMs
-            && double.IsFinite(outroFadeStartMs)
-            && outroFadeStartMs >= outDur * 0.55 * 1000.0
-            && outroFadeStartMs <= outActiveEnd * 1000.0)
-        {
-            outDecaySec = Clamp(outActiveEnd - outroFadeStartMs / 1000.0, 0.5, maxOutDecay);
-        }
-        else if (hasValidOutro && outroStartMsVal < outDur * 1000.0)
-        {
-            outDecaySec = Clamp((outDur - outActiveEnd) * 1.4, 2.0, 14.0);
-        }
-        else
-        {
-            outDecaySec = Clamp(outDur * 0.045, 3.0, 12.0);
-        }
-
-        var inAnalysis = incoming.Analysis;
-        double maxIntroSec = Math.Min(inDur * 0.25, 20.0);
-        double introEndMsVal = inAnalysis?.IntroEndMs ?? double.NaN;
-        bool hasValidIntro = double.IsFinite(introEndMsVal)
-            && introEndMsVal > 0.0
-            && introEndMsVal <= maxIntroSec * 1000.0;
-        double inEntry = hasValidIntro ? introEndMsVal / 1000.0 : 0.0;
-
-        double maxInRise = Math.Max(0.5, Math.Min(MaxSmartOutroWindowSeconds, inDur * 0.38));
-        double inRiseSec;
-        if (inAnalysis?.IntroPeakMs is { } introPeakMs
-            && double.IsFinite(introPeakMs)
-            && introPeakMs >= inEntry * 1000.0
-            && introPeakMs <= Math.Min(inDur * 0.35, MaxSmartOutroWindowSeconds + inEntry) * 1000.0)
-        {
-            inRiseSec = Clamp(introPeakMs / 1000.0 - inEntry, 0.5, maxInRise);
-        }
-        else if (hasValidIntro)
-        {
-            inRiseSec = Clamp(inEntry * 1.2 + 2.0, 2.0, 14.0);
-        }
-        else
-        {
-            inRiseSec = Clamp(inDur * 0.04, 3.0, 12.0);
-        }
-
-        double avg = 0.55 * outDecaySec + 0.45 * inRiseSec;
-        double minSide = Math.Min(outDecaySec, inRiseSec);
-        double maxSide = Math.Max(outDecaySec, inRiseSec);
-        double rawSmartDur = (minSide < 2.5 && maxSide > 8.0)
-            ? 0.45 * avg + 0.55 * Math.Max(minSide * 2.2, 2.5)
-            : avg;
-
-        double minDur = Math.Min(MinSmartDurationSeconds, maxSafeDur);
-        string kind;
-        double durationSec;
-        bool bassSwap;
-        double initialPlaybackRate = 1.0;
-        const double targetPlaybackRate = 1.0;
-
-        if (mode == "crossfade")
-        {
-            kind = "crossfade";
-            bassSwap = false;
-            durationSec = Clamp(rawSmartDur, minDur, maxSafeDur);
-        }
-        else
-        {
-            BpmMatchResult? match = IsBpmReliable(outAnalysis) && IsBpmReliable(inAnalysis)
-                ? BpmMatch(outAnalysis!.Bpm, inAnalysis!.Bpm)
-                : null;
-            if (match is { } m && m.DiffFraction <= BeatmatchMaxDiff && compatibilityScore >= 0.65)
-            {
-                kind = "beatmatch";
-                bassSwap = true;
-                initialPlaybackRate = Clamp(m.Ratio, 1.0 - BeatmatchMaxDiff, 1.0 + BeatmatchMaxDiff);
-                double scale = Clamp(1.0 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15);
-                double targetDur = Clamp(rawSmartDur * scale, minDur, maxSafeDur);
-                double beatSec = 60.0 / outAnalysis!.Bpm;
-                double bestCand = targetDur;
-                double bestDiff = double.PositiveInfinity;
-                foreach (int beats in PhraseBeatCounts)
-                {
-                    double cand = beats * beatSec;
-                    if (cand >= minDur && cand <= maxSafeDur)
-                    {
-                        double diff = Math.Abs(cand - targetDur);
-                        if (diff < bestDiff)
-                        {
-                            bestDiff = diff;
-                            bestCand = cand;
-                        }
-                    }
-                }
-                durationSec = bestCand;
-            }
-            else if (compatibilityScore >= 0.4)
-            {
-                kind = "crossfade";
-                bassSwap = true;
-                durationSec = Clamp(rawSmartDur * 0.85, minDur, maxSafeDur);
-            }
-            else
-            {
-                kind = "fade";
-                bassSwap = false;
-                durationSec = Clamp(rawSmartDur * 0.5, Math.Min(1.2, maxSafeDur), Math.Min(4.5, maxSafeDur));
-            }
-        }
-
-        double rawOutStart = Math.Max(outDur * 0.55, Math.Min(outDur - durationSec, outActiveEnd - durationSec));
-        double outgoingStartSec = Clamp(rawOutStart, 0.0, Math.Max(0.0, outDur - 0.5));
-        durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
-
-        double incomingStartSec = inEntry;
-        if (kind == "beatmatch")
-        {
-            outgoingStartSec = SnapOutgoingStartToBeat(outgoingStartSec, outAnalysis);
-            durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
-            incomingStartSec = SnapIncomingStartToBeat(incomingStartSec, inDur, inAnalysis);
-        }
-
-        double outCurvePower = LerpClamp(outDecaySec, 2.5, 12.0, 1.25, 0.85);
-        double inCurvePower = LerpClamp(inRiseSec, 2.5, 12.0, 1.25, 0.82);
-        double preloadLeadSec = Math.Min(outgoingStartSec, Math.Max(PreloadLeadSeconds, durationSec + 6.0));
-
-        return new TransitionPlan(
-            Kind: kind,
-            DurationSec: durationSec,
-            OutgoingStartSec: outgoingStartSec,
-            IncomingStartSec: incomingStartSec,
-            BassSwap: bassSwap,
-            InitialPlaybackRate: initialPlaybackRate,
-            TargetPlaybackRate: targetPlaybackRate,
-            PreloadLeadSec: preloadLeadSec,
-            CompatibilityScore: compatibilityScore,
-            OutCurvePower: outCurvePower,
-            InCurvePower: inCurvePower,
-            RateHoldSec: kind == "beatmatch" ? durationSec : 0,
-            RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0);
+        if (outgoing == null || incoming == null) return new("no-analysis");
+        if (SectionGrid(outgoing.OutroBpm, outgoing.OutroDownbeatMs) is not { } from
+            || SectionGrid(incoming.IntroBpm, incoming.IntroDownbeatMs) is not { } into
+            || outgoing.OutroGridConfidence is not { } outSure || !double.IsFinite(outSure)
+            || incoming.IntroGridConfidence is not { } inSure || !double.IsFinite(inSure)) return new("no-grid");
+        if (Math.Min(outSure, inSure) < MinGridConfidence) return new("confidence");
+        if (BpmMatch(from.Bpm, into.Bpm) is not { } match || match.DiffFraction > BeatmatchMaxDiff) return new("tempo");
+        if (compatibility < 0.65) return new("compatibility");
+        return new("beat", from, into, Clamp(match.Ratio, 1.0 - BeatmatchMaxDiff, 1.0 + BeatmatchMaxDiff));
     }
 
     public static TransitionPlan ComputeTransitionPlan(
@@ -427,97 +283,117 @@ public static partial class MixAnalysis
         double compatibilityScore = TrackCompatibilityScore(outgoing.Analysis, incoming.Analysis);
 
         if (mode == "off" || outDur <= 1.0 || inDur <= 1.0) return NonePlan(outDur, compatibilityScore);
-
         if (options.InOrder && IsAlbumContinuation(outgoing, incoming)) return NonePlan(outDur, compatibilityScore);
 
-        if (options.SmartDuration)
-        {
-            return ComputeSmartTransitionPlan(mode, outDur, inDur, outgoing, incoming, compatibilityScore);
-        }
-
-        double maxDur = Math.Min(SanitizeCrossfadeSeconds(options.CrossfadeSeconds), Math.Min(outDur * 0.35, inDur * 0.35));
+        bool smart = options.SmartDuration;
+        double maxDur = Math.Min(outDur, inDur) * (smart ? 0.4 : 0.35);
         if (maxDur < 0.5) return NonePlan(outDur, compatibilityScore);
 
-        if (mode == "crossfade")
-        {
-            double duration = maxDur;
-            double outStart = Math.Max(0.0, outDur - duration);
-            return new TransitionPlan(
-                Kind: "crossfade",
-                DurationSec: duration,
-                OutgoingStartSec: outStart,
-                IncomingStartSec: 0.0,
-                BassSwap: false,
-                InitialPlaybackRate: 1.0,
-                TargetPlaybackRate: 1.0,
-                PreloadLeadSec: Math.Min(PreloadLeadSeconds, outStart),
-                CompatibilityScore: compatibilityScore);
-        }
+        var (end, fadeStart, marked) = OutgoingEnding(outDur, outgoing.Analysis);
+        double maxIntroSec = Math.Min(inDur * 0.25, 20.0);
+        double introEndMs = incoming.Analysis?.IntroEndMs ?? double.NaN;
+        bool hasIntro = double.IsFinite(introEndMs) && introEndMs > 0 && introEndMs <= maxIntroSec * 1000;
+        double entry = hasIntro ? introEndMs / 1000 : 0.0;
 
-        BpmMatchResult? match = IsBpmReliable(outgoing.Analysis) && IsBpmReliable(incoming.Analysis)
-            ? BpmMatch(outgoing.Analysis!.Bpm, incoming.Analysis!.Bpm)
-            : null;
-
-        string kind;
-        double durationSec = maxDur;
-        bool bassSwap;
-        double initialPlaybackRate = 1.0;
-        const double targetPlaybackRate = 1.0;
-
-        if (match is { } m && m.DiffFraction <= BeatmatchMaxDiff && compatibilityScore >= 0.65)
+        double target, outCurvePower = 1.0, inCurvePower = 1.0;
+        if (smart)
         {
-            kind = "beatmatch";
-            bassSwap = true;
-            initialPlaybackRate = Clamp(m.Ratio, 1.0 - BeatmatchMaxDiff, 1.0 + BeatmatchMaxDiff);
-        }
-        else if (compatibilityScore >= 0.4)
-        {
-            kind = "crossfade";
-            bassSwap = true;
+            double outDecaySec = fadeStart is { } fadeAt
+                ? Clamp(end - fadeAt, 0.5, Math.Max(0.5, Math.Min(MaxSmartOutroWindowSeconds, outDur * 0.38)))
+                : marked && end < outDur ? Clamp((outDur - end) * 1.4, 2.0, 14.0) : Clamp(outDur * 0.045, 3.0, 12.0);
+            double inRiseSec = incoming.Analysis?.IntroPeakMs is { } introPeakMs && double.IsFinite(introPeakMs)
+                && introPeakMs >= entry * 1000 && introPeakMs <= Math.Min(inDur * 0.35, MaxSmartOutroWindowSeconds + entry) * 1000
+                ? Clamp(introPeakMs / 1000 - entry, 0.5, Math.Max(0.5, Math.Min(MaxSmartOutroWindowSeconds, inDur * 0.38)))
+                : hasIntro ? Clamp(entry * 1.2 + 2.0, 2.0, 14.0) : Clamp(inDur * 0.04, 3.0, 12.0);
+            double avg = 0.55 * outDecaySec + 0.45 * inRiseSec;
+            double minSide = Math.Min(outDecaySec, inRiseSec);
+            target = minSide < 2.5 && Math.Max(outDecaySec, inRiseSec) > 8.0 ? 0.45 * avg + 0.55 * Math.Max(minSide * 2.2, 2.5) : avg;
+            outCurvePower = LerpClamp(outDecaySec, 2.5, 12.0, 1.25, 0.85);
+            inCurvePower = LerpClamp(inRiseSec, 2.5, 12.0, 1.25, 0.82);
         }
         else
         {
-            kind = "fade";
-            durationSec = Math.Min(maxDur, 4.0);
-            bassSwap = false;
+            target = Math.Min(SanitizeCrossfadeSeconds(options.CrossfadeSeconds), maxDur);
         }
 
-        double baseOut = Math.Max(0.0, outDur - durationSec);
-        double outgoingStartSec = baseOut;
-        if (outgoing.Analysis?.OutroStartMs is { } outroStartMs && double.IsFinite(outroStartMs))
+        // A recording that already fades is mixed from the start of its fade and only pulled down in the second half.
+        bool fades = fadeStart is { } fading && end - fading > FadeOutMinSeconds;
+        if (fades) outCurvePower = 1.0;
+        double outHold = fades ? 0.5 : 0.0;
+        double earliest = outDur * 0.55;
+        double StartFor(double duration) => Math.Max(earliest, fades ? Math.Min(end - duration, fadeStart!.Value) : end - duration);
+
+        var grids = mode == "automix" ? MatchGrids(outgoing.Analysis, incoming.Analysis, compatibilityScore) : new GridMatch("fixed");
+        string reason = grids.Reason;
+        int bars = 0;
+        double barSec = 0;
+        if (reason == "beat")
         {
-            double outroSec = outroStartMs / 1000.0;
-            if (outroSec >= outDur * 0.6 && outroSec <= outDur - Math.Min(durationSec, 2.0))
+            barSec = 240.0 / grids.Out.Bpm;
+            double wanted = smart ? target * Clamp(1.0 + (compatibilityScore - 0.75) * 0.35, 0.95, 1.15) : target;
+            double longest = Math.Min(maxDur, end - earliest);
+            double bestDiff = double.PositiveInfinity;
+            foreach (int count in BeatmatchBars)
             {
-                if (outDur - outroSec <= durationSec * 1.5)
-                {
-                    outgoingStartSec = Math.Min(baseOut, outroSec);
-                }
-                else
-                {
-                    outgoingStartSec = Math.Max(outDur * 0.65, Math.Min(baseOut, outroSec));
-                }
-                outgoingStartSec = Math.Max(outDur * 0.6, Math.Min(baseOut, outgoingStartSec));
-                durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
+                double diff = Math.Abs(count * barSec - wanted);
+                if (count * barSec <= longest && diff < bestDiff) { bestDiff = diff; bars = count; }
             }
+            if (bars == 0) reason = "too-short";
         }
 
-        double incomingStartSec = 0.0;
-        double maxIntroSec = Math.Min(inDur * 0.25, 20.0);
-        if (incoming.Analysis?.IntroEndMs is { } introEndMs
-            && double.IsFinite(introEndMs)
-            && introEndMs > 0.0
-            && introEndMs <= maxIntroSec * 1000.0)
+        string kind;
+        bool bassSwap = false;
+        double durationSec, outgoingStartSec, incomingStartSec = entry, initialPlaybackRate = 1.0;
+        if (bars > 0)
         {
-            incomingStartSec = introEndMs / 1000.0;
+            kind = "beatmatch";
+            bassSwap = true;
+            initialPlaybackRate = grids.Rate;
+            durationSec = bars * barSec;
+            // The first beat of a bar at or before the ideal start: at most one bar early, never late.
+            double outBar = Math.Floor((StartFor(durationSec) - grids.Out.DownbeatSec) / barSec + 1e-9);
+            outgoingStartSec = grids.Out.DownbeatSec + outBar * barSec;
+            // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
+            double reach = end - outgoingStartSec;
+            if (reach > durationSec && reach < durationSec + barSec)
+            {
+                double planned = durationSec;
+                durationSec = Math.Max(planned, Math.Min(reach, maxDur));
+                // It holds its level only for the added time, then leaves over the planned length.
+                if (!fades) outHold = (durationSec - planned) / durationSec;
+            }
+            double inBarSec = 240.0 / grids.In.Bpm;
+            double first = Math.Ceiling(-grids.In.DownbeatSec / inBarSec - 1e-9);
+            double last = Math.Floor((inDur * 0.25 - grids.In.DownbeatSec) / inBarSec);
+            double nearest = JsRound((entry - grids.In.DownbeatSec) / inBarSec);
+            incomingStartSec = Math.Max(0.0, grids.In.DownbeatSec + Math.Max(first, Math.Min(last, nearest)) * inBarSec);
+        }
+        else
+        {
+            if (mode == "crossfade")
+            {
+                kind = "crossfade";
+                durationSec = target;
+            }
+            else if (compatibilityScore >= 0.4)
+            {
+                kind = "crossfade";
+                bassSwap = true;
+                durationSec = smart ? target * 0.85 : target;
+            }
+            else
+            {
+                kind = "fade";
+                durationSec = smart ? Clamp(target * 0.5, 1.2, 4.5) : Math.Min(target, 4.0);
+            }
+            durationSec = Clamp(durationSec, Math.Min(MinSmartDurationSeconds, maxDur), maxDur);
+            outgoingStartSec = StartFor(durationSec);
+            durationSec = Math.Min(durationSec, end - outgoingStartSec);
         }
 
-        if (kind == "beatmatch")
-        {
-            outgoingStartSec = SnapOutgoingStartToBeat(outgoingStartSec, outgoing.Analysis);
-            durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
-            incomingStartSec = SnapIncomingStartToBeat(incomingStartSec, inDur, incoming.Analysis);
-        }
+        bool watchEnding = outgoing.Analysis == null;
+        double preloadLeadSec = smart ? Math.Max(PreloadLeadSeconds, durationSec + 6.0) : PreloadLeadSeconds;
+        if (watchEnding) preloadLeadSec = Math.Max(preloadLeadSec, outgoingStartSec - (outDur - UnanalyzedPreloadSeconds));
 
         return new TransitionPlan(
             Kind: kind,
@@ -526,10 +402,89 @@ public static partial class MixAnalysis
             IncomingStartSec: incomingStartSec,
             BassSwap: bassSwap,
             InitialPlaybackRate: initialPlaybackRate,
-            TargetPlaybackRate: targetPlaybackRate,
-            PreloadLeadSec: Math.Min(PreloadLeadSeconds, outgoingStartSec),
+            TargetPlaybackRate: 1.0,
+            PreloadLeadSec: Math.Min(outgoingStartSec, preloadLeadSec),
             CompatibilityScore: compatibilityScore,
+            OutCurvePower: outCurvePower,
+            InCurvePower: inCurvePower,
             RateHoldSec: kind == "beatmatch" ? durationSec : 0,
-            RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0);
+            RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0,
+            OutHold: outHold,
+            WatchEnding: watchEnding,
+            Reason: reason);
+    }
+
+    /// <summary>The quick fade <see cref="EndingWatch"/> asks for, keeping the entry point of the prepared song.</summary>
+    public static TransitionPlan WatchedEndingPlan(TransitionPlan plan, double positionSec, double durationSec) => plan with
+    {
+        Kind = "fade",
+        DurationSec = Math.Max(0, Math.Min(EndingWatch.FadeSeconds, durationSec - positionSec)),
+        OutgoingStartSec = positionSec,
+        BassSwap = false,
+        InitialPlaybackRate = 1,
+        TargetPlaybackRate = 1,
+        PreloadLeadSec = 0,
+        OutCurvePower = 1,
+        InCurvePower = 1,
+        RateHoldSec = 0,
+        RateRecoverSec = 0,
+        OutHold = 0,
+        WatchEnding = false,
+        Reason = "watcher",
+    };
+}
+
+/// <summary>
+/// Safety net for a song without cues: tells when it has become much quieter than it normally is, near its end.
+/// The normal level is the 70th percentile of what was heard so far, in a 0.5 dB histogram from -80 to 0 dB.
+/// </summary>
+public sealed class EndingWatch(double durationSec)
+{
+    /// <summary>Milliseconds between two levels.</summary>
+    public const int SampleMs = 100;
+    internal const double FadeSeconds = 3;
+    private const double WindowSeconds = 30, MinTrackSeconds = 60, DropDb = 12;
+    private const int SmoothSamples = 5, HoldSamples = 10, MinHistory = 100;
+
+    private readonly int[] histogram = new int[160];
+    private readonly double[] recent = new double[SmoothSamples];
+    private int heard, recentCount, quiet;
+    private double last = double.NaN;
+    private bool fired;
+
+    /// <summary>One RMS level (linear, 0..1) every <see cref="SampleMs"/>. True once, when the next song should come in now.</summary>
+    public bool Sample(double positionSec, double level)
+    {
+        if (!double.IsFinite(positionSec)) return false;
+        if (Math.Abs(positionSec - last) > 0.5) { recentCount = 0; quiet = 0; fired = false; }
+        last = positionSec;
+        double rms = double.IsFinite(level) && level > 0 ? level : 0;
+        double db = Math.Min(0, 20 * Math.Log10(Math.Max(rms, 1e-4)));
+        if (db > -60) { histogram[Math.Min(159, (int)Math.Floor((db + 80) * 2))]++; heard++; }
+        recent[recentCount++ % SmoothSamples] = rms;
+        double left = durationSec - positionSec;
+        if (fired || recentCount < SmoothSamples || heard < MinHistory
+            || !(durationSec > MinTrackSeconds) || left > WindowSeconds || left <= 0.5)
+        {
+            quiet = 0;
+            return false;
+        }
+        double sum = 0;
+        foreach (double value in recent) sum += value;
+        double smoothDb = 20 * Math.Log10(Math.Max(sum / SmoothSamples, 1e-4));
+        quiet = smoothDb < NormalDb() - DropDb ? quiet + 1 : 0;
+        fired = quiet >= HoldSamples;
+        return fired;
+    }
+
+    private double NormalDb()
+    {
+        int seen = 0;
+        for (int bin = 0; bin < histogram.Length; bin++)
+        {
+            seen += histogram[bin];
+            if (seen >= heard * 0.7) return -80 + (bin + 0.5) * 0.5;
+        }
+        return 0;
     }
 }

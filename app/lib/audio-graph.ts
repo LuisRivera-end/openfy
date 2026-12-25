@@ -10,7 +10,7 @@ let spectrum: Uint8Array<ArrayBuffer> | undefined, animation = 0, previous = 0, 
 
 /**
  * Dual-deck chain:
- *   deckA/deckB -> normGain (50 ms) -> bassFilter (220 Hz lowshelf) -> mixGain -> mixBus
+ *   deckA/deckB -> meter (level only) -> normGain (50 ms) -> bassFilter (220 Hz lowshelf) -> mixGain -> mixBus
  *   mixBus -> [preamp -> 10 biquads -> limiter (-1 dB) -> limiter trim -> safety clip] -> analyser -> destination
  * When the equalizer is flat, normalization is off/0 dB on the active deck, and no mix transition is active or
  * prepared, the effect nodes are disconnected and the graph is mixBus -> analyser -> destination.
@@ -126,6 +126,7 @@ function clipCurve() {
 interface DeckNodes {
   element: HTMLAudioElement
   source: MediaElementAudioSourceNode
+  meter: AnalyserNode
   normGain: GainNode
   bassFilter: BiquadFilterNode
   mixGain: GainNode
@@ -353,7 +354,7 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
     const inCurve = new Float32Array(CURVE_SAMPLES)
     for (let i = 0; i < CURVE_SAMPLES; i++) {
       const p = i / (CURVE_SAMPLES - 1)
-      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower)
+      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower, plan.outHold)
       outCurve[i] = i === 0 ? 1 : i === CURVE_SAMPLES - 1 ? 0 : Math.max(0, Math.min(1, gains.outGain))
       inCurve[i] = i === 0 ? 0 : i === CURVE_SAMPLES - 1 ? 1 : Math.max(0, Math.min(1, gains.inGain))
     }
@@ -458,6 +459,31 @@ export function cancelMixTransition(keepDeck: AudioDeckId) {
   } catch { /* Playback remains the primary capability. */ }
 }
 
+let meterSamples: Float32Array<ArrayBuffer> | undefined
+/**
+ * RMS of what a deck played in the last ~90 ms, before gains; null without a running graph. The browser applies the
+ * element volume before the graph, so it is undone here: turning the volume down is not the end of a song.
+ */
+export function deckLevel(deck: AudioDeckId): number | null {
+  const meter = decks[deck]?.meter
+  const volume = decks[deck]?.element.volume ?? 1
+  if (!meter || context?.state !== 'running' || volume < 0.01) return null
+  if (meterSamples?.length !== meter.fftSize) meterSamples = new Float32Array(meter.fftSize)
+  meter.getFloatTimeDomainData(meterSamples)
+  let sum = 0
+  for (const sample of meterSamples) sum += sample * sample
+  return Math.sqrt(sum / meterSamples.length) / volume
+}
+
+/** Ends the current overlap early: both decks reach their final level in `seconds`. */
+export function shortenMixTransition(outgoing: AudioDeckId, incoming: AudioDeckId, seconds: number) {
+  try {
+    const out = decks[outgoing], into = decks[incoming]
+    if (out) ramp(out.mixGain.gain, 0, seconds * 1000)
+    if (into) { ramp(into.mixGain.gain, 1, seconds * 1000); ramp(into.bassFilter.gain, 0, seconds * 1000) }
+  } catch { /* Playback remains the primary capability. */ }
+}
+
 /** Clamps an elapsed mix time (in seconds) to `[0, durationSec]`. */
 export function clampMixElapsed(elapsedSec: number, durationSec: number): number {
   if (!Number.isFinite(elapsedSec) || !Number.isFinite(durationSec) || durationSec <= 0) return 0
@@ -520,6 +546,9 @@ function attachDeck(id: AudioDeckId, audio: HTMLAudioElement): boolean {
   connectedElements.add(audio)
   audio.addEventListener('pause', () => applyEffects(), { passive: true } as AddEventListenerOptions)
   const source = context.createMediaElementSource(audio)
+  // An analyser passes its input through untouched.
+  const meter = context.createAnalyser()
+  meter.fftSize = 4096
   const normGain = context.createGain()
   normGain.gain.value = dbToGain(deckNormDb[id])
   const bassFilter = context.createBiquadFilter()
@@ -529,11 +558,12 @@ function attachDeck(id: AudioDeckId, audio: HTMLAudioElement): boolean {
   bassFilter.gain.value = 0
   const mixGain = context.createGain()
   mixGain.gain.value = id === activeDeck ? 1 : 0
-  source.connect(normGain)
+  source.connect(meter)
+  meter.connect(normGain)
   normGain.connect(bassFilter)
   bassFilter.connect(mixGain)
   mixGain.connect(mixBus)
-  decks[id] = { element: audio, source, normGain, bassFilter, mixGain }
+  decks[id] = { element: audio, source, meter, normGain, bassFilter, mixGain }
   return true
 }
 
