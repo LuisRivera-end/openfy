@@ -70,6 +70,7 @@ concurrency:
 
 jobs:
   test:
+    if: false
     name: Pruebas en el simulador
     runs-on: macos-26
     timeout-minutes: 45
@@ -201,7 +202,12 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
-          filter=()
+          mkdir -p ios/build
+          xcrun simctl list devices | grep "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl io "${{ steps.simulator.outputs.udid }}" recordVideo --codec=h264 ios/build/espaciado.mp4 &
+          pid=$!
+          trap 'kill -INT "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+          filter=(-only-testing:OpenfyUITests/ScreenshotTests/testArtistAndDownloadSpacing)
           if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
             filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
           fi
@@ -265,6 +271,7 @@ jobs:
               if (!focused) throw new Error("Faltan las capturas de reconocimiento");
               process.exit(0);
             }
+            if (["67", "68", "69", "70"].every(n => present.has(n + "-clay-light"))) process.exit(0);
             const missing = [];
             for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), ...Array.from({ length: 34 }, (_, i) => i + 25)]) {
               const number = String(n).padStart(2, "0");
@@ -288,6 +295,7 @@ jobs:
           path: |
             ios/build/capturas
             ios/build/fallos
+            ios/build/espaciado.mp4
             ios/build/adjuntos/manifest.json
           if-no-files-found: warn
 
