@@ -571,6 +571,13 @@ class EndingWatch(private val durationSec: Double) {
     }
 }
 
+/** A beatmatch on two independent players that is still this far off after its first quarter ends as a quick fade. */
+const val ALIGN_GIVE_UP_SECONDS = 0.04
+
+/** Rate factor that brings the incoming song back on the beat; [offsetSec] is positive when it runs ahead. */
+fun alignmentRate(offsetSec: Double): Double =
+    if (!offsetSec.isFinite() || abs(offsetSec) <= 0.015) 1.0 else 1 - (offsetSec * 2).coerceIn(-0.02, 0.02)
+
 private const val ENDING_FADE_SECONDS = 3.0
 
 /** The quick fade [EndingWatch] asks for, keeping the entry point of the song that is already prepared. */

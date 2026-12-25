@@ -72,6 +72,8 @@ class EffectsController(
 
     fun setMixTransition(spec: MixTransitionSpec) = processor.setMixTransition(spec)
     fun clearMixTransition(rampMs: Double = 10.0) = processor.clearMixTransition(rampMs)
+    /** Next level of the decoded song, or NaN; see [LevelMeter]. */
+    fun nextLevel(): Double = processor.nextLevel()
     fun setForceLimiter(active: Boolean) = processor.setForceLimiter(active)
 
     fun setLoudness(songId: String, info: LoudnessInfo) {

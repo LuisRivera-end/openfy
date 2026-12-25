@@ -2,6 +2,8 @@ package app.openfy.android
 
 import app.openfy.android.data.Song
 import app.openfy.android.data.toMixAnalysis
+import app.openfy.android.playback.ALIGN_GIVE_UP_SECONDS
+import app.openfy.android.playback.alignmentRate
 import app.openfy.android.playback.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -210,6 +212,16 @@ class MixContractTests {
             assertEquals(c.getValue("outGain").jsonPrimitive.double, gains.out, tol)
             assertEquals(c.getValue("inGain").jsonPrimitive.double, gains.`in`, tol)
         }
+    }
+
+    @Test
+    fun alignmentMatchesContract() {
+        val alignment = fixture.getValue("alignment").jsonObject
+        assertEquals(alignment.getValue("giveUpSeconds").jsonPrimitive.double, ALIGN_GIVE_UP_SECONDS, tol)
+        for (c in alignment.getValue("rates").jsonArray.map { it.jsonObject }) {
+            assertEquals(c.getValue("rate").jsonPrimitive.double, alignmentRate(c.getValue("offsetSec").jsonPrimitive.double), tol)
+        }
+        assertEquals(1.0, alignmentRate(Double.NaN), 0.0)
     }
 
     @Test
