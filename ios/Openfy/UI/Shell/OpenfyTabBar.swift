@@ -77,12 +77,29 @@ struct TabStripGeometry {
     }
 }
 
+/// Follow the capsule's actual width, including mid-animation reversals.
+/// The four labels always lay out at full width, even during the reveal.
+struct TabBarReveal {
+    let stripWidth: CGFloat
+    let tabsOpacity: Double
+    let iconOpacity: Double
+
+    init(width: CGFloat, expandedWidth: CGFloat) {
+        let compact = OpenfyShellMetrics.tabBarHeight
+        stripWidth = max(width, expandedWidth)
+        let progress = Double(min(1, max(0, (width - compact) / max(1, stripWidth - compact))))
+        tabsOpacity = max(0, (progress - 0.5) * 2)
+        iconOpacity = max(0, 1 - progress * 2)
+    }
+}
+
 /// Floating four-destination Openfy navigation capsule identical across iOS 17-26 and all themes.
 /// Classic and Glass render with glass material; Clay renders an opaque molded capsule with a
 /// recessed selection pill and clay shadow; Minimal renders a flat capsule with a crisp hairline.
 struct OpenfyTabBar: View {
     @Binding var selectedTab: OpenfyTab
     let isCompact: Bool
+    let expandedWidth: CGFloat
     let onExpand: () -> Void
     let onReselect: (OpenfyTab) -> Void
 
@@ -100,27 +117,37 @@ struct OpenfyTabBar: View {
     private var showsLabels: Bool { !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        ZStack {
-            if isCompact {
+        GeometryReader { proxy in
+            let reveal = TabBarReveal(width: proxy.size.width, expandedWidth: expandedWidth)
+            ZStack(alignment: .leading) {
+                expandedTabs
+                    .padding(4)
+                    .frame(width: reveal.stripWidth)
+                    .opacity(reveal.tabsOpacity)
+                    .allowsHitTesting(!isCompact)
+                    .accessibilityHidden(isCompact)
+
                 Button(action: onExpand) {
                     Image(systemName: selectedTab.selectedIcon)
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(selectedForeground)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: OpenfyShellMetrics.tabBarHeight, height: OpenfyShellMetrics.tabBarHeight)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mostrar pestañas")
                 .accessibilityValue(Text(LocalizedStringKey(selectedTab.title)))
                 .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
-            } else {
-                expandedTabs
-                .padding(4)
+                .opacity(reveal.iconOpacity)
+                .allowsHitTesting(isCompact)
+                .accessibilityHidden(!isCompact)
             }
+            .frame(width: proxy.size.width, alignment: .leading)
+            .transaction(value: proxy.size.width) { $0.animation = nil }
         }
-        .frame(maxWidth: .infinity)
         .frame(height: OpenfyShellMetrics.tabBarHeight)
         .clipShape(Capsule())
+        .contentShape(Capsule())
         .openfyShellChrome(Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(OpenfyShellIdentifiers.tabBar)

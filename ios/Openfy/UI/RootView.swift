@@ -367,6 +367,7 @@ private struct OpenfyBottomDock: View {
     let onExpand: () -> Void
     let onReselect: (OpenfyTab) -> Void
     let onOpenPlayer: () -> Void
+    @State private var expandedWidth: CGFloat = 0
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -378,6 +379,7 @@ private struct OpenfyBottomDock: View {
                 OpenfyTabBar(
                     selectedTab: $selectedTab,
                     isCompact: compact,
+                    expandedWidth: expandedWidth,
                     onExpand: onExpand,
                     onReselect: onReselect
                 )
@@ -386,6 +388,8 @@ private struct OpenfyBottomDock: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            // The layout keeps its full width even while the capsule shrinks.
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { expandedWidth = $0 }
             .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
         }
         .padding(.top, OpenfyShellMetrics.dockTopPadding)
