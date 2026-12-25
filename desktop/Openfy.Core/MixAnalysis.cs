@@ -319,6 +319,7 @@ public static partial class MixAnalysis
         // A recording that already fades is mixed from the start of its fade and only pulled down in the second half.
         bool fades = fadeStart is { } fading && end - fading > FadeOutMinSeconds;
         if (fades) outCurvePower = 1.0;
+        double outHold = fades ? 0.5 : 0.0;
         double earliest = outDur * 0.55;
         double StartFor(double duration) => Math.Max(earliest, fades ? Math.Min(end - duration, fadeStart!.Value) : end - duration);
 
@@ -354,7 +355,13 @@ public static partial class MixAnalysis
             outgoingStartSec = grids.Out.DownbeatSec + outBar * barSec;
             // Starting early must not end early: the last word is heard, so the mix lasts until the audible end.
             double reach = end - outgoingStartSec;
-            if (reach > durationSec && reach < durationSec + barSec) durationSec = Math.Max(durationSec, Math.Min(reach, maxDur));
+            if (reach > durationSec && reach < durationSec + barSec)
+            {
+                double planned = durationSec;
+                durationSec = Math.Max(planned, Math.Min(reach, maxDur));
+                // It holds its level only for the added time, then leaves over the planned length.
+                if (!fades) outHold = (durationSec - planned) / durationSec;
+            }
             double inBarSec = 240.0 / grids.In.Bpm;
             double first = Math.Ceiling(-grids.In.DownbeatSec / inBarSec - 1e-9);
             double last = Math.Floor((inDur * 0.25 - grids.In.DownbeatSec) / inBarSec);
@@ -402,7 +409,7 @@ public static partial class MixAnalysis
             InCurvePower: inCurvePower,
             RateHoldSec: kind == "beatmatch" ? durationSec : 0,
             RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0,
-            OutHold: fades || kind == "beatmatch" ? 0.5 : 0,
+            OutHold: outHold,
             WatchEnding: watchEnding,
             Reason: reason);
     }

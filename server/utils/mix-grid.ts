@@ -9,7 +9,7 @@ export interface SectionGrid {
   bpm: number
   /** The first beat of a bar, the closest one to the middle of the mixing zone, in seconds from the section start. */
   downbeatSec: number
-  /** 0..1: how clear the pulse is and how likely the first beat is the right one. 0.5 means 95 %. */
+  /** 0..1: how clear the pulse is and how likely the first beat is the right one. 0.5 means 70 %. */
   confidence: number
 }
 
@@ -21,9 +21,9 @@ const ZONE_SECONDS = 20
 /** On-grid onset strength, in standard deviations of the envelope, that starts and completes the pulse credit. */
 const PULSE_FLOOR = 0.5
 const PULSE_SPAN = 1.0
-/** Probability of the chosen first beat that starts and completes the bar credit. AutoMix asks for half of it: 95 %. */
-const BAR_FLOOR = 0.9
-const BAR_SPAN = 0.1
+/** Probability of the chosen first beat that starts and completes the bar credit. AutoMix asks for half of it: 70 %, tuned on a real library by ear. */
+const BAR_FLOOR = 0.5
+const BAR_SPAN = 0.4
 /** Half beats in a 4/4 bar: the candidates for its start, so a loud off-beat bass cannot shift the grid by half a beat. */
 const SLOTS = 8
 /**

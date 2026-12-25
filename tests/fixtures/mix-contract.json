@@ -377,7 +377,7 @@
         "inCurvePower": 1,
         "rateHoldSec": 9.900000000000006,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.19191919191919238,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -612,7 +612,7 @@
         "inCurvePower": 1,
         "rateHoldSec": 7.849999999999994,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.021656050955413342,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -661,7 +661,7 @@
         "inCurvePower": 1,
         "rateHoldSec": 5.8799999999999955,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.31972789115646205,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1104,7 +1104,7 @@
         "inCurvePower": 1,
         "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.318568994889268,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1439,7 +1439,7 @@
         "inCurvePower": 1.25,
         "rateHoldSec": 5.75645161290322,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.3275427290557572,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -1546,7 +1546,7 @@
         "inCurvePower": 0.82,
         "rateHoldSec": 4,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2123,7 +2123,7 @@
         "inCurvePower": 1.091578947368421,
         "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.318568994889268,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2295,7 +2295,7 @@
         "inCurvePower": 1.091578947368421,
         "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.318568994889268,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2352,7 +2352,7 @@
         "inCurvePower": 1.1205473684210525,
         "rateHoldSec": 5.2194676368899025,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.2605660376224892,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2580,7 +2580,7 @@
         "inCurvePower": 1.091578947368421,
         "rateHoldSec": 5.8700000000000045,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.318568994889268,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2637,7 +2637,7 @@
         "inCurvePower": 1.091578947368421,
         "rateHoldSec": 4.727142857142866,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.2747053490480521,
         "watchEnding": false,
         "reason": "beat"
       }
@@ -2694,7 +2694,7 @@
         "inCurvePower": 1.091578947368421,
         "rateHoldSec": 8.536666666666662,
         "rateRecoverSec": 8,
-        "outHold": 0.5,
+        "outHold": 0.2190550566185079,
         "watchEnding": false,
         "reason": "beat"
       }

@@ -87,7 +87,7 @@ Se aplican igual en `mix-analysis.ts`, `MixAnalysis.cs`, `MixAnalysis.kt` y `Mix
    - la compatibilidad es de 0,65 o más, como hoy.
 4. **Compás con compás.** La salida empieza en un «1» y la entrada también. La duración es de 2, 4 u 8 compases, la que más se acerque a la duración calculada. El mínimo de 2 evita las mezclas de 1–2 s de hoy.
 5. **Tope de recorte.** Ajustar al compás adelanta la salida un compás como máximo respecto a la regla 2. La mezcla se alarga lo
-   mismo que se adelanta, para llegar siempre al final audible, y la saliente mantiene su nivel durante la primera mitad:
+   mismo que se adelanta, para llegar siempre al final audible, y la saliente mantiene su nivel solo durante lo añadido (la mitad si ya venía apagándose):
    sin eso se perdía la última palabra (comprobado con una canción real del dueño).
 6. **Si algo no llega,** fundido con cambio de graves, sin tocar el tempo.
 7. Siguen igual los álbumes en orden, los empalmes sin hueco y los topes por canción corta.

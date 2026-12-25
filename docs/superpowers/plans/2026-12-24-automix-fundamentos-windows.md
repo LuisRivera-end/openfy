@@ -144,3 +144,5 @@ Con 240 canciones generadas con patrones variados de bombo, caja, bajo, acordes 
 - [ ] Entregar los audios y esperar su opinión antes de web, Android e iOS (plan aparte, con la documentación final y Novedades).
 
 **Resultado de la tarea 7 bis:** en 200 canciones generadas que no se usaron para ajustar, 84 aceptadas y 1 con el compás equivocado. El mínimo sigue en 0,5, que ahora equivale a un 95 % de probabilidad. Límites conocidos: el detector duda más cuando los acordes son agudos, y no se ha medido con música comercial.
+
+**Ajuste con la biblioteca del dueño (2026-12-24):** con el 95 % solo el 5 % de 240 canciones reales tenía un compás aceptado. El mínimo pasa al 70 % (`BAR_FLOOR` 0,5 y `BAR_SPAN` 0,4): 28 % al inicio y 23 % al final. Aun así, menos del 1 % de las parejas al azar se mezcla al ritmo, casi siempre por el compás dudoso o por tempos lejanos. No hay compás de referencia: entre el 60 y el 80 % de probabilidad, dos tramos de la misma canción coinciden el 93 % de las veces.

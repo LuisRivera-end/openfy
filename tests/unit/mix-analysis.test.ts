@@ -50,7 +50,9 @@ describe('beatmatched endings', () => {
       )
       expect(plan.kind).toBe('beatmatch')
       expect(plan.outgoingStartSec + plan.durationSec).toBeCloseTo(198.9, 6)
-      expect(plan.outHold).toBe(0.5)
+      // The hold is exactly the time added to a whole number of bars.
+      const planned = plan.durationSec * (1 - plan.outHold) / (240 / 137)
+      expect(planned).toBeCloseTo(Math.round(planned), 6)
     }
   })
 })
