@@ -42,6 +42,7 @@ import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { QueueRecovery, RECOVERY_CONFIRM_MS, RECOVERY_RETRY_DELAYS_MS, RECOVERY_SKIP_DELAY_MS, classifyPlaybackFailure, type PlaybackFailure, type RecoveryNotice } from '../../shared/utils/queue-recovery'
+import { realLength } from '../../shared/utils/song-length'
 import { SLEEP_FADE_MS, SLEEP_TIMER_MINUTES, formatSleepRemaining, sleepFadeGain, type SleepTimerState } from '../../shared/utils/sleep-timer'
 import { translate } from '../../shared/utils/locale'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
@@ -71,6 +72,9 @@ export function resolveMixSceneElapsedSec(
   const raw = audioElapsedSec !== null ? audioElapsedSec : (nowMs - scene.startedAtMs) / 1000
   return clampMixElapsed(raw, scene.durationSec)
 }
+
+/** Catalog lengths are whole seconds; the margin keeps the real tail audible (as on iPhone). */
+const DOUBLED_LENGTH_END_MARGIN_SEC = 1.5
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
@@ -508,10 +512,10 @@ ext) or at the end of the queue. Per device. */
     const audio = activeAudio()
     const entry = currentEntry.value
     if (!audio || entry?.source !== 'youtube') return
-    const fromDuration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration.value
+    const fromDuration = Number.isFinite(mediaLength(audio)) && mediaLength(audio) > 0 ? mediaLength(audio) : duration.value
     const target = videoCounterpart(entry)
     const toDuration = target ? target.duration : songDuration(entry.song)
-    telemetry.sample(audio.currentTime, audio.duration, playing.value && !buffering.value)
+    telemetry.sample(audio.currentTime, mediaLength(audio), playing.value && !buffering.value)
     void telemetry.checkpoint()
     const resume = playing.value || wantsPlayback
     loadCurrent(resume, mapPosition(fromPosition, fromDuration || null, toDuration))
@@ -675,11 +679,24 @@ ext) or at the end of the queue. Per device. */
     }
   }
 
+  /** Length of what a deck plays, without the doubling Safari reports for YouTube audio (`song-length.ts`). */
+  const realLengths = new WeakMap<HTMLMediaElement, { measured: number, real: number }>()
+  function mediaLength(el: HTMLMediaElement) {
+    const length = realLengths.get(el)
+    return length && length.measured === el.duration ? length.real : el.duration
+  }
+  function measureLength(el: HTMLMediaElement, entry: PlaybackEntry | undefined | null, counterpart?: number | null) {
+    const known = entry?.source !== 'youtube' ? null
+      : counterpart ?? library.youtubeSongMap.get(entry.song.videoId)?.localAudio?.duration ?? songDuration(entry.song)
+    realLengths.set(el, { measured: el.duration, real: realLength(el.duration, known) })
+  }
+
   function syncDuration() {
     const audio = activeAudio()
     if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return
-    duration.value = audio.duration
-    syncYoutubeDuration(currentEntry.value, audio.duration)
+    measureLength(audio, currentEntry.value, loadedVideo.value?.kind === 'counterpart' ? loadedVideo.value.duration : null)
+    duration.value = mediaLength(audio)
+    syncYoutubeDuration(currentEntry.value, mediaLength(audio))
     updateMediaPosition()
     void persist()
   }
@@ -978,10 +995,11 @@ ext) or at the end of the queue. Per device. */
 
   function syncStandbyDuration(standbyEl: HTMLAudioElement) {
     if (!Number.isFinite(standbyEl.duration) || standbyEl.duration <= 0 || !preparedEntry) return
-    preparedDuration = standbyEl.duration
-    syncYoutubeDuration(preparedEntry, standbyEl.duration)
+    measureLength(standbyEl, preparedEntry)
+    preparedDuration = mediaLength(standbyEl)
+    syncYoutubeDuration(preparedEntry, mediaLength(standbyEl))
     const activeEl = activeAudio()
-    const activeDur = activeEl && Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+    const activeDur = activeEl && Number.isFinite(mediaLength(activeEl)) && mediaLength(activeEl) > 0 ? mediaLength(activeEl) : duration.value
     if (activeDur > 1 && preparedPlan) {
       const updatedPlan = computeTransitionPlan(
         transitionTrackInput(currentEntry.value, activeDur),
@@ -1012,7 +1030,7 @@ ext) or at the end of the queue. Per device. */
       return
     }
     preparedSeekAttempts++
-    const maxSeek = Number.isFinite(standbyEl.duration) && standbyEl.duration > 0.5 ? standbyEl.duration - 0.5 : preparedSeekPending
+    const maxSeek = Number.isFinite(mediaLength(standbyEl)) && mediaLength(standbyEl) > 0.5 ? mediaLength(standbyEl) - 0.5 : preparedSeekPending
     standbyEl.currentTime = Math.max(0, Math.min(preparedSeekPending, maxSeek))
   }
 
@@ -1027,7 +1045,7 @@ ext) or at the end of the queue. Per device. */
       preparedReady = true
       const activeEl = activeAudio()
       if (activeEl) {
-        const activeDur = Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+        const activeDur = Number.isFinite(mediaLength(activeEl)) && mediaLength(activeEl) > 0 ? mediaLength(activeEl) : duration.value
         maybeTriggerPreparedTransition(activeEl, activeDur)
       }
     }
@@ -1172,7 +1190,7 @@ ext) or at the end of the queue. Per device. */
     loadedVideo.value = videoShownFor(targetEntry)
 
     const incomingPos = Math.max(0, incomingEl.currentTime)
-    const incomingDur = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : (targetTrackDuration || 0)
+    const incomingDur = Number.isFinite(mediaLength(incomingEl)) && mediaLength(incomingEl) > 0 ? mediaLength(incomingEl) : (targetTrackDuration || 0)
     duration.value = incomingDur
     position.value = incomingPos
     syncYoutubeDuration(targetEntry, incomingDur)
@@ -1211,7 +1229,7 @@ ext) or at the end of the queue. Per device. */
       return
     }
 
-    const activeDur = Number.isFinite(outgoingEl.duration) && outgoingEl.duration > 0 ? outgoingEl.duration : duration.value
+    const activeDur = Number.isFinite(mediaLength(outgoingEl)) && mediaLength(outgoingEl) > 0 ? mediaLength(outgoingEl) : duration.value
     const targetEntry = preparedEntry
     const targetIndex = preparedIndex
     const targetStartsNewRound = preparedStartsNewRound
@@ -1305,7 +1323,7 @@ ext) or at the end of the queue. Per device. */
     const incomingEl = deckElement(incomingKey)
     if (!outgoingEl || !incomingEl || !deckA || !deckB) return
 
-    const activeDur = Number.isFinite(outgoingEl.duration) && outgoingEl.duration > 0 ? outgoingEl.duration : duration.value
+    const activeDur = Number.isFinite(mediaLength(outgoingEl)) && mediaLength(outgoingEl) > 0 ? mediaLength(outgoingEl) : duration.value
     const basePlan = preparedPlan
     const hiddenAtTrigger = typeof document !== 'undefined' && document.hidden
     const preComp = compensateTransitionLatency(basePlan, outgoingEl.currentTime, activeDur, hiddenAtTrigger)
@@ -1324,7 +1342,7 @@ ext) or at the end of the queue. Per device. */
     const lead = preComp.directCut ? 0 : incomingLead(preComp.effectivePlan)
     const startSec = preComp.incomingStartSec + lead
     if (Math.abs(incomingEl.currentTime - startSec) > 0.02) {
-      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : startSec
+      const maxIn = Number.isFinite(mediaLength(incomingEl)) && mediaLength(incomingEl) > 0.5 ? mediaLength(incomingEl) - 0.5 : startSec
       incomingEl.currentTime = Math.max(0, Math.min(startSec, maxIn))
     }
 
@@ -1377,7 +1395,7 @@ ext) or at the end of the queue. Per device. */
     // A beatmatch corrects small errors with its rate: a seek while playing would start late again.
     const resumeSec = postComp.incomingStartSec + lead
     if (Math.abs(incomingEl.currentTime - resumeSec) > (lead ? 0.12 : 0.02)) {
-      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : resumeSec
+      const maxIn = Number.isFinite(mediaLength(incomingEl)) && mediaLength(incomingEl) > 0.5 ? mediaLength(incomingEl) - 0.5 : resumeSec
       incomingEl.currentTime = Math.max(0, Math.min(resumeSec, maxIn))
     }
     if (preComp.directCut || postComp.directCut || outgoingEl.ended) {
@@ -1470,7 +1488,7 @@ ext) or at the end of the queue. Per device. */
     loadedVideo.value = videoShownFor(targetEntry)
 
     const incomingPos = Math.max(0, incomingEl.currentTime > 0 || finalPlan.incomingStartSec <= 0 ? incomingEl.currentTime : finalPlan.incomingStartSec)
-    const incomingDur = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : (targetTrackDuration || 0)
+    const incomingDur = Number.isFinite(mediaLength(incomingEl)) && mediaLength(incomingEl) > 0 ? mediaLength(incomingEl) : (targetTrackDuration || 0)
     duration.value = incomingDur
     position.value = incomingPos
     syncYoutubeDuration(targetEntry, incomingDur)
@@ -1535,7 +1553,7 @@ ext) or at the end of the queue. Per device. */
           transitionTriggerTimer = undefined
           const el = activeAudio()
           if (!el) return
-          const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration.value
+          const dur = Number.isFinite(mediaLength(el)) && mediaLength(el) > 0 ? mediaLength(el) : duration.value
           maybeTriggerPreparedTransition(el, dur)
         }, delayMs)
       }
@@ -1556,7 +1574,7 @@ ext) or at the end of the queue. Per device. */
         transitionTriggerTimer = undefined
         const el = activeAudio()
         if (!el) return
-        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration.value
+        const dur = Number.isFinite(mediaLength(el)) && mediaLength(el) > 0 ? mediaLength(el) : duration.value
         maybeTriggerPreparedTransition(el, dur)
       }, delayMs)
     }
@@ -1607,7 +1625,7 @@ ext) or at the end of the queue. Per device. */
     const activeEl = activeAudio()
     const curEntry = currentEntry.value
     if (!activeEl || !curEntry || activeEl.seeking) return
-    const activeDur = Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+    const activeDur = Number.isFinite(mediaLength(activeEl)) && mediaLength(activeEl) > 0 ? mediaLength(activeEl) : duration.value
     if (!Number.isFinite(activeDur) || activeDur <= 1.0) return
 
     const candidate = findNextAutomatic()
@@ -1919,7 +1937,7 @@ ext) or at the end of the queue. Per device. */
     releaseVideoStart()
     abortActiveTransition(true)
     invalidatePreparedNext()
-    telemetry.sample(audio.currentTime, audio.duration, playing.value && !buffering.value)
+    telemetry.sample(audio.currentTime, mediaLength(audio), playing.value && !buffering.value)
     void telemetry.checkpoint()
     const target = Math.max(0, Math.min(Number.isFinite(duration.value) ? duration.value : 0, seconds))
     telemetry.reset(target)
@@ -2111,7 +2129,7 @@ ext) or at the end of the queue. Per device. */
         clearTimeout(confirmTimer)
         mixScene.value = null
         if (beatmatchState?.deck === id) stopBeatmatchRamp(true)
-        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
+        telemetry.sample(el.currentTime, mediaLength(el), false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
       })
       el.addEventListener('playing', () => {
         if (id !== activeDeckKey || videoStart.value) return
@@ -2120,13 +2138,13 @@ ext) or at the end of the queue. Per device. */
         if (recovery.needsConfirmation) confirmTimer = setTimeout(() => { if (playing.value && !buffering.value) recovery.confirmed() }, RECOVERY_CONFIRM_MS)
         registerMediaActions()
         updateAmbient()
-        telemetry.sample(el.currentTime, el.duration, true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing')
+        telemetry.sample(el.currentTime, mediaLength(el), true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing')
         void maybePreloadOrTransition()
       })
       el.addEventListener('waiting', () => {
         if (id !== activeDeckKey) return
         clearTimeout(confirmTimer)
-        telemetry.sample(el.currentTime, el.duration, false); buffering.value = true; log('waiting')
+        telemetry.sample(el.currentTime, mediaLength(el), false); buffering.value = true; log('waiting')
       })
       el.addEventListener('seeking', () => {
         if (id !== activeDeckKey) return
@@ -2171,8 +2189,15 @@ ext) or at the end of the queue. Per device. */
         // Safari can emit a zero timeupdate while an asynchronous seek is pending.
         // Keep the requested position in the snapshot until the seek completes.
         if (pendingRestorePosition || pendingSeekPosition !== null) return
-        position.value = el.currentTime
-        telemetry.sample(el.currentTime, el.duration, playing.value && !buffering.value && !el.seeking)
+        const length = mediaLength(el)
+        // A doubled length goes on in silence after the song: end it where the song does.
+        if (length < el.duration && el.currentTime >= length + DOUBLED_LENGTH_END_MARGIN_SEC) {
+          position.value = length
+          if (el.paused) return
+          el.pause(); onEnded(); return
+        }
+        position.value = length < el.duration ? Math.min(el.currentTime, length) : el.currentTime
+        telemetry.sample(el.currentTime, length, playing.value && !buffering.value && !el.seeking)
         if (sleepTimer.value?.kind === 'at') sleepTick()
         if (Date.now() - lastSaved > 2500) { lastSaved = Date.now(); void persist(); updateMediaPosition() }
         void maybePreloadOrTransition()
@@ -2193,13 +2218,13 @@ ext) or at the end of the queue. Per device. */
           checkStandbyReady(el)
         }
       })
-      el.addEventListener('ended', () => {
+      const onEnded = () => {
         if (id === fadingOutDeckKey) {
           completeActiveTransition(id, activeDeckKey, 180)
           return
         }
         if (id !== activeDeckKey) return
-        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
+        telemetry.sample(el.currentTime, mediaLength(el), false); void telemetry.checkpoint()
         if (transitionStarting) return
         if (!wantsPlayback) { mixScene.value = null; return }
         // Some native decoders report completion without ever starting playback.
@@ -2209,7 +2234,7 @@ ext) or at the end of the queue. Per device. */
           invalidatePreparedNext()
           wantsPlayback = false; el.pause(); playing.value = false; buffering.value = false
           error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
-          activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: el.duration, currentTime: el.currentTime })); return
+          activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: mediaLength(el), currentTime: el.currentTime })); return
         }
         if (!sleepDue() && preparedEntry && preparedReady && preparedPlan?.kind === 'none' && !videoTransitionsBlocked(preparedEntry) && repeat.value !== 'one') {
           log('ended')
@@ -2217,7 +2242,8 @@ ext) or at the end of the queue. Per device. */
           return
         }
         log('ended'); advance(1, true)
-      })
+      }
+      el.addEventListener('ended', onEnded)
       el.addEventListener('error', () => {
         if (id === fadingOutDeckKey) {
           completeActiveTransition(id, activeDeckKey, 180)
@@ -2228,7 +2254,7 @@ ext) or at the end of the queue. Per device. */
           return
         }
         if (id !== activeDeckKey) return
-        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
+        telemetry.sample(el.currentTime, mediaLength(el), false); void telemetry.checkpoint()
         buffering.value = false
         const entry = currentEntry.value
         const track = entry?.source === 'local' ? library.trackMap.get(entry.trackId) : undefined
@@ -2293,17 +2319,17 @@ ext) or at the end of the queue. Per device. */
     activity(); setInterval(activity, 10000)
     setInterval(() => {
       const active = activeAudio()
-      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
+      if (active) telemetry.sample(active.currentTime, mediaLength(active), !active.paused && !active.seeking && !buffering.value)
       void telemetry.checkpoint()
     }, 10000)
     document.addEventListener('visibilitychange', () => {
       const active = activeAudio()
-      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
+      if (active) telemetry.sample(active.currentTime, mediaLength(active), !active.paused && !active.seeking && !buffering.value)
       void telemetry.checkpoint(); log('visibility'); activity(); void persist()
     })
     window.addEventListener('pagehide', () => {
       const active = activeAudio()
-      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
+      if (active) telemetry.sample(active.currentTime, mediaLength(active), !active.paused && !active.seeking && !buffering.value)
       void telemetry.checkpoint()
       void persist()
       if (clientId) navigator.sendBeacon('/api/activity', new Blob([JSON.stringify({ clientId: activityId, playing: false, closed: true })], { type: 'application/json' }))

@@ -809,6 +809,18 @@ final class LibraryRepository: ObservableObject {
         return CollectionRules.downloadableSongs(songs, downloads: downloads, automatic: true).map(\.id)
     }
 
+    // MARK: - Real length
+
+    /// Corrects a stored length that is twice the one measured in the file.
+    func correctLength(songId: String, seconds: Double) {
+        guard let stored = songsById[songId]?.duration,
+              SongLength.isDoubled(Double(stored) / 1000.0, known: seconds) else { return }
+        let changed = (try? database.writer.write { db in
+            try SongLength.correct(songId: songId, seconds: seconds, in: db)
+        }) ?? false
+        if changed { reloadSnapshot() }
+    }
+
     // MARK: - Local file import
 
     func importFiles(_ urls: [URL]) async -> ImportSummary {
@@ -1531,6 +1543,9 @@ final class LibraryRepository: ObservableObject {
         favoriteOverride: Bool? = nil
     ) throws -> SongRecord {
         let id = SongRecord.youtubeId(song.videoId)
+        // A synced song can bring twice the length already known (see `SongLength`).
+        let saved = try Int64.fetchOne(db, sql: "SELECT duration FROM songs WHERE id = ?", arguments: [id])
+        let song = song.withRealLength(known: saved.map { Double($0) / 1000.0 })
         let metadataData = try JSONEncoder().encode(song)
         let metadata = String(data: metadataData, encoding: .utf8) ?? "{}"
         let durationMs: Int64

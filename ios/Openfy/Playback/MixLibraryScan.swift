@@ -56,6 +56,7 @@ final class MixLibraryScan {
                 guard await Self.waitForIdle() else { break }
                 self.attempted.insert(song.id)
                 guard let url = song.fileURL(root: self.root) else { continue }
+                await self.store.correctLength(songId: song.id, url: url)
                 let analysis = try? await MixAnalysisScheduler.analyzeLocalFile(at: url)
                 if let analysis {
                     _ = try? await self.store.save(songId: song.id, analysis: analysis)

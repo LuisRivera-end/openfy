@@ -12,6 +12,7 @@ import sharp from 'sharp'
 import { eq, inArray, notInArray, or } from 'drizzle-orm'
 import { dataPaths, getDatabase } from '../database'
 import { assets, audioDownloads, offlineCollections, playlists, tracks, youtubeAudio, youtubeSongs } from '../database/schema'
+import { repairDoubledLengths } from './device-sync'
 import { openYouTubeStream } from './youtube-stream'
 import { fileHash, MAX_UPLOAD_BYTES } from './importer'
 import { saveYouTubeSong } from './saved-music'
@@ -307,6 +308,7 @@ export async function processNextDownload(overrides: Partial<DownloadDependencie
             update(job.id, { state: 'ready', bytes: file.size, total: file.size, error: null, errorCode: null })
           })
         } catch (error) { await rm(destination, { force: true }).catch(() => {}); throw error }
+        repairDoubledLengths(job.videoId)
         sessionDiagnostic('audio.download', 'completed', { target: job.videoId, job: job.id, bytes: file.size, elapsedMs: Date.now() - began })
         notifyDesktop('libraryChanged')
         return

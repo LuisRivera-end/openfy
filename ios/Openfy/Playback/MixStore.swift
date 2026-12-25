@@ -234,6 +234,14 @@ final class MixStore: @unchecked Sendable {
         return result
     }
 
+    /// Corrects the stored length of a downloaded song while its file is being analysed.
+    func correctLength(songId: String, url: URL) async {
+        guard let database, let seconds = MixAnalysisScheduler.indexedDurationSec(of: url) else { return }
+        _ = try? await database.writer.write { db in
+            try SongLength.correct(songId: songId, seconds: seconds, in: db)
+        }
+    }
+
     /// Saves `analysis` to the in-memory cache and updates only the mix columns of `songs`
     /// when a row with `songId` exists. Returns `true` if a database row was updated.
     @discardableResult

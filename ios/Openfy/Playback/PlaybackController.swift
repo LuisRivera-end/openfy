@@ -401,7 +401,7 @@ final class PlaybackController: ObservableObject {
     private let store: PlaybackSessionStore
     let mixSettings: MixSettings
     let mixStore: MixStore
-    /// Real length in seconds, by song, of those whose catalog gives none.
+    /// Real length in seconds, by song, of those whose catalog gives none or twice as much.
     private var indexedLengths: [String: Double] = [:]
     private let analysisScheduler: MixAnalysisScheduler
     private let audioSession = AudioSessionCoordinator()
@@ -1218,13 +1218,14 @@ final class PlaybackController: ObservableObject {
     }
 
     private func playbackSeconds(for track: Track, item: AVPlayerItem?) -> Double {
-        track.playbackSeconds(itemSeconds: indexedLengths[track.songId] ?? item?.duration.seconds)
+        indexedLengths[track.songId] ?? track.playbackSeconds(itemSeconds: item?.duration.seconds)
     }
 
-    /// Without a catalog length the item's own one is used, and iOS can report twice the real one for YouTube audio.
-    /// The index at the start of the file gives the real length, which also ends the song on time.
+    /// iOS can report twice the real length of YouTube audio, and a saved catalog length can carry the same mistake.
+    /// The index at the start of the file gives the real one, which also ends the song on time.
     private func measureLength(of track: Track, item: AVPlayerItem, url: URL) {
-        guard track.playbackEndSeconds == nil else { return }
+        let catalog = track.playbackEndSeconds
+        guard catalog == nil || url.isFileURL else { return }
         let stream = url.isFileURL || track.isLocal || track.videoId.isEmpty ? nil : loader.stream(for: track.videoId)
         Task(priority: .utility) { [weak self, weak item] in
             let measured: Double?
@@ -1238,6 +1239,8 @@ final class PlaybackController: ObservableObject {
                 measured = nil
             }
             guard let self, let item, let measured else { return }
+            self.library?.correctLength(songId: track.songId, seconds: measured)
+            guard catalog == nil || SongLength.isDoubled(catalog, known: measured) else { return }
             self.indexedLengths[track.songId] = measured
             item.forwardPlaybackEndTime = CMTime(seconds: measured, preferredTimescale: 600)
             if self.activeDeck.currentItem === item, self.audibleTrack == track { self.updateDuration(for: track, item: item) }
@@ -2067,7 +2070,8 @@ final class PlaybackController: ObservableObject {
         preparationTask = nil
         handoffTask?.cancel()
         handoffTask = nil
-        if scheduledStart != nil, preloadedPlan?.kind == TransitionKind.none, let end = current?.playbackEndSeconds {
+        if scheduledStart != nil, preloadedPlan?.kind == TransitionKind.none, let track = current,
+           let end = indexedLengths[track.songId] ?? track.playbackEndSeconds {
             activeDeck.currentItem?.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds,
                                                                   preferredTimescale: 600)
         }

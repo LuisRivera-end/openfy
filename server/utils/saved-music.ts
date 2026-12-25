@@ -4,6 +4,7 @@ import { getDatabase } from '../database'
 import { tracks, youtubeSongs } from '../database/schema'
 import type { YouTubeSong } from '../../shared/types/music'
 import { captureFavorite } from './device-sync'
+import { withRealLength } from './song-length'
 import { youtubeSongSchema } from './youtube-schemas'
 
 export const savedSongSchema = z.object({ song: youtubeSongSchema, favorite: z.boolean().optional() })
@@ -25,7 +26,7 @@ export function saveYouTubeSong(input: z.infer<typeof savedSongSchema>) {
   const db = getDatabase()
   const { favorite } = input
   const previous = db.select({ song: youtubeSongs.song }).from(youtubeSongs).where(eq(youtubeSongs.videoId, input.song.videoId)).get()?.song
-  const song = mergeSavedSong(input.song, previous)
+  const song = withRealLength(mergeSavedSong(input.song, previous), previous)
   const result = db.insert(youtubeSongs).values({ videoId: song.videoId, song, favorite: favorite ?? false, addedAt: Date.now() })
     .onConflictDoUpdate({ target: youtubeSongs.videoId, set: { song, ...(favorite === undefined ? {} : { favorite }) } })
     .returning({ song: youtubeSongs.song, favorite: youtubeSongs.favorite, addedAt: youtubeSongs.addedAt }).get()!

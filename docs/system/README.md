@@ -43,6 +43,7 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | `artist-theme-contract.json` | `utils/artist-theme.ts` | `ArtistTheme.cs` | `ui/ArtistTheme.kt` |
 | `immersive-layout-contract.json` | `utils/immersive.ts` | `Immersive.cs` | — |
 | `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | `ui/ReleaseNotes.kt` |
+| `song-length-contract.json` | `utils/song-length.ts` | — | — |
 | `queue-recovery-contract.json` | `utils/queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` |
 | `recent-searches-contract.json` | `utils/recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` |
 | `shortcuts-contract.json` | `utils/shortcuts.ts` | `Shortcuts.cs` | — |

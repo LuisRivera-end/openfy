@@ -186,6 +186,41 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertEqual(repo.song(id: song.id)?.offlineReady, false)
     }
 
+    func testSongLengthContract() throws {
+        struct Contract: Decodable {
+            struct Case: Decodable { let name: String; let seconds, known: Double?; let doubled: Bool }
+            let cases: [Case]
+        }
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "song-length-contract", withExtension: "json", subdirectory: "fixtures")
+        )
+        for item in try JSONDecoder().decode(Contract.self, from: Data(contentsOf: url)).cases {
+            XCTAssertEqual(SongLength.isDoubled(item.seconds, known: item.known), item.doubled, item.name)
+        }
+    }
+
+    @MainActor
+    func testADoubledLengthIsNotSavedAndAStoredOneIsCorrected() throws {
+        let (repo, root) = try makeRepository()
+        func song(_ seconds: Double) -> YouTubeSong {
+            YouTubeSong(videoId: "abcdefghijk", title: "Horizonte", artists: ["Openfy"], duration: seconds)
+        }
+        XCTAssertEqual(try repo.saveRemote(song(260.5)).duration, 260_500)
+        XCTAssertEqual(try repo.saveRemote(song(520.97)).duration, 260_500)
+
+        let id = SongRecord.youtubeId("abcdefghijk")
+        try repo.database.writer.write { db in
+            try db.execute(sql: "UPDATE songs SET duration = 520970, metadata = json_set(metadata, '$.duration', 520.97)")
+        }
+        let reopened = LibraryRepository(database: repo.database, filesRoot: root)
+        XCTAssertEqual(reopened.song(id: id)?.duration, 520_970)
+        reopened.correctLength(songId: id, seconds: 260.55)
+        let record = try XCTUnwrap(reopened.song(id: id))
+        XCTAssertEqual(record.duration, 260_550)
+        let metadata = try JSONDecoder().decode(YouTubeSong.self, from: Data(record.metadata.utf8))
+        XCTAssertEqual(metadata.duration, 260.55)
+    }
+
     @MainActor
     func testImportKeepsTheRealLengthOfAFragmentedDownload() async throws {
         let (repo, _) = try makeRepository()
