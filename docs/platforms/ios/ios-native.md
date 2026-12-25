@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
 
@@ -18,6 +18,12 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
   - Límite de **16 MiB** por respuesta HTTP.
   - Tiempo máximo de **60 segundos** por llamada al proveedor (**15 segundos** para `resolveMusicVideo` y para resolver el audio de una pista).
   - Conjunto de métodos permitidos idéntico al del proveedor de Android.
+
+### Espaciado en artista y Descargas
+
+En el perfil del artista, cada título de sección visible deja **28 pt** por encima, igual que en Inicio. Los títulos, las tarjetas y las portadas de canciones populares empiezan a **20 pt** del borde. Las canciones conservan su propia fila para los gestos laterales. Si no hay vídeos, el carrusel desaparece sin dejar un hueco antes de «Fans también escuchan».
+
+En Descargas, la fila de acciones de la cola deja **12 pt** arriba y abajo dentro del desplazamiento horizontal para que se vean completas las sombras de los botones.
 
 ### Vídeos musicales
 

@@ -287,8 +287,7 @@ struct MusicVideoResults: View {
             case .artist(_, let width):
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     if loading || !clips.isEmpty || error != nil {
-                        OpenfySectionHeader("Vídeos musicales")
-                            .padding(.horizontal, OpenfyLayout.gutter)
+                        ArtistSectionHeader(title: "Vídeos musicales")
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
                                 ForEach(clips) { song in

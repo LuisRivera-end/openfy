@@ -1,6 +1,19 @@
 import SwiftUI
 import UIKit
 
+/// SongList removes row insets for swipe actions. Only visible headings
+/// reserve a section gap, including the optional video shelf.
+struct ArtistSectionHeader: View {
+    let title: String
+    var action: OpenfySectionAction? = nil
+
+    var body: some View {
+        OpenfySectionHeader(title, action: action)
+            .padding(.horizontal, OpenfyLayout.gutter)
+            .padding(.top, OpenfyLayout.sectionGap)
+    }
+}
+
 /// Artist detail page with artwork-derived always-dark tinting, full-bleed faded hero,
 /// centered artist heading, circular action triad + sheet menu, strict section ordering,
 /// and viewport-locked layout preventing horizontal overflow.
@@ -88,10 +101,10 @@ struct ArtistDetailPage: View {
 
             SongList(bottomInset: Theme.Spacing.xl + dockHeight) {
                 artistHeader(colors: active, viewportWidth: viewportWidth, topInset: proxy.safeAreaInsets.top)
-                    .padding(.bottom, OpenfyLayout.sectionGap)
 
                 if model.isLoading && !model.hasLoaded {
                     DetailLoadingSkeleton(kind: .artist)
+                        .padding(.top, OpenfyLayout.sectionGap)
                 } else if let error = model.errorMessage, !model.hasLoaded {
                     DetailErrorState(message: error) {
                         Task { await model.load() }
@@ -483,8 +496,7 @@ struct ArtistDetailPage: View {
         // 1. Último lanzamiento
         if let latest = model.latestRelease {
             VStack(alignment: .leading, spacing: 12) {
-                OpenfySectionHeader("Último lanzamiento")
-                    .padding(.horizontal, OpenfyLayout.gutter)
+                ArtistSectionHeader(title: "Último lanzamiento")
 
                 Button {
                     openDetail(.album(id: latest.album.id, title: latest.album.title))
@@ -497,7 +509,7 @@ struct ArtistDetailPage: View {
                         )
                         .frame(width: 72, height: 72)
 
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             if let year = latest.album.year {
                                 Text(String(year))
                                     .openfyFont(.bodySmall, monospacedDigits: true)
@@ -537,22 +549,22 @@ struct ArtistDetailPage: View {
         // 2. Canciones populares + Ver más
         if !model.songs.isEmpty {
             Group {
-                OpenfySectionHeader(
-                    "Canciones populares",
+                ArtistSectionHeader(
+                    title: "Canciones populares",
                     action: model.hasMoreSongs
                         ? .seeAll(title: "Ver más") {
                             Task { await model.loadMoreArtistSongs() }
                         }
                         : nil
                 )
-                .padding(.horizontal, OpenfyLayout.gutter)
-                .padding(.bottom, 8)
+                .padding(.bottom, Theme.Spacing.xs)
 
                 ForEach(Array(model.songs.enumerated()), id: \.element.videoId) { index, song in
                     VStack(spacing: 0) {
                         SongRowView(
                             song: song,
                             leading: .artwork,
+                            leadingInset: OpenfyLayout.gutter,
                             onSelect: {
                                 recordRecentContext()
                                 playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title, origin: recentContext)
@@ -560,7 +572,7 @@ struct ArtistDetailPage: View {
                         )
 
                         if index < model.songs.count - 1 {
-                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                            OpenfyDivider(leadingInset: OpenfyLayout.gutter + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
                     }
                 }
@@ -606,8 +618,7 @@ struct ArtistDetailPage: View {
         // 6. Fans también escuchan
         if !model.similarArtists.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                OpenfySectionHeader("Fans también escuchan")
-                    .padding(.horizontal, OpenfyLayout.gutter)
+                ArtistSectionHeader(title: "Fans también escuchan")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
@@ -651,8 +662,7 @@ struct ArtistDetailPage: View {
         viewportWidth: CGFloat
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            OpenfySectionHeader(title)
-                .padding(.horizontal, OpenfyLayout.gutter)
+            ArtistSectionHeader(title: title)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {

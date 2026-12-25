@@ -252,9 +252,9 @@ struct DownloadsView: View {
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.sm)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .padding(.vertical, Theme.Spacing.xxs)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)

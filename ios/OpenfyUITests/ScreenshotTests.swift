@@ -29,6 +29,62 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testArtistAndDownloadSpacing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        let arguments = ["-openfyScreenshots", "YES", "-openfyTheme", "clay", "-openfyMode", "light",
+                         "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        app.launchArguments = arguments + ["-openfyScreenshotCollections"]
+        app.launch()
+        let downloads = app.buttons[ShellID.tabDownloads]
+        XCTAssertTrue(downloads.waitForExistence(timeout: 15))
+        downloads.tap()
+        let pause = app.buttons["Pausar todo"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        capture("67-descargas-acciones")
+        XCTAssertTrue(pause.isHittable)
+        let play = app.buttons["Reproducir descargas"]
+        XCTAssertTrue(play.exists)
+        XCTAssertGreaterThanOrEqual(pause.frame.minY - play.frame.maxY, 20)
+        app.terminate()
+
+        app.launchArguments = arguments + ["-openfyScreenshotArtist"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["openfy.artist.loadedTitle"].waitForExistence(timeout: 15))
+        capture("68-artista-lanzamiento")
+        let singles = app.staticTexts["Singles y EPs"]
+        let fans = app.staticTexts["Fans también escuchan"]
+        let clip = app.buttons["openfy.artist.video.fixtureW001"]
+        var checkedReleases = false
+        for _ in 0..<10 {
+            if !checkedReleases, singles.exists, singles.isHittable {
+                let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Horizontes del Norte")).firstMatch
+                if album.exists, album.isHittable {
+                    capture("69-artista-discografia")
+                    XCTAssertGreaterThanOrEqual(singles.frame.minY - album.frame.maxY, 26)
+                    checkedReleases = true
+                }
+            }
+            if fans.exists && fans.isHittable && clip.exists && clip.isHittable { break }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.74))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        capture("70-artista-videos")
+        XCTAssertTrue(checkedReleases)
+        XCTAssertTrue(clip.waitForExistence(timeout: 5))
+        XCTAssertTrue(fans.exists)
+        XCTAssertGreaterThanOrEqual(fans.frame.minY - clip.frame.maxY, 26)
+    }
+
     func testRecognition() {
         continueAfterFailure = false
         captureRecognition(english: false)
