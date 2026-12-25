@@ -182,6 +182,26 @@ export function getDatabase() {
       connection!.exec('PRAGMA user_version = 11')
     })()
   }
+  if (Number(connection.pragma('user_version', { simple: true })) < 12) {
+    connection.transaction(() => {
+      connection!.exec(`
+        CREATE TABLE IF NOT EXISTS saved_albums (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          artists TEXT NOT NULL,
+          artwork TEXT,
+          year INTEGER,
+          songs TEXT NOT NULL,
+          saved_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0,
+          cursor INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS saved_albums_cursor ON saved_albums(cursor);
+        PRAGMA user_version = 12;
+      `)
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }

@@ -74,7 +74,22 @@ export interface Library {
   tracks: Track[]
   playlists: Playlist[]
   youtubeSongs?: SavedYouTubeSong[]
+  savedAlbums?: SavedAlbum[]
 }
+
+/** A YouTube Music album kept in the library with its full track list, without downloading audio. */
+export interface SavedAlbum {
+  id: string
+  title: string
+  artists: YouTubeArtistRef[]
+  artwork: string | null
+  year: number | null
+  songs: YouTubeSong[]
+  savedAt: number
+}
+
+/** Synchronized form. A removed album stays as a mark without songs. */
+export interface SavedAlbumRecord extends SavedAlbum { updatedAt: number; deleted: boolean }
 
 export interface SavedYouTubeSong {
   song: YouTubeSong

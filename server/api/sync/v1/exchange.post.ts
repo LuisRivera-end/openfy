@@ -52,6 +52,8 @@ const exchangeSchema = z.object({
   preferences: preferencesSchema.optional(),
   telemetryCursor: z.number().int().nonnegative().safe().default(0),
   sessions: z.array(z.unknown()).max(100).optional(),
+  savedAlbums: z.array(z.unknown()).max(50).optional(),
+  savedAlbumsCursor: z.number().int().nonnegative().safe().optional(),
 })
 
 export default defineEventHandler(async event => {
@@ -82,6 +84,8 @@ export default defineEventHandler(async event => {
         preferences: body.preferences,
         telemetryCursor: body.telemetryCursor,
         sessions: body.sessions,
+        savedAlbums: body.savedAlbums,
+        savedAlbumsCursor: body.savedAlbumsCursor,
       },
       Date.now(),
       getRequestLocale(event),

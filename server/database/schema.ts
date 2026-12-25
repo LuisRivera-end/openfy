@@ -1,5 +1,5 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCollection } from '../../shared/types/music'
+import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCollection, SavedAlbum } from '../../shared/types/music'
 import type { LyricsContent, LyricsResult } from '../../shared/types/lyrics'
 import type { StoredListeningSession } from '../../shared/types/telemetry'
 
@@ -134,4 +134,16 @@ export const syncDevices = sqliteTable('sync_devices', {
   preferencesUpdatedAt: integer('preferences_updated_at').notNull().default(0),
   telemetryCursor: integer('telemetry_cursor').notNull().default(0),
   listeningDeviceId: text('listening_device_id'),
+})
+export const savedAlbums = sqliteTable('saved_albums', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  artists: text('artists', { mode: 'json' }).$type<SavedAlbum['artists']>().notNull(),
+  artwork: text('artwork'),
+  year: integer('year'),
+  songs: text('songs', { mode: 'json' }).$type<YouTubeSong[]>().notNull(),
+  savedAt: integer('saved_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deleted: integer('deleted', { mode: 'boolean' }).notNull().default(false),
+  cursor: integer('cursor').notNull().unique(),
 })

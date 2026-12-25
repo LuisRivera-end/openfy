@@ -25,7 +25,8 @@ public record TrackInfo(string Id, string Title, string Artist, string AlbumArti
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
     Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackMixAnalysis? MixAnalysis = null);
 public record BackupPlaylist(string Id, string Name, List<string> TrackIds);
-public record LibraryBackup(string[] Favorites, BackupPlaylist[] Playlists, YouTubeSong[] Songs)
+public record LibraryBackup(string[] Favorites, BackupPlaylist[] Playlists, YouTubeSong[] Songs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedAlbum[]? SavedAlbums = null)
 {
     public static LibraryBackup From(Library library)
     {
@@ -33,7 +34,8 @@ public record LibraryBackup(string[] Favorites, BackupPlaylist[] Playlists, YouT
             .Concat(library.SavedSongs.Where(s => s.Favorite).Select(s => "youtube:" + s.Song.VideoId)).ToArray();
         var ids = favorites.Concat(library.Playlists.SelectMany(p => p.TrackIds)).ToHashSet();
         return new(favorites, library.Playlists.Select(p => new BackupPlaylist(p.Id, p.Name, p.TrackIds)).ToArray(),
-            library.SavedSongs.Where(s => ids.Contains("youtube:" + s.Song.VideoId)).Select(s => s.Song).ToArray());
+            library.SavedSongs.Where(s => ids.Contains("youtube:" + s.Song.VideoId)).Select(s => s.Song).ToArray(),
+            library.SavedAlbums is { Count: > 0 } albums ? albums.ToArray() : null);
     }
 }
 
@@ -43,7 +45,7 @@ public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, St
 public record AudioDownloadJob(string Id, string VideoId, YouTubeSong Song, string State, long Bytes, long Total,
     int Attempts, string? Error, string? ErrorCode, bool Suppressed, long CreatedAt, long UpdatedAt);
 public record OfflineCollection(string Key, string Kind, string Id, string Title, string? Artwork, List<PlaybackEntry> Entries, int? Revision, bool Enabled, long UpdatedAt);
-public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<SavedYouTubeSong>? YouTubeSongs = null)
+public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<SavedYouTubeSong>? YouTubeSongs = null, List<SavedAlbum>? SavedAlbums = null)
 {
     [JsonIgnore] public IEnumerable<SavedYouTubeSong> SavedSongs => YouTubeSongs ?? [];
     public StoredYouTubeAudio? AudioFor(PlaybackEntry entry) => entry.Source == "youtube" ? SavedSongs.FirstOrDefault(saved => saved.Song.VideoId == entry.Song?.VideoId)?.LocalAudio : null;
@@ -75,6 +77,8 @@ public record ArtistProfile(string Id, string Name, string? Artwork, string? Des
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] YouTubeVideo[]? Videos = null);
 public record AlbumDetail(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year, YouTubeSong[] Songs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+/// <summary>An album kept whole in the library without downloading its audio (shared/types/music.ts).</summary>
+public record SavedAlbum(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year, YouTubeSong[] Songs, long SavedAt);
 public record SongPage(YouTubeSong[] Songs, string? NextCursor);
 public record VideoPage(YouTubeVideo[] Videos, string? NextCursor);
 public record ArtistPage(YouTubeArtist[] Artists, string? NextCursor);

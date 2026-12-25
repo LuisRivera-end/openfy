@@ -86,7 +86,7 @@ export function startDesktopBridge() {
               break
             }
             case 'updateReadiness': result = updateReadiness(String(params.owner), true); break
-            case 'beginMaintenance': result = await beginMaintenance(String(params.owner), Number(params.minSchema || 1), Number(params.maxSchema || 11)); break
+            case 'beginMaintenance': result = await beginMaintenance(String(params.owner), Number(params.minSchema || 1), Number(params.maxSchema || 12)); break
             case 'cancelMaintenance': cancelMaintenance(); result = { ok: true }; break
             case 'prepareArtwork': result = await prepareArtwork(params.url, params.size); break
             case 'subscribe': desktopEvents.off('change', listener); desktopEvents.on('change', listener); result = { subscribed: true }; break

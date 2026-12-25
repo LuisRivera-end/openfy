@@ -2287,7 +2287,7 @@ ext) or at the end of the queue. Per device. */
       ...library.youtubeSongs.filter(s => s.favorite).map(s => 'youtube:' + s.song.videoId)]
     const ids = new Set([...favorites, ...playlists.flatMap(p => p.trackIds)])
     const songs = library.youtubeSongs.filter(s => ids.has('youtube:' + s.song.videoId)).map(s => s.song)
-    const report = { version: 1, library: { favorites, playlists, songs }, exportedAt: new Date().toISOString(),
+    const report = { version: 1, library: { favorites, playlists, songs, savedAlbums: library.savedAlbums }, exportedAt: new Date().toISOString(),
       playback: await readLocal<PlaybackSnapshotV3>('playback'),
       preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode, themeColors: appearance.themeColors } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))

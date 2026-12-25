@@ -421,7 +421,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     previous.close()
 
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -441,7 +441,7 @@ describe('migration 8, 9 and 11', () => {
     const half = new Database(filename)
     half.pragma('user_version = 7')
     half.close()
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
   })
 
   it('migrates v8 -> v11 idempotently, adds contour and confidence columns, and resets scanned v8 tracks', () => {
@@ -469,7 +469,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v8.close()
 
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
     const rows = getDatabase().select().from(tracks).all()
     const scannedAfter = rows.find(r => r.id === scannedId)!
     const unmeasurableAfter = rows.find(r => r.id === unmeasurableId)!
@@ -500,7 +500,7 @@ describe('migration 8, 9 and 11', () => {
     const halfV8 = new Database(filename)
     halfV8.pragma('user_version = 8')
     halfV8.close()
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
   })
 
@@ -527,7 +527,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v10.close()
 
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
     const scannedRow = getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!
     const unmeasurableRow = getDatabase().select().from(tracks).where(eq(tracks.id, unmeasurableId)).get()!
     expect(scannedRow.mixScanned).toBe(0)
@@ -557,7 +557,7 @@ describe('migration 8, 9 and 11', () => {
     const halfV10 = new Database(filename)
     halfV10.pragma('user_version = 10')
     halfV10.close()
-    expect(librarySchema()).toBe(11)
+    expect(librarySchema()).toBe(12)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
     expect(readLibrary().tracks.find(t => t.id === scannedId)?.mixAnalysis).toMatchObject({
       bpmConfidence: 0.92,
