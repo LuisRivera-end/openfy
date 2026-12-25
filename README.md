@@ -14,11 +14,14 @@ Biblioteca musical personal para Windows, Android e iPhone. Windows dispone de u
 
 Openfy 0.19.2 incorpora Android Auto y CarPlay Audio en las aplicaciones nativas. Puedes elegir música de Favoritas, Listas, Sin conexión y Canciones. El coche y el teléfono comparten la cola. En iPhone hace falta una firma con autorización de CarPlay Audio de Apple. La IPA habitual de AltStore carece de ese permiso. Consulta [instalación y comprobaciones en el coche](docs/platforms/car-audio.md).
 
-## Reportar un error
+## Reportar un error o sugerir una mejora
 
-Desde Openfy 0.19.1, abre **Ajustes → Reportar un error** en Windows, Android, iOS o la web y la PWA, incluida la instalación de Linux. Se preparará un correo para `leliezerrivera@gmail.com` con la plataforma, la versión y la compilación. Cuenta qué ocurrió, qué pasos seguiste y qué esperabas. Revisa el mensaje y envíalo desde tu aplicación de correo.
+Abre **Ajustes → Contacto** en Windows, Android, iOS o la web y la PWA, incluida la instalación de Linux. Hay dos formularios y los dos preparan un correo para `leliezerrivera@gmail.com`:
 
-Si usas correo web o no se abre el borrador, puedes escribir directamente a esa dirección. Openfy no adjunta registros, capturas ni tu biblioteca. Evita compartir códigos de vinculación, direcciones de red o datos privados. Al enviar el correo, el destinatario verá tu dirección de remitente.
+- **Reportar un error:** cuenta qué pasó y cómo repetirlo. Openfy añade la versión, la compilación, el sistema, el dispositivo y los registros, que facilitan la solución de errores. Puedes revisarlos con «Ver qué se envía» o quitarlos.
+- **Sugerir una mejora:** cuenta tu idea. Openfy solo añade la versión y la plataforma.
+
+Revisa el mensaje y envíalo desde tu aplicación de correo. En un ordenador, adjunta el archivo que Openfy guarda en Descargas. Openfy no envía nada por su cuenta. Consulta [qué incluye cada reporte](docs/system/contact-reports.md).
 
 ## Servidor y PWA en Windows
 

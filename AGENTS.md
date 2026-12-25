@@ -33,7 +33,7 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 
 Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/system/session-diagnostics.md](docs/system/session-diagnostics.md).
 
-Los logs adicionales contienen solo la sesión actual y se vacían al siguiente arranque real. Antes de reiniciar durante una investigación, conserva una copia de los dos archivos si necesitas esa evidencia. La guía explica su ubicación, eventos, campos y límites; no atribuyas una causa que los registros no demuestren.
+Los logs adicionales contienen la sesión actual y la anterior (`*.previous.jsonl`); cada arranque real sustituye la anterior. Durante una investigación, conserva una copia si necesitas esa evidencia. La guía explica su ubicación, eventos, campos y límites; no atribuyas una causa que los registros no demuestren.
 
 # Compilación y aplicación de cambios
 

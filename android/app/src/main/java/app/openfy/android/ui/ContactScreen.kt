@@ -113,26 +113,33 @@ private fun openEmail(context: Context, contact: PreparedContact, file: Uri?, st
         putExtra(Intent.EXTRA_EMAIL, arrayOf(ContactReport.Address))
         putExtra(Intent.EXTRA_SUBJECT, contact.subject)
         putExtra(Intent.EXTRA_TEXT, contact.body)
-        if (file == null) {
-            data = Uri.parse("mailto:${ContactReport.Address}")
-        } else {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_STREAM, file)
-            clipData = ClipData.newRawUri(null, file)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            // Limits the choice to email apps while keeping the attachment.
-            selector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+    }
+    if (file == null) {
+        return try {
+            context.startActivity(mail.setData(Uri.parse("mailto:${ContactReport.Address}")))
+            strings.t("settings.contact.prepared")
+        } catch (_: ActivityNotFoundException) {
+            strings.t("settings.contact.openFailed", address)
         }
     }
-    try {
-        context.startActivity(mail)
-        return strings.t("settings.contact.prepared")
-    } catch (_: ActivityNotFoundException) {
-    } catch (_: SecurityException) {
+    mail.setType("text/plain").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    mail.clipData = ClipData.newRawUri(null, file)
+    // Only a SEND intent carries the attachment, and it matches any app that shares text: aim it at the email apps.
+    // An intent selector would be shorter, but Android 17 does not resolve it.
+    val packages = context.packageManager
+    val apps = packages.queryIntentActivities(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)
+        .map { it.activityInfo.packageName }.distinct()
+        .map { Intent(mail).setPackage(it) }
+        .filter { it.resolveActivity(packages) != null }
+    val title = strings.t("settings.contact.reportTitle")
+    when (apps.size) {
+        0 -> context.startActivity(Intent.createChooser(mail, title))
+        1 -> context.startActivity(apps.single())
+        else -> context.startActivity(
+            Intent.createChooser(apps.first(), title).putExtra(Intent.EXTRA_INITIAL_INTENTS, apps.drop(1).toTypedArray())
+        )
     }
-    if (file == null) return strings.t("settings.contact.openFailed", address)
-    context.startActivity(Intent.createChooser(mail.apply { selector = null }, strings.t("settings.contact.reportTitle")))
-    return strings.t("settings.contact.shareHint", address)
+    return if (apps.isEmpty()) strings.t("settings.contact.shareHint", address) else strings.t("settings.contact.prepared")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -218,7 +225,7 @@ internal fun ContactScreen(app: OpenfyApplication, bug: Boolean, theme: String, 
     fun Choices(label: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, style = typography.titleSmall, modifier = Modifier.semantics { heading() })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { (id, name) -> PillChip(name, id == selected) { onSelect(id) } }
             }
         }

@@ -18,6 +18,7 @@
 | Si necesitas investigar o cambiar… | Empieza por | Código / rutas principales |
 |---|---|---|
 | Errores de peticiones, portadas, puente nativo↔Node o arranque | [system/session-diagnostics.md](system/session-diagnostics.md) | `server/plugins/diagnostics.ts`, `desktop/Openfy.Core/SessionLog.cs` |
+| Reportes de error, sugerencias y qué registros incluyen | [system/contact-reports.md](system/contact-reports.md) | `shared/utils/contact-report.ts`, `app/components/ContactForm.vue` |
 | Ciclo de apertura, timeouts y reintentos | [system/startup.md](system/startup.md) | `shared/utils/startup.ts`, `app/stores/startup.ts`, `desktop/Openfy.Core/StartupCoordinator.cs` |
 | App nativa de Windows (WinUI 3, WASAPI, Direct3D, pipe) | [platforms/windows/windows-native.md](platforms/windows/windows-native.md) | `desktop/Openfy.Windows/`, `desktop/Openfy.Core/` |
 | Compilar, empaquetar, instalar o limpiar builds de Windows | [platforms/windows/performance-and-builds.md](platforms/windows/performance-and-builds.md) | `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`, `desktop/Openfy.Setup/` |

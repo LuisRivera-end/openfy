@@ -1,6 +1,6 @@
 # Logs temporales por sesión de Openfy
 
-> **Categoría:** Sistema general · Diagnóstico | **Plataformas:** Backend, Windows | **Tipo:** Guía operativa para agentes | **Estado:** Vigente | **Código:** `server/plugins/diagnostics.ts`, `server/utils/session-diagnostics.ts`, `desktop/Openfy.Core/SessionLog.cs`
+> **Categoría:** Sistema general · Diagnóstico | **Plataformas:** Backend, Web/PWA, Windows | **Tipo:** Guía operativa para agentes | **Estado:** Vigente | **Código:** `server/plugins/diagnostics.ts`, `server/utils/session-diagnostics.ts`, `desktop/Openfy.Core/SessionLog.cs`
 
 Guía para agentes que investiguen fallos de peticiones, portadas y comunicación entre el cliente nativo y el servidor.
 
@@ -19,13 +19,17 @@ Cada línea es un objeto JSON. Ambos archivos pertenecen a la sesión actual y p
 
 ## Ciclo de vida
 
-El proceso nativo inicia una sesión después de adquirir el mutex de instancia única. Vacía los dos archivos y genera un identificador de sesión nuevo. Los archivos permanecen disponibles después de salir y se vacían en el siguiente arranque real.
+El proceso nativo inicia una sesión después de adquirir el mutex de instancia única. Guarda los dos archivos como `native.previous.jsonl` y `backend.previous.jsonl`, empieza dos vacíos y genera un identificador de sesión nuevo. Solo se conserva una sesión anterior: el siguiente arranque real la sustituye.
 
 Abrir otra vez el acceso directo mientras Openfy sigue ejecutándose solo activa la instancia existente: no reinicia ni elimina los logs. Cerrar la ventana puede dejar la aplicación en la bandeja; para iniciar una sesión nueva se necesita salir de Openfy y volver a abrirlo.
 
 Una recuperación automática de Node conserva los logs y el identificador de la sesión. Los registros persistentes anteriores de `%LOCALAPPDATA%\Openfy\logs` son independientes y no se eliminan con este mecanismo.
 
 Las pruebas con `--state-dir` escriben en `<state-dir>\session-logs`, sin vaciar los logs del usuario. Los argumentos `--shutdown` y las segundas instancias no reinician el registro.
+
+## Fallos recientes del servidor
+
+El servidor guarda en memoria sus últimos 100 fallos, también en Linux y cuando no lo abre Windows. Se pierden al detenerlo. `GET /api/diagnostics` los devuelve sin rutas absolutas para los reportes de la web. Ver [Contacto](contact-reports.md).
 
 ## Campos y eventos
 
@@ -65,7 +69,7 @@ El tiempo de `http.outgoing` no mide la descarga completa del cuerpo. Una respue
 
 ## Cómo investigar
 
-1. Leer estos archivos antes de reiniciar Openfy: un arranque real destruye la evidencia anterior. Si hace falta conservarla, copiar ambos archivos a una carpeta de diagnóstico del workspace antes del reinicio.
+1. Leer estos archivos antes de reiniciar Openfy: un arranque real los mueve a `*.previous.jsonl` y el siguiente los elimina. Si hace falta conservarlos, copiar los archivos a una carpeta de diagnóstico del workspace antes del reinicio.
 2. Reproducir el fallo en la sesión actual y anotar la hora aproximada, canción y acción.
 3. Buscar `outcome: failed` y estados HTTP 4xx/5xx. Revisar eventos próximos del mismo destino.
 4. Para una portada: seguir `artwork.cache` → `http.outgoing` (si hace falta descargar) → `artwork.prepare` → `artwork.render`. Una portada en caché no requiere petición externa.

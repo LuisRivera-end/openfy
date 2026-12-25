@@ -90,6 +90,18 @@ final class ScreenshotTests: XCTestCase {
         attachment.name = "62-reporte-classic-light"
         attachment.lifetime = .keepAlways
         add(attachment)
+        report.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["openfy.contact.main"].firstMatch.waitForExistence(timeout: 5))
+        let form = XCTAttachment(screenshot: app.screenshot())
+        form.name = "62-reporte-formulario-classic-light"
+        form.lifetime = .keepAlways
+        add(form)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["openfy.contact.send"].waitForExistence(timeout: 5))
+        let actions = XCTAttachment(screenshot: app.screenshot())
+        actions.name = "62-reporte-acciones-classic-light"
+        actions.lifetime = .keepAlways
+        add(actions)
     }
 
     func testCruce() {

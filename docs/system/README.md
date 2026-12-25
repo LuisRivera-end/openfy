@@ -108,6 +108,12 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|
 | [recap.md](recap.md) | Reglas, API y validación | Resumen mensual y anual de escucha, umbral de disponibilidad, API `/api/recap`, historias, imagen para compartir y estado visto offline |
 
+### Contacto
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [contact-reports.md](contact-reports.md) | Funcionalidad y reglas | Formularios de error y sugerencia, datos y registros que incluyen, envío por plataforma y limpieza de datos privados |
+
 ### Mixup / AutoMix y Aleatorio Inteligente
 
 | Documento | Tipo | Qué explica |

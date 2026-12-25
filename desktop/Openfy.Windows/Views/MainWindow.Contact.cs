@@ -38,7 +38,8 @@ public sealed partial class MainWindow
         }
         TextBox Input(string value, string placeholder, Action<string> changed)
         {
-            var input = new TextBox { Text = value, PlaceholderText = placeholder, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 220, MaxLength = 4000 };
+            // AcceptsReturn goes before Text: a single-line box keeps only the first line.
+            var input = new TextBox { AcceptsReturn = true, Text = value, PlaceholderText = placeholder, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 220, MaxLength = 4000 };
             ScrollViewer.SetVerticalScrollBarVisibility(input, ScrollBarVisibility.Auto);
             ClayVisuals.StyleInput(input);
             TextChangedEventHandler handler = (_, _) => changed(input.Text);
@@ -155,7 +156,7 @@ public sealed partial class MainWindow
         async Task PreviewAsync()
         {
             var contact = await PrepareAsync();
-            var text = new TextBox { Text = contact.Report, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 420, Width = 640 };
+            var text = new TextBox { AcceptsReturn = true, Text = contact.Report, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontSize = 12, Height = 420, Width = 640 };
             ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
             AutomationProperties.SetName(text, T("previewTitle"));
             ClayVisuals.StyleInput(text);

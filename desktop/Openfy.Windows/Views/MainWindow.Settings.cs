@@ -261,9 +261,12 @@ public sealed partial class MainWindow
         }
 
         var contact = SettingsSection(I18n.T("settings.contact.title"));
-        contact.Children.Add(SettingsCategoryRow("mail", I18n.T("settings.contact.reportTitle"), I18n.T("settings.contact.reportDescription"), null, false, () => OpenSection("report")).Row);
-        contact.Children.Add(HubDivider());
-        contact.Children.Add(SettingsCategoryRow("lightbulb", I18n.T("settings.contact.ideaTitle"), I18n.T("settings.contact.ideaDescription"), null, false, () => OpenSection("suggest")).Row);
+        // The rows carry their own side padding; this lines their icons up with the categories above.
+        var contactRows = new StackPanel { Margin = Ui.IsMinimal ? new(0) : new(-12, 0, -12, 0) };
+        contactRows.Children.Add(SettingsCategoryRow("mail", I18n.T("settings.contact.reportTitle"), I18n.T("settings.contact.reportDescription"), null, false, () => OpenSection("report")).Row);
+        contactRows.Children.Add(HubDivider());
+        contactRows.Children.Add(SettingsCategoryRow("lightbulb", I18n.T("settings.contact.ideaTitle"), I18n.T("settings.contact.ideaDescription"), null, false, () => OpenSection("suggest")).Row);
+        contact.Children.Add(contactRows);
     }
 
     private static FrameworkElement HubDivider()

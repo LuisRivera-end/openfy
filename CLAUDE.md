@@ -172,6 +172,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | saved albums (whole albums in the library) | `saved-albums-contract` | `saved-albums.ts` | `SavedAlbums.cs` | `data/SavedAlbums.kt` | `Library/SavedAlbums.swift` |
 | Recap rules | `recap-contract` | `recap.ts` | `Recap.cs` | `recap/Recap.kt` | `Recap/Recap.swift` |
 | Recap player bridge (`RECAP_BRIDGE_PROTOCOL = 1`) | `recap-bridge-contract` | `recap-player/src/bridge/protocol.ts` | `RecapBridge.cs` | `recap/RecapBridge.kt` | `Recap/RecapBridge.swift` |
+| contact email (bug report and suggestion) | `contact-report-contract` | `contact-report.ts` | `ContactReport.cs` | `ui/ContactReport.kt` | `Shared/ContactReport.swift` |
 | search suggestions | `search-suggestions-contract` | `search-suggestions.ts` | `SearchSuggestions.cs` | `ui/SearchSuggestions.kt` | `Search/SearchSuggestions.swift` |
 | recent searches | `recent-searches-contract` | `recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` | `Search/RecentSearches.swift` |
 | recovery after a playback failure | `queue-recovery-contract` | `queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` | `Playback/QueueRecovery.swift` |
@@ -201,7 +202,7 @@ Work locally on `dev` (tracking `origin/dev`) and never push to `main`. Publish 
 
 ## Diagnostics
 
-For failures involving requests, artwork, native↔Node communication or startup, read `docs/system/session-diagnostics.md` first. The native app writes per-session `native.jsonl` and `backend.jsonl` under `%LOCALAPPDATA%\Openfy\desktop\session-logs\`; they are wiped on the next real launch, so copy both before restarting if the evidence matters. Do not attribute a cause the logs do not show. Persistent Node and native error logs are separate, in `%LOCALAPPDATA%\Openfy\logs`.
+For failures involving requests, artwork, native↔Node communication or startup, read `docs/system/session-diagnostics.md` first. The native app writes per-session `native.jsonl` and `backend.jsonl` under `%LOCALAPPDATA%\Openfy\desktop\session-logs\`; the next real launch keeps them as `*.previous.jsonl` and the one after deletes them, so copy them if the evidence matters. Do not attribute a cause the logs do not show. Persistent Node and native error logs are separate, in `%LOCALAPPDATA%\Openfy\logs`.
 
 Logging must never include signed stream URLs, tokens, query strings or request/response bodies, and a logging failure must never block playback.
 

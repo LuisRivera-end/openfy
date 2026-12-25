@@ -20,6 +20,7 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-12-08-big-picture-video-memoria-y-cola.md](specs/2026-12-08-big-picture-video-memoria-y-cola.md) | Sistema y Plataformas · Big Picture Vídeo | Compartido, Web/PWA, Windows, Android | Implementado (pendiente iPhone físico y confirmación del propietario) | Fuga de memoria en Big Picture Vídeo (Windows), cola «Resolver visibles» (`queueCard`), letras, telemetría y parpadeo en PWA |
 | [2026-12-24-automix-fundamentos-design.md](specs/2026-12-24-automix-fundamentos-design.md) | Sistema general · Mixup | Servidor, Web/PWA, Windows, Android, iOS | Aprobado, en implementación | AutoMix, entrega 1: mezclas sin silencio, compás con compás y sin cambiar el tono |
 | [2026-12-24-settings-android-design-parity.md](specs/2026-12-24-settings-android-design-parity.md) | General · Diseño UI | Windows, Web/PWA | Implementado | Paridad visual de Ajustes (Hub y subpáginas) con el diseño de tarjetas, chips e iconos de Android |
+| [2026-12-25-contacto-reportes-design.md](specs/2026-12-25-contacto-reportes-design.md) | Sistema general · Contacto | Web/PWA, Windows, Android, iOS | Implementado | Formularios de error y sugerencia por correo, con datos técnicos y registros |
 
 ## Planes de implementación (`plans/`)
 
@@ -37,3 +38,4 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-11-25-colorful-openfy-lote2-lila-clay.md](plans/2026-11-25-colorful-openfy-lote2-lila-clay.md) | General · Temas (0.7.3) | Web/PWA, Windows, Android | En ejecución (F0–F1) | [2026-11-25-lila-clay-design.md](specs/2026-11-25-lila-clay-design.md) |
 | [2026-11-26-colorful-openfy-lote3-lila-minimal.md](plans/2026-11-26-colorful-openfy-lote3-lila-minimal.md) | General · Temas (0.7.4) | Web/PWA, Windows, Android | Completado (F0–F6) | [2026-11-26-lila-minimal-design.md](specs/2026-11-26-lila-minimal-design.md) |
 | [2026-12-24-automix-fundamentos-windows.md](plans/2026-12-24-automix-fundamentos-windows.md) | Sistema general · Mixup | Servidor, Windows | En ejecución | [2026-12-24-automix-fundamentos-design.md](specs/2026-12-24-automix-fundamentos-design.md) |
+| [2026-12-25-contacto-reportes.md](plans/2026-12-25-contacto-reportes.md) | Sistema general · Contacto | Web/PWA, Windows, Android, iOS | Implementado | [2026-12-25-contacto-reportes-design.md](specs/2026-12-25-contacto-reportes-design.md) |
