@@ -690,3 +690,5 @@
 "alerts.operations.deleteSong" = "Couldn't delete the song";
 "alerts.operations.sync" = "Couldn't sync with the PC";
 "alerts.operations.update" = "Couldn't update Openfy";
+"alerts.success.imported_one" = "1 file added to your library";
+"alerts.success.imported_other" = "%lld files added to your library";

@@ -175,6 +175,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | search suggestions | `search-suggestions-contract` | `search-suggestions.ts` | `SearchSuggestions.cs` | `ui/SearchSuggestions.kt` | `Search/SearchSuggestions.swift` |
 | recent searches | `recent-searches-contract` | `recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` | `Search/RecentSearches.swift` |
 | recovery after a playback failure | `queue-recovery-contract` | `queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` | `Playback/QueueRecovery.swift` |
+| failure alerts (reason, text key, action, duration) | `alerts-contract` | `alerts.ts` | `Alerts.cs` | `ui/Alerts.kt` | `Shared/Alerts.swift` |
 | keyboard shortcuts | `shortcuts-contract` | `shortcuts.ts` | `Shortcuts.cs` | — | — |
 | font names | `font-name-contract` | `font-name.ts` | `FontNameReader.cs` | `ui/FontNameReader.kt` | — |
 | Spotify export | `spotify-export-contract` | `server/utils/spotify-export.ts` | — | `spotify/SpotifyExport.kt` | `Spotify/SpotifyExport.swift` (not pinned) |

@@ -31,14 +31,15 @@ func songCountText(_ count: Int) -> String {
     count == 1 ? "1 canción" : "\(count) canciones"
 }
 
-/// User-facing Spanish error message for library and download actions.
+/// User-facing message for library and download actions. Only errors written for the user keep their own text.
 func libraryErrorMessage(_ error: Error) -> String {
-    if let localized = error as? LocalizedError,
-       let description = localized.errorDescription,
-       !description.isEmpty {
-        return description
+    switch error {
+    case LibraryError.invalidName, LibraryError.unsupportedFile, is DownloadManagerError, is SyncClientError, is EqualizerSettings.NameError:
+        if let description = (error as? LocalizedError)?.errorDescription { return description }
+    default:
+        break
     }
-    return "No se pudo completar la acción. Vuelve a intentarlo."
+    return Alerts.text(Alerts.classify(Alerts.failure(error)))
 }
 
 /// Unified song target for menus, sheets, and rows across remote catalog and local library.

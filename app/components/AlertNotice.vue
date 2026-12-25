@@ -12,6 +12,8 @@ const shown = computed(() => alerts.current ?? (player.message ? {
   text: player.message,
   action: player.canRetry ? { label: t('common.retry') } : undefined,
 } : null))
+// What stopped the song is newer than any confirmation still on screen.
+watch(() => player.message, message => { if (message) alerts.dismiss() })
 function act() { if (alerts.current) alerts.act(); else player.toggle() }
 function close() { if (alerts.current) alerts.dismiss(); else player.dismissMessage() }
 </script>

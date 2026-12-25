@@ -45,6 +45,7 @@
 | Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
 | Mixup / AutoMix, análisis BPM/Camelot y Aleatorio Inteligente | [system/mixup-automix.md](system/mixup-automix.md) | `shared/utils/mix-analysis.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs` |
 | Paridad funcional entre plataformas, excepciones y diferencias pendientes | [general/platform-parity.md](general/platform-parity.md) | `tests/fixtures/*-contract.json`, `shared/utils/` |
+| Alertas de error y confirmación | [general/alerts.md](general/alerts.md) | `tests/fixtures/alerts-contract.json`, `shared/utils/alerts.ts` |
 | Dirección visual general y estética | [general/design.md](general/design.md) | `app/assets/main.css`, `shared/utils/` |
 | Animaciones de interfaz (Motion UI) y superficie `liquid` | [general/motion-ui.md](general/motion-ui.md) | `app/lib/motion.ts`, `desktop/Openfy.Windows/Views/Motion/`, `android/.../ui/MotionUi.kt` |
 | Sistema de temas (Colorful Openfy) y cómo crear uno nuevo | [general/themes.md](general/themes.md) y [general/guia-nuevos-temas.md](general/guia-nuevos-temas.md) | `shared/themes/*.json`, `scripts/generate-themes.mjs` |

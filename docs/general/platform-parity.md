@@ -38,6 +38,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | «Mantener descargado» en álbumes de más de 10 canciones | iOS pide confirmación. Android no |
 | Artistas y álbumes en «Más reproducidas» | Android e iOS los muestran además de las canciones. Web y Windows no |
 | Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
+| «Reintentar» en errores que no son de reproducción | iOS explica el motivo en una alerta del sistema, pero no repite la operación. Las demás sí. Ver [Alertas](alerts.md) |
 | Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
 
 ## Reglas acordadas
@@ -45,6 +46,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Función | Regla común |
 |---|---|
 | Error al reproducir una canción de YouTube | Una canción restringida se salta y a la tercera seguida se detiene. Un fallo de red reintenta dos veces la misma canción y conserva la posición. Si YouTube pide identificarse, se detiene. `queue-recovery-contract.json` |
+| Alertas de error y confirmación | El mismo fallo da el mismo motivo, texto y acción, sin códigos técnicos. `alerts-contract.json`. Ver [Alertas](alerts.md) |
 | Búsquedas recientes | Hasta 20, guardadas en cada dispositivo y sin repetir por acentos o mayúsculas. `recent-searches-contract.json` |
 | Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
 | Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |

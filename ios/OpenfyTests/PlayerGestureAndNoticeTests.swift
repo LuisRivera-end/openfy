@@ -52,6 +52,8 @@ final class PlayerGestureAndNoticeTests: XCTestCase {
             (OpenfyNotice.enqueued(count: 3, next: false), "3 canciones añadidas a la cola", "3 songs added to queue"),
             (.removedFromPlaylist, "Quitada de esta playlist", "Removed from this playlist"),
             (.addedToPlaylist("Gym 100%"), "Añadida a Gym 100%", "Added to Gym 100%"),
+            (.imported(1), "Se añadió 1 archivo a tu biblioteca", "1 file added to your library"),
+            (.imported(3), "Se añadieron 3 archivos a tu biblioteca", "3 files added to your library"),
         ]
         for (notice, es, en) in cases {
             let notice = try XCTUnwrap(notice)

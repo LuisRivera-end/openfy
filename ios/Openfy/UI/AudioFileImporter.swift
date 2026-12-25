@@ -54,11 +54,17 @@ private struct AudioFileImporter: ViewModifier {
         switch result {
         case let .success(urls):
             guard !urls.isEmpty else { return }
-            Task {
+            Task { @MainActor in
                 isImporting = true
                 let summary = await library.importFiles(urls)
                 isImporting = false
-                summaryMessage = Self.message(for: summary)
+                if !summary.failed.isEmpty {
+                    errorMessage = Self.message(for: summary)
+                } else if summary.imported > 0 {
+                    NoticeCenter.shared.show(.imported(summary.imported))
+                } else {
+                    summaryMessage = Self.message(for: summary)
+                }
             }
         case let .failure(error):
             errorMessage = libraryErrorMessage(error)

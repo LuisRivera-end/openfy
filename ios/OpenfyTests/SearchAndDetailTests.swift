@@ -305,21 +305,22 @@ final class SearchAndDetailTests: XCTestCase {
     // MARK: - B2: Offline Search Distinguishes Network Error From Empty Results
 
     func testCatalogMessageDistinguishesNetworkErrors() {
+        let spanish = Locale(identifier: "es-MX")
         let offline = URLError(.notConnectedToInternet)
         XCTAssertTrue(isNetworkCatalogError(offline))
-        XCTAssertTrue(catalogMessage(offline).contains("Sin conexión"))
+        XCTAssertTrue(catalogMessage(offline, locale: spanish).contains("Sin conexión"))
 
         let providerOffline = ProviderError.provider(code: "NETWORK_ERROR", message: "Failed to fetch", statusCode: nil)
         XCTAssertTrue(isNetworkCatalogError(providerOffline))
-        XCTAssertTrue(catalogMessage(providerOffline).contains("Sin conexión"))
+        XCTAssertTrue(catalogMessage(providerOffline, locale: spanish).contains("Sin conexión"))
 
         let timeout = ProviderError.timeout(method: "search")
         XCTAssertTrue(isNetworkCatalogError(timeout))
-        XCTAssertEqual(catalogMessage(timeout), "El catálogo tardó demasiado en responder. Reintenta.")
+        XCTAssertEqual(catalogMessage(timeout, locale: spanish), "La respuesta tardó demasiado. Vuelve a intentarlo.")
 
         let generic = ProviderError.provider(code: "UPSTREAM", message: "Error del proveedor", statusCode: 500)
         XCTAssertFalse(isNetworkCatalogError(generic))
-        XCTAssertEqual(catalogMessage(generic), "Error del proveedor")
+        XCTAssertEqual(catalogMessage(generic, locale: spanish), "El servicio no responde en este momento. Vuelve a intentarlo.")
     }
 
     @MainActor
@@ -348,7 +349,7 @@ final class SearchAndDetailTests: XCTestCase {
         XCTAssertTrue(model.allSectionsOffline)
         XCTAssertFalse(model.allSectionsEmpty)
         XCTAssertFalse(model.isEmptyResult)
-        XCTAssertTrue(model.allSectionsErrorMessage?.contains("Sin conexión") == true)
+        XCTAssertEqual(model.allSectionsErrorMessage, catalogMessage(URLError(.notConnectedToInternet)))
     }
 
     @MainActor

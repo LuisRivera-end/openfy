@@ -690,3 +690,5 @@
 "alerts.operations.deleteSong" = "No se pudo eliminar la canción";
 "alerts.operations.sync" = "No se pudo sincronizar con el PC";
 "alerts.operations.update" = "No se pudo actualizar Openfy";
+"alerts.success.imported_one" = "Se añadió 1 archivo a tu biblioteca";
+"alerts.success.imported_other" = "Se añadieron %lld archivos a tu biblioteca";

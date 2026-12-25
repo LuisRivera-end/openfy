@@ -1287,10 +1287,7 @@ final class PlaybackController: ObservableObject {
 
         guard let asset = makeAsset(for: track) else {
             activeDeck.replaceCurrentItem(with: nil)
-            let message = track.isLocal
-                ? "No se encontró el archivo de «\(track.title)»."
-                : "No se pudo reproducir «\(track.title)». Reintenta."
-            fail(track, message: message)
+            fail(track, reason: track.isLocal ? .unavailable : .unknown)
             save(force: true)
             return
         }
@@ -1445,7 +1442,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    private func fail(_ track: Track, message: String? = nil) {
+    private func fail(_ track: Track, reason: AlertReason? = nil) {
         waitingForVideo = false
         if let musicVideo, musicVideo.clipID == track.videoId {
             let canRestoreSong = counterpart == track
@@ -1462,11 +1459,21 @@ final class PlaybackController: ObservableObject {
         recoveryNotice = notice
         DiagnosticsLog.warn("Playback", "Failed id=\(track.songId) online=\(online) "
             + "kind=\(loader.failureKind(for: track.videoId)?.rawValue ?? "none") action=\(notice?.action.rawValue ?? "none")")
-        status = .failed(notice?.message ?? message ?? denial?.errorDescription
-            ?? "No se pudo reproducir «\(track.title)». Reintenta.")
+        status = .failed(notice?.message ?? Alerts.text("play", reason ?? failureReason(for: track, denial: denial, online: online)))
         refreshNowPlaying()
         if wasPlaying, let notice, let delay = notice.delayMs { scheduleRecovery(notice, track: track, delayMs: delay) }
     }
+
+    /// Why a song stopped when `QueueRecovery` has nothing to say about it.
+    private func failureReason(for track: Track, denial: AudioStreamError?, online: Bool) -> AlertReason {
+        guard online else { return track.isLocal ? .invalidFile : .damagedCopy }
+        if let denial { return Alerts.classify(Alerts.failure(denial)) }
+        if !NetworkReachability.shared.isOnline { return .offline }
+        return loader.failureKind(for: track.videoId) == .transport ? .server : .unknown
+    }
+
+    /// Step the queue is taking after a failure; Retry is hidden while it already skips or reconnects.
+    var recoveryAction: RecoveryAction? { recoveryNotice?.action }
 
     private func recoveryDecision(for track: Track, wasPlaying: Bool) -> RecoveryNotice? {
         let kind = loader.failureKind(for: track.videoId) ?? (NetworkReachability.shared.isOnline ? nil : .transport)

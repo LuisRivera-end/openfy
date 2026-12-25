@@ -237,8 +237,9 @@ struct EqualizerView: View {
             saved = id == nil
             sheet = nil
         } catch {
-            errorText = error.localizedDescription
-            AccessibilityNotification.Announcement(error.localizedDescription).post()
+            let message = libraryErrorMessage(error)
+            errorText = message
+            AccessibilityNotification.Announcement(message).post()
         }
     }
 }

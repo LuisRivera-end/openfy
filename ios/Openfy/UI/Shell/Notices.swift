@@ -14,6 +14,7 @@ enum OpenfyNotice: Equatable, Sendable {
     case queued(Int)
     case removedFromPlaylist
     case addedToPlaylist(String)
+    case imported(Int)
 
     /// "Añadir a la cola" always reports the queue, even when the preference inserts songs next.
     static func enqueued(count: Int, next: Bool) -> OpenfyNotice? {
@@ -31,13 +32,15 @@ enum OpenfyNotice: Equatable, Sendable {
             return "Quitada de esta playlist"
         case .addedToPlaylist:
             return "Añadida a %@"
+        case let .imported(count):
+            return count == 1 ? "alerts.success.imported_one" : "alerts.success.imported_other"
         }
     }
 
     func text(locale: Locale) -> String {
         let format = AppearancePreferences.localized(key, locale: locale)
         switch self {
-        case let .playingNext(count), let .queued(count):
+        case let .playingNext(count), let .queued(count), let .imported(count):
             return count == 1 ? format : String(format: format, count)
         case .removedFromPlaylist:
             return format
@@ -72,15 +75,13 @@ final class NoticeCenter {
             // Announce after the menu that triggered the action has closed.
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             self?.announce(notice)
-            do { try await Task.sleep(for: .milliseconds(1900)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds((Alerts.duration(.success, hasAction: false) ?? 4000) - 500)) } catch { return }
             self?.current = nil
         }
     }
 
     private func announce(_ notice: OpenfyNotice) {
-        let language = UserDefaults.standard.string(forKey: "openfy.language") ?? "system"
-        let locale = AppearancePreferences.locale(language, system: .autoupdatingCurrent)
-        UIAccessibility.post(notification: .announcement, argument: notice.text(locale: locale))
+        UIAccessibility.post(notification: .announcement, argument: notice.text(locale: Alerts.locale))
     }
 }
 
@@ -142,12 +143,92 @@ private struct NoticeBanner: View {
     }
 }
 
+/// Why the song stopped, with Retry when it can help. It stays until the song plays again or it is closed.
+struct PlaybackFailureCard: View {
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var closed: String?
+    @State private var online = NetworkReachability.shared.isOnline
+
+    private var message: String? {
+        if case let .failed(message) = playback.status { return message }
+        return nil
+    }
+
+    var body: some View {
+        ZStack {
+            if let message, closed != message {
+                card(message).transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: message)
+        .onChange(of: playback.status) { _, status in
+            online = NetworkReachability.shared.isOnline
+            if case .failed = status { return }
+            closed = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openfyNetworkBecameOnline)) { _ in online = true }
+    }
+
+    private func card(_ message: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Label(message, systemImage: "exclamationmark.circle")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.text)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Theme.Spacing.md) {
+                Spacer(minLength: 0)
+                Button { closed = message } label: { actionLabel("Cerrar") }
+                    .foregroundStyle(colors.secondaryForeground)
+                if Alerts.playbackRetry(recovery: playback.recoveryAction, online: online) {
+                    Button { playback.play() } label: { actionLabel("Reintentar") }
+                        .foregroundStyle(colors.accentText)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.sm)
+        .openfyShellChrome(shape)
+        .padding(.horizontal, Theme.Spacing.md)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func actionLabel(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .openfyFont(.bodyMedium)
+            .fontWeight(.semibold)
+            .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Its own view, so the root does not redraw on every play and pause.
+struct PlaybackFailureAnnouncer: View {
+    @EnvironmentObject private var playback: PlaybackController
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: playback.status) { _, status in
+                if case let .failed(message) = status {
+                    UIAccessibility.post(notification: .announcement, argument: message)
+                }
+            }
+    }
+}
+
 extension View {
-    /// Draws the current notice above this view without taking its touches.
-    func noticeOverlay(edge: VerticalEdge = .bottom, inset: CGFloat = Theme.Spacing.md) -> some View {
+    /// Draws the current notice above this view without taking its touches. `failures` adds the card of a stopped song.
+    func noticeOverlay(edge: VerticalEdge = .bottom, inset: CGFloat = Theme.Spacing.md, failures: Bool = false) -> some View {
         overlay(alignment: edge == .top ? .top : .bottom) {
-            NoticeBanner(edge: edge)
-                .padding(edge == .top ? .top : .bottom, inset)
+            VStack(spacing: Theme.Spacing.xs) {
+                if failures { PlaybackFailureCard() }
+                NoticeBanner(edge: edge)
+            }
+            .padding(edge == .top ? .top : .bottom, inset)
         }
     }
 }

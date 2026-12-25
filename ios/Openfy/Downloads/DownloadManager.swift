@@ -32,8 +32,8 @@ enum DownloadManagerError: LocalizedError, Equatable {
             return "No queda espacio en el iPhone."
         case .verificationFailed:
             return "No se pudo verificar el audio descargado."
-        case let .httpError(status):
-            return "Error al descargar el audio (HTTP \(status)). Puedes reintentar."
+        case .httpError:
+            return "No se pudo descargar el audio. Puedes reintentar."
         case .networkFailed:
             return "Error de conexión durante la descarga. Puedes reintentar."
         }
