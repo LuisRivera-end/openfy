@@ -1,8 +1,26 @@
+import AVFoundation
 import XCTest
 @testable import Openfy
 
 /// Unit tests for `MixScan` DSP (BPM, beat offset, Camelot key, intro/outro, and head+tail analysis).
 final class MixScanTests: XCTestCase {
+    /// youtube-download.m4a: 100 s at 120 BPM, fragmented and with its length in the header, like a YouTube download.
+    func testFindsTheEndingOfADownloadWhoseLengthIsReportedTooLong() async throws {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "youtube-download", withExtension: "m4a", subdirectory: "fixtures")
+        )
+        let reported = try await AVURLAsset(url: url).load(.duration).seconds
+        XCTAssertGreaterThan(reported, 150, "the fixture no longer reproduces the wrong length")
+        XCTAssertEqual(try XCTUnwrap(MixAnalysisScheduler.indexedDurationSec(of: url)), 100, accuracy: 0.5)
+
+        let result = try await MixAnalysisScheduler.analyzeLocalFile(at: url)
+        let analysis = try XCTUnwrap(result)
+        XCTAssertEqual(try XCTUnwrap(analysis.introBpm), 120, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(analysis.outroBpm), 120, accuracy: 0.5)
+        XCTAssertNotNil(analysis.outroGridConfidence)
+        XCTAssertEqual(Double(try XCTUnwrap(analysis.audibleEndMs)), 100_000, accuracy: 1_000)
+    }
+
     private func synthBeatTrack(
         bpm: Double,
         durationSec: Double,

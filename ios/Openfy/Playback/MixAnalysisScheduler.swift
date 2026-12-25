@@ -381,6 +381,17 @@ final class MixAnalysisScheduler {
 
     // MARK: - Local file head/tail PCM decoding via AVAssetReader
 
+    /// Real length of a downloaded song. AVFoundation can report about twice the length of YouTube's fragmented MP4,
+    /// and then the ending was looked for past the end of the file. `nil` for files without a segment index.
+    nonisolated static func indexedDurationSec(of url: URL) -> Double? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let start = try? file.read(upToCount: Int(StreamMixAnalyzer.maxInitSegmentBytes)),
+              let reader = try? FragmentedAACReader(initSegment: start) else { return nil }
+        let seconds = reader.segments().reduce(0.0) { $0 + $1.durationSec }
+        return seconds > 0 ? seconds : nil
+    }
+
     nonisolated static func analyzeLocalFile(at url: URL) async throws -> MixAnalysisResult? {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -391,7 +402,7 @@ final class MixAnalysisScheduler {
 
         try Task.checkCancellation()
 
-        let totalDurationSec = cmDuration?.seconds ?? .nan
+        let totalDurationSec = indexedDurationSec(of: url) ?? cmDuration?.seconds ?? .nan
         let windowSec = localWindowSeconds
 
         if totalDurationSec.isFinite && totalDurationSec > windowSec * 2.0 {

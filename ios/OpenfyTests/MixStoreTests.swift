@@ -149,6 +149,7 @@ final class MixStoreTests: XCTestCase {
         XCTAssertNil(song["outroGridConfidence"] as Double?)
         XCTAssertNil(song["audibleEndMs"] as Int?)
         XCTAssertNotEqual(MixStore.analyzerVersion, 3)
+        XCTAssertNotEqual(MixStore.analyzerVersion, 4, "those scans lost the ending of downloaded songs")
     }
 
     func testMigrationAddsColumnsBeforeFirstStoreAccessAndHandlesUnversionedRows() async throws {
