@@ -24,7 +24,7 @@ export const RATE_RECOVER_SECONDS = 8
 export const GAPLESS_PRELOAD_SECONDS = 10
 
 /** Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch. */
-export const MIN_GRID_CONFIDENCE = 0.35
+export const MIN_GRID_CONFIDENCE = 0.5
 /** Bars a beatmatched overlap may last. */
 export const BEATMATCH_BARS = [2, 4, 8] as const
 /** A recording that fades for longer than this is mixed from the start of its fade. */

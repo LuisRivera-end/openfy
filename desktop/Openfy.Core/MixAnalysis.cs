@@ -55,7 +55,7 @@ public static partial class MixAnalysis
     public const double GaplessPreloadSeconds = 10;
 
     /// <summary>Below this, a section's beat grid is ignored: a doubtful bar gets a clean fade, never a beatmatch.</summary>
-    public const double MinGridConfidence = 0.35;
+    public const double MinGridConfidence = 0.5;
     /// <summary>A recording that fades for longer than this is mixed from the start of its fade.</summary>
     public const double FadeOutMinSeconds = 2;
     /// <summary>Without cues the next song is ready this long before the end, so the ending watch can bring it in.</summary>

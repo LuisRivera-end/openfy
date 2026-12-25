@@ -31,6 +31,13 @@ export const tracks = sqliteTable('tracks', {
   introPeakMs: real('intro_peak_ms'),
   outroFadeStartMs: real('outro_fade_start_ms'),
   outroStartMs: real('outro_start_ms'),
+  audibleEndMs: real('audible_end_ms'),
+  introBpm: real('intro_bpm'),
+  introDownbeatMs: real('intro_downbeat_ms'),
+  introGridConfidence: real('intro_grid_confidence'),
+  outroBpm: real('outro_bpm'),
+  outroDownbeatMs: real('outro_downbeat_ms'),
+  outroGridConfidence: real('outro_grid_confidence'),
   mixAnalyzedAt: integer('mix_analyzed_at'),
   /** 0 pending, 1 measured, 2 unmeasurable (silence, too short, or unreadable file). */
   mixScanned: integer('mix_scanned').notNull().default(0),

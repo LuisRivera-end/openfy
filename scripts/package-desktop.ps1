@@ -84,7 +84,7 @@ try {
   $manifest = [ordered]@{
     version=$version; build=$BuildNumber; platform='win-x64'; file=$file; size=(Get-Item -LiteralPath $installer).Length
     sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-    protocol=1; minLibrarySchema=1; maxLibrarySchema=11
+    protocol=1; minLibrarySchema=1; maxLibrarySchema=13
   }
   $json = $manifest | ConvertTo-Json
   $utf8 = New-Object System.Text.UTF8Encoding($false)

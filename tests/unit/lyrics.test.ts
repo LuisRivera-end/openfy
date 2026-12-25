@@ -406,7 +406,7 @@ describe('persistent lyrics resolution', () => {
     expect(readLibrary().tracks.map(track => track.id)).toEqual(before)
     closeDatabase()
     const migrated = new Database(filename)
-    try { expect(migrated.pragma('user_version', { simple: true })).toBe(11) } finally { migrated.close() }
+    try { expect(migrated.pragma('user_version', { simple: true })).toBe(13) } finally { migrated.close() }
   })
 })
 

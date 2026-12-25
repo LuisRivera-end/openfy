@@ -1,0 +1,257 @@
+{
+  "maxBeatErrorMs": 10,
+  "songs": [
+    {
+      "name": "club-128",
+      "bpm": 128,
+      "first": 0.31,
+      "style": "club",
+      "seed": 7,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "club-122.37",
+      "bpm": 122.37,
+      "first": 0.8,
+      "style": "club",
+      "seed": 8,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "rock-97.83",
+      "bpm": 97.83,
+      "first": 1.2,
+      "style": "rock",
+      "seed": 9,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "minor-109.96",
+      "bpm": 109.96,
+      "first": 0.55,
+      "style": "minor",
+      "seed": 10,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "sparse-140.04",
+      "bpm": 140.04,
+      "first": 0.2,
+      "style": "sparse",
+      "seed": 11,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "rock-92.45",
+      "bpm": 92.45,
+      "first": 0.9,
+      "style": "rock",
+      "seed": 12,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "minor-118.05",
+      "bpm": 118.05,
+      "first": 0.1,
+      "style": "minor",
+      "seed": 13,
+      "durationSec": 120,
+      "mixes": true
+    },
+    {
+      "name": "rock-variable-104.2",
+      "bpm": 104.2,
+      "first": 0.6,
+      "style": "rock",
+      "seed": 14,
+      "durationSec": 120,
+      "mixes": true,
+      "drift": 0.004
+    },
+    {
+      "name": "club-fade-20s",
+      "bpm": 126.02,
+      "first": 0.44,
+      "style": "club",
+      "seed": 15,
+      "durationSec": 120,
+      "mixes": true,
+      "fadeFrom": 100
+    },
+    {
+      "name": "minor-fade-5s",
+      "bpm": 113.5,
+      "first": 0.27,
+      "style": "minor",
+      "seed": 16,
+      "durationSec": 120,
+      "mixes": true,
+      "fadeFrom": 115
+    },
+    {
+      "name": "waltz-120",
+      "bpm": 120,
+      "first": 0.4,
+      "style": "rock",
+      "seed": 17,
+      "durationSec": 120,
+      "mixes": false,
+      "beatsPerBar": 3
+    },
+    {
+      "name": "waltz-150",
+      "bpm": 150,
+      "first": 0.3,
+      "style": "minor",
+      "seed": 18,
+      "durationSec": 120,
+      "mixes": false,
+      "beatsPerBar": 3
+    },
+    {
+      "name": "held-chord",
+      "bpm": 120,
+      "first": 0.0,
+      "style": "pad",
+      "seed": 19,
+      "durationSec": 120,
+      "mixes": false
+    },
+    {
+      "name": "noise",
+      "bpm": 120,
+      "first": 0,
+      "style": "noise",
+      "seed": 20,
+      "durationSec": 120,
+      "mixes": false
+    },
+    {
+      "name": "one-chord-club",
+      "bpm": 124,
+      "first": 0.3,
+      "style": "club",
+      "seed": 31,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "chordEvery": 0
+    },
+    {
+      "name": "one-chord-rock",
+      "bpm": 101.3,
+      "first": 0.5,
+      "style": "rock",
+      "seed": 32,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "chordEvery": 0
+    },
+    {
+      "name": "two-chords-per-bar",
+      "bpm": 116.4,
+      "first": 0.4,
+      "style": "club",
+      "seed": 33,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "chordEvery": 2
+    },
+    {
+      "name": "two-chords-per-bar-rock",
+      "bpm": 95.7,
+      "first": 0.35,
+      "style": "rock",
+      "seed": 34,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "chordEvery": 2
+    },
+    {
+      "name": "early-chords",
+      "bpm": 122.6,
+      "first": 0.6,
+      "style": "club",
+      "seed": 35,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "push": 0.5
+    },
+    {
+      "name": "early-chords-rock",
+      "bpm": 99.2,
+      "first": 0.7,
+      "style": "rock",
+      "seed": 36,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "push": 0.5
+    },
+    {
+      "name": "chords-one-beat-early",
+      "bpm": 110.3,
+      "first": 0.6,
+      "style": "club",
+      "seed": 37,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "push": 1
+    },
+    {
+      "name": "chord-every-two-bars",
+      "bpm": 127.1,
+      "first": 0.2,
+      "style": "club",
+      "seed": 38,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "chordEvery": 8
+    },
+    {
+      "name": "masked-club",
+      "bpm": 125.3,
+      "first": 0.3,
+      "style": "club",
+      "seed": 39,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "mask": 0.12
+    },
+    {
+      "name": "masked-rock",
+      "bpm": 93.6,
+      "first": 0.4,
+      "style": "rock",
+      "seed": 40,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "mask": 0.2
+    },
+    {
+      "name": "masked-minor",
+      "bpm": 107.8,
+      "first": 0.5,
+      "style": "minor",
+      "seed": 41,
+      "durationSec": 120,
+      "mixes": false,
+      "ambiguous": true,
+      "mask": 0.3
+    }
+  ]
+}

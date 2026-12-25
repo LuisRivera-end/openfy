@@ -14,7 +14,7 @@
     "minKeyConfidence": 0.35,
     "rateRecoverSeconds": 8,
     "gaplessPreloadSeconds": 10,
-    "minGridConfidence": 0.35,
+    "minGridConfidence": 0.5,
     "beatmatchBars": [
       2,
       4,
@@ -2370,7 +2370,7 @@
           "analyzedAt": 1000,
           "outroBpm": 120,
           "outroDownbeatMs": 178130,
-          "outroGridConfidence": 0.34,
+          "outroGridConfidence": 0.49,
           "outroFadeStartMs": 200000,
           "audibleEndMs": 200000
         }

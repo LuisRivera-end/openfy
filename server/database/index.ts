@@ -182,6 +182,18 @@ export function getDatabase() {
       connection!.exec('PRAGMA user_version = 11')
     })()
   }
+  // 12 is reserved for the saved albums branch, which lands first.
+  if (Number(connection.pragma('user_version', { simple: true })) < 13) {
+    connection.transaction(() => {
+      // Beat grids of both ends and the audible end (mix analyzer 4). Old analyses keep working until they are measured again.
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      for (const column of ['audible_end_ms', 'intro_bpm', 'intro_downbeat_ms', 'intro_grid_confidence', 'outro_bpm', 'outro_downbeat_ms', 'outro_grid_confidence']) {
+        if (!columns.has(column)) connection!.exec(`ALTER TABLE tracks ADD COLUMN ${column} REAL`)
+      }
+      connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND outro_grid_confidence IS NULL')
+      connection!.exec('PRAGMA user_version = 13')
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }
