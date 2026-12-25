@@ -102,7 +102,7 @@
 
 **Archivos:** crear `desktop/Openfy.Windows/Audio/TempoSplicer.cs`; modificar `DeckMixerProvider.cs`; pruebas en `MixTransitionTests.cs`.
 
-**Diseño:** `phaseFrames` (lo que se lee) avanza siempre a velocidad 1. `clockFrames` avanza a la velocidad pedida y es lo que publica `ConsumedSourceSeconds`. Cuando la diferencia llega a 6 ms se busca el salto con mayor correlación que la deje entre −6 y +12 ms del otro lado, con fundido de 10 ms. Entre 6 y 12 ms se espera si viene un ataque. A velocidad 1 el reloj se acerca a la lectura como mucho un 1 %. El anillo sube a 16384 muestras.
+**Diseño:** `phaseFrames` (lo que se lee) avanza siempre a velocidad 1. `clockFrames` avanza a la velocidad pedida y es lo que publica `ConsumedSourceSeconds`. Cuando la diferencia llega a 6 ms se busca el salto con mayor correlación que la deje entre −6 y +12 ms del otro lado, con fundido de 10 ms. Entre 6 y 12 ms se espera si viene un ataque. El reloj sigue exacto a la velocidad pedida y, al volver a 1, conserva la última distancia (menos de 12 ms); la siguiente mezcla se dispara con la posición que de verdad suena (`AudibleSourceSeconds`), así que el error no se acumula. El anillo se dimensiona según la frecuencia de la fuente.
 
 - [ ] Pruebas: a 0,92 y 1,08, tonos de 110 y 440 Hz se mueven < 5 centésimas durante la mezcla y la vuelta; a 1,0 la salida es idéntica bit a bit; un tren de golpes a 1,06 cae a < 13 ms de su sitio y no se duplica; el reloj difiere < 12 ms de la lectura y nunca retrocede; el fin de archivo durante un empalme no deja NaN ni saltos; 0 bytes reservados.
 - [ ] Ver fallar, implementar, y adaptar las pruebas que fijaban el remuestreo. `MixTransitionTests` pasa entero. Commit.

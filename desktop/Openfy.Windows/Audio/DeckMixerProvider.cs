@@ -12,24 +12,25 @@ internal interface IDeckFrameBuffer
 /// <summary>
 /// Per-deck audio channel feeding <see cref="DeckMixerProvider"/>. Wraps a 32-bit IEEE float
 /// <see cref="IWaveProvider"/> (mono, stereo, or multichannel at any sample rate >= 8 kHz),
-/// adapts channels to stereo, resamples with dynamic varispeed playback rate using 4-point
-/// cubic Hermite interpolation, applies per-deck LUFS normalization with a 50 ms ramp, and
+/// adapts channels to stereo, resamples to the mix rate using 4-point cubic Hermite interpolation,
+/// changes the tempo without moving the pitch (<see cref="TempoSplicer"/>), applies per-deck LUFS normalization with a 50 ms ramp, and
 /// applies a 220 Hz low-shelf biquad filter for DJ bass-swap transitions.
 /// All methods called from <see cref="DeckMixerProvider.Read(Span{byte})"/> are lock-free and
 /// zero-allocation.
 /// </summary>
 public sealed class DeckChannel
 {
-    private const int RingCapacity = 4096;
-    private const int RingMask = RingCapacity - 1;
     private const int PullBlockMax = 2048;
     private const double BassSwapFrequencyHz = 220.0;
     private const double BassSwapQ = 0.7071067811865475; // 1 / sqrt(2) Butterworth shelf
 
     private readonly IWaveProvider source;
     private readonly int sourceBlockAlign;
-    private readonly float[] ringL = new float[RingCapacity];
-    private readonly float[] ringR = new float[RingCapacity];
+    private readonly int ringCapacity;
+    private readonly int ringMask;
+    private readonly float[] ringL;
+    private readonly float[] ringR;
+    private readonly TempoSplicer splicer;
     private readonly byte[] pullBytes;
 
     // Control -> render lock-free normalization target and EOF signal.
@@ -39,7 +40,14 @@ public sealed class DeckChannel
     // Render-thread state only.
     private long windowStartFrame;
     private long bufferedEndFrame;
+    /// <summary>Source position being heard. It always advances at the original tempo and jumps at each splice.</summary>
     private double phaseFrames;
+    /// <summary>Source position the requested rate asks for: the song clock.</summary>
+    private double clockFrames;
+    /// <summary>Position left behind by the last splice, still fading out.</summary>
+    private double fadingFrames;
+    private int fadeLeft, fadeLength, splicePause;
+    private double fadeSimilarity;
     private bool hasRendered;
     private bool eofConfirmedDry;
     private double normCurrent, normFrom, normTo;
@@ -52,6 +60,7 @@ public sealed class DeckChannel
 
     // Render -> control lock-free telemetry.
     private long consumedFramesBits;
+    private long audibleFramesBits;
     private long bufferedEndSnapshot;
     private int sourceDry;
 
@@ -69,6 +78,11 @@ public sealed class DeckChannel
         sourceBlockAlign = 4 * SourceChannels;
         Generation = generation;
         pullBytes = new byte[PullBlockMax * sourceBlockAlign];
+        splicer = new TempoSplicer(SourceSampleRate);
+        ringCapacity = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)(splicer.HistoryFrames + splicer.LookAheadFrames + PullBlockMax));
+        ringMask = ringCapacity - 1;
+        ringL = new float[ringCapacity];
+        ringR = new float[ringCapacity];
 
         double initialGain = Loudness.DbToGain(SanitizeNormDb(normalizationDb));
         targetNormGainBits = BitConverter.DoubleToInt64Bits(initialGain);
@@ -86,13 +100,17 @@ public sealed class DeckChannel
     /// <summary>Exact source seconds consumed so far.</summary>
     public double ConsumedSourceSeconds => ConsumedSourceFrames / SourceSampleRate;
 
+    /// <summary>Source seconds of the audio being heard. While the tempo is changed it stays within
+    /// <see cref="TempoSplicer.MaxDriftSeconds"/> of the clock, and keeps that last distance afterwards.</summary>
+    internal double AudibleSourceSeconds => BitConverter.Int64BitsToDouble(Volatile.Read(ref audibleFramesBits)) / SourceSampleRate;
+
     /// <summary>True while either source or staging ring may still produce samples.</summary>
     public bool HasBufferedSamples
     {
         get
         {
             if (Volatile.Read(ref sourceDry) == 0) return true;
-            double consumed = ConsumedSourceFrames;
+            double consumed = BitConverter.Int64BitsToDouble(Volatile.Read(ref audibleFramesBits));
             long end = Volatile.Read(ref bufferedEndSnapshot);
             return consumed < end - 1e-6;
         }
@@ -170,11 +188,9 @@ public sealed class DeckChannel
         double sRate = SanitizeRate(startRate);
         double eRate = SanitizeRate(endRate);
         double rateStep = count > 0 ? (eRate - sRate) / count : 0.0;
-        double maxRate = Math.Max(sRate, eRate);
-        double maxStep = (SourceSampleRate / (double)mixerSampleRate) * maxRate;
-        long maxNeededEnd = (long)Math.Floor(phaseFrames + count * maxStep) + 3;
-
-        EnsureSourceFrames(maxNeededEnd);
+        double step = SourceSampleRate / (double)mixerSampleRate;
+        EnsureSourceFrames((long)Math.Floor(phaseFrames + count * step) + 3);
+        if ((sRate != 1.0 || eRate != 1.0) && fadeLeft == 0) TrySplice(count, mixerSampleRate);
 
         long endFrame = bufferedEndFrame;
         int normRampLength = Math.Max(1, JsRound(Loudness.GainRampMs / 1000.0 * mixerSampleRate));
@@ -207,53 +223,29 @@ public sealed class DeckChannel
             long idx0 = (long)Math.Floor(phaseFrames);
             if (idx0 < endFrame)
             {
-                double frac = phaseFrames - idx0;
-                int p0 = (int)(idx0 & RingMask);
-                double l0 = ringL[p0], r0 = ringR[p0];
-                if (frac <= 1e-9)
+                ReadFrame(phaseFrames, endFrame, out l, out r);
+                if (fadeLeft > 0)
                 {
-                    l = l0;
-                    r = r0;
-                }
-                else
-                {
-                    double lm1, rm1;
-                    if (idx0 - 1 >= windowStartFrame)
-                    {
-                        int pm1 = (int)((idx0 - 1) & RingMask);
-                        lm1 = ringL[pm1];
-                        rm1 = ringR[pm1];
-                    }
-                    else
-                    {
-                        lm1 = l0;
-                        rm1 = r0;
-                    }
-
-                    double l1 = 0.0, r1 = 0.0, l2 = 0.0, r2 = 0.0;
-                    if (idx0 + 1 < endFrame)
-                    {
-                        int p1 = (int)((idx0 + 1) & RingMask);
-                        l1 = ringL[p1];
-                        r1 = ringR[p1];
-                        if (idx0 + 2 < endFrame)
-                        {
-                            int p2 = (int)((idx0 + 2) & RingMask);
-                            l2 = ringL[p2];
-                            r2 = ringR[p2];
-                        }
-                    }
-
-                    l = Hermite(lm1, l0, l1, l2, frac);
-                    r = Hermite(rm1, r0, r1, r2, frac);
+                    // Both sides carry nearly the same wave, so their amplitudes add up; the correction keeps the level when they differ.
+                    double enter = 0.5 - 0.5 * Math.Cos(Math.PI * (fadeLength - fadeLeft + 0.5) / fadeLength), leave = 1.0 - enter;
+                    double keep = 1.0 / Math.Sqrt(enter * enter + leave * leave + 2.0 * enter * leave * fadeSimilarity);
+                    ReadFrame(fadingFrames, endFrame, out double oldL, out double oldR);
+                    l = (l * enter + oldL * leave) * keep;
+                    r = (r * enter + oldR * leave) * keep;
+                    fadingFrames += step;
+                    fadeLeft--;
                 }
 
+                phaseFrames += step;
                 double rate = sRate + rateStep * i;
-                phaseFrames += (SourceSampleRate / (double)mixerSampleRate) * rate;
+                clockFrames += step * rate;
             }
             else
             {
                 phaseFrames = endFrame;
+                fadeLeft = 0;
+                // At the real end the clock catches up with the audio; during an underrun both wait.
+                if (Volatile.Read(ref eofMarked) != 0) clockFrames = Math.Max(clockFrames, endFrame);
             }
 
             l *= norm;
@@ -291,14 +283,77 @@ public sealed class DeckChannel
         }
 
         Volatile.Write(ref bufferedEndSnapshot, endFrame);
-        Volatile.Write(ref consumedFramesBits, BitConverter.DoubleToInt64Bits(Math.Min(phaseFrames, endFrame)));
+        // The clock may run a few milliseconds ahead of what is buffered; only the real end stops it.
+        bool ended = Volatile.Read(ref eofMarked) != 0 && Volatile.Read(ref sourceDry) != 0;
+        Volatile.Write(ref consumedFramesBits, BitConverter.DoubleToInt64Bits(ended ? Math.Min(clockFrames, endFrame) : clockFrames));
+        Volatile.Write(ref audibleFramesBits, BitConverter.DoubleToInt64Bits(Math.Min(phaseFrames, endFrame)));
+    }
+
+    private void ReadFrame(double position, long endFrame, out double l, out double r)
+    {
+        long idx0 = (long)Math.Floor(position);
+        double frac = position - idx0;
+        int p0 = (int)(idx0 & ringMask);
+        double l0 = ringL[p0], r0 = ringR[p0];
+        if (frac <= 1e-9)
+        {
+            l = l0;
+            r = r0;
+            return;
+        }
+
+        double lm1 = l0, rm1 = r0;
+        if (idx0 - 1 >= windowStartFrame)
+        {
+            int pm1 = (int)((idx0 - 1) & ringMask);
+            lm1 = ringL[pm1];
+            rm1 = ringR[pm1];
+        }
+
+        double l1 = 0.0, r1 = 0.0, l2 = 0.0, r2 = 0.0;
+        if (idx0 + 1 < endFrame)
+        {
+            int p1 = (int)((idx0 + 1) & ringMask);
+            l1 = ringL[p1];
+            r1 = ringR[p1];
+            if (idx0 + 2 < endFrame)
+            {
+                int p2 = (int)((idx0 + 2) & ringMask);
+                l2 = ringL[p2];
+                r2 = ringR[p2];
+            }
+        }
+
+        l = Hermite(lm1, l0, l1, l2, frac);
+        r = Hermite(rm1, r0, r1, r2, frac);
+    }
+
+    /// <summary>Starts a splice when the audio has drifted away from the clock and there is a good place for it.</summary>
+    private void TrySplice(int count, int mixerSampleRate)
+    {
+        double drift = clockFrames - phaseFrames;
+        if (Math.Abs(drift) < splicer.MinDriftFrames) return;
+        if (splicePause > 0) { splicePause -= count; return; }
+        long read = (long)Math.Floor(phaseFrames);
+        EnsureSourceFrames(read + splicer.LookAheadFrames);
+        int jump = splicer.Find(ringL, ringR, ringMask, read, windowStartFrame, bufferedEndFrame, drift, out double similarity);
+        if (jump == 0)
+        {
+            splicePause = mixerSampleRate / 500;
+            return;
+        }
+        // Whole frames, so the fractional position and the interpolation stay the same.
+        fadingFrames = phaseFrames;
+        phaseFrames += jump;
+        fadeSimilarity = similarity;
+        fadeLeft = fadeLength = Math.Max(1, JsRound(TempoSplicer.FadeSeconds * mixerSampleRate));
     }
 
     // Probe the real decoder boundary before rendering a block that may straddle EOF.
-    internal int FramesBeforeEof(int count, int mixRate, double maxRate)
+    internal int FramesBeforeEof(int count, int mixRate)
     {
         if (Volatile.Read(ref eofMarked) == 0) return count;
-        double step = SourceSampleRate * maxRate / mixRate;
+        double step = SourceSampleRate / (double)mixRate;
         EnsureSourceFrames((long)Math.Floor(phaseFrames + count * step) + 3);
         if (Volatile.Read(ref sourceDry) == 0) return count;
         if (phaseFrames >= bufferedEndFrame - 1e-6) return 0;
@@ -326,17 +381,18 @@ public sealed class DeckChannel
             if (bufferedEndFrame <= phaseFrames) return Volatile.Read(ref eofMarked) != 0;
             phaseFrames = Math.Min(target, bufferedEndFrame);
         }
+        clockFrames = phaseFrames;
         EnsureSourceFrames((long)Math.Floor(phaseFrames) + 3);
         return phaseFrames < bufferedEndFrame || Volatile.Read(ref eofMarked) != 0;
     }
 
     private void EnsureSourceFrames(long requiredEndFrame)
     {
-        long keepFrom = Math.Max(0, (long)Math.Floor(phaseFrames) - 1);
+        long keepFrom = Math.Max(0, (long)Math.Floor(phaseFrames) - splicer.HistoryFrames);
         if (keepFrom > windowStartFrame) windowStartFrame = keepFrom;
 
         int inRing = (int)(bufferedEndFrame - windowStartFrame);
-        int free = RingCapacity - inRing;
+        int free = ringCapacity - inRing;
         long needed = requiredEndFrame - bufferedEndFrame;
 
         while (needed > 0 && free > 0)
@@ -358,7 +414,7 @@ public sealed class DeckChannel
                 for (int i = 0; i < framesGot; i++)
                 {
                     float s = SanitizeSample(floats[i]);
-                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    int slot = (int)((bufferedEndFrame + i) & ringMask);
                     ringL[slot] = s;
                     ringR[slot] = s;
                 }
@@ -368,7 +424,7 @@ public sealed class DeckChannel
                 for (int i = 0; i < framesGot; i++)
                 {
                     int idx = i * 2;
-                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    int slot = (int)((bufferedEndFrame + i) & ringMask);
                     ringL[slot] = SanitizeSample(floats[idx]);
                     ringR[slot] = SanitizeSample(floats[idx + 1]);
                 }
@@ -378,7 +434,7 @@ public sealed class DeckChannel
                 for (int i = 0; i < framesGot; i++)
                 {
                     int idx = i * SourceChannels;
-                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    int slot = (int)((bufferedEndFrame + i) & ringMask);
                     ringL[slot] = SanitizeSample(floats[idx]);
                     ringR[slot] = SanitizeSample(floats[idx + 1]);
                 }
@@ -410,7 +466,7 @@ public sealed class DeckChannel
 /// <summary>
 /// Dual-deck real-time audio mixer outputting 32-bit IEEE float stereo at a fixed WASAPI mix
 /// sample rate. Supports single-deck playback, DJ AutoMix equal-power crossfades, 220 Hz
-/// bass-swap filtering, dynamic varispeed beatmatch ramping, and click-free cancellation.
+/// bass-swap filtering, beatmatch at the original pitch, and click-free cancellation.
 /// Render-thread <see cref="Read(Span{byte})"/> is completely lock-free and allocation-free.
 /// </summary>
 public sealed class DeckMixerProvider : IWaveProvider
@@ -457,6 +513,7 @@ public sealed class DeckMixerProvider : IWaveProvider
     private bool renderBassSwap;
     private double renderOutCurvePower = 1.0;
     private double renderInCurvePower = 1.0;
+    private double renderOutHold;
     private double renderInitialRate = 1.0;
     private double renderTargetRate = 1.0;
     private long transitionElapsedFrames;
@@ -636,17 +693,16 @@ public sealed class DeckMixerProvider : IWaveProvider
     private int ScheduleBlock(ScheduledTransition pending, DeckChannel current, int count)
     {
         var plan = pending.Plan;
-        double maxRate = Math.Max(RateAt(rateElapsedFrames), RateAt(rateElapsedFrames + count));
-        int available = current.FramesBeforeEof(count, SampleRate, maxRate);
+        int available = current.FramesBeforeEof(count, SampleRate);
         bool gapless = plan.Kind == "none";
-        double delta = current.ConsumedSourceSeconds + pending.Offset - plan.OutgoingStartSec;
+        double delta = current.AudibleSourceSeconds + pending.Offset - plan.OutgoingStartSec;
         if (available > 0)
         {
             if (gapless) return available;
-            // Use the actual source clock, including a seek or a previous tempo recovery.
+            // Use what is really heard, including a seek or the distance a previous beatmatch left.
             double remaining = -delta * SampleRate;
             if (remaining > 1e-5)
-                return Math.Clamp((int)Math.Floor(remaining / maxRate), 1, available);
+                return Math.Clamp((int)Math.Floor(remaining), 1, available);
         }
 
         double late = gapless ? 0 : Math.Max(0, delta);
@@ -788,7 +844,7 @@ public sealed class DeckMixerProvider : IWaveProvider
             double progress = transitionTotalFrames > 0
                 ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
                 : 1.0;
-            var gains = MixAnalysis.ComputeEqualPowerGains(progress, renderOutCurvePower, renderInCurvePower);
+            var gains = MixAnalysis.ComputeEqualPowerGains(progress, renderOutCurvePower, renderInCurvePower, renderOutHold);
             double l = outgoingL[i] * gains.OutGain + activeL[i] * gains.InGain;
             double r = outgoingR[i] * gains.OutGain + activeR[i] * gains.InGain;
             WriteFrame(outStereo, i, l, r);
@@ -850,13 +906,14 @@ public sealed class DeckMixerProvider : IWaveProvider
         double p = transitionTotalFrames > 0
             ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
             : 1.0;
-        var gains = MixAnalysis.ComputeEqualPowerGains(p, renderOutCurvePower, renderInCurvePower);
+        var gains = MixAnalysis.ComputeEqualPowerGains(p, renderOutCurvePower, renderInCurvePower, renderOutHold);
         cancelFromOutGain = !dropOutgoing && double.IsFinite(gains.OutGain) ? gains.OutGain : 0.0;
         cancelFromInGain = double.IsFinite(gains.InGain) ? gains.InGain : 1.0;
         cancelFromOutBassDb = !dropOutgoing && renderBassSwap ? ComputeOutgoingBassDb(p) : 0.0;
         cancelFromInBassDb = renderBassSwap ? ComputeIncomingBassDb(p) : 0.0;
         renderOutCurvePower = 1.0;
         renderInCurvePower = 1.0;
+        renderOutHold = 0.0;
         antiClickElapsed = 0;
         cancelTotalFrames = Math.Max(1, rampFrames);
         UnpublishTransition();
@@ -871,6 +928,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         renderBassSwap = false;
         renderOutCurvePower = 1.0;
         renderInCurvePower = 1.0;
+        renderOutHold = 0.0;
         renderActive?.ConfigureBassFilter(0.0, SampleRate);
         Interlocked.CompareExchange(ref activeTransitionSeq, 0, renderTransitionSeq);
         PushCompleted(renderTransitionGeneration);
@@ -919,6 +977,7 @@ public sealed class DeckMixerProvider : IWaveProvider
                 renderBassSwap = false;
                 renderOutCurvePower = 1.0;
                 renderInCurvePower = 1.0;
+                renderOutHold = 0.0;
                 ResetRate();
                 renderTransitionSeq = 0;
                 renderTransitionGeneration = 0;
@@ -954,6 +1013,7 @@ public sealed class DeckMixerProvider : IWaveProvider
                     renderBassSwap = false;
                     renderOutCurvePower = 1.0;
                     renderInCurvePower = 1.0;
+                    renderOutHold = 0.0;
                     renderActive?.ResetBassFilter();
                     renderMode = RenderMode.ActiveFadeIn;
                     antiClickElapsed = 0;
@@ -984,6 +1044,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         renderBassSwap = plan.BassSwap;
         renderOutCurvePower = double.IsFinite(plan.OutCurvePower) && plan.OutCurvePower > 0 ? plan.OutCurvePower : 1.0;
         renderInCurvePower = double.IsFinite(plan.InCurvePower) && plan.InCurvePower > 0 ? plan.InCurvePower : 1.0;
+        renderOutHold = plan.OutHold;
 
         if (renderOutgoing == null || plan.Kind == "none" || cut || plan.DurationSec <= 0)
         {
