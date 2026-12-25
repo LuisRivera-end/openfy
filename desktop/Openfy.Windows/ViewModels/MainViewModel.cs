@@ -141,7 +141,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string SettingsSection => settingsSection;
     public static string NormalizeSettingsSection(string? section) => section switch
     {
-        "personalization" or "library" or "playback" or "equalizer" or "transitions" or "shortcuts" or "android" or "system" or "spotify-import" => section,
+        "personalization" or "library" or "playback" or "equalizer" or "transitions" or "shortcuts" or "android" or "system" or "spotify-import" or "report" or "suggest" => section,
         _ => "",
     };
     private static string SettingsHeading(string section) => NormalizeSettingsSection(section) switch
@@ -155,6 +155,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         "android" => I18n.T("desktop.settings.androidSection"),
         "system" => I18n.T("settings.hub.systemTitle"),
         "spotify-import" => I18n.T("spotifyImport.title"),
+        "report" => I18n.T("settings.contact.reportTitle"),
+        "suggest" => I18n.T("settings.contact.ideaTitle"),
         _ => I18n.T("settings.title"),
     };
     private string? CurrentLocalId => page == "settings" ? settingsSection : null;

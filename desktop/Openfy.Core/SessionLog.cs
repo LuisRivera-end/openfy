@@ -15,12 +15,22 @@ public static class SessionLog
             DirectoryPath = null;
             try {
                 Directory.CreateDirectory(directory);
-                // Reset only these additional diagnostic files, once per real app launch.
-                foreach (string name in new[] { "native.jsonl", "backend.jsonl" }) File.WriteAllText(Path.Combine(directory, name), "");
+                Rotate(directory);
                 DirectoryPath = directory; SessionId = Guid.NewGuid().ToString("N");
             } catch { /* Diagnostics must never prevent startup. */ }
         }
         Write("session", "started", SessionId);
+    }
+    /// <summary>Starts empty files and keeps the last session: a report is usually written after reopening the app.</summary>
+    public static void Rotate(string directory)
+    {
+        foreach (string name in new[] { "native", "backend" })
+        {
+            var current = Path.Combine(directory, name + ".jsonl");
+            try { if (File.Exists(current)) File.Move(current, Path.Combine(directory, name + ".previous.jsonl"), true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* The new session matters more than the old one. */ }
+            File.WriteAllText(current, "");
+        }
     }
     public static string Clean(string value) => Regex.Replace(value, @"https?://[^\s""<>]+", match => {
         return Uri.TryCreate(match.Value, UriKind.Absolute, out var uri) ? uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped) : "[url]";

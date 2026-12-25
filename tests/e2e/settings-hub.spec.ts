@@ -1,20 +1,63 @@
-import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Page } from '@playwright/test'
 import { isPhone } from '../helpers/ui'
 
 test.describe('Settings hub, subpages and personalization tabs', () => {
-  test('offers an editable email and a visible fallback address', async ({ page }) => {
+  /** Keeps the mail link inside the test instead of handing it to the operating system. */
+  async function captureMail(page: Page) {
+    const links: string[] = []
+    await page.exposeFunction('capturedMail', (url: string) => { links.push(url) })
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true })
+      addEventListener('openfy:mail', event => { event.preventDefault(); (window as unknown as { capturedMail: (url: string) => void }).capturedMail((event as CustomEvent<string>).detail) })
+    })
+    return links
+  }
+
+  test('prepares a bug report with technical data and logs', async ({ page }) => {
+    const links = await captureMail(page)
     await page.goto('/settings')
-    const report = page.getByRole('region', { name: 'Reportar un error' })
-    await expect(report.getByText('leliezerrivera@gmail.com')).toBeVisible()
-    const link = report.getByRole('link', { name: 'Abrir correo' })
-    const url = new URL((await link.getAttribute('href'))!)
-    expect(url.protocol).toEqual('mailto:')
-    expect(url.pathname).toEqual('leliezerrivera@gmail.com')
-    expect([...url.searchParams.keys()]).toEqual(['subject', 'body'])
-    expect(url.searchParams.get('subject')).toBe('[Openfy · Web] Reportar un error')
-    const release = await page.locator('.settings-version').innerText()
-    expect(url.searchParams.get('body')).toContain('Web · ' + release.replace(/ · (\d+)$/, ' ($1)'))
-    expect(url.searchParams.get('body')).toContain('¿Qué pasó?')
+    await page.getByRole('link', { name: /Reportar un error/ }).click()
+    await expect(page).toHaveURL(/\/settings\/report$/)
+    await expect(page.getByLabel('Incluir registros')).toBeChecked()
+    await expect(page.getByText(/Facilitan la solución de errores/)).toBeVisible()
+    await page.getByRole('button', { name: 'Preparar correo' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Escribe este dato para continuar.')
+    expect(links).toEqual([])
+
+    await page.getByLabel('¿Dónde ocurrió?').selectOption('lyrics')
+    await page.getByLabel('¿Qué pasó?').fill('La letra va tarde')
+    await page.getByRole('button', { name: 'Ver qué se envía' }).click()
+    const shown = await page.locator('.contact-preview').innerText()
+    expect(shown).toMatch(/^\[Openfy\] Error · Letras · Web /)
+    expect(shown).toContain('Navegador: ')
+    expect(shown).toContain('Servidor: ')
+    expect(shown).toContain('--- Eventos recientes ---')
+    await page.keyboard.press('Escape')
+
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Preparar correo' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toMatch(/^openfy-reporte-\d{8}-\d{6}\.txt$/)
+    expect((await readFile(await file.path(), 'utf8')).trim()).toBe(shown.trim())
+    await expect.poll(() => links.length).toBe(1)
+    const url = new URL(links[0]!)
+    expect(url.pathname).toBe('leliezerrivera@gmail.com')
+    expect(url.searchParams.get('subject')).toMatch(/^\[Openfy\] Error · Letras · Web /)
+    expect(url.searchParams.get('body')).toContain('La letra va tarde')
+    expect(url.searchParams.get('body')).toContain(file.suggestedFilename())
+  })
+
+  test('sends a suggestion with only the platform and version', async ({ page }) => {
+    const links = await captureMail(page)
+    await page.goto('/settings/suggest')
+    await expect(page.getByLabel('Incluir registros')).toHaveCount(0)
+    await page.getByLabel('¿Qué te gustaría mejorar?').fill('Un tema nuevo')
+    await page.getByRole('button', { name: 'Preparar correo' }).click()
+    await expect.poll(() => links.length).toBe(1)
+    const url = new URL(links[0]!)
+    expect(url.searchParams.get('subject')).toMatch(/^\[Openfy\] Mejora · Web /)
+    expect(url.searchParams.get('body')).toMatch(/^¿Qué te gustaría mejorar\?\r\nUn tema nuevo\r\n\r\nOpenfy: .+\r\nPlataforma: Web$/)
   })
 
   test('shows version, dynamic summaries, and navigates hub <-> subpages with DetailBar and browser history', async ({ page }, info) => {
@@ -170,6 +213,6 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
 
     await page.goto('/settings/does-not-exist')
     await expect(page).toHaveURL(/\/settings$/)
-    await expect(page.locator('.settings-hub-card')).toBeVisible()
+    await expect(page.locator('.settings-hub-card').first()).toBeVisible()
   })
 })

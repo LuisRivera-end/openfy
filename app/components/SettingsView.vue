@@ -3,7 +3,6 @@ import type { BigPictureStyle } from '../../shared/utils/kinetic'
 import type { MixArrangement } from '../../shared/utils/mix-scene'
 import type { TransparencyMode } from '../stores/appearance'
 import type { LocalePreference } from '../../shared/types/locale'
-import { BUG_REPORT_ADDRESS, bugReportUrl } from '../../shared/utils/bug-report'
 import { MANUAL_PRESET_ID } from '../../shared/utils/equalizer'
 
 type SettingsSubpage =
@@ -18,6 +17,8 @@ type SettingsSubpage =
   | 'android'
   | 'windows-app'
   | 'diagnostics'
+  | 'report'
+  | 'suggest'
 
 type PersonalizationTab = 'theme' | 'logo' | 'font' | 'language'
 
@@ -33,6 +34,8 @@ const VALID_SUBPAGES = new Set<string>([
   'android',
   'windows-app',
   'diagnostics',
+  'report',
+  'suggest',
 ])
 
 const PERSONALIZATION_TABS: readonly PersonalizationTab[] = ['theme', 'logo', 'font', 'language']
@@ -43,11 +46,6 @@ const route = useRoute()
 const router = useRouter()
 const { t, tp, preference: localePreference, options: localeOptions, setLocale } = useI18n()
 const release = useRuntimeConfig().public.release
-const standalone = useMediaQuery('(display-mode: standalone)')
-const reportUrl = computed(() => bugReportUrl(
-  standalone.value ? 'PWA' : 'Web', release,
-  t('settings.bugReport.title'), t('settings.bugReport.questions'),
-))
 const library = useLibraryStore()
 const player = usePlayerStore()
 const downloads = useDownloadsStore()
@@ -243,6 +241,11 @@ const hubItems = computed<HubItem[]>(() => {
   return items
 })
 
+const contactItems = computed<HubItem[]>(() => [
+  { to: '/settings/report', icon: 'mail', title: t('settings.contact.reportTitle'), subtitle: t('settings.contact.reportDescription') },
+  { to: '/settings/suggest', icon: 'lightbulb', title: t('settings.contact.ideaTitle'), subtitle: t('settings.contact.ideaDescription') },
+])
+
 const subpageTitle = computed(() => ({
   '': t('settings.title'),
   personalization: t('settings.personalization.title'),
@@ -255,6 +258,8 @@ const subpageTitle = computed(() => ({
   android: t('lanSync.title'),
   'windows-app': t('settings.windowsApp.title'),
   diagnostics: t('settings.diagnostics.title'),
+  report: t('settings.contact.reportTitle'),
+  suggest: t('settings.contact.ideaTitle'),
 })[currentSubpage.value])
 
 const activeTab = computed<PersonalizationTab>(() => {
@@ -359,21 +364,15 @@ function moveTab(event: KeyboardEvent) {
       </nav>
     </section>
 
-    <section class="settings-panel settings-bug-card" aria-labelledby="bug-report-title">
-      <div class="settings-bug-row">
-        <span class="settings-category-icon" aria-hidden="true">
-          <OIcon name="mail" :size="20" />
-        </span>
-        <div class="settings-bug-copy">
-          <h2 id="bug-report-title">{{ t('settings.bugReport.title') }}</h2>
-          <p>{{ t('settings.bugReport.description') }}</p>
-          <p class="settings-bug-address">{{ BUG_REPORT_ADDRESS }}</p>
-        </div>
-        <a class="button subtle" :href="reportUrl">
-          <OIcon name="mail" :size="17" />
-          {{ t('settings.bugReport.open') }}
-        </a>
-      </div>
+    <section class="settings-panel settings-hub-card" aria-labelledby="contact-title">
+      <h2 id="contact-title" class="settings-contact-title">{{ t('settings.contact.title') }}</h2>
+      <nav class="settings-hub-nav" :aria-label="t('settings.contact.title')">
+        <NuxtLink v-for="item in contactItems" :key="item.to" :to="item.to" class="settings-category-row">
+          <span class="settings-category-icon" aria-hidden="true"><OIcon :name="item.icon" :size="20" /></span>
+          <span class="settings-category-copy"><strong>{{ item.title }}</strong><span>{{ item.subtitle }}</span></span>
+          <span class="settings-category-meta"><OIcon name="forward" class="entry-chevron" :size="18" /></span>
+        </NuxtLink>
+      </nav>
     </section>
   </template>
 
@@ -488,6 +487,9 @@ function moveTab(event: KeyboardEvent) {
         </div>
       </section>
     </template>
+
+    <ContactForm v-else-if="currentSubpage === 'report'" key="report" kind="bug" />
+    <ContactForm v-else-if="currentSubpage === 'suggest'" key="suggest" kind="idea" />
 
     <SpotifyImportView v-else-if="currentSubpage === 'spotify-import'" />
 

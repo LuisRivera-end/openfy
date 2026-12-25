@@ -3,7 +3,7 @@ import { House, Search, Library, Heart, Download, Settings, Plus,
   Shuffle, Repeat, Repeat1, Volume1, Volume2, VolumeX, ListMusic, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronLeft, X, Check,
   MoreHorizontal, Disc3, Music2, Wifi, WifiOff, LoaderCircle, RefreshCw, Trash2, ArrowUp, ArrowDown,
   Headphones, FolderPlus, Upload, ArrowRight, MicVocal, CircleArrowDown, Pencil, ChevronRight, ArrowUpDown, Sparkles, Captions, Timer, Bookmark, BookmarkCheck,
-  Palette, FileMusic, MonitorPlay, SlidersHorizontal, AudioWaveform, Keyboard, Monitor, HardDrive, Mail, Smartphone, Clock, Sun, Moon } from '@lucide/vue'
+  Palette, FileMusic, MonitorPlay, SlidersHorizontal, AudioWaveform, Keyboard, Monitor, HardDrive, Mail, Lightbulb, Smartphone, Clock, Sun, Moon } from '@lucide/vue'
 // Transport glyphs are solid and shared with the native app (scripts/create-native-icons.mjs).
 import transport from '../../shared/transport-icons.json'
 const props = withDefaults(defineProps<{ name: string; size?: number; morph?: boolean }>(), { size: 20, morph: false })
@@ -30,7 +30,7 @@ const icons: Record<string, typeof House> = {
   upload: Upload, arrow: ArrowRight,
   lyrics: MicVocal, downloaded: CircleArrowDown, edit: Pencil, forward: ChevronRight, sort: ArrowUpDown, scenes: Sparkles, captions: Captions, timer: Timer, bookmark: Bookmark, bookmarked: BookmarkCheck,
   palette: Palette, fileMusic: FileMusic, monitorPlay: MonitorPlay, sliders: SlidersHorizontal, waveform: AudioWaveform,
-  keyboard: Keyboard, monitor: Monitor, hardDrive: HardDrive, mail: Mail, smartphone: Smartphone, clock: Clock, sun: Sun, moon: Moon,
+  keyboard: Keyboard, monitor: Monitor, hardDrive: HardDrive, mail: Mail, lightbulb: Lightbulb, smartphone: Smartphone, clock: Clock, sun: Sun, moon: Moon,
 }
 </script>
 

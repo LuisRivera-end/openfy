@@ -61,6 +61,14 @@ public sealed partial class MainWindow
                 catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.hub.systemTitle")));
                 BuildSystemSettings();
                 break;
+            case "report":
+                catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.contact.reportTitle"), I18n.T("settings.contact.reportIntro")));
+                BuildContactForm(bug: true);
+                break;
+            case "suggest":
+                catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.contact.ideaTitle"), I18n.T("settings.contact.ideaIntro")));
+                BuildContactForm(bug: false);
+                break;
             case "spotify-import":
                 catalog.Children.Add(SettingsSubpageHeader(I18n.T("spotifyImport.title")));
                 BuildSpotifyImportSettings();
@@ -252,58 +260,10 @@ public sealed partial class MainWindow
             catalog.Children.Add(shell);
         }
 
-        var report = SettingsSection();
-        var mailIcon = Ui.Icon("mail", 20);
-        Ui.Tint(mailIcon, Ui.Brush(Ui.P.Accent));
-        mailIcon.VerticalAlignment = VerticalAlignment.Center;
-
-        var bugCopy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        bugCopy.Children.Add(Ui.Text(I18n.T("settings.bugReport.title"), 14, true));
-        var bugDesc = Ui.Muted(I18n.T("settings.bugReport.description"), 12);
-        bugDesc.LineHeight = 19;
-        bugCopy.Children.Add(bugDesc);
-        var email = Ui.Muted(BugReport.Address, 12);
-        email.IsTextSelectionEnabled = true;
-        bugCopy.Children.Add(email);
-        Grid.SetColumn(bugCopy, 1);
-
-        var openMail = Ui.AsyncButton(I18n.T("settings.bugReport.open"), model, async () =>
-        {
-            var draft = BugReport.Mailto(version, I18n.T("settings.bugReport.title"), I18n.T("settings.bugReport.questions"));
-            if (!await global::Windows.System.Launcher.LaunchUriAsync(draft))
-                throw new InvalidOperationException(I18n.T("settings.bugReport.openFailed"));
-        });
-        var openMailIcon = Ui.Icon("mail", 16);
-        Ui.Tint(openMailIcon, openMail.Foreground);
-        var openMailCopy = Ui.Row(openMailIcon, Ui.Text(I18n.T("settings.bugReport.open"), 13, true));
-        openMailCopy.Spacing = 8;
-        if (openMailCopy.Children[1] is TextBlock mailBtnLabel) mailBtnLabel.Foreground = openMail.Foreground;
-        openMail.Content = openMailCopy;
-        FrameworkElement mailAction = Ui.IsClay ? ClayVisuals.WrapControl(openMail) : openMail;
-        mailAction.VerticalAlignment = VerticalAlignment.Center;
-        mailAction.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumn(mailAction, 2);
-
-        var bugGrid = new Grid { ColumnSpacing = 14, RowSpacing = 12, Padding = new(0, 2, 0, 2) };
-        bugGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        bugGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        bugGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        bugGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        bugGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        bugGrid.Children.Add(mailIcon);
-        bugGrid.Children.Add(bugCopy);
-        bugGrid.Children.Add(mailAction);
-        SizeChangedEventHandler bugResize = (_, args) =>
-        {
-            bool narrow = args.NewSize.Width < 520;
-            Grid.SetColumn(mailAction, narrow ? 1 : 2);
-            Grid.SetRow(mailAction, narrow ? 1 : 0);
-            Grid.SetColumnSpan(bugCopy, narrow ? 2 : 1);
-            mailAction.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        };
-        bugGrid.SizeChanged += bugResize;
-        Ui.OnRelease(bugGrid, () => bugGrid.SizeChanged -= bugResize);
-        report.Children.Add(bugGrid);
+        var contact = SettingsSection(I18n.T("settings.contact.title"));
+        contact.Children.Add(SettingsCategoryRow("mail", I18n.T("settings.contact.reportTitle"), I18n.T("settings.contact.reportDescription"), null, false, () => OpenSection("report")).Row);
+        contact.Children.Add(HubDivider());
+        contact.Children.Add(SettingsCategoryRow("lightbulb", I18n.T("settings.contact.ideaTitle"), I18n.T("settings.contact.ideaDescription"), null, false, () => OpenSection("suggest")).Row);
     }
 
     private static FrameworkElement HubDivider()

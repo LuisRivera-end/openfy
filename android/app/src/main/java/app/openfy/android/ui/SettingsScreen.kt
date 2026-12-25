@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
@@ -133,6 +134,8 @@ internal enum class SettingsPage {
     Wallpaper,
     Sync,
     Storage,
+    ReportBug,
+    SuggestIdea,
 }
 
 internal enum class PersonalizationTab {
@@ -321,6 +324,13 @@ internal fun SettingsScreen(
                         SettingsPage.Sync -> SyncSettingsPage(
                             vm = vm,
                             notice = notice,
+                            onBack = { pageName = SettingsPage.Hub.name },
+                        )
+                        SettingsPage.ReportBug, SettingsPage.SuggestIdea -> ContactScreen(
+                            app = vm.app,
+                            bug = page == SettingsPage.ReportBug,
+                            theme = theme,
+                            themeMode = themeMode,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Storage -> StorageSettingsPage(
@@ -530,27 +540,27 @@ private fun SettingsHubPage(
                 )
             }
         }
-        item(key = "bug-report") {
-            var unavailable by remember { mutableStateOf(false) }
-            SettingsSectionCard(colors) {
-                SettingsCategoryRow(
-                    icon = Icons.Default.Email,
-                    title = strings.t("settings.bugReport.title"),
-                    subtitle = strings.t("settings.bugReport.description"),
-                    onClick = {
-                        val url = bugReportUrl(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, strings)
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)))
-                        } catch (_: ActivityNotFoundException) {
-                            unavailable = true
-                        } catch (_: SecurityException) {
-                            unavailable = true
-                        }
-                    },
+        item(key = "contact") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    strings.t("settings.contact.title"),
+                    style = typography.titleLarge,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
                 )
-                if (unavailable) {
-                    Text(strings.t("settings.bugReport.openFailed"), color = colors.textMuted)
-                    SelectionContainer { Text(BugReportAddress, color = colors.text) }
+                SettingsSectionCard(colors) {
+                    SettingsCategoryRow(
+                        icon = Icons.Default.Email,
+                        title = strings.t("settings.contact.reportTitle"),
+                        subtitle = strings.t("settings.contact.reportDescription"),
+                        onClick = { onOpenPage(SettingsPage.ReportBug) },
+                    )
+                    CategoryDivider(minimal, if (material) MaterialTheme.colorScheme.outlineVariant else colors.line.copy(alpha = 0.55f))
+                    SettingsCategoryRow(
+                        icon = Icons.Rounded.Lightbulb,
+                        title = strings.t("settings.contact.ideaTitle"),
+                        subtitle = strings.t("settings.contact.ideaDescription"),
+                        onClick = { onOpenPage(SettingsPage.SuggestIdea) },
+                    )
                 }
             }
         }
@@ -1167,7 +1177,7 @@ private fun syncErrorMessageKey(error: SyncException): String = when (error.kind
 }
 
 @Composable
-private fun SyncPrimaryButton(
+internal fun SyncPrimaryButton(
     onClick: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -1941,7 +1951,7 @@ private fun StorageSettingsPage(
     )
 }
 
-@Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
+@Composable internal fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
     if (OpenfyTheme.isMinimal) MinimalSwitchRow(title, checked, onCheckedChange, subtitle)
     else if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
     else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) ClaySwitchRow(title, checked, onCheckedChange, subtitle)
