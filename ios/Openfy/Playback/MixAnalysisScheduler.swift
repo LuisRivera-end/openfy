@@ -61,7 +61,7 @@ final class MixNetworkMonitor: @unchecked Sendable {
 }
 
 /// Coordinates background Mixup analysis for local/downloaded files (`AVAssetReader` + `MixScan`)
-/// and in-memory streaming tracks (`StreamMixAnalyzer`, next track only, Wi-Fi and Low Data Mode
+/// and in-memory streaming tracks (`StreamMixAnalyzer`, current track, then the next one, Wi-Fi and Low Data Mode
 /// gated). Runs strictly one analysis at a time and propagates cancellation cleanly.
 /// Never writes streaming audio to disk.
 @MainActor
@@ -147,11 +147,11 @@ final class MixAnalysisScheduler {
         }
     }
 
-    /// Schedules background analysis for the current/next local files and/or next streaming track,
+    /// Schedules background analysis for the current/next local files and streaming tracks,
     /// keeping strictly one analysis active at a time.
     func scheduleUpcoming(
         localTargets: [(songId: String, fileURL: URL)],
-        streamTarget: StreamTarget?
+        streamTargets: [StreamTarget]
     ) {
         var jobs: [AnalysisJob] = []
 
@@ -167,18 +167,18 @@ final class MixAnalysisScheduler {
             }
         }
 
-        if let target = streamTarget,
-           !target.videoId.isEmpty,
-           MixNetworkPolicy.shouldAnalyzeStream(
-               isOnline: networkMonitor.isOnline,
-               isExpensive: networkMonitor.isExpensive,
-               isConstrained: networkMonitor.isConstrained,
-               analyzeOnCellular: target.analyzeOnCellular,
-               transitionMode: target.transitionMode,
-               smartDuration: target.smartDuration
-           ),
-           store.needsAnalysis(songId: target.songId, videoId: target.videoId),
-           !store.isMarkedFailedInMemory(songId: target.songId, videoId: target.videoId) {
+        for target in streamTargets where !target.videoId.isEmpty {
+            guard MixNetworkPolicy.shouldAnalyzeStream(
+                isOnline: networkMonitor.isOnline,
+                isExpensive: networkMonitor.isExpensive,
+                isConstrained: networkMonitor.isConstrained,
+                analyzeOnCellular: target.analyzeOnCellular,
+                transitionMode: target.transitionMode,
+                smartDuration: target.smartDuration
+            ),
+                store.needsAnalysis(songId: target.songId, videoId: target.videoId),
+                !store.isMarkedFailedInMemory(songId: target.songId, videoId: target.videoId),
+                !jobs.contains(.stream(target)) else { continue }
             jobs.append(.stream(target))
         }
 

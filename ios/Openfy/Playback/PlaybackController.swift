@@ -352,6 +352,7 @@ final class PlaybackController: ObservableObject {
     // Preload & active overlap state.
     private var preloadedKey: String?
     private var preloadedPlan: TransitionPlan?
+    private var endingListener = EndingListener()
     private var preloadedEntryID: String?
     private var preloadedIndex: Int?
     private var preloadedTrack: Track?
@@ -1098,7 +1099,7 @@ final class PlaybackController: ObservableObject {
         }
         if asset.url.host != "127.0.0.1" {
             AudioEffects.shared.attach(to: item, track: track,
-                                       automix: musicVideo?.isEnabled != true && mixSettings.transitionMode == .automix)
+                                       mixes: musicVideo?.isEnabled != true && mixSettings.transitionMode != .off)
         }
         return item
     }
@@ -1452,28 +1453,28 @@ final class PlaybackController: ObservableObject {
         }
 
         // Local/downloaded files are analyzed in background for AutoMix & Smart Shuffle;
-        // streaming tracks are analyzed one at a time for the next track only.
+        // streaming tracks are analyzed one at a time, the current one first: its ending is needed sooner.
+        func streamTarget(_ track: Track) -> MixAnalysisScheduler.StreamTarget {
+            .init(songId: track.songId, videoId: track.videoId, transitionMode: mixSettings.transitionMode,
+                  smartDuration: mixSettings.smartDuration, analyzeOnCellular: mixSettings.analyzeOnCellular)
+        }
         var localTargets: [(songId: String, fileURL: URL)] = []
+        var streamTargets: [MixAnalysisScheduler.StreamTarget] = []
         if let localURL = localAudioURL(for: currentTrack) {
             localTargets.append((songId: currentTrack.songId, fileURL: localURL))
+        } else {
+            streamTargets.append(streamTarget(currentTrack))
         }
 
-        var streamTarget: MixAnalysisScheduler.StreamTarget?
         if let nextTrack {
             if let nextLocalURL = localAudioURL(for: nextTrack) {
                 localTargets.append((songId: nextTrack.songId, fileURL: nextLocalURL))
-            } else if !nextTrack.videoId.isEmpty {
-                streamTarget = MixAnalysisScheduler.StreamTarget(
-                    songId: nextTrack.songId,
-                    videoId: nextTrack.videoId,
-                    transitionMode: mixSettings.transitionMode,
-                    smartDuration: mixSettings.smartDuration,
-                    analyzeOnCellular: mixSettings.analyzeOnCellular
-                )
+            } else {
+                streamTargets.append(streamTarget(nextTrack))
             }
         }
 
-        analysisScheduler.scheduleUpcoming(localTargets: localTargets, streamTarget: streamTarget)
+        analysisScheduler.scheduleUpcoming(localTargets: localTargets, streamTargets: streamTargets)
     }
 
     private func transitionInput(_ songId: String) -> TransitionTrackInput {
@@ -1498,6 +1499,10 @@ final class PlaybackController: ObservableObject {
         let currentKey = queueEntryKeys.indices.contains(index) ? queueEntryKeys[index] : currentTrack.songId
         let nextKey = nextEntry?.key
 
+        let seconds = activeDeck.currentTime().seconds
+        let endingHeard = seconds.isFinite && status == .playing && endingListener.poll(
+            songKey: currentKey, durationSec: duration, positionSec: seconds,
+            meter: AudioEffects.shared.levels(of: activeDeck.currentItem))
         let standbyDuration = nextTrack.map {
             playbackSeconds(for: $0, item: preloadedIndex == target?.index ? standbyDeck.currentItem : nil)
         }
@@ -1528,7 +1533,12 @@ final class PlaybackController: ObservableObject {
 
         switch MixTransitionEvaluator.evaluate(snapshot) {
         case .none:
-            break
+            // A song without cues that is already fading out: bring the prepared one in now.
+            guard endingHeard, let plan = preloadedPlan, plan.watchEnding, isStandbyReady else { break }
+            let early = MixAnalysis.watchedEndingPlan(plan, positionSec: seconds, durationSec: duration)
+            guard early.durationSec >= MixTransitionEvaluator.minEffectiveDurationSec else { break }
+            AudioEffects.shared.setBass(nil, on: standbyDeck.currentItem)
+            scheduleHandoff(early)
         case .cancelPreload:
             cancelPreloadOnly()
         case let .preload(targetKey, plan):
@@ -1713,6 +1723,12 @@ final class PlaybackController: ObservableObject {
             hostStart: hostStart
         )
         if effectiveDurationSec > 0, let outgoing = current {
+            DiagnosticsLog.info("Mixup", mixLogLine(
+                plan: plan,
+                outgoing: mixStore.cachedAnalysis(songId: outgoing.songId, videoId: outgoing.videoId),
+                incoming: mixStore.cachedAnalysis(songId: nextTrack.songId, videoId: nextTrack.videoId),
+                lateSec: finalPosition.isFinite ? max(0, finalPosition - plan.outgoingStartSec) : 0,
+                outgoingLevel: endingListener.level))
             func analysis(_ track: Track) -> MixScene.Analysis? {
                 mixStore.cachedAnalysis(songId: track.songId, videoId: track.videoId).map {
                     MixScene.Analysis(bpm: $0.bpm, camelot: $0.camelot)
