@@ -113,16 +113,29 @@
 
 **Produce:** `DeckChannel.TryReadLevel(out double positionSec, out double rms)` (cola fija, una muestra cada 100 ms, antes de la normalización) y `AudioEngine.StartPreparedNow(long generation, TransitionPlan plan): bool`.
 
-- [ ] Pruebas: `outHold` deja la saliente a 1 en la primera mitad; con un apagado y sin análisis no hay 2 s seguidos por debajo de −20 dB; `StartPreparedNow` devuelve `false` si la generación preparada cambió o ya empezó.
-- [ ] Implementar: `Tick` alimenta `EndingWatch` solo si el plan tiene `watchEnding`. Commit.
+- [x] Pruebas: `outHold` deja la saliente a 1 en la primera mitad; con un apagado y sin análisis no hay 2 s seguidos por debajo de −20 dB; `StartPreparedNow` devuelve `false` si la generación preparada cambió o ya empezó.
+- [x] Implementar: `Tick` alimenta `EndingWatch` solo si el plan tiene `watchEnding`. Commit.
 
 ### Tarea 7: analizar la actual y registrar
 
 **Archivos:** `MainViewModel.StreamMix.cs`, `MainViewModel.cs`, `desktop/Openfy.Core/SessionLog.cs`, `docs/system/session-diagnostics.md`.
 
-- [ ] La actual se analiza antes que la siguiente, una a la vez y con las mismas reglas de red.
-- [ ] `SessionLog.Write` acepta `detail` (objeto opcional). Cada mezcla escribe `mix.transition` con tipo, duración, motivo, confianzas, tempos, desfase y nivel de la saliente. Prueba: el detalle se guarda y no contiene `http`.
-- [ ] Commit.
+- [x] La actual se analiza antes que la siguiente, una a la vez y con las mismas reglas de red.
+- [x] `SessionLog.Write` acepta `detail` (objeto opcional). Cada mezcla escribe `mix.transition` con tipo, duración, motivo, confianzas, tempos, desfase y nivel de la saliente. Prueba: el detalle se guarda y no contiene `http`.
+- [x] Commit.
+
+### Tarea 7 bis: detector de compás con música variada
+
+Al preparar los audios aparecieron dos fallos del detector de la tarea 3, que las canciones sintéticas del contrato no mostraban:
+
+- El ataque del acorde en el «1» se confundía con una caja y dejaba la confianza en 0 aunque el compás fuera correcto.
+- Un bajo a contratiempo podía correr la rejilla medio golpe con confianza alta.
+
+Con 240 canciones generadas con patrones variados de bombo, caja, bajo, acordes y platillos, 39 de las 70 aceptadas tenían el compás equivocado.
+
+- [x] Sustituir la regla de compás por una probabilidad sobre los 8 medios golpes, ajustada con unas semillas y comprobada con otras.
+- [x] Añadir canciones de ese tipo al contrato compartido, incluidas en 3/4 y sin pistas de compás.
+- [x] Volver a fijar el mínimo de confianza con las semillas de comprobación y repetir `test:mix`.
 
 ### Tarea 8: audios para el dueño
 

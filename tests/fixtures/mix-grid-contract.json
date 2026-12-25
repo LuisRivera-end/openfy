@@ -1,5 +1,6 @@
 {
   "maxBeatErrorMs": 10,
+  "arrangements": { "firstSeed": 800001, "count": 24, "minAccepted": 8, "waltzes": 8 },
   "songs": [
     {
       "name": "club-128",
@@ -53,7 +54,8 @@
       "style": "rock",
       "seed": 12,
       "durationSec": 120,
-      "mixes": true
+      "mixes": true,
+      "ambiguous": true
     },
     {
       "name": "minor-118.05",

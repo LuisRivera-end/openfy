@@ -9,7 +9,7 @@ export interface SectionGrid {
   bpm: number
   /** The first beat of a bar, the closest one to the middle of the mixing zone, in seconds from the section start. */
   downbeatSec: number
-  /** 0..1: how clear the pulse is and how much the first beat stands out from the other three. */
+  /** 0..1: how clear the pulse is and how likely the first beat is the right one. 0.5 means 95 %. */
   confidence: number
 }
 
@@ -21,25 +21,36 @@ const ZONE_SECONDS = 20
 /** On-grid onset strength, in standard deviations of the envelope, that starts and completes the pulse credit. */
 const PULSE_FLOOR = 0.5
 const PULSE_SPAN = 1.0
-/** Lead of the first beat over the runner-up that starts and completes the bar credit. */
-const BAR_FLOOR = 0.1
-const BAR_SPAN = 0.5
-
-const SNARE_WEIGHT = 2
-/** How far the drums may prefer another beat over the chosen one before the confidence drops, and reaches zero. */
-const CONFLICT_FLOOR = 0.2
-const CONFLICT_SPAN = 0.4
+/** Probability of the chosen first beat that starts and completes the bar credit. AutoMix asks for half of it: 95 %. */
+const BAR_FLOOR = 0.9
+const BAR_SPAN = 0.1
+/** Half beats in a 4/4 bar: the candidates for its start, so a loud off-beat bass cannot shift the grid by half a beat. */
+const SLOTS = 8
+/**
+ * How much each cue, at each half beat of the bar, says that the bar starts at the first one. Fitted (softmax regression)
+ * on generated arrangements with varied kick, snare, bass, chord and hat patterns, and checked on others. No cue may count
+ * against the first beat, because real songs put cymbals and accents there.
+ */
+const BAR_WEIGHTS = [
+  [1.32, -0.08, -0.56, -0.06, -0.26, 0.19, -0.41, -0.15], // kick
+  [1.18, -1.00, 0.06, -0.03, 0.04, 0.19, -0.15, -0.29], // low mids
+  [0.00, 0.09, 0.03, 0.09, -0.09, 0.17, 0.20, -0.48], // mids
+  [0.00, -0.18, 0.30, 0.19, 0.00, -0.07, 0.04, -0.27], // highs
+  [0.16, -0.39, 0.37, -0.25, 0.11, -0.33, 0.41, -0.08], // snare body
+  [0.38, -0.21, -0.38, -0.24, -0.05, -0.17, 0.18, 0.49], // chord change
+  [0.40, 0.10, -0.26, -0.09, -0.15, -0.20, 0.23, -0.03], // bass note change
+] as const
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
-/** Attacks per frame: rising energy in three bands (`flux`), in the kick band (`low`) and in the snare band (`high`). */
-function onsetEnvelopes(samples: Float32Array, sampleRate: number) {
+/** Attacks per frame: rising energy in three bands. */
+function onsetFlux(samples: Float32Array, sampleRate: number) {
   const frames = Math.floor(samples.length / HOP)
-  const flux = new Float64Array(frames), low = new Float64Array(frames), high = new Float64Array(frames)
+  const flux = new Float64Array(frames)
   let sumSq = 0
   for (let i = 0; i < samples.length; i++) { const s = samples[i]!; if (Number.isFinite(s)) sumSq += s * s }
   const scale = 1 / Math.max(1e-9, Math.sqrt(sumSq / Math.max(1, samples.length)))
-  BANDS.forEach(([from, to], band) => {
+  for (const [from, to] of BANDS) {
     const kLow = 1 - Math.exp(-2 * Math.PI * from / sampleRate), kHigh = 1 - Math.exp(-2 * Math.PI * to / sampleRate)
     const energy = new Float64Array(frames)
     let a = 0, b = 0, c = 0
@@ -51,14 +62,9 @@ function onsetEnvelopes(samples: Float32Array, sampleRate: number) {
       energy[(i / HOP) | 0]! += (b - c) * (b - c)
     }
     const level = (t: number) => Math.log1p(30 * Math.sqrt((energy[t]! + energy[t - 1]!) / (2 * HOP)))
-    for (let t = 4; t < frames; t++) {
-      const rise = Math.max(0, level(t) - level(t - 2))
-      flux[t]! += rise
-      if (band === 0) low[t] = rise
-      if (band === 2) high[t] = rise
-    }
-  })
-  return { flux, low, high, fps: sampleRate / HOP }
+    for (let t = 4; t < frames; t++) flux[t]! += Math.max(0, level(t) - level(t - 2))
+  }
+  return { flux, fps: sampleRate / HOP }
 }
 
 /** The envelope without its mean and blurred over five frames, so a small timing error still scores. */
@@ -126,87 +132,119 @@ function refine(smooth: Float64Array, fps: number, bpm: number, beat: number, fr
   return best
 }
 
-/** Per beat: how much the harmony changed from the previous one, and how strong the kick and the snare are. */
-function beatFeatures(samples: Float32Array, sampleRate: number, low: Float64Array, high: Float64Array, grid: { phase: number; period: number }) {
-  const beats: number[] = []
-  const window = Math.min(Math.round(grid.period * HOP * 0.85), Math.round(sampleRate * 0.37))
-  for (let x = grid.phase; x * HOP + sampleRate * 0.06 + window < samples.length; x += grid.period) if (x >= 0) beats.push(x)
-  const hann = new Float64Array(window)
-  for (let i = 0; i < window; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / window)
-  const change = new Float64Array(beats.length), kick = new Float64Array(beats.length), snare = new Float64Array(beats.length)
-  let previous: Float64Array | undefined
-  beats.forEach((beat, index) => {
-    const start = Math.round(beat * HOP + 0.06 * sampleRate)
+/** Loudness per frame of one band. `to` 0 keeps everything above `from`. */
+function bandLevel(samples: Float32Array, sampleRate: number, from: number, to: number, frames: number) {
+  const kLow = 1 - Math.exp(-2 * Math.PI * from / sampleRate), kHigh = to ? 1 - Math.exp(-2 * Math.PI * to / sampleRate) : 1
+  const level = new Float64Array(frames)
+  let a = 0, b = 0, c = 0, d = 0
+  for (let i = 0; i < frames * HOP; i++) {
+    const s = samples[i]!
+    a += kHigh * ((Number.isFinite(s) ? s : 0) - a)
+    b += kHigh * (a - b)
+    c += kLow * (b - c)
+    d += kLow * (b - c - d)
+    level[(i / HOP) | 0]! += (b - c - d) ** 2
+  }
+  for (let t = 0; t < frames; t++) level[t] = Math.sqrt(level[t]! / HOP)
+  return level
+}
+
+/** The seven cues of `BAR_WEIGHTS` at every half beat. A change that cannot be measured is -1. */
+function slotCues(samples: Float32Array, sampleRate: number, grid: { phase: number; period: number }, frames: number) {
+  const half = grid.period / 2, slots: number[] = []
+  for (let x = grid.phase % half; x < frames - 1; x += half) slots.push(x)
+  const bands = ([[30, 110], [150, 600], [700, 4000], [5000, 0]] as const).map(([from, to]) => bandLevel(samples, sampleRate, from, to, frames))
+  const [, , mids, highs] = bands as [Float64Array, Float64Array, Float64Array, Float64Array]
+  // Notes are read at a quarter of the rate: nothing above 900 Hz is needed.
+  const rate = sampleRate / 4, slow = new Float32Array(Math.floor(samples.length / 4))
+  for (let i = 0; i < slow.length; i++) {
+    const sum = samples[4 * i]! + samples[4 * i + 1]! + samples[4 * i + 2]! + samples[4 * i + 3]!
+    slow[i] = Number.isFinite(sum) ? sum / 4 : 0
+  }
+  const slotSamples = half * HOP / 4, window = Math.round(Math.min(slotSamples * 1.7, rate * 0.5))
+  const back = Math.round(window / slotSamples)
+  const hann = Float64Array.from({ length: window }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / window))
+  const notes = (start: number, from: number, to: number) => {
+    if (start < 0 || start + window > slow.length) return null
     const chroma = new Float64Array(12)
-    for (let midi = 45; midi <= 81; midi++) {
-      const coeff = 2 * Math.cos(2 * Math.PI * 440 * 2 ** ((midi - 69) / 12) / sampleRate)
+    for (let midi = from; midi <= to; midi++) {
+      const coeff = 2 * Math.cos(2 * Math.PI * 440 * 2 ** ((midi - 69) / 12) / rate)
       let s1 = 0, s2 = 0
       for (let i = 0; i < window; i++) {
-        const s = samples[start + i]!
-        const s0 = (Number.isFinite(s) ? s * hann[i]! : 0) + coeff * s1 - s2
+        const s0 = slow[start + i]! * hann[i]! + coeff * s1 - s2
         s2 = s1; s1 = s0
       }
       chroma[midi % 12]! += Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - coeff * s1 * s2))
     }
     const norm = Math.hypot(...chroma) || 1
+    return chroma.map(value => value / norm)
+  }
+  const starts = slots.map(x => Math.round((x * HOP + 0.02 * sampleRate) / 4))
+  const chords = starts.map(start => notes(start, 50, 81)), basses = starts.map(start => notes(start, 33, 50))
+  const change = (list: (Float64Array | null)[], i: number) => {
+    const before = list[i - back], after = list[i]
+    if (!before || !after) return -1
     let dot = 0
-    for (let c = 0; c < 12; c++) { chroma[c]! /= norm; if (previous) dot += chroma[c]! * previous[c]! }
-    change[index] = previous ? Math.max(0, 1 - dot) : 0
-    previous = chroma
-    const at = Math.round(beat)
-    for (let d = -3; d <= 5; d++) {
-      kick[index] = Math.max(kick[index]!, low[at + d] ?? 0)
-      snare[index] = Math.max(snare[index]!, high[at + d] ?? 0)
-    }
+    for (let c = 0; c < 12; c++) dot += before[c]! * after[c]!
+    return Math.max(0, 1 - dot)
+  }
+  const cues = slots.map((x, i) => {
+    const at = Math.round(x)
+    const attacks = bands.map(level => {
+      let rise = 0
+      for (let t = Math.max(3, at - 3); t <= at + 4 && t < frames; t++) rise = Math.max(rise, level[t]! - Math.min(level[t - 2]!, level[t - 3]!))
+      return rise
+    })
+    // A snare rings on after its attack; a hat or a chord attack does not.
+    let ring = 0, before = 0
+    for (let t = at + 6; t < at + 16; t++) ring += (mids[t] ?? 0) + (highs[t] ?? 0)
+    for (let t = at - 10; t < at - 2; t++) before += (mids[t] ?? 0) + (highs[t] ?? 0)
+    return [...attacks, Math.max(0, ring / 10 - before / 8), change(chords, i), change(basses, i)]
   })
-  return { beats, change, kick, snare }
+  return { slots, cues }
 }
 
-/** Mean of a feature on each beat of a bar of `size` beats, as a relative difference from the overall mean. */
-function barProfile(values: Float64Array, size: number) {
-  const sum = new Float64Array(size), count = new Float64Array(size)
-  for (let i = 1; i < values.length; i++) { sum[i % size]! += values[i]!; count[i % size]!++ }
+/** Mean of one cue at each slot of the bar, as a relative difference from the overall mean. */
+function barProfile(cues: number[][], cue: number) {
+  const sum = new Float64Array(SLOTS), count = new Float64Array(SLOTS)
+  cues.forEach((row, i) => { if (row[cue]! >= 0) { sum[i % SLOTS]! += row[cue]!; count[i % SLOTS]!++ } })
   let mean = 0
-  for (let k = 0; k < size; k++) { sum[k]! /= Math.max(1, count[k]!); mean += sum[k]! / size }
-  return sum.map(value => (value - mean) / (mean + 1e-6))
+  for (let k = 0; k < SLOTS; k++) { sum[k]! /= Math.max(1, count[k]!); mean += sum[k]! / SLOTS }
+  return sum.map(value => mean > 1e-5 ? clamp(value / mean - 1, -1, 4) : 0)
 }
 
-/** Chords tend to change on the first beat and the kick to mark it; the snare marks the second and the fourth. */
-function firstBeat(features: { change: Float64Array; kick: Float64Array; snare: Float64Array }, size: number) {
-  const harmony = barProfile(features.change, size), kick = barProfile(features.kick, size), snare = barProfile(features.snare, size)
-  const drums = kick.map((value, k) => 0.5 * value - SNARE_WEIGHT * snare[k]!)
-  const score = harmony.map((value, k) => value + drums[k]!)
-  let best = 0
-  for (let k = 1; k < size; k++) if (score[k]! > score[best]!) best = k
-  let second = Number.NEGATIVE_INFINITY
-  for (let k = 0; k < size; k++) if (k !== best) second = Math.max(second, score[k]!)
-  return { index: best, margin: score[best]! - second, conflict: Math.max(...drums) - drums[best]! }
+/** The slot where the bar starts, and its probability among the eight. */
+function firstSlot(cues: number[][]) {
+  const profiles = BAR_WEIGHTS.map((_, cue) => barProfile(cues, cue))
+  const scores = Array.from({ length: SLOTS }, (_, slot) => {
+    let score = 0
+    BAR_WEIGHTS.forEach((weights, cue) => weights.forEach((weight, k) => { score += weight * profiles[cue]![(k + slot) % SLOTS]! }))
+    return score
+  })
+  const best = scores.indexOf(Math.max(...scores))
+  return { index: best, probability: 1 / scores.reduce((sum, score) => sum + Math.exp(score - scores[best]!), 0) }
 }
 
 /** `edge`: the end of the section where the songs overlap. */
 export function fitSectionGrid(samples: Float32Array, sampleRate: number, approxBpm: number, edge: 'start' | 'end'): SectionGrid | null {
   if (!(sampleRate > 0) || !(approxBpm > 0) || samples.length < sampleRate * MIN_SECONDS) return null
-  const { flux, low, high, fps } = onsetEnvelopes(samples, sampleRate)
+  const { flux, fps } = onsetFlux(samples, sampleRate)
   const onsets = smoothOnsets(flux)
   const grid = fitGrid(onsets, fps, approxBpm)
-  const features = beatFeatures(samples, sampleRate, low, high, grid)
-  const { beats } = features
-  if (beats.length < 16) return null
-  const four = firstBeat(features, 4), three = firstBeat(features, 3)
+  const { slots, cues } = slotCues(samples, sampleRate, grid, flux.length)
+  if (slots.length < 32) return null
+  const first = firstSlot(cues)
   const pulse = clamp((grid.pulse - PULSE_FLOOR) / PULSE_SPAN, 0, 1)
-  // Only 4/4: a song that groups better in threes gets no confidence at all.
-  const bar = three.margin > four.margin ? 0 : clamp((four.margin - BAR_FLOOR) / BAR_SPAN, 0, 1)
-  // Chords and drums that point at different beats make the bar a guess.
-  const agreement = 1 - clamp((four.conflict - CONFLICT_FLOOR) / CONFLICT_SPAN, 0, 1)
+  const bar = clamp((first.probability - BAR_FLOOR) / BAR_SPAN, 0, 1)
   const zone = Math.min(flux.length, ZONE_SECONDS * fps)
   const from = edge === 'start' ? 0 : flux.length - zone, to = Math.min(from + zone, flux.length - 1)
   const middle = (from + to) / 2
-  let downbeat = beats[four.index]!
-  for (let i = four.index; i < beats.length; i += 4) if (Math.abs(beats[i]! - middle) < Math.abs(downbeat - middle)) downbeat = beats[i]!
+  let downbeat = slots[first.index]!
+  for (let i = first.index; i < slots.length; i += SLOTS) if (Math.abs(slots[i]! - middle) < Math.abs(downbeat - middle)) downbeat = slots[i]!
   const local = refine(onsets.smooth, fps, grid.bpm, downbeat, from, to)
   return {
     bpm: Math.round(local.bpm * 100) / 100,
     downbeatSec: local.beat * HOP / sampleRate,
-    confidence: Math.round(Math.min(pulse, bar, agreement) * 1000) / 1000,
+    confidence: Math.round(Math.min(pulse, bar) * 1000) / 1000,
   }
 }

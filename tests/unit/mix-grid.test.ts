@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../fixtures/mix-grid-contract.json'
 import { synthesizeSong, type SongSpec } from '../helpers/mix-songs'
+import { arrangeSong } from '../helpers/mix-arrangements'
 import { fitSectionGrid } from '../../server/utils/mix-grid'
 import { analyzeHeadAndTailForMix, analyzePcmForMix } from '../../server/utils/mix-scan'
 import { MIN_GRID_CONFIDENCE } from '../../shared/utils/mix-analysis'
@@ -58,6 +59,25 @@ describe('beat grid of both ends', () => {
     const broken = new Float32Array(20 * RATE).fill(Number.NaN)
     expect(fitSectionGrid(broken, RATE, 120, 'end')!.confidence).toBe(0)
   })
+})
+
+describe('varied arrangements', () => {
+  const { firstSeed, count, minAccepted, waltzes } = fixture.arrangements
+  const measure = (seed: number, perBar?: number) => {
+    const { spec, pcm } = arrangeSong(seed, perBar), grid = fitSectionGrid(pcm, RATE, spec.bpm * 1.001, seed % 2 ? 'end' : 'start')!
+    const beat = (grid.downbeatSec - spec.first) * spec.bpm / 60
+    return { seed, sure: grid.confidence >= MIN_GRID_CONFIDENCE, away: Math.abs(beat - Math.round(beat / 4) * 4) }
+  }
+
+  it('is right whenever it is sure', () => {
+    const sure = Array.from({ length: count }, (_, i) => measure(firstSeed + i)).filter(song => song.sure)
+    expect(sure.filter(song => song.away > 0.06)).toEqual([])
+    expect(sure.length).toBeGreaterThanOrEqual(minAccepted)
+  }, 60_000)
+
+  it('is not sure about a waltz', () => {
+    expect(Array.from({ length: waltzes }, (_, i) => measure(firstSeed + i, 3)).filter(song => song.sure)).toEqual([])
+  }, 60_000)
 })
 
 describe('audible end', () => {
