@@ -966,31 +966,97 @@ public sealed partial class MainWindow
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
 
         int col = 0;
+        TextBlock? num = null;
+        FontIcon? activeIcon = null;
+        Border? activeEq = null;
         if (showNumber)
         {
-            var num = Ui.Text((index + 1).ToString(), 12);
+            var indexSlot = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            num = Ui.Text((index + 1).ToString(), 12);
             num.Foreground = Ui.Brush(ArtistSecondaryText);
             num.VerticalAlignment = VerticalAlignment.Center;
             num.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(num, col++);
-            row.Children.Add(num);
+            activeIcon = new FontIcon
+            {
+                Glyph = "\uE768",
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetAccessibilityView(activeIcon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            activeEq = new Border
+            {
+                Width = 14,
+                Height = 14,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetAccessibilityView(activeEq, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            indexSlot.Children.Add(num);
+            indexSlot.Children.Add(activeIcon);
+            indexSlot.Children.Add(activeEq);
+            Grid.SetColumn(indexSlot, col++);
+            row.Children.Add(indexSlot);
         }
 
         var cover = CatalogArtworkView(song.Artwork, 44);
         cover.CornerRadius = new(6);
         var coverPlayIcon = Ui.Icon("play", 17);
+        var coverPauseIcon = Ui.Icon("pause", 17);
         Ui.Tint(coverPlayIcon, Ui.Brush("#FFFFFF"));
-        coverPlayIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        coverPlayIcon.VerticalAlignment = VerticalAlignment.Center;
+        Ui.Tint(coverPauseIcon, Ui.Brush("#FFFFFF"));
+        coverPlayIcon.HorizontalAlignment = coverPauseIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        coverPlayIcon.VerticalAlignment = coverPauseIcon.VerticalAlignment = VerticalAlignment.Center;
+        coverPauseIcon.Visibility = Visibility.Collapsed;
+        var coverGlyphs = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        coverGlyphs.Children.Add(coverPlayIcon);
+        coverGlyphs.Children.Add(coverPauseIcon);
         var coverPlayOverlay = new Border
         {
             Background = Ui.Brush("#000000B3"),
             CornerRadius = new(6),
             IsHitTestVisible = false,
-            Child = coverPlayIcon,
+            Child = coverGlyphs,
         };
+        Border? coverActiveOverlay = null;
+        Border? coverActiveEq = null;
+        FontIcon? coverActiveIcon = null;
+        if (!showNumber)
+        {
+            coverActiveEq = new Border
+            {
+                Width = 14,
+                Height = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            coverActiveIcon = new FontIcon
+            {
+                Glyph = "\uE768",
+                FontSize = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            var activeHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            activeHost.Children.Add(coverActiveEq);
+            activeHost.Children.Add(coverActiveIcon);
+            coverActiveOverlay = new Border
+            {
+                Background = Ui.Brush("#00000099"),
+                CornerRadius = new(6),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                Child = activeHost,
+            };
+            AutomationProperties.SetAccessibilityView(coverActiveOverlay, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        }
         var coverHost = new Grid { Width = 44, Height = 44 };
         coverHost.Children.Add(cover);
+        if (coverActiveOverlay != null) coverHost.Children.Add(coverActiveOverlay);
         coverHost.Children.Add(coverPlayOverlay);
         Grid.SetColumn(coverHost, col++);
         row.Children.Add(coverHost);
@@ -1038,7 +1104,7 @@ public sealed partial class MainWindow
         playHit.Resources["ButtonBackgroundPressed"] = Ui.Brush("#00000000");
         AutomationProperties.SetName(playHit, "Reproducir " + song.Title);
         ArtistFocus(playHit);
-        RoutedEventHandler playClick = (_, _) => _ = model.RunAsync(() => model.PlayAsync(song, collection, model.PageContext));
+        RoutedEventHandler playClick = (_, _) => _ = model.RunAsync(() => model.PlayOrToggleAsync(song, collection, model.PageContext));
         playHit.Click += playClick;
         Ui.OnRelease(playHit, () => playHit.Click -= playClick);
         Grid.SetColumn(playHit, col++);
@@ -1053,14 +1119,18 @@ public sealed partial class MainWindow
             Ui.SetActive(fav, active, clayPalette);
             var activeHex = clayPalette != null ? clayPalette.Accent : Ui.P.Accent;
             if (fav.Content is FrameworkElement icon) Ui.Tint(icon, active ? Ui.Brush(activeHex) : Ui.Brush(ArtistSecondaryText));
+            string favLabel = (active ? "Quitar de favoritos: " : "Añadir a favoritos: ") + song.Title;
+            AutomationProperties.SetName(fav, favLabel);
+            ToolTipService.SetToolTip(fav, favLabel);
         }
         TintFav();
         if (Ui.IsClay) RegisterClayTintRepaint(fav, TintFav);
         if (more.Content is FrameworkElement moreIcon) Ui.Tint(moreIcon, Ui.Brush(ArtistSecondaryText));
         RoutedEventHandler favClick = (_, _) => _ = model.RunAsync(async () => { await model.FavoriteAsync(song); TintFav(); });
+        System.ComponentModel.PropertyChangedEventHandler favLibraryChanged = (_, args) => { if (args.PropertyName == nameof(model.Library)) TintFav(); };
         RoutedEventHandler moreClick = (_, _) => SongMenu(song, model.PageContext).ShowAt(more);
-        fav.Click += favClick; more.Click += moreClick;
-        Ui.OnRelease(fav, () => fav.Click -= favClick);
+        fav.Click += favClick; model.PropertyChanged += favLibraryChanged; more.Click += moreClick;
+        Ui.OnRelease(fav, () => { fav.Click -= favClick; model.PropertyChanged -= favLibraryChanged; });
         Ui.OnRelease(more, () => more.Click -= moreClick);
         ArtistFocus(fav); ArtistFocus(more);
 
@@ -1070,46 +1140,82 @@ public sealed partial class MainWindow
         Grid.SetColumn(tools, col);
         row.Children.Add(tools);
 
-        // Hover tint & click-to-play on the cover too + right-click context menu on the whole row.
+        // Hover tint & click-to-play/pause on the cover too + right-click context menu on the whole row.
         var hoverBrush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
         row.Background = hoverBrush;
         Color surfaceColor = ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Surface);
-        PaintArtist(theme => surfaceColor = ArtistThemes.Color(theme.Surface));
         bool hovered = false, coverHovered = false, rowFocused = false, playHitFocused = false;
-        void UpdateCoverPlay(bool instant = false)
+        bool IsCurrent() => model.Current?.Key == song.Key;
+        void UpdateRowVisuals(bool instant = false)
         {
-            bool show = hovered || coverHovered || rowFocused || playHitFocused;
-            MotionUi.SetOpacity(coverPlayOverlay, show ? 1f : 0f, durationMs: instant ? 0 : 140, requireRich: false);
-            MotionUi.SetScale(coverPlayIcon, !show ? (MotionUi.RichMotion ? 0.86f : 1f) : coverHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
+            bool current = IsCurrent();
+            bool playing = current && model.Playing;
+            bool showHover = hovered || coverHovered || rowFocused || playHitFocused;
+            string accentHex = Ui.IsClay ? ClayVisuals.EffectivePalette(true).Accent : Ui.P.Accent;
+            var accentColor = ArtistThemes.Color(accentHex);
+
+            hoverBrush.Color = hovered || coverHovered
+                ? Color.FromArgb(0xCC, surfaceColor.R, surfaceColor.G, surfaceColor.B)
+                : current
+                    ? Color.FromArgb(0x70, surfaceColor.R, surfaceColor.G, surfaceColor.B)
+                    : Color.FromArgb(0, 0, 0, 0);
+
+            title.Foreground = Ui.Brush(current ? accentHex : "#FFFFFF");
+            AutomationProperties.SetName(playHit, (playing ? "Pausar " : "Reproducir ") + song.Title);
+            AutomationProperties.SetItemStatus(row, current ? I18n.T("player.nowPlaying") : "");
+
+            coverPlayIcon.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+            coverPauseIcon.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+
+            if (num != null && activeIcon != null && activeEq != null)
+            {
+                num.Visibility = current ? Visibility.Collapsed : Visibility.Visible;
+                bool useEq = current && MotionUi.RichMotion;
+                activeIcon.Foreground = Ui.Brush(accentHex);
+                activeIcon.Visibility = current && !useEq ? Visibility.Visible : Visibility.Collapsed;
+                activeEq.Visibility = useEq ? Visibility.Visible : Visibility.Collapsed;
+                MotionUi.UpdateEqualizer(activeEq, useEq, model.Playing, accentColor);
+            }
+            if (coverActiveOverlay != null && coverActiveEq != null && coverActiveIcon != null)
+            {
+                bool showActiveCover = current && !showHover;
+                coverActiveOverlay.Visibility = showActiveCover ? Visibility.Visible : Visibility.Collapsed;
+                bool useEq = showActiveCover && MotionUi.RichMotion;
+                coverActiveIcon.Foreground = Ui.Brush(accentHex);
+                coverActiveIcon.Visibility = showActiveCover && !useEq ? Visibility.Visible : Visibility.Collapsed;
+                coverActiveEq.Visibility = useEq ? Visibility.Visible : Visibility.Collapsed;
+                MotionUi.UpdateEqualizer(coverActiveEq, useEq, model.Playing, accentColor);
+            }
+
+            MotionUi.SetOpacity(coverPlayOverlay, showHover ? 1f : 0f, durationMs: instant ? 0 : 140, requireRich: false);
+            MotionUi.SetScale(coverGlyphs, !showHover ? (MotionUi.RichMotion ? 0.86f : 1f) : coverHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
         }
-        UpdateCoverPlay(instant: true);
-        PointerEventHandler enter = (_, _) =>
-        {
-            hovered = true;
-            hoverBrush.Color = Color.FromArgb(0xCC, surfaceColor.R, surfaceColor.G, surfaceColor.B);
-            UpdateCoverPlay();
-        };
-        PointerEventHandler exit = (_, _) =>
-        {
-            hovered = false;
-            coverHovered = false;
-            hoverBrush.Color = Color.FromArgb(0, 0, 0, 0);
-            UpdateCoverPlay();
-        };
-        PointerEventHandler coverEnter = (_, _) => { coverHovered = true; UpdateCoverPlay(); };
-        PointerEventHandler coverExit = (_, _) => { coverHovered = false; UpdateCoverPlay(); };
-        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdateCoverPlay(); };
-        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdateCoverPlay(); };
-        RoutedEventHandler playHitGotFocus = (_, _) => { playHitFocused = true; UpdateCoverPlay(); };
-        RoutedEventHandler playHitLostFocus = (_, _) => { playHitFocused = false; UpdateCoverPlay(); };
-        PointerEventHandler coverTap = (_, _) => _ = model.RunAsync(() => model.PlayAsync(song, collection, model.PageContext));
+        PaintArtist(theme => { surfaceColor = ArtistThemes.Color(theme.Surface); UpdateRowVisuals(instant: true); });
+        if (Ui.IsClay) RegisterClayTintRepaint(row, () => UpdateRowVisuals(instant: true));
+        UpdateRowVisuals(instant: true);
+        PointerEventHandler enter = (_, _) => { hovered = true; UpdateRowVisuals(); };
+        PointerEventHandler exit = (_, _) => { hovered = false; coverHovered = false; UpdateRowVisuals(); };
+        PointerEventHandler coverEnter = (_, _) => { coverHovered = true; UpdateRowVisuals(); };
+        PointerEventHandler coverExit = (_, _) => { coverHovered = false; UpdateRowVisuals(); };
+        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdateRowVisuals(); };
+        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdateRowVisuals(); };
+        RoutedEventHandler playHitGotFocus = (_, _) => { playHitFocused = true; UpdateRowVisuals(); };
+        RoutedEventHandler playHitLostFocus = (_, _) => { playHitFocused = false; UpdateRowVisuals(); };
+        PointerEventHandler coverTap = (_, _) => _ = model.RunAsync(() => model.PlayOrToggleAsync(song, collection, model.PageContext));
         global::Windows.Foundation.TypedEventHandler<UIElement, ContextRequestedEventArgs> ctx = (_, args) => { SongMenu(song, model.PageContext).ShowAt(row); args.Handled = true; };
+        System.ComponentModel.PropertyChangedEventHandler playbackChanged = (_, args) =>
+        {
+            if (args.PropertyName is nameof(model.Current) or nameof(model.Playing)) UpdateRowVisuals();
+        };
+        Action motionChanged = () => UpdateRowVisuals(instant: true);
         row.PointerEntered += enter; row.PointerExited += exit; row.PointerCanceled += exit; row.PointerCaptureLost += exit;
         row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
         row.ContextRequested += ctx;
         playHit.GotFocus += playHitGotFocus; playHit.LostFocus += playHitLostFocus;
         cover.PointerEntered += coverEnter; cover.PointerExited += coverExit; cover.PointerCanceled += coverExit; cover.PointerCaptureLost += coverExit;
         cover.PointerPressed += coverTap;
+        model.PropertyChanged += playbackChanged;
+        MotionUi.Changed += motionChanged;
         Ui.OnRelease(row, () =>
         {
             row.PointerEntered -= enter; row.PointerExited -= exit; row.PointerCanceled -= exit; row.PointerCaptureLost -= exit;
@@ -1117,6 +1223,10 @@ public sealed partial class MainWindow
             row.ContextRequested -= ctx;
             cover.PointerEntered -= coverEnter; cover.PointerExited -= coverExit; cover.PointerCanceled -= coverExit; cover.PointerCaptureLost -= coverExit;
             cover.PointerPressed -= coverTap;
+            model.PropertyChanged -= playbackChanged;
+            MotionUi.Changed -= motionChanged;
+            if (activeEq != null) MotionUi.UpdateEqualizer(activeEq, false, false, default);
+            if (coverActiveEq != null) MotionUi.UpdateEqualizer(coverActiveEq, false, false, default);
         });
         Ui.OnRelease(playHit, () => { playHit.GotFocus -= playHitGotFocus; playHit.LostFocus -= playHitLostFocus; });
 

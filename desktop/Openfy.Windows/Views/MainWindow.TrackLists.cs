@@ -93,16 +93,26 @@ public sealed partial class MainWindow
     private static readonly DependencyProperty TrackRowOverlayStateProperty = DependencyProperty.RegisterAttached(
         "TrackRowOverlayState", typeof(object), typeof(MainWindow), new PropertyMetadata(null));
 
-    private static Border? EnsureTrackCoverHoverPlay(Grid grid)
+    private static Border? EnsureTrackCoverHoverPlay(Grid grid, bool pause)
     {
         if (grid.FindName("TrackCoverHoverPlay") is not Border overlay) return null;
-        if (overlay.Child == null)
+        if (overlay.Child is not Grid glyphs)
         {
             var playIcon = Ui.Icon("play", 18);
+            var pauseIcon = Ui.Icon("pause", 18);
             Ui.Tint(playIcon, Ui.Brush("#FFFFFF"));
-            playIcon.HorizontalAlignment = HorizontalAlignment.Center;
-            playIcon.VerticalAlignment = VerticalAlignment.Center;
-            overlay.Child = playIcon;
+            Ui.Tint(pauseIcon, Ui.Brush("#FFFFFF"));
+            playIcon.HorizontalAlignment = pauseIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            playIcon.VerticalAlignment = pauseIcon.VerticalAlignment = VerticalAlignment.Center;
+            glyphs = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            glyphs.Children.Add(playIcon);
+            glyphs.Children.Add(pauseIcon);
+            overlay.Child = glyphs;
+        }
+        if (glyphs.Children.Count >= 2)
+        {
+            glyphs.Children[0].Visibility = pause ? Visibility.Collapsed : Visibility.Visible;
+            glyphs.Children[1].Visibility = pause ? Visibility.Visible : Visibility.Collapsed;
         }
         overlay.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 5);
         return overlay;
@@ -114,57 +124,86 @@ public sealed partial class MainWindow
         SyncTrackNumberHoverPlay(item, grid);
     }
 
-    private Border? EnsureTrackNumberHoverPlay(Grid grid)
+    private Border? EnsureTrackNumberHoverPlay(Grid grid, bool pause)
     {
         if (grid.FindName("TrackNumberHoverPlay") is not Border overlay) return null;
-        if (overlay.Child == null)
+        if (overlay.Child is not Grid glyphs)
         {
             var playIcon = Ui.Icon("play", 16);
-            playIcon.HorizontalAlignment = HorizontalAlignment.Center;
-            playIcon.VerticalAlignment = VerticalAlignment.Center;
-            overlay.Child = playIcon;
+            var pauseIcon = Ui.Icon("pause", 16);
+            playIcon.HorizontalAlignment = pauseIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            playIcon.VerticalAlignment = pauseIcon.VerticalAlignment = VerticalAlignment.Center;
+            glyphs = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            glyphs.Children.Add(playIcon);
+            glyphs.Children.Add(pauseIcon);
+            overlay.Child = glyphs;
         }
-        if (overlay.Child is FrameworkElement icon)
-            Ui.Tint(icon, Ui.IsMinimal ? frameText : albumPrimary);
+        var tint = Ui.IsMinimal ? frameText : albumPrimary;
+        if (glyphs.Children.Count >= 2)
+        {
+            if (glyphs.Children[0] is FrameworkElement playEl) { Ui.Tint(playEl, tint); playEl.Visibility = pause ? Visibility.Collapsed : Visibility.Visible; }
+            if (glyphs.Children[1] is FrameworkElement pauseEl) { Ui.Tint(pauseEl, tint); pauseEl.Visibility = pause ? Visibility.Visible : Visibility.Collapsed; }
+        }
         return overlay;
     }
 
     private bool ShouldShowTrackNumberHoverPlay(SelectorItem item) =>
         AlbumSurfacePage
-        && item.Content is SongRow song
-        && model.Current?.Key != song.Key
+        && item.Content is SongRow
         && item.GetValue(TrackRowOverlayStateProperty) is TrackRowOverlayState state
         && (state.Hovered || (state.Focused && item.FocusState == FocusState.Keyboard));
 
     private void SyncTrackNumberHoverPlay(SelectorItem item, Grid grid)
     {
         bool show = ShouldShowTrackNumberHoverPlay(item);
-        if (EnsureTrackNumberHoverPlay(grid) is { } overlay)
+        bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+        bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+        string accentHex = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted).Accent : Ui.IsMinimal ? (tinted ? MinimalVisuals.Dark : Ui.P).Accent : Ui.P.Accent;
+        if (EnsureTrackNumberHoverPlay(grid, current && model.Playing) is { } overlay)
             overlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (grid.FindName("TrackNumber") is TextBlock number)
+            number.Visibility = show || current ? Visibility.Collapsed : Visibility.Visible;
+        if (grid.FindName("TrackActiveIcon") is FontIcon activeIcon)
         {
-            bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
-            bool hideForCurrent = current && (AlbumSurfacePage || Ui.IsMinimal);
-            number.Visibility = show || hideForCurrent ? Visibility.Collapsed : Visibility.Visible;
+            bool showIcon = !Ui.IsMinimal && current && !show && !MotionUi.RichMotion;
+            activeIcon.Visibility = showIcon ? Visibility.Visible : Visibility.Collapsed;
+            if (showIcon) activeIcon.Foreground = Ui.Brush(accentHex);
+        }
+        if (grid.FindName("TrackActiveEq") is Border eq)
+        {
+            if (Ui.IsMinimal)
+            {
+                bool showMinimalEq = current && !show;
+                eq.Visibility = showMinimalEq ? Visibility.Visible : Visibility.Collapsed;
+                if (showMinimalEq)
+                {
+                    var accent = Ui.Brush(accentHex);
+                    if (eq.Child == null) { var icon = Ui.Icon("equalizer", 14); Ui.Tint(icon, accent); eq.Child = icon; }
+                    else if (eq.Child is FrameworkElement icon) Ui.Tint(icon, accent);
+                }
+            }
+            else
+            {
+                bool eqActive = current && !show && MotionUi.RichMotion;
+                eq.Visibility = eqActive ? Visibility.Visible : Visibility.Collapsed;
+                MotionUi.UpdateEqualizer(eq, eqActive, model.Playing, ArtistThemes.Color(accentHex));
+            }
         }
     }
 
     private void SyncTrackCoverHoverPlay(SelectorItem item, Grid grid, bool instant)
     {
-        if (EnsureTrackCoverHoverPlay(grid) is not { } overlay) return;
+        bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+        if (EnsureTrackCoverHoverPlay(grid, current && model.Playing) is not { } overlay) return;
         if (AlbumSurfacePage)
         {
             overlay.Visibility = Visibility.Collapsed;
-            MotionUi.EnsureVisual(overlay, MotionUi.GetOrCreate(overlay));
             MotionUi.SetOpacity(overlay, 0f, durationMs: 0, requireRich: false);
-            overlay.Opacity = 1;
             return;
         }
         overlay.Visibility = Visibility.Visible;
         bool visible = item.GetValue(TrackRowOverlayStateProperty) is TrackRowOverlayState state && (state.Hovered || state.Focused);
-        MotionUi.EnsureVisual(overlay, MotionUi.GetOrCreate(overlay));
         MotionUi.SetOpacity(overlay, visible ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
-        overlay.Opacity = 1;
     }
 
     private void StyleTrackRow(SelectorItem item, Grid grid)
@@ -256,6 +295,16 @@ public sealed partial class MainWindow
         if (album) StyleAlbumTrackState(item, grid);
         else if (Ui.IsMinimal) StyleMinimalTrackState(item, grid, artist);
         else if (Ui.IsClay) StyleClayTrackState(item, grid, album: false, artist);
+        else
+        {
+            bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+            if (grid.FindName("TrackTitle") is TextBlock titleText)
+            {
+                if (current) titleText.Foreground = Ui.Brush(Ui.P.Accent);
+            }
+            AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
+        }
+        SyncTrackHoverPlay(item, grid, instant: true);
     }
 
     private void StyleClayTrackState(SelectorItem item, Grid grid, bool album, bool artist)
@@ -455,7 +504,7 @@ public sealed partial class MainWindow
             });
             args.ItemContainer = container;
         };
-        ItemClickEventHandler itemClick = (_, args) => _ = model.RunAsync(() => model.PlayAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext));
+        ItemClickEventHandler itemClick = (_, args) => _ = model.RunAsync(() => model.PlayOrToggleAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext));
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> containerChanging = PrepareTrack;
         global::Windows.Foundation.TypedEventHandler<UIElement, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs> contextRequested = (_, args) => { var song = (args.OriginalSource as FrameworkElement)?.DataContext as SongRow ?? rows.SelectedItem as SongRow; if (song == null) return; SongMenu(song).ShowAt(args.OriginalSource as FrameworkElement ?? rows); args.Handled = true; };
         rows.ChoosingItemContainer += choosingItemContainer;

@@ -460,18 +460,22 @@ internal static class MotionUi
         var att = GetOrCreate(element);
         int gen = ++att.OpacityGeneration;
         att.CancelOpacityBatch();
+        bool hadVisual = att.Visual != null;
+        var visual = EnsureVisual(element, att);
+        if (!hadVisual && Math.Abs(element.Opacity - 1.0) > 0.001)
+        {
+            visual.Opacity = (float)element.Opacity;
+            element.Opacity = 1;
+        }
+        else if (element.Opacity != 1)
+        {
+            element.Opacity = 1;
+        }
         bool animate = durationMs > 0 && (requireRich ? RichMotion : BaseMotion);
         if (!animate)
         {
-            if (att.Visual != null)
-            {
-                att.Visual.StopAnimation("Opacity");
-                att.Visual.Opacity = opacity;
-            }
-            else
-            {
-                element.Opacity = opacity;
-            }
+            visual.StopAnimation("Opacity");
+            visual.Opacity = opacity;
             if (ClayVisuals.TryGetShadowHost(element) is FrameworkElement shadowHost)
             {
                 if (GetAttachment(shadowHost)?.Visual is { } sv)
@@ -487,7 +491,6 @@ internal static class MotionUi
             return;
         }
 
-        var visual = EnsureVisual(element, att);
         var shadow = EnsureShadowVisual(element);
         if (Math.Abs(visual.Opacity - opacity) < 0.005f && att.OpacityBatch == null)
         {

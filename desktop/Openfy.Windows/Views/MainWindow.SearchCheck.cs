@@ -54,9 +54,11 @@ public sealed partial class MainWindow
         if (!firstHasDownload || secondHasDownload)
             throw new IOException($"El indicador de descarga en Canciones no coincide con la biblioteca: primera={firstHasDownload}, segunda={secondHasDownload}.");
         bool hasDarkPlayScrim = DescendantsOf<Border>(firstRowContainer)
-            .Any(border => border.Background is SolidColorBrush { Color: { A: >= 0x99, R: 0, G: 0, B: 0 } } && border.Child is Viewbox);
+            .Any(border => border.Background is SolidColorBrush { Color: { A: >= 0x99, R: 0, G: 0, B: 0 } }
+                && border.Opacity == 1
+                && border.Child is Grid { Children.Count: 2 });
         if (!hasDarkPlayScrim)
-            throw new IOException("El botón de reproducción sobre la portada de búsqueda carece de scrim oscuro opaco.");
+            throw new IOException("El botón de reproducción sobre la portada de búsqueda carece de scrim oscuro opaco o conservó Opacity=0 en XAML.");
         await CaptureSectionAsync("search-songs-initial");
         model.SetCheckDownloaded(firstSong, false);
         root.UpdateLayout();
@@ -74,6 +76,24 @@ public sealed partial class MainWindow
         ActiveSearchScroll()?.ChangeView(null, 200, null, true); await Task.Delay(100);
         double offset = ActiveSearchScroll()?.VerticalOffset ?? 0; int before = fixture.SearchRequests;
         await model.ArtistAsync("fixture-artist");
+        root.UpdateLayout();
+        bool artistHasDarkScrim = DescendantsOf<Border>(catalog)
+            .Any(border => border.Background is SolidColorBrush { Color: { A: >= 0x99, R: 0, G: 0, B: 0 } }
+                && border.Opacity == 1
+                && border.Child is Grid { Children.Count: 2 });
+        if (!artistHasDarkScrim)
+            throw new IOException("La página de artista no mantiene el scrim oscuro opaco con Opacity=1 en XAML.");
+        string artistSongTitle = model.Songs[0].Title;
+        bool artistFavSyncedOff = DescendantsOf<Button>(catalog)
+            .Any(btn => AutomationProperties.GetName(btn) == "Añadir a favoritos: " + artistSongTitle);
+        model.SetCheckDownloaded(firstSong, true);
+        root.UpdateLayout();
+        bool artistFavSyncedOn = DescendantsOf<Button>(catalog)
+            .Any(btn => AutomationProperties.GetName(btn) == "Quitar de favoritos: " + artistSongTitle);
+        model.SetCheckDownloaded(firstSong, false);
+        root.UpdateLayout();
+        if (!artistFavSyncedOff || !artistFavSyncedOn)
+            throw new IOException($"El corazón de favorito en la página de artista no se sincronizó al actualizar la biblioteca: antes={artistFavSyncedOff}, después={artistFavSyncedOn}.");
         double savedOffset = searchOffsets["song"];
         var restoreClock = System.Diagnostics.Stopwatch.StartNew();
         ReturnToSearch();

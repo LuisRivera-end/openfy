@@ -72,7 +72,7 @@ public sealed partial class MainWindow
             """);
         searchSongRows.ItemTemplate = SearchHostTemplate();
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> prepareSearchSong = PrepareSearchSong;
-        ItemClickEventHandler searchSongClick = (_, args) => { if (args.ClickedItem is SongRow clicked) OpenResult(() => model.PlayAsync(clicked, model.Songs.ToArray(), new("song"))); };
+        ItemClickEventHandler searchSongClick = (_, args) => { if (args.ClickedItem is SongRow clicked) OpenResult(() => model.PlayOrToggleAsync(clicked, model.Songs.ToArray(), new("song"))); };
         searchSongRows.ContainerContentChanging += prepareSearchSong;
         searchSongRows.ItemClick += searchSongClick;
         searchSongRows.Header = SearchSongHeading();
@@ -550,21 +550,62 @@ public sealed partial class MainWindow
             row.Children.Add(indexSlot);
         }
 
-        Action play = () => OpenResult(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
+        Action play = () => OpenResult(() => model.PlayOrToggleAsync(song, model.Songs.ToArray(), new("song")));
         double artRadius = Ui.IsClay ? ClayVisuals.ArtRadius : 5;
         var playIcon = Ui.Icon("play", 18);
+        var pauseIcon = Ui.Icon("pause", 18);
         Ui.Tint(playIcon, Ui.Brush("#FFFFFF"));
-        playIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        playIcon.VerticalAlignment = VerticalAlignment.Center;
+        Ui.Tint(pauseIcon, Ui.Brush("#FFFFFF"));
+        playIcon.HorizontalAlignment = pauseIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        playIcon.VerticalAlignment = pauseIcon.VerticalAlignment = VerticalAlignment.Center;
+        pauseIcon.Visibility = Visibility.Collapsed;
+        var playGlyphHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        playGlyphHost.Children.Add(playIcon);
+        playGlyphHost.Children.Add(pauseIcon);
         var playOverlay = new Border
         {
             Background = Ui.Brush("#000000B3"),
             CornerRadius = new(artRadius),
             IsHitTestVisible = false,
-            Child = playIcon,
+            Child = playGlyphHost,
         };
+        Border? coverActiveOverlay = null;
+        Border? coverActiveEq = null;
+        FontIcon? coverActiveIcon = null;
+        if (compact)
+        {
+            coverActiveEq = new Border
+            {
+                Width = 14,
+                Height = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            coverActiveIcon = new FontIcon
+            {
+                Glyph = "\uE768",
+                FontSize = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+            };
+            var activeHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            activeHost.Children.Add(coverActiveEq);
+            activeHost.Children.Add(coverActiveIcon);
+            coverActiveOverlay = new Border
+            {
+                Background = Ui.Brush("#00000099"),
+                CornerRadius = new(artRadius),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+                Child = activeHost,
+            };
+            AutomationProperties.SetAccessibilityView(coverActiveOverlay, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        }
         var artworkBox = new Grid { Width = 44, Height = 44 };
         artworkBox.Children.Add(CatalogArtworkView(song.Artwork, 44));
+        if (coverActiveOverlay != null) artworkBox.Children.Add(coverActiveOverlay);
         artworkBox.Children.Add(playOverlay);
         var artwork = Ui.Button("", play, "Reproducir " + song.Title);
         artwork.Content = artworkBox;
@@ -704,6 +745,10 @@ public sealed partial class MainWindow
             titleText.Foreground = Ui.Brush(current ? accentHex : Ui.P.Text);
             if (Ui.IsMinimal)
                 titleText.FontWeight = current ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            bool playing = current && model.Playing;
+            playIcon.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+            pauseIcon.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(artwork, (playing ? "Pausar " : "Reproducir ") + song.Title);
             AutomationProperties.SetItemStatus(row, current ? I18n.T("player.nowPlaying") : "");
 
             if (indexText != null && activeIcon != null && activeEq != null)
@@ -730,9 +775,19 @@ public sealed partial class MainWindow
                     MotionUi.UpdateEqualizer(activeEq, useAnimatedEq, model.Playing, accentColor);
                 }
             }
+            if (coverActiveOverlay != null && coverActiveEq != null && coverActiveIcon != null)
+            {
+                bool showActiveCover = current && !showPlay;
+                coverActiveOverlay.Visibility = showActiveCover ? Visibility.Visible : Visibility.Collapsed;
+                bool useEq = showActiveCover && !Ui.IsMinimal && MotionUi.RichMotion;
+                coverActiveIcon.Foreground = Ui.Brush(accentHex);
+                coverActiveIcon.Visibility = showActiveCover && !useEq ? Visibility.Visible : Visibility.Collapsed;
+                coverActiveEq.Visibility = useEq ? Visibility.Visible : Visibility.Collapsed;
+                MotionUi.UpdateEqualizer(coverActiveEq, useEq, model.Playing, accentColor);
+            }
 
             MotionUi.SetOpacity(playOverlay, showPlay ? 1f : 0f, durationMs: instant ? 0 : 140, requireRich: false);
-            MotionUi.SetScale(playIcon, !showPlay ? (MotionUi.RichMotion ? 0.86f : 1f) : artworkHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
+            MotionUi.SetScale(playGlyphHost, !showPlay ? (MotionUi.RichMotion ? 0.86f : 1f) : artworkHovered ? 1.12f : 1f, durationMs: instant ? 0 : 140, requireRich: true);
         }
         PaintRowState(instant: true);
 
@@ -795,6 +850,7 @@ public sealed partial class MainWindow
             model.PropertyChanged -= playbackChanged;
             MotionUi.Changed -= motionChanged;
             if (activeEq != null) MotionUi.UpdateEqualizer(activeEq, false, false, default);
+            if (coverActiveEq != null) MotionUi.UpdateEqualizer(coverActiveEq, false, false, default);
         });
         Ui.OnRelease(artwork, () =>
         {
