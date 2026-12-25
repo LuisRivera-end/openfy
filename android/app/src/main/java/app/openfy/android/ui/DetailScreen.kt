@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -2108,15 +2109,21 @@ private fun AlbumActions(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MinimalPrimaryButton(
-                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
-                enabled = tracks.isNotEmpty(),
-                tinted = true,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Reproducir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.weight(1f)) {
+                // Beside four icon buttons, a narrow phone has no room for the label.
+                val labelled = maxWidth >= 66.dp + 78.dp * LocalDensity.current.fontScale
+                MinimalPrimaryButton(
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
+                    enabled = tracks.isNotEmpty(),
+                    tinted = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = if (labelled) null else "Reproducir", modifier = Modifier.size(20.dp))
+                    if (labelled) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reproducir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             MinimalIconButton(
                 icon = Icons.Default.Shuffle,

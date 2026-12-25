@@ -25,7 +25,7 @@ La página de un álbum de YouTube Music tiene **Guardar en tu biblioteca**, que
 
 Limitaciones: la lista guardada no se actualiza sola si el álbum cambia en YouTube Music, y la importación de Spotify sigue omitiendo los álbumes guardados.
 
-En Android, los álbumes de YouTube muestran **Aleatorio** solo como icono para que las acciones quepan en teléfonos estrechos; Minimal no cambia.
+En Android, los álbumes de YouTube muestran **Aleatorio** solo como icono para que las acciones quepan en teléfonos estrechos. En Minimal es **Reproducir** el que pasa a icono cuando su texto no cabe.
 
 ## Validación
 
