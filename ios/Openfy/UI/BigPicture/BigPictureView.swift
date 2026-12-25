@@ -63,6 +63,7 @@ struct BigPictureView: View {
     @State private var showOptionsMenu = false
     @State private var menuPage: MenuPage = .main
     @State private var pendingSheetAction: PendingSheetAction?
+    @State private var downloadRemoval: String?
     @State private var playlistTarget: SongActionTarget?
     @State private var shareTarget: BigPictureShareItem?
     @State private var showEqualizer = false
@@ -80,6 +81,7 @@ struct BigPictureView: View {
 
     private enum PendingSheetAction {
         case addToPlaylist(SongActionTarget)
+        case removeDownload(String)
         case equalizer
         case share(URL)
         case airPlay
@@ -116,6 +118,7 @@ struct BigPictureView: View {
 
     private var hasPresentedOverlay: Bool {
         showQueueSheet || showOptionsMenu || playlistTarget != nil || shareTarget != nil || showEqualizer
+            || downloadRemoval != nil
     }
 
     private var effectiveIdle: Bool {
@@ -166,6 +169,8 @@ struct BigPictureView: View {
             }
         }
         .statusBarHidden(true)
+        .noticeOverlay(edge: .top, inset: 64)
+        .confirmsDownloadRemoval($downloadRemoval)
         .persistentSystemOverlays(effectiveIdle ? .hidden : .automatic)
         .onAppear {
             if let initialStyle {
@@ -269,6 +274,7 @@ struct BigPictureView: View {
                         }
                     }
                 }
+                .confirmsDownloadRemoval()
                 .environment(\.openfyColors, playerColors)
                 .tint(playerColors.accentText)
                 .presentationDetents([.medium, .large])
@@ -1394,7 +1400,7 @@ struct BigPictureView: View {
                     title: "Reproducir a continuación",
                     systemImage: "text.insert"
                 ) {
-                    playback.playNext([playable])
+                    playback.userPlayNext([playable])
                 }
             )
             items.append(
@@ -1403,7 +1409,7 @@ struct BigPictureView: View {
                     title: "Añadir a la cola",
                     systemImage: "text.append"
                 ) {
-                    playback.addToQueue([playable])
+                    playback.userAddToQueue([playable])
                 }
             )
         }
@@ -1526,34 +1532,37 @@ struct BigPictureView: View {
                 OpenfySheetMenuItem(id: "pause-download", title: "Pausar descarga", systemImage: "pause.circle") {
                     downloads.pause(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                },
+                removeDownloadItem(target, state: state),
             ]
         case .paused:
             return [
                 OpenfySheetMenuItem(id: "resume-download", title: "Reanudar descarga", systemImage: "play.circle") {
                     downloads.resume(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                },
+                removeDownloadItem(target, state: state),
             ]
         case .verifying, .ready:
             return [
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                },
+                removeDownloadItem(target, state: state),
             ]
         case .error:
             return [
                 OpenfySheetMenuItem(id: "retry-download", title: "Reintentar descarga", systemImage: "arrow.clockwise") {
                     downloads.retry(target.songId)
                 },
-                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
-                    downloads.remove(target.songId)
-                },
+                removeDownloadItem(target, state: state),
             ]
+        }
+    }
+
+    private func removeDownloadItem(_ target: SongActionTarget, state: DownloadState?) -> OpenfySheetMenuItem {
+        OpenfySheetMenuItem(
+            id: "remove-download",
+            title: DownloadRemoval.title(for: state),
+            systemImage: "trash",
+            role: .destructive
+        ) {
+            pendingSheetAction = .removeDownload(target.songId)
         }
     }
 
@@ -1647,6 +1656,8 @@ struct BigPictureView: View {
         switch action {
         case let .addToPlaylist(target):
             playlistTarget = target
+        case let .removeDownload(songId):
+            downloadRemoval = songId
         case .equalizer:
             showEqualizer = true
         case let .share(url):

@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Local library screen with Songs, Albums, Artists, and Playlists views, filtering, sorting, and file import.
 struct LibraryView: View {
@@ -49,29 +48,19 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var showNewPlaylistAlert = false
     @State private var newPlaylistName = ""
-    @State private var importSummaryMessage: String?
     @State private var errorMessage: String?
-
-    private static let importableAudioTypes: [UTType] = {
-        var types: [UTType] = [.mp3, .mpeg4Audio]
-        if let aac = UTType("public.aac-audio") ?? UTType(filenameExtension: "aac") {
-            types.append(aac)
-        }
-        if let flac = UTType(filenameExtension: "flac") {
-            types.append(flac)
-        }
-        return types
-    }()
 
     private var hasSearchOrFilters: Bool {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
     }
 
-    private var importSummaryBinding: Binding<Bool> {
-        Binding(
-            get: { importSummaryMessage != nil },
-            set: { if !$0 { importSummaryMessage = nil } }
-        )
+    /// Playlists filter by the songs they contain. The other sections use the whole library.
+    private var filterableSongs: [SongFilterOptions.Song] {
+        guard selectedSection == .playlists else {
+            return library.songs.map(SongFilterOptions.Song.init(record:))
+        }
+        let ids = Set(library.playlists.flatMap(\.entryIds))
+        return ids.compactMap { library.songsById[$0] }.map(SongFilterOptions.Song.init(record:))
     }
 
     private var errorBinding: Binding<Bool> {
@@ -172,16 +161,11 @@ struct LibraryView: View {
             .sheet(isPresented: $isFilterSheetPresented) {
                 LibraryFilterSheet(
                     filters: $filters,
-                    collectionSort: selectedSection == .songs ? nil : $collectionSortOrder
+                    collectionSort: selectedSection == .songs ? nil : $collectionSortOrder,
+                    songs: filterableSongs
                 )
             }
-            .fileImporter(
-                isPresented: $isImporterPresented,
-                allowedContentTypes: Self.importableAudioTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                handleFileImport(result)
-            }
+            .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
             .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
                 TextField("Nombre", text: $newPlaylistName)
                 Button("Guardar") {
@@ -190,14 +174,6 @@ struct LibraryView: View {
                 Button("Cancelar", role: .cancel) {}
             } message: {
                 Text("Escribe un nombre para tu nueva playlist.")
-            }
-            .alert(
-                "Importación completada",
-                isPresented: importSummaryBinding
-            ) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(importSummaryMessage ?? "")
             }
             .alert(
                 "No se pudo completar",
@@ -719,46 +695,6 @@ struct LibraryView: View {
         } catch {
             errorMessage = libraryErrorMessage(error)
         }
-    }
-
-    private func handleFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case let .success(urls):
-            guard !urls.isEmpty else { return }
-            Task {
-                isImporting = true
-                let summary = await library.importFiles(urls)
-                isImporting = false
-                importSummaryMessage = formatImportSummary(summary)
-            }
-        case let .failure(error):
-            errorMessage = libraryErrorMessage(error)
-        }
-    }
-
-    private func formatImportSummary(_ summary: ImportSummary) -> String {
-        var parts: [String] = []
-        if summary.imported == 1 {
-            parts.append("Se importó 1 canción.")
-        } else if summary.imported > 1 {
-            parts.append("Se importaron \(summary.imported) canciones.")
-        } else {
-            parts.append("No se importaron canciones nuevas.")
-        }
-
-        if summary.duplicates == 1 {
-            parts.append("1 duplicada omitida.")
-        } else if summary.duplicates > 1 {
-            parts.append("\(summary.duplicates) duplicadas omitidas.")
-        }
-
-        if summary.failed.count == 1 {
-            parts.append("1 archivo falló al importar.")
-        } else if summary.failed.count > 1 {
-            parts.append("\(summary.failed.count) archivos fallaron al importar.")
-        }
-
-        return parts.joined(separator: " ")
     }
 }
 

@@ -35,6 +35,7 @@ struct RecognitionSheet: View {
                 }
             }
         }
+        .noticeOverlay()
         .foregroundStyle(colors.text)
         .tint(colors.accentText)
         .sheet(item: $playlist) { AddToPlaylistSheet(target: $0) }

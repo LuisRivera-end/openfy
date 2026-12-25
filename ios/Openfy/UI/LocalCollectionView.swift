@@ -160,7 +160,7 @@ struct LocalCollectionView: View {
         ))
         .remembersFilters($filterState, stats: $filterStats, key: "\(kind):\(LibraryQuery.artistKey(title)):\(LibraryQuery.artistKey(albumArtist ?? ""))")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(state: $filterState, songs: songs.map(SongFilterOptions.Song.init(record:)))
                 .environment(\.openfyColors, active)
                 .environment(\.colorScheme, isTintedAlbum ? .dark : (colors.isDark ? .dark : .light))
         }
@@ -225,7 +225,7 @@ struct LocalCollectionView: View {
                 title: "Reproducir a continuación",
                 systemImage: "text.insert"
             ) {
-                playback.playNext(tracks)
+                playback.userPlayNext(tracks)
             })
 
             items.append(OpenfySheetMenuItem(
@@ -233,7 +233,7 @@ struct LocalCollectionView: View {
                 title: "Añadir a la cola",
                 systemImage: "text.append"
             ) {
-                playback.addToQueue(tracks)
+                playback.userAddToQueue(tracks)
             })
         }
 

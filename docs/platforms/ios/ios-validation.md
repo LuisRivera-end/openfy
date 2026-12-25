@@ -89,6 +89,10 @@ Las capturas del simulador de iOS 26 ya están verificadas por el job **«Captur
 3. **Ecualizador sobre `openfy-yt://` y durante AutoMix:** aplicar bandas y preajustes del ecualizador de 10 bandas (y «Ajustar volumen») mientras suena audio en streaming por `openfy-yt://` y durante una transición de AutoMix, confirmando que el audio no se corta ni distorsiona.
 4. **Cristal en iOS 27:** aspecto real del material Liquid Glass en Clásico y Glass sobre hardware con iOS 27 (barra de pestañas flotante, pestaña Buscar y accesorio de mini reproductor).
 5. **Arrastre en la cola con pulsación larga:** reordenar canciones en la cola mediante pulsación larga y arrastre, tanto en orden normal como en modo aleatorio.
+6. **Gestos del reproductor:** abrir deslizando hacia arriba el mini reproductor, también con la barra reducida. Arrastrar la portada y la cabecera hacia abajo: debe verse la app detrás, cerrar a partir del umbral y volver a su sitio si se suelta antes. Deslizar la portada a los lados con y sin canción siguiente. Comprobar que la barra de progreso, las letras, la cola, Big Picture y el vídeo conservan sus gestos, y repetir con «Reducir movimiento» y VoiceOver.
+7. **Avisos y vibración:** añadir a la cola y a una playlist desde menús, deslizamientos, reproductor y Big Picture. El aviso no debe tapar los controles ni bloquear toques.
+8. **Descargas:** confirmar la eliminación desde el menú de la canción, el reproductor, Big Picture y Descargas. Cancelar no debe quitar nada.
+9. **Filtros:** elegir artista, álbum y género en Biblioteca y en una colección, con el buscador de la lista.
 
 ## 10. Vídeos musicales en iPhone
 
@@ -127,5 +131,8 @@ Las capturas del simulador de iOS 26 ya están verificadas por el job **«Captur
 | Ecualizador sobre `openfy-yt://` y durante AutoMix | Pendiente |
 | Cristal (Liquid Glass) en iOS 27 en hardware real | Pendiente |
 | Arrastre en la cola con pulsación larga (normal y aleatorio) | Pendiente |
+| Gestos del reproductor y del mini reproductor | Pendiente |
+| Avisos, vibración y confirmación al quitar descargas | Pendiente |
+| Selectores de filtro y flecha de las sugerencias | Pendiente |
 
 Si alguna comprobación falla, registrar pasos exactos, minuto aproximado, si corría en SideStore directo o en LiveContainer, versión de iOS y tipo de red antes de modificar código.

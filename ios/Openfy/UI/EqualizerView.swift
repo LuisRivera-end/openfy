@@ -6,7 +6,6 @@ struct EqualizerView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
     @State private var sheet: EditorSheet?
     @State private var draft = ""
     @State private var errorText: String?
@@ -24,26 +23,8 @@ struct EqualizerView: View {
         }
     }
 
-    private let standalone: Bool
-
-    init(standalone: Bool = false) {
-        self.standalone = standalone
-    }
-
     var body: some View {
-        Group {
-            if standalone {
-                NavigationStack {
-                    editor.toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cerrar") { dismiss() }
-                        }
-                    }
-                }
-            } else {
-                editor
-            }
-        }
+        editor
         .tint(colors.accentText)
         .transaction { if reduceMotion { $0.animation = nil } }
     }

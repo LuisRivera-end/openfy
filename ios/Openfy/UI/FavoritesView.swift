@@ -150,7 +150,7 @@ struct FavoritesView: View {
         }
         .remembersFilters($filterState, stats: $filterStats, key: "favorites")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(state: $filterState, songs: library.favorites.map(SongFilterOptions.Song.init(record:)))
                 .environment(\.openfyColors, active)
                 .environment(\.colorScheme, active.isDark ? .dark : .light)
         }
@@ -240,7 +240,7 @@ struct FavoritesView: View {
                 systemImage: "text.insert"
             ) {
                 recents.record(.favorites)
-                playback.playNext(tracks)
+                playback.userPlayNext(tracks)
             })
 
             items.append(OpenfySheetMenuItem(
@@ -249,7 +249,7 @@ struct FavoritesView: View {
                 systemImage: "text.append"
             ) {
                 recents.record(.favorites)
-                playback.addToQueue(tracks)
+                playback.userAddToQueue(tracks)
             })
         }
 

@@ -183,23 +183,7 @@ struct MostPlayedView: View {
 
         SongList {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                CollectionHeader(
-                    artwork: headerArtwork,
-                    title: "Más reproducidas",
-                    meta: headerMeta,
-                    appearance: .standard,
-                    isPlaying: isRankingPlaying,
-                    canPlay: !visibleSongs.isEmpty,
-                    downloadState: downloadState,
-                    searchText: $filterState.query,
-                    hasActiveFilters: selectedFacet == .songs && filterState.hasActiveFilters,
-                    filteredCount: activeFilteredCount,
-                    onPlay: { if isRankingPlaying { playback.pause() } else { playVisible(startingAt: 0) } },
-                    onShuffle: { playShuffled() },
-                    onDownload: { requestDownloadAll() },
-                    onMore: !visibleSongs.isEmpty ? { showOptionsSheet = true } : nil,
-                    onFilter: selectedFacet == .songs ? { showFilterSheet = true } : nil
-                )
+                compactHeader
 
                 periodPicker
 
@@ -208,6 +192,8 @@ struct MostPlayedView: View {
                 summaryCard
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("openfy.ranking.loaded.\(loadedPeriod?.rawValue ?? "pending")")
+
+                rankingActions(canPlay: !visibleSongs.isEmpty)
 
                 facetAndSortControls
             }
@@ -266,7 +252,10 @@ struct MostPlayedView: View {
         }
         .remembersFilters($filterState, stats: $filterStats, key: "most-played")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(
+                state: $filterState,
+                songs: ranking.songs.map { SongFilterOptions.Song(record: $0.song) }
+            )
                 .environment(\.openfyColors, colors)
         }
         .openfySheetMenu(
@@ -305,6 +294,71 @@ struct MostPlayedView: View {
         }
     }
 
+    // MARK: - Header
+
+    /// Title and a small mosaic side by side, so the ranking starts on the first screen.
+    private var compactHeader: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Más reproducidas")
+                    .openfyFont(.headlineMedium)
+                    .foregroundStyle(colors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(headerMeta)
+                    .openfyFont(.bodyMedium)
+                    .foregroundStyle(colors.secondaryForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            OpenfyArtwork(kind: headerArtwork, resolutionSize: 64, cornerRadius: colors.radii.art)
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, OpenfyLayout.gutter)
+        .padding(.top, Theme.Spacing.xs)
+    }
+
+    private func rankingActions(canPlay: Bool) -> some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.xs) {
+                IconCircleButton(
+                    systemImage: "shuffle", accessibilityLabel: "Aleatorio", style: .subtle, size: 42
+                ) {
+                    playShuffled()
+                }
+                .disabled(!canPlay)
+
+                CollectionDownloadButton(state: downloadState) { requestDownloadAll() }
+
+                if canPlay {
+                    IconCircleButton(
+                        systemImage: "ellipsis", accessibilityLabel: "Opciones de la colección",
+                        style: .subtle, size: 42
+                    ) {
+                        showOptionsSheet = true
+                    }
+                }
+
+                Spacer(minLength: Theme.Spacing.sm)
+
+                PlayCircleButton(isPlaying: isRankingPlaying, size: 48) {
+                    if isRankingPlaying { playback.pause() } else { playVisible(startingAt: 0) }
+                }
+                .disabled(!canPlay)
+            }
+
+            CollectionSearchField(
+                text: $filterState.query,
+                hasActiveFilters: selectedFacet == .songs && filterState.hasActiveFilters,
+                filteredCount: activeFilteredCount,
+                onFilter: selectedFacet == .songs ? { showFilterSheet = true } : nil
+            )
+        }
+        .padding(.horizontal, OpenfyLayout.gutter)
+    }
+
     // MARK: - Options Menu
 
     private var rankingMenuItems: [OpenfySheetMenuItem] {
@@ -317,7 +371,7 @@ struct MostPlayedView: View {
                 title: "Reproducir a continuación",
                 systemImage: "text.insert"
             ) {
-                playback.playNext(tracks)
+                playback.userPlayNext(tracks)
             })
 
             items.append(OpenfySheetMenuItem(
@@ -325,7 +379,7 @@ struct MostPlayedView: View {
                 title: "Añadir a la cola",
                 systemImage: "text.append"
             ) {
-                playback.addToQueue(tracks)
+                playback.userAddToQueue(tracks)
             })
         }
 
@@ -624,7 +678,7 @@ struct MostPlayedView: View {
                         .accessibilityHidden(true)
                     statColumn(value: playsText, label: "reproducciones")
                 }
-                .padding(.vertical, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.sm)
                 OpenfyDivider()
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -639,7 +693,7 @@ struct MostPlayedView: View {
 
                 statColumn(value: playsText, label: "reproducciones")
             }
-            .padding(.vertical, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
             .padding(.horizontal, Theme.Spacing.sm)
             .openfySurface(.surface, cornerRadius: colors.radii.card)
             .padding(.horizontal, Theme.Spacing.md)
@@ -895,7 +949,7 @@ struct MostPlayedView: View {
         .accessibilityHint("Reproduce desde esta canción")
         .accessibilityAction(named: "A la cola") {
             if let track = item.song.track {
-                playback.addToQueue([track])
+                playback.userAddToQueue([track])
             }
         }
         .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
@@ -914,7 +968,7 @@ struct MostPlayedView: View {
         }
         .modifier(SongSwipeActions(
             canEnqueue: item.song.track != nil, isFavorite: isFavorite,
-            onEnqueue: { if let track = item.song.track { playback.addToQueue([track]) } },
+            onEnqueue: { if let track = item.song.track { playback.userAddToQueue([track]) } },
             onToggleFavorite: {
                 do { try library.toggleFavorite(id: item.song.id) }
                 catch { errorMessage = libraryErrorMessage(error) }
