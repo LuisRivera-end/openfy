@@ -123,7 +123,7 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
-            -skip-testing:OpenfyTests/MixGridTests \
+            -skip-testing:OpenfyTests/MixGridTests -skip-testing:OpenfyTests/MixScanTests \
             CODE_SIGNING_ALLOWED=NO -quiet
       - name: Resumen de las pruebas
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
@@ -138,7 +138,7 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-optimized -resultBundlePath ios/build/MixGrid.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
-            -only-testing:OpenfyTests/MixGridTests \
+            -only-testing:OpenfyTests/MixGridTests -only-testing:OpenfyTests/MixScanTests \
             SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO \
             > ios/build/mix-grid.log 2>&1 || { grep -E "error:|Test [Cc]ase" ios/build/mix-grid.log || tail -50 ios/build/mix-grid.log; exit 1; }
           grep -E "Test [Cc]ase.*passed" ios/build/mix-grid.log
