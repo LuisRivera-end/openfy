@@ -147,9 +147,9 @@ final class MixPlaybackTests: XCTestCase {
     // MARK: - Overlap scheduling & preload timing
 
     func testPreloadWaitsUntilPreloadLeadWindowAndBeginsAtOutgoingStart() {
-        // 200 s track, manual 6 s crossfade -> outgoingStartSec = 194 s, preloadLeadSec = 15 s.
-        // Preload window begins at 194 - (15 + 2) = 177 s.
-        let tooEarly = makeSnapshot(positionSec: 170.0)
+        // 200 s track, manual 6 s crossfade -> outgoingStartSec = 194 s. Without analysis the next song is
+        // ready 35 s before the end: preloadLeadSec = 29 s, so the window begins at 194 - (29 + 2) = 163 s.
+        let tooEarly = makeSnapshot(positionSec: 162.0)
         XCTAssertEqual(MixTransitionEvaluator.evaluate(tooEarly), .none)
 
         let inPreloadWindow = makeSnapshot(positionSec: 180.0)
