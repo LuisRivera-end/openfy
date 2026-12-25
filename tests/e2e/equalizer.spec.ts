@@ -16,7 +16,6 @@ async function saveName(page: Page, name: string) { const dialog = await saveDia
 test('section, switch, preset, keyboard, reset and persistence', async ({ page }, info) => {
   await open(page)
   await expect(page.getByRole('heading', { level: 1, name: 'Ecualizador', exact: true })).toBeVisible()
-  await expect(section(page).getByRole('heading', { level: 2, name: 'Ecualizador', exact: true })).toBeVisible()
   await expect(toggle(page)).not.toBeChecked()
   await expect(bands(page).first()).toHaveAccessibleDescription(/Desactivado/i)
   await toggle(page).press('Space')

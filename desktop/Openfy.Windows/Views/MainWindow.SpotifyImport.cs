@@ -29,9 +29,12 @@ public sealed partial class MainWindow
 
     private void BuildSpotifyImportSettings()
     {
+        var intro = Ui.Muted(I18n.T("spotifyImport.intro"), 13);
+        intro.LineHeight = 20;
+        intro.Margin = new(0, 0, 0, 14);
+        catalog.Children.Add(intro);
         var section = SettingsSection();
         var host = new StackPanel { Spacing = 0 };
-        section.Children.Add(Ui.Muted(I18n.T("spotifyImport.intro"), 13));
         section.Children.Add(host);
         spotifyHost = host;
         spotifyConfirmingCancel = false;

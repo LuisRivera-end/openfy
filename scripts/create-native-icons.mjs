@@ -2,20 +2,101 @@
 import { writeFile, copyFile } from 'node:fs/promises'
 // Transport glyphs are Openfy's own solid shapes, shared with app/components/OIcon.vue.
 import transport from '../shared/transport-icons.json' with { type: 'json' }
-const icons = { home:'house', search:'search', library:'library', heart:'heart', download:'download', settings:'settings', plus:'plus', play:'play', pause:'pause', next:'skip-forward', previous:'skip-back', shuffle:'shuffle', repeat:'repeat', repeatOne:'repeat-1', volume:'volume-2', queue:'list-music', expand:'maximize-2', down:'chevron-down', back:'chevron-left', forward:'chevron-right', close:'x', check:'check', more:'ellipsis', disc:'disc-3', music:'eighth-note', online:'wifi', offline:'wifi-off', refresh:'refresh-cw', trash:'trash', headphones:'headphones', folder:'folder-plus', upload:'upload', arrow:'arrow-right', lyrics:'mic-vocal', mini:'picture-in-picture-2', widget:'panels-top-left', lock:'lock-keyhole', unlock:'lock-keyhole-open' }
-function path([type,a]) {
-  if(type==='path') return a.d
-  if(type==='line') return `M${a.x1} ${a.y1}L${a.x2} ${a.y2}`
-  if(type==='circle') { const x=+a.cx,y=+a.cy,r=+a.r; return `M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0` }
-  if(type==='rect') { const x=+(a.x??0),y=+(a.y??0),w=+a.width,h=+a.height,r=+(a.rx??0); return r ? `M${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x+r}Q${x} ${y+h} ${x} ${y+h-r}V${y+r}Q${x} ${y} ${x+r} ${y}Z` : `M${x} ${y}h${w}v${h}h${-w}Z` }
-  if(type==='polyline'||type==='polygon') return 'M'+a.points.trim().split(/\s+/).join('L')+(type==='polygon'?'Z':'')
+
+// Custom stroked glyphs that require explicit path strings (kept in sync with app/components/OIcon.vue
+// and spaced for the XAML path parser where needed).
+const customStroked = {
+  shuffleSmart: [
+    'm18 14 4 4-4 4',
+    'm18 2 4 4-4 4',
+    'M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22',
+    'M2 6h1.972a4 4 0 0 1 3.6 2.2',
+    'M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45',
+    'M10 1.2 L10.9 3.1 L12.8 4 L10.9 4.9 L10 6.8 L9.1 4.9 L7.2 4 L9.1 3.1 Z',
+  ],
+  scenes: [
+    'M9.937 15.5 A2 2 0 0 0 8.5 14.063 L2.365 12.481 A0.5 0.5 0 0 1 2.365 11.519 L8.5 9.936 A2 2 0 0 0 9.937 8.5 L11.519 2.365 A0.5 0.5 0 0 1 12.482 2.365 L14.063 8.5 A2 2 0 0 0 15.5 9.937 L21.635 11.518 A0.5 0.5 0 0 1 21.635 12.482 L15.5 14.063 A2 2 0 0 0 14.063 15.5 L12.481 21.635 A0.5 0.5 0 0 1 11.518 21.635 Z',
+    'M20 3 V7',
+    'M22 5 H18',
+    'M4 17 V19',
+    'M5 18 H3',
+  ],
+}
+
+const icons = {
+  home: 'house',
+  search: 'search',
+  library: 'library',
+  heart: 'heart',
+  download: 'download',
+  settings: 'settings',
+  plus: 'plus',
+  play: 'play',
+  pause: 'pause',
+  next: 'skip-forward',
+  previous: 'skip-back',
+  shuffle: 'shuffle',
+  shuffleSmart: 'shuffle',
+  repeat: 'repeat',
+  repeatOne: 'repeat-1',
+  volume: 'volume-2',
+  volumeMute: 'volume-x',
+  queue: 'list-music',
+  expand: 'maximize-2',
+  down: 'chevron-down',
+  back: 'chevron-left',
+  forward: 'chevron-right',
+  close: 'x',
+  check: 'check',
+  clock: 'clock',
+  more: 'ellipsis',
+  disc: 'disc-3',
+  music: 'eighth-note',
+  online: 'wifi',
+  offline: 'wifi-off',
+  refresh: 'refresh-cw',
+  trash: 'trash',
+  headphones: 'headphones',
+  folder: 'folder-plus',
+  upload: 'upload',
+  arrow: 'arrow-right',
+  lyrics: 'mic-vocal',
+  scenes: 'sparkles',
+  mini: 'picture-in-picture-2',
+  widget: 'panels-top-left',
+  lock: 'lock-keyhole',
+  unlock: 'lock-keyhole-open',
+  downloaded: 'circle-arrow-down',
+  info: 'info',
+  palette: 'palette',
+  fileMusic: 'file-music',
+  monitorPlay: 'monitor-play',
+  sliders: 'sliders-horizontal',
+  waveform: 'audio-waveform',
+  keyboard: 'keyboard',
+  monitor: 'monitor',
+  hardDrive: 'hard-drive',
+  mail: 'mail',
+  smartphone: 'smartphone',
+  sun: 'sun',
+  moon: 'moon',
+}
+
+function path([type, a]) {
+  if (type === 'path') return a.d
+  if (type === 'line') return `M${a.x1} ${a.y1}L${a.x2} ${a.y2}`
+  if (type === 'circle') { const x = +a.cx, y = +a.cy, r = +a.r; return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0` }
+  if (type === 'rect') { const x = +(a.x ?? 0), y = +(a.y ?? 0), w = +a.width, h = +a.height, r = +(a.rx ?? 0); return r ? `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z` : `M${x} ${y}h${w}v${h}h${-w}Z` }
+  if (type === 'polyline' || type === 'polygon') return 'M' + a.points.trim().split(/\s+/).join('L') + (type === 'polygon' ? 'Z' : '')
   throw new Error(`Unsupported Lucide geometry: ${type}`)
 }
-icons.downloaded = 'circle-arrow-down'
-const lines=[]
-for(const [name,file] of Object.entries(icons)) {
-  const paths = transport[name] ?? (await import(`../node_modules/@lucide/vue/dist/esm/icons/${file}.mjs`)).__iconData.node.map(path)
-  lines.push(`        ["${name}"] = [${paths.map(d=>JSON.stringify(d)).join(', ')}],`)
+
+const lines = []
+for (const [name, file] of Object.entries(icons)) {
+  const paths = transport[name]
+    ?? customStroked[name]
+    ?? (await import(`../node_modules/@lucide/vue/dist/esm/icons/${file}.mjs`)).__iconData.node.map(path)
+  lines.push(`        ["${name}"] = [${paths.map(d => JSON.stringify(d)).join(', ')}],`)
 }
-await writeFile(new URL('../desktop/Openfy.Windows/Views/Ui.Icons.cs',import.meta.url), `// Generated by scripts/create-native-icons.mjs from Lucide (ISC) and shared/transport-icons.json.\nnamespace Openfy.Windows.Views;\n\npublic static partial class Ui\n{\n    private static readonly HashSet<string> SolidIcons = [${Object.keys(transport).map(n=>JSON.stringify(n)).join(', ')}];\n    private static readonly Dictionary<string, string[]> IconPaths = new()\n    {\n${lines.join('\n')}\n    };\n}\n`)
-await copyFile(new URL('../node_modules/@lucide/vue/LICENSE',import.meta.url), new URL('../desktop/licenses/Lucide-LICENSE.txt',import.meta.url))
+await writeFile(new URL('../desktop/Openfy.Windows/Views/Ui.Icons.cs', import.meta.url), `// Generated by scripts/create-native-icons.mjs from Lucide (ISC) and shared/transport-icons.json.\nnamespace Openfy.Windows.Views;\n\npublic static partial class Ui\n{\n    private static readonly HashSet<string> SolidIcons = [${Object.keys(transport).map(n => JSON.stringify(n)).join(', ')}];\n    private static readonly Dictionary<string, string[]> IconPaths = new()\n    {\n${lines.join('\n')}\n    };\n}\n`)
+await copyFile(new URL('../node_modules/@lucide/vue/LICENSE', import.meta.url), new URL('../desktop/licenses/Lucide-LICENSE.txt', import.meta.url))

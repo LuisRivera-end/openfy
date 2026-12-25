@@ -124,11 +124,11 @@ test.describe('Big Picture «Escenas»', () => {
 
   test('persists the style chosen in settings', async ({ page }) => {
     await page.goto('/settings/playback')
-    const select = page.getByRole('combobox', { name: 'Estilo de Big Picture' })
-    await expect(select).toHaveValue('classic')
-    await select.selectOption('scenes')
+    const group = page.getByRole('radiogroup', { name: 'Estilo de Big Picture' })
+    await expect(group.locator('[data-value="classic"]')).toHaveAttribute('aria-checked', 'true')
+    await group.locator('[data-value="scenes"]').click()
     await page.reload()
-    await expect(page.getByRole('combobox', { name: 'Estilo de Big Picture' })).toHaveValue('scenes')
+    await expect(page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]')).toHaveAttribute('aria-checked', 'true')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-style'))).toBe('scenes')
   })
 

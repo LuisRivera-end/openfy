@@ -24,79 +24,36 @@ public sealed partial class MainWindow
 
     private void TransitionsSettings()
     {
-        var section = transitionsSection = SettingsSection(I18n.T("settings.equalizer.transitions.title"));
-        var description = Ui.Muted(I18n.T("settings.equalizer.transitions.description"), 12);
-        description.Margin = new(0, 0, 0, 8);
-        section.Children.Add(description);
+        var description = Ui.Muted(I18n.T("settings.equalizer.transitions.description"), 13);
+        description.LineHeight = 20;
+        description.Margin = new(0, 0, 0, 14);
+        catalog.Children.Add(description);
 
         bool syncing = false;
-        var strongTextBrush = Ui.Brush(Ui.P.Text);
         var accentBrush = Ui.Brush(Ui.P.Accent);
+        var mutedBrush = Ui.Brush(Ui.P.TextMuted);
 
-        static FrameworkElement TransitionRow(string title, string? detailText, FrameworkElement action, bool bottomBorder)
-        {
-            var row = new Grid
+        // 1. Mix mode card (pill chips matching Android & Web)
+        var modeCard = transitionsSection = SettingsSection();
+        var (modeRow, updateModeChips) = SettingsChoiceRow(
+            I18n.T("settings.equalizer.transitions.mode"),
+            null,
+            [
+                ("off", I18n.T("settings.equalizer.transitions.off"), "off"),
+                ("crossfade", I18n.T("settings.equalizer.transitions.crossfade"), "crossfade"),
+                ("automix", I18n.T("settings.equalizer.transitions.automix"), "automix"),
+            ],
+            MixAnalysis.SanitizeTransitionMode(model.TransitionMode),
+            chosenMode =>
             {
-                Padding = new(0, 17, 0, 17),
-                ColumnSpacing = 26,
-                RowSpacing = 14,
-                BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)),
-                BorderThickness = new(0, 0, 0, bottomBorder ? 1 : 0)
-            };
-            row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            row.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                if (syncing || chosenMode == model.TransitionMode) return;
+                model.SetTransitionMode(chosenMode);
+            },
+            automationPrefix: "transitions-mode");
+        modeCard.Children.Add(modeRow);
 
-            var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(Ui.Text(title, 13, true));
-            if (!string.IsNullOrWhiteSpace(detailText))
-            {
-                var detail = Ui.Muted(detailText, 12);
-                detail.LineHeight = 21;
-                detail.MaxWidth = 450;
-                detail.HorizontalAlignment = HorizontalAlignment.Left;
-                text.Children.Add(detail);
-            }
-            row.Children.Add(text);
-
-            action.VerticalAlignment = VerticalAlignment.Center;
-            action.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(action, 1);
-            row.Children.Add(action);
-
-            SizeChangedEventHandler resize = (_, args) =>
-            {
-                bool narrow = args.NewSize.Width < 530;
-                Grid.SetColumn(action, narrow ? 0 : 1);
-                Grid.SetRow(action, narrow ? 1 : 0);
-                Grid.SetColumnSpan(text, narrow ? 2 : 1);
-                action.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            };
-            row.SizeChanged += resize;
-            Ui.OnRelease(row, () => row.SizeChanged -= resize);
-            return row;
-        }
-
-        // 1. Mix mode dropdown
-        var transitionModeCombo = new ComboBox { MinWidth = 220 };
-        transitionModeCombo.Items.Add(new ComboBoxItem { Tag = "off", Content = I18n.T("settings.equalizer.transitions.off") });
-        transitionModeCombo.Items.Add(new ComboBoxItem { Tag = "crossfade", Content = I18n.T("settings.equalizer.transitions.crossfade") });
-        transitionModeCombo.Items.Add(new ComboBoxItem { Tag = "automix", Content = I18n.T("settings.equalizer.transitions.automix") });
-        if (Ui.IsClay) { transitionModeCombo.CornerRadius = new(14); ClayVisuals.StyleFocus(transitionModeCombo); }
-        AutomationProperties.SetName(transitionModeCombo, I18n.T("settings.equalizer.transitions.mode"));
-        SelectionChangedEventHandler transitionModeChanged = (_, _) =>
-        {
-            if (syncing) return;
-            if (transitionModeCombo.SelectedItem is not ComboBoxItem { Tag: string chosenMode }) return;
-            if (chosenMode == model.TransitionMode) return;
-            model.SetTransitionMode(chosenMode);
-        };
-        transitionModeCombo.SelectionChanged += transitionModeChanged;
-        Ui.OnRelease(transitionModeCombo, () => transitionModeCombo.SelectionChanged -= transitionModeChanged);
-        section.Children.Add(TransitionRow(I18n.T("settings.equalizer.transitions.mode"), null, transitionModeCombo, bottomBorder: true));
-
-        // 2. Smart duration toggle
+        // 2. Smart duration card
+        var smartCard = SettingsSection();
         var smartToggle = new ToggleSwitch { IsOn = model.SmartDuration, OffContent = "", OnContent = "", MinWidth = 48 };
         AutomationProperties.SetName(smartToggle, I18n.T("settings.equalizer.transitions.smartDuration"));
         RoutedEventHandler smartToggled = (_, _) =>
@@ -106,26 +63,14 @@ public sealed partial class MainWindow
         };
         smartToggle.Toggled += smartToggled;
         Ui.OnRelease(smartToggle, () => smartToggle.Toggled -= smartToggled);
-        var smartRow = TransitionRow(
+        var smartRow = SettingRow(
             I18n.T("settings.equalizer.transitions.smartDuration"),
             I18n.T("settings.equalizer.transitions.smartDurationDesc"),
-            smartToggle,
-            bottomBorder: true);
-        section.Children.Add(smartRow);
+            smartToggle);
+        smartCard.Children.Add(smartRow);
 
-        // Streaming analysis on metered connections
-        var meteredToggle = new ToggleSwitch { IsOn = model.Settings.MixAnalyzeOnMetered, OffContent = "", OnContent = "", MinWidth = 48 };
-        AutomationProperties.SetName(meteredToggle, I18n.T("settings.equalizer.transitions.analyzeMetered"));
-        RoutedEventHandler meteredToggled = (_, _) => { if (!syncing) model.SetMixAnalyzeOnMetered(meteredToggle.IsOn); };
-        meteredToggle.Toggled += meteredToggled;
-        Ui.OnRelease(meteredToggle, () => meteredToggle.Toggled -= meteredToggled);
-        section.Children.Add(TransitionRow(
-            I18n.T("settings.equalizer.transitions.analyzeMetered"),
-            I18n.T("settings.equalizer.transitions.analyzeMeteredDesc"),
-            meteredToggle,
-            bottomBorder: true));
-
-        // 3. Manual duration slider (disabled & dimmed while Smart duration is active or transitions are off)
+        // 3. Manual duration card (title + tabular readout, full-width slider, scale labels 2 s / 6 s / 12 s)
+        var manualCard = SettingsSection();
         var crossfadeTrackRail = new Border
         {
             Height = 3,
@@ -158,7 +103,7 @@ public sealed partial class MainWindow
             SmallChange = 0.5,
             LargeChange = 2.0,
             TickPlacement = TickPlacement.None,
-            Width = 220,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             MinHeight = 44,
             VerticalAlignment = VerticalAlignment.Center,
             IsThumbToolTipEnabled = false,
@@ -167,7 +112,7 @@ public sealed partial class MainWindow
         ApplyEqualizerFocus(crossfadeSlider);
         AutomationProperties.SetName(crossfadeSlider, I18n.T("settings.equalizer.transitions.manualDuration"));
 
-        var crossfadeHost = new Grid { Width = 220, VerticalAlignment = VerticalAlignment.Center };
+        var crossfadeHost = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
         crossfadeHost.Children.Add(crossfadeTrackRail);
         crossfadeHost.Children.Add(crossfadeFill);
         crossfadeHost.Children.Add(crossfadeSlider);
@@ -177,8 +122,7 @@ public sealed partial class MainWindow
             FontSize = 13,
             FontFamily = Ui.FontForSize(13),
             FontWeight = FontWeights.SemiBold,
-            Foreground = strongTextBrush,
-            MinWidth = 76,
+            Foreground = accentBrush,
             TextAlignment = TextAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.NoWrap,
@@ -186,22 +130,54 @@ public sealed partial class MainWindow
         };
         Typography.SetNumeralAlignment(crossfadeValue, FontNumeralAlignment.Tabular);
 
+        var manualHeader = new Grid { ColumnSpacing = 12 };
+        manualHeader.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        manualHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        manualHeader.Children.Add(Ui.Text(I18n.T("settings.equalizer.transitions.manualDuration"), 14, true));
+        Grid.SetColumn(crossfadeValue, 1);
+        manualHeader.Children.Add(crossfadeValue);
+
+        var scaleRow = new Grid();
+        scaleRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        scaleRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        scaleRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        var minScale = Ui.Muted(FormatCrossfadeDuration(MixAnalysis.MinCrossfadeSeconds), 11);
+        var defaultScale = Ui.Muted(FormatCrossfadeDuration(MixAnalysis.DefaultCrossfadeSeconds), 11);
+        defaultScale.HorizontalAlignment = HorizontalAlignment.Center;
+        var maxScale = Ui.Muted(FormatCrossfadeDuration(MixAnalysis.MaxCrossfadeSeconds), 11);
+        maxScale.HorizontalAlignment = HorizontalAlignment.Right;
+        Typography.SetNumeralAlignment(minScale, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(defaultScale, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(maxScale, FontNumeralAlignment.Tabular);
+        scaleRow.Children.Add(minScale);
+        Grid.SetColumn(defaultScale, 1);
+        scaleRow.Children.Add(defaultScale);
+        Grid.SetColumn(maxScale, 2);
+        scaleRow.Children.Add(maxScale);
+
+        var crossfadeRow = new StackPanel { Spacing = 6, Padding = new(0, 4, 0, 4) };
+        crossfadeRow.Children.Add(manualHeader);
+        crossfadeRow.Children.Add(crossfadeHost);
+        crossfadeRow.Children.Add(scaleRow);
+        manualCard.Children.Add(crossfadeRow);
+
         void UpdateCrossfadeVisuals(double seconds)
         {
             double clean = MixAnalysis.SanitizeCrossfadeSeconds(seconds);
             bool transitionsActive = MixAnalysis.SanitizeTransitionMode(model.TransitionMode) != "off";
             bool smart = model.SmartDuration;
-            string readout = smart
+            string readout = smart && transitionsActive
                 ? I18n.T("settings.equalizer.transitions.autoReadout")
                 : FormatCrossfadeDuration(clean);
             crossfadeValue.Text = readout;
+            crossfadeValue.Foreground = transitionsActive && !smart ? accentBrush : mutedBrush;
             string status = transitionsActive
                 ? readout
                 : readout + ", " + I18n.T("settings.equalizer.transitions.off");
             AutomationProperties.SetItemStatus(crossfadeSlider, status);
             AutomationProperties.SetHelpText(crossfadeSlider, status);
 
-            double trackWidth = crossfadeHost.ActualWidth > 0 ? crossfadeHost.ActualWidth : crossfadeHost.Width;
+            double trackWidth = crossfadeHost.ActualWidth;
             double usable = Math.Max(0, trackWidth - EqThumbSize);
             double fraction = Math.Clamp(
                 (clean - MixAnalysis.MinCrossfadeSeconds) / (MixAnalysis.MaxCrossfadeSeconds - MixAnalysis.MinCrossfadeSeconds),
@@ -266,22 +242,31 @@ public sealed partial class MainWindow
             crossfadeHost.SizeChanged -= crossfadeSized;
         });
 
-        var crossfadeControl = Ui.Row(crossfadeHost, crossfadeValue);
-        crossfadeControl.Spacing = 12;
-        var crossfadeRow = TransitionRow(I18n.T("settings.equalizer.transitions.manualDuration"), null, crossfadeControl, bottomBorder: false);
-        section.Children.Add(crossfadeRow);
+        // 4. Streaming analysis on metered connections card
+        var meteredCard = SettingsSection();
+        var meteredToggle = new ToggleSwitch { IsOn = model.Settings.MixAnalyzeOnMetered, OffContent = "", OnContent = "", MinWidth = 48 };
+        AutomationProperties.SetName(meteredToggle, I18n.T("settings.equalizer.transitions.analyzeMetered"));
+        RoutedEventHandler meteredToggled = (_, _) => { if (!syncing) model.SetMixAnalyzeOnMetered(meteredToggle.IsOn); };
+        meteredToggle.Toggled += meteredToggled;
+        Ui.OnRelease(meteredToggle, () => meteredToggle.Toggled -= meteredToggled);
+        var meteredRow = SettingRow(
+            I18n.T("settings.equalizer.transitions.analyzeMetered"),
+            I18n.T("settings.equalizer.transitions.analyzeMeteredDesc"),
+            meteredToggle);
+        meteredCard.Children.Add(meteredRow);
 
         var automixHint = Ui.Muted(I18n.T("settings.equalizer.transitions.automixDesc"), 12);
         automixHint.LineHeight = 20;
-        automixHint.Margin = new(0, 0, 0, 12);
+        automixHint.Margin = new(4, 0, 4, 14);
         automixHint.Visibility = Visibility.Collapsed;
-        section.Children.Add(automixHint);
+        catalog.Children.Add(automixHint);
 
         bool initialized = false;
-        void DimControls(bool active, bool smart, int durationMs, bool requireRich)
+        void DimControls(bool active, bool smart, bool meteredEnabled, int durationMs, bool requireRich)
         {
             MotionUi.SetOpacity(smartRow, active ? 1f : 0.5f, durationMs, requireRich);
             MotionUi.SetOpacity(crossfadeRow, active && !smart ? 1f : 0.5f, durationMs, requireRich);
+            MotionUi.SetOpacity(meteredRow, meteredEnabled ? 1f : 0.5f, durationMs, requireRich);
         }
 
         void SyncFromModel()
@@ -291,15 +276,14 @@ public sealed partial class MainWindow
             try
             {
                 string transitionMode = MixAnalysis.SanitizeTransitionMode(effects.TransitionMode);
-                ComboBoxItem? modeMatch = transitionModeCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is string tag && tag == transitionMode);
-                if (!ReferenceEquals(transitionModeCombo.SelectedItem, modeMatch))
-                    transitionModeCombo.SelectedItem = modeMatch;
+                updateModeChips(transitionMode);
 
                 bool transitionsActive = transitionMode != "off";
                 bool smartDuration = effects.SmartDuration;
+                bool meteredEnabled = transitionMode == "automix" || (transitionsActive && smartDuration);
                 if (smartToggle.IsOn != smartDuration) smartToggle.IsOn = smartDuration;
                 smartToggle.IsEnabled = transitionsActive;
-                meteredToggle.IsEnabled = transitionMode == "automix" || transitionsActive && smartDuration;
+                meteredToggle.IsEnabled = meteredEnabled;
                 AutomationProperties.SetItemStatus(smartToggle, transitionsActive ? "" : I18n.T("settings.equalizer.transitions.off"));
 
                 double fadeSeconds = MixAnalysis.SanitizeCrossfadeSeconds(effects.CrossfadeSeconds);
@@ -307,7 +291,7 @@ public sealed partial class MainWindow
                     crossfadeSlider.Value = fadeSeconds;
                 crossfadeSlider.IsEnabled = transitionsActive && !smartDuration;
                 UpdateCrossfadeVisuals(fadeSeconds);
-                DimControls(transitionsActive, smartDuration, initialized ? 160 : 0, requireRich: true);
+                DimControls(transitionsActive, smartDuration, meteredEnabled, initialized ? 160 : 0, requireRich: true);
                 automixHint.Visibility = transitionMode == "automix" ? Visibility.Visible : Visibility.Collapsed;
                 initialized = true;
             }
@@ -317,16 +301,19 @@ public sealed partial class MainWindow
         Action motionChanged = () => DispatcherQueue.TryEnqueue(() =>
         {
             if (released) return;
-            DimControls(MixAnalysis.SanitizeTransitionMode(model.TransitionMode) != "off", model.SmartDuration, 0, requireRich: false);
+            string transitionMode = MixAnalysis.SanitizeTransitionMode(model.TransitionMode);
+            bool active = transitionMode != "off";
+            bool meteredEnabled = transitionMode == "automix" || (active && model.SmartDuration);
+            DimControls(active, model.SmartDuration, meteredEnabled, 0, requireRich: false);
         });
 
         model.AudioEffectsChanged += SyncFromModel;
         MotionUi.Changed += motionChanged;
-        Ui.OnRelease(section, () =>
+        Ui.OnRelease(modeCard, () =>
         {
             model.AudioEffectsChanged -= SyncFromModel;
             MotionUi.Changed -= motionChanged;
-            if (ReferenceEquals(transitionsSection, section))
+            if (ReferenceEquals(transitionsSection, modeCard))
                 transitionsSection = null;
         });
 

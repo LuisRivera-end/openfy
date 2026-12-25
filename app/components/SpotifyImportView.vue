@@ -74,10 +74,9 @@ async function resolveReview(index: number, videoId: string | null) {
 </script>
 
 <template>
-  <section class="settings-panel spotify-import" aria-labelledby="spotify-import-title">
+  <section class="settings-panel spotify-import" :aria-label="t('spotifyImport.title')">
     <p class="sr-only" aria-live="polite">{{ phaseAnnouncement }}</p>
-    <h2 id="spotify-import-title" ref="heading" tabindex="-1">{{ t('spotifyImport.title') }}</h2>
-    <p class="muted">{{ t('spotifyImport.intro') }}</p>
+    <p ref="heading" tabindex="-1" class="muted">{{ t('spotifyImport.intro') }}</p>
 
     <p v-if="store.error" class="notice error spotify-import-notice" role="alert">
       <span>{{ store.error }}</span>
