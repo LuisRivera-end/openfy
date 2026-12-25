@@ -60,7 +60,7 @@ import coil3.request.allowHardware
 data class LibraryState(val songs: List<Song> = emptyList(),val playlists: List<PlaylistRow> = emptyList(),
     val downloads: List<DownloadRow> = emptyList(),val listening: List<ListeningRow> = emptyList(),val recents: List<RecentContext> = emptyList(),
     internal val ready: Boolean = false,internal val recentSongs: List<Song> = emptyList(),
-    internal val homePlaylists: List<RecentContext> = emptyList())
+    internal val homePlaylists: List<RecentContext> = emptyList(),val savedAlbums: List<SavedAlbum> = emptyList())
 data class PlayerState(val id: String? = null,val playing: Boolean = false,val position: Long = 0,val duration: Long = 0,
     val queue: List<String> = emptyList(),val index: Int = 0,val shuffle: Boolean = false,val repeat: Int = Player.REPEAT_MODE_OFF,
     val context: String? = null,val upcoming: List<Int>? = null,
@@ -238,13 +238,16 @@ private class DiscoveryExclusions(inputs: DiscoveryInputs) {
 class OpenfyViewModel(application: Application) : AndroidViewModel(application) {
     val app=application as OpenfyApplication
     private val dao = app.database.library()
-    private val collections = combine(dao.observeSongs().distinctUntilChanged(), dao.observePlaylists().distinctUntilChanged()) { songs, playlists ->
+    private val savedAlbumRows = dao.observeSavedAlbums().distinctUntilChanged().map { rows ->
+        SavedAlbums.newestFirst(rows).map(::parseSavedAlbum)
+    }
+    private val collections = combine(dao.observeSongs().distinctUntilChanged(), dao.observePlaylists().distinctUntilChanged(), savedAlbumRows) { songs, playlists, savedAlbums ->
         val songMap = songs.associateBy { it.id }
         val homePlaylists = playlists.map { playlist ->
             val first = CollectionRules.entries(playlist.entries).firstOrNull()?.let(songMap::get)
             RecentContext("playlist", playlist.id, playlist.name, artwork = first?.artwork)
         }
-        LibraryState(songs = songs, playlists = playlists, homePlaylists = homePlaylists)
+        LibraryState(songs = songs, playlists = playlists, homePlaylists = homePlaylists, savedAlbums = savedAlbums)
     }
     val library=combine(collections, dao.observeDownloads(), dao.observeListening(), dao.observeRecents().distinctUntilChanged()) { contents,downloads,listening,recents ->
         val contexts = recents.mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
@@ -1094,6 +1097,23 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if (enabled) app.downloads.syncCollections()
     }
 
+    /** Keeps the open album whole in the library, without downloading it or adding loose songs. */
+    fun toggleSavedAlbum(id: String) = run {
+        if (dao.savedAlbum(id)?.deleted == false) { app.repository.removeSavedAlbum(id); return@run }
+        val page = detail.value?.takeIf { it.kind == "album" && it.id == id && it.songs.isNotEmpty() } ?: return@run
+        app.repository.saveAlbum(id, page.title, JsonArray(page.artistRefs.filter { it.name.isNotBlank() }.map { artist ->
+            buildJsonObject { put("id", artist.id); put("name", artist.name) }
+        }), page.artwork, page.year, page.songs.map { Json.parseToJsonElement(it.metadata).jsonObject })
+    }
+
+    /** A saved album opens with its stored tracks when YouTube Music cannot answer. */
+    private suspend fun storedAlbum(kind: String, id: String): DetailState? {
+        if (kind != "album") return null
+        val album = dao.savedAlbum(id)?.takeUnless { it.deleted }?.let(::parseSavedAlbum) ?: return null
+        return DetailState("album", id, album.row.title, artwork = album.row.artwork, songs = album.songs, year = album.row.year,
+            artist = album.artist.ifBlank { null }, artistRefs = parseArtistRefsArray(Json.parseToJsonElement(album.row.artists).jsonArray))
+    }
+
     private suspend fun refreshKeptAlbum(page: DetailState) {
         if (page.id !in KeptAlbums.decode(app.preferences.data.first()[KeptAlbums.key]) || page.songs.isEmpty()) return
         saveAlbumSongs(page.songs)
@@ -1489,6 +1509,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         detailJob?.cancel(); val token=++generation
         detail.value=DetailState(kind,id,title,loading=true)
         detailJob=run {
+            if(!networkAvailable) storedAlbum(kind,id)?.let { if(token==generation) detail.value=it; return@run }
             try {
                 val value=app.provider.call(kind,buildJsonObject { put("id",id) })
                 if(token!=generation) return@run
@@ -1515,7 +1536,8 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             } catch(error: Exception) {
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()
-                if(token==generation) detail.value=detail.value?.copy(loading=false,error="No se pudo abrir esta página. Reintenta.")
+                val stored=storedAlbum(kind,id)
+                if(token==generation) detail.value=stored ?: detail.value?.copy(loading=false,error="No se pudo abrir esta página. Reintenta.")
             }
         }
     }
@@ -1649,6 +1671,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
+        private fun parseSavedAlbum(row: SavedAlbumRow) = SavedAlbum(row, Json.parseToJsonElement(row.songs).jsonArray.map { remoteSong(it.jsonObject) })
         fun remoteSong(value: JsonObject)=Song(id="youtube:${value.getValue("videoId").jsonPrimitive.content}",title=value.getValue("title").jsonPrimitive.content,
             artist=value["artists"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content }.orEmpty(),album=value["album"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             duration=((value["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0)*1000).toLong(),artwork=value["artwork"]?.jsonPrimitive?.contentOrNull,metadata=value.toString(),

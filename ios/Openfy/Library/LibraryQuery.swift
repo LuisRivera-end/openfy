@@ -419,15 +419,25 @@ enum LibraryQuery {
     }
 
     /// Groups songs by album and album artist, sorted either alphabetically or by most recently added.
+    /// A saved album shows complete and replaces the group its loose songs would form.
     static func albumGroups(
         from songs: [SongRecord],
+        saved: [SavedAlbumRecord] = [],
         sort: CollectionSortOrder = .alphabetical
     ) -> [LocalCollectionGroup] {
         let grouped = Dictionary(grouping: songs) { song -> AlbumKey in
             let hasAlbum = !(song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             return AlbumKey(name: albumName(song), artist: hasAlbum ? artistKey(albumArtist(song)) : "")
         }
-        let items = grouped.map { key, groupSongs in
+        let whole = saved.map { album in
+            LocalCollectionGroup(kind: .album, name: album.title, artist: album.artistNames.isEmpty ? nil : album.artistNames,
+                                 artwork: album.artwork, count: album.songs.count, latestAddedAt: album.savedAt, albumId: album.id)
+        }
+        let known = saved.map { (id: $0.id, songIds: Set($0.songs.map { SongRecord.youtubeId($0.videoId) })) }
+        let loose = grouped.filter { _, songs in
+            !known.contains { SavedAlbums.coversGroup(albumId: $0.id, songIds: $0.songIds, group: songs) }
+        }
+        let items = whole + loose.map { key, groupSongs in
             LocalCollectionGroup(
                 kind: .album,
                 name: key.name,

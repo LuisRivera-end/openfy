@@ -43,6 +43,26 @@ struct AlbumDetailPage: View {
         keptAlbums.isKeptDownloaded(albumId: albumId)
     }
 
+    private var isSaved: Bool {
+        library.savedAlbum(id: albumId) != nil
+    }
+
+    private var saveLabel: String {
+        isSaved ? "Quitar de tu biblioteca" : "Guardar en tu biblioteca"
+    }
+
+    /// Keeps the whole album in the library, without downloading it or adding loose songs.
+    private func toggleSaved() {
+        do {
+            try library.toggleSavedAlbum(YouTubeAlbumDetail(
+                id: albumId, title: model.title, artists: model.albumArtists, artwork: model.artwork,
+                year: model.albumYear, songs: model.songs, description: nil
+            ))
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
     private var filteredSongs: [YouTubeSong] {
         CollectionFilterEngine.apply(
             songs: model.songs,
@@ -399,6 +419,16 @@ struct AlbumDetailPage: View {
                     handleAlbumDownloadButtonTap()
                 }
                 .disabled(model.songs.isEmpty || isPlaceholder)
+
+                IconCircleButton(
+                    systemImage: isSaved ? "bookmark.fill" : "bookmark",
+                    accessibilityLabel: saveLabel,
+                    style: secondaryStyle,
+                    size: 44
+                ) {
+                    toggleSaved()
+                }
+                .disabled(model.songs.isEmpty || isPlaceholder)
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OpenfyLayout.gutter)
@@ -537,6 +567,14 @@ struct AlbumDetailPage: View {
                 isChecked: isKeepDownloaded
             ) {
                 requestToggleKeepDownloaded()
+            })
+
+            items.append(OpenfySheetMenuItem(
+                id: "album.saveToLibrary",
+                title: saveLabel,
+                systemImage: isSaved ? "bookmark.fill" : "bookmark"
+            ) {
+                toggleSaved()
             })
         }
 

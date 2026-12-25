@@ -1106,7 +1106,7 @@
     "lastSeen": "Last connected: {time}",
     "neverSeen": "Not connected yet",
     "syncLibrary": "Sync favorites and playlists",
-    "syncLibraryDesc": "Shares YouTube favorites and playlists between the PC and the phone.",
+    "syncLibraryDesc": "Shares YouTube favorites, playlists and saved albums between the PC and the phone.",
     "syncTelemetry": "History and stats",
     "syncTelemetryDesc": "Combined merges your listening, Most played, Recently played and Your recap.",
     "syncTelemetryJoint": "Combined",

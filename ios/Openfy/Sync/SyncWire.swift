@@ -526,6 +526,9 @@ struct SyncExchangeRequest: Codable, Equatable, Sendable {
     let preferences: SyncPreferences?
     let telemetryCursor: Int64
     let sessions: [ListeningSessionWire]?
+    /// Older PCs ignore both fields and return nothing: the changes stay pending.
+    let savedAlbums: [SavedAlbumWire]?
+    let savedAlbumsCursor: Int64?
 
     init(
         deviceId: String,
@@ -534,7 +537,9 @@ struct SyncExchangeRequest: Codable, Equatable, Sendable {
         listeningDeviceId: String? = nil,
         preferences: SyncPreferences? = nil,
         telemetryCursor: Int64 = 0,
-        sessions: [ListeningSessionWire]? = nil
+        sessions: [ListeningSessionWire]? = nil,
+        savedAlbums: [SavedAlbumWire]? = nil,
+        savedAlbumsCursor: Int64? = nil
     ) {
         self.deviceId = deviceId
         self.cursor = cursor
@@ -543,6 +548,8 @@ struct SyncExchangeRequest: Codable, Equatable, Sendable {
         self.preferences = preferences
         self.telemetryCursor = telemetryCursor
         self.sessions = sessions
+        self.savedAlbums = savedAlbums
+        self.savedAlbumsCursor = savedAlbumsCursor
     }
 }
 
@@ -553,6 +560,7 @@ struct SyncExchangeResponse: Codable, Equatable, Sendable {
     let hasMore: Bool
     let preferences: SyncPreferences?
     let telemetry: SyncTelemetryExchange?
+    var savedAlbums: SyncSavedAlbumsExchange? = nil
 }
 
 // MARK: - SSE Events

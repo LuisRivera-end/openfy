@@ -24,9 +24,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.PlaylistRow
+import app.openfy.android.data.SavedAlbum
+import app.openfy.android.data.SavedAlbums
 import app.openfy.android.data.Song
 
-internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<Song>,playlists: List<PlaylistRow>,
+internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<Song>,savedAlbums: List<SavedAlbum>,playlists: List<PlaylistRow>,
     tracks: List<Song>,songMap: Map<String,Song>,currentId: String?,mode: String,onMode: (String)->Unit,
     query: String,onQuery: (String)->Unit,onFilters: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,
     createPlaylist: ()->Unit,onSongActions: (Song)->Unit,filtersActive: Boolean,onClearFilters: ()->Unit,
@@ -117,13 +119,14 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
                 val albumArtist = it.albumArtist()
                 if (albumArtist.isNotBlank()) "$albumArtist\u0000${it.album}" else it.album
             } else it.artist
-        }.entries.sortedBy {
-            val songs = it.value
-            if (albums) songs.firstOrNull()?.album?.ifBlank { untitled } ?: untitled else it.key.ifBlank { untitled }
-        }
-        gutterItems(groups,key={ "library:$kind:${it.key}" }) { (id,songs) ->
-            val artwork=songs.firstNotNullOfOrNull { it.artwork }
-            val name=if(albums) songs.firstOrNull()?.album?.ifBlank { untitled } ?: untitled else id.ifBlank { untitled }
+        }.map { (key,songs) ->
+            LibraryGroup(key,if(albums) songs.first().album.ifBlank { untitled } else key.ifBlank { untitled },songs)
+        }.filterNot { group -> albums && savedAlbums.any { SavedAlbums.coversGroup(it.id,it.songIds,group.songs) } }
+        // A saved album shows complete and replaces the group its loose songs would form.
+        val whole=if(albums) savedAlbums.map { LibraryGroup("saved:${it.id}",it.row.title,it.songs,it) } else emptyList()
+        gutterItems((groups+whole).sortedBy { it.name },key={ "library:$kind:${it.id}" }) { group ->
+            val (id,name,songs,saved)=group
+            val artwork=saved?.row?.artwork ?: songs.firstNotNullOfOrNull { it.artwork }
             val distinctArtists = songs.map { it.albumArtist() }.filter(String::isNotBlank).distinct()
             val albumArtist = if (distinctArtists.size == 1) distinctArtists.first() else null
             val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -131,14 +134,15 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
                 if (isClay) clayArtShape(OpenfyTheme.clay) else RoundedCornerShape(Radii.row)
             } else CircleShape
             LibraryCollectionRow(name,"$type · ${songCount(songs.size)}",{
-                vm.openLocal(kind,id,name,songs,artwork,artist=albumArtist)
+                if(saved!=null) vm.openRemote("album",saved.id,name)
+                else vm.openLocal(kind,id,name,songs,artwork,artist=albumArtist)
             }) {
                 Cover(artwork,Modifier.size(44.dp).clip(shape),44.dp,
                     background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay, OpenfyTheme.isDark) else if(OpenfyTheme.isGlass) glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, OpenfyTheme.colors.raised) else OpenfyTheme.colors.surface)
             }
         }
     }
-    if(librarySongs.isEmpty() && mode!="Playlists" && (mode!="Canciones" || !isFiltered)) {
+    if(librarySongs.isEmpty() && (mode!="Álbumes" || savedAlbums.isEmpty()) && mode!="Playlists" && (mode!="Canciones" || !isFiltered)) {
         gutterItem("library:empty") { Empty("Tu biblioteca está vacía","Guarda canciones o importa tus archivos.") }
     }
     if(mode=="Canciones") {
@@ -150,6 +154,8 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
         )
     }
 }
+
+private data class LibraryGroup(val id: String,val name: String,val songs: List<Song>,val saved: SavedAlbum? = null)
 
 @Composable private fun LibraryCollectionRow(title: String,subtitle: String,onClick: ()->Unit,artwork: @Composable ()->Unit) {
     val colors = OpenfyTheme.colors

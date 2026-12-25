@@ -641,3 +641,5 @@
 "Compartir logs" = "Share logs";
 "Registros recientes de reproducción y descargas, sin enlaces privados ni tokens." = "Recent playback and download logs, without private links or tokens.";
 "No se pudieron exportar los logs. Reintenta." = "Could not export logs. Try again.";
+"Guardar en tu biblioteca" = "Save to your library";
+"Quitar de tu biblioteca" = "Remove from your library";

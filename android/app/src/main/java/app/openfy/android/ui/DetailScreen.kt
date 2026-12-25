@@ -2084,7 +2084,12 @@ private fun AlbumActions(
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     val keptAlbums by vm.keptAlbums.collectAsState()
-    val hasMenuActions = tracks.isNotEmpty() || onOpenAbout != null
+    val library by vm.library.collectAsState()
+    val saved = albumId != null && library.savedAlbums.any { it.id == albumId }
+    val savable = albumId != null && (saved || fullTracks.isNotEmpty())
+    val saveLabel = strings.t(if (saved) "collection.removeFromLibrary" else "collection.saveToLibrary")
+    val saveIcon = if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder
+    val hasMenuActions = tracks.isNotEmpty() || savable || onOpenAbout != null
     fun downloadSongs(songs: List<Song>) {
         val remaining = songs.filter(::isDownloadable)
         if (remaining.isNotEmpty()) {
@@ -2132,6 +2137,16 @@ private fun AlbumActions(
                     onClick = ::requestDownload
                 )
             }
+            if (savable) {
+                MinimalIconButton(
+                    icon = saveIcon,
+                    label = saveLabel,
+                    tinted = true,
+                    outlined = true,
+                    boxSize = 44.dp,
+                    onClick = { vm.toggleSavedAlbum(albumId) }
+                )
+            }
             MinimalIconButton(
                 icon = Icons.Rounded.MoreHoriz,
                 label = strings.t("collection.albumOptions"),
@@ -2162,7 +2177,7 @@ private fun AlbumActions(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (savable) 12.dp else 16.dp)
         ) {
             if (isClay) {
                 val eff = clayEff!!
@@ -2216,7 +2231,26 @@ private fun AlbumActions(
                 }
             }
 
-            if (isClay) {
+            // With the save button, a labelled shuffle no longer fits a narrow phone.
+            if (savable && isClay) {
+                ClayIconPillButton(
+                    icon = Icons.Default.Shuffle,
+                    label = "Aleatorio",
+                    enabled = tracks.isNotEmpty(),
+                    tinted = true,
+                    tintedPalette = clayEff!!,
+                    pillSize = 44.dp,
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } }
+                )
+            } else if (savable) {
+                IconButton(
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+                    enabled = tracks.isNotEmpty(),
+                    modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
+                ) {
+                    Icon(Icons.Default.Shuffle, "Aleatorio", tint = TintedPageText)
+                }
+            } else if (isClay) {
                 ClaySecondaryButton(
                     onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
                     enabled = tracks.isNotEmpty(),
@@ -2259,6 +2293,26 @@ private fun AlbumActions(
                         modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
                     ) {
                         Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+                    }
+                }
+            }
+
+            if (savable) {
+                if (isClay) {
+                    ClayIconPillButton(
+                        icon = saveIcon,
+                        label = saveLabel,
+                        tinted = true,
+                        tintedPalette = clayEff!!,
+                        pillSize = 44.dp,
+                        onClick = { vm.toggleSavedAlbum(albumId) }
+                    )
+                } else {
+                    IconButton(
+                        onClick = { vm.toggleSavedAlbum(albumId) },
+                        modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
+                    ) {
+                        Icon(saveIcon, saveLabel, tint = TintedPageText)
                     }
                 }
             }
@@ -2318,6 +2372,9 @@ private fun AlbumActions(
                 if (keep && fullTracks.any(::isDownloadable)) requestNotifications()
                 albumId?.let { vm.keepAlbum(it, title, artwork, fullTracks, keep) }
             },
+            saveLabel = saveLabel.takeIf { savable },
+            saveIcon = saveIcon,
+            onToggleSaved = { albumId?.let(vm::toggleSavedAlbum) },
             onOpenAbout = onOpenAbout
         )
     }
@@ -2338,6 +2395,9 @@ private fun AlbumActionsSheet(
     onDownload: () -> Unit,
     kept: Boolean?,
     onKeepDownloaded: () -> Unit,
+    saveLabel: String?,
+    saveIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onToggleSaved: () -> Unit,
     onOpenAbout: (() -> Unit)?
 ) {
     val strings = LocalStrings.current
@@ -2457,6 +2517,12 @@ private fun AlbumActionsSheet(
                         onKeepDownloaded()
                         dismissSheet()
                     }
+                }
+            }
+            if (saveLabel != null) {
+                SheetAction(saveIcon, saveLabel) {
+                    onToggleSaved()
+                    dismissSheet()
                 }
             }
             onOpenAbout?.let { openAbout ->

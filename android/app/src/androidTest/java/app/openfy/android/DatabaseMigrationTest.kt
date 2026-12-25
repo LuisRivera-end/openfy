@@ -200,4 +200,20 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate7To8AddsSavedAlbumsAndKeepsTheLibrary() {
+        val dbName = "migration-7-to-8-test"
+        helper.createDatabase(dbName, 7).apply {
+            execSQL("INSERT INTO playlists (id, name, entries, revision, syncRevision, keepDownloaded, localOnly) VALUES ('list', 'Lista', '[]', 1, 1, 0, 0)")
+            close()
+        }
+        val migrated = helper.runMigrationsAndValidate(dbName, 8, true, LibraryDatabase.MIGRATION_7_8)
+        migrated.query("SELECT (SELECT COUNT(*) FROM playlists), (SELECT COUNT(*) FROM saved_albums)").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+            assertEquals(0, cursor.getInt(1))
+        }
+        migrated.close()
+    }
 }

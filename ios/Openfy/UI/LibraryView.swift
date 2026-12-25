@@ -34,6 +34,7 @@ struct LibraryView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openfyOpenSongDetail) private var openDetail
 
     @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var selectedSection: SectionKind = .songs
@@ -134,6 +135,7 @@ struct LibraryView: View {
         let sort: CollectionSortOrder
         let songs: UInt64
         let playlists: [PlaylistRecord]
+        let savedAlbums: UInt64
         let listening: Int
     }
 
@@ -143,6 +145,7 @@ struct LibraryView: View {
         return Query(
             section: selectedSection, search: searchQuery, filters: filters, sort: collectionSortOrder,
             songs: library.songRevision, playlists: selectedSection == .playlists ? library.playlists : [],
+            savedAlbums: selectedSection == .albums ? library.savedAlbumRevision : 0,
             listening: filters.sortOrder == .plays || filters.sortOrder == .minutes ? library.listeningRevision : 0
         )
     }
@@ -386,14 +389,14 @@ struct LibraryView: View {
                                         spacing: Theme.Spacing.md, alignment: .top)]
                 LazyVGrid(columns: columns, spacing: Theme.Spacing.lg) {
                     ForEach(groups) { group in
-                        NavigationLink(value: Route.collection(kind: group.kind, title: group.name, artist: group.artist)) {
-                            OpenfyCard(
-                                artwork: .remote(group.artwork),
-                                title: group.name,
-                                subtitle: collectionSubtitle(for: group),
-                                isCircular: group.kind == .artist,
-                                width: nil
-                            )
+                        Group {
+                            if let albumId = group.albumId {
+                                Button { openDetail(.album(id: albumId, title: group.name)) } label: { collectionCard(group) }
+                            } else {
+                                NavigationLink(value: Route.collection(kind: group.kind, title: group.name, artist: group.artist)) {
+                                    collectionCard(group)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
@@ -403,6 +406,16 @@ struct LibraryView: View {
                 .padding(Theme.Spacing.md)
             }
         }
+    }
+
+    private func collectionCard(_ group: LocalCollectionGroup) -> some View {
+        OpenfyCard(
+            artwork: .remote(group.artwork),
+            title: group.name,
+            subtitle: collectionSubtitle(for: group),
+            isCircular: group.kind == .artist,
+            width: nil
+        )
     }
 
     private var playlistsSection: some View {
@@ -667,7 +680,8 @@ struct LibraryView: View {
     /// replace the results of a newer one.
     private func refresh(_ request: Query) async {
         let songs = library.songs
-        let byID = request.section == .playlists ? library.songsById : [:]
+        let savedAlbums = request.section == .albums ? library.savedAlbums : []
+        let byID = request.section == .playlists || !savedAlbums.isEmpty ? library.songsById : [:]
         let downloads = request.filters.onlyDownloaded ? library.downloads : [:]
         let order = request.filters.sortOrder
         let stats: [String: SongListeningStats]
@@ -692,7 +706,14 @@ struct LibraryView: View {
                 downloads: downloads, listeningStats: stats
             )
             if request.section == .albums {
-                return ([], LibraryQuery.albumGroups(from: filtered, sort: request.sort), [])
+                // A saved album shows while any of its songs passes the filters.
+                let visible = savedAlbums.filter { album in
+                    !LibraryQuery.filterAndSort(
+                        songs: SavedAlbums.items(album, library: byID), searchQuery: request.search,
+                        filters: request.filters, downloads: downloads
+                    ).isEmpty
+                }
+                return ([], LibraryQuery.albumGroups(from: filtered, saved: visible, sort: request.sort), [])
             }
             if request.section == .artists {
                 return ([], LibraryQuery.artistGroups(from: filtered, sort: request.sort), [])
@@ -911,8 +932,10 @@ struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
     let artwork: String?
     let count: Int
     let latestAddedAt: Int64
+    /// YouTube album, only when it is saved whole in the library.
+    let albumId: String?
 
-    var id: String { "\(kind):\(name):\(artist.map(LibraryQuery.artistKey) ?? "")" }
+    var id: String { albumId.map { "saved:\($0)" } ?? "\(kind):\(name):\(artist.map(LibraryQuery.artistKey) ?? "")" }
 
     init(
         kind: Kind,
@@ -920,7 +943,8 @@ struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
         artist: String? = nil,
         artwork: String?,
         count: Int,
-        latestAddedAt: Int64 = 0
+        latestAddedAt: Int64 = 0,
+        albumId: String? = nil
     ) {
         self.kind = kind
         self.name = name
@@ -928,5 +952,6 @@ struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
         self.artwork = artwork
         self.count = count
         self.latestAddedAt = latestAddedAt
+        self.albumId = albumId
     }
 }

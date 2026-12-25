@@ -935,7 +935,7 @@ import kotlin.math.abs
                                     if (tab == 1) searchPositions[search.kind] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
                                     vm.selectSearchCategory(nextKind)
                                 })
-                                2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
+                                2 -> libraryItems(vm,librarySongs,library.savedAlbums,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
                                     query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
                                     createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
                                     rankingArtwork=rankingArtwork,isPlaying=player.playing)
