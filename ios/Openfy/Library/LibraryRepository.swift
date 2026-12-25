@@ -1992,7 +1992,8 @@ final class LibraryRepository: ObservableObject {
         }
 
         let durationTime = try await asset.load(.duration)
-        let durationSeconds = CMTimeGetSeconds(durationTime)
+        // A fragmented MP4 taken from YouTube can report about twice its length.
+        let durationSeconds = MixAnalysisScheduler.indexedDurationSec(of: url) ?? CMTimeGetSeconds(durationTime)
         let durationMs: Int64
         if durationSeconds.isFinite && durationSeconds > 0 {
             durationMs = Int64((durationSeconds * 1000.0).rounded())

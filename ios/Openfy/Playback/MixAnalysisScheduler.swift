@@ -386,8 +386,13 @@ final class MixAnalysisScheduler {
     nonisolated static func indexedDurationSec(of url: URL) -> Double? {
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
-        guard let start = try? file.read(upToCount: Int(StreamMixAnalyzer.maxInitSegmentBytes)),
-              let reader = try? FragmentedAACReader(initSegment: start) else { return nil }
+        guard let start = try? file.read(upToCount: Int(StreamMixAnalyzer.maxInitSegmentBytes)) else { return nil }
+        return indexedDurationSec(start: start)
+    }
+
+    /// The same from the first bytes of a file or stream.
+    nonisolated static func indexedDurationSec(start: Data) -> Double? {
+        guard let reader = try? FragmentedAACReader(initSegment: start) else { return nil }
         let seconds = reader.segments().reduce(0.0) { $0 + $1.durationSec }
         return seconds > 0 ? seconds : nil
     }

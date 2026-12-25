@@ -187,6 +187,18 @@ final class LibraryRepositoryTests: XCTestCase {
     }
 
     @MainActor
+    func testImportKeepsTheRealLengthOfAFragmentedDownload() async throws {
+        let (repo, _) = try makeRepository()
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "youtube-download", withExtension: "m4a", subdirectory: "fixtures")
+        )
+        let summary = await repo.importFiles([url])
+        XCTAssertEqual(summary.imported, 1)
+        let song = try XCTUnwrap(repo.songs.first { $0.source == "local" })
+        XCTAssertEqual(Double(song.duration), 100_000, accuracy: 500)
+    }
+
+    @MainActor
     func testImportFilesRejectsFakeM4aAndUnsupportedExtension() async throws {
         let (repo, root) = try makeRepository()
         let staging = root.appendingPathComponent("staging", isDirectory: true)
