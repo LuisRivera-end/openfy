@@ -58,7 +58,7 @@ struct TrackSwipeActions: ViewModifier {
         let favorite = library.favoriteIds.contains(track.songId)
         content.modifier(SongSwipeActions(
             canEnqueue: true, isFavorite: favorite,
-            onEnqueue: { playback.addToQueue([track]) },
+            onEnqueue: { playback.userAddToQueue([track]) },
             onToggleFavorite: {
                 do { try library.setRemoteFavorite(!favorite, for: track) }
                 catch { errorMessage = libraryErrorMessage(error) }

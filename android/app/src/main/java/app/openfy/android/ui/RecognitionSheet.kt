@@ -171,12 +171,12 @@ internal fun RecognitionSheet(vm: OpenfyViewModel, dismiss: () -> Unit) {
     }
     picker?.let { song ->
         PlaylistPickerSheet(library.playlists, dismiss = { picker = null },
-            onSelect = { row -> vm.run { vm.app.repository.addToPlaylist(row, song) } },
-            onCreate = { create = song })
+            onSelect = { row -> vm.addToPlaylist(row, song) },
+            onCreate = { create = song }, songMap = library.songs.associateBy { it.id })
     }
     create?.let { song ->
         PlaylistNameDialog(null, dismiss = { create = null }, save = { name ->
-            vm.run { vm.app.repository.addToPlaylist(vm.app.repository.createPlaylist(name), song) }
+            vm.createPlaylist(name, song)
             create = null
         })
     }

@@ -75,16 +75,16 @@ class QueueReorderUiTest {
         compose.onAllNodesWithText("Entendido").fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let {
             compose.onAllNodesWithText("Entendido").onFirst().performClick(); compose.waitForIdle()
         }
-        compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+        compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Mostrar cola").assertExists() }.isSuccess }
         compose.onNodeWithContentDescription("Mostrar cola").performClick()
         compose.waitUntil(5_000) {
-            runCatching { compose.onNodeWithContentDescription("Arrastrar para mover Pista B", useUnmergedTree = true).assertExists() }.isSuccess
+            runCatching { compose.onNodeWithContentDescription("Mover Pista B", useUnmergedTree = true).assertExists() }.isSuccess
         }
         capture("queue-before")
         // Drag "Pista B" down past C and D (rows are 56 dp).
         val rowPx = 56f * compose.activity.resources.displayMetrics.density
-        val handle = compose.onNodeWithContentDescription("Arrastrar para mover Pista B", useUnmergedTree = true)
+        val handle = compose.onNodeWithContentDescription("Mover Pista B", useUnmergedTree = true)
         handle.performTouchInput { down(center) }
         // One move per frame, as a finger delivers them, so the list lays out between swaps.
         repeat(40) {

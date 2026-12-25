@@ -82,7 +82,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = "No se pudo recuperar la importación anterior."
+            error = uiText("android.ui.spotify.errRestore")
         } finally {
             loaded = true
         }
@@ -94,20 +94,20 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = "No se pudo recuperar el resultado. Vuelve a abrir esta pantalla para reintentar."
+            error = uiText("android.ui.spotify.errReport")
         }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runAction("No se pudo leer el archivo. Elígelo de nuevo.") {
+        runAction(uiText("android.ui.spotify.errRead")) {
             preview = null
             try {
                 preview = SpotifyExport.read(context, uri)
             } catch (failure: SpotifyExportException) {
                 error = when (failure.reason) {
-                    SpotifyExportError.UNSUPPORTED -> "El archivo no contiene canciones guardadas ni playlists de Spotify."
-                    SpotifyExportError.TOO_LARGE -> "El archivo supera el límite de tamaño de la importación."
+                    SpotifyExportError.UNSUPPORTED -> uiText("android.ui.spotify.unsupported")
+                    SpotifyExportError.TOO_LARGE -> uiText("android.ui.spotify.tooLarge")
                 }
             }
         }
@@ -115,7 +115,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
 
     fun importFile() {
         val library = preview ?: return
-        runAction("No se pudo iniciar la importación. Reintenta.") {
+        runAction(uiText("android.ui.spotify.errStart")) {
             try {
                 plan = SpotifyImportWork.start(app, library)
                 report = null
@@ -148,7 +148,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
 
     fun review(index: Int, candidate: JsonObject?) {
         val current = plan ?: return
-        runAction("No se pudo guardar la decisión. Reintenta.") {
+        runAction(uiText("android.ui.spotify.errReview")) {
             val decision = SpotifyImportWork.review(app, current, index, candidate)
             if (decision != null) report = report?.let { it.copy(results = it.results + (index to decision)) }
         }
@@ -197,13 +197,13 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(if (OpenfyTheme.style == OpenfyThemeStyle.Clay || isMinimal) 8.dp else 0.dp)
                 ) {
                     if (isMinimal) {
-                        MinimalIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Volver", onClick = onClose, outlined = true)
+                        MinimalIconButton(Icons.AutoMirrored.Filled.ArrowBack, uiText("common.back"), onClick = onClose, outlined = true)
                     } else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
-                        TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, "Volver", onClick = onClose)
+                        TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, uiText("common.back"), onClick = onClose)
                     } else {
-                        ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", action = onClose)
+                        ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, uiText("common.back"), action = onClose)
                     }
-                    Text("Importar desde Spotify", style = MaterialTheme.typography.headlineMedium)
+                    Text(uiText("android.settings.importSpotify"), style = MaterialTheme.typography.headlineMedium)
                 }
                 if (isMinimal) MinimalHairlineDivider(colors.line)
                 LazyColumn(
@@ -216,7 +216,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
                             try {
                                 browser.openUri(SpotifyPrivacyUrl)
                             } catch (_: IllegalArgumentException) {
-                                error = "No se pudo abrir la página de Spotify."
+                                error = uiText("android.ui.spotify.errOpen")
                             }
                         }, onPick = { picker.launch(arrayOf("application/zip", "application/json")) })
                     }
@@ -227,21 +227,21 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
                         when {
                             activeWork != null -> item { ImportProgress(activeWork, currentPlan.library.tracks.size) }
                             currentReport?.complete == false -> item {
-                                Text("La importación está en pausa. Se conservaron las coincidencias.")
+                                Text(uiText("android.ui.spotify.paused"))
                                 val resumeClick: () -> Unit = {
-                                    runAction("No se pudo reanudar la importación. Reintenta.") {
+                                    runAction(uiText("android.ui.spotify.errResume")) {
                                         SpotifyImportWork.resume(app, currentPlan)
                                     }
                                 }
-                                if (isMinimal) MinimalSecondaryButton(enabled = !disabled, onClick = resumeClick) { Text("Reanudar") }
-                                else OutlinedButton(enabled = !disabled, onClick = resumeClick) { Text("Reanudar") }
+                                if (isMinimal) MinimalSecondaryButton(enabled = !disabled, onClick = resumeClick) { Text(uiText("spotifyImport.failed.resume")) }
+                                else OutlinedButton(enabled = !disabled, onClick = resumeClick) { Text(uiText("spotifyImport.failed.resume")) }
                             }
                             groups != null -> {
                                 item {
                                     Text(currentPlan.library.summary(), color = colors.textMuted)
                                     ImportResultTabs(groups, tab, onSelect = { tab = it })
                                     if (groups.omitted > 0) {
-                                        Text("Omitidas: ${groups.omitted}", color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
+                                        Text("${uiText("spotifyImport.progress.omitted")}: ${groups.omitted}", color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 val rows = groups.sections[tab]
@@ -267,12 +267,12 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
 @Composable
 private fun ImportInstructions(enabled: Boolean, onPrivacy: () -> Unit, onPick: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("1. Abre la página de privacidad de Spotify.")
-        Text("2. En «Descargar tus datos», solicita «Datos de la cuenta».")
-        Text("3. Cuando llegue el correo, descarga el ZIP y elígelo aquí.")
-        TextButton(onClick = onPrivacy) { Text("Abrir privacidad de Spotify") }
-        if (OpenfyTheme.isMinimal) MinimalSecondaryButton(onClick = onPick, enabled = enabled) { Text("Elegir archivo de Spotify") }
-        else OutlinedButton(onClick = onPick, enabled = enabled) { Text("Elegir archivo de Spotify") }
+        Text(uiText("android.ui.spotify.step1"))
+        Text(uiText("android.ui.spotify.step2"))
+        Text(uiText("android.ui.spotify.step3"))
+        TextButton(onClick = onPrivacy) { Text(uiText("android.ui.spotify.openPrivacy")) }
+        if (OpenfyTheme.isMinimal) MinimalSecondaryButton(onClick = onPick, enabled = enabled) { Text(uiText("android.ui.spotify.choose")) }
+        else OutlinedButton(onClick = onPick, enabled = enabled) { Text(uiText("android.ui.spotify.choose")) }
     }
 }
 
@@ -304,11 +304,11 @@ private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: (
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(library.summary(), style = MaterialTheme.typography.titleSmall)
             if (library.tracks.isEmpty() && library.playlists.isEmpty()) {
-                Text("El archivo no contiene canciones ni playlists para importar.", color = colors.textMuted)
+                Text(uiText("android.ui.spotify.nothing"), color = colors.textMuted)
             } else {
-                if (isMinimal) MinimalPrimaryButton(onClick = onImport, enabled = enabled) { Text("Importar") }
-                else if (isClay) ClayPrimaryButton(onClick = onImport, enabled = enabled) { Text("Importar") }
-                else Button(onClick = onImport, enabled = enabled) { Text("Importar") }
+                if (isMinimal) MinimalPrimaryButton(onClick = onImport, enabled = enabled) { Text(uiText("common.import")) }
+                else if (isClay) ClayPrimaryButton(onClick = onImport, enabled = enabled) { Text(uiText("common.import")) }
+                else Button(onClick = onImport, enabled = enabled) { Text(uiText("common.import")) }
             }
         }
     }
@@ -321,9 +321,9 @@ private fun ImportProgress(work: WorkInfo, total: Int) {
     val processed = work.progress.getInt(SpotifyImportWork.Processed, 0).coerceIn(0, total)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(when {
-            work.state == WorkInfo.State.RUNNING -> "Importando canciones"
-            work.runAttemptCount > 0 -> "Esperando para reintentar"
-            else -> "Esperando para iniciar"
+            work.state == WorkInfo.State.RUNNING -> uiText("android.ui.spotify.running")
+            work.runAttemptCount > 0 -> uiText("android.ui.spotify.waitRetry")
+            else -> uiText("android.ui.spotify.waitStart")
         }, style = MaterialTheme.typography.titleSmall)
         if (isMinimal) {
             if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(OpenfyTheme.tokens), strokeCap = StrokeCap.Butt)
@@ -332,7 +332,7 @@ private fun ImportProgress(work: WorkInfo, total: Int) {
             if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
             else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
         }
-        Text("$processed de $total canciones procesadas", color = colors.textMuted)
+        Text(uiText("spotifyImport.progress.processed", "processed" to processed, "total" to total), color = colors.textMuted)
     }
 }
 
@@ -341,7 +341,7 @@ private class ImportGroups(results: Map<Int, SpotifyTrackResult>) {
     val sections = listOf(SpotifyTrackStatus.MATCHED, SpotifyTrackStatus.REVIEW, SpotifyTrackStatus.MISSING)
         .map { status -> sorted.filter { it.value.status == status } }
     val omitted = sorted.count { it.value.status == SpotifyTrackStatus.OMITTED }
-    fun emptyMessage(tab: Int) = listOf("Aún no hay canciones importadas.", "No hay coincidencias por revisar.", "No quedan canciones sin encontrar.")[tab]
+    fun emptyMessage(tab: Int) = listOf(uiText("android.ui.spotify.noneImported"), uiText("android.ui.spotify.noneReview"), uiText("android.ui.spotify.noneMissing"))[tab]
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -350,7 +350,7 @@ private fun ImportResultTabs(groups: ImportGroups, selected: Int, onSelect: (Int
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Importadas", "Por revisar", "No encontradas").forEachIndexed { index, label ->
+        listOf(uiText("android.ui.spotify.imported"), uiText("spotifyImport.review.title"), uiText("android.ui.spotify.notFound")).forEachIndexed { index, label ->
             val text = "$label · ${groups.sections[index].size}"
             if (isClay || isMinimal) PillChip(text, selected == index) { onSelect(index) }
             else FilterChip(selected == index, onClick = { onSelect(index) }, label = { Text(text) })
@@ -396,7 +396,7 @@ private fun ImportResultRow(
                 result.candidates.forEach { candidate ->
                     val candidateContent: @Composable RowScope.() -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
-                            Text((candidate["title"] as? JsonPrimitive)?.contentOrNull ?: "Canción de YouTube Music")
+                            Text((candidate["title"] as? JsonPrimitive)?.contentOrNull ?: uiText("android.ui.spotify.song"))
                             val artists = (candidate["artists"] as? JsonArray).orEmpty()
                                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString(", ")
                             val album = (candidate["album"] as? JsonPrimitive)?.contentOrNull
@@ -410,9 +410,9 @@ private fun ImportResultRow(
                     if (isMinimal) MinimalSecondaryButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), content = candidateContent)
                     else OutlinedButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), content = candidateContent)
                 }
-                TextButton(onClick = { onReview(null) }, enabled = enabled) { Text("Omitir") }
+                TextButton(onClick = { onReview(null) }, enabled = enabled) { Text(uiText("spotifyImport.review.omit")) }
             } else if (result.status == SpotifyTrackStatus.MISSING) {
-                TextButton(onClick = onSearch, enabled = enabled) { Text("Buscar manualmente") }
+                TextButton(onClick = onSearch, enabled = enabled) { Text(uiText("android.ui.spotify.manual")) }
             }
             if (isMinimal) {
                 Spacer(Modifier.height(6.dp))
@@ -424,7 +424,5 @@ private fun ImportResultRow(
 
 private fun SpotifyLibrary.summary(): String {
     val saved = tracks.count { it.saved }
-    val songsLabel = if (saved == 1) "canción guardada" else "canciones guardadas"
-    val playlistsLabel = if (playlists.size == 1) "playlist" else "playlists"
-    return "$saved $songsLabel · ${playlists.size} $playlistsLabel"
+    return "${uiStrings.tp("android.ui.spotify.saved", saved)} · ${uiStrings.tp("android.ui.spotify.playlists", playlists.size)}"
 }

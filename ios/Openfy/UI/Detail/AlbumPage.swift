@@ -73,6 +73,12 @@ struct AlbumDetailPage: View {
         )
     }
 
+    private var filterableSongs: [SongFilterOptions.Song] {
+        model.songs.map { song in
+            SongFilterOptions.Song(song: song, record: library.songsById[SongRecord.youtubeId(song.videoId)])
+        }
+    }
+
     private var originalTrackNumbersByVideoId: [String: Int] {
         var result: [String: Int] = [:]
         result.reserveCapacity(model.songs.count)
@@ -181,7 +187,7 @@ struct AlbumDetailPage: View {
         ))
         .remembersFilters($filterState, stats: $filterStats, key: "album:\(albumId)")
         .sheet(isPresented: $showFilterSheet) {
-            CollectionFilterSheet(state: $filterState)
+            CollectionFilterSheet(state: $filterState, songs: filterableSongs)
                 .environment(\.openfyColors, active)
                 .environment(\.colorScheme, .dark)
         }
@@ -546,7 +552,7 @@ struct AlbumDetailPage: View {
                 systemImage: "text.insert"
             ) {
                 recordRecentContext()
-                playback.playNext(filteredSongs.map(Track.init(song:)))
+                playback.userPlayNext(filteredSongs.map(Track.init(song:)))
             })
 
             items.append(OpenfySheetMenuItem(
@@ -555,7 +561,7 @@ struct AlbumDetailPage: View {
                 systemImage: "text.append"
             ) {
                 recordRecentContext()
-                playback.addToQueue(filteredSongs.map(Track.init(song:)))
+                playback.userAddToQueue(filteredSongs.map(Track.init(song:)))
             })
 
             items.append(OpenfySheetMenuItem(

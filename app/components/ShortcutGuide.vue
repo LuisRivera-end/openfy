@@ -8,8 +8,7 @@ const items = computed(() => SHORTCUT_GUIDE.map((item, index) => ({
 </script>
 
 <template>
-  <section class="settings-panel shortcut-guide" aria-labelledby="shortcut-guide-title">
-    <h2 id="shortcut-guide-title">{{ t('shortcuts.title') }}</h2>
+  <section class="settings-panel shortcut-guide" :aria-label="t('shortcuts.title')">
     <p class="shortcut-note">{{ t('shortcuts.note') }}</p>
     <dl>
       <div v-for="item in items" :key="item.keys" class="shortcut-row">

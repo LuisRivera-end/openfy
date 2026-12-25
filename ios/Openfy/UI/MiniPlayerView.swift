@@ -102,6 +102,7 @@ struct MiniPlayerView: View {
         }
         .frame(minHeight: isCompact ? OpenfyShellMetrics.tabBarHeight : OpenfyShellMetrics.miniPlayerHeight)
         .openfyShellChrome(shape, interactive: true)
+        .modifier(MiniPlayerOpenGesture(onOpen: onTap))
     }
 
     // MARK: - Subviews

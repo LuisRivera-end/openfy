@@ -937,10 +937,33 @@
   color: var(--text-muted);
 }
 
+:root[data-theme="classic"][data-mode="light"] .settings-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--cl-card-shadow);
+}
+
 :root[data-theme="classic"][data-mode="light"] .settings-panel.settings-hub-card {
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--cl-card-shadow);
+}
+
+:root[data-theme="classic"][data-mode="light"] .settings-choice-chip {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .settings-choice-chip.is-selected {
+  background: var(--chip-selected);
+  border-color: var(--chip-selected);
+  color: var(--on-chip-selected);
+}
+
+:root[data-theme="classic"][data-mode="light"] .theme-live-preview-player,
+:root[data-theme="classic"][data-mode="light"] .theme-live-preview-dock {
+  background: var(--surface);
 }
 
 :root[data-theme="classic"][data-mode="light"] .settings-category-row {

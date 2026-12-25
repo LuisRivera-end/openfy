@@ -48,7 +48,7 @@ class ArtistExitQaTest {
     private val process = Process.myPid()
     private var motionObserved = false
     private val searchField = hasSetTextAction() and hasContentDescription("¿Qué quieres escuchar?")
-    private val clearSearch = hasContentDescription("Borrar búsqueda")
+    private val clearSearch = hasContentDescription("Limpiar búsqueda")
     private val back = hasContentDescription("Volver")
     private val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
     private val pageList = hasScrollToIndexAction() and
@@ -68,7 +68,7 @@ class ArtistExitQaTest {
                     )
         }
 
-        selectTab("Buscar")
+        openSearchRoot()
         waitFor("Buscar conserva «$query»") { visible(searchField and editableText(query)) }
         click(searchField, "campo de búsqueda")
         click(clearSearch, "X de Buscar")
@@ -77,7 +77,7 @@ class ArtistExitQaTest {
             search.query.isEmpty() && !search.pending && !search.loading &&
                 search.songs.isEmpty() && search.cards.isEmpty() &&
                 visible(searchField and editableText("")) && !visible(clearSearch) &&
-                visible(hasText("Escribe el nombre de una canción, artista o álbum."))
+                (visible(hasText("Escribe el nombre de una canción, artista o álbum.")) || visible(hasText("Búsquedas recientes")))
         }
         capture("test-busqueda-vacia")
 
@@ -89,7 +89,7 @@ class ArtistExitQaTest {
         selectTab("Descargas")
         settled("Descargas", 10_000) {
             model.tab.value == 3 && model.detail.value == null &&
-                (visible(hasText("Aún no tienes descargas")) ||
+                (visible(hasText("Sin descargas todavía.")) ||
                     visible(hasText(" MB", substring = true)))
         }
 
@@ -110,7 +110,7 @@ class ArtistExitQaTest {
         click(back, "Volver del álbum")
         settled("Volver del álbum", 10_000) {
             model.detail.value?.let { it.kind == "artist" && !it.loading } == true &&
-                visible(back) && (visible(hasText("Último lanzamiento")) || visible(hasText("Canciones populares")))
+                visible(back) && (visible(hasText("Último lanzamiento")) || visible(hasText("Canciones populares")) || visible(hasText(release)))
         }
         capture("test-artista-restaurado")
     } }
@@ -207,7 +207,7 @@ class ArtistExitQaTest {
     }
 
     private fun openArtist(checkMotion: Boolean = false) {
-        selectTab("Buscar")
+        openSearchRoot()
         waitFor("campo y filtro Artistas") { visible(searchField) && visible(hasText("Artistas") and hasClickAction()) }
         val filter = hasText("Artistas") and hasClickAction()
         if (!visible(filter and isSelected())) click(filter, "filtro Artistas")
@@ -315,11 +315,11 @@ class ArtistExitQaTest {
         // The bare skeletons have no semantics. Route loading in ready() covers those.
         waitFor(label, timeout) { ready() && !visible(progress) }
         checkProcess()
-        val mini = hasContentDescription("Abrir reproductor")
+        val mini = hasContentDescription("Abrir reproductor ampliado")
         val hasMini = visible(mini)
         if (hasMini) {
             click(mini, "abrir minirreproductor tras $label")
-            click(hasContentDescription("Cerrar reproductor"), "cerrar reproductor tras $label")
+            click(hasContentDescription("Cerrar reproductor ampliado"), "cerrar reproductor tras $label")
             waitFor("destino tras cerrar reproductor: $label") { visible(mini) && ready() && !visible(progress) }
             checkProcess()
         }
@@ -331,6 +331,13 @@ class ArtistExitQaTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText().trim() }
         }
         assertEquals("El proceso original debe seguir vivo", process.toString(), pid)
+    }
+
+    /** Each tab keeps its open pages. A second tap on the active tab returns to its first page. */
+    private fun openSearchRoot() {
+        selectTab("Buscar")
+        compose.waitForIdle()
+        if (model.detail.value != null) selectTab("Buscar")
     }
 
     private fun selectTab(label: String) {
@@ -360,7 +367,7 @@ class ArtistExitQaTest {
 
     /** The floating dock covers the bottom of the list; keep the target above it so a tap reaches it. */
     private fun clearOfDock(matcher: SemanticsMatcher) {
-        val dock = compose.onAllNodes(hasContentDescription("Abrir reproductor")).fetchSemanticsNodes() +
+        val dock = compose.onAllNodes(hasContentDescription("Abrir reproductor ampliado")).fetchSemanticsNodes() +
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).fetchSemanticsNodes()
         val dockTop = dock.minOfOrNull { it.boundsInRoot.top } ?: return
         val bottom = compose.onAllNodes(matcher).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom ?: return

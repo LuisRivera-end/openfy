@@ -388,7 +388,7 @@ sealed class FeaturedSearchResult {
         override val artwork: String?
     ) : FeaturedSearchResult() {
         override val title: String get() = name
-        override val subtitle: String get() = "Artista"
+        override val subtitle: String get() = uiText("common.artist")
         override val themeKey: String get() = "youtube:$id"
         override val isArtist: Boolean get() = true
     }
@@ -399,7 +399,7 @@ sealed class FeaturedSearchResult {
         val artist: String,
         override val artwork: String?
     ) : FeaturedSearchResult() {
-        override val subtitle: String get() = if (artist.isNotBlank()) "Álbum · $artist" else "Álbum"
+        override val subtitle: String get() = if (artist.isNotBlank()) "${uiText("common.album")} · $artist" else uiText("common.album")
         override val themeKey: String get() = "youtube:album:$id"
         override val isArtist: Boolean get() = false
     }
@@ -408,7 +408,7 @@ sealed class FeaturedSearchResult {
         val song: Song
     ) : FeaturedSearchResult() {
         override val title: String get() = song.title
-        override val subtitle: String get() = if (song.artist.isNotBlank()) "Canción · ${song.artist}" else "Canción"
+        override val subtitle: String get() = if (song.artist.isNotBlank()) "${uiText("common.song")} · ${song.artist}" else uiText("common.song")
         override val artwork: String? get() = song.artwork
         override val themeKey: String get() = song.id
         override val isArtist: Boolean get() = false

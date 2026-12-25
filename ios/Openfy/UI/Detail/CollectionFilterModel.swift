@@ -73,13 +73,9 @@ struct CollectionFilterState: Equatable, Hashable, Sendable {
         if onlyFavorites && record?.favorite != true { return false }
         // Songs that are not in the library come from YouTube.
         if source != .all && (record?.isLocal ?? false) != (source == .local) { return false }
-        let artist = Self.trimmed(artist)
-        if !artist.isEmpty, !artists.joined(separator: ", ").containsFolded(artist) { return false }
-        let album = Self.trimmed(album)
-        if !album.isEmpty, songAlbum?.containsFolded(album) != true { return false }
-        let genre = Self.trimmed(genre)
-        if !genre.isEmpty, record.map({ LibraryQuery.genres(for: $0).contains { $0.containsFolded(genre) } }) != true { return false }
-        return true
+        return SongFilterOptions.matches(artist, record?.artist ?? artists.joined(separator: ", "))
+            && SongFilterOptions.matches(album, songAlbum)
+            && SongFilterOptions.matchesGenre(genre, record: record)
     }
 }
 
@@ -557,9 +553,11 @@ final class AlbumKeepDownloadedStore: ObservableObject {
 struct CollectionFilterSheet: View {
     @Binding var state: CollectionFilterState
     var forPlaylist = false
+    let songs: [SongFilterOptions.Song]
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
+    @State private var options = SongFilterOptions()
 
     private var sheetBackground: Color {
         switch colors.style {
@@ -626,9 +624,9 @@ struct CollectionFilterSheet: View {
                             .foregroundStyle(colors.secondaryForeground)
                             .padding(.horizontal, OpenfyLayout.gutter)
                             .accessibilityAddTraits(.isHeader)
-                        field("Artista", text: $state.artist)
-                        field("Álbum", text: $state.album)
-                        field("Género", text: $state.genre)
+                        optionRow("Artista", all: "Todos los artistas", values: options.artists, selection: $state.artist)
+                        optionRow("Álbum", all: "Todos los álbumes", values: options.albums, selection: $state.album)
+                        optionRow("Género", all: "Todos los géneros", values: options.genres, selection: $state.genre)
                         FontAwareSegments(selection: $state.source, values: LibrarySourceFilter.allCases) { $0.title }
                             .accessibilityLabel("Origen")
                             .padding(.horizontal, OpenfyLayout.gutter)
@@ -679,17 +677,21 @@ struct CollectionFilterSheet: View {
                 }
             }
         }
+        .loadsFilterOptions(from: songs, into: $options)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)
         .presentationBackground(sheetBackground)
     }
 
-    private func field(_ title: LocalizedStringKey, text: Binding<String>) -> some View {
-        TextField(title, text: text)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .modifier(FilterRow(colors: colors))
+    private func optionRow(
+        _ title: String, all allTitle: String, values: [String], selection: Binding<String>
+    ) -> some View {
+        FilterOptionRow(
+            title: title, allTitle: allTitle, values: values, selection: selection, showsChevron: true
+        )
+        .buttonStyle(.plain)
+        .modifier(FilterRow(colors: colors))
     }
 }
 

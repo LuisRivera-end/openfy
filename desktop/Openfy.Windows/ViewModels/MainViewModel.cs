@@ -655,6 +655,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         var rows = (collection ?? [song]).ToArray();
         return StartCollectionAsync(rows, Math.Max(0, Array.IndexOf(rows, song)), false, context);
     }
+    public Task PlayOrToggleAsync(SongRow song, IEnumerable<SongRow>? collection = null, ListeningContext? context = null) =>
+        !VideoMode && Current?.Key == song.Key ? ToggleAsync() : PlayAsync(song, collection, context);
     public Task PlayCollectionAsync(IEnumerable<SongRow> collection, bool shuffled = false, ListeningContext? context = null) => StartCollectionAsync(collection.ToArray(), 0, shuffled, context);
     private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context, bool asVideos = false)
     {

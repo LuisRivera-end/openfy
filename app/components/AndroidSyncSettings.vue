@@ -387,8 +387,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="settings-panel android-sync" aria-labelledby="android-sync-heading">
-    <h2 id="android-sync-heading">{{ t('lanSync.title') }}</h2>
+  <section class="settings-panel android-sync" :aria-label="t('lanSync.title')">
     <p class="muted android-sync-desc">{{ t('lanSync.sectionDesc') }}</p>
 
     <div v-if="!pairing" class="pairing-idle">
@@ -599,8 +598,11 @@ onBeforeUnmount(() => {
         :disabled="savingChoice"
         @click="confirmTelemetryChoice(true)"
       >
-        <strong>{{ t('lanSync.choiceJoint') }}</strong>
-        <span>{{ t('lanSync.choiceJointDesc') }}</span>
+        <span class="choice-card-icon" aria-hidden="true"><OIcon name="clock" :size="20" /></span>
+        <span class="choice-card-copy">
+          <strong>{{ t('lanSync.choiceJoint') }}</strong>
+          <span>{{ t('lanSync.choiceJointDesc') }}</span>
+        </span>
       </button>
 
       <button
@@ -609,8 +611,11 @@ onBeforeUnmount(() => {
         :disabled="savingChoice"
         @click="confirmTelemetryChoice(false)"
       >
-        <strong>{{ t('lanSync.choiceSeparate') }}</strong>
-        <span>{{ t('lanSync.choiceSeparateDesc') }}</span>
+        <span class="choice-card-icon" aria-hidden="true"><OIcon name="smartphone" :size="20" /></span>
+        <span class="choice-card-copy">
+          <strong>{{ t('lanSync.choiceSeparate') }}</strong>
+          <span>{{ t('lanSync.choiceSeparateDesc') }}</span>
+        </span>
       </button>
     </div>
 
@@ -903,9 +908,9 @@ onBeforeUnmount(() => {
 
 .choice-card {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: flex-start;
-  gap: 6px;
+  gap: 12px;
   width: 100%;
   min-height: 44px;
   padding: 14px 16px;
@@ -917,13 +922,29 @@ onBeforeUnmount(() => {
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
-.choice-card strong {
+.choice-card-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.choice-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.choice-card-copy strong {
   font-size: 14px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
-.choice-card span {
+.choice-card-copy span {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-muted);

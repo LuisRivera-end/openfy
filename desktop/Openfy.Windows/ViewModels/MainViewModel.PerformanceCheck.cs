@@ -20,4 +20,16 @@ public sealed partial class MainViewModel
         Recommendations = Recommendations with { Songs = Enumerable.Range(0, 12).Select(i => songs[i] with { VideoId = $"disc{i:0000000}" }).ToArray() };
         Notify(nameof(Library));
     }
+    internal void SetCheckDownloaded(YouTubeSong song, bool downloaded)
+    {
+        var saved = Library.SavedSongs.Where(item => item.Song.VideoId != song.VideoId).ToList();
+        if (downloaded)
+        {
+            var audio = new StoredYouTubeAudio(new Asset("check-" + song.VideoId, "audio/mp4", 1024, "check", "original"), song.Duration ?? 180, song.Artwork, [], 1);
+            saved.Add(new SavedYouTubeSong(song, Favorite: true, AddedAt: 1, LocalAudio: audio));
+        }
+        Library = new(Library.Tracks, Library.Playlists, saved);
+        savedById = Library.SavedSongs.ToDictionary(item => item.Song.VideoId);
+        Notify(nameof(Library));
+    }
 }

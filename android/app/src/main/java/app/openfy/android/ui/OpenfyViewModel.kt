@@ -470,6 +470,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
     private var generation=0L
     private val history=mutableListOf<DetailState>()
+    private val tabPages=TabPages()
     private var controller: MediaController?=null
     private val controllerFuture=MediaController.Builder(application,SessionToken(application,ComponentName(application,PlaybackService::class.java))).buildAsync()
     private val loadDiscoveryCache = viewModelScope.launch(Dispatchers.Default) {
@@ -494,12 +495,12 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                         val id = controller?.currentMediaItem?.mediaId
                         val requirement = app.audioLoginRequirement?.takeIf { it.mediaId == id }
                         if (app.recoveryNotice.value?.mediaId != id && requirement?.verificationUrlFor(id) == null) {
-                            notice.value = requirement?.notice ?: "No se pudo reproducir la canción. Reintenta o elige otra."
+                            notice.value = requirement?.notice ?: uiText("android.ui.errPlay")
                         }
                     }
                 })
                 updatePlayer()
-            }.onFailure { notice.value="No se pudo iniciar el reproductor." }
+            }.onFailure { notice.value=uiText("android.ui.errPlayer") }
         },ContextCompat.getMainExecutor(application))
         viewModelScope.launch {
             positionClock.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { subscribed ->
@@ -577,7 +578,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         try { action() } catch(error: Exception) {
             // Rethrow only a real cancellation of this job; any other CancellationException is a failure.
             currentCoroutineContext().ensureActive()
-            notice.value=error.message?.takeIf { !it.contains("https://") }?.take(200) ?: "No se pudo completar la acción. Reintenta."
+            notice.value=error.message?.takeIf { !it.contains("https://") }?.take(200) ?: uiText("android.ui.errAction")
         }
     }
     private fun updatePlayer(events: Player.Events? = null) {
@@ -589,7 +590,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         } else previous.queue
         val context = c.currentMediaItem?.mediaMetadata?.extras?.getString("openfy.context")
-            ?.let { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }?.takeIf { it.kind != "song" }?.title
+            ?.let { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }?.takeIf { it.kind != "song" }?.let { contextTitle(it.kind, it.title) }
         val bridge = app.playbackCommands
         val shuffleMode = if (bridge != null) app.shuffleMode.value
             else if (c.shuffleModeEnabled) ShuffleMode.Shuffle else ShuffleMode.Off
@@ -645,7 +646,33 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         if (updated != previous) player.value = updated.copy(position = now)
         positionClock.value = now
     }
-    fun selectTab(value: Int) { cancelFeaturedPlayback(); tab.value=value; detailJob?.cancel(); detail.value=null; history.clear() }
+    /** Each tab keeps its open pages. Selecting the active tab again returns to its first page. */
+    fun selectTab(value: Int) {
+        cancelFeaturedPlayback()
+        detailJob?.cancel(); generation++
+        val pages = history + listOfNotNull(detail.value?.forHistory())
+        val restored = tabPages.select(tab.value, value, pages)
+        tab.value=value
+        history.clear()
+        history.addAll(restored.dropLast(1))
+        val page = restored.lastOrNull()
+        detail.value = page
+        if (page != null && page.loading) loadRemote(page.kind, page.id, page.title)
+    }
+    /** Pages open above the first one of the active tab. */
+    val detailDepth: Int get() = if (detail.value == null) 0 else history.size + 1
+
+    /** Pages open in any tab, as "kind:id". */
+    fun openPageKeys(): Set<String> =
+        (history + listOfNotNull(detail.value) + tabPages.all()).mapTo(mutableSetOf()) { "${it.kind}:${it.id}" }
+
+    fun deletePlaylist(row: PlaylistRow) = run {
+        app.repository.deletePlaylist(row)
+        val deleted: (DetailState) -> Boolean = { it.kind == "playlist" && it.id == row.id }
+        tabPages.remove(deleted)
+        history.removeAll(deleted)
+        if (detail.value?.let(deleted) == true) back()
+    }
     fun back(): Boolean {
         if(detail.value==null) return false
         detailJob?.cancel(); generation++
@@ -664,7 +691,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
-        if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
+        if (app.playbackCommands == null && controller == null) error(uiText("android.ui.errPreparing"))
         val source=detail.value
         val playlistsSnapshot=library.value.playlists
         val prepared = withContext(Dispatchers.Default) {
@@ -706,7 +733,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             val startIndex = if (shuffled) -1 else resolvedIndex
             bridge.playQueue(items, startIndex, shuffled)
         } else {
-            val c = controller ?: error("El reproductor se está preparando")
+            val c = controller ?: error(uiText("android.ui.errPreparing"))
             VideoModeStore.ensureInitialized(app)
             VideoModeStore.setVideoMode(false)
             c.setMediaItems(items, resolvedIndex, 0)
@@ -719,7 +746,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     /** Starts playing a list of music videos in Video mode and requests expanding the full player. */
     fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
         if (videos.isEmpty()) return@run
-        if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
+        if (app.playbackCommands == null && controller == null) error(uiText("android.ui.errPreparing"))
         val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
         app.prepareMusicVideo(videos[safeIndex].videoId)
         val source = detail.value
@@ -753,7 +780,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             bridge.playVideoQueue(items, resolvedIndex, shuffled)
         } else {
             VideoModeStore.setVideoMode(true)
-            val c = controller ?: error("El reproductor se está preparando")
+            val c = controller ?: error(uiText("android.ui.errPreparing"))
             c.setMediaItems(items, resolvedIndex, 0)
             c.shuffleModeEnabled = shuffled
             c.prepare()
@@ -861,7 +888,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             if (token != featuredPlayGeneration || currentFeaturedThemeKey() != featured.themeKey) return@run
             val songs = (value[if (featured.isArtist) "topSongs" else "songs"] as? JsonArray)
                 .orEmpty().map { remoteSong(it.jsonObject) }
-            val first = songs.firstOrNull() ?: error("No hay canciones disponibles para reproducir.")
+            val first = songs.firstOrNull() ?: error(uiText("android.ui.errNothingToPlay"))
             val context = RecentContext(kind, "youtube:$id", featured.title, featured.subtitle, featured.artwork ?: first.artwork)
             play(first, songs, explicitContext = context)
         }
@@ -1051,6 +1078,26 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun notify(key: String, vararg args: Pair<String, Any?>) {
+        notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref]).t(key, *args)
+    }
+
+    fun addToPlaylist(playlist: PlaylistRow, song: Song) = run {
+        app.repository.addToPlaylist(playlist, song)
+        notify("player.addedToPlaylist", "name" to playlist.name)
+    }
+
+    /** Creates a playlist and, when it was started from a song, adds that song to it. */
+    fun createPlaylist(name: String, song: Song?) = run {
+        val created = app.repository.createPlaylist(name)
+        if (song != null) {
+            app.repository.addToPlaylist(created, song)
+            notify("player.addedToPlaylist", "name" to created.name)
+        }
+    }
+
+    fun setDownloadsPaused(ids: List<String>, paused: Boolean) = ids.forEach { app.downloads.pause(it, paused) }
+
     fun removeFromPlaylist(playlist: PlaylistRow, song: Song) {
         run {
             val current = dao.playlist(playlist.id) ?: return@run
@@ -1085,6 +1132,18 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
     val keptAlbums: StateFlow<Set<String>> = app.preferences.data.map { KeptAlbums.decode(it[KeptAlbums.key]).keys }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val keptAlbumTitles: StateFlow<Map<String, String>> = app.preferences.data
+        .map { prefs -> KeptAlbums.decode(prefs[KeptAlbums.key]).mapValues { it.value.title } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    fun stopKeepingAlbum(id: String) = run {
+        app.preferences.edit { it[KeptAlbums.key] = KeptAlbums.encode(KeptAlbums.decode(it[KeptAlbums.key]) - id) }
+    }
+
+    fun stopKeepingPlaylist(playlist: PlaylistRow) = run {
+        app.repository.savePlaylist(playlist.copy(keepDownloaded = false))
+    }
 
     fun keepAlbum(id: String, title: String, artwork: String?, songs: List<Song>, enabled: Boolean) = run {
         if (enabled) saveAlbumSongs(songs)
@@ -1467,7 +1526,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val expired = Regex("caduc|expired", RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
-            val message = if (expired) "La búsqueda caducó. Pulsa Actualizar búsqueda." else "No se pudo cargar la búsqueda. Puedes reintentar."
+            val message = if (expired) uiText("android.ui.errSearchExpired") else uiText("android.ui.errSearch")
             // A failed first page must not leave the previous query's results under the new one.
             search.update { current ->
                 if (own != searchGeneration) return@update current
@@ -1537,7 +1596,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()
                 val stored=storedAlbum(kind,id)
-                if(token==generation) detail.value=stored ?: detail.value?.copy(loading=false,error="No se pudo abrir esta página. Reintenta.")
+                if(token==generation) detail.value=stored ?: detail.value?.copy(loading=false,error=uiText("android.ui.errPage"))
             }
         }
     }
@@ -1552,7 +1611,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 val cursor=value["nextCursor"]?.jsonPrimitive?.contentOrNull
                 if(token==generation) detail.value=old.copy(songs=(old.songs+value.getValue("songs").jsonArray.map { remoteSong(it.jsonObject) }).distinctBy { it.id },
                     cursor=cursor,moreSongs=cursor!=null,loading=false,error=null)
-            } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error="No se pudieron cargar más canciones.") }
+            } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error=uiText("android.ui.errMoreSongs")) }
         }
     }
     fun artistReleases(kind: String) {
@@ -1571,7 +1630,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     loading=false,error=null,
                     moreAlbums=if(kind=="albums") cursor!=null else old.moreAlbums,moreSingles=if(kind=="singles") cursor!=null else old.moreSingles,
                     releaseCursors=if(cursor==null) old.releaseCursors-kind else old.releaseCursors+(kind to cursor))
-            } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error="No se pudieron cargar más lanzamientos.") }
+            } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error=uiText("android.ui.errMoreReleases")) }
         }
     }
     fun artistVideos() {
@@ -1597,7 +1656,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (token == generation) detail.value = old.copy(error = "No se pudieron cargar más vídeos.")
+                if (token == generation) detail.value = old.copy(error = uiText("android.ui.errMoreVideos"))
             }
         }
     }

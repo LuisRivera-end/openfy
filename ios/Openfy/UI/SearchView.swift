@@ -16,6 +16,7 @@ struct SearchView: View {
 
     @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 56
     @State private var browsingVideos = false
+    @State private var searchFocusRequest = 0
     @State private var recognizing = false
     @StateObject private var recognition = RecognitionModel()
     @State private var isPlayingTopResult = false
@@ -46,7 +47,7 @@ struct SearchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                OpenfySearchField(text: $search.query, placeholder: translated("¿Qué quieres escuchar?"), identifier: "openfy.search.field", onSubmit: { search.submit() })
+                OpenfySearchField(text: $search.query, placeholder: translated("¿Qué quieres escuchar?"), identifier: "openfy.search.field", focusRequest: searchFocusRequest, onSubmit: { search.submit() })
                     .frame(height: searchHeight)
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -287,35 +288,7 @@ struct SearchView: View {
 
             let list = VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element) { index, suggestion in
-                    Button {
-                        search.applyTerm(suggestion)
-                    } label: {
-                        HStack(spacing: Theme.Spacing.sm) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.subheadline)
-                                .foregroundStyle(colors.secondaryForeground)
-                                .frame(width: 20)
-                                .accessibilityHidden(true)
-
-                            Text(suggestion)
-                                .openfyFont(.bodyLarge)
-                                .foregroundStyle(colors.text)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                                .multilineTextAlignment(.leading)
-
-                            Spacer(minLength: Theme.Spacing.xs)
-
-                            Image(systemName: "arrow.up.left")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(colors.secondaryForeground)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, usesFramedContainer ? Theme.Spacing.sm : horizontalPadding)
-                        .frame(minHeight: OpenfyLayout.minTouchTarget)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Buscar \(suggestion)")
+                    suggestionRow(suggestion, inset: usesFramedContainer ? Theme.Spacing.sm : horizontalPadding)
 
                     if index < items.count - 1 {
                         OpenfyDivider(leadingInset: (usesFramedContainer ? Theme.Spacing.sm : horizontalPadding) + 32)
@@ -330,6 +303,48 @@ struct SearchView: View {
             } else {
                 list
             }
+        }
+    }
+
+    private func suggestionRow(_ suggestion: String, inset: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                search.applyTerm(suggestion)
+            } label: {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+
+                    Text(suggestion)
+                        .openfyFont(.bodyLarge)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: Theme.Spacing.xs)
+                }
+                .padding(.leading, inset)
+                .frame(minHeight: OpenfyLayout.minTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Buscar \(suggestion)")
+
+            Button {
+                search.editTerm(suggestion)
+                searchFocusRequest += 1
+            } label: {
+                Image(systemName: "arrow.up.left")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(colors.secondaryForeground)
+                    .frame(width: OpenfyLayout.minTouchTarget, height: OpenfyLayout.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Editar «\(suggestion)»")
         }
     }
 
@@ -376,7 +391,7 @@ struct SearchView: View {
                         card
                     }
                 } else if search.isAnySectionLoading || search.submittedQuery.isEmpty {
-                    topResultPlaceholder
+                    TopResultSkeleton()
                         .padding(.horizontal, horizontalPadding)
                 } else if search.allSectionsEmpty {
                     Text("No hay coincidencias disponibles. Prueba con otra búsqueda.")
@@ -386,20 +401,6 @@ struct SearchView: View {
                 }
             }
         }
-    }
-
-    private var topResultPlaceholder: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            ProgressView()
-                .tint(colors.accent)
-            Text("Buscando coincidencias…")
-                .openfyFont(.bodyMedium)
-                .foregroundStyle(colors.secondaryForeground)
-            Spacer()
-        }
-        .padding(Theme.Spacing.md)
-        .frame(minHeight: 88)
-        .openfySurface(.surface, cornerRadius: colors.radii.card)
     }
 
     private func openTopResult(_ top: TopSearchResult) {
@@ -500,8 +501,7 @@ struct SearchView: View {
 
             switch search.previewState(search.songsState) {
             case .idle, .loading:
-                sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: OpenfyLayout.minTouchTarget)
+                SongRowsSkeleton(label: "Buscando canciones…")
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.songs) }
             case .loaded:
@@ -548,8 +548,7 @@ struct SearchView: View {
 
             switch search.previewState(search.artistsState) {
             case .idle, .loading:
-                sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: OpenfyLayout.minTouchTarget)
+                CardRailSkeleton(width: 128, isCircular: true, label: "Buscando artistas…")
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.artists) }
             case .loaded:
@@ -584,8 +583,7 @@ struct SearchView: View {
 
             switch search.previewState(search.albumsState) {
             case .idle, .loading:
-                sectionLoadingRow("Actualizando…")
-                    .frame(minHeight: OpenfyLayout.minTouchTarget)
+                CardRailSkeleton(width: 152, label: "Buscando álbumes…")
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.albums) }
             case .loaded:
@@ -613,7 +611,7 @@ struct SearchView: View {
     @ViewBuilder
     private var singleCategorySongs: some View {
         if (search.isAnySectionLoading || search.submittedQuery.isEmpty) && search.songs.isEmpty {
-            sectionLoadingRow("Buscando canciones…")
+            SongRowsSkeleton(count: 8, label: "Buscando canciones…")
         } else if let error = search.songsState.errorMessage, search.songs.isEmpty {
             categoryErrorState(message: error, isOffline: search.songsState.isOfflineError)
         } else if search.isEmptyResult {
@@ -653,7 +651,8 @@ struct SearchView: View {
     @ViewBuilder
     private var singleCategoryArtists: some View {
         if (search.isAnySectionLoading || search.submittedQuery.isEmpty) && search.artists.isEmpty {
-            sectionLoadingRow("Buscando artistas…")
+            CardGridSkeleton(columns: gridColumns, spacing: gridSpacing, isCircular: true, label: "Buscando artistas…")
+                .padding(.horizontal, horizontalPadding)
         } else if let error = search.artistsState.errorMessage, search.artists.isEmpty {
             categoryErrorState(message: error, isOffline: search.artistsState.isOfflineError)
         } else if search.isEmptyResult {
@@ -678,7 +677,8 @@ struct SearchView: View {
     @ViewBuilder
     private var singleCategoryAlbums: some View {
         if (search.isAnySectionLoading || search.submittedQuery.isEmpty) && search.albums.isEmpty {
-            sectionLoadingRow("Buscando álbumes…")
+            CardGridSkeleton(columns: gridColumns, spacing: gridSpacing, label: "Buscando álbumes…")
+                .padding(.horizontal, horizontalPadding)
         } else if let error = search.albumsState.errorMessage, search.albums.isEmpty {
             categoryErrorState(message: error, isOffline: search.albumsState.isOfflineError)
         } else if search.isEmptyResult {
@@ -742,18 +742,6 @@ struct SearchView: View {
     }
 
     // MARK: - Section & Footer Helpers
-
-    private func sectionLoadingRow(_ text: String) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            ProgressView()
-                .tint(colors.accent)
-            Text(text)
-                .openfyFont(.bodyMedium)
-                .foregroundStyle(colors.secondaryForeground)
-        }
-        .padding(.horizontal, horizontalPadding)
-        .padding(.vertical, Theme.Spacing.sm)
-    }
 
     private func sectionEmptyRow(_ text: String) -> some View {
         Text(text)
@@ -1198,6 +1186,8 @@ struct OpenfySearchField: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let identifier: String
+    /// Each new value moves the keyboard focus to the field.
+    var focusRequest = 0
     var onSubmit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1226,11 +1216,20 @@ struct OpenfySearchField: UIViewRepresentable {
             ])
         }
         if bar.text != text { bar.text = text }
+        if context.coordinator.handledFocusRequest != focusRequest {
+            context.coordinator.handledFocusRequest = focusRequest
+            // Changing the responder during a SwiftUI update would publish from inside it.
+            DispatchQueue.main.async { bar.becomeFirstResponder() }
+        }
     }
 
     final class Coordinator: NSObject, UISearchBarDelegate {
         var parent: OpenfySearchField
-        init(_ parent: OpenfySearchField) { self.parent = parent }
+        var handledFocusRequest: Int
+        init(_ parent: OpenfySearchField) {
+            self.parent = parent
+            handledFocusRequest = parent.focusRequest
+        }
         func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { parent.text = searchText }
         func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
             searchBar.searchTextField.accessibilityIdentifier = parent.identifier + ".editing"

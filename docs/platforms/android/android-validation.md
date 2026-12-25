@@ -175,3 +175,13 @@ Implementación nativa en Android de *Lyricsfile 1.0* (`snakeyaml-engine` 2.9), 
 | Capturas revisadas | `output/android-shots/phase2-lyrics-error.png`, `output/android-shots/phase2-lyrics-word-sync.png`, `output/android-shots/phase2-lyrics-word-end-gap.png`, `output/android-shots/phase2-live-offline-error.png`, `output/android-shots/phase2-live-recovered-wordsync.png`, `output/android-shots/api37-phase2-word-sync.png`, `output/android-shots/api37-phase2-live-recovered.png`. |
 
 Pendiente de aceptación en teléfono físico ARM64: validar cambios reales de red celular/Wi-Fi fuera del emulador y reproducción prolongada con letras sincronizadas por palabra.
+
+## Experiencia de uso igualada con iOS (24 de diciembre de 2026)
+
+| Comprobación | Resultado |
+|---|---|
+| Unitarias y lint | `:app:testDebugUnitTest :app:lintDebug`: pasan |
+| Instrumentadas (`Pixel_7_Pro`, paquete en `es-MX`) | 59 de 59. Las etiquetas de los tests siguen ahora el catálogo común («Abrir reproductor ampliado», «Limpiar búsqueda», «Mover …») |
+| Revisión en pantalla | Clásico en inglés: Inicio, Biblioteca, Descargas, Más reproducidas, cola, filtros, menú de canción y avisos. Clay en español: Biblioteca y filtros |
+
+Sin comprobar: «Más reproducidas» por artista y álbum con historial real, y las pantallas nuevas en Glass, Minimal y Material.

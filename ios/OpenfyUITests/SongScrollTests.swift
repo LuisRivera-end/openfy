@@ -113,7 +113,7 @@ final class SongScrollTests: XCTestCase {
 
     func testLocalAlbumResumesFromSong() throws {
         selectLibrarySection("Álbumes")
-        let album = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Álbum · ")).firstMatch
+        let album = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", " · ", " canci")).firstMatch
         XCTAssertTrue(album.waitForExistence(timeout: 8))
         album.tap()
         XCTAssertTrue(app.navigationBars["Favoritas"].waitForExistence(timeout: 8))

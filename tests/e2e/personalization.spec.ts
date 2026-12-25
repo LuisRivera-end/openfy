@@ -329,9 +329,9 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
 
   // F3 desktop: docked full-width player bar & pushing queue column (opaque regardless of transparency setting).
   if (info.project.name === 'chromium') {
-    const transparency = page.getByLabel('Efectos de transparencia')
-    const initialTransparency = await transparency.inputValue()
-    await transparency.selectOption('on')
+    const transparency = page.getByRole('radiogroup', { name: 'Efectos de transparencia' })
+    const initialTransparency = (await transparency.locator('[aria-checked="true"]').getAttribute('data-value')) ?? 'default'
+    await transparency.locator('[data-value="on"]').click()
     const queueButton = page.getByRole('button', { name: 'Mostrar cola', exact: true })
     await queueButton.click()
     const queue = page.getByRole('complementary', { name: 'Cola de reproducción' })
@@ -358,12 +358,12 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
     expect(layout.panelRadius).toBe('0px')
     expect(layout.panelBg).toBe('rgb(255, 255, 255)')
 
-    await transparency.selectOption('off')
+    await transparency.locator('[data-value="off"]').click()
     const offStyle = await queue.evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, backdrop: getComputedStyle(el).backdropFilter }))
     expect(offStyle.bg).toBe('rgb(255, 255, 255)')
     expect(offStyle.backdrop).toBe('none')
     await queue.getByRole('button', { name: 'Cerrar cola' }).click()
-    await transparency.selectOption(initialTransparency)
+    await transparency.locator(`[data-value="${initialTransparency}"]`).click()
   }
 
   // Switching back to a liquid theme restores data-surface="liquid".
@@ -420,7 +420,7 @@ test('transparency off applies in Clásico Claro and survives reload; session im
   await classic(page).click()
   await mode(page, 'Claro').click()
   await page.goto('/settings/playback')
-  await page.getByLabel('Efectos de transparencia').selectOption('off')
+  await page.getByRole('radiogroup', { name: 'Efectos de transparencia' }).locator('[data-value="off"]').click()
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
@@ -450,7 +450,7 @@ test('transparency off still applies under Lila Glass and survives a reload', as
   await openSettings(page)
   await lila(page).click()
   await page.goto('/settings/playback')
-  await page.getByLabel('Efectos de transparencia').selectOption('off')
+  await page.getByRole('radiogroup', { name: 'Efectos de transparencia' }).locator('[data-value="off"]').click()
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'glass')
@@ -488,8 +488,8 @@ test('light modes keep translucent glass panels and readable collection buttons'
     await variant.card(page).click()
     await mode(page, 'Claro').click()
     await page.goto('/settings/playback')
-    const transparency = page.getByLabel('Efectos de transparencia')
-    await transparency.selectOption('on')
+    const transparency = page.getByRole('radiogroup', { name: 'Efectos de transparencia' })
+    await transparency.locator('[data-value="on"]').click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', variant.name)
     await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
 
@@ -510,7 +510,7 @@ test('light modes keep translucent glass panels and readable collection buttons'
     expect(glassStyle.backdrop).toContain('blur(')
     expect(glassStyle.alpha).toBeLessThan(0.8)
 
-    await transparency.selectOption('off')
+    await transparency.locator('[data-value="off"]').click()
     const solidStyle = await queue.evaluate(el => {
       const style = getComputedStyle(el)
       const match = style.backgroundColor.match(/\/\s*([\d.]+)\s*\)$/) || style.backgroundColor.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)/)
@@ -522,7 +522,7 @@ test('light modes keep translucent glass panels and readable collection buttons'
     })
     expect(solidStyle.backdrop).toBe('none')
     expect(solidStyle.alpha).toBe(1)
-    await transparency.selectOption('on')
+    await transparency.locator('[data-value="on"]').click()
     await queue.getByRole('button', { name: 'Cerrar cola' }).click()
 
     await page.goto('/favorites')
@@ -797,6 +797,6 @@ test('shows the Colorful credit legend in Personalización across tabs and local
   await page.getByRole('tab', { name: 'Idioma' }).click()
   await expect(creditEs).toHaveText('Colorful nació de una idea de Mía Rodriz')
 
-  await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en-US')
+  await page.getByRole('radiogroup', { name: 'Idioma' }).locator('[data-value="en-US"]').click()
   await expect(creditEs).toHaveText('Colorful started from an idea by Mía Rodriz')
 })

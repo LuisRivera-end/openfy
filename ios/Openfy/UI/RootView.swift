@@ -108,7 +108,9 @@ struct RootView: View {
                         }
                     }
             }
+            .noticeOverlay(inset: dockHeight + Theme.Spacing.xs)
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
+        .confirmsDownloadRemoval()
         .fullScreenCover(isPresented: $isPlayerPresented) {
             PlayerView(onOpenDetail: { target in
                 // Reveal the active tab's destination and its existing playback controls together.
@@ -250,7 +252,7 @@ struct RootView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 OpenfyPageHeader(
                     tab: tab,
-                    title: AppearancePreferences.localized(tab.title, locale: locale),
+                    title: AppearancePreferences.localized(tab == .library ? "Tu biblioteca" : tab.title, locale: locale),
                     page: page,
                     onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
                 )

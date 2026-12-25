@@ -130,19 +130,19 @@ test('configures Transitions & Mixing in /settings/transitions, updates Hub summ
 
   const section = page.locator('#transiciones')
   await expect(section).toBeVisible()
-  const modeSelect = section.locator('#transitions-mode')
+  const modeGroup = section.locator('#transitions-mode')
   const smartSwitch = section.getByRole('switch', { name: 'Duración inteligente' })
   const durationSlider = section.locator('#transitions-duration')
   const readout = section.locator('.duration-value')
 
-  await expect(modeSelect).toHaveValue('off')
+  await expect(modeGroup.locator('[data-value="off"]')).toHaveAttribute('aria-checked', 'true')
   await expect(smartSwitch).toBeChecked()
   await expect(smartSwitch).toBeDisabled()
   await expect(durationSlider).toBeDisabled()
   await expect(readout).toHaveText('6 s')
   await expect(section.locator('.transitions-hint')).toHaveCount(0)
 
-  await modeSelect.selectOption('crossfade')
+  await modeGroup.locator('[data-value="crossfade"]').click()
   await expect(smartSwitch).toBeEnabled()
   await expect(smartSwitch).toBeChecked()
   await expect(durationSlider).toBeDisabled()
@@ -168,7 +168,7 @@ test('configures Transitions & Mixing in /settings/transitions, updates Hub summ
   await expect(durationSlider).toHaveValue('6')
   await expect(readout).toHaveText('6 s')
 
-  await modeSelect.selectOption('automix')
+  await modeGroup.locator('[data-value="automix"]').click()
   await expect(section.locator('.transitions-hint')).toBeVisible()
   await expect.poll(async () => {
     const effects = await stored<{ transitionMode: string; crossfadeSeconds: number; smartDuration: boolean }>(page, 'audio-effects')
@@ -176,7 +176,7 @@ test('configures Transitions & Mixing in /settings/transitions, updates Hub summ
   }).toEqual({ mode: 'automix', seconds: 6, smart: false })
 
   await page.reload()
-  await expect(modeSelect).toHaveValue('automix')
+  await expect(modeGroup.locator('[data-value="automix"]')).toHaveAttribute('aria-checked', 'true')
   await expect(smartSwitch).not.toBeChecked()
   await expect(durationSlider).toHaveValue('6')
   await expect(section.locator('.transitions-hint')).toBeVisible()

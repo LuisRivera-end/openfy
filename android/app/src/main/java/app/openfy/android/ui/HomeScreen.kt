@@ -54,8 +54,10 @@ internal fun LazyListScope.homeItems(
     }
 
     val year = homeYear()
-    val currentReleases = currentYearReleases(releases, year)
     val collections = (listOfNotNull(homeFavorites.takeIf { hasFavorites }) + playlists).take(12)
+    val shownRecents = homeRecents(recents, collections)
+    val currentReleases = distinctReleases(currentYearReleases(releases, year), shownRecents, library.recentSongs,
+        quick = if (suggestions.isEmpty()) quick else emptyList())
     item(key = "home:suggestions", contentType = "home-suggestions") {
         val loading by vm.recommendationsLoading.collectAsStateWithLifecycle()
         val failed by vm.recommendationsFailed.collectAsStateWithLifecycle()
@@ -91,7 +93,7 @@ internal fun LazyListScope.homeItems(
 
     if (currentReleases.isNotEmpty()) {
         item(key = "home:releases", contentType = "home-shelf") {
-            HomeShelf("Lanzamientos de $year") {
+            HomeShelf(uiText("home.releasesOfYear", "year" to year)) {
                 items(currentReleases, key = { requireNotNull(it.homeAlbumId) }, contentType = { "album" }) { album ->
                     val id = requireNotNull(album.homeAlbumId)
                     val title = (album["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -106,11 +108,11 @@ internal fun LazyListScope.homeItems(
     }
 
     val recentSongs = library.recentSongs
-    if (recents.isNotEmpty() || recentSongs.isNotEmpty()) {
+    if (shownRecents.isNotEmpty() || recentSongs.isNotEmpty()) {
         item(key = "home:recent", contentType = "home-shelf") {
-            HomeShelf("Escuchado recientemente") {
-                if (recents.isNotEmpty()) {
-                    items(recents, key = { it.homeKey }, contentType = { it.kind }) { recent ->
+            HomeShelf(uiText("home.recentlyPlayed")) {
+                if (shownRecents.isNotEmpty()) {
+                    items(shownRecents, key = { it.homeKey }, contentType = { it.kind }) { recent ->
                         HomeContextCard(recent, open = { vm.openRecent(recent) })
                     }
                 } else {
@@ -125,7 +127,7 @@ internal fun LazyListScope.homeItems(
 
     if (collections.isNotEmpty()) {
         item(key = "home:collections", contentType = "home-shelf") {
-            HomeShelf("Tus favoritas y playlists") {
+            HomeShelf(uiText("home.favoritesAndPlaylists")) {
                 items(collections, key = { it.homeKey }, contentType = { it.kind }) { collection ->
                     HomeContextCard(collection, open = { vm.openRecent(collection) })
                 }
@@ -172,23 +174,23 @@ private fun HomeSuggestions(
             Modifier.fillMaxWidth().padding(horizontal = Gutter).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeHeading("Sugerencias para ti", Modifier.weight(1f))
+            HomeHeading(uiText("home.suggestionsTitle"), Modifier.weight(1f))
             when {
                 coldLoading -> Unit
                 loading -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
-                        Modifier.size(20.dp).semantics { contentDescription = "Actualizando sugerencias" },
+                        Modifier.size(20.dp).semantics { contentDescription = uiText("android.ui.refreshingSuggestions") },
                         strokeWidth = 2.dp,
                     )
                 }
                 failed -> if (OpenfyTheme.isMinimal) {
-                    MinimalSecondaryButton(onClick = refresh) { Text("Reintentar") }
+                    MinimalSecondaryButton(onClick = refresh) { Text(uiText("common.retry")) }
                 } else {
-                    TextButton(onClick = refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reintentar") }
+                    TextButton(onClick = refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("common.retry")) }
                 }
-                OpenfyTheme.style == OpenfyThemeStyle.Clay -> ClayIconPillButton(Icons.Default.Refresh, "Actualizar sugerencias", onClick = refresh)
-                OpenfyTheme.isMinimal -> MinimalIconButton(Icons.Default.Refresh, "Actualizar sugerencias", onClick = refresh, outlined = true)
-                else -> ActionIcon(Icons.Default.Refresh, "Actualizar sugerencias", action = refresh)
+                OpenfyTheme.style == OpenfyThemeStyle.Clay -> ClayIconPillButton(Icons.Default.Refresh, uiText("android.ui.refreshSuggestions"), onClick = refresh)
+                OpenfyTheme.isMinimal -> MinimalIconButton(Icons.Default.Refresh, uiText("android.ui.refreshSuggestions"), onClick = refresh, outlined = true)
+                else -> ActionIcon(Icons.Default.Refresh, uiText("android.ui.refreshSuggestions"), action = refresh)
             }
         }
         if (songs.isNotEmpty() || homeRecapPeriod != null) {
@@ -210,6 +212,9 @@ private fun HomeSuggestions(
             }
         } else if (coldLoading) {
             HomeSuggestionsLoading()
+        } else if (failed) {
+            Text(LocalStrings.current.t("errors.recommendationsFailed"), Modifier.padding(horizontal = Gutter),
+                color = OpenfyTheme.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -220,27 +225,27 @@ private fun HomeEmpty(search: () -> Unit, importFiles: () -> Unit) {
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     Column(Modifier.padding(horizontal = Gutter).padding(top = SectionGap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HomeHeading("Empieza con tu música")
-        Text("Busca canciones o importa tus archivos.", color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+        HomeHeading(uiText("android.ui.startTitle"))
+        Text(uiText("android.ui.startBody"), color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
         if (isClay) {
             FlowRow(
                 Modifier.padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ClayPrimaryButton(onClick = search) { Text("Buscar música") }
-                ClaySecondaryButton(onClick = importFiles) { Text("Importar archivos") }
+                ClayPrimaryButton(onClick = search) { Text(uiText("home.searchMusic")) }
+                ClaySecondaryButton(onClick = importFiles) { Text(uiText("android.settings.importFiles")) }
             }
         } else if (OpenfyTheme.isMinimal) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MinimalPrimaryButton(onClick = search) { Text("Buscar música") }
-                MinimalSecondaryButton(onClick = importFiles) { Text("Importar archivos") }
+                MinimalPrimaryButton(onClick = search) { Text(uiText("home.searchMusic")) }
+                MinimalSecondaryButton(onClick = importFiles) { Text(uiText("android.settings.importFiles")) }
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = search, modifier = Modifier.heightIn(min = 48.dp)) { Text("Buscar música") }
+                Button(onClick = search, modifier = Modifier.heightIn(min = 48.dp)) { Text(uiText("home.searchMusic")) }
                 OutlinedButton(onClick = importFiles, modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, colors.textMuted)) {
-                    Text("Importar archivos")
+                    Text(uiText("android.settings.importFiles"))
                 }
             }
         }

@@ -132,8 +132,8 @@ class DesignQaTest {
         measure("single, library",favorites[3],listOf(favorites[3]))
         val album=favorites.filter { it.album.equals("Un Verano Sin Ti",ignoreCase=true) }
         measure("album queue, library",album.first(),album)
-        compose.waitUntil(20000) { compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Abrir reproductor").performClick(); settle(1500)
+        compose.waitUntil(20000) { compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick(); settle(1500)
         measure("album queue, expanded player",album[1],album)
         app.qaUnmetered=false
         measure("album queue, expanded player, motion off",album[2],album)
@@ -246,7 +246,7 @@ class DesignQaTest {
         val playerOnly=only=="player"
         if(!playerOnly) {
         main { model.selectTab(0) }; settle(9000); capture("01-home")
-        if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()) {
+        if (compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()) {
             capture("12-home-miniplayer")
         }
         scroll(); settle(1500); capture("02-home-scrolled")
@@ -317,22 +317,22 @@ class DesignQaTest {
         if (motionSong != null) {
             main { model.selectTab(0) }
             play(motionSong,favorites.filter { it.album==motionSong.album }.ifEmpty { listOf(motionSong) })
-            compose.waitUntil(20000) { compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(20000) { compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty() }
             // The first YouTube resolution after a cold start can take ~20 s on the emulator; capture it playing.
             runCatching { compose.waitUntil(60000) { model.player.value.playing } }
             settle(3000); capture("12-home-miniplayer")
-            compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+            compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
             settle(8000); capture("13-player-cover")
             compose.onNodeWithContentDescription("Mostrar letras").performClick(); settle(9000); capture("14-player-lyrics")
             compose.onNodeWithContentDescription("Mostrar cola").performClick(); settle(2000); capture("15-player-queue")
             compose.onNodeWithContentDescription("Cerrar cola").performClick()
-            compose.onNodeWithContentDescription("Cerrar reproductor").performClick(); settle(1000)
+            compose.onNodeWithContentDescription("Cerrar reproductor ampliado").performClick(); settle(1000)
             main { model.toggle() }
         } else {
             main { model.selectTab(0) }
             settle(1000)
             var startedPlayback = false
-            if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isEmpty()) {
+            if (compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isEmpty()) {
                 val localQueue = librarySongs.filter { it.source == "local" && it.path != null }
                     .ifEmpty { librarySongs.filter { it.offlineReady } }
                 localQueue.firstOrNull()?.let { first ->
@@ -340,7 +340,7 @@ class DesignQaTest {
                     startedPlayback = true
                     runCatching {
                         compose.waitUntil(10000) {
-                            compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()
+                            compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()
                         }
                     }
                     settle(1500)
@@ -351,14 +351,14 @@ class DesignQaTest {
             } else if (!File(directory, "12-home-miniplayer.png").exists()) {
                 capture("12-home-miniplayer")
             }
-            if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+            if (compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
                 compose.waitUntil(10000) {
-                    compose.onAllNodesWithContentDescription("Cerrar reproductor").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithContentDescription("Cerrar reproductor ampliado").fetchSemanticsNodes().isNotEmpty()
                 }
                 settle(1500)
                 capture("13-player-expanded")
-                compose.onNodeWithContentDescription("Cerrar reproductor").performClick()
+                compose.onNodeWithContentDescription("Cerrar reproductor ampliado").performClick()
                 settle(1000)
                 if (startedPlayback && model.player.value.playing) {
                     main { model.toggle() }

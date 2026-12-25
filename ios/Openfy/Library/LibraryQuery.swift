@@ -214,7 +214,7 @@ struct LibraryFilters: Codable, Equatable, Hashable, Sendable {
 }
 
 extension String {
-    /// Search and filters never depend on case or accents, in any section.
+    /// Search never depends on case or accents, in any section.
     func containsFolded(_ needle: String) -> Bool {
         range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], locale: nil) != nil
     }
@@ -260,9 +260,6 @@ enum LibraryQuery {
         listeningStats: [String: SongListeningStats] = [:]
     ) -> [SongRecord] {
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedArtist = filters.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedAlbum = filters.album.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedGenre = filters.genre.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let filtered = songs.filter { song in
             if !trimmedSearch.isEmpty {
@@ -275,23 +272,13 @@ enum LibraryQuery {
                 }
             }
 
-            if !trimmedArtist.isEmpty {
-                let matchesArtist = song.artist.containsFolded(trimmedArtist)
-                    || song.artists.contains(where: { $0.containsFolded(trimmedArtist) })
-                if !matchesArtist { return false }
+            if !SongFilterOptions.matches(filters.artist, song.artist)
+                || !SongFilterOptions.matches(filters.album, song.album) {
+                return false
             }
-
-            if !trimmedAlbum.isEmpty {
-                guard let album = song.album, album.containsFolded(trimmedAlbum) else {
-                    return false
-                }
-            }
-
-            if !trimmedGenre.isEmpty {
-                let songGenres = genres(for: song)
-                guard songGenres.contains(where: { $0.containsFolded(trimmedGenre) }) else {
-                    return false
-                }
+            // Genres need a JSON decode, so skip it without a genre filter.
+            if !SongFilterOptions.matchesGenre(filters.genre, record: song) {
+                return false
             }
 
             switch filters.source {

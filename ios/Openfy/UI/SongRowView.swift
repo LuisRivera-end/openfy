@@ -24,6 +24,7 @@ struct SongRowView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
+    @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var showPlaylistSheet = false
@@ -106,7 +107,7 @@ struct SongRowView: View {
         case .error:
             return "Reintentar descarga"
         case .ready, .verifying:
-            return "Quitar descarga"
+            return DownloadRemoval.title(for: downloadState)
         }
     }
 
@@ -332,7 +333,7 @@ struct SongRowView: View {
 
     private func enqueueInPlayback() {
         guard let track = playableTrack else { return }
-        playback.addToQueue([track])
+        playback.userAddToQueue([track])
     }
 
     private func toggleFavorite() {
@@ -364,7 +365,7 @@ struct SongRowView: View {
         case .error:
             downloads.retry(target.songId)
         case .ready, .verifying:
-            downloads.remove(target.songId)
+            requestDownloadRemoval(target.songId)
         }
     }
 }

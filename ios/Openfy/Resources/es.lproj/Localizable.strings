@@ -65,7 +65,6 @@
 "Acerca del artista" = "Acerca del artista";
 "Activado" = "Activado";
 "Actualizando sugerencias" = "Actualizando sugerencias";
-"Actualizando…" = "Actualizando…";
 "Actualizar" = "Actualizar";
 "Actualizar sugerencias" = "Actualizar sugerencias";
 "Ahora suena" = "Ahora suena";
@@ -378,7 +377,6 @@
 "Omitir" = "Omitir";
 "Omitir %@" = "Omitir %@";
 "Opciones" = "Opciones";
-"Opciones de descarga de %@" = "Opciones de descarga de %@";
 "Opciones de la canción" = "Opciones de la canción";
 "Opciones de la colección" = "Opciones de la colección";
 "Opciones de la lista" = "Opciones de la lista";
@@ -422,7 +420,6 @@
 "Quitar de esta playlist" = "Quitar de esta playlist";
 "Quitar de favoritas" = "Quitar de favoritas";
 "Quitar de la cola" = "Quitar de la cola";
-"Quitar descarga" = "Quitar descarga";
 "Reanudar" = "Reanudar";
 "Reanudar descarga" = "Reanudar descarga";
 "Reanudar todo" = "Reanudar todo";
@@ -643,3 +640,17 @@
 "No se pudieron exportar los logs. Reintenta." = "No se pudieron exportar los logs. Reintenta.";
 "Guardar en tu biblioteca" = "Guardar en tu biblioteca";
 "Quitar de tu biblioteca" = "Quitar de tu biblioteca";
+"Sonará a continuación" = "Sonará a continuación";
+"%lld canciones sonarán a continuación" = "%lld canciones sonarán a continuación";
+"Añadida a la cola" = "Añadida a la cola";
+"%lld canciones añadidas a la cola" = "%lld canciones añadidas a la cola";
+"Quitada de esta playlist" = "Quitada de esta playlist";
+"Añadida a %@" = "Añadida a %@";
+"¿Eliminar la descarga?" = "¿Eliminar la descarga?";
+"La canción seguirá en tu biblioteca y playlists." = "La canción seguirá en tu biblioteca y playlists.";
+"Cancelar descarga" = "Cancelar descarga";
+"Todos los artistas" = "Todos los artistas";
+"Todos los álbumes" = "Todos los álbumes";
+"Todos los géneros" = "Todos los géneros";
+"Sin género" = "Sin género";
+"Editar «%@»" = "Editar «%@»";

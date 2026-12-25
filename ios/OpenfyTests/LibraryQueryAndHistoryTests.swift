@@ -105,13 +105,13 @@ final class LibraryQueryAndHistoryTests: XCTestCase {
 
         // Artist filter
         var filters = LibraryFilters.default
-        filters.artist = "junior"
+        filters.artist = "junior h"
         XCTAssertTrue(filters.hasActiveFilters)
         XCTAssertEqual(LibraryQuery.filterAndSort(songs: allSongs, filters: filters).map(\.id), ["youtube:a"])
 
         // Album filter
         filters = .default
-        filters.album = "hyper"
+        filters.album = "hyperdrama"
         XCTAssertEqual(LibraryQuery.filterAndSort(songs: allSongs, filters: filters).map(\.id), ["youtube:c"])
 
         // Genre filter

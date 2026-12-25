@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { Mail } from '@lucide/vue'
+import type { BigPictureStyle } from '../../shared/utils/kinetic'
+import type { MixArrangement } from '../../shared/utils/mix-scene'
+import type { TransparencyMode } from '../stores/appearance'
+import type { LocalePreference } from '../../shared/types/locale'
 import { BUG_REPORT_ADDRESS, bugReportUrl } from '../../shared/utils/bug-report'
 import { MANUAL_PRESET_ID } from '../../shared/utils/equalizer'
 
@@ -52,7 +55,6 @@ const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
 const appearance = useAppearanceStore()
 const effects = useAudioEffectsStore()
-function onQueuePosition(event: Event) { player.setQueuePosition((event.target as HTMLSelectElement).value === 'next' ? 'next' : 'end') }
 const importOpen = useState('importOpen', () => false)
 
 /** A precise pointer stands for a keyboard; phones and tablets do not get the shortcut list. */
@@ -155,6 +157,7 @@ const transitionsSummary = computed(() => {
 
 interface HubItem {
   to: string
+  icon: string
   title: string
   subtitle: string
   summary?: string
@@ -165,12 +168,14 @@ const hubItems = computed<HubItem[]>(() => {
   const items: HubItem[] = [
     {
       to: '/settings/personalization',
+      icon: 'palette',
       title: t('settings.personalization.title'),
       subtitle: t('settings.hub.personalizationDesc'),
       summary: personalizationSummary.value,
     },
     {
       to: '/settings/library',
+      icon: 'music',
       title: t('settings.library.title'),
       subtitle: t('settings.hub.libraryDesc'),
       summary: librarySummary.value,
@@ -178,16 +183,19 @@ const hubItems = computed<HubItem[]>(() => {
     },
     {
       to: '/settings/spotify-import',
+      icon: 'fileMusic',
       title: t('spotifyImport.title'),
       subtitle: t('spotifyImport.entry.desc'),
     },
     {
       to: '/settings/playback',
+      icon: 'monitorPlay',
       title: t('settings.playbackAndAppearance.title'),
       subtitle: t('settings.hub.playbackDesc'),
     },
     {
       to: '/settings/equalizer',
+      icon: 'sliders',
       title: t('settings.equalizer.title'),
       subtitle: t('settings.equalizer.description'),
       summary: equalizerSummary.value,
@@ -195,6 +203,7 @@ const hubItems = computed<HubItem[]>(() => {
     },
     {
       to: '/settings/transitions',
+      icon: 'waveform',
       title: t('settings.hub.transitionsTitle'),
       subtitle: t('settings.hub.transitionsDesc'),
       summary: transitionsSummary.value,
@@ -204,6 +213,7 @@ const hubItems = computed<HubItem[]>(() => {
   if (finePointer.value) {
     items.push({
       to: '/settings/shortcuts',
+      icon: 'keyboard',
       title: t('shortcuts.title'),
       subtitle: t('settings.hub.shortcutsDesc'),
     })
@@ -211,6 +221,7 @@ const hubItems = computed<HubItem[]>(() => {
   if (isLoopback.value) {
     items.push({
       to: '/settings/android',
+      icon: 'refresh',
       title: t('lanSync.title'),
       subtitle: t('lanSync.sectionDesc'),
     })
@@ -218,11 +229,13 @@ const hubItems = computed<HubItem[]>(() => {
   items.push(
     {
       to: '/settings/windows-app',
+      icon: 'monitor',
       title: t('settings.windowsApp.title'),
       subtitle: t('settings.hub.windowsAppDesc'),
     },
     {
       to: '/settings/diagnostics',
+      icon: 'hardDrive',
       title: t('settings.diagnostics.title'),
       subtitle: t('settings.hub.diagnosticsDesc'),
     },
@@ -256,6 +269,32 @@ const personalizationTabs = computed<{ id: PersonalizationTab; label: string }[]
   { id: 'language', label: t('settings.personalization.tabs.language') },
 ])
 
+const languageChoices = computed(() =>
+  localeOptions.map(option => ({ value: option.id, label: t(option.labelKey) })),
+)
+
+const queuePositionChoices = computed(() => [
+  { value: 'end', label: t('settings.playbackAndAppearance.queuePositionEnd') },
+  { value: 'next', label: t('settings.playbackAndAppearance.queuePositionNext') },
+])
+
+const bigPictureStyleChoices = computed(() => [
+  { value: 'classic', label: t('settings.playbackAndAppearance.bigPictureStyleClassic') },
+  { value: 'scenes', label: t('settings.playbackAndAppearance.bigPictureStyleScenes') },
+])
+
+const mixLayoutChoices = computed(() => [
+  { value: 'pair', label: t('settings.playbackAndAppearance.mixLayoutPair') },
+  { value: 'diagonal', label: t('settings.playbackAndAppearance.mixLayoutDiagonal') },
+  { value: 'stacked', label: t('settings.playbackAndAppearance.mixLayoutStacked') },
+])
+
+const transparencyChoices = computed(() => [
+  { value: 'default', label: t('settings.playbackAndAppearance.transparencyDefault') },
+  { value: 'on', label: t('settings.playbackAndAppearance.transparencyOn') },
+  { value: 'off', label: t('settings.playbackAndAppearance.transparencyOff') },
+])
+
 function selectTab(tab: PersonalizationTab) {
   const raw = Array.isArray(route.query.tab) ? route.query.tab[0] : route.query.tab
   if (tab === activeTab.value && (raw === tab || (tab === 'theme' && !raw))) return
@@ -284,7 +323,7 @@ function moveTab(event: KeyboardEvent) {
       </div>
     </div>
 
-    <section class="settings-panel">
+    <section class="settings-panel settings-updates-card">
       <h2>{{ t('settings.updates.title') }}</h2>
       <div class="setting-row">
         <div>
@@ -305,6 +344,9 @@ function moveTab(event: KeyboardEvent) {
     <section class="settings-panel settings-hub-card">
       <nav class="settings-hub-nav" :aria-label="t('settings.title')">
         <NuxtLink v-for="item in hubItems" :key="item.to" :to="item.to" class="settings-category-row">
+          <span class="settings-category-icon" aria-hidden="true">
+            <OIcon :name="item.icon" :size="20" />
+          </span>
           <span class="settings-category-copy">
             <strong>{{ item.title }}</strong>
             <span>{{ item.subtitle }}</span>
@@ -317,15 +359,18 @@ function moveTab(event: KeyboardEvent) {
       </nav>
     </section>
 
-    <section class="settings-panel" aria-labelledby="bug-report-title">
-      <h2 id="bug-report-title">{{ t('settings.bugReport.title') }}</h2>
-      <div class="setting-row">
-        <div>
+    <section class="settings-panel settings-bug-card" aria-labelledby="bug-report-title">
+      <div class="settings-bug-row">
+        <span class="settings-category-icon" aria-hidden="true">
+          <OIcon name="mail" :size="20" />
+        </span>
+        <div class="settings-bug-copy">
+          <h2 id="bug-report-title">{{ t('settings.bugReport.title') }}</h2>
           <p>{{ t('settings.bugReport.description') }}</p>
-          <p>{{ BUG_REPORT_ADDRESS }}</p>
+          <p class="settings-bug-address">{{ BUG_REPORT_ADDRESS }}</p>
         </div>
         <a class="button subtle" :href="reportUrl">
-          <Mail :size="17" aria-hidden="true" />
+          <OIcon name="mail" :size="17" />
           {{ t('settings.bugReport.open') }}
         </a>
       </div>
@@ -363,9 +408,10 @@ function moveTab(event: KeyboardEvent) {
         </button>
       </div>
 
+      <ThemeLivePreview />
+
       <section v-if="activeTab === 'theme'" id="personalization-panel-theme" class="settings-panel" role="tabpanel" aria-labelledby="personalization-tab-theme">
-        <h2>{{ t('settings.personalization.tabs.theme') }}</h2>
-        <p class="muted">{{ t('settings.personalization.subtitle') }}</p>
+        <p class="muted settings-card-intro">{{ t('settings.personalization.subtitle') }}</p>
         <ThemePicker />
       </section>
 
@@ -378,19 +424,19 @@ function moveTab(event: KeyboardEvent) {
       </section>
 
       <section v-else-if="activeTab === 'language'" id="personalization-panel-language" class="settings-panel" role="tabpanel" aria-labelledby="personalization-tab-language">
-        <div class="setting-row">
-          <div>
-            <h3>{{ t('locale.title') }}</h3>
-            <p>{{ t('locale.description') }}</p>
+        <div class="setting-choice-block">
+          <div class="setting-choice-copy">
+            <h2 id="settings-language-title">{{ t('locale.title') }}</h2>
+            <p id="settings-language-desc">{{ t('locale.description') }}</p>
           </div>
-          <select
-            :value="localePreference"
-            class="period-select setting-select"
+          <SettingsChoiceGroup
+            :model-value="localePreference"
+            :options="languageChoices"
             :aria-label="t('locale.title')"
-            @change="setLocale(($event.target as HTMLSelectElement).value as any)"
-          >
-            <option v-for="option in localeOptions" :key="option.id" :value="option.id">{{ t(option.labelKey) }}</option>
-          </select>
+            aria-describedby="settings-language-desc"
+            test-id="language-choice"
+            @update:model-value="setLocale($event as LocalePreference)"
+          />
         </div>
       </section>
 
@@ -399,7 +445,6 @@ function moveTab(event: KeyboardEvent) {
 
     <template v-else-if="currentSubpage === 'library'">
       <section class="settings-panel">
-        <h2>{{ t('settings.library.title') }}</h2>
         <div class="setting-row">
           <div>
             <h3>{{ t('settings.library.pcConnection') }}</h3>
@@ -446,79 +491,97 @@ function moveTab(event: KeyboardEvent) {
 
     <SpotifyImportView v-else-if="currentSubpage === 'spotify-import'" />
 
-    <section v-else-if="currentSubpage === 'playback'" class="settings-panel">
-      <h2>{{ t('settings.playbackAndAppearance.title') }}</h2>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.queuePosition') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.queuePositionDesc') }}</p>
+    <template v-else-if="currentSubpage === 'playback'">
+      <section class="settings-panel">
+        <div class="setting-row setting-row-choice">
+          <div class="setting-choice-copy">
+            <h3 id="playback-queue-pos">{{ t('settings.playbackAndAppearance.queuePosition') }}</h3>
+            <p id="playback-queue-pos-desc">{{ t('settings.playbackAndAppearance.queuePositionDesc') }}</p>
+          </div>
+          <SettingsChoiceGroup
+            :model-value="player.queuePosition"
+            :options="queuePositionChoices"
+            :aria-label="t('settings.playbackAndAppearance.queuePosition')"
+            aria-describedby="playback-queue-pos-desc"
+            test-id="queue-position"
+            @update:model-value="player.setQueuePosition($event === 'next' ? 'next' : 'end')"
+          />
         </div>
-        <select :value="player.queuePosition" class="period-select setting-select" data-testid="queue-position" :aria-label="t('settings.playbackAndAppearance.queuePosition')" @change="onQueuePosition">
-          <option value="end">{{ t('settings.playbackAndAppearance.queuePositionEnd') }}</option>
-          <option value="next">{{ t('settings.playbackAndAppearance.queuePositionNext') }}</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.ambientMotion') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.ambientMotionDesc') }}</p>
+        <div class="setting-row">
+          <div>
+            <h3>{{ t('settings.playbackAndAppearance.ambientMotion') }}</h3>
+            <p>{{ t('settings.playbackAndAppearance.ambientMotionDesc') }}</p>
+          </div>
+          <label class="switch"><input v-model="motion" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.ambientMotionAria')"><span></span></label>
         </div>
-        <label class="switch"><input v-model="motion" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.ambientMotionAria')"><span></span></label>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.motionArt') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.motionArtDesc') }}</p>
+        <div class="setting-row">
+          <div>
+            <h3>{{ t('settings.playbackAndAppearance.motionArt') }}</h3>
+            <p>{{ t('settings.playbackAndAppearance.motionArtDesc') }}</p>
+          </div>
+          <label class="switch"><input v-model="appearance.motionArt" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.motionArtAria')"><span></span></label>
         </div>
-        <label class="switch"><input v-model="appearance.motionArt" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.motionArtAria')"><span></span></label>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.bigPictureStyle') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.bigPictureStyleDesc') }}</p>
+        <div class="setting-row setting-row-choice">
+          <div class="setting-choice-copy">
+            <h3 id="playback-bp-style">{{ t('settings.playbackAndAppearance.bigPictureStyle') }}</h3>
+            <p id="playback-bp-style-desc">{{ t('settings.playbackAndAppearance.bigPictureStyleDesc') }}</p>
+          </div>
+          <SettingsChoiceGroup
+            :model-value="appearance.bigPictureStyle"
+            :options="bigPictureStyleChoices"
+            :aria-label="t('settings.playbackAndAppearance.bigPictureStyle')"
+            aria-describedby="playback-bp-style-desc"
+            test-id="big-picture-style"
+            @update:model-value="appearance.bigPictureStyle = $event as BigPictureStyle"
+          />
         </div>
-        <select v-model="appearance.bigPictureStyle" class="period-select setting-select" data-testid="big-picture-style" :aria-label="t('settings.playbackAndAppearance.bigPictureStyle')">
-          <option value="classic">{{ t('settings.playbackAndAppearance.bigPictureStyleClassic') }}</option>
-          <option value="scenes">{{ t('settings.playbackAndAppearance.bigPictureStyleScenes') }}</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.mixLayout') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.mixLayoutDesc') }}</p>
+        <div class="setting-row setting-row-choice">
+          <div class="setting-choice-copy">
+            <h3 id="playback-mix-layout">{{ t('settings.playbackAndAppearance.mixLayout') }}</h3>
+            <p id="playback-mix-layout-desc">{{ t('settings.playbackAndAppearance.mixLayoutDesc') }}</p>
+          </div>
+          <SettingsChoiceGroup
+            :model-value="appearance.mixLayout"
+            :options="mixLayoutChoices"
+            :aria-label="t('settings.playbackAndAppearance.mixLayout')"
+            aria-describedby="playback-mix-layout-desc"
+            test-id="mix-layout"
+            @update:model-value="appearance.mixLayout = $event as MixArrangement"
+          />
         </div>
-        <select v-model="appearance.mixLayout" class="period-select setting-select" data-testid="mix-layout" :aria-label="t('settings.playbackAndAppearance.mixLayout')">
-          <option value="pair">{{ t('settings.playbackAndAppearance.mixLayoutPair') }}</option>
-          <option value="diagonal">{{ t('settings.playbackAndAppearance.mixLayoutDiagonal') }}</option>
-          <option value="stacked">{{ t('settings.playbackAndAppearance.mixLayoutStacked') }}</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.uiMotion') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.uiMotionDesc') }}</p>
+        <div class="setting-row">
+          <div>
+            <h3>{{ t('settings.playbackAndAppearance.uiMotion') }}</h3>
+            <p>{{ t('settings.playbackAndAppearance.uiMotionDesc') }}</p>
+          </div>
+          <label class="switch"><input v-model="appearance.motionUi" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.uiMotionAria')"><span></span></label>
         </div>
-        <label class="switch"><input v-model="appearance.motionUi" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.uiMotionAria')"><span></span></label>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.transparency') }}</h3>
-          <p>{{ t('settings.playbackAndAppearance.transparencyDesc') }}</p>
+        <div class="setting-row setting-row-choice">
+          <div class="setting-choice-copy">
+            <h3 id="playback-transparency">{{ t('settings.playbackAndAppearance.transparency') }}</h3>
+            <p id="playback-transparency-desc">{{ t('settings.playbackAndAppearance.transparencyDesc') }}</p>
+          </div>
+          <SettingsChoiceGroup
+            :model-value="appearance.transparency"
+            :options="transparencyChoices"
+            :aria-label="t('settings.playbackAndAppearance.transparency')"
+            aria-describedby="playback-transparency-desc"
+            test-id="transparency-choice"
+            @update:model-value="appearance.transparency = $event as TransparencyMode"
+          />
         </div>
-        <select v-model="appearance.transparency" class="period-select setting-select" :aria-label="t('settings.playbackAndAppearance.transparency')">
-          <option value="default">{{ t('settings.playbackAndAppearance.transparencyDefault') }}</option>
-          <option value="on">{{ t('settings.playbackAndAppearance.transparencyOn') }}</option>
-          <option value="off">{{ t('settings.playbackAndAppearance.transparencyOff') }}</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <div>
-          <h3>{{ t('settings.playbackAndAppearance.deviceDownloads') }}</h3>
-          <p>{{ downloads.persistent ? t('downloads.storagePersistent') : t('downloads.storageManaged') }}</p>
+      </section>
+
+      <section class="settings-panel">
+        <div class="setting-row">
+          <div>
+            <h3>{{ t('settings.playbackAndAppearance.deviceDownloads') }}</h3>
+            <p>{{ downloads.persistent ? t('downloads.storagePersistent') : t('downloads.storageManaged') }}</p>
+          </div>
+          <NuxtLink class="button subtle" to="/downloads">{{ t('common.manage') }}</NuxtLink>
         </div>
-        <NuxtLink class="button subtle" to="/downloads">{{ t('common.manage') }}</NuxtLink>
-      </div>
-    </section>
+      </section>
+    </template>
 
     <EqualizerSettings v-else-if="currentSubpage === 'equalizer'" />
 
@@ -529,7 +592,6 @@ function moveTab(event: KeyboardEvent) {
     <AndroidSyncSettings v-else-if="currentSubpage === 'android' && isLoopback" />
 
     <section v-else-if="currentSubpage === 'windows-app'" class="settings-panel">
-      <h2>{{ t('settings.windowsApp.title') }}</h2>
       <div class="setting-row">
         <div>
           <h3>{{ t('settings.windowsApp.desktopSession') }}</h3>
@@ -544,7 +606,6 @@ function moveTab(event: KeyboardEvent) {
     </section>
 
     <section v-else-if="currentSubpage === 'diagnostics'" class="settings-panel validation-panel">
-      <h2>{{ t('settings.diagnostics.title') }}</h2>
       <p>{{ t('settings.diagnostics.p1') }}</p>
       <p>{{ t('settings.diagnostics.p2') }}</p>
       <button type="button" class="button subtle" @click="player.exportDiagnostics"><OIcon name="download" :size="18" />{{ t('settings.diagnostics.export') }}</button>

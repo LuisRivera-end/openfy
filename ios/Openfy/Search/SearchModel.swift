@@ -416,6 +416,11 @@ final class SearchModel: ObservableObject {
         executeSearch(for: trimmed)
     }
 
+    /// Puts a suggestion in the field to keep typing. It behaves like typed text: no submit, no history.
+    func editTerm(_ term: String) {
+        query = String(term.prefix(200))
+    }
+
     /// Records the active submitted query in recent searches when the user opens a result.
     func recordCurrentSearchIfNeeded() {
         guard !displayed.query.isEmpty else { return }

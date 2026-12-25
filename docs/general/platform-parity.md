@@ -35,6 +35,9 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Botón «Vídeo» antes de dar permiso | iOS lo ofrece siempre con datos móviles. Las demás, solo si ya encontraron un videoclip |
 | Aleatorio inteligente con canciones en streaming | Los teléfonos usan el análisis para ordenar la cola. Web y Windows solo lo usan en las transiciones |
 | «Mantener descargado» en álbumes de más de 10 canciones | iOS pide confirmación. Android no |
+| Artistas y álbumes en «Más reproducidas» | Android e iOS los muestran además de las canciones. Web y Windows no |
+| Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
+| Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
 
 ## Reglas acordadas
 
@@ -45,6 +48,10 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
 | Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |
 | Guardar un álbum completo | «Guardar en tu biblioteca» lo muestra entero en Álbumes, sin descargarlo ni añadir sus canciones a Canciones. Sustituye al grupo de canciones sueltas del mismo álbum. Se sincroniza y entra en la copia de la biblioteca. `saved-albums-contract.json` |
+| Filtros de artista, álbum y género | Se eligen de una lista y el valor debe coincidir completo, sin distinguir acentos ni mayúsculas. «Sin género» agrupa las canciones que no lo tienen. La búsqueda de texto sigue encontrando partes de una palabra. `shared/utils/library-filters.ts` |
+| Quitar una canción de la cola en los teléfonos | Se desliza la fila hacia el inicio |
+| Gestos del reproductor en los teléfonos | Arrastrar hacia abajo lo cierra (60) y deslizar la portada cambia de canción (72) |
+| Eliminar una descarga en los teléfonos | Siempre pide confirmación |
 | Vídeo con datos móviles | Se pregunta antes de usarlo |
 | Mixup en streaming | Analiza la siguiente canción en memoria. Un ajuste permite hacerlo con datos móviles |
 | Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |

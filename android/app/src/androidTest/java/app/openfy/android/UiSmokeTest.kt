@@ -186,10 +186,10 @@ class UiSmokeTest {
             val song=app.database.library().songs().first { it.source=="local" && it.path?.endsWith(".m4a")==true }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { model.play(song) }.join()
         }
-        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty() }
         capture("mini-player")
-        compose.onNodeWithContentDescription("Abrir reproductor").performClick()
-        compose.onNodeWithContentDescription("Cerrar reproductor").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
+        compose.onNodeWithContentDescription("Cerrar reproductor ampliado").assertIsDisplayed()
         compose.onNodeWithContentDescription("Mostrar letras").performClick()
         capture("player-lyrics")
         compose.onNodeWithContentDescription("Cerrar letras").performClick()
@@ -219,15 +219,15 @@ class UiSmokeTest {
         compose.onNodeWithContentDescription("Cola de reproducción").performClick()
         compose.onNodeWithText("Cola de reproducción").assertIsDisplayed()
         capture("player-landscape-queue")
-        compose.onNodeWithContentDescription("Cerrar reproductor").performClick()
+        compose.onNodeWithContentDescription("Cerrar reproductor ampliado").performClick()
         compose.onNodeWithTag("mobile-big-picture").assertIsDisplayed()
         compose.onNodeWithContentDescription("Salir de Big Picture").performClick()
         waitForOrientation(Configuration.ORIENTATION_PORTRAIT)
-        compose.onNodeWithContentDescription("Cerrar reproductor").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cerrar reproductor ampliado").assertIsDisplayed()
         compose.runOnUiThread { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         waitForOrientation(Configuration.ORIENTATION_LANDSCAPE)
         compose.onNodeWithContentDescription("Salir de Big Picture").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Cerrar reproductor").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cerrar reproductor ampliado").assertIsDisplayed()
         compose.runOnUiThread { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         waitForOrientation(Configuration.ORIENTATION_PORTRAIT)
     }
