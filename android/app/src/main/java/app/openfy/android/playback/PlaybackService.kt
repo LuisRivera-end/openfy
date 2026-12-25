@@ -1078,6 +1078,13 @@ class PlaybackService : MediaLibraryService() {
                         introPeakMs = analysis.introPeakMs,
                         outroFadeStartMs = analysis.outroFadeStartMs,
                         mixAnalyzedAt = analysis.analyzedAt,
+                        introBpm = analysis.introBpm,
+                        introDownbeatMs = analysis.introDownbeatMs,
+                        introGridConfidence = analysis.introGridConfidence,
+                        outroBpm = analysis.outroBpm,
+                        outroDownbeatMs = analysis.outroDownbeatMs,
+                        outroGridConfidence = analysis.outroGridConfidence,
+                        audibleEndMs = analysis.audibleEndMs,
                         mixScanned = 1,
                     )
                 }

@@ -202,6 +202,31 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    fun migrate8To9AddsBeatGridsAndRequeuesLocalMixScan() {
+        val dbName = "migration-8-to-9-test"
+        helper.createDatabase(dbName, 8).apply {
+            for ((id, source) in listOf("local:old" to "local", "youtube:remoteMix01" to "youtube")) {
+                execSQL(
+                    "INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned) " +
+                        "VALUES ('$id', 'Pista', 'Artista', 'Album', 200000, '$source', '{}', 0, 3000, 1, 1, 124.0, 50, '8A', 3000, 1)"
+                )
+            }
+            close()
+        }
+        val migrated = helper.runMigrationsAndValidate(dbName, 9, true, LibraryDatabase.MIGRATION_8_9)
+        migrated.query("SELECT bpm, outroGridConfidence, audibleEndMs, mixScanned FROM songs ORDER BY id").use { cursor ->
+            for (scanned in listOf(0, 1)) {
+                assertTrue(cursor.moveToNext())
+                assertEquals(124.0, cursor.getDouble(0), 0.0)
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals(scanned, cursor.getInt(3))
+            }
+        }
+        migrated.close()
+    }
+
+    @Test
     fun migrate7To8AddsSavedAlbumsAndKeepsTheLibrary() {
         val dbName = "migration-7-to-8-test"
         helper.createDatabase(dbName, 7).apply {
