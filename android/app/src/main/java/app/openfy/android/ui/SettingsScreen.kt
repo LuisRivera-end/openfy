@@ -1030,7 +1030,7 @@ private fun MusicSettingsPage(
     var status by remember { mutableStateOf("") }
     fun transfer(uri: android.net.Uri, exporting: Boolean) {
         scope.launch {
-            status = "Procesando biblioteca…"
+            status = uiText("android.ui.libraryProcessing")
             status = try {
                 withContext(Dispatchers.IO) {
                     if (exporting) {
@@ -1041,11 +1041,11 @@ private fun MusicSettingsPage(
                         repository.importLibrary(text)
                     }
                 }
-                if (exporting) "Biblioteca exportada." else "Biblioteca importada."
+                if (exporting) uiText("android.ui.libraryExported") else uiText("android.ui.libraryImported")
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                "No se pudo procesar la biblioteca. Revisa el archivo y los permisos."
+                uiText("android.ui.libraryError")
             }
         }
     }
@@ -1058,9 +1058,9 @@ private fun MusicSettingsPage(
                 Text(strings.t("android.settings.yourMusicDesc"), color = colors.textMuted, style = typography.bodyMedium)
                 SettingsSecondaryButton(onClick = importFiles) { Text(strings.t("android.settings.importFiles")) }
                 SettingsSecondaryButton(onClick = importFolder) { Text(strings.t("android.settings.importFolder")) }
-                Text("Combina favoritas y playlists sin copiar archivos de audio.", color = colors.textMuted)
-                SettingsSecondaryButton(onClick = { export.launch("openfy-biblioteca.json") }) { Text("Exportar biblioteca") }
-                SettingsSecondaryButton(onClick = { restore.launch(arrayOf("application/json", "text/plain")) }) { Text("Importar biblioteca") }
+                Text(uiText("android.ui.libraryHint"), color = colors.textMuted)
+                SettingsSecondaryButton(onClick = { export.launch("openfy-biblioteca.json") }) { Text(uiText("android.ui.exportLibrary")) }
+                SettingsSecondaryButton(onClick = { restore.launch(arrayOf("application/json", "text/plain")) }) { Text(uiText("android.ui.importLibrary")) }
                 if (status.isNotBlank()) Text(status, color = colors.textMuted)
                 SettingsSecondaryButton(onClick = onOpenSpotify) { Text(strings.t("android.settings.importSpotify")) }
             }

@@ -2,6 +2,13 @@
 
 package app.openfy.android.ui
 
+import app.openfy.android.playback.sanitizeTransitionMode
+import app.openfy.android.playback.TransitionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
@@ -178,7 +185,8 @@ internal fun FullPlayer(
     upcomingIndices: List<Int>? = null,
     queueOccurrenceKeys: List<String>? = null,
     overlayOpen: Boolean = false,
-    sharedTransition: PlayerSharedTransition? = null
+    sharedTransition: PlayerSharedTransition? = null,
+    onOpenMixup: () -> Unit = {},
 ) {
     var mode by rememberSaveable { mutableStateOf(ModeCover) }
     val picture = rememberMobilePicture()
@@ -417,9 +425,9 @@ internal fun FullPlayer(
                         // The queue keeps the cover's tint, as in the portrait player, instead of a flat panel.
                         AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                            PlayerHeader("Cola de reproducción", ::back, actions)
+                            PlayerHeader(uiText("player.queue"), ::back, actions)
                             PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys,
-                                Modifier.weight(1f).fillMaxWidth())
+                                Modifier.weight(1f).fillMaxWidth(), onOpenMixup)
                         }
                     } else MobileBigPicture(
                         vm, song, state, library, effects, motion, overlayOpen,
@@ -507,7 +515,7 @@ internal fun FullPlayer(
                                         sharedTransition = sharedTransition
                                     )
                                     ModeLyrics -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
-                                    ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
+                                    ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier, onOpenMixup)
                                 }
                             }
                             if (wide) {
@@ -611,7 +619,7 @@ internal fun PlayerHeader(
         ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
+        ActionIcon(Icons.Default.KeyboardArrowDown, uiText("player.closeExpanded"), tint = PlayerText, action = dismiss)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
             if (context.isNullOrBlank()) {
                 Text(strings.t("player.nowPlaying"), color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
@@ -623,7 +631,7 @@ internal fun PlayerHeader(
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
+        ActionIcon(Icons.Default.MoreVert, uiText("player.songOptions"), tint = PlayerText, action = actions)
     }
 }
 
@@ -1041,7 +1049,7 @@ internal fun PlayerMetadata(
                 }
             }
         }
-        val favLabel = if (song.favorite) "Quitar de favoritas" else "Añadir a favoritas"
+        val favLabel = if (song.favorite) uiText("player.unfavorite") else uiText("player.favorite")
         IconButton(
             onClick = { vm.favorite(song) },
             modifier = Modifier
@@ -1158,7 +1166,7 @@ internal fun PlayerTransport(
     val shuffleIcon = if (effectiveShuffleMode == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle
     val shuffleActive = effectiveShuffleMode != ShuffleMode.Off
     val isPlayingOrBuffering = state.playing || state.buffering
-    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
+    val playPauseLabel = if (isPlayingOrBuffering) uiText("player.pause") else uiText("player.play")
     Column(Modifier.fillMaxWidth()) {
         PlayerProgress(vm, song.id, state.duration, state.playing, compact)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -1170,7 +1178,7 @@ internal fun PlayerTransport(
                 action = vm::shuffle,
                 stateLabel = shuffleModeText,
             )
-            TransportSkip(Icons.Default.SkipPrevious, "Anterior", onPreviousClick)
+            TransportSkip(Icons.Default.SkipPrevious, strings.t("player.previous"), onPreviousClick)
             val buttonSize = if (compact) 48.dp else 72.dp
             val ringStroke = if (compact) 2.5.dp else 3.dp
             val ringOutset = if (compact) 3.5.dp else 4.5.dp
@@ -1232,7 +1240,10 @@ internal fun PlayerTransport(
                     }
                 }
             }
-            TransportSkip(Icons.Default.SkipNext, "Siguiente", onNextClick)
+            // Repeat-one reports no next index, but the button still leaves the repeated song.
+            val hasNext = state.nextIndex != null || state.repeat == Player.REPEAT_MODE_ALL || state.repeat == Player.REPEAT_MODE_ONE &&
+                (state.upcoming?.isNotEmpty() ?: (state.index < state.queue.lastIndex))
+            TransportSkip(Icons.Default.SkipNext, strings.t("player.next"), onNextClick, enabled = hasNext)
             TransportMode(
                 icon = if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                 label = strings.t("player.expandedRepeat"),
@@ -1245,14 +1256,15 @@ internal fun PlayerTransport(
 }
 
 @Composable
-private fun TransportSkip(icon: ImageVector, label: String, action: () -> Unit) {
+private fun TransportSkip(icon: ImageVector, label: String, action: () -> Unit, enabled: Boolean = true) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     IconButton(
         onClick = action,
+        enabled = enabled,
         modifier = Modifier.size(48.dp)
             .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
     ) {
-        Icon(icon, label, Modifier.size(40.dp), tint = Color.White)
+        Icon(icon, label, Modifier.size(40.dp), tint = Color.White.copy(alpha = if (enabled) 1f else 0.38f))
     }
 }
 
@@ -1262,7 +1274,7 @@ private fun TransportMode(
     label: String,
     active: Boolean,
     action: () -> Unit,
-    stateLabel: String = if (active) "Activado" else "Desactivado",
+    stateLabel: String = if (active) uiText("common.on") else uiText("common.off"),
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val reduced = LocalReducedMotion.current
@@ -1359,7 +1371,7 @@ internal fun PlayerProgress(
                 modifier = Modifier.fillMaxWidth().height(if (compact) 28.dp else 48.dp)
                     .then(if (isClay) Modifier.clayFocusRing(RoundedCornerShape(12.dp), focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .semantics { contentDescription = "Posición de reproducción" },
+                    .semantics { contentDescription = uiText("player.seekLabel") },
                 thumb = {
                     Box(
                         Modifier
@@ -1568,8 +1580,8 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, 
                     .padding(top = 24.dp, bottom = playerListFade),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val text = when (lyrics.status) {
-                        "instrumental" -> "Instrumental"
-                        "not_found" -> "No encontramos letras para esta canción."
+                        "instrumental" -> uiText("lyrics.instrumental")
+                        "not_found" -> uiText("lyrics.empty")
                         else -> lyrics.plainText
                     }
                     Text(text, color = PlayerText, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
@@ -1577,9 +1589,9 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, 
                         TextButton(
                             onClick = { vm.loadLyrics(true) },
                             modifier = Modifier.heightIn(min = 48.dp).then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true) else Modifier)
-                        ) { Text("Reintentar", color = if (isClay) OpenfyTheme.darkColors.accent else PlayerSecondaryText) }
+                        ) { Text(uiText("common.retry"), color = if (isClay) OpenfyTheme.darkColors.accent else PlayerSecondaryText) }
                     }
-                    if (lyrics.source.isNotEmpty()) Text("Fuente: ${lyrics.source}", color = PlayerSecondaryText, fontSize = 12.sp)
+                    if (lyrics.source.isNotEmpty()) Text(uiText("android.ui.lyricsSource", "source" to lyrics.source), color = PlayerSecondaryText, fontSize = 12.sp)
                 }
             }
         }
@@ -1714,7 +1726,7 @@ internal fun TimedLyrics(
                     contentColor = PlayerAccent
                 )
             ) {
-                Text("Seguir reproducción")
+                Text(uiText("lyrics.followPlayback"))
             }
         }
     }
@@ -1957,8 +1969,10 @@ internal fun PlayerQueue(
     library: LibraryState,
     upcomingIndices: List<Int>?,
     occurrenceKeys: List<String>?,
-    modifier: Modifier
+    modifier: Modifier,
+    onOpenMixup: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     val rows = remember(state.queue, occurrenceKeys) {
         val counts = mutableMapOf<String, Int>()
         state.queue.mapIndexed { index, id ->
@@ -2000,13 +2014,20 @@ internal fun PlayerQueue(
     LazyColumn(modifier.fillMaxWidth().playerListEdges(), state = listState,
         contentPadding = PaddingValues(top = playerListFade - 12.dp, bottom = playerListFade)) {
         if (current != null) {
-            item("now-heading") { QueueHeading("Ahora suena") }
+            item("queue-modes") { QueueModes(vm, state, onOpenMixup) }
+            item("now-heading") { QueueHeading(strings.t("player.nowPlaying")) }
             item(current.key, contentType = "track") {
                 QueueRow(vm, current, song, displayed, active = true, playing = state.playing,
                     modifier = Modifier.animateItem(placementSpec = placementSpec))
             }
         }
-        item("next-heading") { QueueHeading("A continuación") }
+        item("next-heading") {
+            QueueHeading(strings.t("player.upNext"), state.context?.let { "${strings.t("player.playingFrom")} $it" })
+        }
+        if (orderedUpcoming.isEmpty() && nextRound.isEmpty()) item("queue-empty") {
+            Text(strings.t("player.queueEmptyHint"), Modifier.padding(vertical = 12.dp), color = PlayerSecondaryText,
+                style = MaterialTheme.typography.bodyMedium)
+        }
         items(orderedUpcoming, key = { it.key }, contentType = { "track" }) { row ->
             val dragging = reorder.isDragging(row.key)
             val rowModifier = if (dragging) {
@@ -2020,14 +2041,16 @@ internal fun PlayerQueue(
             } else Modifier.animateItem(placementSpec = placementSpec)
             val longPress = remember(reorder, row.key) { Modifier.queueLongPressDrag(reorder, row.key, upcomingKeys) }
             val handle = remember(reorder, row.key) { Modifier.queueDragHandle(reorder, row.key, upcomingKeys) }
-            QueueRow(vm, row, songs[row.id], orderedUpcoming, active = false, playing = false,
-                modifier = if (canReorder) rowModifier.then(longPress) else rowModifier,
-                dragHandle = if (canReorder) handle else null,
-                swallowClick = reorder::swallowsClick)
+            QueueSwipeToRemove(row.key to state.queue.size, enabled = !dragging, onRemove = { vm.removeQueue(row.index) }, modifier = rowModifier) {
+                QueueRow(vm, row, songs[row.id], orderedUpcoming, active = false, playing = false,
+                    modifier = if (canReorder) longPress else Modifier,
+                    dragHandle = if (canReorder) handle else null,
+                    swallowClick = reorder::swallowsClick)
+            }
         }
         if (nextRound.isNotEmpty()) {
             item("next-round-heading") {
-                QueueHeading("Siguiente vuelta · ${nextRound.size} ${if (nextRound.size == 1) "canción" else "canciones"}")
+                QueueHeading(strings.tp("player.nextRound", nextRound.size))
             }
             items(nextRound, key = { "next:${it.queueId}" }, contentType = { "track" }) { entry ->
                 NextRoundRow(songs[entry.songId], Modifier.animateItem(placementSpec = placementSpec)) {
@@ -2045,12 +2068,12 @@ private fun NextRoundRow(song: Song?, modifier: Modifier = Modifier, onClick: ()
     Row(
         modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row)
             .then(if (isClay) Modifier.clip(RoundedCornerShape(Radii.row)).padding(start = 10.dp) else Modifier)
-            .clickable(onClickLabel = "Escuchar ${song?.title ?: "la canción"}", onClick = onClick),
+            .clickable(onClickLabel = uiText("player.listenItem", "title" to song?.title.orEmpty()), onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(song?.title ?: "Canción", color = PlayerText, fontSize = 14.sp,
+            Text(song?.title ?: uiText("common.song"), color = PlayerText, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -2059,9 +2082,91 @@ private fun NextRoundRow(song: Song?, modifier: Modifier = Modifier, onClick: ()
 }
 
 @Composable
-private fun QueueHeading(text: String) {
-    Text(text, Modifier.padding(top = 12.dp, bottom = 4.dp),
-        color = PlayerSecondaryText, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+private fun QueueHeading(text: String, detail: String? = null) {
+    Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+        Text(text, Modifier.semantics { heading() },
+            color = PlayerSecondaryText, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (detail != null) Text(detail, color = PlayerSecondaryText, fontSize = 12.sp, lineHeight = 16.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Shuffle, repeat and Mixup, as in the queue of the iPhone app. */
+@Composable
+private fun QueueModes(vm: OpenfyViewModel, state: PlayerState, onOpenMixup: () -> Unit) {
+    val strings = LocalStrings.current
+    val effects by vm.audioEffects.collectAsStateWithLifecycle()
+    val shuffle = if (state.shuffleMode == ShuffleMode.Off && state.shuffle) ShuffleMode.Shuffle else state.shuffleMode
+    val mixup = sanitizeTransitionMode(effects.transitionMode) != TransitionMode.Off
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QueueModeButton(strings.t("collection.shuffle"), if (shuffle == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle,
+            shuffle != ShuffleMode.Off, strings.t(when (shuffle) {
+                ShuffleMode.Smart -> "player.shuffleSmart"
+                ShuffleMode.Shuffle -> "player.shuffleOn"
+                ShuffleMode.Off -> "player.shuffleOff"
+            }), Modifier.weight(1f), vm::shuffle)
+        QueueModeButton(strings.t("player.repeat"), if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+            state.repeat != Player.REPEAT_MODE_OFF, repeatStateDescription(strings, state.repeat), Modifier.weight(1f), vm::repeat)
+        QueueModeButton("Mixup", Icons.Default.AutoAwesome, mixup, strings.t(if (mixup) "common.on" else "common.off"),
+            Modifier.weight(1f), onOpenMixup)
+    }
+}
+
+@Composable
+private fun QueueModeButton(label: String, icon: ImageVector, active: Boolean, state: String, modifier: Modifier, action: () -> Unit) {
+    val accent = if (OpenfyTheme.isClay) OpenfyTheme.darkColors.accent else PlayerAccent
+    val shape = if (OpenfyTheme.isMinimal) MinimalControlShape else RoundedCornerShape(Radii.row)
+    val tint = if (active) accent else PlayerText
+    val view = LocalView.current
+    val motion = LocalMotionUiConfig.current
+    Column(
+        modifier.motionPressScale(MotionPressTier.Row).clip(shape)
+            .background(Color.White.copy(alpha = if (active) 0.14f else 0.08f))
+            .then(if (OpenfyTheme.isMinimal) Modifier.border(1.dp, tint.copy(alpha = if (active) 0.6f else 0.18f), shape) else Modifier)
+            .clickable(role = Role.Button) { MotionHaptics.tick(view, motion); action() }
+            .semantics { stateDescription = state }
+            .heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Swiping towards the start removes a pending song. The row menu keeps the same action for TalkBack. */
+@Composable
+private fun QueueSwipeToRemove(key: Any, enabled: Boolean, onRemove: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+    val offset = remember(key) { Animatable(0f) }
+    var width by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val motion = LocalMotionUiConfig.current
+    val reduced = LocalReducedMotion.current
+    val remove by rememberUpdatedState(onRemove)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = if (rtl) 1f else -1f
+    val threshold = with(LocalDensity.current) { SwipeMaxThresholdDp.toPx() }
+    val drag = rememberDraggableState { delta ->
+        val before = abs(offset.value) >= threshold
+        val next = (offset.value + delta).let { if (rtl) it.coerceIn(0f, width.toFloat()) else it.coerceIn(-width.toFloat(), 0f) }
+        if (!before && abs(next) >= threshold) MotionHaptics.threshold(view, motion)
+        scope.launch { offset.snapTo(next) }
+    }
+    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width }.draggable(drag, Orientation.Horizontal, enabled = enabled,
+        onDragStopped = {
+            if (abs(offset.value) >= threshold) {
+                if (!reduced) offset.animateTo(direction * width, tween(140))
+                remove()
+            } else if (reduced) offset.snapTo(0f) else offset.animateTo(0f, tween(180))
+        })) {
+        if (offset.value != 0f) Box(Modifier.matchParentSize().clip(RoundedCornerShape(Radii.row)).background(MaterialTheme.colorScheme.errorContainer),
+            contentAlignment = Alignment.CenterEnd) {
+            Icon(Icons.Default.RemoveCircleOutline, null, Modifier.padding(end = 20.dp).size(24.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+        }
+        Box(Modifier.graphicsLayer { translationX = offset.value }
+            .then(if (offset.value != 0f) Modifier.background(PlayerSurface) else Modifier)) { content() }
+    }
 }
 
 @Composable
@@ -2085,7 +2190,7 @@ private fun QueueRow(
     val playOrder = moveOrder.map { it.index }
     val moveUp = queueMoveCall(playOrder, at, at - 1)
     val moveDown = queueMoveCall(playOrder, at, at + 1)
-    val status = if (active) Modifier.semantics { stateDescription = "Sonando" } else Modifier
+    val status = if (active) Modifier.semantics { stateDescription = uiText("player.nowPlaying") } else Modifier
     val rowShape = RoundedCornerShape(Radii.row)
     val accentColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
     val flatActiveMod = if (isClay) {
@@ -2108,7 +2213,7 @@ private fun QueueRow(
                     if (motionUi.active) MotionEqualizer(playing, accentColor, Modifier.padding(end = 6.dp).size(10.dp))
                     else Box(Modifier.padding(end = 6.dp).size(6.dp).background(accentColor, CircleShape))
                 }
-                Text(song?.title ?: "Canción", color = if (isClay && active) accentColor else PlayerText, fontSize = 14.sp,
+                Text(song?.title ?: uiText("common.song"), color = if (isClay && active) accentColor else PlayerText, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2119,24 +2224,24 @@ private fun QueueRow(
         }
         if (dragHandle != null) {
             Box(
-                dragHandle.size(48.dp).semantics { contentDescription = "Arrastrar para mover ${song?.title ?: "la canción"}" },
+                dragHandle.size(48.dp).semantics { contentDescription = uiText("player.moveItem", "title" to song?.title.orEmpty()) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.DragHandle, contentDescription = null, tint = PlayerSecondaryText, modifier = Modifier.size(22.dp))
             }
         }
         Box {
-            ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = PlayerText) { menu = true }
+            ActionIcon(Icons.Default.MoreVert, uiText("player.songOptions"), tint = PlayerText) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Subir") }, enabled = moveUp != null, onClick = {
+                DropdownMenuItem(text = { Text(uiText("player.moveUp")) }, enabled = moveUp != null, onClick = {
                     menu = false
                     moveUp?.let { vm.moveQueue(it.first, it.second) }
                 })
-                DropdownMenuItem(text = { Text("Bajar") }, enabled = moveDown != null, onClick = {
+                DropdownMenuItem(text = { Text(uiText("player.moveDown")) }, enabled = moveDown != null, onClick = {
                     menu = false
                     moveDown?.let { vm.moveQueue(it.first, it.second) }
                 })
-                DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = {
+                DropdownMenuItem(text = { Text(uiText("player.removeFromQueue")) }, onClick = {
                     menu = false
                     vm.removeQueue(row.index)
                 })

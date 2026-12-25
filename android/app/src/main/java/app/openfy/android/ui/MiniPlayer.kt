@@ -85,7 +85,7 @@ private fun MiniFavoriteButton(
     activeTint: Color,
     inactiveTint: Color
 ) {
-    val label = if (favorite) "Quitar de favoritas: $title" else "Añadir a favoritas: $title"
+    val label = if (favorite) "${uiText("player.unfavorite")}: $title" else "${uiText("player.favorite")}: $title"
     IconButton(
         onClick = onFavorite,
         modifier = Modifier
@@ -264,7 +264,7 @@ internal fun MiniPlayer(
         Modifier.padding(start = startPadding)
     }
     val isPlayingOrBuffering = state.playing || state.buffering
-    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
+    val playPauseLabel = if (isPlayingOrBuffering) uiText("player.pause") else uiText("player.play")
     val playerContent: @Composable () -> Unit = {
         val containerClick = if (clay) {
             Modifier.clickable(
@@ -278,7 +278,7 @@ internal fun MiniPlayer(
         }
         Box(
             containerModifier
-                .semantics { contentDescription = "Abrir reproductor" }
+                .semantics { contentDescription = uiText("player.openExpanded") }
                 .then(containerClick)
                 .playerSwipe(down = false, onSwipe = expand, offset = swipeOffset), contentAlignment = Alignment.CenterStart
         ) {
@@ -357,7 +357,7 @@ internal fun MiniPlayer(
                             }
                         }
                     }
-                    ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = colors.text,
+                    ActionIcon(Icons.Default.SkipNext, uiText("player.next"), tint = colors.text,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next)
                 } else if (lilacGlass) {
                     IconButton(
@@ -381,7 +381,7 @@ internal fun MiniPlayer(
                         }
                     }
                     ActionIcon(
-                        Icons.Default.SkipNext, "Siguiente", tint = colors.text,
+                        Icons.Default.SkipNext, uiText("player.next"), tint = colors.text,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next
                     )
                 } else if (clay) {
@@ -425,7 +425,7 @@ internal fun MiniPlayer(
                         }
                     }
                     ActionIcon(
-                        Icons.Default.SkipNext, "Siguiente", tint = clayColors.text,
+                        Icons.Default.SkipNext, uiText("player.next"), tint = clayColors.text,
                         modifier = Modifier.clayPressFeedback(clayTokens, CircleShape, scaleTarget = 0.97f),
                         action = next
                     )
@@ -447,7 +447,7 @@ internal fun MiniPlayer(
                             MotionPlayPauseIcon(isPlayingOrBuffering, PlayerText, Modifier.size(24.dp))
                         }
                     }
-                    ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = PlayerText,
+                    ActionIcon(Icons.Default.SkipNext, uiText("player.next"), tint = PlayerText,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row), action = next)
                 }
             }
@@ -573,7 +573,7 @@ private fun MinimalMiniPlayer(
     )
     val coverBg = if (isTintedPage) MinimalTintedLine else minimalArtworkFallbackColor(OpenfyTheme.tokens)
     val isPlayingOrBuffering = state.playing || state.buffering
-    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
+    val playPauseLabel = if (isPlayingOrBuffering) uiText("player.pause") else uiText("player.play")
     val progressTrack = if (isTintedPage) MinimalTintedControlBorder else minimalControlBorderColor(OpenfyTheme.tokens)
     val progressFill = minimalAccentColor(colors, OpenfyTheme.darkColors, isTintedPage)
 
@@ -585,7 +585,7 @@ private fun MinimalMiniPlayer(
                 drawRect(if (isTintedPage && chromeSurface != null) chromeSurface.value else colors.surface)
             }
             .minimalFocusRing(RectangleShape, inward = true, tinted = isTintedPage)
-            .semantics { contentDescription = "Abrir reproductor" }
+            .semantics { contentDescription = uiText("player.openExpanded") }
             .clickable(
                 interactionSource = null,
                 indication = minimalPressIndication(RectangleShape, tinted = isTintedPage),
@@ -643,7 +643,7 @@ private fun MinimalMiniPlayer(
             }
             MinimalIconButton(
                 icon = Icons.Default.SkipNext,
-                label = "Siguiente",
+                label = uiText("player.next"),
                 onClick = next,
                 tinted = isTintedPage,
                 outlined = false

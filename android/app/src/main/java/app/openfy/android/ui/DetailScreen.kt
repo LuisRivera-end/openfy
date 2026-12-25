@@ -4,6 +4,7 @@
 )
 package app.openfy.android.ui
 
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -79,7 +80,8 @@ internal fun LazyListScope.detailItems(
     fullTracks: List<Song>,filtersActive: Boolean,onClearFilters: ()->Unit,onHeroTitleMeasured: (Int)->Unit,
     heroTopPadding: Dp,updateNotice: (@Composable ()->Unit)?,
     albumYear: Int? = null,albumArtist: String? = null,artistColors: ArtistPageColors? = null,
-    albumTint: AlbumTintColors? = null,albumPresentation: AlbumPresentation? = null,isPlaying: Boolean = false
+    albumTint: AlbumTintColors? = null,albumPresentation: AlbumPresentation? = null,isPlaying: Boolean = false,
+    rankingFacet: RankingFacet = RankingFacet.Songs,onRankingFacet: (RankingFacet)->Unit = {},rankingByMinutes: Boolean = false
 ) {
     val route="detail:${detail.kind}:${detail.id}"
     val isAlbum=detail.kind=="album" || detail.kind=="localalbum"
@@ -89,7 +91,7 @@ internal fun LazyListScope.detailItems(
     val isTop=detail.kind=="top"
     val isFiltered=!isArtist && (query.isNotEmpty() || filtersActive)
     val artwork=detail.artwork?.takeIf { it.isNotBlank() } ?: fullTracks.firstNotNullOfOrNull { it.artwork }
-    val title=playlist?.name ?: detail.title
+    val title=playlist?.name ?: contextTitle(detail.kind,detail.title)
     val plays=if(isTop) stats.values.sumOf { rows -> rows.sumOf { it.plays.toLong() } } else 0L
     val listenedMs=if(isTop) stats.values.sumOf { rows -> rows.sumOf { it.listenedMs } } else 0L
     val noListening=isTop && plays==0L && listenedMs==0L
@@ -102,13 +104,13 @@ internal fun LazyListScope.detailItems(
     } else null
     val subtitle=when {
         isAlbum -> listOfNotNull(
-            "Álbum",
+            uiText("common.album"),
             artist,
             albumYear?.toString(),
             trackCount.takeUnless { detail.loading && fullTracks.isEmpty() }
         ).joinToString(" · ")
-        isArtist -> "Artista"
-        else -> "Playlist · $trackCount"
+        isArtist -> uiText("common.artist")
+        else -> "${uiText("common.playlist")} · $trackCount"
     }
     if (artistColors != null) {
         val hasReleases = detail.albums.isNotEmpty() || detail.singles.isNotEmpty() || detail.moreAlbums || detail.moreSingles
@@ -199,7 +201,7 @@ internal fun LazyListScope.detailItems(
                         ArtistHeading(title, null, titleModifier, Modifier.fillMaxWidth().padding(horizontal = Gutter))
                     }
                 } else {
-                    ArtistPortraitHeader(title, "Artista en tu biblioteca", artwork, artistColors, titleModifier)
+                    ArtistPortraitHeader(title, uiText("collection.libraryArtist"), artwork, artistColors, titleModifier)
                 }
                 Spacer(Modifier.height(16.dp))
                 ArtistActions(
@@ -222,26 +224,26 @@ internal fun LazyListScope.detailItems(
                 color = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.textMuted else ArtistSecondaryText,
                 style = MaterialTheme.typography.bodyMedium
             )
-            ArtistTextButton("Reintentar") { vm.back(); vm.openRemote(detail.kind, detail.id, detail.title) }
+            ArtistTextButton(uiText("common.retry")) { vm.back(); vm.openRemote(detail.kind, detail.id, detail.title) }
         }
         val latest = if (hasReleases) {
-            val allReleases = detail.albums.map { it to "Álbum" } + detail.singles.map { it to "Single / EP" }
+            val allReleases = detail.albums.map { it to uiText("common.album") } + detail.singles.map { it to uiText("catalog.singleEp") }
             allReleases.maxByOrNull { (item, _) -> item["year"]?.jsonPrimitive?.intOrNull ?: 0 }
         } else null
         if (latest != null) gutterItem("$route:latest") {
-            ArtistSectionHeading("Último lanzamiento")
+            ArtistSectionHeading(uiText("android.ui.latestRelease"))
             ArtistLatestRelease(latest.first, latest.second, artistColors, vm::openRemote)
         }
         if (isRemoteArtist && fullTracks.isNotEmpty()) gutterItem("$route:popular") {
             ArtistSectionHeading(
-                title = "Canciones populares",
+                title = uiText("android.ui.popularSongs"),
                 onClick = if (detail.moreSongs && !detail.loading) vm::artistSongs else null
             )
         }
         when {
             detail.loading && fullTracks.isEmpty() -> skeletons("$route:loading")
             tracks.isEmpty() && error == null && !detail.loading -> gutterItem("$route:empty") {
-                EmptyCollection("Aún no hay canciones")
+                EmptyCollection(uiText("android.ui.noSongs"))
             }
         }
         songItems(
@@ -256,13 +258,13 @@ internal fun LazyListScope.detailItems(
             swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         )
         if (detail.moreSongs) gutterItem("$route:more-songs") {
-            ArtistTextButton("Ver más canciones", enabled = !detail.loading, action = vm::artistSongs)
+            ArtistTextButton(uiText("android.ui.moreSongs"), enabled = !detail.loading, action = vm::artistSongs)
         }
 
         if (hasReleases) {
             item(key = "$route:fade-discography") { Spacer(Modifier.height(28.dp)) }
-            artistReleaseShelf(releaseStart, "albums", "Álbumes", detail.albums, detail.moreAlbums, artistColors, vm)
-            artistReleaseShelf(releaseStart, "singles", "Singles y EPs", detail.singles, detail.moreSingles, artistColors, vm)
+            artistReleaseShelf(releaseStart, "albums", uiText("library.tabs.albums"), detail.albums, detail.moreAlbums, artistColors, vm)
+            artistReleaseShelf(releaseStart, "singles", uiText("catalog.singlesAndEps"), detail.singles, detail.moreSingles, artistColors, vm)
         }
         if (hasVideos) {
             if (!hasReleases) item(key = "$route:fade-videos") { Spacer(Modifier.height(28.dp)) }
@@ -271,7 +273,7 @@ internal fun LazyListScope.detailItems(
         if (hasDetails) {
             val transition = if (hasReleases || hasVideos) releaseStart else route
             item(key = "$transition:fade-details") { Spacer(Modifier.height(32.dp)) }
-            gutterItem("$detailsStart:related-heading") { ArtistSectionHeading("Fans también escuchan") }
+            gutterItem("$detailsStart:related-heading") { ArtistSectionHeading(uiText("android.ui.fansAlsoLike")) }
             item(key = "$detailsStart:related") {
                 Cards(detail.artists, "artist", vm::openRemote, centerArtistLabel = true, artistSurface = artistColors.surface)
             }
@@ -334,7 +336,7 @@ internal fun LazyListScope.detailItems(
             detail.loading && fullTracks.isEmpty() -> skeletons("$route:loading")
             tracks.isEmpty() && error == null && !detail.loading -> {
                 if (isFiltered) noCollectionMatches("$route:no-matches", onClearFilters)
-                else gutterItem("$route:empty") { EmptyCollection("Aún no hay canciones") }
+                else gutterItem("$route:empty") { EmptyCollection(uiText("android.ui.noSongs")) }
             }
         }
 
@@ -409,27 +411,41 @@ internal fun LazyListScope.detailItems(
         }
 
         val error=detail.error
-        if (!isArtist) collectionFilterItem("$route:filter",query,onQuery,onFilters,filtersActive,if(isFiltered) tracks.size else null)
+        val ranking=when {
+            !isTop || rankingFacet==RankingFacet.Songs -> null
+            rankingFacet==RankingFacet.Artists -> rankArtists(tracks,stats,rankingByMinutes)
+            else -> rankAlbums(tracks,stats,rankingByMinutes)
+        }
+        if(isTop) gutterItem("$route:facets") {
+            val strings=LocalStrings.current
+            Row(Modifier.fillMaxWidth().padding(vertical=8.dp).selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf(RankingFacet.Songs to "library.tabs.songs",RankingFacet.Artists to "library.tabs.artists",RankingFacet.Albums to "library.tabs.albums").forEach { (facet,label) ->
+                    PillChip(strings.t(label),rankingFacet==facet) { onRankingFacet(facet) }
+                }
+            }
+        }
+        if (!isArtist) collectionFilterItem("$route:filter",query,onQuery,onFilters,filtersActive,if(isFiltered) ranking?.size ?: tracks.size else null,
+            countLabel=when { ranking==null -> "counts.song"; rankingFacet==RankingFacet.Artists -> "counts.artist"; else -> "counts.album" })
         if(error!=null) {
             gutterItem("$route:error") {
                 Retry(error) { vm.back(); vm.openRemote(detail.kind,detail.id,detail.title) }
             }
         }
         if(isRemoteArtist && fullTracks.isNotEmpty()) {
-            gutterItem("$route:popular") { SectionTitle("Canciones populares") }
+            gutterItem("$route:popular") { SectionTitle(uiText("android.ui.popularSongs")) }
         }
         when {
             detail.loading && fullTracks.isEmpty() -> skeletons("$route:loading")
             noListening -> gutterItem("$route:no-listening") {
-                EmptyCollection("Sin escuchas en este período",if(period!="all") "Ver todo" else null) { onPeriod("all") }
+                EmptyCollection(uiText("android.ui.noPlays"),if(period!="all") uiText("android.ui.seeAllTime") else null) { onPeriod("all") }
             }
             tracks.isEmpty() && error==null && !detail.loading -> {
                 if(isFiltered) noCollectionMatches("$route:no-matches",onClearFilters)
-                else gutterItem("$route:empty") { EmptyCollection("Aún no hay canciones") }
+                else gutterItem("$route:empty") { EmptyCollection(uiText("android.ui.noSongs")) }
             }
         }
 
-        if(isTop && tracks.isNotEmpty()) {
+        if(isTop && ranking==null && tracks.isNotEmpty()) {
             gutterItem("$route:plays-heading") {
                 Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd) { PlayCountHeading() }
             }
@@ -443,20 +459,36 @@ internal fun LazyListScope.detailItems(
         } else {
             SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         }
-        songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,if(isTop) stats else emptyMap(),
+        if(ranking!=null) {
+            val artists=rankingFacet==RankingFacet.Artists
+            itemsIndexed(ranking,key={ _,group -> "$route:$rankingFacet:${group.key}" },contentType={ _,_ -> "ranking-group" }) { index,group ->
+                RankingGroupRow(index+1,group,artists) {
+                    val remote=group.remoteId
+                    val first=group.songs.first()
+                    if(remote!=null) vm.openRemote(if(artists) "artist" else "album",remote,group.title)
+                    else if(artists) vm.openLocal("localartist",group.songs.firstOrNull { it.artist==group.title }?.artist ?: first.artist,
+                        group.title,group.songs,group.artwork)
+                    else {
+                        val albumArtist=first.albumArtist()
+                        vm.openLocal("localalbum",if(albumArtist.isBlank()) first.album else "$albumArtist\u0000${first.album}",
+                            group.title,group.songs,group.artwork,artist=albumArtist)
+                    }
+                }
+            }
+        } else songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,if(isTop) stats else emptyMap(),
             keyPrefix="$route:song",trackNumbers=trackNumbers,showFavorite=!isFavorites,isPlaying=isPlaying,swipe=detailSwipe)
         if(detail.moreSongs) gutterItem("$route:more-songs") {
-            TextButton(onClick=vm::artistSongs,enabled=!detail.loading) { Text("Ver más canciones") }
+            TextButton(onClick=vm::artistSongs,enabled=!detail.loading) { Text(uiText("android.ui.moreSongs")) }
         }
         if(detail.albums.isNotEmpty()) {
-            gutterItem("$route:albums-title") { SectionTitle("Álbumes y lanzamientos") }
+            gutterItem("$route:albums-title") { SectionTitle(uiText("android.ui.albumsAndReleases")) }
             item(key="$route:albums") { Cards(detail.albums,"album",vm::openRemote) }
         }
         if(detail.moreAlbums) gutterItem("$route:more-albums") {
-            TextButton(onClick={ vm.artistReleases("albums") }) { Text("Ver más álbumes") }
+            TextButton(onClick={ vm.artistReleases("albums") }) { Text(uiText("android.ui.moreAlbums")) }
         }
         if(detail.moreSingles) gutterItem("$route:more-singles") {
-            TextButton(onClick={ vm.artistReleases("singles") }) { Text("Ver más singles y EPs") }
+            TextButton(onClick={ vm.artistReleases("singles") }) { Text(uiText("android.ui.moreSingles")) }
         }
         if (detail.videos.isNotEmpty()) {
             gutterItem("$route:videos-title") {
@@ -485,7 +517,7 @@ internal fun LazyListScope.detailItems(
             }
         }
         if(detail.artists.isNotEmpty()) {
-            gutterItem("$route:artists-title") { SectionTitle("Artistas similares") }
+            gutterItem("$route:artists-title") { SectionTitle(uiText("android.ui.similarArtists")) }
             item(key="$route:artists") { Cards(detail.artists,"artist",vm::openRemote) }
         }
     }
@@ -545,10 +577,37 @@ private class HeroTitleMeasurement {
         )
         if(description.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            ExpandableBiography(description,collapsedLines=3,expandLabel="Más")
+            ExpandableBiography(description,collapsedLines=3,expandLabel=uiText("android.ui.more"))
         }
         Spacer(Modifier.height(12.dp))
         actions()
+    }
+}
+
+@Composable private fun RankingGroupRow(position: Int,group: RankedGroup,artist: Boolean,onClick: ()->Unit) {
+    val colors=OpenfyTheme.colors
+    val strings=LocalStrings.current
+    val rowShape=if(OpenfyTheme.isMinimal) RectangleShape else RoundedCornerShape(Radii.row)
+    val coverShape=when {
+        artist -> CircleShape
+        OpenfyTheme.isMinimal -> RoundedCornerShape(MinimalPanelRadius)
+        OpenfyTheme.isClay -> clayArtShape(OpenfyTheme.clay)
+        else -> RoundedCornerShape(Radii.tile)
+    }
+    val metric="${strings.tp("counts.play",group.plays)} · ${strings.tp("counts.minute",(group.listenedMs/60_000).toInt())}"
+    Column(Modifier.fillMaxWidth().padding(horizontal=Gutter)) {
+        Row(Modifier.fillMaxWidth().motionPressScale(MotionPressTier.Row).openfyFocusRing(rowShape).clip(rowShape)
+            .clickable(role=Role.Button,onClick=onClick).heightIn(min=64.dp).padding(vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text("$position",Modifier.widthIn(min=24.dp),color=colors.textMuted,style=MaterialTheme.typography.labelLarge,textAlign=TextAlign.Center)
+            Cover(group.artwork,Modifier.size(48.dp).clip(coverShape),48.dp)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text(group.title,color=colors.text,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(listOf(group.subtitle,metric).filter(String::isNotBlank).joinToString(" · "),color=colors.textMuted,
+                    style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }
+        }
+        if(OpenfyTheme.isMinimal) MinimalHairlineDivider(colors.line)
     }
 }
 
@@ -596,8 +655,8 @@ private class HeroTitleMeasurement {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp)) {
                 MinimalHairlineDivider(colors.line)
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}", "minutos escuchados") }
-                    Box(Modifier.weight(1f)) { Stat("$plays", "reproducciones") }
+                    Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}", uiText("mostPlayed.minutesListenedLabel")) }
+                    Box(Modifier.weight(1f)) { Stat("$plays", uiText("mostPlayed.playsLabel")) }
                 }
                 MinimalHairlineDivider(colors.line)
             }
@@ -606,26 +665,26 @@ private class HeroTitleMeasurement {
             val statShape = clayCardShape(clay)
             Row(Modifier.fillMaxWidth().padding(top=10.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f).clay(ClayTier.Molded, statShape, colors, clay, moldedVariant = ClayMoldedVariant.Surface).padding(12.dp)) {
-                    Stat("${listenedMs/60_000}","minutos escuchados")
+                    Stat("${listenedMs/60_000}",uiText("mostPlayed.minutesListenedLabel"))
                 }
                 Box(Modifier.weight(1f).clay(ClayTier.Molded, statShape, colors, clay, moldedVariant = ClayMoldedVariant.Surface).padding(12.dp)) {
-                    Stat("$plays","reproducciones")
+                    Stat("$plays",uiText("mostPlayed.playsLabel"))
                 }
             }
         } else if (lilac) {
             val statShape = RoundedCornerShape(Radii.card)
             Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f).openfyGlass(statShape, GlassLevel.Surface).padding(12.dp)) {
-                    Stat("${listenedMs/60_000}","minutos escuchados")
+                    Stat("${listenedMs/60_000}",uiText("mostPlayed.minutesListenedLabel"))
                 }
                 Box(Modifier.weight(1f).openfyGlass(statShape, GlassLevel.Surface).padding(12.dp)) {
-                    Stat("$plays","reproducciones")
+                    Stat("$plays",uiText("mostPlayed.playsLabel"))
                 }
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(24.dp)) {
-                Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}","minutos escuchados") }
-                Box(Modifier.weight(1f)) { Stat("$plays","reproducciones") }
+                Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}",uiText("mostPlayed.minutesListenedLabel")) }
+                Box(Modifier.weight(1f)) { Stat("$plays",uiText("mostPlayed.playsLabel")) }
             }
         }
         actions()
@@ -862,7 +921,7 @@ private fun LazyListScope.artistReleaseShelf(
         }
     }
     if (more) gutterItem("$sectionKey:$kind-more") {
-        val label = if (kind == "albums") "Ver más álbumes" else "Ver más singles y EPs"
+        val label = if (kind == "albums") uiText("android.ui.moreAlbums") else uiText("android.ui.moreSingles")
         ArtistTextButton(label) { vm.artistReleases(kind) }
     }
 }
@@ -1299,7 +1358,7 @@ private fun ArtistActions(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Reproducir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(uiText("player.play"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 MinimalSecondaryButton(
                     onClick = onShuffle,
@@ -1308,12 +1367,12 @@ private fun ArtistActions(
                 ) {
                     Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Aleatorio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(uiText("collection.shuffle"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (biography.isNotBlank()) {
                     MinimalIconButton(
                         icon = Icons.Outlined.Info,
-                        label = "Acerca de $name",
+                        label = "${uiText("android.ui.about")} $name",
                         onClick = { showBioSheet = true },
                         tinted = true,
                         outlined = true,
@@ -1347,7 +1406,7 @@ private fun ArtistActions(
         if (biography.isNotBlank()) {
             ArtistGlassButton(
                 onClick = { showBioSheet = true },
-                label = "Acerca de $name",
+                label = "${uiText("android.ui.about")} $name",
                 artistColors = artistColors
             ) {
                 Icon(Icons.Outlined.Info, contentDescription = null, tint = if (isClay) clayEff!!.colors.text else Color.White, modifier = Modifier.size(22.dp))
@@ -1376,7 +1435,7 @@ private fun ArtistActions(
                         focusable = true
                     )
                     .clickable(enabled = playEnabled, role = Role.Button, onClick = onPlay)
-                    .semantics { contentDescription = "Reproducir" },
+                    .semantics { contentDescription = uiText("player.play") },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = playInk, modifier = Modifier.size(32.dp))
@@ -1391,7 +1450,7 @@ private fun ArtistActions(
                     .size(56.dp)
                     .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
                     .background(playBg, CircleShape)
-                    .semantics { contentDescription = "Reproducir" }
+                    .semantics { contentDescription = uiText("player.play") }
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = playInk, modifier = Modifier.size(32.dp))
             }
@@ -1399,7 +1458,7 @@ private fun ArtistActions(
         ArtistGlassButton(
             onClick = onShuffle,
             enabled = tracks.size > 1,
-            label = "Reproducir en aleatorio",
+            label = uiText("android.ui.playShuffled"),
             artistColors = artistColors
         ) {
             val shuffleTint = if (isClay) {
@@ -1486,7 +1545,7 @@ private fun ArtistBiographySheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "Acerca de",
+                    uiText("android.ui.about"),
                     color = if (isClay) eff.colors.text else Color.White,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                 )
@@ -1523,26 +1582,26 @@ private fun ArtistBiographySheet(
     val translucent = isGlassTranslucent()
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(lilac || isClay || isMinimal) 8.dp else 0.dp)) {
         if (isMinimal) {
-            MinimalIconButton(Icons.Default.Shuffle, "Aleatorio", enabled = tracks.isNotEmpty(), outlined = true, onClick = {
+            MinimalIconButton(Icons.Default.Shuffle, uiText("collection.shuffle"), enabled = tracks.isNotEmpty(), outlined = true, onClick = {
                 tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
             })
-            MinimalIconButton(Icons.Default.Download, "Descargar", enabled = downloadable.isNotEmpty(), outlined = true, onClick = {
+            MinimalIconButton(Icons.Default.Download, uiText("collection.download"), enabled = downloadable.isNotEmpty(), outlined = true, onClick = {
                 if (downloadable.size > 10) pendingDownload = downloadable
                 else downloadSongs(downloadable)
             })
         } else if (isClay) {
-            ClayIconPillButton(Icons.Default.Shuffle, "Aleatorio", enabled = tracks.isNotEmpty(), onClick = {
+            ClayIconPillButton(Icons.Default.Shuffle, uiText("collection.shuffle"), enabled = tracks.isNotEmpty(), onClick = {
                 tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
             })
-            ClayIconPillButton(Icons.Default.Download, "Descargar", enabled = downloadable.isNotEmpty(), onClick = {
+            ClayIconPillButton(Icons.Default.Download, uiText("collection.download"), enabled = downloadable.isNotEmpty(), onClick = {
                 if (downloadable.size > 10) pendingDownload = downloadable
                 else downloadSongs(downloadable)
             })
         } else if (lilac) {
-            CollectionGlassAction(Icons.Default.Shuffle, "Aleatorio", tracks.isNotEmpty(), colors, translucent) {
+            CollectionGlassAction(Icons.Default.Shuffle, uiText("collection.shuffle"), tracks.isNotEmpty(), colors, translucent) {
                 tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
             }
-            CollectionGlassAction(Icons.Default.Download, "Descargar", downloadable.isNotEmpty(), colors, translucent) {
+            CollectionGlassAction(Icons.Default.Download, uiText("collection.download"), downloadable.isNotEmpty(), colors, translucent) {
                 if(downloadable.size>10) pendingDownload=downloadable
                 else downloadSongs(downloadable)
             }
@@ -1550,14 +1609,14 @@ private fun ArtistBiographySheet(
             IconButton(
                 onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks,true) } },
                 enabled=tracks.isNotEmpty(),modifier=Modifier.size(48.dp)
-            ) { Icon(Icons.Default.Shuffle,"Aleatorio",Modifier.size(24.dp)) }
+            ) { Icon(Icons.Default.Shuffle,uiText("collection.shuffle"),Modifier.size(24.dp)) }
             IconButton(
                 onClick={
                     if(downloadable.size>10) pendingDownload=downloadable
                     else downloadSongs(downloadable)
                 },
                 enabled=downloadable.isNotEmpty(),modifier=Modifier.size(48.dp)
-            ) { Icon(Icons.Default.Download,"Descargar") }
+            ) { Icon(Icons.Default.Download,uiText("collection.download")) }
         }
         if(playlist!=null) {
             PlaylistActions(playlist,{ onRename(playlist) },{ onDelete(playlist) }) {
@@ -1578,7 +1637,7 @@ private fun ArtistBiographySheet(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Reproducir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(uiText("player.play"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (isClay) {
             val playEnabled = tracks.isNotEmpty()
@@ -1597,7 +1656,7 @@ private fun ArtistBiographySheet(
                         focusable = true
                     )
                     .clickable(enabled = playEnabled, role = Role.Button) { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
-                    .semantics { contentDescription = "Reproducir" },
+                    .semantics { contentDescription = uiText("player.play") },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(32.dp), tint = if (playEnabled) colors.onAccent else colors.textMuted)
@@ -1614,7 +1673,7 @@ private fun ArtistBiographySheet(
                 enabled=tracks.isNotEmpty(),
                 modifier=playModifier.background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
                 colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onAccent,disabledContentColor=colors.textMuted)
-            ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
+            ) { Icon(Icons.Default.PlayArrow,uiText("player.play"),Modifier.size(32.dp)) }
         }
     }
     pendingDownload?.let { songs ->
@@ -1634,11 +1693,11 @@ private fun ArtistBiographySheet(
                 else -> AlertDialogDefaults.containerColor
             },
             titleContentColor = if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
-            title={ Text("Descargar ${songCount(songs.size)}") },
+            title={ Text("${uiText("collection.download")} · ${songCount(songs.size)}") },
             confirmButton={
-                TextButton(onClick={ pendingDownload=null; downloadSongs(songs) }) { Text("Descargar") }
+                TextButton(onClick={ pendingDownload=null; downloadSongs(songs) }) { Text(uiText("collection.download")) }
             },
-            dismissButton={ TextButton(onClick={ pendingDownload=null }) { Text("Cancelar") } }
+            dismissButton={ TextButton(onClick={ pendingDownload=null }) { Text(uiText("common.cancel")) } }
         )
     }
 }
@@ -1676,13 +1735,13 @@ private fun ArtistBiographySheet(
     var open by remember { mutableStateOf(false) }
     Box {
         if (isMinimal) {
-            MinimalIconButton(Icons.Default.MoreHoriz, "Opciones de la colección", onClick = { open = true }, outlined = true)
+            MinimalIconButton(Icons.Default.MoreHoriz, uiText("android.ui.collectionOptions"), onClick = { open = true }, outlined = true)
         } else if (isClay) {
-            ClayIconPillButton(Icons.Default.MoreHoriz,"Opciones de la colección",onClick={ open=true })
+            ClayIconPillButton(Icons.Default.MoreHoriz,uiText("android.ui.collectionOptions"),onClick={ open=true })
         } else if (lilac) {
-            CollectionGlassAction(Icons.Default.MoreHoriz,"Opciones de la colección",true,colors,isGlassTranslucent()) { open=true }
+            CollectionGlassAction(Icons.Default.MoreHoriz,uiText("android.ui.collectionOptions"),true,colors,isGlassTranslucent()) { open=true }
         } else {
-            ActionIcon(Icons.Default.MoreHoriz,"Opciones de la colección") { open=true }
+            ActionIcon(Icons.Default.MoreHoriz,uiText("android.ui.collectionOptions")) { open=true }
         }
         DropdownMenu(
             expanded=open,
@@ -1697,13 +1756,13 @@ private fun ArtistBiographySheet(
                 else -> MenuDefaults.containerColor
             }
         ) {
-            DropdownMenuItem(text={ Text("Cambiar nombre") },onClick={ open=false; onRename() })
-            DropdownMenuItem(text={ Text("Eliminar") },onClick={ open=false; onDelete() })
+            DropdownMenuItem(text={ Text(uiText("common.rename")) },onClick={ open=false; onRename() })
+            DropdownMenuItem(text={ Text(uiText("common.delete")) },onClick={ open=false; onDelete() })
             DropdownMenuItem(
-                text={ Text("Mantener descargada") },
+                text={ Text(uiText("collection.keepDownloaded")) },
                 onClick={ open=false; onKeepDownloaded() },
                 modifier=Modifier.semantics {
-                    stateDescription=if(playlist.keepDownloaded) "Activado" else "Desactivado"
+                    stateDescription=if(playlist.keepDownloaded) uiText("common.on") else uiText("common.off")
                 },
                 trailingIcon={ if(playlist.keepDownloaded) Icon(Icons.Default.Check,null,tint=OpenfyTheme.colors.accent) }
             )
@@ -1740,13 +1799,13 @@ private fun ArtistBiographySheet(
         }
         if(expanded || hasOverflow) TextButton(onClick={ expanded=!expanded },modifier=focusMod.heightIn(min=48.dp),
             colors=ButtonDefaults.textButtonColors(contentColor=textBtnColor)) {
-            Text(if(expanded) "Leer menos" else expandLabel)
+            Text(if(expanded) uiText("android.ui.readLess") else expandLabel)
         }
     }
 }
 
 internal fun LazyListScope.noCollectionMatches(key: String,clear: ()->Unit) {
-    gutterItem(key) { EmptyCollection("Sin coincidencias","Limpiar filtros",clear) }
+    gutterItem(key) { EmptyCollection(uiText("android.ui.noMatches"),uiText("library.filters.clearFilters"),clear) }
 }
 
 @Composable private fun EmptyCollection(title: String,actionLabel: String? = null,onAction: ()->Unit = {}) {
@@ -1979,7 +2038,7 @@ private fun AlbumHeader(
     }
 
     if (dialogOpen && !description.isNullOrBlank()) {
-        val attribution = if (descriptionSource == "apple") "Texto de Apple Music" else "Texto de YouTube Music"
+        val attribution = if (descriptionSource == "apple") uiText("android.ui.textApple") else uiText("android.ui.textYouTube")
         AlertDialog(
             onDismissRequest = { dialogOpen = false },
             modifier = if (isMinimal) Modifier.border(1.dp, MinimalTintedControlBorder, MinimalDialogShape) else Modifier,
@@ -2015,7 +2074,7 @@ private fun AlbumHeader(
             },
             confirmButton = {
                 TextButton(onClick = { dialogOpen = false }) {
-                    Text("Cerrar", color = if (isMinimal) OpenfyTheme.darkColors.accent else if (isClay) clayEff!!.colors.accent else TintedPageAccent)
+                    Text(uiText("common.close"), color = if (isMinimal) OpenfyTheme.darkColors.accent else if (isClay) clayEff!!.colors.accent else TintedPageAccent)
                 }
             },
             containerColor = if (isMinimal) colors.surface else if (isClay) clayEff!!.colors.surface else TintedPageSurface
@@ -2054,7 +2113,7 @@ private fun AlbumDescriptionBlock(
                 modifier = focusMod.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = accentColor)
             ) {
-                Text("Más")
+                Text(uiText("android.ui.more"))
             }
         }
     }
@@ -2111,11 +2170,11 @@ private fun AlbumActions(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Reproducir", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(uiText("player.play"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MinimalIconButton(
                 icon = Icons.Default.Shuffle,
-                label = "Aleatorio",
+                label = uiText("collection.shuffle"),
                 enabled = tracks.isNotEmpty(),
                 tinted = true,
                 outlined = true,
@@ -2125,7 +2184,7 @@ private fun AlbumActions(
             if (downloadable.isNotEmpty()) {
                 MinimalIconButton(
                     icon = Icons.Default.Download,
-                    label = "Descargar",
+                    label = uiText("collection.download"),
                     tinted = true,
                     outlined = true,
                     boxSize = 44.dp,
@@ -2150,11 +2209,11 @@ private fun AlbumActions(
                 tonalElevation = 0.dp,
                 containerColor = colors.surface,
                 titleContentColor = TintedPageText,
-                title = { Text("Descargar ${songCount(songs.size)}") },
+                title = { Text("${uiText("collection.download")} · ${songCount(songs.size)}") },
                 confirmButton = {
-                    TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text("Descargar", color = OpenfyTheme.darkColors.accent) }
+                    TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text(uiText("collection.download"), color = OpenfyTheme.darkColors.accent) }
                 },
-                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancelar", color = TintedPageText) } }
+                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text(uiText("common.cancel"), color = TintedPageText) } }
             )
         }
     } else {
@@ -2185,7 +2244,7 @@ private fun AlbumActions(
                             focusable = true
                         )
                         .clickable(enabled = playEnabled, role = Role.Button) { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
-                        .semantics { contentDescription = "Reproducir" },
+                        .semantics { contentDescription = uiText("player.play") },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -2205,7 +2264,7 @@ private fun AlbumActions(
                         .size(56.dp)
                         .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
                         .background(playBg, CircleShape)
-                        .semantics { contentDescription = "Reproducir" }
+                        .semantics { contentDescription = uiText("player.play") }
                 ) {
                     Icon(
                         Icons.Default.PlayArrow,
@@ -2225,7 +2284,7 @@ private fun AlbumActions(
                 ) {
                     Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Aleatorio")
+                    Text(uiText("collection.shuffle"))
                 }
             } else {
                 FilledTonalButton(
@@ -2239,7 +2298,7 @@ private fun AlbumActions(
                 ) {
                     Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Aleatorio")
+                    Text(uiText("collection.shuffle"))
                 }
             }
 
@@ -2247,7 +2306,7 @@ private fun AlbumActions(
                 if (isClay) {
                     ClayIconPillButton(
                         icon = Icons.Default.Download,
-                        label = "Descargar",
+                        label = uiText("collection.download"),
                         tinted = true,
                         tintedPalette = clayEff!!,
                         pillSize = 44.dp,
@@ -2258,7 +2317,7 @@ private fun AlbumActions(
                         onClick = ::requestDownload,
                         modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
                     ) {
-                        Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+                        Icon(Icons.Default.Download, uiText("collection.download"), tint = TintedPageText)
                     }
                 }
             }
@@ -2290,11 +2349,11 @@ private fun AlbumActions(
                 shape = if (isClay) clayDialogShape(clayEff!!.clay) else AlertDialogDefaults.shape,
                 containerColor = if (isClay) clayEff!!.colors.surface else AlertDialogDefaults.containerColor,
                 titleContentColor = if (isClay) clayEff!!.colors.text else AlertDialogDefaults.titleContentColor,
-                title = { Text("Descargar ${songCount(songs.size)}") },
+                title = { Text("${uiText("collection.download")} · ${songCount(songs.size)}") },
                 confirmButton = {
-                    TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text("Descargar") }
+                    TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text(uiText("collection.download")) }
                 },
-                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancelar") } }
+                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text(uiText("common.cancel")) } }
             )
         }
     }

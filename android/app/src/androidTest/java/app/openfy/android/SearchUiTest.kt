@@ -188,7 +188,7 @@ class SearchUiTest {
 
             // Clearing query resets category back to "Todo".
             compose.runOnIdle { model.selectSearchCategory("albums") }
-            compose.onNodeWithContentDescription("Borrar búsqueda").performClick()
+            compose.onNodeWithContentDescription("Limpiar búsqueda").performClick()
             compose.waitForIdle()
             assertEquals("all", model.search.value.kind)
             compose.onNode(hasText("Todo") and isSelected()).assertIsDisplayed()
