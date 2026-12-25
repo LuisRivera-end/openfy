@@ -201,6 +201,11 @@ jobs:
         timeout-minutes: 145
         run: |
           set -euo pipefail
+          mkdir -p ios/build
+          xcrun simctl list devices | grep "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl io "${{ steps.simulator.outputs.udid }}" recordVideo --codec=h264 ios/build/espaciado.mp4 &
+          pid=$!
+          trap 'kill -INT "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
           filter=(-only-testing:OpenfyUITests/ScreenshotTests/testArtistAndDownloadSpacing)
           if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
             filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
@@ -289,6 +294,7 @@ jobs:
           path: |
             ios/build/capturas
             ios/build/fallos
+            ios/build/espaciado.mp4
             ios/build/adjuntos/manifest.json
           if-no-files-found: warn
 
