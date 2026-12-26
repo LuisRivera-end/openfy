@@ -105,6 +105,7 @@ final class SyncCoordinator: ObservableObject {
     private var sessions: [String: Session] = [:]
     private var initial: Task<Void, Never>?
     private var pairingTask: Task<Bool, Never>?
+    private var shutdown: Task<Void, Never>?
     private var probeTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private var isAppActive = true
@@ -271,6 +272,18 @@ final class SyncCoordinator: ObservableObject {
             return await pair(service: peer, code: code)
         }
         return await performPairing { [client] in try await client.pairManual(address: address, code: code) }
+    }
+
+    @discardableResult
+    func pair(address: String, code: String, kind: SyncPeerKind) async -> Bool {
+        guard let endpoint = ManualSyncAddress.parse(address) else {
+            lastError = SyncClientError.unreachable.errorDescription
+            return false
+        }
+        return await performPairing { [client] in
+            try await client.pair(host: endpoint.host, port: endpoint.port, code: code,
+                                  expectedServiceId: nil, expectedName: nil, kind: kind)
+        }
     }
 
     func finishPairing(_ response: SyncPairResponse, deviceId: String, service: DiscoveredPC, pin: String) async -> Bool {
@@ -481,7 +494,9 @@ final class SyncCoordinator: ObservableObject {
     }
 
     func stop() {
+        guard !stopped else { return }
         stopped = true
+        shutdown = Task { [client] in await client.stopExchanges() }
         initial?.cancel()
         pairingTask?.cancel()
         probeTask?.cancel()

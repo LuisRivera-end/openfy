@@ -482,13 +482,18 @@ actor SyncClient {
         try Task.checkCancellation()
         guard !replacing.contains(service) else { throw SyncClientError.notLinked }
         if let flight = flights[service] { return try await flight.value }
-        let flight = Task { [weak self] () throws -> SyncResult in
-            guard let self else { throw CancellationError() }
+        let flight = Task { [self] () throws -> SyncResult in
             defer { self.flights[service] = nil }
             return try await self.exchange(service)
         }
         flights[service] = flight
         return try await flight.value
+    }
+
+    func stopExchanges() async {
+        let tasks = Array(flights.values)
+        for task in tasks { task.cancel() }
+        for task in tasks { _ = await task.result }
     }
 
     func cancelExchange(for service: String) async {
@@ -520,6 +525,7 @@ actor SyncClient {
         repeat {
             try Task.checkCancellation()
             guard !replacing.contains(service) else { throw CancellationError() }
+            guard rounds < 4096 else { throw SyncClientError.conflict }
             rounds += 1
 
             let currentPrefs = link.preferences
@@ -576,6 +582,11 @@ actor SyncClient {
                   response.telemetry?.hasMore != true || (response.telemetry?.cursor ?? 0) > request.telemetryCursor,
                   response.savedAlbums?.hasMore != true || (response.savedAlbums?.cursor ?? 0) > (savedAlbumsCursor ?? 0)
             else { throw SyncClientError.conflict }
+            guard response.acknowledgements.allSatisfy({ ack in
+                pendingOps.contains { $0.operationId == ack.operationId && $0.entityId == ack.entityId }
+            }), response.telemetry?.accepted.allSatisfy({ ack in
+                pendingSessions.contains { $0.id == ack.id }
+            }) != false else { throw SyncClientError.conflict }
             // Guard against the link being removed or replaced while the request was in flight.
             guard let latestLink = await store.link(service),
                   !Task.isCancelled,
@@ -740,10 +751,10 @@ actor SyncClient {
             token: token,
             cursor: 0,
             telemetryCursor: 0,
-            syncLibrary: true,
+            syncLibrary: kind != .mac,
             syncTelemetry: false,
             telemetryConfirmedAt: 0,
-            preferencesUpdatedAt: 0
+            preferencesUpdatedAt: kind == .mac ? Int64(Date().timeIntervalSince1970 * 1000) : 0
         )
         await store.saveLink(link)
         guard await store.link(serviceId) == link else { throw SyncClientError.unreachable }
