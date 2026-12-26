@@ -48,6 +48,9 @@ targets:
       - path: build/provider
         type: folder
         buildPhase: resources
+      - path: build/scenes-player
+        type: folder
+        buildPhase: resources
       - path: build/recap-player
         type: folder
         buildPhase: resources

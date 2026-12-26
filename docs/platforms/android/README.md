@@ -1,6 +1,6 @@
 # Plataforma · Android nativo
 
-> **Categoría:** Índice de plataforma · Android | **Código:** `android/`, `scripts/package-android.ps1`, `scripts/test-android.ps1`, `scripts/android-sync-host.ts`, `scripts/android-design-host.ts`
+> **Categoría:** Índice de plataforma · Android | **Plataformas:** Android | **Estado:** Vigente con el estudio de Escenas | **Código:** `android/`, `scripts/package-android.ps1`, `scripts/test-android.ps1`, `scripts/android-sync-host.ts`, `scripts/android-design-host.ts`
 
 Aplicación nativa autónoma en Kotlin y Jetpack Compose (`app.openfy.android` en producción, `app.openfy.android.debug` en desarrollo). Ejecuta `youtubei.js` dentro del APK mediante QuickJS-KT sin requerir Node ni PC para buscar o reproducir, conserva su propia base Room y DataStore, importa exportaciones de Spotify, opcionalmente sincroniza favoritos/playlists de YouTube con Windows (SQLite v6) e incluye fondo de pantalla animado propio (`OpenfyWallpaperService`).
 
@@ -8,6 +8,7 @@ Aplicación nativa autónoma en Kotlin y Jetpack Compose (`app.openfy.android` e
 
 | Elemento | Ubicación | Qué contiene |
 |---|---|---|
+| **[Estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android)** | `ui/SceneStudio.kt`, `playback/SceneSpectrum.kt` | Editor y fondos 2D/3D locales, letra y análisis del audio nativo |
 | **Entrada y fondo animado** | `android/app/src/main/java/app/openfy/android/` | `MainActivity.kt`, `OpenfyApplication.kt`, `OpenfyWallpaperService.kt`, `WallpaperPolicy.kt`, `WallpaperScene.kt` |
 | **Proveedor QuickJS-KT** | `android/.../provider/`, `android/provider-smoke/` | `YouTubeRuntime.kt`, `BoundedRead.kt` y prueba JVM independiente `:provider-smoke:run` |
 | **Datos, descargas y sync** | `android/.../data/`, `downloads/`, `lyrics/`, `sync/`, `spotify/` | `LibraryDatabase.kt` (Room), `LibraryRepository.kt`, `Downloads.kt`, `LyricsRepository.kt`, `SyncClient.kt`, `SpotifyImportWorker.kt` |

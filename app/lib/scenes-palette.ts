@@ -70,7 +70,9 @@ export type ScenesHudStyle = typeof SCENES_HUD_STYLES[number]
 
 export const DEFAULT_SCENES_3D = false
 export function sceneStill(id: WebSceneName | ScenesStudioPresetId, spatial: boolean) {
-  return '/scenes/' + (spatial ? '3d-' : '') + id + '.webp'
+  // Native iOS can only read files under the bundled studio directory.
+  const base = typeof location !== 'undefined' && location.protocol === 'file:' ? './scenes/' : '/scenes/'
+  return base + (spatial ? '3d-' : '') + id + '.webp'
 }
 
 export interface ScenesColorGrade {

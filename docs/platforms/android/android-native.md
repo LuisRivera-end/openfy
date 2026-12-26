@@ -1,6 +1,6 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente (actualizado con Motion UI) | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente con el estudio de Escenas | **Código:** `android/`, `scripts/package-android.ps1`
 
 Abrir `android/` en Android Studio. Producción usa `app.openfy.android` y debug `app.openfy.android.debug`, con datos separados. Se admiten Android 10 (API 29), ARM64 y x86_64; compilación/destino API 37.
 
@@ -17,7 +17,11 @@ $env:ANDROID_HOME='D:\SDK'
 .\scripts\package-android.ps1
 ```
 
-La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose nativo). YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node ni el PC en el teléfono, y solo la experiencia de historias de «Tu resumen» usa un `WebView` acelerado por hardware con el bundle local `assets/recap-player/` (generado por `:app:buildRecapPlayer`, servido en `https://recap.openfy.local/` por `recap/RecapWebAssetHandler.kt`, sin acceso a red externa directa; ver [Tu resumen](../../system/recap.md)). Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
+La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose nativo). YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node ni el PC en el teléfono, y la experiencia de historias de «Tu resumen» usa un `WebView` acelerado por hardware con el bundle local `assets/recap-player/` (generado por `:app:buildRecapPlayer`, servido en `https://recap.openfy.local/` por `recap/RecapWebAssetHandler.kt`, sin acceso a red externa directa; ver [Tu resumen](../../system/recap.md)). Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
+
+El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android) usa un WebView independiente. `:app:buildScenesPlayer` empaqueta `assets/scenes-player/` antes de compilar. Requiere Node y las dependencias de npm en el equipo de desarrollo. `ui/SceneStudio.kt` sirve recursos locales desde `https://scenes.openfy.invalid` y conecta el editor y el escenario mediante un canal de mensajes. Las preferencias se conservan en `SharedPreferences`. `playback/SceneSpectrum.kt` recibe las muestras de Media3 y entrega tres valores al reloj del reproductor. Con un WebView sin WebGL2 se mantiene la imagen de la variante.
+
+Ejecuta `android/gradlew.bat -p android :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`. Con los dos APK de depuración instalados en el emulador, ejecuta `adb -s <serie> shell am instrument -w -e class app.openfy.android.SceneStudioDeviceTest,app.openfy.android.ScenesIconsUiTest app.openfy.android.debug.test/androidx.test.runner.AndroidJUnitRunner`. Las capturas de las pruebas se guardan en `files/qa/` de la aplicación de depuración.
 
 Catálogo y audio utilizan máquinas independientes para que una búsqueda no bloquee la renovación de audio. Una cancelación descarta la máquina afectada; una continuación caducada ofrece actualizar. El evaluador de firmas usa otra máquina, con límite de un segundo y sin acceso a red o archivos. Las respuestas de metadatos tienen tamaño limitado. La prueba JVM de búsqueda/rangos no sustituye la decodificación real en Android.
 

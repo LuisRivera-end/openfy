@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas en Web/PWA y Windows) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas compartido en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Todas las plataformas deben usar la misma lógica funcional. La regla completa está en [AGENTS.md](../../AGENTS.md). Esta página registra en qué se diferencian y por qué.
 
@@ -32,7 +32,6 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 
 | Función | Diferencia |
 |---|---|
-| [Estudio de Escenas de Big Picture](big-picture.md#estilo-escenas-webpwa-y-windows) | Web/PWA y Windows comparten nueve fondos, 22 variantes, vista previa, 3D opcional y las pestañas Escenas, Color y Estilo. El contrato `scenes-studio-contract.json` cubre el catálogo y el puente. Android e iOS nativos conservan las tres escenas de `kinetic-lyrics-contract.json`. [Preparación móvil](#estudio-de-escenas-en-ios-y-android) |
 | Presentación animada de Novedades | iOS muestra las notas como lista. No tiene la animación de las demás |
 | Sugerencias de búsqueda | La web no las muestra. Sí tiene búsquedas recientes |
 | Botón «Vídeo» antes de dar permiso | iOS lo ofrece siempre con datos móviles. Las demás, solo si ya encontraron un videoclip |
@@ -44,17 +43,16 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 
 ### Estudio de Escenas en iOS y Android
 
-Investigación del 26 de diciembre de 2026. El objetivo es probar el mismo paquete `scenes-player/` del escritorio con un adaptador por plataforma en `bridge.ts`. Solo el escenario y su editor necesitan la vista web. El motor de reproducción conserva la sesión multimedia, el control de la cola y el reloj audible. Los mensajes de `tests/fixtures/scenes-studio-contract.json` delimitan qué puede pedir cada vista. Las dos aplicaciones aún calculan el pulso a partir de las palabras. Ese pulso no distingue graves, medios y agudos.
+El [estudio de Big Picture](big-picture.md#estilo-escenas) comparte los nueve fondos, las 22 variantes fijas, las pestañas Escenas, Color y Estilo, el menú en vivo y la selección 2D/3D. El contrato `tests/fixtures/scenes-studio-contract.json` cubre el catálogo y los mensajes admitidos por vista. `kinetic-lyrics-contract.json` sigue cubriendo la sincronización y el motor nativo de respaldo.
 
-| Plataforma | Integración propuesta | Datos de audio |
+| Plataforma | Contenedor y preferencias | Audio |
 |---|---|---|
-| iOS 17 o posterior | Generar el directorio de recursos desde `ios/project.yml` y copiarlo conservando rutas y módulos. Probar `WKWebView` como en `RecapWebView.swift`, con [WKURLSchemeHandler](https://developer.apple.com/documentation/webkit/wkurlschemehandler) y [WKScriptMessageHandler](https://developer.apple.com/documentation/webkit/wkscriptmessagehandler). Limitar a archivos del paquete y marco principal. Comprobar MIME de los módulos, fuentes y almacenamiento del esquema local. Si el origen es opaco, persistir la selección en nativo. Mantener el respaldo Metal de `BigPictureScenes.swift`. | En `Playback/AudioEffectsTap.swift`, evaluar el PCM posterior a los efectos del tap de audio junto con el tiempo de presentación. Calcular las bandas fuera del hilo de audio con vDSP. Comprobar qué fuentes pasan realmente por el tap. |
-| Android API 29 o posterior | Generar assets en Gradle como `buildRecapPlayer` y usar la integración Compose de `RecapStoryOverlay.kt`. Servir el paquete con [WebViewAssetLoader](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content). Restringir el origen HTTPS y los recursos locales. Comprobar si [WebViewCompat.addWebMessageListener](https://developer.android.com/reference/androidx/webkit/WebViewCompat) está disponible. Conservar AGSL desde API 33 y `AmbientArtwork` en API 29–32 si falla el entorno. | Revisar `EffectsController.kt` y `EffectsAudioProcessor.kt` en la cadena de Media3. Extraer ventanas de PCM con tiempo de reproducción y medir el desfase respecto de la salida audible. Comprobar las rutas que evitan el procesador. |
+| iOS 17 o posterior | `WKWebView` local sin almacenamiento persistente del navegador. [Lectura del directorio del paquete](https://developer.apple.com/documentation/webkit/wkwebview/loadfileurl(_:allowingreadaccessto:)), mensajes de la página principal y preferencias en `UserDefaults`. | `MTAudioProcessingTap` en el elemento de AVPlayer y FFT de Accelerate. |
+| Android | `WebView` con rutas de recursos permitidas en el origen virtual `https://scenes.openfy.invalid`, [canal de mensajes de WebView](https://developer.android.com/reference/android/webkit/WebView) y preferencias en `SharedPreferences`. | PCM de Media3 en `EffectsAudioProcessor`. Usa el [desplazamiento temporal de cada flujo](https://developer.android.com/reference/androidx/media3/common/audio/AudioProcessor.StreamMetadata) y la FFT de Mix. |
 
-1. Validar primero la carga sin red, los módulos dinámicos de Three.js, WebGL2, la persistencia entre vistas y la recuperación al perder el contexto o el proceso. Impedir navegación externa, acceso arbitrario a rutas y mensajes de otra pista. Si solo falla WebGL2, conservar el cartel de la selección.
-2. Probar reloj, pausa, búsqueda, cambio de salida y sincronía de letra. Copiar muestras a un búfer circular acotado y analizar fuera del hilo de audio. Enviar solo el tiempo y tres bandas normalizadas. Vaciar datos antiguos al buscar o cambiar de pista. Medir antes de fijar la compensación de latencia.
-3. Comparar cada uno de los 62 fondos en el mismo instante, con la misma paleta, orientación y resolución. Evaluar diferencias entre GPU por separado. Verificar giro, áreas seguras, controles táctiles, segundo plano, movimiento reducido y retorno a Clásico. Empezar con el límite táctil de 30 fps y medir cadencia, memoria, batería y calentamiento en equipos físicos.
-4. Añadir pruebas del contrato en Kotlin y Swift. Ejecutar las pruebas de Gradle y Xcode, comprobar Android 29 y una versión con AGSL, y validar el resultado en iPhone y Android físicos. El recorrido WebKit de la PWA cubre otro cliente.
+El audio, la sesión, la cola y el transporte siguen en la aplicación. En las rutas que no entregan PCM al analizador se conserva la letra sincronizada sin pulsos de audio. El límite táctil es de 30 fps. En dispositivos sin WebGL2 se presenta el fondo estático de la variante elegida. La caída del proceso web activa el motor nativo anterior de tres escenas hasta el siguiente intento.
+
+Queda pendiente medir el consumo, la cadencia sostenida y la sincronización audible en teléfonos físicos. Las pruebas de la PWA, el simulador de Xcode y los emuladores de Android no miden esas condiciones.
 
 ## Reglas acordadas
 

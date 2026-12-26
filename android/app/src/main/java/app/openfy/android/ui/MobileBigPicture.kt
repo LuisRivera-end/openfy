@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -187,9 +188,10 @@ internal fun MobileBigPicture(
     var idle by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
     var lastKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(resumed, overlayOpen, pressed, lastKey) {
+    var editingScenes by remember { mutableStateOf(false) }
+    LaunchedEffect(resumed, overlayOpen, pressed, lastKey, editingScenes) {
         idle = false
-        if (resumed && !overlayOpen && !pressed) {
+        if (resumed && !overlayOpen && !pressed && !editingScenes) {
             delay(IdleMillis)
             idle = true
         }
@@ -255,7 +257,10 @@ internal fun MobileBigPicture(
     val strings = LocalStrings.current
     val preferences by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
     val isScenes = bigPictureStyle(preferences[BigPictureStylePref]) == BigPictureStyle.Scenes
+    var studioFailed by remember(isScenes) { mutableStateOf(false) }
+    val studio = isScenes && !studioFailed
     val toggleStyle: () -> Unit = {
+        editingScenes = false
         val nextStyle = if (isScenes) BigPictureStyle.Classic else BigPictureStyle.Scenes
         vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = nextStyle.value } }
     }
@@ -271,7 +276,7 @@ internal fun MobileBigPicture(
     val synced = lines
     val lyricsLoaded = synced != null && lyricsSong == displayedOccurrence.id
     val scenesLines = if (isScenes && lyricsLoaded && !synced.isNullOrEmpty()) synced else null
-    val scenesController = if (isScenes) {
+    val scenesController = if (isScenes && !studio) {
         rememberBigPictureScenesController(
             vm = vm,
             trackId = displayedOccurrence.id,
@@ -310,7 +315,12 @@ internal fun MobileBigPicture(
                 pressed = false
             }
         }) {
-        if (scenesController != null) {
+        if (studio) {
+            SceneStudio(vm, displayed, Modifier.matchParentSize(), effects, preferences[MotionUi] != false,
+                lines = scenesLines, idle = idle, editing = editingScenes,
+                onMenu = { editingScenes = it },
+                onFailure = { editingScenes = false; studioFailed = true })
+        } else if (scenesController != null) {
             BigPictureScenesBackground(
                 artwork = reveal?.song?.artwork ?: displayed.artwork,
                 controller = scenesController,
@@ -323,7 +333,7 @@ internal fun MobileBigPicture(
         }
         MixCrossSceneBackdrop(mixController, Modifier.matchParentSize())
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
-        Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
+        if (!editingScenes) Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
             Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !idle,
@@ -342,13 +352,17 @@ internal fun MobileBigPicture(
                             PlaybackModeSwitch(
                                 videoMode = false,
                                 onSelectVideoMode = onSelectVideoMode,
-                                modifier = Modifier.align(Alignment.Center),
+                                modifier = if (studio) Modifier.align(Alignment.CenterStart).padding(start = 48.dp) else Modifier.align(Alignment.Center),
                             )
                         }
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (studio) {
+                                ActionIcon(Icons.Rounded.Tune, strings.t("player.chooseScene"), tint = PlayerText,
+                                    action = { editingScenes = true })
+                            }
                             val toggleLabel = strings.t("player.toggleBigPictureStyle")
                             val stateLabel = strings.t(
                                 if (isScenes) "settings.playbackAndAppearance.bigPictureStyleScenes"
@@ -393,8 +407,10 @@ internal fun MobileBigPicture(
                     }
                 }
             }
-            val scenesWithLyrics = scenesController != null && (scenesLines != null || !lyricsLoaded)
-            if (scenesWithLyrics) {
+            val scenesWithLyrics = isScenes && (scenesLines != null || !lyricsLoaded)
+            if (studio && scenesWithLyrics) {
+                Spacer(Modifier.weight(1f).fillMaxWidth())
+            } else if (scenesWithLyrics && scenesController != null) {
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (scenesLines != null) {
@@ -521,7 +537,7 @@ internal fun MobileBigPicture(
         val bottom by animateDpAsState(if (idle) 8.dp else 95.dp,
             if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card")
         AnimatedVisibility(
-            visible = !mixesTransitions && card != null && reveal == null,
+            visible = !editingScenes && !mixesTransitions && card != null && reveal == null,
             modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(safe).padding(end = 20.dp, bottom = bottom),
             enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
             exit = if (reveal != null) fadeOut(snap()) else fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }

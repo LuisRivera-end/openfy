@@ -41,3 +41,68 @@ describe('native scenes bridge', () => {
     expect(player.current?.artwork).toBe('current')
   })
 })
+
+describe('mobile scene studio', () => {
+  it('mounts once after loading local settings and only persists scene choices', async () => {
+    const postMessage = vi.fn()
+    const mount = vi.fn()
+    const phone = {
+      webkit: { messageHandlers: { scenes: { postMessage } } },
+      receiveScene: (_: object) => {},
+      openfyStorage: undefined as Storage | undefined,
+    }
+    vi.stubGlobal('location', { hash: '#settings', protocol: 'file:' })
+    vi.stubGlobal('window', phone)
+    const { connect, menu, settings } = await import('../../scenes-player/bridge')
+    connect(mount)
+    expect(settings).toBe(true)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'ready' })
+    expect(mount).not.toHaveBeenCalled()
+    phone.receiveScene({ type: 'setup', preferences: '{"openfy-scenes-variant":"pulsar","token":"old"}' })
+    phone.receiveScene({ type: 'setup', preferences: '{}' })
+    phone.receiveScene({ type: 'open' })
+    expect(menu.value).toBe(false)
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(phone.openfyStorage?.getItem('openfy-scenes-variant')).toBe('pulsar')
+    expect(phone.openfyStorage?.getItem('token')).toBeNull()
+    phone.openfyStorage?.setItem('openfy-scenes-3d', 'on')
+    phone.openfyStorage?.setItem('openfy-big-picture-single-scene', 'nebula')
+    phone.openfyStorage?.setItem('openfy-current-track', 'ignored')
+    await Promise.resolve()
+    const last = postMessage.mock.lastCall?.[0]
+    expect(last.type).toBe('preferences')
+    expect(JSON.parse(last.value)).toEqual({
+      'openfy-scenes-variant': 'pulsar', 'openfy-scenes-3d': 'on', 'openfy-big-picture-single-scene': 'nebula',
+    })
+  })
+
+  it('accepts a single native message port and handles open and dismiss', async () => {
+    let route = (_: object) => {}
+    const host = { addEventListener: (_: string, listener: typeof route) => { route = listener } }
+    const port = { postMessage: vi.fn(), onmessage: (_: { data: string }) => {} }
+    vi.stubGlobal('location', { hash: '#stage', protocol: 'https:', origin: 'https://scenes.openfy.invalid' })
+    vi.stubGlobal('window', host)
+    const { connect, menu } = await import('../../scenes-player/bridge')
+    connect()
+    route({ data: 'other', ports: [port] })
+    expect(port.postMessage).not.toHaveBeenCalled()
+    route({ data: 'openfy-scenes', ports: [port] })
+    expect(port.postMessage).toHaveBeenCalledWith('{"type":"ready"}')
+    port.onmessage({ data: '{"type":"setup","preferences":"{}"}' })
+    const setProperty = vi.fn()
+    vi.stubGlobal('document', { documentElement: { style: { setProperty } } })
+    port.onmessage({ data: JSON.stringify({
+      type: 'options', locale: 'es-MX', idle: false, effects: true, expanded: false, motion: true,
+      transparency: 'default', theme: {}, insets: [58, 12, 34, 25], force24: false,
+    }) })
+    expect(setProperty.mock.calls).toEqual([
+      ['--native-top', '58px'], ['--native-right', '12px'], ['--native-bottom', '34px'], ['--native-left', '25px'],
+    ])
+    port.onmessage({ data: '{"type":"open"}' })
+    expect(menu.value).toBe(true)
+    port.onmessage({ data: '{"type":"dismiss"}' })
+    expect(menu.value).toBe(false)
+    expect(contract.native.mobile.stage).toContain('seek')
+    expect(contract.native.mobile.settings).not.toContain('seek')
+  })
+})

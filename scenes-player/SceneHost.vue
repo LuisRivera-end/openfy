@@ -4,7 +4,7 @@ import BigPictureScenes from '../app/components/BigPictureScenes.vue'
 import ScenesStudio from '../app/components/ScenesStudio.vue'
 import { useAppearanceStore } from '../app/stores/appearance'
 import { SCENE_SWATCHES, type WebSceneName } from '../app/lib/scenes-palette'
-import { menu, options, send, settings, useI18n, usePlayerStore } from './bridge'
+import { menu, mobile, options, send, settings, useI18n, usePlayerStore } from './bridge'
 
 const appearance = useAppearanceStore()
 const player = usePlayerStore()
@@ -47,7 +47,7 @@ function keydown(event: KeyboardEvent) {
 }
 watch(menu, open => send({ type: 'menu', open }))
 onMounted(() => {
-  if (editor.value) {
+  if (editor.value && !mobile) {
     observer = new ResizeObserver(() => send({ type: 'size', height: editor.value!.offsetHeight }))
     observer.observe(editor.value)
   }
@@ -60,12 +60,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="settings" ref="editor" class="scenes-settings-block">
+  <div v-if="settings" ref="editor" class="scenes-settings-block" :class="{ 'mobile-editor': mobile }">
     <ScenesStudio />
   </div>
-  <div v-else class="native-stage big-picture" :data-controls="idle ? 'compact' : 'full'" :class="{ 'is-idle': idle, 'editing-scenes': menu }"
-    @pointermove="activity" @pointerdown="menu = false">
-    <BigPictureScenes v-if="track" ref="stage" :key="Number(options.force24)" :max-fps="options.force24 ? 24 : undefined" :track-id="track.id" :lines="track.lines" :artwork="track.artwork"
+  <div v-else class="native-stage big-picture" :data-controls="idle ? 'compact' : 'full'" :class="{ 'is-idle': idle, 'editing-scenes': menu, 'mobile-picture': mobile }"
+    @pointermove="activity" @pointerdown="menu = false"
+    @click.self="mobile && send({ type: 'tap' })">
+    <BigPictureScenes v-if="track" ref="stage" :key="Number(options.force24)" :max-fps="options.force24 ? 24 : mobile ? 30 : undefined" :track-id="track.id" :lines="track.lines" :artwork="track.artwork"
       :palette="track.palette" :playing="player.playing" :scene-mode="appearance.bigPictureSceneMode"
       :single-scene="appearance.bigPictureSingleScene" :scene-pool="appearance.bigPictureScenePool"
       :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
@@ -97,12 +98,13 @@ onBeforeUnmount(() => {
       </header>
     </div>
     <div class="native-picker scenes-picker" :inert="idle" @pointerdown.stop>
-      <button ref="picker" class="scenes-picker-button" :aria-label="t('player.chooseScene')" aria-haspopup="dialog"
+      <button v-if="!mobile" ref="picker" class="scenes-picker-button" :aria-label="t('player.chooseScene')" aria-haspopup="dialog"
         :aria-expanded="menu" @click="menu = !menu">
         <span class="scenes-swatch" aria-hidden="true" :style="{ background: SCENE_SWATCHES[active] }" />
         <span class="scene-picker-label">{{ label }}</span>
         <OIcon name="down" :size="14" />
       </button>
+      <button v-if="mobile && menu" class="mobile-close" :aria-label="t('common.close')" @click="close"><OIcon name="close" :size="20" /></button>
       <div v-if="menu" class="scenes-menu" role="dialog" :aria-label="t('player.chooseScene')">
         <ScenesStudio live @close="close" />
       </div>

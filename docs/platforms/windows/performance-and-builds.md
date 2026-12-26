@@ -18,7 +18,7 @@ Las mediciones de navegación usan 500 favoritas y una cola de 500, doce sugeren
 
 ## Estudio de Escenas
 
-El [estudio compartido](../../general/big-picture.md#integración-con-windows) se genera con Vite desde `scenes-player/` y los componentes de `app/`. Usa el Node de `.openfy-runtime.json`. En preparación y empaquetado se genera `desktop/Openfy.Windows/Assets/ScenesPlayer/` antes de evaluar el proyecto .NET. `start-desktop.ps1` actualiza directamente los archivos junto al ejecutable de desarrollo. El instalador lleva su propia copia. La publicación comprueba la entrada HTML y el empaquetado exige además una miniatura 3D. El perfil de WebView2 queda en `<estado>/scenes-webview`.
+El [estudio compartido](../../general/big-picture.md#integración-con-windows) se genera con Vite desde `scenes-player/` y los componentes de `app/`. Usa el Node de `.openfy-runtime.json`. En una copia sin `.nuxt/tsconfig.app.json`, el script ejecuta `nuxt prepare` antes de generar los recursos. En preparación y empaquetado se genera `desktop/Openfy.Windows/Assets/ScenesPlayer/` antes de evaluar el proyecto .NET. `start-desktop.ps1` actualiza directamente los archivos junto al ejecutable de desarrollo. El instalador lleva su propia copia. La publicación comprueba la entrada HTML y el empaquetado exige además una miniatura 3D. El perfil de WebView2 queda en `<estado>/scenes-webview`.
 
 Para repetir la comparación desde la raíz en Windows con Chrome instalado, compila la web de producción y usa una carpeta de trabajo nueva, sin datos personales. El recorrido de ventanas necesita un escritorio interactivo, una salida de audio, WebGL2 y un puerto libre. La reproducción se silencia durante la prueba.
 

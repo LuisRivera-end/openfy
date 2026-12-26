@@ -876,6 +876,7 @@ class PlaybackService : MediaLibraryService() {
         activeDeck = deckA
         applySleepBoundary()
         activeEffects = deckAEffects
+        SceneSpectrum.active = activeEffects.processor.spectrum
         activeSessionPlayer = sessionPlayerA
         standbyDeck = deckB
         standbyEffects = deckBEffects
@@ -2571,6 +2572,7 @@ class PlaybackService : MediaLibraryService() {
             activeDeck = incomingDeck
             applySleepBoundary()
             activeEffects = incomingEffects
+            SceneSpectrum.active = activeEffects.processor.spectrum
             activeSessionPlayer = incomingSessionPlayer
             standbyDeck = outgoingDeck
             standbyEffects = outgoingEffects
@@ -3546,6 +3548,7 @@ class PlaybackService : MediaLibraryService() {
         if (::deckBEffects.isInitialized) {
             app.effects.removeLoudnessPeer(deckBEffects)
         }
+        SceneSpectrum.active = null
         app.effects.clearMixTransition(0.0)
         app.effects.setForceLimiter(false)
 

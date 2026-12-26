@@ -1,8 +1,10 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
+
+El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android) se abre desde Reproducción y apariencia y desde Big Picture. Usa un `WKWebView` con acceso al directorio local `scenes-player` y preferencias en `UserDefaults`. Antes de generar el proyecto con XcodeGen ejecuta `node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile` en la raíz del repositorio con las dependencias de npm instaladas. `ios/project.yml` conserva el directorio completo como recurso. El flujo de GitHub Actions genera el paquete en las tareas de pruebas, capturas e IPA. Una ejecución manual sin etiqueta con `publish=false` y `screenshots=false` ejecuta las pruebas y exporta solo las capturas del estudio en `estudio-ios`.
 
 El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; compilado y probado en CI, con la validación en iPhone físico pendiente; ver [Tu resumen](../../system/recap.md)).
 
@@ -125,6 +127,8 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 | `ios/Openfy/Playback/AudioSessionCoordinator.swift` | Categoría de audio en segundo plano, interrupciones y rutas |
 | `ios/Openfy/Playback/NowPlaying.swift` | Metadatos de pantalla de bloqueo y comandos remotos |
 | `ios/Openfy/Shared/ArtworkUrls.swift` | Normalización de portadas alineada con `tests/fixtures/artwork-contract.json` |
+| `ios/Openfy/UI/BigPicture/SceneStudio.swift` | Editor y escenario del paquete local. El coordinador envía las preferencias, el tema, la pista y el reloj y comprueba los mensajes de la página |
+| `ios/Openfy/Playback/SceneSpectrum.swift` | Análisis de la señal del tap de audio por bandas, sincronizado con el tiempo del elemento de AVPlayer |
 | `scripts/build-recap-player.mjs` | Empaquetado de `recap-player/` hacia `ios/build/recap-player/` en CI |
 | `ios/Openfy/Recap/RecapBridge.swift` | Protocolo `RecapBridge` v1 (`RECAP_BRIDGE_PROTOCOL = 1`) y codificación canónica |
 | `ios/Openfy/Recap/RecapSchemeHandler.swift` | `WKURLSchemeHandler` (`openfy-recap://app/`), assets locales y proxy `/artwork` de mismo origen |
@@ -218,9 +222,9 @@ La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible co
 - **Audio en segundo plano dentro de LiveContainer:** el soporte de audio con pantalla bloqueada dentro de LiveContainer depende de las claves declaradas en el `Info.plist` de LiveContainer. Si el audio se detiene al bloquear el iPhone dentro de LiveContainer, instala Openfy directamente con **SideStore**.
 - **Correcciones de paridad sin probar en un iPhone:** lo descrito sobre recuperación de errores, cola, filtros, descargas con letra y portada, análisis de la biblioteca, Novedades y diagnóstico se escribió el 2026-12-24. Compila y pasa las pruebas del simulador en GitHub Actions; falta probarlo en un iPhone.
 - **Gestos del reproductor, avisos, confirmación de descargas y selectores de filtro sin probar en un iPhone.** La lista está en la [validación](ios-validation.md).
-- **Validación física pendiente:** los vídeos musicales y el reproductor de «Tu resumen» sobre `WKWebView` se compilan y prueban en CI, pero falta validarlos en un iPhone.
+- **Validación física pendiente:** el estudio de Escenas, los vídeos musicales y el reproductor de «Tu resumen» sobre `WKWebView` se compilan y prueban en CI, pero falta validarlos en un iPhone.
 
 ## Fases futuras
 
 - Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
-- **Pendiente para fases posteriores:** validación en un iPhone físico de los vídeos musicales y del reproductor de «Tu resumen» sobre `WKWebView`.
+- **Pendiente para fases posteriores:** validación en un iPhone físico del estudio de Escenas, los vídeos musicales y del reproductor de «Tu resumen» sobre `WKWebView`.

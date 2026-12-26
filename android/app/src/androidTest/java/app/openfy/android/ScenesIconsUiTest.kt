@@ -1,13 +1,14 @@
 package app.openfy.android
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.edit
@@ -23,6 +24,7 @@ import app.openfy.android.ui.BigPictureStylePref
 import app.openfy.android.ui.OpenfyViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,16 +40,9 @@ class ScenesIconsUiTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        Thread.sleep(350)
-        compose.waitForIdle()
-        val directory = File(compose.activity.filesDir, "qa").apply { mkdirs() }
-        instrumentation.uiAutomation.takeScreenshot().let { bitmap ->
-            File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            bitmap.recycle()
-        }
-    }
+    private val expand = hasContentDescription("Abrir reproductor ampliado") or hasContentDescription("Open expanded player")
+    private val enter = hasContentDescription("Abrir Big Picture") or hasContentDescription("Open Big Picture")
+    private val choose = hasContentDescription("Elegir escena") or hasContentDescription("Choose scene")
 
     @Test
     fun scenesRendersSemanticIconsOnMatchingWords() {
@@ -78,6 +73,10 @@ class ScenesIconsUiTest {
         )
 
         var songId = ""
+        val priorStyle = runBlocking { app.preferences.data.first()[BigPictureStylePref] }
+        val studioPrefs = app.getSharedPreferences("scenes-studio", Context.MODE_PRIVATE)
+        val priorChoices = studioPrefs.getString("choices", null)
+        studioPrefs.edit().remove("choices").commit()
         try {
             val song = runBlocking {
                 app.preferences.edit { it[BigPictureStylePref] = BigPictureStyle.Scenes.value }
@@ -103,7 +102,7 @@ class ScenesIconsUiTest {
             }
             compose.waitUntil(10_000) {
                 !vm.player.value.playing &&
-                    compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(expand).fetchSemanticsNodes().isNotEmpty()
             }
 
             val row = LyricsRow(
@@ -130,28 +129,43 @@ class ScenesIconsUiTest {
                     compose.waitForIdle()
                 }
             }
-            compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
-            compose.onNodeWithContentDescription("Abrir Big Picture").performClick()
+            compose.onNode(expand).performClick()
+            compose.onNode(enter).performClick()
             compose.waitUntil(5_000) {
                 compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             }
             compose.onNodeWithTag("mobile-big-picture").assertIsDisplayed()
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTagCompat("scenes-full-line")
-            }
-            compose.onNodeWithTag("scenes-full-line").assertContentDescriptionEqualsCompat("missing my stars")
-            capture("android-scenes-star")
-
+            val studio = SceneStudioProbe(compose)
+            studio.waitFor("document.querySelector('.native-stage .scenes .sr-only') && " +
+                "document.querySelector('.scenes .sr-only').textContent === 'missing my stars'")
+            studio.waitFor("document.querySelector('.scenes-icon[data-icon=star]')")
+            studio.capture("android-scenes-star")
             compose.runOnUiThread { vm.seek(2_950L) }
             compose.waitUntil(5_000) { vm.position.value in 2800L..3200L }
-            compose.onNodeWithTag("scenes-full-line").assertContentDescriptionEqualsCompat("and corazón fuego")
-            capture("android-scenes-heart")
+            studio.waitFor("document.querySelector('.scenes .sr-only').textContent === 'and corazón fuego'")
+            studio.waitFor("document.querySelector('.scenes-icon[data-icon=heart]')")
+            studio.capture("android-scenes-heart")
+            if (compose.onAllNodes(choose).fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("mobile-big-picture").performTouchInput { click() }
+            }
+            compose.onNode(choose).performClick()
+            studio.waitFor("document.querySelector('.scenes-menu .scenes-gallery')")
+            studio.capture("android-scenes-landscape")
+            studio.script("document.querySelector('.mobile-close').click()")
+            studio.waitFor("!document.querySelector('.scenes-menu')")
+            studio.script("(() => { const slider = document.querySelector('.scenes-header-progress-input'); " +
+                "slider.value = '1.4'; slider.dispatchEvent(new Event('input', { bubbles: true })) })()")
+            compose.waitUntil(5_000) { vm.position.value in 1250L..1550L }
+            studio.waitFor("document.querySelector('.scenes-icon[data-icon=star]')")
         } finally {
+            studioPrefs.edit().putString("choices", priorChoices).commit()
             runBlocking {
                 withContext(Dispatchers.Main) {
                     if (vm.player.value.playing) vm.toggle()
                     compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    app.preferences.edit { it[BigPictureStylePref] = BigPictureStyle.Classic.value }
+                    app.preferences.edit {
+                        if (priorStyle == null) it.remove(BigPictureStylePref) else it[BigPictureStylePref] = priorStyle
+                    }
                 }
                 if (songId.isNotEmpty()) {
                     val db = app.database.openHelper.writableDatabase
@@ -159,14 +173,5 @@ class ScenesIconsUiTest {
                 }
             }
         }
-    }
-
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTagCompat(tag: String): Boolean =
-        onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertContentDescriptionEqualsCompat(expected: String) {
-        val node = fetchSemanticsNode()
-        val desc = node.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].joinToString("")
-        org.junit.Assert.assertEquals(expected, desc)
     }
 }

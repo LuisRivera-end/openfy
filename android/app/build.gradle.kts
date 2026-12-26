@@ -136,6 +136,15 @@ val syncLyricIcons by tasks.registering(SyncSharedAssetTask::class) {
     fileName.set("lyric-icons.json")
     assetsDir.set(layout.buildDirectory.dir("generated/lyric-icons-assets"))
 }
+val buildScenesPlayer by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/scenes-player-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/build-scenes-player.mjs",
+        layout.buildDirectory.dir("generated/scenes-player-assets/scenes-player").get().asFile.absolutePath, "--mobile")
+    inputs.files(fileTree("../../scenes-player"), fileTree("../../app"), fileTree("../../shared"),
+        fileTree("../../public/scenes"), file("../../scripts/build-scenes-player.mjs"),
+        file("../../tests/fixtures/scenes-studio-contract.json"), file("../../package-lock.json"))
+}
 val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/recap-player-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -160,7 +169,7 @@ val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
         file("../../scripts/build-recap-player.mjs"),
     )
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer) }
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer, buildScenesPlayer) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -174,6 +183,7 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncLyricIcons) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildScenesPlayer) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildRecapPlayer) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }
