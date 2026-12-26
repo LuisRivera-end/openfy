@@ -53,6 +53,74 @@ final class RecapMovieExportTests: XCTestCase {
         XCTAssertTrue(unchanged.isEmpty)
     }
 
+    @MainActor
+    func testStagingRejectsOutOfOrderEmptyAndOversizedCuts() async throws {
+        let queue = RecapSoundtrack()
+        func fails(_ id: String, _ index: Int, _ count: Int, _ ms: Int = 1000, _ data: Data = Data([1])) async -> Bool {
+            do { try await queue.stage(id: id, index: index, count: count, ms: ms) { data }; return false } catch { return true }
+        }
+        for (id, index, count, ms) in [("x", 0, 1, 1000), ("-1", 0, 1, 1000), ("1", 0, 0, 1000), ("1", 0, 15, 1000), ("1", 1, 1, 1000),
+                                       ("1", -1, 1, 1000), ("1", 0, 1, 0), ("1", 0, 1, 12001), ("1", 1, 2, 1000)] {
+            let rejected = await fails(id, index, count, ms)
+            XCTAssertTrue(rejected, "\(id) \(index)/\(count) \(ms)")
+        }
+        for data in [Data(), Data(count: 2 * 1024 * 1024 + 1)] {
+            let rejected = await fails("1", 0, 2, 1000, data)
+            XCTAssertTrue(rejected)
+        }
+        let first = await fails("1", 0, 2), skipped = await fails("1", 2, 2), otherCount = await fails("1", 1, 3), second = await fails("1", 1, 2)
+        XCTAssertEqual([first, skipped, otherCount, second], [false, true, true, false])
+        XCTAssertEqual(try queue.take(requestId: "1-0").count, 2)
+    }
+
+    /// The story closes, or another export starts, while a cut is still being prepared.
+    @MainActor
+    func testCutThatFinishesAfterClosingIsDiscarded() async throws {
+        let queue = RecapSoundtrack()
+        do {
+            try await queue.stage(id: "1", index: 0, count: 1, ms: 1000) {
+                queue.reset()
+                return Data([1])
+            }
+            XCTFail("A closed story must not keep a cut")
+        } catch {}
+        XCTAssertThrowsError(try queue.take(requestId: "1-0"))
+        do {
+            try await queue.stage(id: "1", index: 0, count: 1, ms: 1000) {
+                try await queue.stage(id: "2", index: 0, count: 1, ms: 1000) { Data([2]) }
+                return Data([1])
+            }
+            XCTFail("The previous export must not replace the new one")
+        } catch {}
+        XCTAssertEqual(try queue.take(requestId: "2-0").first?.data, Data([2]))
+    }
+
+    func testFailedOrCancelledExportKeepsTheVideoAndCleansUp() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = try await video(in: dir, seconds: 1)
+        let original = try Data(contentsOf: file)
+        let good = try await tone(in: dir, hertz: 440, rate: 48000)
+        let names = try Set(FileManager.default.contentsOfDirectory(atPath: dir.path))
+        let long = RecapMovieExport.Clip(data: good.data, milliseconds: 9000)
+        for clips in [[], [RecapMovieExport.Clip(data: Data("not audio".utf8), milliseconds: 1000)], [long]] {
+            do {
+                try await RecapMovieExport.addSoundtrack(to: file, clips: clips)
+                XCTFail("\(clips.count) clips should fail")
+            } catch {}
+        }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await RecapMovieExport.addSoundtrack(to: file, clips: [good])
+        }
+        do {
+            try await cancelled.value
+            XCTFail("A cancelled export must not finish")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        XCTAssertEqual(try Set(FileManager.default.contentsOfDirectory(atPath: dir.path)), names)
+    }
+
     private func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

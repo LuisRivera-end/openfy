@@ -1,7 +1,7 @@
 import { diagnosticError, diagnosticTarget, sessionDiagnostic } from '../utils/session-diagnostics'
 
 export default defineNitroPlugin((nitro) => {
-  if (import.meta.prerender || !process.env.OPENFY_SESSION_LOG_DIR) return
+  if (import.meta.prerender) return
   sessionDiagnostic('backend', 'started')
   const started = new WeakMap<object, number>()
   nitro.hooks.hook('request', event => {

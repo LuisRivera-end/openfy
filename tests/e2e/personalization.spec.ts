@@ -754,7 +754,7 @@ test.describe('per-style colour palette', () => {
     await hexInput.fill('#1A237E')
     await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
     await expect.poll(() => rootAccent(page)).toBe(expectedNavyAccent)
-    const liveNotice = page.locator('[aria-live="polite"]')
+    const liveNotice = page.locator('.custom-adjusted-region')
     await expect(liveNotice).toContainText('Ajustamos el tono para que todo se lea bien')
     await expect(clay(page)).toContainText('Personalizado')
 

@@ -51,6 +51,13 @@ enum DiagnosticsLog {
         }
     }
 
+    /// Recorded events, after the pending writes.
+    static func events() async -> String {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "") }
+        }
+    }
+
     /// Writes the report to a temporary file ready to share.
     @MainActor
     static func report(downloads: [DownloadRecord]) async throws -> URL {

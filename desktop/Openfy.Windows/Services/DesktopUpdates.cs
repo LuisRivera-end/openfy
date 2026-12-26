@@ -61,7 +61,7 @@ public sealed class DesktopUpdates : IDisposable
             if (changed) { Interacted(); Changed?.Invoke(); }
             if (package == null) Set("Tienes la versión más reciente.");
             else if (changed) Set($"Openfy {package.Manifest.Id} disponible ({package.Origin}).");
-        } catch (OperationCanceledException) when (lifetime.IsCancellationRequested) {} catch (Exception error) { Set("No se pudo verificar la actualización. " + error.Message); }
+        } catch (OperationCanceledException) when (lifetime.IsCancellationRequested) {} catch (Exception error) { SessionLog.Write("update.check", "failed", error: error); Set(I18n.Explain(error, "update")); }
         finally { checking = false; }
     }
     private async void Tick(DispatcherQueueTimer sender, object args) {
@@ -78,7 +78,7 @@ public sealed class DesktopUpdates : IDisposable
             int elapsed = (int)(now - idleSince).TotalSeconds;
             if (elapsed >= 90) await ApplyAsync(false);
             else Set(elapsed >= 60 ? $"Openfy se reiniciará en {90 - elapsed} segundos." : $"Openfy {package.Manifest.Id} se instalará en reposo.");
-        } catch (Exception error) { Interacted(); Set(error.Message); } finally { ticking = false; }
+        } catch (Exception error) { SessionLog.Write("update.tick", "failed", error: error); Interacted(); Set(I18n.Explain(error, "update")); } finally { ticking = false; }
     }
     public async Task ApplyAsync(bool manual) {
         if (applying || package == null) return; applying = true;
@@ -121,7 +121,7 @@ public sealed class DesktopUpdates : IDisposable
             Set("Guardando la sesión y reiniciando…"); await shutdown();
         } catch (Exception error) {
             if (frozen) { try { await model.Host.CallAsync<JsonElement>("cancelMaintenance"); } catch {} }
-            Set(error.Message); Interacted();
+            SessionLog.Write("update.apply", "failed", error: error); Set(I18n.Explain(error, "update")); Interacted();
         } finally { applying = false; }
     }
     public void Dispose() { timer.Stop(); timer.Tick -= Tick; lifetime.Cancel(); watcher.Dispose(); NetworkChange.NetworkAvailabilityChanged -= NetworkChanged; http.Dispose(); lifetime.Dispose(); }

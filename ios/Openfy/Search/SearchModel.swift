@@ -31,16 +31,13 @@ func isExpiredCursorError(_ error: Error) -> Bool {
     return code == "SEARCH_EXPIRED" || message.localizedCaseInsensitiveContains("caduc")
 }
 
-/// Message shown for any catalog failure; provider messages are already Spanish.
-func catalogMessage(_ error: Error) -> String {
-    if case ProviderError.timeout = error {
-        return "El catálogo tardó demasiado en responder. Reintenta."
-    }
-    if isNetworkCatalogError(error) {
-        return "Sin conexión. Revisa tu red y reintenta."
-    }
-    if let provider = error as? ProviderError, let message = provider.errorDescription { return message }
-    return "No se pudo consultar YouTube Music. Vuelve a intentarlo."
+/// Message shown for any catalog failure. The provider's own text is never shown.
+func catalogMessage(_ error: Error, locale: Locale = Alerts.locale) -> String {
+    let reason = Alerts.classify(Alerts.failure(error))
+    DiagnosticsLog.warn("Catalog", "\(reason.rawValue): \(error)")
+    // The bundle reports some connection failures only through its code or message.
+    if reason == .unknown, isNetworkCatalogError(error) { return Alerts.text(.offline, locale: locale) }
+    return Alerts.text(reason, locale: locale)
 }
 
 /// Top result highlight selected for the "Todo" search tab ("Resultado más relevante").

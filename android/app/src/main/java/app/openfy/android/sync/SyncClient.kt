@@ -1,5 +1,6 @@
 package app.openfy.android.sync
 
+import app.openfy.android.data.DiagnosticsLog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -1037,7 +1038,7 @@ class SyncClient(private val app: OpenfyApplication) {
             status.value = if (isMismatch) {
                 "Este PC no coincide con el que vinculaste. Vuelve a vincularlo."
             } else {
-                error.message?.take(200) ?: "Pendiente de conexión con Windows"
+                "Pendiente de conexión con Windows"
             }
             refreshState(
                 connectionStatus = nextStatus,
@@ -1140,7 +1141,7 @@ class SyncClient(private val app: OpenfyApplication) {
                             // A rejected exchange body is a protocol problem, never a bad pairing code.
                             SyncException(
                                 SyncErrorKind.Unreachable,
-                                serverError ?: "Windows rechazó la sincronización (400). Se conservan los cambios pendientes.",
+                                "Windows rechazó la sincronización. Se conservan los cambios pendientes.",
                             )
                         }
                         401 -> SyncException(
@@ -1153,7 +1154,7 @@ class SyncClient(private val app: OpenfyApplication) {
                         )
                         else -> SyncException(
                             SyncErrorKind.Unreachable,
-                            serverError ?: "Windows no está disponible (${response.code}). Se conservan los cambios pendientes.",
+                            "Windows no está disponible. Se conservan los cambios pendientes.",
                         )
                     }
                 }
@@ -1170,9 +1171,10 @@ class SyncClient(private val app: OpenfyApplication) {
                     "Este PC no coincide con el que vinculaste. Vuelve a vincularlo.",
                 )
             }
+            DiagnosticsLog.warn("SyncClient", "Request failed: $path", error)
             throw SyncException(
                 SyncErrorKind.Unreachable,
-                error.message?.take(200) ?: "No se pudo conectar con el PC. Comprueba que ambos estén en la misma red.",
+                "No se pudo conectar con el PC. Comprueba que ambos estén en la misma red.",
             )
         }
     }

@@ -14,6 +14,10 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
+/** The chosen file is empty, damaged or not a supported audio format. */
+class InvalidAudioFileException(cause: Throwable? = null) : IllegalArgumentException("Unsupported audio file", cause)
+data class ImportResult(val imported: Int, val failed: List<Pair<Uri,String>>, val error: Exception?)
+
 class LibraryRepository(val context: Context, val db: LibraryDatabase, val provider: YouTubeRuntime) {
     val dao = db.library()
     val importing = MutableStateFlow(false)
@@ -151,30 +155,36 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
         return true
     }
 
-    suspend fun importUris(uris: List<Uri>) = withContext(Dispatchers.IO) {
-        importing.value = true
-        try {
-            suspend fun visit(uri: Uri) {
-                val doc = DocumentFile.fromSingleUri(context,uri)
-                importFile(uri,doc?.name ?: "Canción")
-            }
-            for(uri in uris) visit(uri)
-        } finally { importing.value = false }
+    /** Imports every file it can; one bad file does not stop the rest. */
+    suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
+        importAll(uris.map { it to (DocumentFile.fromSingleUri(context,it)?.name ?: "Canción") })
     }
-    suspend fun importFolder(uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun importFolder(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+        val files = mutableListOf<Pair<Uri,String>>()
+        fun visit(file: DocumentFile) {
+            if(file.isDirectory) file.listFiles().forEach { visit(it) }
+            else if(file.name?.substringAfterLast('.',"")?.lowercase() in setOf("mp3","m4a","aac","flac")) files += file.uri to (file.name ?: "Canción")
+        }
+        DocumentFile.fromTreeUri(context,uri)?.let { visit(it) }
+        importAll(files)
+    }
+    internal suspend fun importAll(files: List<Pair<Uri,String>>): ImportResult = withContext(Dispatchers.IO) {
         importing.value = true
+        val failed = mutableListOf<Pair<Uri,String>>()
+        var error: Exception? = null
         try {
-            suspend fun visit(file: DocumentFile) {
-                if(file.isDirectory) file.listFiles().forEach { visit(it) }
-                else if(file.name?.substringAfterLast('.',"")?.lowercase() in setOf("mp3","m4a","aac","flac")) importFile(file.uri,file.name ?: "Canción")
+            for((uri,name) in files) try { importFile(uri,name) } catch(failure: Exception) {
+                if(failure is kotlinx.coroutines.CancellationException) throw failure
+                DiagnosticsLog.warn("LibraryRepository","Import failed",failure)
+                failed += uri to name; error = failure
             }
-            DocumentFile.fromTreeUri(context,uri)?.let { visit(it) }
         } finally { importing.value = false }
+        ImportResult(files.size-failed.size,failed,error)
     }
 
     internal suspend fun importFile(uri: Uri, name: String) {
         val extension = name.substringAfterLast('.',"").lowercase()
-        require(extension in setOf("mp3","m4a","aac","flac")) { "Formato no compatible: $name" }
+        if(extension !in setOf("mp3","m4a","aac","flac")) throw InvalidAudioFileException()
         val directory = File(context.filesDir,"originals").apply { mkdirs() }
         val id = UUID.randomUUID().toString()
         val temporary = File(directory,"$id.partial")
@@ -185,12 +195,12 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
                 val buffer = ByteArray(64*1024)
                 while(true) { val count=input.read(buffer); if(count<0) break; output.write(buffer,0,count); digest.update(buffer,0,count) }
             } }
-            require(temporary.length()>0) { "El archivo está vacío" }
+            if(temporary.length()==0L) throw InvalidAudioFileException()
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
             if(dao.songByHash(hash) != null) return
             val retriever = MediaMetadataRetriever()
             val song = try {
-                retriever.setDataSource(temporary.absolutePath)
+                try { retriever.setDataSource(temporary.absolutePath) } catch(error: RuntimeException) { throw InvalidAudioFileException(error) }
                 fun tag(key: Int) = retriever.extractMetadata(key)
                 val artwork = retriever.embeddedPicture?.let { bytes ->
                     File(context.filesDir,"artwork").mkdirs()

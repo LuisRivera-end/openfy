@@ -510,23 +510,9 @@ struct PlayerView: View {
                     .transition(reduceMotion ? .identity : .opacity)
             }
 
-            if case let .failed(message) = playback.status {
-                Button {
-                    playback.play()
-                } label: {
-                    Label("\(message) Reintentar", systemImage: "arrow.clockwise")
-                        .openfyFont(.bodyMedium)
-                        .foregroundStyle(playerColors.text)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .padding(.vertical, Theme.Spacing.sm)
-                        .frame(minHeight: Theme.Size.minTouchTarget)
-                        .background(
-                            playerColors.surface.opacity(0.92),
-                            in: RoundedRectangle(cornerRadius: playerColors.radii.card, style: .continuous)
-                        )
-                }
+            PlaybackFailureCard()
+                .environment(\.openfyColors, playerColors)
                 .padding(.top, Theme.Spacing.xs)
-            }
         }
     }
 

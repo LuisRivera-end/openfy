@@ -1,3 +1,4 @@
+using Openfy.Windows.Services;
 using Openfy.Core;
 
 namespace Openfy.Windows.ViewModels;
@@ -95,7 +96,7 @@ public sealed partial class MainViewModel
             Recommendations = await Api.GetAsync<Recommendations>("api/music/recommendations" + (refresh ? "?refresh=true" : ""), cancellation);
             await Store.WriteAsync("listening-discovery-v2", Recommendations);
         }
-        catch when (!cancellation.IsCancellationRequested) { Recommendations = Recommendations with { Stale = true, Error = "No se pudieron actualizar las recomendaciones. Vuelve a intentarlo." }; }
+        catch (Exception failure) when (!cancellation.IsCancellationRequested) { Recommendations = Recommendations with { Stale = true, Error = I18n.Explain(failure, "suggestions") }; }
         finally { RecommendationsBusy = false; if (page == "home") ContentChanged?.Invoke(); }
     }
     public async Task ShowMostPlayedAsync()
@@ -106,7 +107,7 @@ public sealed partial class MainViewModel
         UseRemoteSongs(); Songs.Clear();
         try { await LoadRankingAsync(); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
+        catch (Exception failure) { if (own == contentGeneration) PageLoadError = I18n.T(Alerts.ReasonKey(Alerts.From(failure))); }
         finally { FinishContentNavigation(own); }
     }
     private int rankingGeneration;

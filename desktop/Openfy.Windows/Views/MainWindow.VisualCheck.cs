@@ -382,6 +382,32 @@ public sealed partial class MainWindow
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, dpi = WindowsIntegration.Dpi(this), steps }, Contracts.Json));
                 return;
             }
+            if (arguments.Contains("--visual-alerts-only")) {
+                AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("403 Forbidden", null, System.Net.HttpStatusCode.Forbidden)); await Capture("alert-forbidden");
+                Require(model.Error.Length > 0 && !model.Error.Contains("403") && !model.CanRetryError, "La alerta muestra el código o un reintento inútil.");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("502", null, System.Net.HttpStatusCode.BadGateway)); await Capture("alert-retry");
+                Require(!model.Error.Contains("502") && model.CanRetryError, "La alerta no ofrece reintentar.");
+                model.ShowAlert(AlertSeverity.Success, I18n.T("settings.contact.copied")); await Capture("alert-success");
+                await WaitForAsync(() => model.Error.Length == 0, "La confirmación no desapareció.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
+            if (arguments.Contains("--visual-contact-only")) {
+                AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("settings"); await Task.Delay(300);
+                pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(300); await Capture("contact-hub");
+                model.ShowLocal("settings", "suggest"); await Capture("contact-suggest");
+                model.ShowLocal("settings", "report"); await Capture("contact-report");
+                pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(300); await Capture("contact-report-end");
+                var preview = Elements(catalog).OfType<Button>().First(button => AutomationProperties.GetName(button) == I18n.T("settings.contact.preview") || button.Content as string == I18n.T("settings.contact.preview"));
+                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(preview)).Invoke();
+                TextBox? shown = null;
+                await WaitForAsync(() => (shown = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(popup => Elements(popup.Child)).OfType<TextBox>().FirstOrDefault()) != null, "La vista previa del reporte no se abrió.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "contact-report.txt"), shown.Text);
+                Require(shown!.Text.StartsWith("[Openfy] Error · Otro · Windows ") && shown.Text.Contains("--- "), "La vista previa no contiene el reporte.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
             if (arguments.Contains("--visual-home-only"))
             {
                 for (int i = 0; i < 300 && model.RecommendationsBusy; i++) await Task.Delay(100);

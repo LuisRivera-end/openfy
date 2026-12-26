@@ -74,4 +74,29 @@ describe('recap API helpers', () => {
     expect(recapSummary('2026-11', now)?.totals.listenedMs).toBe(3260000)
     expect(recapPeriods(now).periods).toHaveLength(2)
   })
+  it('answers an empty history without a recap instead of failing', () => {
+    vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
+    expect(recapPeriods(now)).toEqual({ periods: [] })
+    expect(recapSummary('2026', now)).toBeNull()
+  })
+  it('counts a session once when a phone sends it again or an older copy arrives late', () => {
+    vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
+    const latest = sessions().map(session => ({ ...session, sequence: 3 }))
+    ingestListening(latest)
+    const before = recapSummary('2026-11', now)!
+    ingestListening(latest)
+    ingestListening(latest.map(session => ({ ...session, sequence: 2, listenedMs: 1000, days: { [Object.keys(session.days)[0]!]: 1000 }, qualifiedAt: null })))
+    expect(recapSummary('2026-11', now)!).toEqual(before)
+    expect(before.totals.listenedMs).toBe(fixture.expected.totals.listenedMs)
+  })
+  it('keeps songs that left the library in the totals but not in the ranking', () => {
+    vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
+    ingestListening(sessions())
+    const full = recapSummary('2026-11', now)!
+    clearRecapCache()
+    vi.spyOn(library, 'readLibrary').mockReturnValue({ ...localLibrary(), tracks: [] })
+    const without = recapSummary('2026-11', now)!
+    expect({ ...without.totals, distinctArtists: 0 }).toEqual({ ...full.totals, distinctArtists: 0 })
+    expect(without.top.tracks.every(track => track.source === 'youtube')).toBe(true)
+  })
 })

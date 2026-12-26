@@ -171,6 +171,27 @@ test('returns focus to “Ver historia” after the story closes', async ({ page
   await expect(watch).toBeFocused()
 })
 
+test('closing the story again and again while it loads leaves a single working player', async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
+  await openSummary(page)
+  const watch = page.getByRole('button', { name: 'Ver historia' })
+  const dialog = page.getByRole('dialog')
+  for (let round = 0; round < 5; round++) {
+    await watch.click()
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('.recap-cinema-root')).toHaveCount(0)
+  }
+  await watch.click()
+  await expect(page.locator('.recap-cinema-root')).toHaveCount(1)
+  const progress = dialog.getByRole('progressbar')
+  await expect(progress).toHaveAttribute('aria-valuenow', '1')
+  // A player left behind would answer the same key and skip a story.
+  await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveAttribute('aria-valuenow', '2')
+})
+
 test('reopens the story from the summary and reduced motion prevents auto-advance', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)

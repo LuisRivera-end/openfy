@@ -17,7 +17,6 @@ import app.openfy.android.ui.ThemeClay
 import app.openfy.android.ui.ThemeGlass
 import app.openfy.android.ui.ThemeMaterial
 import app.openfy.android.ui.ThemeMinimal
-import app.openfy.android.ui.bugReportUrl
 import app.openfy.android.ui.formatTransitionSeconds
 import app.openfy.android.ui.nextBackSettingsPage
 import app.openfy.android.ui.personalizationSummary
@@ -32,21 +31,6 @@ import org.junit.Test
 import java.io.File
 
 class SettingsPaginationTests {
-    @Test
-    fun bugReportUsesAnEditableMailDraftWithoutOtherData() {
-        for (strings in listOf(esStrings, enStrings)) {
-            val link = bugReportUrl("0.19.1", 42, strings)
-            assertEquals("mailto:leliezerrivera@gmail.com", link.substringBefore('?'))
-            assertFalse(link.contains('+'))
-            val fields = link.substringAfter('?').split('&').map { java.net.URLDecoder.decode(it, "UTF-8") }
-            assertEquals(listOf(
-                "subject=[Openfy · Android] " + strings.t("settings.bugReport.title"),
-                "body=Android · Openfy 0.19.1 (42)\r\n\r\n" +
-                    strings.t("settings.bugReport.questions").replace("\n", "\r\n"),
-            ), fields)
-        }
-    }
-
     private fun repoRoot(): File =
         listOf(File("."), File(".."), File("../.."), File("../../.."))
             .map { it.canonicalFile }

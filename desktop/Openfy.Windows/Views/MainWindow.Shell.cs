@@ -229,8 +229,7 @@ public sealed partial class MainWindow
         }
         var page = new StackPanel { Padding = new(36, Ui.IsClay ? 100 : 18, 36, Ui.IsMinimal ? 32 : ActivePlayerInset), Spacing = 0 };
         shellNotices.Children.Add(updateNotice);
-        var error = Ui.Text("", 13); error.Foreground = Ui.Brush(Ui.P.Danger); Ui.Bind(error, TextBlock.TextProperty, model, nameof(model.Error)); error.Margin = new(0, 0, 0, 12); error.Visibility = Visibility.Collapsed; AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite); shellNotices.Children.Add(error);
-        var retryPlayback = Ui.Button(I18n.T("common.retry"), () => _ = model.RunAsync(model.ToggleAsync)); retryPlayback.Margin = new(0, 0, 0, 12); retryPlayback.HorizontalAlignment = HorizontalAlignment.Left; retryPlayback.Visibility = Visibility.Collapsed; shellNotices.Children.Add(retryPlayback);
+        var alert = new AlertBar(model) { Margin = new(0, 0, 0, 12) }; shellNotices.Children.Add(alert); detach.Add(alert.Detach);
         main.RowDefinitions.Insert(1, new() { Height = GridLength.Auto }); Grid.SetRow(shellNotices, 1); Canvas.SetZIndex(shellNotices, 5); main.Children.Add(shellNotices);
         SizeChangedEventHandler noticesSized = (_, _) => LayoutPageInsets();
         shellNotices.SizeChanged += noticesSized;
@@ -473,7 +472,6 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Position) && model.MainWindowVisible && !sideLyricsStale) HighlightLyrics();
             if (args.PropertyName == nameof(model.Playing)) UpdateLyricsSweep();
             if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
-            if (args.PropertyName == nameof(model.Error)) { error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible; retryPlayback.Visibility = model.CanRetryPlayback ? Visibility.Visible : Visibility.Collapsed; }
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName is nameof(model.Current) or nameof(model.Playing)) ApplyPageTrackStyle();
         };
@@ -1139,7 +1137,7 @@ public sealed partial class MainWindow
         ClayVisuals.StyleDialog(dialog);
         content.Children.Add(Ui.Button("Seleccionar archivos", () => { dialog.Hide(); _ = model.RunAsync(ImportAsync); })); content.Children.Add(Ui.Button("Seleccionar una carpeta", () => { dialog.Hide(); _ = model.RunAsync(ImportFolderAsync); })); content.Children.Add(Ui.Muted("MP3, AAC, M4A y FLAC\nLas versiones para el iPhone se preparan en tu PC.", 12)); await dialog.ShowAsync();
     }
-    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
+    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromMilliseconds(Alerts.Duration(AlertSeverity.Success, false)!.Value) };
     private readonly TextBlock noticeText = Ui.Text("", 14, bold: true);
     private readonly Border notice = new()
     {
@@ -1194,7 +1192,10 @@ public sealed partial class MainWindow
             if (model.Library.AudioFor(song.Entry) != null) Item("Eliminar descarga de este PC", () => model.RemoveDownloadAsync(song.Entry.Song.VideoId));
             else Item("Descargar en este PC", () => model.DownloadSongAsync(song));
         }
-        foreach (var list in model.Library.Playlists) if (!list.TrackIds.Contains(song.Key)) Item("Añadir a " + list.Name, () => model.AddToPlaylistAsync(song, list));
+        foreach (var list in model.Library.Playlists) if (!list.TrackIds.Contains(song.Key)) Item("Añadir a " + list.Name, async () => {
+            await model.AddToPlaylistAsync(song, list);
+            ShowNotice(I18n.T("player.addedToPlaylist", ("name", list.Name)));
+        });
         if (model.CurrentPlaylist is { } current) Item(I18n.T("player.removeFromPlaylist"), () => model.EditPlaylistAsync(current, remove: song.Key));
         if (song.Entry.Source == "local") {
             var track = model.Library.Tracks.Find(t => t.Id == song.Entry.TrackId);

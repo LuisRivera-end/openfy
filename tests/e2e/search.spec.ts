@@ -106,7 +106,7 @@ test('retries a failed artist continuation without a loop and automatically fill
   })
   await boot(page, '/search'); await page.getByRole('tab', { name: 'Artistas', exact: true }).click(); await input(page).fill('Openfy')
   await page.getByTestId('search-more').scrollIntoViewIfNeeded()
-  await expect(page.getByText('Artistas temporalmente no disponibles.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
   await expect(page.locator('#youtube-results .artist-card')).toHaveCount(6)
   await page.waitForTimeout(400); expect(attempts).toBe(1)
   await page.getByRole('button', { name: 'Reintentar carga', exact: true }).click()

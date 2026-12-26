@@ -24,6 +24,7 @@ Documentación de elementos transversales que aplican a varias plataformas de Op
 | Documento | Plataformas | Tipo | Alcance |
 |---|---|---|---|
 | [platform-parity.md](platform-parity.md) | Web/PWA, Windows, Android, iOS | Regla y registro | Misma lógica funcional, excepciones de plataforma y diferencias pendientes |
+| [alerts.md](alerts.md) | Web/PWA, Windows, Android, iOS | Regla y referencia | Motivos, textos, acciones, duración y presentación de errores y confirmaciones |
 
 ### 2. Temas y apariencia
 

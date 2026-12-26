@@ -15,8 +15,6 @@ public sealed partial class MainViewModel
     private long? recoveredPlayingSince;
     private bool retryingStream;
     public RecoveryNotice? RecoveryNotice { get; private set; }
-    public bool CanRetryPlayback => !playbackLoading && Error.Length > 0 && RecoveryNotice is { } notice
-        && (notice.Action != RecoveryAction.Offline || StreamReachable);
     private bool StreamReachable => InternetAvailable && Host.Connected;
 
     private void ClearRecovery() { RecoveryNotice = null; Error = ""; }
@@ -62,13 +60,11 @@ public sealed partial class MainViewModel
         NotifyBuffering();
         try
         {
-            var (kind, accessReason) = StreamReachable ? await Api.StreamFailureAsync(AudibleVideoId(row.Entry)!) : (PlaybackFailureKind.Transport, null);
+            var (kind, answer) = StreamReachable ? await Api.StreamFailureAsync(AudibleVideoId(row.Entry)!) : (PlaybackFailureKind.Transport, new AlertFailure());
             if (disposed || own != selectionGeneration) return;
             if (kind is PlaybackFailureKind.Access or PlaybackFailureKind.Other)
             {
-                StopRecovery(null, kind == PlaybackFailureKind.Other
-                    ? I18n.T("recovery.unavailableTitle") + ". " + I18n.T("recovery.endBody")
-                    : I18n.T(accessReason == "HUMAN_CHECK" ? "recovery.humanCheck" : "recovery.signIn"));
+                StopRecovery(null, I18n.Explain("play", Alerts.Classify(answer)));
                 return;
             }
             var notice = kind == PlaybackFailureKind.Restriction
@@ -94,7 +90,7 @@ public sealed partial class MainViewModel
             Listening.Select(Current!.Entry);
             await LoadCurrentAsync(true, 0);
         }
-        catch (Exception failure) { SessionLog.Write("audio.recovery", "failed", row.Key, error: failure); Error = failure.Message; }
+        catch (Exception failure) { SessionLog.Write("audio.recovery", "failed", row.Key, error: failure); ShowPlaybackError(I18n.Explain(failure, "play")); }
         finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
 
@@ -103,7 +99,7 @@ public sealed partial class MainViewModel
         playbackLoading = false;
         NotifyBuffering();
         if (notice != null) ShowRecovery(notice);
-        else { RecoveryNotice = null; Error = message ?? ""; }
+        else { RecoveryNotice = null; ShowPlaybackError(message ?? ""); }
         _ = PersistAsync();
     }
 
@@ -119,7 +115,7 @@ public sealed partial class MainViewModel
             RecoveryAction.Retry => ("retryTitle", "retryBody"),
             _ => ("pausedTitle", "networkBody"),
         };
-        Error = $"{I18n.T("recovery." + title)}. {I18n.T("recovery." + body, ("number", notice.Number.ToString()))}";
+        ShowPlaybackError($"{I18n.T("recovery." + title)}. {I18n.T("recovery." + body, ("number", notice.Number.ToString()))}", AlertSeverity.Warning);
     }
 
     private void RefreshRecoveryNotice()

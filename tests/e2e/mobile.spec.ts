@@ -167,7 +167,7 @@ test.describe('phone shell', () => {
     const queue = page.getByRole('dialog', { name: 'Cola de reproducción' })
     await expect(queue.getByText('Sonando ahora')).toBeVisible()
     await expect(player).toBeVisible()
-    await queue.getByRole('button', { name: 'Cerrar diálogo', exact: true }).click()
+    await queue.getByRole('button', { name: 'Ocultar siguientes canciones', exact: true }).click()
     await page.goBack()
     await expect(player).toBeHidden()
     await expect(page).toHaveURL(/\/library$/)
@@ -202,7 +202,7 @@ test.describe('phone shell', () => {
   test('settings lead with updates and group categories in the hub', async ({ page }) => {
     await boot(page, '/settings')
     const headings = await page.locator('.page-content h1, .page-content h2').allTextContents()
-    expect(headings).toEqual(['Ajustes', 'Actualizaciones'])
+    expect(headings).toEqual(['Ajustes', 'Actualizaciones', 'Contacto'])
     const categories = await page.locator('.settings-category-copy strong').allTextContents()
     expect(categories).toEqual([
       'Personalización',
@@ -214,6 +214,8 @@ test.describe('phone shell', () => {
       'Sincronización con Android',
       'Aplicación para Windows',
       'Diagnóstico y prueba en iPhone',
+      'Reportar un error',
+      'Sugerir una mejora',
     ])
     await expect(page.getByRole('button', { name: 'Exportar diagnóstico' })).toHaveCount(0)
     await page.getByRole('link', { name: /Diagnóstico y prueba en iPhone/ }).click()

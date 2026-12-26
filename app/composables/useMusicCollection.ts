@@ -25,9 +25,9 @@ export function useMusicCollection<T>(url: () => string, field: 'songs' | 'album
       cursor.value = result.nextCursor; started.value = true; expired.value = false
     } catch (reason) {
       if (request !== generation) return
-      const failure = reason as { statusCode?: number; data?: { message?: string; statusCode?: number } }
+      const failure = reason as { statusCode?: number; data?: { statusCode?: number } }
       expired.value = failure.statusCode === 410 || failure.data?.statusCode === 410
-      error.value = failure.data?.message || 'No se pudo cargar el catálogo. Vuelve a intentarlo.'
+      error.value = useAlertsStore().explain(reason, 'load')
     } finally { if (request === generation) busy.value = false }
   }
   watch(url, clear)

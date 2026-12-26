@@ -9,6 +9,58 @@ final class SharedRulesContractTests: XCTestCase {
         return try JSONDecoder().decode(type, from: Data(contentsOf: url))
     }
 
+    // MARK: - Alerts
+
+    func testAlerts() throws {
+        struct Contract: Decodable {
+            struct Duration: Decodable { let success, info, failure: Int; let withAction: Int? }
+            struct Reason: Decodable { let severity, action: String }
+            struct Case: Decodable { let cause, code: String?; let status: Int?; let availability, accessReason: String?; let reason: String }
+            struct Retry: Decodable { let recovery: String?; let online, retry: Bool }
+            let duration: Duration
+            let reasons: [String: Reason]
+            let operations: [String]
+            let classification: [Case]
+            let playbackRetry: [Retry]
+        }
+        let contract = try fixture("alerts-contract", as: Contract.self)
+        XCTAssertEqual(Alerts.duration(.success, hasAction: false), contract.duration.success)
+        XCTAssertEqual(Alerts.duration(.info, hasAction: false), contract.duration.info)
+        XCTAssertEqual(Alerts.duration(.error, hasAction: false), contract.duration.failure)
+        XCTAssertEqual(Alerts.duration(.error, hasAction: true), contract.duration.withAction)
+        XCTAssertEqual(Alerts.operations, contract.operations)
+        XCTAssertEqual(Set(AlertReason.allCases.map(\.rawValue)), Set(contract.reasons.keys))
+        for reason in AlertReason.allCases {
+            XCTAssertEqual(reason.severity.rawValue, contract.reasons[reason.rawValue]?.severity, reason.rawValue)
+            XCTAssertEqual(reason.action.rawValue, contract.reasons[reason.rawValue]?.action, reason.rawValue)
+        }
+        for item in contract.classification {
+            let failure = AlertFailure(cause: item.cause, code: item.code, status: item.status,
+                                       availability: item.availability, accessReason: item.accessReason)
+            XCTAssertEqual(Alerts.classify(failure).rawValue, item.reason, "\(item)")
+        }
+        for item in contract.playbackRetry {
+            let recovery = try item.recovery.map { try XCTUnwrap(RecoveryAction(rawValue: $0)) }
+            XCTAssertEqual(Alerts.playbackRetry(recovery: recovery, online: item.online), item.retry, "\(item)")
+        }
+    }
+
+    func testAlertsNeverShowTechnicalText() {
+        let spanish = Locale(identifier: "es-MX")
+        let errors: [Error] = [
+            AudioStreamError.badStatus(403), AudioStreamError.truncated, ProviderHTTPError.hostRejected, DecipherError.timeout,
+            ProviderError.provider(code: nil, message: "HTTP 403", statusCode: 403), LibraryError.io("SQLITE_FULL"),
+            URLError(.timedOut), NSError(domain: "app.openfy.audio", code: 404),
+        ]
+        for error in errors {
+            let text = Alerts.text("play", Alerts.classify(Alerts.failure(error, online: true)), locale: spanish)
+            XCTAssertTrue(text.hasPrefix("No se pudo reproducir la canción. "), text)
+            XCTAssertNil(text.range(of: #"HTTP|SQLITE|[45][0-9]{2}|alerts\."#, options: .regularExpression), text)
+        }
+        XCTAssertEqual(Alerts.classify(Alerts.failure(AudioStreamError.badStatus(403), online: true)), .server)
+        XCTAssertEqual(Alerts.classify(Alerts.failure(URLError(.timedOut), online: false)), .offline)
+    }
+
     // MARK: - Search
 
     func testSearchSuggestions() throws {

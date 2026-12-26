@@ -20,7 +20,7 @@ const hasCollections = computed(() => Object.values(downloads.collections).some(
 async function confirmRemoveAll() {
   confirmingAll.value = false
   try { await downloads.removeAll() }
-  catch { downloads.storageError = t('downloads.removeAllFailed') }
+  catch { useAlertsStore().notify('error', t('downloads.removeAllFailed')) }
 }
 const shownRemoving = ref<DownloadRecord | null>(null)
 // Retain the last confirmation content during the mobile sheet exit animation.

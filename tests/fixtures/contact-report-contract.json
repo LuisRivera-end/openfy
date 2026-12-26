@@ -1,0 +1,326 @@
+{
+  "address": "leliezerrivera@gmail.com",
+  "maxMailto": 1900,
+  "maxLogChars": 262144,
+  "areas": [
+    "playback",
+    "downloads",
+    "lyrics",
+    "mixup",
+    "sync",
+    "search",
+    "appearance",
+    "updates",
+    "other"
+  ],
+  "frequencies": [
+    "always",
+    "sometimes",
+    "once"
+  ],
+  "subject": [
+    {
+      "kind": "bug",
+      "area": "playback",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Reproducción · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "downloads",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Descargas · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "lyrics",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Letras · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "mixup",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Mixup · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "sync",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Sincronización · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "search",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Búsqueda · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "appearance",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Apariencia · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "updates",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Actualizaciones · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "other",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Error · Otro · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "idea",
+      "area": "other",
+      "platform": "Android",
+      "version": "0.19.5",
+      "build": "42",
+      "result": "[Openfy] Mejora · Android 0.19.5 (42)"
+    }
+  ],
+  "redact": [
+    {
+      "name": "signed audio link",
+      "input": "GET https://r1---sn-x.googlevideo.com/videoplayback?sig=abc&n=1 failed",
+      "output": "GET https://<googlevideo> failed"
+    },
+    {
+      "name": "query of another link",
+      "input": "{\"target\":\"https://music.youtube.com/watch?v=abc#t\",\"status\":403}",
+      "output": "{\"target\":\"https://music.youtube.com/watch?<redacted>\",\"status\":403}"
+    },
+    {
+      "name": "link credentials",
+      "input": "https://luis:clave@example.com/path",
+      "output": "https://example.com/path"
+    },
+    {
+      "name": "bearer token",
+      "input": "header Bearer abc.def-123 sent",
+      "output": "header Bearer <redacted> sent"
+    },
+    {
+      "name": "key and value",
+      "input": "token=abc&x=1 password: \"hola\" {\"secret\":\"s3\",\"id\":7}",
+      "output": "token=<redacted>&x=1 password: \"<redacted>\" {\"secret\":\"<redacted>\",\"id\":7}"
+    },
+    {
+      "name": "email",
+      "input": "account persona.uno@example.co.uk rejected, package vue@3.5.1 kept",
+      "output": "account <email> rejected, package vue@3.5.1 kept"
+    },
+    {
+      "name": "Windows user with spaces in JSON",
+      "input": "{\"target\":\"C:\\\\Users\\\\Luis Rivera\\\\AppData\\\\Local\\\\Openfy\\\\a.jpg\"}",
+      "output": "{\"target\":\"C:\\\\Users\\\\<user>\\\\AppData\\\\Local\\\\Openfy\\\\a.jpg\"}"
+    },
+    {
+      "name": "Windows user",
+      "input": "ENOENT: open 'C:\\Users\\luis\\Music\\a.mp3'",
+      "output": "ENOENT: open 'C:\\Users\\<user>\\Music\\a.mp3'"
+    },
+    {
+      "name": "Unix users",
+      "input": "at /home/ana/openfy/x.js and /Users/ana/x",
+      "output": "at /home/<user>/openfy/x.js and /Users/<user>/x"
+    },
+    {
+      "name": "private hosts",
+      "input": "https://mi-pc.tail1234.ts.net:3000/api and MiPC.local ok",
+      "output": "https://<host>:3000/api and <host> ok"
+    },
+    {
+      "name": "network addresses",
+      "input": "192.168.1.20:4180 127.0.0.1:3000 fe80::1ff:fe23:4567:890a%eth0 fd7a:115c:a1e0::1",
+      "output": "<ip>:4180 127.0.0.1:3000 <ip> <ip>"
+    },
+    {
+      "name": "times and versions stay",
+      "input": "2026-12-25T10:20:30.123Z Openfy 0.19.5 on 10.0.26300 id=dQw4w9WgXcQ",
+      "output": "2026-12-25T10:20:30.123Z Openfy 0.19.5 on 10.0.26300 id=dQw4w9WgXcQ"
+    },
+    {
+      "name": "already redacted",
+      "input": "GET https://a.com/x?<redacted> Bearer <redacted> token=<redacted>",
+      "output": "GET https://a.com/x?<redacted> Bearer <redacted> token=<redacted>"
+    }
+  ],
+  "message": [
+    {
+      "fields": [
+        [
+          "¿Qué pasó?",
+          " Se cortó. \n"
+        ],
+        [
+          "¿Cómo repetirlo?",
+          "  "
+        ],
+        [
+          "Frecuencia",
+          "Siempre"
+        ]
+      ],
+      "result": "¿Qué pasó?\nSe cortó.\n\nFrecuencia\nSiempre"
+    }
+  ],
+  "errors": [
+    {
+      "input": "2026-12-25T10:00:00Z I/App: start\n2026-12-25T10:00:01Z W/Playback: fallo 1 192.168.1.2\n2026-12-25T10:00:02Z W/Playback: fallo 2 192.168.1.2\n2026-12-25T10:00:03Z W/Playback: fallo 3 192.168.1.2\n2026-12-25T10:00:04Z W/Playback: fallo 4 192.168.1.2\n2026-12-25T10:00:05Z W/Playback: fallo 5 192.168.1.2\n2026-12-25T10:00:06Z W/Playback: fallo 6 192.168.1.2\n{\"operation\":\"http.GET\",\"outcome\":\"failed\",\"status\":500,\"error\":\"ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ\"}\n{\"operation\":\"http.GET\",\"outcome\":\"completed\"}",
+      "result": [
+        "2026-12-25T10:00:03Z W/Playback: fallo 3 <ip>",
+        "2026-12-25T10:00:04Z W/Playback: fallo 4 <ip>",
+        "2026-12-25T10:00:05Z W/Playback: fallo 5 <ip>",
+        "2026-12-25T10:00:06Z W/Playback: fallo 6 <ip>",
+        "{\"operation\":\"http.GET\",\"outcome\":\"failed\",\"status\":500,\"error\":\"ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"
+      ]
+    }
+  ],
+  "tail": [
+    {
+      "input": "uno\ndos\ntres",
+      "limit": 7,
+      "result": "tres"
+    },
+    {
+      "input": "uno\ndos",
+      "limit": 7,
+      "result": "uno\ndos"
+    }
+  ],
+  "report": [
+    {
+      "subject": "Asunto",
+      "message": "Mensaje",
+      "technical": [
+        [
+          "Openfy",
+          "0.19.5 (42)"
+        ],
+        [
+          "Sistema",
+          "Android 16"
+        ],
+        [
+          "Vacío",
+          " "
+        ]
+      ],
+      "logs": [
+        [
+          "Eventos",
+          "a\nb\n"
+        ],
+        [
+          "Cierre",
+          ""
+        ]
+      ],
+      "result": "Asunto\n\nMensaje\n\nOpenfy: 0.19.5 (42)\nSistema: Android 16\n\n--- Eventos ---\na\nb\n\n--- Cierre ---\n-\n"
+    }
+  ],
+  "mailto": [
+    {
+      "name": "fits",
+      "subject": "[Openfy] Error · Letras · Web 1.0.0 (1)",
+      "message": "¿Qué pasó? (a&b) #1 + 50% *!'~\nFin 🎵",
+      "technical": [
+        [
+          "Openfy",
+          "0.19.5 (42)"
+        ],
+        [
+          "Sistema",
+          "Android 16"
+        ],
+        [
+          "Vacío",
+          " "
+        ]
+      ],
+      "errors": [
+        "e1"
+      ],
+      "url": "mailto:leliezerrivera@gmail.com?subject=%5BOpenfy%5D%20Error%20%C2%B7%20Letras%20%C2%B7%20Web%201.0.0%20%281%29&body=%C2%BFQu%C3%A9%20pas%C3%B3%3F%20%28a%26b%29%20%231%20%2B%2050%25%20%2A%21%27~%0D%0AFin%20%F0%9F%8E%B5%0D%0A%0D%0AOpenfy%3A%200.19.5%20%2842%29%0D%0ASistema%3A%20Android%2016%0D%0A%0D%0Ae1",
+      "truncated": false
+    },
+    {
+      "name": "drops the oldest errors",
+      "subject": "[Openfy] Error · Letras · Web 1.0.0 (1)",
+      "message": "Se cortó",
+      "technical": [
+        [
+          "Openfy",
+          "0.19.5 (42)"
+        ],
+        [
+          "Sistema",
+          "Android 16"
+        ],
+        [
+          "Vacío",
+          " "
+        ]
+      ],
+      "errors": [
+        "0 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "1 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "2 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "3 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "4 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "url": "mailto:leliezerrivera@gmail.com?subject=%5BOpenfy%5D%20Error%20%C2%B7%20Letras%20%C2%B7%20Web%201.0.0%20%281%29&body=Se%20cort%C3%B3%0D%0A%0D%0AOpenfy%3A%200.19.5%20%2842%29%0D%0ASistema%3A%20Android%2016%0D%0A%0D%0A0%20E%2FPlayback%3A%20xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%0D%0A1%20E%2FPlayback%3A%20xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%0D%0A2%20E%2FPlayback%3A%20xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%0D%0A3%20E%2FPlayback%3A%20xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%0D%0A4%20E%2FPlayback%3A%20xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "truncated": false
+    },
+    {
+      "name": "shortens the message",
+      "subject": "[Openfy] Error · Letras · Web 1.0.0 (1)",
+      "message": "á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵á🎵",
+      "technical": [
+        [
+          "Openfy",
+          "0.19.5 (42)"
+        ],
+        [
+          "Sistema",
+          "Android 16"
+        ],
+        [
+          "Vacío",
+          " "
+        ]
+      ],
+      "errors": [
+        "0 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "1 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "2 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "3 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "4 E/Playback: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "url": "mailto:leliezerrivera@gmail.com?subject=%5BOpenfy%5D%20Error%20%C2%B7%20Letras%20%C2%B7%20Web%201.0.0%20%281%29&body=%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%F0%9F%8E%B5%C3%A1%E2%80%A6%0D%0A%0D%0AOpenfy%3A%200.19.5%20%2842%29%0D%0ASistema%3A%20Android%2016",
+      "truncated": true
+    }
+  ]
+}

@@ -25,6 +25,7 @@ La presentación con controles nativos no cuenta como diferencia si las reglas y
 | Corregir el arranque de una mezcla a tempo | Web, Android | Usan dos reproductores que tardan en sonar. Windows mezcla en un solo flujo e iOS programa el arranque con el reloj del sistema |
 | Corregir duraciones al doble | Web, iOS, servidor | Solo el sistema de audio de Apple las mide mal. Ver [Duraciones al doble](../system/youtube-validation.md#duraciones-al-doble) |
 | Fondo de pantalla animado | Android | Usa `WallpaperService`. Ver [Pantalla de bloqueo](../platforms/android/android-lock-screen.md) |
+| Envío del reporte de error | Todas | Los teléfonos adjuntan el archivo al correo. Windows y la web de escritorio lo guardan en Descargas, porque un enlace de correo no admite adjuntos. Ver [Contacto](../system/contact-reports.md) |
 
 ## Diferencias pendientes
 
@@ -39,6 +40,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | «Mantener descargado» en álbumes de más de 10 canciones | iOS pide confirmación. Android no |
 | Artistas y álbumes en «Más reproducidas» | Android e iOS los muestran además de las canciones. Web y Windows no |
 | Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
+| «Reintentar» en errores que no son de reproducción | iOS explica el motivo en una alerta del sistema, pero no repite la operación. Las demás sí. Ver [Alertas](alerts.md) |
 | Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
 
 ### Estudio de Escenas en iOS y Android
@@ -59,6 +61,7 @@ Queda pendiente medir el consumo, la cadencia sostenida y la sincronización aud
 | Función | Regla común |
 |---|---|
 | Error al reproducir una canción de YouTube | Una canción restringida se salta y a la tercera seguida se detiene. Un fallo de red reintenta dos veces la misma canción y conserva la posición. Si YouTube pide identificarse, se detiene. `queue-recovery-contract.json` |
+| Alertas de error y confirmación | El mismo fallo da el mismo motivo, texto y acción, sin códigos técnicos. `alerts-contract.json`. Ver [Alertas](alerts.md) |
 | Búsquedas recientes | Hasta 20, guardadas en cada dispositivo y sin repetir por acentos o mayúsculas. `recent-searches-contract.json` |
 | Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
 | Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |
@@ -71,6 +74,7 @@ Queda pendiente medir el consumo, la cadencia sostenida y la sincronización aud
 | Mixup en streaming | Analiza en memoria la canción que suena y después la siguiente. Un ajuste permite hacerlo con datos móviles |
 | Finales en Mixup | La mezcla termina en el último sonido audible y no corta la última palabra. Solo mezcla a tempo con compases fiables. Una canción sin análisis se vigila en sus últimos 30 s. `mix-contract.json`, `mix-grid-contract.json` |
 | Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |
+| Reportar un error y sugerir una mejora | Las mismas preguntas, áreas, asunto y limpieza de datos. Los registros van activados y se pueden revisar y quitar. `contact-report-contract.json` |
 
 ## Pruebas de contrato que faltan
 

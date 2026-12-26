@@ -1,3 +1,4 @@
+using Openfy.Windows.Services;
 using System.Collections.ObjectModel;
 using System.Net;
 using Openfy.Core;
@@ -95,7 +96,7 @@ public sealed partial class MainViewModel
             state.Started = true; state.Expired = false;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) { state.Error = failure.Message; state.Expired = failure is HttpRequestException { StatusCode: HttpStatusCode.Gone }; state.Started = true; } }
+        catch (Exception failure) { if (own == contentGeneration) { state.Error = I18n.Explain(failure, "search"); state.Expired = failure is HttpRequestException { StatusCode: HttpStatusCode.Gone }; state.Started = true; } }
         finally { if (own == contentGeneration) { state.Loading = false; UpdateSearchLoading(); ContentChanged?.Invoke(); } }
     }
     private void UpdateSearchLoading()

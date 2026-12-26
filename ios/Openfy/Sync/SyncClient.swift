@@ -218,8 +218,8 @@ enum SyncClientError: LocalizedError, Equatable, Sendable {
             return "No hay ningún PC vinculado."
         case .conflict:
             return "Hay cambios pendientes que necesitan volver a sincronizarse."
-        case .serverError(_, let message):
-            return message ?? "No se pudo conectar con tu PC. Comprueba que estén en la misma red Wi-Fi."
+        case .serverError:
+            return "No se pudo conectar con tu PC. Comprueba que estén en la misma red Wi-Fi."
         }
     }
 }

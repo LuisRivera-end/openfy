@@ -448,7 +448,9 @@ object RecapBridge {
                 val trackKey = obj.nullableStrictString("trackKey") ?: return null
                 val dwellMs = obj.strictLong("contiguousDwellMs") ?: return null
                 val announcement = obj.strictString("announcement") ?: return null
-                RecapPlayerToHostMessage.SlideChanged(index, total, slideId, trackKey.value, dwellMs, announcement, obj.strictInt("cue"), obj.strictInt("positionMs"))
+                val cue = obj.optionalStrictInt("cue") ?: return null
+                val positionMs = obj.optionalStrictInt("positionMs") ?: return null
+                RecapPlayerToHostMessage.SlideChanged(index, total, slideId, trackKey.value, dwellMs, announcement, cue.value, positionMs.value)
             }
             "shareChunk" -> {
                 RecapPlayerToHostMessage.ShareChunk(

@@ -13,7 +13,7 @@ import { turnedPlayerKey } from '../composables/useMobileBigPicture'
  * `.video-stage-scroller` continuously reveals the 16:9 upcoming video queue below the hero (YouTube-style 1:1 scroll).
  * The synced lyrics are off by default and appear as captions over the clip (`player.videoCaptions`, kept for the session).
  */
-const props = defineProps<{ src: string | null; pending?: boolean; restricted?: 'consent' | 'blocked' | null; failed: boolean; fullscreenAvailable: boolean; fullscreenError?: string; drag?: Record<string, unknown>; menuOpen?: boolean }>()
+const props = defineProps<{ src: string | null; pending?: boolean; restricted?: 'consent' | 'blocked' | null; failed: boolean; fullscreenAvailable: boolean; drag?: Record<string, unknown>; menuOpen?: boolean }>()
 const emit = defineEmits<{ close: []; menu: []; fullscreen: []; favorite: []; failed: []; mode: [boolean]; 'queue-revealed-change': [boolean] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
@@ -300,7 +300,6 @@ defineExpose({ queueRevealed, toggleQueueScroll, scrollToTop })
             </button>
           </div>
         </div>
-        <p v-if="player.message || fullscreenError" class="notice video-stage-error" role="status">{{ player.message || fullscreenError }}</p>
       </div>
 
       <section class="video-stage-below" :aria-label="t('player.queue')">

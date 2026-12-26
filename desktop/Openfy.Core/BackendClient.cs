@@ -21,22 +21,21 @@ public sealed class BackendClient : IDisposable
             var result = (await response.Content.ReadFromJsonAsync<T>(Contracts.Json, cancellation))!;
             SessionLog.Write("http.GET", "completed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, (int)response.StatusCode);
             return result;
-        } catch (Exception error) { SessionLog.Write("http.GET", "failed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, error: error); throw; }
+        } catch (Exception error) { SessionLog.Write("http.GET", "failed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, error: error); Alerts.Mark(error, Alerts.OperationFor("GET", path)); throw; }
     }
     /// <summary>Asks the audio proxy why a YouTube stream failed; the decoder hides the HTTP answer.</summary>
-    public Task<(PlaybackFailureKind Kind, string? AccessReason)> StreamFailureAsync(string videoId) => Task.Run(async () => {
+    public Task<(PlaybackFailureKind Kind, AlertFailure Failure)> StreamFailureAsync(string videoId) => Task.Run(async () => {
         try {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"api/music/youtube/{Uri.EscapeDataString(videoId)}/stream");
             request.Headers.Range = new(0, 0);
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             // The stream answers now: the failure was a cut.
-            if (response.IsSuccessStatusCode) return (PlaybackFailureKind.Transport, null);
+            if (response.IsSuccessStatusCode) return (PlaybackFailureKind.Transport, new());
             JsonElement data = default;
             try { data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data"); } catch { }
-            string? Text(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            string? reason = Text("accessReason");
-            return (QueueRecovery.Classify(Text("code"), (int)response.StatusCode, Text("availability"), reason), reason);
-        } catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException) { return (PlaybackFailureKind.Transport, (string?)null); }
+            var failure = new AlertFailure(null, Label(data, "code"), (int)response.StatusCode, Label(data, "availability"), Label(data, "accessReason"));
+            return (QueueRecovery.Classify(failure.Code, failure.Status, failure.Availability, failure.AccessReason), failure);
+        } catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException) { return (PlaybackFailureKind.Transport, new AlertFailure()); }
     });
     public Task<T> SendAsync<T>(string path, HttpMethod method, object? body = null, CancellationToken cancellation = default)
         => Task.Run(() => SendCoreAsync<T>(path, method, body, cancellation), cancellation);
@@ -104,18 +103,26 @@ public sealed class BackendClient : IDisposable
             var result = (await response.Content.ReadFromJsonAsync<T>(Contracts.Json, cancellation))!;
             SessionLog.Write("http." + method, "completed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, (int)response.StatusCode);
             return result;
-        } catch (Exception error) { SessionLog.Write("http." + method, "failed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, error: error); throw; }
+        } catch (Exception error) { SessionLog.Write("http." + method, "failed", path.Split('?')[0], elapsed.Elapsed.TotalMilliseconds, error: error); Alerts.Mark(error, Alerts.OperationFor(method.Method, path)); throw; }
     }
     private static async Task EnsureAsync(HttpResponseMessage response)
     {
         if (response.IsSuccessStatusCode) return;
-        string message = $"No se pudo completar la operación ({(int)response.StatusCode}).";
-        try { message = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString() ?? message; } catch { }
+        string message = "No se pudo completar la operación.";
+        JsonElement data = default;
+        try {
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            if (body.TryGetProperty("data", out var labels)) data = labels;
+            message = body.GetProperty("message").GetString() ?? message;
+        } catch { }
         var failure = new HttpRequestException(message, null, response.StatusCode);
+        failure.Data["Code"] = Label(data, "code"); failure.Data["Availability"] = Label(data, "availability"); failure.Data["AccessReason"] = Label(data, "accessReason");
         long retryMs = RetryAfterMilliseconds(response);
         if (retryMs > 0) failure.Data["RetryAfterMs"] = retryMs;
         throw failure;
     }
+
+    private static string? Label(JsonElement data, string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static long RetryAfterMilliseconds(HttpResponseMessage response)
     {

@@ -180,12 +180,12 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
             }
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
-        finally { foreach (var request in requests.Values) request.TrySetException(new IOException("Se perdió la conexión con la biblioteca.")); requests.Clear(); }
+        finally { foreach (var request in requests.Values) request.TrySetException(new LibraryUnavailableException("Se perdió la conexión con la biblioteca.")); requests.Clear(); }
     }
     public async Task<T> CallAsync<T>(string method, object? parameters = null)
     {
         var elapsed = Stopwatch.StartNew();
-        if (writer == null) throw new IOException("La biblioteca todavía no está disponible.");
+        if (writer == null) throw new LibraryUnavailableException("La biblioteca todavía no está disponible.");
         string id = Guid.NewGuid().ToString("N");
         var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         requests[id] = completion;
@@ -198,7 +198,7 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
             SessionLog.Write("bridge." + method, "completed", id, elapsed.Elapsed.TotalMilliseconds);
             return value.Deserialize<T>(Contracts.Json)!;
         }
-        catch (Exception error) { SessionLog.Write("bridge." + method, "failed", id, elapsed.Elapsed.TotalMilliseconds, error: error); throw; }
+        catch (Exception error) { SessionLog.Write("bridge." + method, "failed", id, elapsed.Elapsed.TotalMilliseconds, error: error); if (method == "importPaths") Alerts.Mark(error, "import"); throw; }
         finally { requests.TryRemove(id, out _); }
     }
     private async Task ObserveExitAsync(Process observed)
@@ -218,7 +218,7 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
                 if (stopping) return;
                 await Task.Delay(TimeSpan.FromSeconds(delay));
                 try { await StartCoreAsync(); return; }
-                catch (Exception error) { Status?.Invoke(error.Message); }
+                catch (Exception error) { SessionLog.Write("backend.restart", "failed", error: error); Status?.Invoke(I18n.T("alerts.reasons.libraryUnavailable")); }
             }
             Status?.Invoke("La biblioteca no pudo recuperarse. Usa Reintentar en Ajustes.");
         }

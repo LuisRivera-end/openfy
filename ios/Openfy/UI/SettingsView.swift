@@ -14,22 +14,6 @@ private struct LibraryDocument: FileDocument {
     }
 }
 
-enum BugReport {
-    static let address = "leliezerrivera@gmail.com"
-
-    static func url(version: String, build: String, title: String, questions: String) -> URL {
-        let release = "iOS · Openfy \(version) (\(build))"
-        var parts = URLComponents()
-        parts.scheme = "mailto"
-        parts.path = address
-        parts.queryItems = [
-            URLQueryItem(name: "subject", value: "[Openfy · iOS] \(title)"),
-            URLQueryItem(name: "body", value: "\(release)\n\n\(questions)".replacingOccurrences(of: "\n", with: "\r\n"))
-        ]
-        return parts.url!
-    }
-}
-
 /// Settings screen showing offline storage usage, bulk clear action, and app version info.
 struct SettingsView: View {
     /// Switches to the Search tab (used by the Spotify import's "Buscar manualmente").
@@ -48,9 +32,7 @@ struct SettingsView: View {
     @State private var exportingLibrary = false
     @State private var importingLibrary = false
     @State private var libraryStatus = ""
-    @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
-    @State private var mailUnavailable = false
     @State private var showAudioTest = false
     @State private var exportingLogs = false
     @State private var logsFailed = false
@@ -226,6 +208,25 @@ struct SettingsView: View {
                     }
                 }
 
+                settingsSection("contact.title") {
+                    NavigationLink {
+                        ContactView(bug: true)
+                            .aboveOpenfyDock()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("contact.reportTitle", description: "contact.reportDescription", icon: "envelope")
+                    }
+                    .accessibilityIdentifier("openfy.settings.bugReport")
+                    NavigationLink {
+                        ContactView(bug: false)
+                            .aboveOpenfyDock()
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        settingsRow("contact.ideaTitle", description: "contact.ideaDescription", icon: "lightbulb")
+                    }
+                    .accessibilityIdentifier("openfy.settings.suggestIdea")
+                }
+
                 settingsSection("Acerca de") {
                     NavigationLink {
                         GitHubUpdatesView()
@@ -236,22 +237,6 @@ struct SettingsView: View {
                                     icon: "arrow.down.circle")
                     }
                     .accessibilityIdentifier("openfy.settings.updates")
-                    Button {
-                        let url = BugReport.url(version: appVersion, build: buildNumber,
-                                                title: String(localized: "Reportar un error", locale: locale),
-                                                questions: String(localized: "bugReport.questions", locale: locale))
-                        openURL(url) { accepted in mailUnavailable = !accepted }
-                    } label: {
-                        settingsRow("Reportar un error", description: "bugReport.description",
-                                    icon: "envelope", showsChevron: false)
-                    }
-                    .accessibilityIdentifier("openfy.settings.bugReport")
-                    .alert("bugReport.openFailed", isPresented: $mailUnavailable) {
-                        Button("bugReport.copy") { UIPasteboard.general.string = BugReport.address }
-                        Button("Cancelar", role: .cancel) {}
-                    } message: {
-                        Text(verbatim: BugReport.address)
-                    }
                     Button {
                         exportingLogs = true
                         Task {
@@ -398,7 +383,7 @@ private struct SharedLogs: Identifiable {
     var id: URL { url }
 }
 
-private struct ActivitySheet: UIViewControllerRepresentable {
+struct ActivitySheet: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

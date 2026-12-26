@@ -124,6 +124,7 @@ struct OpenfyApp: App {
     private let services: AppServices
 
     init() {
+        CrashDiagnostics.shared.start()
         NetworkReachability.shared.start()
         services = .shared
         let runtime = services.runtime

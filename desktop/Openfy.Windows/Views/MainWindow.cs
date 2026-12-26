@@ -630,12 +630,36 @@ public sealed partial class MainWindow
         var files = new FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(files, WindowsIntegration.Handle(this));
         foreach (string extension in new[] { ".mp3", ".aac", ".m4a", ".flac" }) files.FileTypeFilter.Add(extension);
         var selected = await files.PickMultipleFilesAsync(); if (selected.Count == 0) return;
-        await model.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = selected.Select(file => file.Path) }); await model.RefreshAsync();
+        await ImportPathsAsync(selected.Select(file => file.Path));
+    }
+    private async Task ImportPathsAsync(IEnumerable<string> paths)
+    {
+        var selected = paths.ToArray(); long since = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        int count = (await model.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = selected })).GetProperty("count").GetInt32();
+        await model.RefreshAsync();
+        if (count == 0) { model.ShowAlert(AlertSeverity.Warning, I18n.T("alerts.importUnsupported")); return; }
+        _ = AnnounceImportAsync(since, count);
+    }
+    /// <summary>One alert per import, once the backend has processed every file.</summary>
+    private async Task AnnounceImportAsync(long since, int count)
+    {
+        try {
+            while (!released) {
+                await Task.Delay(1000);
+                // The backend lists the latest 100 and processes them in order.
+                var jobs = (await model.Api.GetAsync<ImportJob[]>("api/imports")).Where(job => job.CreatedAt >= since).ToArray();
+                if (jobs.Any(job => job.State == "processing")) continue;
+                var failed = jobs.Where(job => job.State == "failed").ToArray();
+                if (failed.Length > 0) model.ShowAlert(AlertSeverity.Error, I18n.Tp("alerts.importFailed", failed.Length, ("name", failed[0].Filename)) + ". " + I18n.T(Alerts.ReasonKey(AlertReason.InvalidFile)));
+                else if (!released) ShowNotice(I18n.Tp("alerts.success.imported", count));
+                return;
+            }
+        } catch (Exception error) { SessionLog.Write("import.watch", "failed", error: error); }
     }
     private async Task ImportFolderAsync()
     {
         var picker = new FolderPicker(); picker.FileTypeFilter.Add("*"); WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowsIntegration.Handle(this)); var folder = await picker.PickSingleFolderAsync();
-        if (folder != null) { await model.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = new[] { folder.Path } }); await model.RefreshAsync(); }
+        if (folder != null) await ImportPathsAsync([folder.Path]);
     }
     private async Task<string?> AskAsync(string title, string initial = "")
     {

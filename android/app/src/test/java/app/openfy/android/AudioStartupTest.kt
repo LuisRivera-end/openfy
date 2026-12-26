@@ -30,16 +30,6 @@ class AudioStartupTest {
         }
     }
 
-    @Test fun loginNoticeUsesKnownReasonsAndNeverEchoesProviderText() {
-        fun notice(reason: String?) = AudioLoginRequirement("song", reason).notice
-        assertTrue(notice("HUMAN_CHECK").contains("robot"))
-        assertTrue(notice("AGE_CHECK").contains("edad"))
-        assertTrue(notice("PRIVATE").contains("privado"))
-        assertTrue(notice("MEMBERS_ONLY").contains("miembros"))
-        assertEquals(notice(null), notice("untrusted provider response"))
-        assertTrue(notice(null).contains("iniciar sesión"))
-    }
-
     @Test fun onlyDefinitiveFailuresStopMediaRetries() {
         for (status in listOf("LOGIN_REQUIRED", "UNPLAYABLE", "AGE_CHECK_REQUIRED")) {
             val error = ProviderException("UNAVAILABLE", "error", 422, status)

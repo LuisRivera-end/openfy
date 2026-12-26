@@ -1,5 +1,7 @@
 package app.openfy.android.data
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Process
@@ -26,6 +28,7 @@ object DiagnosticsLog {
     private const val MAX_FILE_BYTES = 256 * 1024L
     private const val TRIM_TARGET_BYTES = 160 * 1024L
     private const val MAX_MESSAGE_CHARS = 800
+    private const val CRASH_FRAMES = 10
     private val lock = Any()
     @Volatile private var logFile: File? = null
 
@@ -37,6 +40,46 @@ object DiagnosticsLog {
         val dir = File(context.applicationContext.filesDir, "diagnostics")
         dir.mkdirs()
         logFile = File(dir, "events.log")
+        recordCrashes()
+    }
+
+    /** Writes the cause of a crash before the system handler closes the process. */
+    private fun recordCrashes() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                val root = generateSequence(error) { it.cause }.last()
+                val frames = root.stackTrace.take(CRASH_FRAMES).joinToString(" < ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                error("Crash", "Uncaught on ${thread.name}", error)
+                error("Crash", frames)
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    /** Abnormal exits the system remembers: crashes, freezes and closures for lack of memory. */
+    fun exitSummary(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ""
+        return runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(null, 0, 16)
+                .mapNotNull { info ->
+                    val reason = when (info.reason) {
+                        ApplicationExitInfo.REASON_CRASH -> "crash"
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                        ApplicationExitInfo.REASON_ANR -> "not responding"
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+                        else -> return@mapNotNull null
+                    }
+                    "${formatUtcTimestamp(info.timestamp)} $reason: ${redact(info.description)}"
+                }
+                .take(5).joinToString("\n")
+        }.getOrDefault("")
+    }
+
+    /** Persistent events recorded by the app. */
+    fun events(): String = synchronized(lock) {
+        runCatching { logFile?.takeIf { it.isFile }?.readText() }.getOrNull().orEmpty()
     }
 
     /** Strips signed URLs, query parameters, and tokens from any diagnostic text. */
@@ -130,7 +173,26 @@ object DiagnosticsLog {
         sb.appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
         sb.appendLine("PID: ${Process.myPid()}")
         sb.appendLine()
+        sb.append(healthSummary(app))
+        sb.appendLine()
 
+        sb.appendLine("--- Abnormal exits ---")
+        sb.appendLine(exitSummary(app).ifBlank { "(none)" })
+        sb.appendLine()
+
+        sb.appendLine("--- Persistent Openfy Events ---")
+        sb.appendLine(events().ifBlank { "(no recorded events yet)" }.trimEnd())
+        sb.appendLine()
+
+        sb.appendLine("--- Recent Process Logcat (redacted) ---")
+        sb.appendLine(readProcessLogcat().ifBlank { "(unavailable)" })
+        sb.toString()
+    }
+
+    /** State of the audio cache, the databases and the downloads. */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    suspend fun healthSummary(app: OpenfyApplication): String = withContext(Dispatchers.IO) {
+        val sb = StringBuilder()
         sb.appendLine("--- Cache & Storage Health ---")
         val audioDir = File(app.filesDir, "downloads/audio")
         val exoFiles = runCatching {
@@ -168,42 +230,26 @@ object DiagnosticsLog {
         }.onFailure { error ->
             sb.appendLine("Failed to query Room summary: ${summarizeThrowable(error)}")
         }
-        sb.appendLine()
-
-        sb.appendLine("--- Persistent Openfy Events ---")
-        val persisted = synchronized(lock) {
-            runCatching { logFile?.takeIf { it.isFile }?.readText() }.getOrNull().orEmpty()
-        }
-        if (persisted.isBlank()) {
-            sb.appendLine("(no recorded events yet)")
-        } else {
-            sb.appendLine(persisted.trimEnd())
-        }
-        sb.appendLine()
-
-        sb.appendLine("--- Recent Process Logcat (redacted) ---")
-        val logcat = readProcessLogcat()
-        if (logcat.isBlank()) {
-            sb.appendLine("(unavailable)")
-        } else {
-            sb.appendLine(logcat)
-        }
         sb.toString()
     }
 
     /** Creates a temporary file in `cacheDir/diagnostics/` for sharing via FileProvider. */
     @androidx.annotation.OptIn(UnstableApi::class)
-    suspend fun writeShareableReport(app: OpenfyApplication): File = withContext(Dispatchers.IO) {
+    suspend fun writeShareableReport(
+        app: OpenfyApplication,
+        name: String = exportFileName(),
+        text: String? = null,
+    ): File = withContext(Dispatchers.IO) {
         val dir = File(app.cacheDir, "diagnostics").apply { mkdirs() }
         // Clean previous temporary exports older than 1 hour.
         val cutoff = System.currentTimeMillis() - 3_600_000L
         dir.listFiles()?.forEach { old -> if (old.isFile && old.lastModified() < cutoff) old.delete() }
-        val file = File(dir, exportFileName())
-        file.writeText(buildReport(app), Charsets.UTF_8)
+        val file = File(dir, name)
+        file.writeText(text ?: buildReport(app), Charsets.UTF_8)
         file
     }
 
-    private fun readProcessLogcat(): String = runCatching {
+    fun readProcessLogcat(): String = runCatching {
         val pid = Process.myPid().toString()
         val proc = ProcessBuilder("logcat", "-d", "-v", "time", "--pid=$pid", "-t", "350")
             .redirectErrorStream(true)

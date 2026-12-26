@@ -7,7 +7,7 @@ export async function startupDeadline<T>(work: (signal: AbortSignal) => Promise<
   const abort = () => controller.abort(parent?.reason)
   parent?.addEventListener('abort', abort, { once: true })
   if (parent?.aborted) abort()
-  const timer = setTimeout(() => controller.abort(new Error('Openfy está tardando demasiado en abrirse. Vuelve a intentarlo.')), milliseconds)
+  const timer = setTimeout(() => controller.abort(new DOMException('Openfy está tardando demasiado en abrirse. Vuelve a intentarlo.', 'TimeoutError')), milliseconds)
   let interrupted: (() => void) | undefined
   try {
     controller.signal.throwIfAborted()
