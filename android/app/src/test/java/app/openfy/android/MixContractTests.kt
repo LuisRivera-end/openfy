@@ -100,6 +100,7 @@ class MixContractTests {
         assertEquals(c.getValue("minGridConfidence").jsonPrimitive.double, MixConstants.MIN_GRID_CONFIDENCE, tol)
         assertEquals(c.getValue("beatmatchBars").jsonArray.map { it.jsonPrimitive.int }, MixConstants.BEATMATCH_BARS.toList())
         assertEquals(c.getValue("fadeOutMinSeconds").jsonPrimitive.double, MixConstants.FADE_OUT_MIN_SECONDS, tol)
+        assertEquals(c.getValue("maxUnsyncedSeconds").jsonPrimitive.double, MixConstants.MAX_UNSYNCED_SECONDS, tol)
         assertEquals(c.getValue("unanalyzedPreloadSeconds").jsonPrimitive.double, MixConstants.UNANALYZED_PRELOAD_SECONDS, tol)
         assertEquals(c.getValue("endingSampleMs").jsonPrimitive.int, MixConstants.ENDING_SAMPLE_MS)
     }

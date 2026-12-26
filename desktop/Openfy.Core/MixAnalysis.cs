@@ -58,6 +58,8 @@ public static partial class MixAnalysis
     public const double MinGridConfidence = 0.5;
     /// <summary>A recording that fades for longer than this is mixed from the start of its fade.</summary>
     public const double FadeOutMinSeconds = 2;
+    /// <summary>Longest overlap of two songs that do not share a beat, unless the listener chose the length of a plain crossfade.</summary>
+    public const double MaxUnsyncedSeconds = 4;
     /// <summary>Without cues the next song is ready this long before the end, so the ending watch can bring it in.</summary>
     public const double UnanalyzedPreloadSeconds = 35;
 
@@ -384,10 +386,16 @@ public static partial class MixAnalysis
             else
             {
                 kind = "fade";
-                durationSec = smart ? Clamp(target * 0.5, 1.2, 4.5) : Math.Min(target, 4.0);
+                durationSec = smart ? Clamp(target * 0.5, 1.2, 4.5) : target;
             }
             durationSec = Clamp(durationSec, Math.Min(MinSmartDurationSeconds, maxDur), maxDur);
-            outgoingStartSec = StartFor(durationSec);
+            if (mode == "crossfade" && !smart) outgoingStartSec = StartFor(durationSec);
+            else
+            {
+                // Without a shared beat the drums clash: overlap briefly, once the outgoing song is really ending.
+                durationSec = Math.Min(durationSec, MaxUnsyncedSeconds);
+                outgoingStartSec = Math.Max(earliest, end - durationSec);
+            }
             durationSec = Math.Min(durationSec, end - outgoingStartSec);
         }
 

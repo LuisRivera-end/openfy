@@ -9,6 +9,7 @@ import {
   ENDING_SAMPLE_MS,
   EndingWatch,
   FADE_OUT_MIN_SECONDS,
+  MAX_UNSYNCED_SECONDS,
   GAPLESS_PRELOAD_SECONDS,
   MAX_CROSSFADE_SECONDS,
   MAX_SMART_OUTRO_WINDOW_SECONDS,
@@ -82,6 +83,7 @@ describe('shared mix-analysis contract', () => {
     expect(MIN_GRID_CONFIDENCE).toBe(fixture.constants.minGridConfidence)
     expect([...BEATMATCH_BARS]).toEqual(fixture.constants.beatmatchBars)
     expect(FADE_OUT_MIN_SECONDS).toBe(fixture.constants.fadeOutMinSeconds)
+    expect(MAX_UNSYNCED_SECONDS).toBe(fixture.constants.maxUnsyncedSeconds)
     expect(UNANALYZED_PRELOAD_SECONDS).toBe(fixture.constants.unanalyzedPreloadSeconds)
     expect(ENDING_SAMPLE_MS).toBe(fixture.constants.endingSampleMs)
   })
@@ -218,8 +220,8 @@ describe('shared mix-analysis contract', () => {
       { durationSec: 180, analysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', introEndMs: 25000, analyzedAt: 1 } },
       { mode: 'automix', crossfadeSeconds: 8 },
     )
-    expect(earlyCue.outgoingStartSec).toBe(167)
-    expect(earlyCue.durationSec).toBe(8)
+    expect(earlyCue.outgoingStartSec).toBe(171)
+    expect(earlyCue.durationSec).toBe(4)
     // introEndMs > 20s is ignored -> 0
     expect(earlyCue.incomingStartSec).toBe(0)
 
@@ -315,7 +317,11 @@ describe('shared mix-analysis contract', () => {
       const end = (analysis?.audibleEndMs ?? analysis?.outroStartMs ?? c.outgoing.durationSec * 1000) / 1000
       expect(plan.outgoingStartSec + plan.durationSec, c.name).toBeLessThanOrEqual(end + 1e-9)
       const bar = plan.kind === 'beatmatch' ? 240 / analysis!.outroBpm! : 0
-      if (analysis?.outroFadeStartMs !== undefined && end - analysis.outroFadeStartMs / 1000 > 2) {
+      const chosen = c.options.mode === 'crossfade' && !(c.options as { smartDuration?: boolean }).smartDuration
+      if (!bar && !chosen) {
+        expect(plan.durationSec, c.name).toBeLessThanOrEqual(MAX_UNSYNCED_SECONDS)
+        expect(plan.outgoingStartSec + plan.durationSec, c.name).toBeCloseTo(end, 9)
+      } else if (analysis?.outroFadeStartMs !== undefined && end - analysis.outroFadeStartMs / 1000 > 2) {
         expect(plan.outgoingStartSec, c.name).toBeLessThanOrEqual(analysis.outroFadeStartMs / 1000 + 1e-9)
         expect(plan.outHold, c.name).toBe(0.5)
         expect(analysis.outroFadeStartMs / 1000 - plan.outgoingStartSec, c.name).toBeLessThanOrEqual(plan.durationSec + bar)

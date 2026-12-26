@@ -59,6 +59,7 @@ final class MixContractTests: XCTestCase {
             let minGridConfidence: Double
             let beatmatchBars: [Int]
             let fadeOutMinSeconds: Double
+            let maxUnsyncedSeconds: Double
             let unanalyzedPreloadSeconds: Double
             let endingSampleMs: Int
         }
@@ -289,6 +290,7 @@ final class MixContractTests: XCTestCase {
         XCTAssertEqual(MixConstants.minGridConfidence, f.constants.minGridConfidence, accuracy: tol)
         XCTAssertEqual(MixConstants.beatmatchBars, f.constants.beatmatchBars)
         XCTAssertEqual(MixConstants.fadeOutMinSeconds, f.constants.fadeOutMinSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.maxUnsyncedSeconds, f.constants.maxUnsyncedSeconds, accuracy: tol)
         XCTAssertEqual(MixConstants.unanalyzedPreloadSeconds, f.constants.unanalyzedPreloadSeconds, accuracy: tol)
         XCTAssertEqual(MixConstants.endingSampleMs, f.constants.endingSampleMs)
     }
