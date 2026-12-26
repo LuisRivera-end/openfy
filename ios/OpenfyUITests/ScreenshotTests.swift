@@ -33,7 +33,7 @@ final class ScreenshotTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotArtist", "-openfyAlbumHeaderTest",
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotAlbum", "-openfyAlbumHeaderTest",
                                "-openfyTheme", "clay", "-openfyMode", "light",
                                "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
         app.launch()
@@ -44,18 +44,15 @@ final class ScreenshotTests: XCTestCase {
             add(attachment)
         }
 
-        let release = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Último lanzamiento:")).firstMatch
-        XCTAssertTrue(release.waitForExistence(timeout: 15))
-        release.tap()
         let title = app.staticTexts["openfy.album.loadedTitle"]
         let compact = app.staticTexts["openfy.album.compactTitle"]
         let options = app.buttons["openfy.album.options"]
         let first = app.buttons["Artista: Caminantes"]
         let second = app.buttons["Artista: Valeria del Mar"]
         let long = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Artista: Los Internacionales")).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
         capture("71-album-creditos")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
         XCTAssertFalse(compact.exists)
         XCTAssertTrue(first.isHittable && second.isHittable && long.isHittable)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 1)
@@ -69,8 +66,8 @@ final class ScreenshotTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 8))
         app.swipeUp()
-        XCTAssertTrue(compact.waitForExistence(timeout: 6))
         capture("72-album-barra")
+        XCTAssertTrue(compact.waitForExistence(timeout: 6))
         XCTAssertEqual(compact.label, "Horizontes del Norte")
         XCTAssertLessThan(compact.frame.maxX, options.frame.minX)
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
@@ -80,7 +77,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(options.isHittable)
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.8, dy: 0)),
                     withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons[ShellID.homeSettings].waitForExistence(timeout: 8))
         XCTAssertFalse(options.exists)
         capture("73-album-regreso")
     }
