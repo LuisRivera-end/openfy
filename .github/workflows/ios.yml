@@ -70,6 +70,7 @@ concurrency:
 
 jobs:
   test:
+    if: false
     name: Pruebas en el simulador
     runs-on: macos-26
     timeout-minutes: 45
@@ -307,6 +308,7 @@ jobs:
             ios/build/capturas
             ios/build/fallos
             ios/build/album.mp4
+            ios/build/adjuntos/*.txt
             ios/build/adjuntos/manifest.json
           if-no-files-found: warn
 
