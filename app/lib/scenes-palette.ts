@@ -68,6 +68,11 @@ export type ScenesHarmony = typeof SCENES_HARMONIES[number]
 export const SCENES_HUD_STYLES = ['glass', 'floating', 'minimal'] as const
 export type ScenesHudStyle = typeof SCENES_HUD_STYLES[number]
 
+export function supportsEclipse3D(mode: BigPictureSceneMode, base: WebSceneName, blend: ScenesBlendMode, layer: WebSceneName) {
+  return mode === 'single' && base === 'horizon' && blend === 'screen' && layer === 'orbit'
+}
+export const DEFAULT_ECLIPSE_3D = false
+
 export interface ScenesColorGrade {
   mode: ScenesColorMode
   preset: ScenesColorPresetId

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import contract from '../fixtures/scenes-studio-contract.json'
+import { eclipseQuality } from '../../app/lib/eclipse-quality'
 import {
   BIG_PICTURE_SCENE_MODES,
   DEFAULT_SCENES_COLOR_GRADE,
+  DEFAULT_ECLIPSE_3D,
+  supportsEclipse3D,
   SCENES_ATMOSPHERES,
   SCENES_BLEND_MODES,
   SCENES_BOX_INK,
@@ -115,6 +118,37 @@ describe('scenes-palette', () => {
     for (const scene of WEB_SCENES) {
       expect(SCENE_SWATCHES[scene]).toMatch(/^#[0-9a-f]{6}$/i)
     }
+  })
+
+  it('only offers the 3D camera for the fixed Cosmic Eclipse combination', () => {
+    const spec = contract.eclipse3D
+    expect(DEFAULT_ECLIPSE_3D).toBe(spec.default)
+    const matches: object[] = []
+    for (const mode of BIG_PICTURE_SCENE_MODES) for (const base of WEB_SCENES) {
+      for (const blend of SCENES_BLEND_MODES) for (const layer of WEB_SCENES) {
+        if (supportsEclipse3D(mode, base, blend, layer)) matches.push({ mode, base, blend, layer })
+      }
+    }
+    expect(matches).toEqual([{ mode: spec.mode, base: spec.base, blend: spec.blend, layer: spec.layer }])
+    expect(spec.fallback).toBe('original')
+  })
+
+  it('adapts only after sustained missed frames and recovers slowly without counting a pause', () => {
+    const quality = eclipseQuality(1000 / 60)
+    const sample = (frames: number, ms: number) => {
+      let scale = 1
+      for (let i = 0; i < frames; i++) scale = quality(ms)
+      return scale
+    }
+    expect(sample(40, 34)).toBe(1)
+    expect(quality(30_000)).toBe(1)
+    expect(sample(5, 34)).toBe(1)
+    expect(sample(40, 34)).toBe(.875)
+    expect(sample(200, 34)).toBe(.625)
+    expect(quality(0)).toBe(.625)
+    expect(sample(270, 17)).toBe(.625)
+    expect(sample(90, 17)).toBe(.75)
+    expect(sample(1100, 17)).toBe(1)
   })
 
   it('normalizes scene choices, modes, and single scenes', () => {

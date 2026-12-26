@@ -9,6 +9,7 @@
   "motionStyles": ["fluid", "elastic", "focus", "kinetic"],
   "speeds": ["calm", "normal", "energetic"],
   "hud": ["glass", "floating", "minimal"],
+  "eclipse3D": { "default": false, "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "fallback": "original" },
   "presets": [
     { "id": "concert", "mode": "auto", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display" },
     { "id": "cosmic-eclipse", "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "layout": "poster", "type": "condensed" },

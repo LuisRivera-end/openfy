@@ -22,7 +22,9 @@ try {
   await page.addScriptTag({ content: outputFiles[0].text })
   const names = await page.evaluate(async () => {
     window.surface = document.querySelector('canvas')
-    window.renderer = await scenes.createScenesRenderer(surface, () => { throw Error('WebGL context lost') })
+    window.firstFrame = new Promise((resolve, reject) => {
+      window.renderer = scenes.createScenesRenderer(surface, () => reject(Error('WebGL context lost')), { onFirstFrame: resolve })
+    })
     if (!renderer) throw Error('WebGL2 unavailable or scene shader failed to link')
     renderer.resize()
     return [...scenes.WEB_SCENES, ...scenes.SCENES_STUDIO_PRESETS.map(p => p.id)]
@@ -42,6 +44,7 @@ try {
       renderer.setStyle({ atmosphere: scenes.atmosphereGain(look?.atmosphere ?? 'balanced') })
       renderer.renderOnce()
       await new Promise(requestAnimationFrame)
+      await window.firstFrame
       return { image: surface.toDataURL(), thumbnail: look?.sceneMode === 'auto' }
     }, name)
     const result = await sharp(Buffer.from(image.split(',')[1], 'base64'))

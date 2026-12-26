@@ -33,6 +33,8 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 
 El estudio de nueve fondos está en evaluación web. Consulta [Big Picture](docs/general/big-picture.md#estilo-escenas-webpwa) y `tests/fixtures/scenes-studio-contract.json`. Si cambias el aspecto de los fondos o de los estilos predefinidos, regenera las imágenes de `public/scenes/` con `node scripts/render-scenes.mjs` usando el Node privado y Chromium de Playwright. Comprueba `tests/unit/scenes-palette.test.ts` y `tests/e2e/big-picture-scenes.spec.ts`. El contrato cinético compartido sigue en `kinetic-lyrics-contract.json`.
 
+Eclipse en 3D es una opción web de la combinación Horizonte + Órbita en modo Luminosa. `app/lib/scenes-eclipse.ts` comparte el contexto y el reloj de `scenes-gl.ts`. Para comparar los dos modos, ejecuta `node scripts/bench-eclipse.mjs` con el Node privado. Comprueba en el informe qué GPU y resolución se usaron. El modo `--software` mide SwiftShader por separado.
+
 # Diagnóstico de Openfy
 
 Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/system/session-diagnostics.md](docs/system/session-diagnostics.md).

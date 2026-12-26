@@ -70,7 +70,8 @@ onBeforeUnmount(() => observer?.disconnect())
       <button v-if="appearance.effects && !reduced" type="button" :aria-label="sample(playing ? 'pause' : 'play')" @click="playing = !playing">
         <OIcon :name="playing ? 'pause' : 'play'" :size="17" />
       </button>
-      <span>{{ t('player.scenes.' + scene) }}{{ layer }}</span>
+      <span v-if="sceneView?.eclipseState === '3d'">{{ t('player.scenesStudio.eclipse3D') }}</span>
+      <span v-else>{{ t('player.scenes.' + scene) }}{{ layer }}</span>
       <template v-if="pool.length > 1">
         <button type="button" :aria-label="sample('previous')" @click="step(-1)"><OIcon name="back" :size="16" /></button>
         <button type="button" :aria-label="sample('nextScene')" @click="step(1)"><OIcon name="forward" :size="16" /></button>

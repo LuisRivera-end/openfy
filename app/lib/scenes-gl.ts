@@ -1,3 +1,5 @@
+import { SCENES_VERTEX, SCENE_LIGHTING, linkSceneProgram } from './scenes-shader'
+import type { EclipsePass } from './scenes-eclipse'
 import { BIG_PICTURE_SCENES } from '../../shared/utils/kinetic'
 import {
   WEB_SCENES,
@@ -11,13 +13,6 @@ import {
 } from './scenes-palette'
 
 export { WEB_SCENES, type WebSceneName } from './scenes-palette'
-
-const SCENES_VERTEX = `#version 300 es
-void main() {
-  vec2 pos = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
-}
-`
 
 /**
  * Single-pass WebGL2 GLSL ES 3.00 fragment shader for Openfy Big Picture «Escenas».
@@ -54,75 +49,7 @@ out vec4 fragColor;
 
 const float PI = 3.14159265;
 
-// --- Color space & filmic helpers ---
-
-vec3 srgbToLin(vec3 c) {
-  vec3 safe = clamp(c, 0.0, 1.0);
-  return mix(safe / 12.92, pow((safe + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), safe));
-}
-
-vec3 linToSrgb(vec3 c) {
-  vec3 safe = max(c, vec3(0.0));
-  return mix(safe * 12.92, 1.055 * pow(max(safe, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), safe));
-}
-
-vec3 filmicToneMap(vec3 hdr) {
-  // Luminance-preserving soft concert shoulder keeps deep floors velvety and hues vivid.
-  vec3 x = max(hdr, vec3(0.0));
-  float lum = dot(x, vec3(0.2126, 0.7152, 0.0722));
-  float mapped = lum / (1.0 + lum * 0.48);
-  vec3 scaled = x * (mapped / max(lum, 1e-4));
-  // Gentle optical highlight rolloff only at extreme peaks so intense beams breathe naturally.
-  float peak = smoothstep(0.75, 2.2, lum);
-  return mix(scaled, vec3(mapped), peak * 0.14);
-}
-
-// --- Portable scalar/vector math & procedural noise (no textures, no derivatives) ---
-
-float hash21(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm2(vec2 p) {
-  float v = 0.62 * vnoise(p);
-  p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.06 + vec2(11.3, 6.7);
-  v += 0.38 * vnoise(p);
-  return v;
-}
-
-float fbm3(vec2 p) {
-  float v = 0.0;
-  float a = 0.52;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += a * vnoise(p); p = rot * p * 2.03 + vec2(13.7, 7.1); a *= 0.50;
-  v += a * vnoise(p); p = rot * p * 2.05 + vec2(5.3, 19.4); a *= 0.50;
-  v += a * vnoise(p);
-  return v;
-}
-
-float fbm4(vec2 p) {
-  float v = 0.0;
-  float a = 0.50;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += a * vnoise(p); p = rot * p * 2.02 + vec2(9.2, 4.7); a *= 0.50;
-  v += a * vnoise(p); p = rot * p * 2.04 + vec2(3.1, 14.8); a *= 0.50;
-  v += a * vnoise(p); p = rot * p * 2.06 + vec2(17.4, 2.3); a *= 0.50;
-  v += a * vnoise(p);
-  return v;
-}
+${SCENE_LIGHTING}
 
 // Sparse soft star/dust layer free of aliasing.
 float starField(vec2 uv, float aspect, float scale, float density, float t, float high, float seed) {
@@ -808,6 +735,11 @@ vec3 sceneVelvet(vec2 uv, float aspect, float t, float bass, float mid, float hi
 
 vec3 renderScene(int idx, vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin, vec3 vLin) {
   vec3 col;
+#ifdef ECLIPSE_MIX
+  // Only these two functions are reachable for the fixed mix, including when returning from 3D.
+  if (idx == 5) col = sceneHorizon(uv, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin);
+  else col = sceneOrbit(uv, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin);
+#else
   if (idx == 0) {
     col = sceneAurora(uv, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin);
   } else if (idx == 1) {
@@ -828,6 +760,7 @@ vec3 renderScene(int idx, vec2 uv, float aspect, float t, float bass, float mid,
     col = sceneVelvet(uv, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin);
   }
 
+#endif
   // Subtle tinted perimeter vignette unifies every scene with the album color.
   vec2 edge = smoothstep(vec2(0.68), vec2(1.0), abs(uv * 2.0 - 1.0));
   float vig = max(edge.x, edge.y);
@@ -853,39 +786,6 @@ vec3 blendScenes(vec3 base, vec3 overlay, vec2 uv, int mode, float balance, vec3
   float seamD = (uv.y - splitCenter) / 0.075;
   float seamMist = exp(-seamD * seamD) * smoothstep(0.08, 0.82, uv.x) * (0.14 + 0.10 * b);
   return blended + mix(pLin, sLin, 0.5) * seamMist;
-}
-
-vec3 darkenBehindLyrics(vec3 col, vec2 uv, vec3 dSrgb) {
-  if (uLyricScrim.y <= 0.0) return col;
-  float centerY = clamp(uLyricScrim.x, 0.15, 0.85);
-  float mask;
-  if (uScrimMode == 1) {
-    // Symmetric soft centered halo for monumental centered typography.
-    float halfSpan = clamp(uLyricScrim.y, 0.24, 0.56);
-    vec2 rel = vec2((uv.x - 0.50) / max(halfSpan + 0.20, 0.38), (uv.y - centerY) / 0.42);
-    mask = 1.0 - smoothstep(0.42, 1.24, length(rel));
-  } else if (uScrimMode == 2) {
-    // Lower-third cinema veil leaving the upper ~65% vista open and untouched.
-    float startY = clamp(centerY - 0.21, 0.20, 0.58);
-    mask = smoothstep(startY - 0.15, startY + 0.19, uv.y) * (1.0 - smoothstep(0.21, 0.60, abs(uv.x - 0.5)));
-  } else {
-    // Broad asymmetric velvety curve prevents any visible oval edge over bright shaders.
-    float rightEdge = max(0.22, uLyricScrim.y);
-    float horiz = 1.0 - smoothstep(rightEdge * 0.28, rightEdge + 0.34, uv.x);
-    float vertDist = abs(uv.y - centerY);
-    float vert = 1.0 - smoothstep(0.18, 0.66, vertDist);
-    mask = horiz * vert;
-  }
-  mask = mask * mask * (3.0 - 2.0 * mask);
-
-  float level = sqrt(dot(col * col, vec3(0.2126, 0.7152, 0.0722)));
-  float knee = 0.16;
-  float ceiling = max(knee + 0.06, uLyricScrim.z);
-  float range = ceiling - knee;
-  float excess = max(0.0, level - knee);
-  float compressed = level - excess + range * (1.0 - exp(-excess / max(range, 0.01)));
-  vec3 darkened = col * mix(1.0, compressed / max(level, 0.001), mask);
-  return mix(darkened, dSrgb * 0.72, mask * 0.26);
 }
 
 void main() {
@@ -969,8 +869,9 @@ type LyricScrim = [center: number, right: number, ceiling: number]
 
 export interface ScenesBudget {
   maxFps?: number
-  signal?: AbortSignal
   onFirstFrame?: () => void
+  onAwaitingOriginal?: () => void
+  onEclipseChange?: (state: 'original' | 'loading' | '3d' | 'fallback') => void
   motion?: number
   /** Scale in CSS pixels. Omit to use devicePixelRatio subject to the buffer cap. */
   resolution?: number
@@ -979,6 +880,7 @@ export interface ScenesBudget {
 }
 
 export interface ScenesStyleOptions {
+  eclipse3D?: boolean
   atmosphere?: number
   speedScale?: number
   reactivity?: number
@@ -1047,42 +949,6 @@ function lerpRgb(a: SceneRgb, b: SceneRgb, t: number): SceneRgb {
   ]
 }
 
-async function linkProgram(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<WebGLProgram | null> {
-  const parallel = gl.getExtension('KHR_parallel_shader_compile')
-  const program = gl.createProgram()
-  if (!program) return null
-  const shaders: WebGLShader[] = []
-  let linked = false
-  try {
-    for (const [type, source] of [[gl.VERTEX_SHADER, SCENES_VERTEX], [gl.FRAGMENT_SHADER, SCENES_FRAGMENT]] as const) {
-      const shader = gl.createShader(type)
-      if (!shader) return null
-      shaders.push(shader)
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-    }
-    gl.linkProgram(program)
-    // Querying COMPILE_STATUS forces an early GPU synchronization. Keep the still visible while ANGLE links.
-    if (parallel) {
-      gl.flush()
-      while (!signal?.aborted && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
-        await new Promise(resolve => setTimeout(resolve, 32))
-      }
-    }
-    if (signal?.aborted || gl.isContextLost()) return null
-    linked = !!gl.getProgramParameter(program, gl.LINK_STATUS)
-    return linked ? program : null
-  } finally {
-    if (linked) {
-      for (const shader of shaders) gl.detachShader(program, shader)
-    } else {
-      gl.deleteProgram(program)
-    }
-    for (const shader of shaders) gl.deleteShader(shader)
-  }
-}
-
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|basic render/i
 
 function isSoftwareRenderer(gl: WebGL2RenderingContext): boolean {
@@ -1100,7 +966,7 @@ function isSoftwareRenderer(gl: WebGL2RenderingContext): boolean {
   return false
 }
 
-export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => void, budget: ScenesBudget = {}): Promise<ScenesRenderer | null> {
+export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => void, budget: ScenesBudget = {}): ScenesRenderer | null {
   const context = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -1112,38 +978,65 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
   if (!context) return null
   const gl: WebGL2RenderingContext = context
   const softwareResolutionCap = isSoftwareRenderer(gl) ? 0.55 : Infinity
-  const program = await linkProgram(gl, budget.signal)
-  if (!program) return null
   const vao = gl.createVertexArray()
-  if (!vao) {
-    gl.deleteProgram(program)
-    return null
+  if (!vao) return null
+  function locations(program: WebGLProgram) {
+    const uniform = (name: string) => gl.getUniformLocation(program, name)
+    return {
+      program,
+      time: uniform('uTime'),
+      resolution: uniform('uResolution'),
+      bass: uniform('uBass'),
+      mid: uniform('uMid'),
+      high: uniform('uHigh'),
+      beat: uniform('uBeat'),
+      primary: uniform('uPrimary'),
+      secondary: uniform('uSecondary'),
+      accent: uniform('uAccent'),
+      deep: uniform('uDeep'),
+      vignette: uniform('uVignette'),
+      scrim: uniform('uLyricScrim'),
+      chromeFade: uniform('uChromeFade'),
+      from: uniform('uSceneFrom'),
+      to: uniform('uSceneTo'),
+      mix: uniform('uMix'),
+      blendScene: uniform('uBlendScene'),
+      blendMode: uniform('uBlendMode'),
+      blendBalance: uniform('uBlendBalance'),
+      atmosphere: uniform('uAtmosphere'),
+      reactivity: uniform('uReactivity'),
+      scrimMode: uniform('uScrimMode'),
+    }
   }
-
-  const uniform = (name: string) => gl.getUniformLocation(program, name)
-  const location = {
-    time: uniform('uTime'),
-    resolution: uniform('uResolution'),
-    bass: uniform('uBass'),
-    mid: uniform('uMid'),
-    high: uniform('uHigh'),
-    beat: uniform('uBeat'),
-    primary: uniform('uPrimary'),
-    secondary: uniform('uSecondary'),
-    accent: uniform('uAccent'),
-    deep: uniform('uDeep'),
-    vignette: uniform('uVignette'),
-    scrim: uniform('uLyricScrim'),
-    chromeFade: uniform('uChromeFade'),
-    from: uniform('uSceneFrom'),
-    to: uniform('uSceneTo'),
-    mix: uniform('uMix'),
-    blendScene: uniform('uBlendScene'),
-    blendMode: uniform('uBlendMode'),
-    blendBalance: uniform('uBlendBalance'),
-    atmosphere: uniform('uAtmosphere'),
-    reactivity: uniform('uReactivity'),
-    scrimMode: uniform('uScrimMode'),
+  // Return the controls immediately. The first draw chooses what to compile, so a change to 3D
+  // never waits for the nine-scene program and a comparison only needs Horizon and Orbit.
+  const setup = new AbortController()
+  type Pass = ReturnType<typeof locations>
+  let original: Pass | null = null, pair: Pass | null = null
+  let preparingOriginal = false, preparingPair = false, pairFailed = false
+  async function prepareOriginal(pairOnly: boolean) {
+    if (pairOnly ? preparingPair : preparingOriginal) return
+    if (pairOnly) preparingPair = true
+    else preparingOriginal = true
+    const source = pairOnly ? SCENES_FRAGMENT.replace('#version 300 es', '#version 300 es\n#define ECLIPSE_MIX') : SCENES_FRAGMENT
+    try {
+      const next = await linkSceneProgram(gl, SCENES_VERTEX, source, setup.signal).catch(() => null)
+      if (disposed || lost || (pairOnly && original)) {
+        gl.deleteProgram(next)
+        return
+      }
+      if (next && pairOnly) pair = locations(next)
+      else if (next) {
+        original = locations(next)
+        if (pair) gl.deleteProgram(pair.program)
+        pair = null
+      } else if (pairOnly) pairFailed = true
+      else if (!eclipseRequested || eclipseFailed) return onLost()
+      if (!document.hidden) schedule()
+    } finally {
+      if (pairOnly) preparingPair = false
+      else preparingOriginal = false
+    }
   }
   let firstFrame = true
   const interval = 1000 / Math.min(budget.maxFps ?? 60, Number.isFinite(softwareResolutionCap) ? 24 : 60)
@@ -1182,6 +1075,68 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
     if (!frame && !disposed && !lost) frame = requestAnimationFrame(draw)
   }
 
+  let eclipse: EclipsePass | null = null
+  let eclipseSetup: AbortController | undefined
+  let eclipseRequested = false, eclipseFailed = false
+  let firstEclipseFrame = false
+  let quality = 1
+
+  function resize() {
+    if (disposed || lost) return
+    const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight)
+    const scale = quality * Math.min(window.devicePixelRatio || 1, budget.resolution ?? Infinity, softwareResolutionCap, 1920 / width, 1080 / height)
+    const scaledWidth = Math.max(1, Math.round(width * scale))
+    const scaledHeight = Math.max(1, Math.round(height * scale))
+    if (canvas.width !== scaledWidth) canvas.width = scaledWidth
+    if (canvas.height !== scaledHeight) canvas.height = scaledHeight
+  }
+
+  function releaseEclipse() {
+    eclipseSetup?.abort()
+    eclipseSetup = undefined
+    eclipse?.dispose()
+    eclipse = null
+    if (quality !== 1) {
+      quality = 1
+      resize()
+    }
+  }
+
+  // Keep the normal mix visible during async loading and shader compilation.
+  async function selectEclipse(enabled: boolean) {
+    if (eclipseRequested === enabled || disposed || lost) return
+    eclipseRequested = enabled
+    eclipseFailed = false
+    releaseEclipse()
+    if (!enabled) {
+      budget.onEclipseChange?.('original')
+      if (!document.hidden) schedule()
+      return
+    }
+    eclipseSetup = new AbortController()
+    const { signal } = eclipseSetup
+    budget.onEclipseChange?.('loading')
+    try {
+      const { createEclipsePass } = await import('./scenes-eclipse')
+      if (signal.aborted) return
+      const pass = await createEclipsePass(gl, signal, interval)
+      if (signal.aborted) return pass?.dispose()
+      if (pass) {
+        eclipse = pass
+        firstEclipseFrame = true
+        if (!document.hidden) schedule()
+        return
+      }
+    } catch {
+      // A missing optional chunk (e.g. offline) must not interrupt playback.
+    }
+    if (!signal.aborted) {
+      budget.onEclipseChange?.('fallback')
+      eclipseFailed = true
+      if (!document.hidden) schedule()
+    }
+  }
+
   function advancePalette(elapsedMs: number) {
     if (paletteElapsed >= PALETTE_FADE_MS) return
     paletteElapsed = Math.min(PALETTE_FADE_MS, paletteElapsed + elapsedMs)
@@ -1212,6 +1167,18 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
   function draw(now: number) {
     frame = 0
     if (disposed || lost) return
+    const pairOnly = !original && !pairFailed && WEB_SCENES[to] === 'horizon' && (from === to || fade >= fadeDuration)
+      && blendModeIdx === BLEND_MODE_INDEX.screen && WEB_SCENES[blendSceneIdx] === 'orbit'
+    const base = original ?? (pairOnly ? pair : null)
+    if (!base && !eclipse) {
+      if (eclipseRequested && !eclipseFailed) return
+      if (!firstFrame) {
+        firstFrame = true
+        budget.onAwaitingOriginal?.()
+      }
+      void prepareOriginal(pairOnly)
+      return
+    }
     if (active && now + 0.25 < nextDraw) {
       schedule()
       return
@@ -1246,10 +1213,34 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
     fade = Math.min(fadeDuration, fade + elapsed)
     const scrim = budget.lyricScrim?.() ?? NO_SCRIM
     const chromeFade = budget.chromeFade?.() ?? 1
-    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight
+    if (eclipse) {
+      const targetQuality = eclipse.quality(elapsed)
+      if (targetQuality !== quality) {
+        quality = targetQuality
+        resize()
+      }
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+      gl.bindVertexArray(vao)
+      eclipse.draw(phase, currentPalette, scrim, scrimModeIdx, atmosphere, currentBlendBalance,
+        bass * reactivity, mid * reactivity, high * reactivity, beat * reactivity)
+      if (firstEclipseFrame) {
+        firstEclipseFrame = false
+        budget.onEclipseChange?.('3d')
+      }
+    } else if (base) {
+      drawOriginal(base, bass, mid, high, scrim, chromeFade)
+    }
+    if (firstFrame) {
+      firstFrame = false
+      budget.onFirstFrame?.()
+    }
+    if (active) schedule()
+  }
 
+  function drawOriginal(location: ReturnType<typeof locations>, bass: number, mid: number, high: number, scrim: LyricScrim, chromeFade: number) {
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight
     gl.viewport(0, 0, width, height)
-    gl.useProgram(program)
+    gl.useProgram(location.program)
     gl.bindVertexArray(vao)
     gl.uniform1f(location.time, phase)
     gl.uniform2f(location.resolution, width, height)
@@ -1274,11 +1265,6 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
     gl.uniform1f(location.reactivity, reactivity)
     gl.uniform1i(location.scrimMode, scrimModeIdx)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (firstFrame) {
-      firstFrame = false
-      budget.onFirstFrame?.()
-    }
-    if (active) schedule()
   }
 
   const onContextLost = (event: Event) => {
@@ -1345,6 +1331,7 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
       blendElapsed = 0
     },
     setStyle(options) {
+      if (options.eclipse3D !== undefined) void selectEclipse(options.eclipse3D)
       if (typeof options.atmosphere === 'number' && Number.isFinite(options.atmosphere)) {
         atmosphere = Math.min(1.6, Math.max(0.5, options.atmosphere))
       }
@@ -1369,26 +1356,21 @@ export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: ()
       }
     },
     setPulse(read) { readPulse = read },
-    resize() {
-      if (disposed || lost) return
-      const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight)
-      const scale = Math.min(window.devicePixelRatio || 1, budget.resolution ?? Infinity, softwareResolutionCap, 1920 / width, 1080 / height)
-      const scaledWidth = Math.max(1, Math.round(width * scale))
-      const scaledHeight = Math.max(1, Math.round(height * scale))
-      if (canvas.width !== scaledWidth) canvas.width = scaledWidth
-      if (canvas.height !== scaledHeight) canvas.height = scaledHeight
-    },
+    resize,
     renderOnce: schedule,
     dispose() {
       if (disposed) return
       disposed = true
       cancelAnimationFrame(frame)
       frame = 0
+      setup.abort()
+      releaseEclipse()
       canvas.removeEventListener('webglcontextlost', onContextLost)
       gl.useProgram(null)
       gl.bindVertexArray(null)
       gl.deleteVertexArray(vao)
-      gl.deleteProgram(program)
+      if (original) gl.deleteProgram(original.program)
+      if (pair) gl.deleteProgram(pair.program)
     },
   }
 }

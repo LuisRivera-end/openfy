@@ -16,6 +16,7 @@ import {
 import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
 import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } from '../../shared/utils/kinetic'
 import {
+  DEFAULT_ECLIPSE_3D,
   DEFAULT_SCENES_COLOR_GRADE,
   SCENES_STUDIO_PRESETS,
   WEB_SCENES,
@@ -37,6 +38,7 @@ import {
   normalizeScenesMotionStyle,
   normalizeScenesTypography,
   normalizeWebScene,
+  supportsEclipse3D,
   type BigPictureSceneChoice,
   type BigPictureSceneMode,
   type ScenesAtmosphere,
@@ -103,6 +105,10 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const scenesMotionSpeed = ref<ScenesMotionSpeed>('normal')
   const scenesHudStyle = ref<ScenesHudStyle>('glass')
   const scenesHudInIdle = ref(true)
+  const scenesEclipse3D = ref(DEFAULT_ECLIPSE_3D)
+  const eclipseAvailable = computed(() => supportsEclipse3D(
+    bigPictureSceneMode.value, bigPictureSingleScene.value, scenesBlendMode.value, scenesBlendScene.value,
+  ))
   /** Crossfade/AutoMix scene arrangement, per device (`pair` | `diagonal` | `stacked`); unknown stored values fall back to pair. */
   const mixLayout = ref<MixArrangement>('pair')
   const transparency = ref<TransparencyMode>('default')
@@ -163,6 +169,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { scenesMotionStyle.value = normalizeScenesMotionStyle(localStorage.getItem('openfy-scenes-motion-style')) } catch {}
     try { scenesMotionSpeed.value = normalizeScenesMotionSpeed(localStorage.getItem('openfy-scenes-motion-speed')) } catch {}
     try { scenesHudStyle.value = normalizeScenesHudStyle(localStorage.getItem('openfy-scenes-hud-style')) } catch {}
+    try { scenesEclipse3D.value = localStorage.getItem('openfy-scenes-eclipse-3d') === 'on' } catch {}
     try { scenesHudInIdle.value = localStorage.getItem('openfy-scenes-hud-idle') !== 'off' } catch {}
     try { mixLayout.value = mixParseArrangement(localStorage.getItem('openfy-mix-layout')) } catch {}
     try { localStorage.removeItem('openfy-new-design') } catch {}
@@ -435,6 +442,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (normalized !== value) { scenesHudStyle.value = normalized; return }
     try { localStorage.setItem('openfy-scenes-hud-style', normalized) } catch {}
   }, { flush: 'sync' })
+  watch(scenesEclipse3D, value => { try { localStorage.setItem('openfy-scenes-eclipse-3d', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
   watch(scenesHudInIdle, value => { try { localStorage.setItem('openfy-scenes-hud-idle', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
 
   const scenesColorGrade = computed<ScenesColorGrade>(() => ({
@@ -504,6 +512,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenesCustomSecondary.value = DEFAULT_SCENES_COLOR_GRADE.customSecondary
     scenesHudStyle.value = 'glass'
     scenesHudInIdle.value = true
+    scenesEclipse3D.value = DEFAULT_ECLIPSE_3D
   }
   function setMixLayout(value: unknown) {
     mixLayout.value = mixParseArrangement(value)
@@ -597,6 +606,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenesMotionSpeed,
     scenesHudStyle,
     scenesHudInIdle,
+    scenesEclipse3D,
+    eclipseAvailable,
     scenesColorGrade,
     activeScenesStudioPreset,
     applyScenesStudioPreset,

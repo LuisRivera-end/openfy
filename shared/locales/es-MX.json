@@ -433,6 +433,8 @@
         "style": "Estilo"
       },
       "reset": "Restablecer",
+      "eclipse3D": "Eclipse en 3D",
+      "eclipse3DDesc": "Activa la cámara orbital y los anillos de partículas. Desactívalo para comparar con el eclipse original.",
       "presetsTitle": "Estilos de estudio",
       "presetsDesc": "Aplica una dirección visual completa con un toque o úsala como punto de partida.",
       "presets": {

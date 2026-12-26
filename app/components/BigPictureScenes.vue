@@ -68,6 +68,8 @@ const surface = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const stack = ref<HTMLElement>()
 const rendererType = ref<'webgl' | 'css'>('css')
+const eclipse3D = computed(() => appearance.eclipseAvailable && appearance.scenesEclipse3D)
+const eclipseState = ref<'original' | 'loading' | '3d' | 'fallback'>('original')
 const prefersReduced = ref(false)
 const hidden = ref(false)
 const sceneTransitioning = ref(false)
@@ -192,7 +194,7 @@ const paletteStyle = computed(() => ({
   '--scenes-vignette': cssRgb(colors.value.vignette),
 }))
 // The HUD is a sibling of the scene and shares its resolved artwork colors.
-defineExpose({ paletteStyle })
+defineExpose({ paletteStyle, eclipseState })
 const sceneStyle = computed(() => ({
   ...paletteStyle.value,
   '--scenes-box-ink': SCENES_BOX_INK,
@@ -202,7 +204,6 @@ const sceneStyle = computed(() => ({
 }))
 
 let renderer: ScenesRenderer | null = null
-let setup: AbortController | undefined
 let clockFrame = 0
 let observer: ResizeObserver | undefined
 let reducedQuery: MediaQueryList | undefined
@@ -429,6 +430,7 @@ function syncRenderer(sceneChanged: boolean, instant: boolean, paletteInstant = 
     speedScale: speedParams.value.timeScale,
     reactivity: speedParams.value.reactivity,
     scrimMode: scrimMode.value,
+    eclipse3D: eclipse3D.value,
   })
   renderer.setPalette(colors.value, paletteInstant || !animating.value)
   if (!hidden.value) renderer.renderOnce()
@@ -449,6 +451,7 @@ watch(
     resolvedAtmosphere,
     resolvedMotionSpeed,
     scrimMode,
+    eclipse3D,
   ],
   ([name, reducedNow, id], [previousName, reducedBefore, previousId]) => {
     const trackChanged = id !== previousId
@@ -470,6 +473,7 @@ function useFallback() {
   renderer?.dispose()
   renderer = null
   rendererType.value = 'css'
+  eclipseState.value = 'original'
 }
 
 onMounted(() => {
@@ -497,22 +501,18 @@ onMounted(() => {
   resize()
   restartClock()
   if (!canvas.value) return
-  setup = new AbortController()
-  const { signal } = setup
   const touch = matchMedia('(pointer: coarse)').matches
-  void createScenesRenderer(canvas.value, useFallback, {
+  renderer = createScenesRenderer(canvas.value, useFallback, {
     ...(preview.value ? { resolution: 1, maxFps: 24 } : touch ? PHONE_AMBIENT : {}),
-    signal,
     lyricScrim,
     onFirstFrame: () => { rendererType.value = 'webgl' },
-  }).then(instance => {
-    if (!instance) return
-    if (signal.aborted) return instance.dispose()
-    renderer = instance
-    if (!preview.value) renderer.setPulse(audioBands)
-    renderer.resize()
-    syncRenderer(true, true, true)
-  }).catch(useFallback)
+    onAwaitingOriginal: () => { rendererType.value = 'css' },
+    onEclipseChange: state => { eclipseState.value = state },
+  })
+  if (!renderer) return
+  if (!preview.value) renderer.setPulse(audioBands)
+  renderer.resize()
+  syncRenderer(true, true, true)
 })
 
 watch(stack, (element, previous) => {
@@ -522,7 +522,6 @@ watch(stack, (element, previous) => {
 }, { flush: 'post' })
 
 onBeforeUnmount(() => {
-  setup?.abort()
   clearTimeout(sceneShiftTimer)
   cancelAnimationFrame(clockFrame)
   observer?.disconnect()
@@ -543,6 +542,7 @@ onBeforeUnmount(() => {
     :data-section="section.index"
     :data-preview="preview || undefined"
     :data-renderer="rendererType"
+    :data-eclipse="eclipse3D ? eclipseState : undefined"
     :data-reduced-motion="reduced"
     :data-blend-mode="resolvedBlendMode"
     :data-blend-scene="resolvedBlendMode !== 'none' ? resolvedBlendScene : undefined"

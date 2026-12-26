@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Estudio de Escenas en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Estudio de Escenas y piloto de Eclipse en 3D en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 
@@ -114,6 +114,29 @@ Ajustes y el panel **Elegir escena** comparten `ScenesStudio.vue` y las mismas c
 En **Estilo › Reproductor superior**, **Liquid Glass** toma los colores de la escena y deja ver el fondo difuminado bajo un borde con reflejos. Un destello sigue la posición de la canción en la barra de progreso. Si «Efectos de transparencia» está desactivado o sigue a un sistema que pide reducirla, el cristal conserva los colores y reflejos sobre una base sólida. Para forzar la transparencia se puede elegir **Activados** en ese ajuste. **Flotante** deja el título y el artista en dos líneas directamente sobre la escena. **Mínimo** conserva esa superficie sin fondo ni borde, reduce la portada y reúne título y artista en una línea. La vista previa usa los mismos acabados. Sin letra sincronizada, el acabado se aplica a la información bajo la portada central.
 
 `BigPictureScenes.vue` utiliza el mismo motor WebGL2 en la vista previa y el reproductor. Mientras enlaza el programa, cuando falta WebGL2 o si se pierde su contexto, se muestran imágenes del propio motor con color y mezcla aproximados mediante CSS. Esta alternativa conserva la letra y los controles, pero los fondos son estáticos. El service worker precarga las 15 imágenes y la fuente de cartel. La vista previa y el renderizado por software limitan el dibujo a 24 fps.
+
+### Eclipse en 3D
+
+Para comparar las dos versiones en Web/PWA, selecciona **Eclipse Cósmico** y activa **Eclipse en 3D** en la pestaña Escenas. El interruptor aparece tanto en Ajustes como en **Elegir escena** cuando se combina Horizonte fijo con la capa Órbita en modo Luminosa. Puedes cambiar el color, el equilibrio, el reproductor superior o la tipografía y volver al original sin perder esos ajustes. Se guarda la preferencia local `openfy-scenes-eclipse-3d`. Empieza desactivada y se desactiva al restablecer el estudio. Fuera de esa combinación se usa el motor habitual.
+
+El módulo `app/lib/scenes-eclipse.ts` usa la cámara de perspectiva y las matrices de Three.js. Una línea de tiempo pausada de GSAP controla el recorrido de 56 segundos a partir del reloj de la escena. El mismo contexto WebGL2 dibuja el planeta y el mar con GLSL y luego hasta 16 000 partículas instanciadas. Los anillos y las partículas comparten plano y oclusión. La luz y las partículas reciben las bandas del analizador Web Audio existente. La letra y los controles se conservan en la interfaz, a resolución nativa.
+
+El reproductor solicita el módulo al activar el piloto. El service worker puede precargar sus archivos junto al resto de JavaScript. El primer dibujo elige qué programa compilar. La cámara 3D puede iniciarse aunque siga compilándose el programa de las nueve escenas. Cuando este último aún no está disponible, la mezcla fija de Horizonte y Órbita compila solo esos dos fondos al volver al original. Si falla la carga o el enlace del programa 3D se intenta la mezcla original. Si falta WebGL2 se mantiene la imagen estática. La pausa, la pestaña oculta y el movimiento reducido detienen el movimiento de cámara.
+
+El límite de dibujo se mantiene en 60 fps para escritorio, 30 para la web táctil y 24 para la vista previa o el renderizado por software. En 3D, si más del 20 % de los intervalos de una ventana de 1,5 segundos supera 1,42 veces el intervalo objetivo, se reduce la escala del fondo por pasos de 12,5 puntos porcentuales hasta el 62,5 % de la escala inicial. Tras cuatro ventanas estables con menos del 4 % de intervalos tardíos recupera un paso.
+
+Con el Node privado, `node scripts/bench-eclipse.mjs` compara ambas versiones en Chromium a 1920 × 1080. Añade `--software` para probar SwiftShader. El informe en `output/eclipse/{gpu,software}/result.json` registra el adaptador, el tamaño real del búfer, los intervalos de dibujo y los tiempos de GPU cuando el navegador los expone. Se alternan tres muestras de ocho segundos por versión con dos segundos de calentamiento y entradas sintéticas de graves, medios y agudos. Los tiempos de inicio corresponden al programa gráfico con el JavaScript ya cargado. Los fps cuentan dibujos enviados por la escena. La presentación del navegador, el reproductor completo y los teléfonos físicos requieren mediciones aparte.
+
+En la prueba del 25 de diciembre de 2026 con Chromium 158, ANGLE D3D11 y una RTX 4060 Ti, el búfer se mantuvo en 1920 × 1080 durante las seis tomas.
+
+| Versión | Dibujos por segundo | Intervalo p95 | Tiempo mediano de GPU por dibujo |
+| --- | ---: | ---: | ---: |
+| Mezcla original de Horizonte y Órbita optimizada para esos dos fondos | 59,88 | 18,1 ms | 0,69 ms |
+| Eclipse en 3D | 59,87 | 18,0 ms | 0,32 ms |
+
+En la ejecución por software con SwiftShader, el original dio 2,42 dibujos por segundo a 1056 × 594. El piloto dio 10,10 y ajustó el búfer entre 924 × 520 y 660 × 371. En esa ejecución ninguna versión alcanzó el límite de 24. Los tamaños distintos impiden comparar el coste a igualdad de resolución. Falta medir en una GPU integrada y en móviles físicos.
+
+### Verificación del estudio
 
 Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen selección, persistencia, vista previa, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
 

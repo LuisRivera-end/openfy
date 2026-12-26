@@ -433,6 +433,8 @@
         "style": "Style"
       },
       "reset": "Reset",
+      "eclipse3D": "3D eclipse",
+      "eclipse3DDesc": "Enable the orbiting camera and particle rings. Turn it off to compare with the original eclipse.",
       "presetsTitle": "Studio looks",
       "presetsDesc": "Apply a complete visual direction in one tap or use it as a starting point.",
       "presets": {
