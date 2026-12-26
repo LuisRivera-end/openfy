@@ -274,10 +274,6 @@ struct PlayerRemoteStatusPill: View {
                 .accessibilityIdentifier("openfy.player.continueHere")
             }
         }
-        .onDisappear {
-            handoffTask?.cancel()
-            handoffTask = nil
-        }
     }
 
     private func startContinueHere() {

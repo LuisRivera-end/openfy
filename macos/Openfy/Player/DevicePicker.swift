@@ -131,10 +131,7 @@ struct DevicePicker: View {
         .frame(width: 312)
         .background(colors.style == .glass ? colors.glassSolid : colors.surface)
         .foregroundStyle(colors.text)
-        .onDisappear {
-            handoffTask?.cancel()
-            handoffTask = nil
-        }
+        // Closing the popover must not abandon a handoff that the other device may already have accepted.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("openfy.devicePicker.popover")
     }
