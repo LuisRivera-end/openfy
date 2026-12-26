@@ -57,7 +57,10 @@ try {
     $task=if($Debug) { ':app:assembleDebug' } else { ':app:assembleRelease' }
     $tasks=@(); if(-not $SkipTests) { $tasks+=@(':app:testDebugUnitTest',':app:lintDebug') }; $tasks+=$task
     $arguments=@('-p',(Join-Path $projectRoot 'android'))+$tasks+@("-PopenfyBuild=$BuildNumber","-PopenfyOutput=$work",'--console','plain')
-    & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ }
+    # Windows PowerShell 5.1 makes any redirected stderr line (Cargo progress) terminating under Stop; the exit code decides.
+    $previousPreference=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try { & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ } }
+    finally { $ErrorActionPreference=$previousPreference }
     if($LASTEXITCODE -ne 0) { throw 'Falló la compilación Android. Consulta build.log.' }
     $apk=Get-ChildItem -LiteralPath (Join-Path $work "app\outputs\apk\$variant") -Filter '*.apk' | Select-Object -First 1
     if(-not $apk) { throw 'No se generó un APK.' }
