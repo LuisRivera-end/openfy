@@ -29,19 +29,24 @@ enum DevicePickerLogic {
         }
     }
 
-    static func statusText(for peer: LinkPeer, isTarget: Bool, remoteTrackTitle: String?) -> String {
+    static func statusText(
+        for peer: LinkPeer,
+        isTarget: Bool,
+        remoteTrackTitle: String?,
+        locale: Locale = Locale(identifier: "es")
+    ) -> String {
         switch peer.status {
         case .online:
             if isTarget, let title = remoteTrackTitle, !title.isEmpty {
-                return "Sonando · \(title)"
+                return PlayerText.format("Sonando · %@", locale: locale, title)
             }
-            return peer.canControl ? "Conectado" : "Solo sincronización"
+            return PlayerText.localized(peer.canControl ? "Conectado" : "Solo sincronización", locale: locale)
         case .connecting:
-            return "Conectando…"
+            return PlayerText.localized("Conectando…", locale: locale)
         case .suspended:
-            return "En pausa en segundo plano"
+            return PlayerText.localized("En pausa en segundo plano", locale: locale)
         case .offline:
-            return "Sin conexión"
+            return PlayerText.localized("Sin conexión", locale: locale)
         }
     }
 
@@ -53,24 +58,27 @@ enum DevicePickerLogic {
         peer.canControl
     }
 
-    static func failureMessage(for error: Error) -> String {
+    static func failureMessage(for error: Error, locale: Locale = Locale(identifier: "es")) -> String {
+        let key: String
         if let linkFailure = error as? LinkFailure {
             switch linkFailure {
             case .suspended:
-                return "Abre Openfy en el otro equipo para continuar."
+                key = "Abre Openfy en el otro equipo para continuar."
             case .unavailable:
-                return "No se pudo conectar con el otro equipo."
+                key = "No se pudo conectar con el otro equipo."
             case .rejected:
-                return "El otro equipo rechazó la solicitud."
+                key = "El otro equipo rechazó la solicitud."
             case .staleQueue:
-                return "La cola cambió en el otro equipo. Inténtalo de nuevo."
+                key = "La cola cambió en el otro equipo. Inténtalo de nuevo."
             case .fileOnOtherDevice:
-                return "Ese archivo local solo está en el otro equipo."
+                key = "Ese archivo local solo está en el otro equipo."
             case .invalid, .limit:
-                return "No se pudo completar el cambio de equipo."
+                key = "No se pudo completar el cambio de equipo."
             }
+        } else {
+            key = "No se pudo completar el cambio de equipo."
         }
-        return "No se pudo completar el cambio de equipo."
+        return PlayerText.localized(key, locale: locale)
     }
 }
 
@@ -82,6 +90,7 @@ struct DevicePicker: View {
     private let onDismiss: () -> Void
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @State private var busyPeerId: String?
     @State private var handoffError: String?
     @State private var retryAction: (() -> Void)?
@@ -146,7 +155,7 @@ struct DevicePicker: View {
 
             Spacer(minLength: 0)
 
-            Text("Openfy Link")
+            Text(verbatim: "Openfy Link")
                 .openfyFont(.labelSmall)
                 .fontWeight(.semibold)
                 .foregroundStyle(colors.accentText)
@@ -160,6 +169,8 @@ struct DevicePicker: View {
         let isLocalSelected = activePeer == nil
         let isBusy = busyPeerId == "local"
         let shape = RoundedRectangle(cornerRadius: colors.radii.row, style: .continuous)
+        let macName = PlatformActions.deviceName
+        let localLabel = PlayerText.format("Esta Mac, %@", locale: locale, macName)
 
         return HStack(spacing: Theme.Spacing.sm) {
             Button {
@@ -179,7 +190,7 @@ struct DevicePicker: View {
                             .openfyFont(.labelLarge)
                             .foregroundStyle(isLocalSelected ? colors.accentText : colors.text)
                             .lineLimit(1)
-                        Text(PlatformActions.deviceName)
+                        Text(verbatim: macName)
                             .openfyFont(.bodySmall)
                             .foregroundStyle(colors.secondaryForeground)
                             .lineLimit(1)
@@ -189,7 +200,7 @@ struct DevicePicker: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Esta Mac, \(PlatformActions.deviceName)")
+            .accessibilityLabel(Text(verbatim: localLabel))
             .accessibilityAddTraits(isLocalSelected ? .isSelected : [])
 
             if isLocalSelected {
@@ -198,6 +209,7 @@ struct DevicePicker: View {
                     .foregroundStyle(colors.accentText)
                     .accessibilityHidden(true)
             } else if let activePeer {
+                let switchLabel = PlayerText.format("Cambiar aquí desde %@", locale: locale, activePeer.name)
                 Button {
                     runHandoff(busyId: "local") {
                         try await link.continueHere(from: activePeer)
@@ -220,7 +232,7 @@ struct DevicePicker: View {
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .disabled(busyPeerId != nil)
-                .accessibilityLabel("Cambiar aquí desde \(activePeer.name)")
+                .accessibilityLabel(Text(verbatim: switchLabel))
                 .accessibilityIdentifier("openfy.devicePicker.continueHere")
             }
         }
@@ -238,7 +250,12 @@ struct DevicePicker: View {
         let shape = RoundedRectangle(cornerRadius: colors.radii.row, style: .continuous)
         let isBusy = busyPeerId == peer.id
         let remoteTitle = isTarget ? intent.state.track?.title : nil
-        let status = DevicePickerLogic.statusText(for: peer, isTarget: isTarget, remoteTrackTitle: remoteTitle)
+        let status = DevicePickerLogic.statusText(
+            for: peer,
+            isTarget: isTarget,
+            remoteTrackTitle: remoteTitle,
+            locale: locale
+        )
 
         return HStack(spacing: Theme.Spacing.sm) {
             Button {
@@ -258,14 +275,14 @@ struct DevicePicker: View {
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(peer.name)
+                        Text(verbatim: peer.name)
                             .openfyFont(.labelLarge)
                             .foregroundStyle(
                                 isTarget ? colors.accentText
                                     : (peer.canControl ? colors.text : colors.secondaryForeground)
                             )
                             .lineLimit(1)
-                        Text(status)
+                        Text(verbatim: status)
                             .openfyFont(.bodySmall)
                             .foregroundStyle(isTarget ? colors.accentText.opacity(0.88) : colors.secondaryForeground)
                             .lineLimit(1)
@@ -276,7 +293,7 @@ struct DevicePicker: View {
             }
             .buttonStyle(.plain)
             .disabled(!peer.canControl || busyPeerId != nil)
-            .accessibilityLabel("\(peer.name), \(status)")
+            .accessibilityLabel(Text(verbatim: "\(peer.name), \(status)"))
             .accessibilityAddTraits(isTarget ? .isSelected : [])
 
             if isTarget {
@@ -285,6 +302,7 @@ struct DevicePicker: View {
                     .foregroundStyle(colors.accentText)
                     .accessibilityHidden(true)
             } else if peer.canControl && link.target == nil {
+                let sendLabel = PlayerText.format("Reproducir en %@", locale: locale, peer.name)
                 Button {
                     runHandoff(busyId: peer.id) {
                         try await link.play(on: peer)
@@ -307,8 +325,8 @@ struct DevicePicker: View {
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .disabled(busyPeerId != nil)
-                .help("Reproducir en \(peer.name)")
-                .accessibilityLabel("Reproducir en \(peer.name)")
+                .help(sendLabel)
+                .accessibilityLabel(Text(verbatim: sendLabel))
             }
         }
         .padding(.horizontal, 10)
@@ -354,7 +372,7 @@ struct DevicePicker: View {
                 .font(.system(size: 13))
                 .foregroundStyle(colors.danger)
                 .accessibilityHidden(true)
-            Text(message)
+            Text(verbatim: message)
                 .openfyFont(.bodySmall)
                 .foregroundStyle(colors.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -400,6 +418,7 @@ struct DevicePicker: View {
         handoffTask?.cancel()
         handoffError = nil
         busyPeerId = busyId
+        let currentLocale = locale
         retryAction = {
             runHandoff(busyId: busyId, operation: operation)
         }
@@ -417,7 +436,7 @@ struct DevicePicker: View {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                handoffError = DevicePickerLogic.failureMessage(for: error)
+                handoffError = DevicePickerLogic.failureMessage(for: error, locale: currentLocale)
             }
         }
     }
