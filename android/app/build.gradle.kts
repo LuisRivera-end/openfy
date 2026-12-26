@@ -36,6 +36,9 @@ val metadata = groovy.json.JsonSlurper().parseText(providers.fileContents(
 val releaseStage = if (metadata["openfyStage"] == "pre-release") "pre-release" else ""
 val releaseChannel = if (metadata["openfyChannel"] == "beta") "beta" else "stable"
 
+// Before android {}: getDefaultProguardFile resolves its path from the build directory right away.
+providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
+
 android {
     namespace = "app.openfy.android"
     compileSdk = 37
@@ -73,7 +76,6 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { resources.excludes += listOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/INDEX.LIST") }
     testOptions { unitTests.isReturnDefaultValues = true }
-    providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
     sourceSets["test"].resources.directories.add("../../shared/locales")
