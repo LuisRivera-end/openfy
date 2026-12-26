@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con variantes propias y 3D opcional en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con variantes propias y fondos 3D renovados en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 
@@ -138,9 +138,14 @@ Activa **Escenas en 3D** bajo la vista previa en Ajustes o en la pestaña **Esce
 
 El módulo `app/lib/scenes-3d/stage.ts` se carga al activar el 3D y usa el contexto WebGL2 y el reloj de `scenes-gl.ts`. El service worker puede precargar los archivos de JavaScript. Three.js calcula las cámaras de perspectiva y las matrices. Las líneas de tiempo pausadas de GSAP se evalúan con el reloj de la escena. El analizador Web Audio existente aporta graves, medios y agudos. La cámara y el fondo dejan de avanzar en pausa, con la pestaña oculta o con movimiento reducido. La letra y los controles conservan su resolución.
 
-- Aurora, Nebulosa y Cáusticas usan los materiales GLSL de `sky.ts`. Nebulosa avanza por nueve capas de gas y estrellas instanciadas. Una textura RG de 512 × 512 comparte el ruido entre capas y fotogramas. Cáusticas añade burbujas.
-- Relieve, Contornos y Terciopelo usan superficies de malla con desplazamiento e iluminación en `surfaces.ts`. Prisma calcula las intersecciones del cristal y la dispersión de color en `crystal.ts`.
-- Horizonte y Órbita comparten `scenes-eclipse.ts`. La variante Eclipse Cósmico de Horizonte dibuja los anillos, el planeta y el mar con una cámara común.
+- **Aurora** proyecta tres cortinas de luz a distintas distancias. La cámara se desplaza entre dos orillas de bosque y mira hacia tres cordilleras. La superficie del agua refleja las mismas cortinas y montañas con una dirección que cambia con el oleaje.
+- **Nebulosa** atraviesa seis planos de gas y polvo alrededor de un cúmulo estelar. Cada plano filtra la luz de los siguientes. Los planos comparten una textura RG de 512 × 512. Las estrellas avanzan con una velocidad propia y constante. La música modula el brillo sin desplazar de golpe las estrellas. Aurora y Nebulosa están en `sky.ts`.
+- **Prisma** calcula el recorrido de la luz por un cristal de 32 caras con dispersión por canal, reflexión interna y bordes iluminados en `crystal.ts`. Once fragmentos giran alrededor del cristal y pueden pasar por delante o por detrás. Los destellos se dibujan por instancias sobre un suelo reflectante.
+- **Cáusticas** proyecta luz sobre el fondo del mar en `underwater.ts`. Dos bancos de peces a distintas profundidades se dibujan en una llamada instanciada. El movimiento de la cola se calcula en los vértices. Las burbujas se añaden después.
+- **Relieve**, **Contornos** y **Terciopelo** usan mallas en `surfaces.ts`. La niebla sigue los valles, los pulsos recorren las curvas de nivel y el reflejo del tejido cambia según la orientación de sus fibras. El detalle de la trama disminuye al alejarse para limitar el parpadeo.
+- **Horizonte** y **Órbita** comparten `scenes-eclipse.ts`. Horizonte anima la corona solar, el relieve del lado en sombra, los cabos costeros y el reflejo del eclipse. En Órbita una segunda luna recorre el plano de los anillos. La variante Eclipse Cósmico de Horizonte conserva su composición original en 3D.
+
+La referencia visual de Aurora son las [cortinas polares de la NASA](https://science.nasa.gov/earth/earth-observatory/cruising-past-the-aurora-borealis-147984/). Para Nebulosa se tomó como referencia el [recorrido por nubes de polvo de Carina](https://science.nasa.gov/missions/webb/new-visualization-from-nasas-webb-telescope-explores-cosmic-cliffs/). Prisma usa una aproximación de [dispersión y reflexión interna](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). El motor genera las imágenes localmente sin descargar texturas ni vídeos.
 
 El fondo individual se dibuja directamente. Las variantes que usan dos capas las componen en la GPU. En una transición de 1,2 segundos se reutiliza una captura del último fotograma para evitar animar dos composiciones simultáneas. El motor conserva hasta cuatro escenas recientes y descarta las selecciones que terminan de cargar fuera de orden. Si falla la carga del 3D se intenta el motor original, que compila las capas visibles y conserva hasta cuatro programas. Si falta WebGL2 o se pierde su contexto, se muestra la alternativa estática. Las miniaturas con prefijo `3d-` corresponden a los fondos y estilos en 3D.
 
@@ -152,28 +157,28 @@ Con el Node privado, `node scripts/bench-eclipse.mjs --all` compara las dos vers
 
 El informe `result.json` registra el adaptador, los tamaños reales del búfer, los intervalos de dibujo y, si el navegador lo permite, el tiempo de GPU de uno de cada cinco dibujos. Se usan bandas de audio sintéticas. El inicio se mide con el JavaScript ya cargado. Las cifras corresponden a dibujos enviados por el motor. La presentación del navegador, el reproductor completo y los teléfonos físicos requieren mediciones aparte.
 
-El 25 de diciembre de 2026 se midieron las 14 configuraciones en Chromium 158 con una NVIDIA GeForce RTX 4060 Ti y ANGLE D3D11. El búfer se mantuvo en 1920 × 1080 en las 28 tomas. Cada columna de GPU indica la mediana de milisegundos por dibujo. Son muestras breves en una GPU dedicada. Falta medir en gráficos integrados y teléfonos físicos.
+El 25 de diciembre de 2026 se midieron las 14 configuraciones en Chromium 158 con una NVIDIA GeForce RTX 4060 Ti y ANGLE D3D11. Los búferes se mantuvieron en 1920 × 1080 al repetir el recorrido antes y después del rediseño. La referencia anterior en 3D corresponde al commit `258d438e`. Las columnas de GPU indican la mediana de milisegundos por dibujo. Son muestras breves en una GPU dedicada. Falta medir en gráficos integrados y teléfonos físicos.
 
-| Fondo o estilo | fps originales | fps en 3D | GPU original (ms) | GPU en 3D (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| Aurora | 59,74 | 59,75 | 0,68 | 0,50 |
-| Relieve | 59,74 | 59,73 | 1,30 | 0,35 |
-| Contornos | 59,75 | 59,76 | 0,55 | 0,18 |
-| Nebulosa | 60,00 | 59,74 | 0,79 | 0,52 |
-| Prisma | 59,75 | 59,74 | 0,47 | 0,45 |
-| Horizonte | 59,76 | 59,75 | 0,38 | 0,29 |
-| Cáusticas | 59,73 | 59,74 | 0,31 | 0,20 |
-| Órbita | 59,74 | 59,77 | 0,48 | 0,18 |
-| Terciopelo | 59,73 | 59,77 | 0,39 | 0,12 |
-| Eclipse Cósmico | 59,76 | 59,75 | 0,70 | 0,32 |
-| Océano Cristal | 59,75 | 59,74 | 0,90 | 0,73 |
-| Cine Noir | 59,75 | 59,76 | 0,84 | 0,33 |
-| Neón Líquido | 59,75 | 59,77 | 1,18 | 0,99 |
-| Plata Minimal | 59,76 | 59,75 | 1,30 | 0,35 |
+| Fondo o variante | fps 2D | fps 3D anterior | fps 3D nuevo | GPU 2D (ms) | GPU 3D anterior (ms) | GPU 3D nuevo (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Aurora | 59,76 | 59,75 | 60,00 | 0,68 | 0,50 | 0,85 |
+| Relieve | 59,76 | 59,76 | 59,76 | 1,30 | 0,35 | 0,73 |
+| Contornos | 59,75 | 59,74 | 59,99 | 0,55 | 0,18 | 0,21 |
+| Nebulosa | 59,76 | 59,74 | 59,99 | 0,78 | 0,52 | 0,72 |
+| Prisma | 59,76 | 59,99 | 59,78 | 0,47 | 0,45 | 0,44 |
+| Horizonte | 59,99 | 59,76 | 59,76 | 0,38 | 0,29 | 0,65 |
+| Cáusticas | 59,75 | 60,00 | 60,00 | 0,31 | 0,20 | 0,49 |
+| Órbita | 59,76 | 59,76 | 59,76 | 0,48 | 0,18 | 0,26 |
+| Terciopelo | 59,75 | 60,03 | 59,75 | 0,39 | 0,12 | 0,16 |
+| Eclipse Cósmico | 60,01 | 60,00 | 60,00 | 0,70 | 0,32 | 0,32 |
+| Océano Cristal | 59,74 | 59,99 | 59,75 | 0,90 | 0,73 | 1,37 |
+| Cine Noir | 59,73 | 60,02 | 59,76 | 0,83 | 0,33 | 0,39 |
+| Neón Líquido | 59,74 | 59,76 | 59,76 | 1,18 | 0,98 | 1,18 |
+| Plata Minimal | 59,75 | 59,75 | 59,74 | 1,30 | 0,35 | 0,73 |
 
 ### Verificación del estudio
 
-Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
+Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen comparación de color entre las imágenes 2D y 3D de Aurora, Nebulosa, Prisma y Cáusticas, avance y pausa de sus fondos, submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
 
 El estudio de nueve fondos está en evaluación web por decisión de producto. Windows, Android e iOS mantienen el contrato de tres escenas de `tests/fixtures/kinetic-lyrics-contract.json`. El seguimiento está en [Paridad entre plataformas](platform-parity.md#diferencias-pendientes).
 

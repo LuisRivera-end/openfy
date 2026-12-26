@@ -13,9 +13,10 @@ export type Subject = WebSceneName | 'eclipse'
 type Landscape = Exclude<Subject, 'horizon' | 'orbit' | 'eclipse'>
 type Shot = {
   sky: string
+  shoal?: [string, string]
   surface?: string
   material?: string
-  particles?: 'stars' | 'bubbles'
+  particles?: 'stars' | 'bubbles' | 'glints'
   cloudTexture?: (gl: WebGL2RenderingContext) => WebGLTexture | null
 }
 
@@ -26,8 +27,11 @@ async function source(name: Landscape): Promise<Shot> {
       const { nebula, cloudTexture } = await import('./sky')
       return { sky: nebula, cloudTexture, particles: 'stars' }
     }
-    case 'caustics': return { sky: (await import('./sky')).caustics, particles: 'bubbles' }
-    case 'prism': return { sky: (await import('./crystal')).prism }
+    case 'caustics': {
+      const { caustics, shoalVertex, shoalFragment } = await import('./underwater')
+      return { sky: caustics, particles: 'bubbles', shoal: [COMMON + shoalVertex, shoalFragment] }
+    }
+    case 'prism': return { sky: (await import('./crystal')).prism, particles: 'glints' }
     default: {
       const s = await import('./surfaces')
       if (name === 'relief') return { sky: s.terrainSky, surface: s.terrain, material: s.terrainMaterial }
@@ -115,12 +119,23 @@ void main(){
   float bright=sin(3.14159*rise)*(.2+.77*k);
   tint=vec4(mix(primary,vec3(.89,1.,1.),k),bright);
   float size=(2.+pow(k,9.)*24.)/(.54+seed.z*1.55);
+#elif defined(GLINTS)
+  // Orbiting motes pick up narrow highlights as they cross the beam.
+  float a=seed.x*6.283185+time*(.12+.08*seed.z);
+  float r=1.12+seed.z*1.61;
+  point=vec3(cos(a)*r,.74*sin(a)+.34*cos(a)+(seed.y-.5)*1.38,sin(a)*1.31);
+  float glitter=pow(.5+.5*cos(id+time*(.82+seed.z)),7.);
+  float arc=smoothstep(-.74,.34,point.z);
+  float hot=exp(-abs(point.y+.20*point.x)*4.2);
+  tint=vec4(mix(mix(primary,secondary,seed.x),vec3(.74,.94,1.),.57),arc*(.12+glitter+.92*hot)*(.59+music.z*.73));
+  float size=1.4+pow(k,6.)*(6.4+24.*glitter);
 #else
-  float z=fract(seed.z-time*(.012+.008*music.x));
-  point=vec3((seed.xy-.5)*vec2(18.,12.),4.6-17.*z);
-  float bright=(.5+.5*sin(id+time*1.36))*(.87+music.z*.91);
-  tint=vec4(mix(vec3(.66,.83,1.),vec3(1.,.83,.66),seed.x),smoothstep(.01,.14,z)*(1.-smoothstep(.66,1.,z))*(.33+bright));
-  float size=(1.36+5.84*pow(k,7.))/(.46+z*1.6);
+  // Speed is constant per star. A change in bass must not relocate the star field.
+  float z=fract(seed.z-time*(.017+.012*k));
+  point=vec3((seed.xy-.5)*vec2(14.,10.),5.8-18.*z);
+  float bright=(.56+.44*sin(id+time*1.36))*(.88+music.z*.91);
+  tint=vec4(mix(vec3(.66,.83,1.),vec3(1.,.83,.66),seed.x),smoothstep(.104,.21,z)*(1.-smoothstep(.71,1.,z))*(.5+bright));
+  float size=(1.67+13.8*pow(k,15.))/(.5+z*1.4);
 #endif
   gl_Position=vp*vec4(point,1.);
   vec2 coord=.5+.5*gl_Position.xy/gl_Position.w;
@@ -141,8 +156,10 @@ void main(){
   float d=length(q);
 #ifdef BUBBLES
   float alpha=exp(-abs(d-.82)*18.)*(.58-.51*q.y)+.6*exp(-length(q+vec2(.25,.58))*8.)+.072*max(.0,1.-d);
+#elif defined(GLINTS)
+  float alpha=1.23*exp(-d*d*37.)+.19*exp(-d*d*4.)+.73*exp(-min(abs(q.x),abs(q.y))*26.-d*2.6);
 #else
-  float alpha=exp(-d*d*6.4);
+  float alpha=exp(-d*d*13.)+.16*exp(-d*d*3.8);
 #endif
   fragColor=vec4(tint.rgb*tint.a*alpha,0.);
 }
@@ -157,8 +174,9 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
   if (signal.aborted) return null
   const stages: [string, string][] = [[SCENES_VERTEX, FRAGMENT + shot.sky + SKY_MAIN]]
   if (shot.surface && shot.material) stages.push([COMMON + shot.surface + STRIP_MAIN, FRAGMENT + shot.material + MATERIAL_MAIN])
+  if (shot.shoal) stages.push(shot.shoal)
   if (shot.particles) {
-    const define = shot.particles === 'bubbles' ? '#define BUBBLES\n' : ''
+    const define = '#define ' + shot.particles.toUpperCase() + '\n'
     stages.push([COMMON + define + PARTICLES, '#version 300 es\n' + define + SPARK])
   }
   const programs = await Promise.all(stages.map(([v, f]) => linkSceneProgram(gl, v, f, signal).catch(() => null)))
@@ -181,6 +199,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
     }
   })
   const terrain = name === 'relief' || name === 'contours'
+  const pointDensity = shot.particles ? { stars: 1, glints: .19, bubbles: .064 }[shot.particles] : 0
   const camera = new PerspectiveCamera(terrain ? 46 : 45, 1, .08, 80)
   const vp = new Matrix4(), inverse = new Matrix4()
   const pose = { x: -.43, lift: .05, dolly: 0, roll: -.014 }
@@ -194,13 +213,42 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
       track.render(phase % track.duration(), true)
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight
       const focus = mode === 2 ? .50 : mode === 1 ? .72 : .685
-      const focalY = name === 'prism' ? (mode === 2 ? .65 : .54) : .60
-      const x = pose.x * (terrain ? .75 : 1)
-      const y = terrain ? (name === 'relief' ? 1.55 : 1.32) : 0
-      camera.position.set(x, y + pose.lift, (5 + pose.dolly) * (name === 'prism' ? Math.max(1, h/w) : 1))
-      camera.lookAt(0, terrain ? (name === 'relief' ? .73 : .29) : 0, 0)
-      camera.rotateZ(terrain ? pose.roll * .27 : pose.roll)
-      camera.setViewOffset(w, h, name === 'prism' ? (.5-focus)*w : 0, name === 'prism' ? (focalY-.5)*h : 0, w, h)
+      const lowerThird = mode === 2
+      const focalY = name === 'prism' ? (lowerThird ? .65 : .54) : lowerThird ? .66 : .57
+      const z = 5 + pose.dolly
+      let shiftX = 0, shiftY = 0, roll = pose.roll
+      switch (name) {
+        case 'aurora':
+          camera.position.set(pose.x * 1.6, .60 + pose.lift * .44, z)
+          camera.lookAt(0, camera.position.y, -16)
+          shiftY = -.17
+          roll = 0
+          break
+        case 'nebula':
+          camera.position.set(pose.x * 1.85, pose.lift * 2, 5 + pose.dolly * 2.1)
+          camera.lookAt(0, 0, -3)
+          shiftX = .5 - focus
+          shiftY = focalY - .5
+          roll *= 2.8
+          break
+        case 'prism':
+          camera.position.set(pose.x * 1.44, pose.lift, z * Math.max(1, h / w))
+          camera.lookAt(0, 0, 0)
+          shiftX = .5 - focus
+          shiftY = focalY - .5
+          break
+        case 'relief':
+        case 'contours':
+          camera.position.set(pose.x * .75, (name === 'relief' ? 1.55 : 1.32) + pose.lift, z)
+          camera.lookAt(0, name === 'relief' ? .73 : .29, 0)
+          roll *= .27
+          break
+        default:
+          camera.position.set(pose.x, pose.lift, z)
+          camera.lookAt(0, 0, 0)
+      }
+      camera.rotateZ(roll)
+      camera.setViewOffset(w, h, shiftX * w, shiftY * h, w, h)
       camera.updateMatrixWorld()
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       inverse.copy(vp).invert()
@@ -216,7 +264,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
         gl.uniformMatrix4fv(u.inverse, false, inverse.elements)
         gl.uniform3f(u.eye, camera.position.x, camera.position.y, camera.position.z)
         gl.uniform2f(u.res, w, h)
-        gl.uniform2f(u.focus, focus, focalY)
+        gl.uniform2f(u.focus, focus, name === 'prism' || name === 'nebula' ? focalY : .60)
         gl.uniform3fv(u.primary, colors.primary)
         gl.uniform3fv(u.secondary, colors.secondary)
         gl.uniform3fv(u.deep, colors.deep)
@@ -226,7 +274,12 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
         gl.uniform1f(u.exposure, exposure)
         gl.uniform1f(u.time, phase)
         if (index === 0) gl.drawArrays(gl.TRIANGLES, 0, 3)
-        else if (shot.surface) {
+        else if (shot.shoal && index === 1) {
+          gl.enable(gl.BLEND)
+          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 24, 108)
+          gl.disable(gl.BLEND)
+        } else if (shot.surface) {
           const cols = Math.max(80, Math.min(320, Math.round(w / 5)))
           const rows = Math.max(56, Math.min(176, Math.round(h / 5)))
           gl.uniform2f(u.grid, cols, rows)
@@ -235,7 +288,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
           const count = Math.min(12500, Math.max(600, w*h/130))
           gl.enable(gl.BLEND)
           gl.blendFunc(gl.ONE, gl.ONE)
-          gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.round(shot.particles === 'stars' ? count : count*.064))
+          gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.round(count * pointDensity))
           gl.disable(gl.BLEND)
         }
       }

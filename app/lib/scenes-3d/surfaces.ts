@@ -26,7 +26,17 @@ vec3 shade(vec3 ray,vec2 uv){
   c+=mix(primary,vec3(1.,.59,.33),.56)*exp(-sun*3.7)*1.65;
   c+=vec3(1.,.83,.52)*(1.-smoothstep(.077,.079,sun))*(2.+music.w*.44);
   c+=vec3(.81,.56,.48)*pow(mist,4.)*exp(-abs(p.y+.015)*7.)*2.;
-  c+=skyStars(ray.xy,1.3)*smoothstep(.67,1.,uv.y)*.26;
+  // Thin backlit cirrus, with a long glint immediately above the pass.
+  vec2 sky=vec2(ray.x*4.9+time*.029,ray.y*26.6);
+  float cirrus=fbm4(sky+mist*1.35);
+  float blow=fbm2(sky*2.3+cirrus);
+  float band=exp(-abs(p.y+.042+.063*mist)*8.7);
+  vec3 gold=mix(primary,vec3(1.,.64,.28),.67);
+  c*=.87+.13*smoothstep(.0,.47,mist);
+  c+=gold*pow(cirrus,3.)*band*1.12;
+  c=mix(c,gold*(.23+.88*blow),smoothstep(.51,.84,cirrus+.25*blow)*band*.74);
+  c+=gold*exp(-abs(p.y+.059)*145.-abs(p.x)*3.8)*.42;
+  c+=skyStars(ray.xy,1.3)*smoothstep(.67,1.,uv.y)*.36;
   return c;
 }
 `
@@ -46,7 +56,14 @@ vec3 material(vec3 p,vec3 n,vec2 grid){
   rock+=mix(primary,vec3(.95,.82,1.),.76)*snow*(.12+sun*1.32);
   float facing=exp(-abs(grid.x-focus.x)*4.);
   vec3 fog=mix(secondary,primary,depth*.97)*(.19+depth*.82)+rim*(.19+depth)*facing;
-  return (mix(rock,fog,haze)+fog*facing*.28*valley)*(.34+.66*smoothstep(1.3,5.4,eye.z-p.z));
+  vec2 wind=p.xz*vec2(.94,.61)+vec2(time*.063,-time*.021);
+  float cloud=fbm3(wind+.33*crag);
+  float fill=smoothstep(.14,.61,cloud)*exp(-abs(p.y-.43*cloud)*5.);
+  fog+=mix(rim,vec3(1.,.69,.51),.52)*fill*(.38+.47*facing);
+  vec2 sky=grid-vec2(focus.x-.132,.718);
+  float shafts=fbm3(vec2(atan(sky.x,abs(sky.y))*8.,time*.043));
+  vec3 light=rim*(.22+.39*depth)*pow(shafts,3.)*exp(-length(sky)*3.);
+  return (mix(rock,fog,haze)+fog*facing*.28*valley+light+fog*fill*.5)*(.34+.66*smoothstep(1.3,5.4,eye.z-p.z));
 }
 `
 
@@ -67,7 +84,21 @@ export const contourSky = `
 vec3 shade(vec3 ray,vec2 uv){
   vec2 p=(uv-focus)*vec2(res.x/res.y,1.);
   float halo=exp(-length(p*vec2(.9,2.8))*3.);
-  return deep*.81 + primary*.21*halo + secondary*.16*exp(-abs(uv.y-.55)*7.)+skyStars(ray.xy,1.3)*.31;
+  vec3 col=deep*.63+primary*.16*halo+secondary*.16*exp(-abs(uv.y-.55)*7.);
+  // A distant bank of narrow beams peaks independently over the moving surface.
+  float node=(ray.x+.055*eye.x)*72.;
+  float id=floor(node);
+  float f=hash21(vec2(id,13.));
+  float level=.08+.19*pow(f,2.)+.042*sin(id*.48+time);
+  float energy=.57+.42*sin(time*.87+id*.21)+.42*music.x;
+  float y=uv.y-.49;
+  float dx=abs(fract(node)-.5);
+  float beam=exp(-dx*9.)*exp(-max(.0,y)*11.);
+  beam*=1.-smoothstep(.0,level,y);
+  float glint=exp(-abs(y-level)*170.-dx*11.);
+  col+=mix(primary,secondary,f)*(beam*.83+glint*.94)*(.25+.73*f)*energy;
+  col+=primary*.38*exp(-abs(y)*10.)*(.3+f*.47);
+  return col+skyStars(ray.xy,.93)*.63;
 }
 `
 
@@ -91,13 +122,17 @@ vec3 material(vec3 p,vec3 n,vec2 grid){
   vec3 c=deep+laser*(.10+.14*p.y+sheen*.35+.33*pulse);
   c+=laser*(stripe*.86+thread+ridge*1.13+dots)*(1.08+music.y+.91*pulse);
   c+=vec3(.51,.81,.95)*(dots*.86+stripe*pulse+.61*ridge);
+  float scan=length((p.xz-vec2(1.,.23))*vec2(.87,1.));
+  float crest=abs(sin(scan*1.01-time*.64));
+  float ripple=exp(-crest*16.)*(.73+music.x*.64);
+  c+=vec3(.42,.87,1.)*ripple*(.26+stripe*1.7+ridge*2.2+dots*2.7);
   return mix(c,primary*.23+secondary*.11,depth*.86);
 }
 `
 
 export const silk = `
 vec3 position(vec2 uv){
-  vec2 q=(uv-.5)*vec2(12.8,6.5);
+  vec2 q=(uv-.5)*vec2(max(12.8,5.85*res.x/res.y),6.5);
   float c=.86*q.x+.54*q.y;
   float d=.54*q.x-.86*q.y;
   float a=c+.49*sin(d*1.34+c*.43+.32*time)+.38*sin(.89*d+.74*c+time*.27);
@@ -114,16 +149,27 @@ vec3 material(vec3 p,vec3 n,vec2 grid){
   vec3 light=normalize(vec3(.52+.35*sin(time*.21),.72,.45));
   vec3 bounce=normalize(vec3(-.82,-.28,.54));
   float ndl=max(0.,dot(n,light));
-  float fresnel=pow(1.-abs(dot(view,n)),2.8);
+  float fresnel=pow(max(.0,1.-abs(dot(view,n))),2.8);
   float ao=smoothstep(-1.1,.58,p.z);
   float warp=dot(normalize(vec3(.54,-.86,.11)),normalize(light+view));
-  float strand=.5+.5*cos(421.*dot(p,vec3(.84,.56,.044)));
-  float shine=pow(max(0.,dot(n,normalize(light+view))),13.)*(.82+.18*strand);
+  // Filter both thread directions as the fabric turns away from the lens.
+  vec2 weave=vec2(dot(p,vec3(.84,.56,.044)),dot(p,vec3(.56,-.84,.15)))*179.;
+  vec2 aa=1.-smoothstep(vec2(1.),vec2(3.14),fwidth(weave));
+  float strand=.5+.5*cos(weave.x)*aa.x;
+  float weft=.5+.5*cos(weave.y)*aa.y;
+  float shine=pow(max(0.,dot(n,normalize(light+view))),13.)*(.94+.06*strand);
   float gleam=pow(max(0.,dot(n,normalize(bounce+view))),21.);
   vec3 dye=mix(primary,secondary,.32+.27*sin(p.y*.87+p.z+time*.21));
   vec3 c=deep*.54 + dye*(.08+.85*ndl*ndl+fresnel*.43)*(.2+.96*ao);
   c+=mix(dye,vec3(1.,.84,.73),.54)*shine*(.55+.49*ao+music.y*.29)*(1.-.53*abs(warp));
   c+=secondary*(.76*gleam+.39*fresnel)*ao*(.96+music.z*.42);
-  return c*(.79+.29*smoothstep(-3.,2.,p.x));
+  vec3 halfDir=normalize(light+view);
+  vec3 fiber=normalize(vec3(.56,-.84,.15)-n*dot(n,vec3(.56,-.84,.15)));
+  float aniso=pow(clamp(1.-abs(dot(fiber,halfDir)),.0,1.),19.);
+  float thread=.896+.062*strand+.042*weft;
+  vec3 glint=mix(dye,vec3(1.,.73,.53),.63);
+  c+=glint*aniso*thread*ao*(.21+.56*ndl);
+  c+=glint*pow(shine,5.)*thread*(.36+.29*music.w);
+  return c*thread*(.79+.29*smoothstep(-3.,2.,p.x));
 }
 `

@@ -917,6 +917,57 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(page.getByTestId('scene-tile-prism').locator('img')).toHaveAttribute('src', '/scenes/prism.webp')
   })
 
+  test('renders distinct 3D compositions that move and then hold on pause', async ({ page }) => {
+    test.slow()
+    await page.addInitScript(() => {
+      localStorage.setItem('openfy-big-picture-style', 'scenes')
+      localStorage.setItem('openfy-big-picture-scene-mode', 'single')
+    })
+    await page.goto('/settings/playback')
+    const preview = page.getByTestId('scenes-studio-preview')
+    const toggle = page.locator('label.scene-toggle', { has: page.getByTestId('scene-spatial-3d') })
+    // Compare downsampled colours so a change in noise or antialiasing alone cannot pass.
+    const pixels = () => preview.locator('canvas').evaluate(el => {
+      const copy = document.createElement('canvas')
+      copy.width = 48
+      copy.height = 27
+      const ctx = copy.getContext('2d')!
+      ctx.drawImage(el as HTMLCanvasElement, 0, 0, copy.width, copy.height)
+      return Array.from(ctx.getImageData(0, 0, copy.width, copy.height).data).filter((_, i) => i % 4 !== 3)
+    })
+    const distance = (a: number[], b: number[]) =>
+      a.reduce((sum, n, i) => sum + Math.abs(n - b[i]!), 0) / a.length
+    for (const name of ['aurora', 'nebula', 'prism', 'caustics']) {
+      await page.getByTestId('scene-tile-' + name).click()
+      await expect(preview).toHaveAttribute('data-scene', name)
+      await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
+      // The previous shader can stay on screen briefly while its replacement links.
+      await expect.poll(() => preview.locator('canvas').evaluate(el => {
+        const gl = (el as HTMLCanvasElement).getContext('webgl2')!
+        const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null
+        const target = program && gl.getUniformLocation(program, 'uSceneTo')
+        return target && program ? gl.getUniform(program, target) : null
+      }), { timeout: 30000 }).toBe(contract.scenes.indexOf(name))
+      const flat = await pixels()
+      await toggle.click()
+      await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+      await expect(preview.locator('canvas')).toHaveCount(1)
+      const spatial = await pixels()
+      expect(distance(flat, spatial), name).toBeGreaterThan(10)
+      await page.getByRole('button', { name: 'Reproducir vista previa' }).click()
+      await expect.poll(async () => distance(spatial, await pixels()), { message: name }).toBeGreaterThan(.8)
+      await page.getByRole('button', { name: 'Pausar vista previa' }).click()
+      await expect(page.getByRole('button', { name: 'Reproducir vista previa' })).toBeVisible()
+      await page.waitForTimeout(200)
+      const paused = await pixels()
+      await page.waitForTimeout(240)
+      expect(distance(paused, await pixels()), name).toBe(0)
+      await toggle.click()
+      await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
+      if (name in contract.navigation.variants) await page.getByTestId('scene-variants-back').click()
+    }
+  })
+
   test('recovers from a failed 3D allocation and retains a 3D still on context loss', async ({ page }) => {
     test.slow()
     await page.addInitScript(key => {

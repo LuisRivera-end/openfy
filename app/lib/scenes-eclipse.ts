@@ -67,6 +67,64 @@ vec3 annulus(vec3 col, vec3 ray, float hit, vec3 sun, vec3 fire) {
   return col + source * (.26 + 1.34*uBalance) * (.24 + arc*eclipse) * (1.0+uMusic.y*.28);
 }
 
+#ifdef HORIZON
+// The corona is broken into magnetic loops which begin and end at the limb.
+vec3 corona(vec2 dir, float altitude, float radius, vec3 flame, vec3 gold, vec3 sun) {
+  float scale=altitude/radius;
+  float t=uTime*.16;
+  vec2 uv=dir+vec2(dir.y,-dir.x)*(.32*scale+.036*sin(t));
+  float n=fbm3(uv*5.+t*.23);
+  float knots=fbm3(uv*17.+n*4.-t);
+  float detail=fbm2(uv*62.+t*1.5);
+  float tail=scale*(2.15-.85*knots);
+  float height=.026+.54*pow(n,.81)*knots;
+  float edge=tail+.045*detail+.064*knots-height;
+  float prominence=exp(-abs(edge)*69.)+exp(-abs(edge)*22.);
+  float surface=exp(-abs(tail+.078*n-.076)*43.);
+  float wisps=exp(-tail*14.)*(n+detail);
+  vec3 glow=flame*(.34+1.35*knots)*prominence + mix(gold,sun,.27)*(.88*surface+.81*wisps);
+  // Loops are measured in the local tangent plane to avoid a seam at the poles.
+  for(int j=0;j<5;j++){
+    float k=float(j);
+    float a=k*1.247+.48+.14*sin(t*.91+4.*k);
+    vec2 normal=vec2(cos(a),sin(a));
+    if(dot(dir,normal)<.81)continue;
+    vec2 q=vec2(dot(dir,vec2(-normal.y,normal.x)),scale);
+    q.x+=scale*.27;
+    float size=.193+.092*sin(t*1.13+k*2.17)+.092*knots;
+    float curl=length(q*vec2(.92,1.39)+vec2(0.,.032))+.027*(detail-.5)+.03*(knots-.5);
+    float arc=exp(-abs(curl-size)*79.)+.56*exp(-abs(curl-size*.71)*94.);
+    glow+=mix(flame,sun,.24)*arc*(.94+detail*2.46)*smoothstep(.1,.51,n);
+  }
+  return glow*(.74+.66*uMusic.x);
+}
+
+// Haze lights a chain of headlands. The camera reveals more of the far shore
+// than the near one, and its path is mirrored across the water.
+vec3 shoreLine(vec3 col,vec2 p,float sea,vec3 fire,vec3 night){
+  if(abs(sea)>.23)return col;
+  float glimmer=fbm2(vec2(p.x*18.,sea*560.+uTime*.57));
+  for(int i=0;i<3;i++){
+    float k=float(i);
+    float x=p.x+uEye.x*(.008+.017*k);
+    float bay=smoothstep(.025+.126*k,.63+.12*k,abs(x+.12-.037*k));
+    float crest=fbm3(vec2(x*5.2,91.+k*13.))+fbm2(vec2(x*39.,k))*.21;
+    float cap=.015+(.035+.183*bay)*pow(crest,1.6);
+    float waterline=.018*k-.006+.012*bay+.007*crest;
+    float profile=sea-waterline;
+    float offset=max(.0,profile)*(.48+.53*glimmer)+max(.0,-profile);
+    float edge=cap-offset;
+    float shore=smoothstep(-.001,.001,edge);
+    float reflection=smoothstep(0.,.008,profile);
+    float lava=exp(-abs(edge)*360.)*(.5+.52*glimmer);
+    vec3 ridge=night*.93+fire*(.046+.29*pow(crest,1.3)+lava*.45)*(.88-.31*k);
+    ridge+=fire*exp(-abs(profile)*97.)*.18;
+    col=mix(col,ridge,shore*(1.-reflection*(.48+.43*glimmer)));
+  }
+  return col;
+}
+#endif
+
 void main() {
   vec2 ndc = gl_FragCoord.xy / uRes;
   vec2 uv = vec2(ndc.x,1.0-ndc.y);
@@ -95,6 +153,11 @@ void main() {
   float belt=exp(-abs(p.x*.35+p.y+mist*.21-.13)*3.);
   vec3 tint=mix(gold,uSecondary,.4);
   col=night*.62+tint*mist*.4*belt+uSecondary*exp(-abs(edge)*13.)*.39;
+  vec2 across=vec2(ray.x*.91-ray.y*.415,ray.x*.415+ray.y*.91);
+  float dust=fbm4(across*vec2(3.8,13.)+vec2(14.,time*.016));
+  float cluster=bell((across.y-.15+(dust-.5)*.14)*8.);
+  col+=mix(tint,vec3(.58,.49,1.),.46)*cluster*(.014+.54*pow(dust,3.));
+  col+=vec3(.73,.83,1.)*smoothstep(.986,1.,hash21(floor(ray.xy*460.)))*cluster*dust;
   if (hit < 1e2) {
     vec3 norm=normalize(uEye+ray*hit);
     vec3 local=transpose(uRing)*norm;
@@ -123,6 +186,20 @@ void main() {
     col=night*.67+mix(uSecondary,vec3(.9),.47)*max(0.,dot(moonNormal,starLight))*(.4+.5*fbm2(moon*165.));
   }
   col+=tint*.34*exp(-abs(m-mr)*324.);
+  // Eclipse a small section of the foreground ring when the inner moon passes.
+  vec3 localMoon=vec3(1.62*cos(time*.131),.11,1.62*sin(time*.131));
+  vec3 toMoon=uRing*localMoon-uEye;
+  float along=dot(ray,toMoon);
+  vec3 delta=ray*along-toMoon;
+  float radial=length(delta);
+  float size=.067;
+  if(along<hit && radial<size){
+    vec3 surface=(delta-ray*sqrt(max(0.,size*size-radial*radial)))/size;
+    float sunlit=max(.0,dot(surface,starLight));
+    float rock=fbm3(surface.xy*4.2+vec2(time*.12,3.5));
+    vec3 moonLight=night*.72+mix(uSecondary,vec3(.91),.78)*sunlit*(.45+.62*rock);
+    col=mix(col,moonLight,1.-smoothstep(size-.005,size,radial));
+  }
 #else
   if (sea < 0.0) {
     // Dust clouds sweep obliquely behind a backlit planetary limb.
@@ -144,6 +221,9 @@ void main() {
     col += fire * rays * (1.1+lit*.9)*energy;
     col += gold * exp(-outside*20.) * (.30+streak*.75+lit)*energy;
     col += sun * exp(-outside*95.) * (.43+plume+lit*1.9)*energy;
+#ifdef HORIZON
+    col+=corona(dir,outside,radius,mix(fire,vec3(1.,.096,.012),.63),gold,sun)*face;
+#endif
     // Recessed, cool nightside. A thin scattering rim survives against the water.
     vec3 n = hit < 1e2 ? normalize(uEye + ray*hit) : vec3(dir,0.);
     float fresnel = pow(clamp(1.+dot(ray,n),0.,1.),3.);
@@ -151,6 +231,13 @@ void main() {
     vec3 nightside = night * (.38+terrain*.39) + fire*.018*terrain;
     nightside += (gold*.36+sun*.06) * fresnel * (.3+lit);
     nightside += vec3(.04,.06,.12)*fresnel*(1.-lit);
+#ifdef HORIZON
+    float cracks=fbm4(n.xy*vec2(3.6,4.8)+vec2(n.z+time*.023,1.47));
+    float relief=fbm3(n.xy*vec2(27.,18.)+cracks*2.7);
+    float reflectedLight=pow(clamp(.5+dot(n,vec3(-.55,.59,.036)),.0,1.),3.);
+    nightside+=mix(vec3(.11,.21,.45),fire,.24)*reflectedLight*(.16+.84*cracks)*(.12+relief);
+    nightside+=fire*pow(fresnel,.56)*smoothstep(.37,.66,cracks+.21*relief)*(.51+lit);
+#endif
     col = mix(nightside,col,face);
     col += sun * exp(-abs(edge)*440.) * (.55+1.78*glow+streak);
 #ifndef HORIZON
@@ -161,10 +248,12 @@ void main() {
     float point = length(q);
     col += (sun*3.5*exp(-point*64.) + gold*.60*exp(-point*11.))*energy;
     col += sun*(.57*exp(-abs(q.y)*560.-abs(q.x)*8.) + .10*exp(-abs(q.y)*72.-abs(q.x)*4.))*energy;
+#ifndef HORIZON
     float ridge = fbm3(vec2((uv.x+ray.x*.042)*aspect*11.,81.));
     float shore = horizon - .006 - ridge*ridge*.067;
     float silhouette = smoothstep(shore-.0015,shore+.0015,uv.y);
     col = mix(col, night*1.35 + fire*(.08+exp(sea*77.)*.17), silhouette);
+#endif
   } else {
     // Shortening waves and broken, tapered specular reflections on the night sea.
     float depth = sqrt(sea+.002);
@@ -180,7 +269,16 @@ void main() {
     col += mix(fire,gold,glitter) * (.13+1.14*glitter+.38*fog)*reflected*energy;
     col += sun*reflected*smoothstep(.61,.78,ripple)*(.68+uMusic.z*.45);
     col += gold*exp(-sea*250.)*(.10+.38*reflected);
+#ifdef HORIZON
+    vec2 q=vec2(p.x+(wave-.5)*(.18+sea*1.3),horizon-sea-uDisc.y+(ripple-.5)*.14);
+    float arc=abs(length(q)-radius);
+    col+=mix(gold,sun,glitter)*exp(-arc*22.)*(.26+1.82*glitter)*energy;
+    col+=fire*exp(-abs(q.x)*5.)*(.12+glitter*.33);
+#endif
   }
+#ifdef HORIZON
+  col=shoreLine(col,p,sea,fire,night);
+#endif
 #endif
   float vignette = .52+.48*smoothstep(.0,.66,uv.x);
   vignette *= .80+.20*smoothstep(.0,.16,uv.y);
@@ -230,7 +328,11 @@ void main() {
   vec3 delta = pos-uEye;
   gl_Position = uVP*vec4(pos,1.);
   vec2 screen = gl_Position.xy/gl_Position.w*.5+.5;
+  #ifdef HORIZON
+  float opacity = smoothstep(1.06-uDisc.w,1.20-uDisc.w,screen.y);
+#else
   float opacity = smoothstep(1.-uDisc.w,1.07-uDisc.w,screen.y);
+#endif
   if (uLyricScrim.y > 0.) {
     if (uScrimMode==0) opacity *= .26+.74*smoothstep(uLyricScrim.y-.12,uLyricScrim.y+.22,screen.x);
     if (uScrimMode==1) opacity *= .48;
@@ -290,7 +392,7 @@ export async function createEclipsePass(gl: WebGL2RenderingContext, signal: Abor
     draw(phase, colors, scrim, mode, atmosphere, balance, bass, mid, high, beat) {
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight
       shot.render(phase % shot.duration(), true)
-      const dist = pose.distance * Math.max(1, .91 * h / w) * (subject === 'horizon' ? 1.09 : 1)
+      const dist = pose.distance * Math.max(1, .91 * h / w) * (subject === 'horizon' ? .946 : 1)
       const x = mode === 2 ? .5 : pose.x, y = mode === 2 ? .368 : subject === 'orbit' ? .49 : pose.y
       camera.position.set(Math.sin(pose.yaw)*dist, pose.lift*dist, Math.cos(pose.yaw)*dist)
       camera.lookAt(0, 0, 0)
