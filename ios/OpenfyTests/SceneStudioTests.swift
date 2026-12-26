@@ -56,8 +56,13 @@ final class SceneStudioTests: XCTestCase {
         try await withCheckedThrowingContinuation { continuation in
             web.callAsyncJavaScript("""
                 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-                const deadline = performance.now() + 6000;
-                while (!document.querySelector('.scene-tile img') && performance.now() < deadline) await frame();
+                // A still is visible before the spatial shaders finish compiling.
+                // Wait for the renderer's first frame in both the preview and the restored stage.
+                const deadline = performance.now() + 16000;
+                const isReady = () => document.querySelector('.scene-tile img') &&
+                    document.querySelector('.scenes[data-variant="spiral-galaxy"][data-spatial="3d"][data-renderer="webgl"]');
+                while (!isReady() && performance.now() < deadline) await frame();
+                if (!isReady()) throw new Error('Missing spatial frame: ' + JSON.stringify(document.querySelector('.scenes')?.dataset));
                 const tiles = [...document.querySelectorAll('.scene-tile img')];
                 await Promise.all(tiles.map(image => image.decode()));
                 await document.fonts.ready;
