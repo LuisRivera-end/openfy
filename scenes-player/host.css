@@ -22,21 +22,21 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
 
 /* Mobile hosts draw their own transport and safe-area buttons. */
 #app .mobile-editor { height: 100dvh; overflow: auto; padding: 12px 14px 32px; overscroll-behavior: contain; }
-.native-stage.mobile-picture { --picture-top: 0px; --picture-bottom: 0px; --director-width: min(380px, 47vw); container-type: size; }
-.native-stage.mobile-picture .native-hud { top: max(env(safe-area-inset-top), 5px); }
+.native-stage.mobile-picture { --picture-top: var(--native-top, env(safe-area-inset-top)); --picture-bottom: var(--native-bottom, env(safe-area-inset-bottom)); --picture-left: var(--native-left, env(safe-area-inset-left)); --picture-right: var(--native-right, env(safe-area-inset-right)); --director-width: min(380px, 47vw); container-type: size; }
+.native-stage.mobile-picture .native-hud { top: max(var(--picture-top), 5px); }
 .native-stage.mobile-picture .scenes-header-track { max-width: min(290px, 35vw); }
 .native-stage.mobile-picture .native-picker { position: static; }
-.native-stage.mobile-picture .scenes-menu { inset: 10px max(14px, env(safe-area-inset-right)) auto auto; }
+.native-stage.mobile-picture .scenes-menu { inset: 10px max(14px, var(--picture-right)) auto auto; }
 .native-stage.mobile-picture .scenes-studio.is-live { max-height: calc(100dvh - 20px); }
 .native-stage.mobile-picture.editing-scenes .native-hud { visibility: hidden; }
-.mobile-close { position: absolute; z-index: 21; top: 12px; right: calc(var(--director-width) + max(22px, env(safe-area-inset-right) + 8px)); display: grid; place-items: center; width: 44px; height: 44px; color: white; background: #13141be6; border: 1px solid #ffffff38; border-radius: 50%; }
+.mobile-close { position: absolute; z-index: 21; top: 12px; right: calc(var(--director-width) + max(22px, var(--picture-right) + 8px)); display: grid; place-items: center; width: 44px; height: 44px; color: white; background: #13141be6; border: 1px solid #ffffff38; border-radius: 50%; }
 @media (orientation: portrait) {
   .native-stage.mobile-picture { --director-width: calc(100vw - 24px); }
-  .native-stage.mobile-picture .native-hud { top: calc(58px + env(safe-area-inset-top)); }
+  .native-stage.mobile-picture .native-hud { top: calc(58px + var(--picture-top)); }
   .native-stage.mobile-picture .scenes-header-track { max-width: min(312px, 85vw); }
-  .native-stage.mobile-picture .scenes-menu { inset: auto 12px max(12px, env(safe-area-inset-bottom)) auto; }
+  .native-stage.mobile-picture .scenes-menu { inset: auto 12px max(12px, var(--picture-bottom)) auto; }
   .native-stage.mobile-picture .scenes-studio.is-live { max-height: 65dvh; }
-  .mobile-close { top: max(12px, env(safe-area-inset-top)); right: 14px; }
+  .mobile-close { top: max(12px, var(--picture-top)); right: 14px; }
   .native-stage.mobile-picture.editing-scenes .scenes-stack { inset: 6% 5% 70%; }
 }
 
@@ -75,7 +75,7 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
   #app .mobile-picture .native-hud .scenes-header-track { max-width: min(260px, 34vw); }
 }
 @media (orientation: portrait) {
-  #app .mobile-picture:not(.is-idle) .scenes-stack { top: max(18cqh, 122px); }
+  #app .mobile-picture:not(.is-idle) .scenes-stack { top: max(18cqh, calc(122px + var(--picture-top))); }
 }
 
 /* Keep the variant images in the same compositing layer in WKWebView snapshots. */

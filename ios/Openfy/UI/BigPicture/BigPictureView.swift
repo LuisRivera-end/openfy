@@ -364,13 +364,14 @@ struct BigPictureView: View {
                     ZStack {
                         if usesStudio {
                             SceneStudio(lines: lines, favorite: library.favoriteIds.contains(track.songId),
-                                        idle: idle, editing: editingScenes,
+                                        idle: idle, editing: editingScenes, insets: proxy.safeAreaInsets,
                                         onMenu: { editingScenes = $0; bumpControlsActivity() },
                                         onActivity: { if !isIdle { bumpControlsActivity() } },
                                         onTap: toggleIdleControls,
                                         onFavorite: { bumpControlsActivity(); toggleFavorite(target) },
                                         onFailure: { editingScenes = false; studioFailed = true })
                                 .ignoresSafeArea()
+                                .simultaneousGesture(dismissDragGesture)
                         } else {
                             backgroundLayer(
                                 track: track, hasSynced: hasSynced, currentSection: currentSection,
@@ -591,7 +592,7 @@ struct BigPictureView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                        MusicVideoToggle(compact: isVideoMode && !videoLandscape)
+                        MusicVideoToggle(compact: (isVideoMode && !videoLandscape) || usesStudio)
                             .onChange(of: musicVideo.isEnabled) { _, _ in bumpControlsActivity() }
                     }
                     Spacer(minLength: 0)

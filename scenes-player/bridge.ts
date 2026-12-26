@@ -17,7 +17,7 @@ type HostMessage =
   | { type: 'track'; track: Track }
   | { type: 'cover'; id: string; artwork: string | null }
   | { type: 'clock'; position: number; duration: number; playing: boolean; bass: number; mid: number; high: number }
-  | { type: 'options'; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
+  | { type: 'options'; insets?: [number, number, number, number]; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
   | { type: 'dismiss' | 'open' }
   | { type: 'setup'; preferences: string }
 
@@ -134,6 +134,10 @@ export function connect(mount?: () => void) {
         document.documentElement.lang = data.locale
         options.idle = data.idle
         options.effects = data.effects
+        if (mobile && !settings && data.insets) {
+          const edges = ['top', 'right', 'bottom', 'left']
+          data.insets.forEach((value, i) => document.documentElement.style.setProperty('--native-' + edges[i], value + 'px'))
+        }
         if (settings) {
           for (const [key, color] of Object.entries(data.theme)) {
             const property = '--' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())

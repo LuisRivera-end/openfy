@@ -35,6 +35,7 @@ struct SceneStudio: UIViewRepresentable {
     var favorite = false
     var idle = false
     var editing = false
+    var insets = EdgeInsets()
     var onMenu: (Bool) -> Void = { _ in }
     var onActivity: () -> Void = {}
     var onTap: () -> Void = {}
@@ -195,7 +196,8 @@ struct SceneStudio: UIViewRepresentable {
             let options: [String: AnyHashable] = [
                 "type": "options", "locale": locale.language.languageCode?.identifier == "en" ? "en-US" : "es-MX",
                 "idle": host.idle, "effects": effects, "motion": host.motion && !host.reduced,
-                "transparency": host.opaque ? "off" : "default", "expanded": false, "force24": false
+                "transparency": host.opaque ? "off" : "default", "expanded": host.phase != .active, "force24": false,
+                "insets": [Double(host.insets.top), Double(host.insets.trailing), Double(host.insets.bottom), Double(host.insets.leading)]
             ]
             if options != lastOptions {
                 lastOptions = options
