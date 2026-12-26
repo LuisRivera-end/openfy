@@ -11,7 +11,8 @@
         { "type": "fixed", "text": "Las mezclas ya no empiezan cuando la canción se quedó en silencio, y no cortan la última palabra." },
         { "type": "improved", "text": "AutoMix solo iguala el ritmo cuando reconoce bien los compases de las dos canciones. Si no, hace un fundido limpio." },
         { "type": "improved", "text": "Android y web: la canción que entra empieza más ajustada al ritmo de la que sale." },
-        { "type": "improved", "text": "Openfy vuelve a analizar tu música en segundo plano para usar las mezclas nuevas." }
+        { "type": "improved", "text": "Openfy vuelve a analizar tu música en segundo plano para usar las mezclas nuevas." },
+        { "type": "fixed", "text": "iPhone: Openfy ya no se cierra al salir de Tu resumen." }
       ]
     },
     {

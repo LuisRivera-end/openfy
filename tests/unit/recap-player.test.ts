@@ -2,10 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RecapSummary } from '../../shared/types/recap'
 import bridgeFixture from '../fixtures/recap-bridge-contract.json'
 import { isHostMessage, isPlayerMessage } from '../../recap-player/src/bridge/protocol'
+import { createWebViewHostAdapter } from '../../recap-player/src/bridge/webview-host'
 import { buildStorySlides, contiguousTrackDwellMs } from '../../recap-player/src/core/format'
 import { createRecapI18n } from '../../recap-player/src/core/i18n'
 import { prepareIOSAudio } from '../../recap-player/src/share/media'
@@ -60,6 +61,64 @@ describe('recap bridge protocol contract', () => {
     expect(isPlayerMessage({ ...block, offset: -1 })).toBe(false)
     expect(isPlayerMessage({ ...block, offset: 1.5 })).toBe(false)
     expect(isPlayerMessage({ ...block, base64: 'A'.repeat(524289) })).toBe(false)
+  })
+})
+
+describe('messages a host must ignore', () => {
+  const parse = (raw: string): unknown => { try { return JSON.parse(raw) } catch { return undefined } }
+  it.each(bridgeFixture.invalidPlayerToHost.map(row => [row.name, row.message]))('%s', (_, message) => {
+    expect(isPlayerMessage(parse(message!))).toBe(false)
+  })
+  it('accepts a chunk up to the shared limit only', () => {
+    const chunk = (length: number) => ({ protocol: 1, type: 'shareChunk', requestId: '1-0', filename: 'a.gif', offset: 0, last: false, base64: 'A'.repeat(length) })
+    expect(isPlayerMessage(chunk(bridgeFixture.maxChunkBase64))).toBe(true)
+    expect(isPlayerMessage(chunk(bridgeFixture.maxChunkBase64 + 4))).toBe(false)
+  })
+})
+
+describe('messages from the native host while the player starts and closes', () => {
+  const pause = (paused: boolean) => ({ protocol: 1, type: 'setPaused', paused, reason: 'background' })
+  function page() {
+    const sent: string[] = []
+    const win = { location: { origin: 'https://recap.openfy.local' }, OpenfyRecapHost: { postMessage: (text: string) => { sent.push(text) } } } as unknown as Window
+    vi.stubGlobal('window', win)
+    return { win, sent }
+  }
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('keeps early messages in order until the player listens, and drops malformed ones', () => {
+    const { win } = page()
+    const adapter = createWebViewHostAdapter()
+    const receive = win.__OPENFY_RECAP__!.receive
+    expect([receive(JSON.stringify(pause(true))), receive('{"protocol":1'), receive({ protocol: 2, type: 'setPaused', paused: true }), receive(pause(false))])
+      .toEqual([true, false, false, true])
+    const got: unknown[] = []
+    adapter.onHostMessage(message => got.push(message))
+    receive(pause(true))
+    expect(got).toEqual([pause(true), pause(false), pause(true)])
+  })
+  it('neither receives nor sends after closing, even through a reference kept by the host', () => {
+    const { win, sent } = page()
+    const adapter = createWebViewHostAdapter()
+    const got: unknown[] = []
+    adapter.onHostMessage(message => got.push(message))
+    const receive = win.__OPENFY_RECAP__!.receive
+    adapter.dispose()
+    expect(receive(pause(true))).toBe(false)
+    adapter.send({ protocol: 1, type: 'ready' })
+    expect(got).toEqual([])
+    expect(sent).toEqual([])
+    expect(win.__OPENFY_RECAP__).toBeUndefined()
+  })
+  it('closing the previous player leaves the new one connected', () => {
+    const { win } = page()
+    const previous = createWebViewHostAdapter()
+    const current = createWebViewHostAdapter()
+    const got: unknown[] = []
+    current.onHostMessage(message => got.push(message))
+    previous.dispose()
+    expect(win.__OPENFY_RECAP__!.receive(pause(true))).toBe(true)
+    expect(got).toEqual([pause(true)])
   })
 })
 
