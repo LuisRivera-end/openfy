@@ -17,6 +17,7 @@ struct ExpandedPlayer: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.locale) private var locale
 
     @State private var panel: PlayerPanel? = .lyrics
     @State private var showScenesSheet = false
@@ -144,7 +145,7 @@ struct ExpandedPlayer: View {
                 VStack(spacing: Theme.Spacing.xs) {
                     PlayerFailureBanner(intent: intent, link: link, playback: playback)
                     if let notice {
-                        Text(notice)
+                        Text(verbatim: notice)
                             .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                             .foregroundStyle(playerColors.text)
                             .padding(.horizontal, Theme.Spacing.md)
@@ -181,10 +182,11 @@ struct ExpandedPlayer: View {
             }
         }
         .onChange(of: intent.state.shuffle) { _, value in
-            notice = "Aleatorio: \(PlayerTrackHelper.shuffleValue(value))"
+            let modeText = PlayerTrackHelper.shuffleValue(value, locale: locale)
+            notice = PlayerText.format("Aleatorio: %@", locale: locale, modeText)
         }
         .onChange(of: intent.state.repeatMode) { _, value in
-            notice = PlayerTrackHelper.repeatValue(value)
+            notice = PlayerTrackHelper.repeatValue(value, locale: locale)
         }
         .task(id: notice) {
             guard notice != nil else { return }
@@ -241,7 +243,7 @@ struct ExpandedPlayer: View {
             .frame(minWidth: 480, minHeight: 520)
         }
         .alert(
-            "Eliminar «\(deleteLocalTarget?.title ?? "")»",
+            PlayerText.format("Eliminar «%@»", locale: locale, deleteLocalTarget?.title ?? ""),
             isPresented: Binding(
                 get: { deleteLocalTarget != nil },
                 set: { if !$0 { deleteLocalTarget = nil } }
@@ -270,7 +272,7 @@ struct ExpandedPlayer: View {
         ) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(actionError ?? "")
+            Text(verbatim: actionError ?? "")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("openfy.expandedPlayer")
@@ -357,8 +359,13 @@ struct ExpandedPlayer: View {
                     }
                     .buttonStyle(OpenfyPressButtonStyle())
                     .accessibilityLabel("Pantalla completa")
+                    .accessibilityIdentifier("openfy.expandedPlayer.videoFullscreen")
                 } else {
-                    PlayerSleepTimerControl(playback: playback, isRemote: isRemote) { notice = $0 }
+                    PlayerSleepTimerControl(
+                        playback: playback,
+                        isRemote: isRemote,
+                        accessibilityID: "openfy.expandedPlayer.sleepTimer"
+                    ) { notice = $0 }
                 }
 
                 PlayerOptionsMenu(
@@ -368,6 +375,7 @@ struct ExpandedPlayer: View {
                     library: library,
                     downloads: downloads,
                     search: search,
+                    accessibilityID: "openfy.expandedPlayer.options",
                     onAddToPlaylist: { playlistTarget = $0 },
                     onDeleteLocal: { deleteLocalTarget = $0 },
                     onRemoveDownload: { downloadRemoval = $0 },
@@ -386,16 +394,20 @@ struct ExpandedPlayer: View {
         if let peer = link.target {
             PlayerRemoteStatusPill(peer: peer, link: link, showContinueButton: true)
         } else if playback.isTransitionActive, let incoming = playback.current {
-            Label("Mezclando con \(incoming.title)", systemImage: "sparkles")
-                .openfyFont(.labelSmall)
-                .fontWeight(.semibold)
-                .foregroundStyle(playerColors.text)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 30)
-                .background(playerColors.overlay.opacity(0.12), in: Capsule())
-                .lineLimit(1)
+            Label {
+                Text(verbatim: PlayerText.format("Mezclando con %@", locale: locale, incoming.title))
+            } icon: {
+                Image(systemName: "sparkles")
+            }
+            .openfyFont(.labelSmall)
+            .fontWeight(.semibold)
+            .foregroundStyle(playerColors.text)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 30)
+            .background(playerColors.overlay.opacity(0.12), in: Capsule())
+            .lineLimit(1)
         } else if showingVideo {
-            Text(track.artist.isEmpty ? track.title : "\(track.title) — \(track.artist)")
+            Text(verbatim: track.artist.isEmpty ? track.title : "\(track.title) — \(track.artist)")
                 .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                 .foregroundStyle(playerColors.text)
                 .lineLimit(1)
@@ -410,7 +422,7 @@ struct ExpandedPlayer: View {
                     Text("Reproduciendo desde")
                         .openfyFont(.labelSmall)
                         .foregroundStyle(playerColors.text.opacity(0.68))
-                    Text(trimmedContext)
+                    Text(verbatim: trimmedContext)
                         .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(playerColors.text)
                 }
@@ -427,7 +439,7 @@ struct ExpandedPlayer: View {
                 Button {
                     mixSettings.setLayout(arrangement)
                 } label: {
-                    Text(Self.arrangementTitle(arrangement))
+                    Text(Self.arrangementKey(arrangement))
                         .openfyFont(.labelSmall)
                         .fontWeight(.semibold)
                         .foregroundStyle(selected ? playerColors.onAccent : playerColors.text.opacity(0.88))
@@ -444,11 +456,11 @@ struct ExpandedPlayer: View {
         }
     }
 
-    private static func arrangementTitle(_ arrangement: MixScene.Arrangement) -> String {
+    private static func arrangementKey(_ arrangement: MixScene.Arrangement) -> LocalizedStringKey {
         switch arrangement {
-        case .pair: return "Par"
-        case .diagonal: return "Diagonal"
-        case .stacked: return "Apilado"
+        case .pair: return "settings.playbackAndAppearance.mixLayoutPair"
+        case .diagonal: return "settings.playbackAndAppearance.mixLayoutDiagonal"
+        case .stacked: return "settings.playbackAndAppearance.mixLayoutStacked"
         }
     }
 
@@ -477,6 +489,10 @@ struct ExpandedPlayer: View {
 
     private func videoCenter(track: RemoteTrack, layout: ImmersiveLayout, size: CGSize) -> some View {
         let showQueue = panel == .queue
+        let videoCaption = track.artist.isEmpty
+            ? PlayerText.format("%@ (Vídeo)", locale: locale, track.title)
+            : PlayerText.format("%@ (Vídeo) · %@", locale: locale, track.title, track.artist)
+
         return HStack(spacing: Theme.Spacing.lg) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 ZStack {
@@ -493,7 +509,7 @@ struct ExpandedPlayer: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 HStack {
-                    Text(track.artist.isEmpty ? "\(track.title) (Vídeo)" : "\(track.title) (Vídeo) · \(track.artist)")
+                    Text(verbatim: videoCaption)
                         .openfyFont(.bodySmall)
                         .foregroundStyle(playerColors.text.opacity(0.76))
                         .lineLimit(1)
@@ -696,10 +712,11 @@ struct ExpandedPlayer: View {
         let localTarget = (!isRemote ? playback.current : nil).map {
             PlayerTrackHelper.actionTarget($0, library: library, search: search)
         }
+        let favoriteKey: LocalizedStringKey = state.favorite ? "Quitar de favoritas" : "Añadir a favoritas"
 
         return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
+                Text(verbatim: track.title)
                     .appFont(.init(size: compact ? 15 : 22, relativeTo: compact ? .headline : .title2, emphasis: .bold))
                     .foregroundStyle(playerColors.text)
                     .lineLimit(compact ? 1 : 2)
@@ -719,8 +736,8 @@ struct ExpandedPlayer: View {
                     .contentShape(Circle())
             }
             .buttonStyle(OpenfyPressButtonStyle())
-            .help(state.favorite ? "Quitar de favoritas" : "Añadir a favoritas")
-            .accessibilityLabel(state.favorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            .help(favoriteKey)
+            .accessibilityLabel(favoriteKey)
             .accessibilityAddTraits(state.favorite ? .isSelected : [])
             .accessibilityIdentifier("openfy.expandedPlayer.favorite")
         }
@@ -735,13 +752,14 @@ struct ExpandedPlayer: View {
                     HStack(spacing: 0) {
                         ForEach(Array(refs.enumerated()), id: \.offset) { index, ref in
                             if let id = ref.id, !id.isEmpty {
+                                let label = PlayerText.format("Ir al artista %@", locale: locale, ref.name)
                                 Button {
                                     PlayerTrackHelper.openDetail(.artist(id: id, name: ref.name)) {
                                         navigation.expanded = false
                                     }
                                 } label: {
                                     HStack(spacing: 2) {
-                                        Text(ref.name).openfyFont(.bodyMedium).lineLimit(1)
+                                        Text(verbatim: ref.name).openfyFont(.bodyMedium).lineLimit(1)
                                         Image(systemName: "chevron.right")
                                             .font(.system(size: 10, weight: .semibold))
                                             .accessibilityHidden(true)
@@ -750,14 +768,14 @@ struct ExpandedPlayer: View {
                                     .frame(minHeight: 24)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Ir al artista \(ref.name)")
+                                .accessibilityLabel(Text(verbatim: label))
                             } else {
-                                Text(ref.name)
+                                Text(verbatim: ref.name)
                                     .openfyFont(.bodyMedium)
                                     .foregroundStyle(playerColors.text.opacity(0.78))
                             }
                             if index + 1 < refs.count {
-                                Text(", ")
+                                Text(verbatim: ", ")
                                     .openfyFont(.bodyMedium)
                                     .foregroundStyle(playerColors.text.opacity(0.78))
                                     .accessibilityHidden(true)
@@ -766,11 +784,12 @@ struct ExpandedPlayer: View {
                     }
                 }
             } else if let artist = target.artistTarget {
+                let label = PlayerText.format("Ir al artista %@", locale: locale, track.artist)
                 Button {
                     PlayerTrackHelper.openDetail(artist) { navigation.expanded = false }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(track.artist).openfyFont(.bodyMedium).lineLimit(1)
+                        Text(verbatim: track.artist).openfyFont(.bodyMedium).lineLimit(1)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
                             .accessibilityHidden(true)
@@ -779,15 +798,15 @@ struct ExpandedPlayer: View {
                     .frame(minHeight: 24)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Ir al artista \(track.artist)")
+                .accessibilityLabel(Text(verbatim: label))
             } else if !track.artist.isEmpty {
-                Text(track.artist)
+                Text(verbatim: track.artist)
                     .openfyFont(.bodyMedium)
                     .foregroundStyle(playerColors.text.opacity(0.78))
                     .lineLimit(1)
             }
         } else if !track.artist.isEmpty {
-            Text(track.artist)
+            Text(verbatim: track.artist)
                 .openfyFont(.bodyMedium)
                 .foregroundStyle(playerColors.text.opacity(0.78))
                 .lineLimit(1)
@@ -796,7 +815,7 @@ struct ExpandedPlayer: View {
 
     private func remoteInfoNote(peer: LinkPeer) -> some View {
         let shape = RoundedRectangle(cornerRadius: playerColors.radii.row, style: .continuous)
-        return Text("Las acciones de reproducción se ejecutan en \(peer.name).")
+        return Text(verbatim: PlayerText.format("Las acciones de reproducción se ejecutan en %@.", locale: locale, peer.name))
             .openfyFont(.bodySmall)
             .foregroundStyle(playerColors.text.opacity(0.78))
             .padding(.horizontal, 12)
@@ -835,6 +854,7 @@ struct ExpandedPlayer: View {
     private func bottomDock(state: RemoteState, compact: Bool) -> some View {
         let isPlaying = state.status == .playing || state.status == .loading
         let canSkipNext = isRemote || playback.hasNext
+        let bigPictureKey: LocalizedStringKey = showingVideo ? "Pantalla completa" : "Big Picture"
 
         return VStack(spacing: compact ? 6 : 10) {
             PlayerProgressBar(intent: intent, link: link, compact: compact)
@@ -848,11 +868,16 @@ struct ExpandedPlayer: View {
                         link: link,
                         musicVideo: musicVideo,
                         playback: playback,
-                        compact: compact
+                        compact: compact,
+                        accessibilityID: "openfy.expandedPlayer.videoToggle"
                     )
 
                     if showingVideo {
-                        PlayerCaptionsToggle(lyrics: lyrics, musicVideo: musicVideo)
+                        PlayerCaptionsToggle(
+                            lyrics: lyrics,
+                            musicVideo: musicVideo,
+                            accessibilityID: "openfy.expandedPlayer.captions"
+                        )
                     }
 
                     if !isRemote {
@@ -860,7 +885,12 @@ struct ExpandedPlayer: View {
                             .frame(width: 32, height: 32)
                     }
 
-                    DevicePickerButton(link: link, intent: intent)
+                    DevicePickerButton(
+                        link: link,
+                        intent: intent,
+                        openSettings: { MacServices.shared.windows?.openSettings(.devices) },
+                        accessibilityID: "openfy.expandedPlayer.devicePicker"
+                    )
 
                     Spacer(minLength: 0)
 
@@ -904,8 +934,8 @@ struct ExpandedPlayer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(OpenfyPressButtonStyle())
-                    .help(showingVideo ? "Pantalla completa" : "Big Picture")
-                    .accessibilityLabel(showingVideo ? "Pantalla completa" : "Big Picture")
+                    .help(bigPictureKey)
+                    .accessibilityLabel(bigPictureKey)
                     .accessibilityIdentifier("openfy.player.bigPicture")
                 }
 
@@ -955,7 +985,7 @@ struct ExpandedPlayer: View {
         }
     }
 
-    private func panelToggleButton(_ destination: PlayerPanel, title: String, symbol: String) -> some View {
+    private func panelToggleButton(_ destination: PlayerPanel, title: LocalizedStringKey, symbol: String) -> some View {
         let selected = panel == destination
         return Button {
             panel = selected ? nil : destination

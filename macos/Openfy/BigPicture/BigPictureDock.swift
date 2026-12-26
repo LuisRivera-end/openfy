@@ -19,6 +19,7 @@ struct BigPictureDock: View {
     @Environment(\.bigPictureResting) private var resting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.locale) private var locale
     @AppStorage("openfy.bigPictureStyle") private var storedStyleRaw = BigPictureStyle.classic.rawValue
     @AppStorage("openfy.interfaceAnimations") private var interfaceAnimations = true
 
@@ -117,7 +118,7 @@ struct BigPictureDock: View {
             }
             .overlay(alignment: .top) {
                 if let notice {
-                    Text(notice)
+                    Text(verbatim: notice)
                         .appFont(.init(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(playerColors.text)
                         .padding(.horizontal, Theme.Spacing.md)
@@ -188,7 +189,7 @@ struct BigPictureDock: View {
                 .frame(minWidth: 480, minHeight: 520)
             }
             .alert(
-                "Eliminar «\(deleteLocalTarget?.title ?? "")»",
+                PlayerText.format("Eliminar «%@»", locale: locale, deleteLocalTarget?.title ?? ""),
                 isPresented: Binding(
                     get: { deleteLocalTarget != nil },
                     set: { if !$0 { deleteLocalTarget = nil } }
@@ -217,7 +218,7 @@ struct BigPictureDock: View {
             ) {
                 Button("Aceptar", role: .cancel) {}
             } message: {
-                Text(actionError ?? "")
+                Text(verbatim: actionError ?? "")
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("openfy.bigPicture.dock")
@@ -247,13 +248,20 @@ struct BigPictureDock: View {
                     intent: intent,
                     link: link,
                     musicVideo: musicVideo,
-                    playback: playback
+                    playback: playback,
+                    accessibilityID: "openfy.bigPicture.top.videoToggle"
                 )
 
                 Spacer(minLength: 0)
 
                 if let peer = link.target {
-                    PlayerRemoteStatusPill(peer: peer, link: link, showContinueButton: true)
+                    PlayerRemoteStatusPill(
+                        peer: peer,
+                        link: link,
+                        showContinueButton: true,
+                        bannerAccessibilityID: "openfy.bigPicture.top.remoteBanner",
+                        continueAccessibilityID: "openfy.bigPicture.top.continueHere"
+                    )
                     Spacer(minLength: 0)
                 }
 
@@ -280,7 +288,11 @@ struct BigPictureDock: View {
                         styleTogglePill
                     }
 
-                    PlayerSleepTimerControl(playback: playback, isRemote: isRemote) { notice = $0 }
+                    PlayerSleepTimerControl(
+                        playback: playback,
+                        isRemote: isRemote,
+                        accessibilityID: "openfy.bigPicture.sleepTimer"
+                    ) { notice = $0 }
 
                     queueButton
 
@@ -291,6 +303,7 @@ struct BigPictureDock: View {
                         library: library,
                         downloads: downloads,
                         search: search,
+                        accessibilityID: "openfy.bigPicture.options",
                         onAddToPlaylist: { playlistTarget = $0 },
                         onDeleteLocal: { deleteLocalTarget = $0 },
                         onRemoveDownload: { downloadRemoval = $0 },
@@ -321,9 +334,14 @@ struct BigPictureDock: View {
 
             // Keep remote target name always visible even when controls rest.
             if !controlsShown, let peer = link.target {
-                PlayerRemoteStatusPill(peer: peer, link: link, showContinueButton: false)
-                    .padding(.top, 16)
-                    .allowsHitTesting(false)
+                PlayerRemoteStatusPill(
+                    peer: peer,
+                    link: link,
+                    showContinueButton: false,
+                    bannerAccessibilityID: "openfy.bigPicture.resting.remoteBanner"
+                )
+                .padding(.top, 16)
+                .allowsHitTesting(false)
             }
         }
     }
@@ -352,7 +370,7 @@ struct BigPictureDock: View {
         }
         .buttonStyle(OpenfyPressButtonStyle())
         .accessibilityLabel("Cambiar estilo de Big Picture")
-        .accessibilityValue(activeStyle.displayName)
+        .accessibilityValue(Text(verbatim: PlayerText.localized(activeStyle.displayName, locale: locale)))
         .accessibilityAddTraits(isScenes ? .isSelected : [])
         .accessibilityIdentifier("openfy.bigPicture.style")
     }
@@ -416,11 +434,16 @@ struct BigPictureDock: View {
                         intent: intent,
                         link: link,
                         musicVideo: musicVideo,
-                        playback: playback
+                        playback: playback,
+                        accessibilityID: "openfy.bigPicture.dock.videoToggle"
                     )
 
                     if showingVideo {
-                        PlayerCaptionsToggle(lyrics: lyrics, musicVideo: musicVideo)
+                        PlayerCaptionsToggle(
+                            lyrics: lyrics,
+                            musicVideo: musicVideo,
+                            accessibilityID: "openfy.bigPicture.dock.captions"
+                        )
                     }
 
                     if !isRemote {
@@ -428,7 +451,12 @@ struct BigPictureDock: View {
                             .frame(width: 32, height: 32)
                     }
 
-                    DevicePickerButton(link: link, intent: intent)
+                    DevicePickerButton(
+                        link: link,
+                        intent: intent,
+                        openSettings: { MacServices.shared.windows?.openSettings(.devices) },
+                        accessibilityID: "openfy.bigPicture.dock.devicePicker"
+                    )
 
                     Spacer(minLength: 0)
 
@@ -447,6 +475,7 @@ struct BigPictureDock: View {
                     .buttonStyle(OpenfyPressButtonStyle())
                     .help("Cola de reproducción")
                     .accessibilityLabel("Cola de reproducción")
+                    .accessibilityIdentifier("openfy.bigPicture.dock.queue")
 
                     Button(action: onClose) {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
@@ -459,6 +488,7 @@ struct BigPictureDock: View {
                     .buttonStyle(OpenfyPressButtonStyle())
                     .help("Salir de Big Picture (Esc)")
                     .accessibilityLabel("Salir de Big Picture")
+                    .accessibilityIdentifier("openfy.bigPicture.dock.exit")
                 }
 
                 HStack(spacing: 18) {

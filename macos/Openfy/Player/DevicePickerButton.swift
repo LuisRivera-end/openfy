@@ -5,25 +5,38 @@ struct DevicePickerButton: View {
     private let link: LinkModel
     private let intent: PlaybackIntent
     private let openSettings: (@MainActor () -> Void)?
+    private let accessibilityID: String
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @State private var showPicker = false
 
     init() {
         self.link = MacServices.shared.link
         self.intent = MacServices.shared.intent
         self.openSettings = { MacServices.shared.windows?.openSettings(.devices) }
+        self.accessibilityID = "openfy.player.devicePicker"
     }
 
-    init(link: LinkModel, intent: PlaybackIntent, openSettings: (@MainActor () -> Void)? = nil) {
+    init(
+        link: LinkModel,
+        intent: PlaybackIntent,
+        openSettings: (@MainActor () -> Void)? = nil,
+        accessibilityID: String = "openfy.player.devicePicker"
+    ) {
         self.link = link
         self.intent = intent
         self.openSettings = openSettings
+        self.accessibilityID = accessibilityID
     }
 
     var body: some View {
         let activePeer = link.target
         let hasOnlinePeer = link.peers.contains(where: \.canControl)
+        let helpText = activePeer.map { PlayerText.format("Controlando %@", locale: locale, $0.name) }
+            ?? PlayerText.localized("Reproducir en…", locale: locale)
+        let a11yText = activePeer.map { PlayerText.format("Reproducir en… · Controlando %@", locale: locale, $0.name) }
+            ?? PlayerText.localized("Reproducir en…", locale: locale)
 
         Button {
             showPicker.toggle()
@@ -33,7 +46,7 @@ struct DevicePickerButton: View {
                     Image(systemName: DevicePickerLogic.iconName(for: activePeer.system))
                         .font(.system(size: 13, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text(activePeer.name)
+                    Text(verbatim: activePeer.name)
                         .openfyFont(.labelSmall)
                         .fontWeight(.semibold)
                         .lineLimit(1)
@@ -56,10 +69,10 @@ struct DevicePickerButton: View {
             }
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .help(activePeer.map { "Controlando \($0.name)" } ?? "Reproducir en…")
-        .accessibilityLabel(activePeer.map { "Reproducir en… · Controlando \($0.name)" } ?? "Reproducir en…")
+        .help(helpText)
+        .accessibilityLabel(Text(verbatim: a11yText))
         .accessibilityAddTraits(activePeer != nil || showPicker ? .isSelected : [])
-        .accessibilityIdentifier("openfy.player.devicePicker")
+        .accessibilityIdentifier(accessibilityID)
         .popover(isPresented: $showPicker, arrowEdge: .top) {
             DevicePicker(
                 link: link,

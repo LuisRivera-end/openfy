@@ -1144,3 +1144,33 @@
 "Ir a Descargas" = "Ir a Descargas";
 "Recientes:" = "Recientes:";
 "Volver" = "Volver";
+
+/* macOS: reproductor */
+"%@ (Vídeo)" = "%@ (Vídeo)";
+"%@ (Vídeo) · %@" = "%@ (Vídeo) · %@";
+"%@, posición %lld" = "%@, posición %lld";
+"%lld min" = "%lld min";
+"A continuación: %@, %@. %@" = "A continuación: %@, %@. %@";
+"AirPlay" = "AirPlay";
+"Aleatorio: %@" = "Aleatorio: %@";
+"Cambiar estilo de Big Picture" = "Cambiar estilo de Big Picture";
+"Cargando cola…" = "Cargando cola…";
+"Elegir escena" = "Elegir escena";
+"Eliminar «%@»" = "Eliminar «%@»";
+"Eliminar de la biblioteca" = "Eliminar de la biblioteca";
+"Empieza en %lld s" = "Empieza en %lld s";
+"En pausa · %lld s" = "En pausa · %lld s";
+"Esta Mac, %@" = "Esta Mac, %@";
+"Instrumental" = "Instrumental";
+"Ir al artista %@" = "Ir al artista %@";
+"Mixup" = "Mixup";
+"No se pudieron consultar las letras. Reintenta cuando tengas conexión." = "No se pudieron consultar las letras. Reintenta cuando tengas conexión.";
+"Opciones de la pista actual" = "Opciones de la pista actual";
+"Preparando reproducción…" = "Preparando reproducción…";
+"Reproduce esta canción en la siguiente vuelta" = "Reproduce esta canción en la siguiente vuelta";
+"Reproduciendo desde" = "Reproduciendo desde";
+"Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca." = "Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.";
+"Siguiente vuelta · %@" = "Siguiente vuelta · %@";
+"Temporizador cancelado" = "Temporizador cancelado";
+"Temporizador: %lld min" = "Temporizador: %lld min";
+"Temporizador: al terminar la canción" = "Temporizador: al terminar la canción";

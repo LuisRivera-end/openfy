@@ -46,12 +46,12 @@ enum VolumeControlLogic {
     }
 
     static func percentageLabel(volume: Float, isMuted: Bool, locale: Locale = Locale(identifier: "es")) -> String {
-        let english = locale.language.languageCode?.identifier == "en"
         let level = isMuted ? 0 : normalized(volume)
         if isMuted || level <= 0.001 {
-            return english ? "Muted" : "Silenciado"
+            return PlayerText.localized("Silenciado", locale: locale)
         }
         let percent = Int((level * 100).rounded())
+        let english = locale.language.languageCode?.identifier == "en"
         return english ? "\(percent)%" : "\(percent) %"
     }
 }
@@ -111,7 +111,7 @@ struct VolumeControl: View {
 
     private func muteButton(volume: Float, isMuted: Bool) -> some View {
         let symbol = VolumeControlLogic.iconName(volume: volume, isMuted: isMuted)
-        let label = isMuted ? "Activar sonido" : "Silenciar"
+        let label = PlayerText.localized(isMuted ? "Activar sonido" : "Silenciar", locale: locale)
         return Button {
             let next = VolumeControlLogic.toggleMute(
                 volume: volume,
@@ -132,8 +132,8 @@ struct VolumeControl: View {
         }
         .buttonStyle(OpenfyPressButtonStyle())
         .help(label)
-        .accessibilityLabel(label)
-        .accessibilityValue(VolumeControlLogic.percentageLabel(volume: volume, isMuted: isMuted, locale: locale))
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityValue(Text(verbatim: VolumeControlLogic.percentageLabel(volume: volume, isMuted: isMuted, locale: locale)))
         .accessibilityIdentifier("openfy.player.volume.mute")
     }
 
@@ -209,7 +209,7 @@ struct VolumeControl: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showThumb)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Volumen")
-        .accessibilityValue(VolumeControlLogic.percentageLabel(volume: shown, isMuted: isMuted, locale: locale))
+        .accessibilityValue(Text(verbatim: VolumeControlLogic.percentageLabel(volume: shown, isMuted: isMuted, locale: locale)))
         .accessibilityAdjustableAction { direction in
             let delta = direction == .increment ? VolumeControlLogic.keyboardStep : -VolumeControlLogic.keyboardStep
             let next = VolumeControlLogic.step(shown, delta: delta)

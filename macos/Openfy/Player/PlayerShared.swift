@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// Locale-aware string lookup for dynamic values, tooltips, accessibility values, and shared String-taking components.
+enum PlayerText {
+    static func localized(_ key: String, locale: Locale) -> String {
+        AppearancePreferences.localized(key, locale: locale)
+    }
+
+    static func format(_ key: String, locale: Locale, _ args: CVarArg...) -> String {
+        String(format: AppearancePreferences.localized(key, locale: locale), locale: locale, arguments: args)
+    }
+
+    static func songCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 {
+            return localized("1 canción", locale: locale)
+        }
+        return format("%lld canciones", locale: locale, count)
+    }
+}
+
 /// Always-dark semantic palette for the ambient player and Big Picture stages across all four themes.
 enum PlayerThemeColors {
     static func resolve(from colors: OpenfyColors) -> OpenfyColors {
@@ -85,19 +103,19 @@ enum PlayerTrackHelper {
         MacServices.shared.windows?.showMain()
     }
 
-    static func shuffleValue(_ mode: ShuffleMode) -> String {
+    static func shuffleValue(_ mode: ShuffleMode, locale: Locale = Locale(identifier: "es")) -> String {
         switch mode {
-        case .off: return "Desactivado"
-        case .shuffle: return "Activado"
-        case .smart: return "Inteligente"
+        case .off: return PlayerText.localized("Desactivado", locale: locale)
+        case .shuffle: return PlayerText.localized("Activado", locale: locale)
+        case .smart: return PlayerText.localized("Inteligente", locale: locale)
         }
     }
 
-    static func repeatValue(_ mode: RepeatMode) -> String {
+    static func repeatValue(_ mode: RepeatMode, locale: Locale = Locale(identifier: "es")) -> String {
         switch mode {
-        case .off: return "Repetición: desactivada"
-        case .all: return "Repetición: toda la cola"
-        case .one: return "Repetición: una canción"
+        case .off: return PlayerText.localized("Repetición: desactivada", locale: locale)
+        case .all: return PlayerText.localized("Repetición: toda la cola", locale: locale)
+        case .one: return PlayerText.localized("Repetición: una canción", locale: locale)
         }
     }
 }
@@ -174,12 +192,19 @@ struct PlayerMacModeButton: View {
     var onAction: (() -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let state = intent.state
         let active = shuffle ? state.shuffle != .off : state.repeatMode != .off
         let symbol = shuffle ? "shuffle" : (state.repeatMode == .one ? "repeat.1" : "repeat")
         let size: CGFloat = compact ? 32 : 36
+        let valueText = shuffle
+            ? PlayerTrackHelper.shuffleValue(state.shuffle, locale: locale)
+            : PlayerTrackHelper.repeatValue(state.repeatMode, locale: locale)
+        let helpText = shuffle
+            ? PlayerText.format("Aleatorio: %@", locale: locale, valueText)
+            : valueText
 
         Button {
             if shuffle {
@@ -211,11 +236,9 @@ struct PlayerMacModeButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .help(shuffle ? "Aleatorio: \(PlayerTrackHelper.shuffleValue(state.shuffle))"
-                      : PlayerTrackHelper.repeatValue(state.repeatMode))
-        .accessibilityLabel(shuffle ? "Reproducción aleatoria" : "Repetir")
-        .accessibilityValue(shuffle ? PlayerTrackHelper.shuffleValue(state.shuffle)
-                                    : PlayerTrackHelper.repeatValue(state.repeatMode))
+        .help(helpText)
+        .accessibilityLabel(shuffle ? LocalizedStringKey("Reproducción aleatoria") : LocalizedStringKey("Repetir"))
+        .accessibilityValue(Text(verbatim: valueText))
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
@@ -225,18 +248,24 @@ struct PlayerRemoteStatusPill: View {
     let peer: LinkPeer
     let link: LinkModel
     var showContinueButton: Bool = true
+    var bannerAccessibilityID: String = "openfy.player.remoteBanner"
+    var continueAccessibilityID: String = "openfy.player.continueHere"
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @State private var handingOff = false
     @State private var handoffTask: Task<Void, Never>?
 
     var body: some View {
+        let controllingText = PlayerText.format("Controlando %@", locale: locale, peer.name)
+        let continueLabel = PlayerText.format("Continuar en esta Mac desde %@", locale: locale, peer.name)
+
         HStack(spacing: Theme.Spacing.xs) {
             HStack(spacing: 6) {
                 Image(systemName: DevicePickerLogic.iconName(for: peer.system))
                     .font(.system(size: 12, weight: .semibold))
                     .accessibilityHidden(true)
-                Text("Controlando \(peer.name)")
+                Text(verbatim: controllingText)
                     .openfyFont(.labelSmall)
                     .fontWeight(.semibold)
                     .lineLimit(1)
@@ -247,7 +276,7 @@ struct PlayerRemoteStatusPill: View {
             .background(colors.accent.opacity(0.16), in: Capsule())
             .overlay(Capsule().strokeBorder(colors.accentText.opacity(0.45), lineWidth: 1))
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("openfy.player.remoteBanner")
+            .accessibilityIdentifier(bannerAccessibilityID)
 
             if showContinueButton && peer.canControl {
                 Button {
@@ -270,8 +299,8 @@ struct PlayerRemoteStatusPill: View {
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .disabled(handingOff)
-                .accessibilityLabel("Continuar en esta Mac desde \(peer.name)")
-                .accessibilityIdentifier("openfy.player.continueHere")
+                .accessibilityLabel(Text(verbatim: continueLabel))
+                .accessibilityIdentifier(continueAccessibilityID)
             }
         }
     }
@@ -301,6 +330,7 @@ struct PlayerRemoteStatusPill: View {
 struct PlayerSleepTimerControl: View {
     let playback: PlaybackController
     let isRemote: Bool
+    var accessibilityID: String = "openfy.player.sleepTimer"
     var onNotice: ((String) -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
@@ -340,7 +370,7 @@ struct PlayerSleepTimerControl: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Temporizador")
-            .accessibilityIdentifier("openfy.player.sleepTimer")
+            .accessibilityIdentifier(accessibilityID)
         }
     }
 
@@ -350,10 +380,10 @@ struct PlayerSleepTimerControl: View {
             if scenePhase == .active {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let remaining = max(0, end.timeIntervalSince(context.date))
-                    Text(Theme.TimeFormat.mmss(remaining))
+                    Text(verbatim: Theme.TimeFormat.mmss(remaining))
                 }
             } else {
-                Text(Theme.TimeFormat.mmss(max(0, end.timeIntervalSinceNow)))
+                Text(verbatim: Theme.TimeFormat.mmss(max(0, end.timeIntervalSinceNow)))
             }
         } else if playback.sleepAtTrackEnd {
             Text("Fin de canción")
@@ -368,17 +398,21 @@ struct PlayerSleepTimerMenuItems: View {
     let playback: PlaybackController
     var onNotice: ((String) -> Void)? = nil
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         ForEach([5, 15, 30, 45, 60], id: \.self) { minutes in
-            Button("\(minutes) min") {
+            Button {
                 playback.setSleepTimer(minutes: minutes)
-                onNotice?("Temporizador: \(minutes) min")
+                onNotice?(PlayerText.format("Temporizador: %lld min", locale: locale, minutes))
+            } label: {
+                Text(verbatim: PlayerText.format("%lld min", locale: locale, minutes))
             }
         }
 
         Button {
             playback.setSleepAtTrackEnd()
-            onNotice?("Temporizador: al terminar la canción")
+            onNotice?(PlayerText.localized("Temporizador: al terminar la canción", locale: locale))
         } label: {
             if playback.sleepAtTrackEnd {
                 Label("Al terminar la canción", systemImage: "checkmark")
@@ -391,7 +425,7 @@ struct PlayerSleepTimerMenuItems: View {
             Divider()
             Button("Cancelar temporizador", role: .destructive) {
                 playback.cancelSleepTimer()
-                onNotice?("Temporizador cancelado")
+                onNotice?(PlayerText.localized("Temporizador cancelado", locale: locale))
             }
         }
     }
@@ -405,6 +439,7 @@ struct PlayerFailureBanner: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
 
     @State private var dismissedMessage: String?
     @State private var online = NetworkReachability.shared.isOnline
@@ -412,12 +447,13 @@ struct PlayerFailureBanner: View {
     private var activeMessage: String? {
         if let peer = link.target {
             if intent.state.status == .failed {
-                return peer.canControl
-                    ? "No se pudo reproducir en \(peer.name)."
-                    : "Se perdió la conexión con \(peer.name)."
+                let key = peer.canControl
+                    ? "No se pudo reproducir en %@."
+                    : "Se perdió la conexión con %@."
+                return PlayerText.format(key, locale: locale, peer.name)
             }
             if let failure = link.failure {
-                return DevicePickerLogic.failureMessage(for: failure)
+                return DevicePickerLogic.failureMessage(for: failure, locale: locale)
             }
             return nil
         }
@@ -444,7 +480,7 @@ struct PlayerFailureBanner: View {
                         .foregroundStyle(colors.danger)
                         .accessibilityHidden(true)
 
-                    Text(message)
+                    Text(verbatim: message)
                         .openfyFont(.bodyMedium)
                         .foregroundStyle(colors.text)
                         .lineLimit(3)
@@ -505,10 +541,12 @@ struct PlayerVideoToggle: View {
     @ObservedObject var musicVideo: MusicVideoPlayer
     let playback: PlaybackController
     var compact: Bool = false
+    var accessibilityID: String = "openfy.video.toggle"
     var onToggle: (() -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
 
     private struct Discovery: Equatable {
         let track: Track?
@@ -546,7 +584,7 @@ struct PlayerVideoToggle: View {
 
     private func toggleButton(isEnabled: Bool) -> some View {
         let icon = isEnabled ? "music.note" : "play.rectangle"
-        let title = isEnabled ? "Cambiar a canción" : "Cambiar a vídeo"
+        let title = PlayerText.localized(isEnabled ? "Cambiar a canción" : "Cambiar a vídeo", locale: locale)
 
         return Button {
             intent.perform(.video(!isEnabled))
@@ -560,23 +598,27 @@ struct PlayerVideoToggle: View {
                         .background(colors.overlay.opacity(0.12), in: Circle())
                         .contentShape(Circle())
                 } else {
-                    Label(title, systemImage: icon)
-                        .openfyFont(.labelSmall)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                        .padding(.horizontal, 11)
-                        .frame(minHeight: 30)
-                        .background(colors.overlay.opacity(0.12), in: Capsule())
-                        .overlay(Capsule().strokeBorder(colors.overlay.opacity(0.16), lineWidth: 1))
-                        .contentShape(Capsule())
+                    Label {
+                        Text(verbatim: title)
+                    } icon: {
+                        Image(systemName: icon)
+                    }
+                    .openfyFont(.labelSmall)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 30)
+                    .background(colors.overlay.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(colors.overlay.opacity(0.16), lineWidth: 1))
+                    .contentShape(Capsule())
                 }
             }
             .foregroundStyle(colors.text)
         }
         .buttonStyle(OpenfyPressButtonStyle())
         .help(title)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("openfy.video.toggle")
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier(accessibilityID)
     }
 }
 
@@ -584,6 +626,7 @@ struct PlayerVideoToggle: View {
 struct PlayerCaptionsToggle: View {
     @ObservedObject var lyrics: LyricsModel
     @ObservedObject var musicVideo: MusicVideoPlayer
+    var accessibilityID: String = "openfy.video.captions"
     var onToggle: (() -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
@@ -602,7 +645,7 @@ struct PlayerCaptionsToggle: View {
                 onToggle?()
             } label: {
                 Label(
-                    musicVideo.captionsEnabled ? "Subtítulos: sí" : "Subtítulos",
+                    musicVideo.captionsEnabled ? LocalizedStringKey("Subtítulos: sí") : LocalizedStringKey("Subtítulos"),
                     systemImage: musicVideo.captionsEnabled ? "captions.bubble.fill" : "captions.bubble"
                 )
                 .openfyFont(.labelSmall)
@@ -628,7 +671,7 @@ struct PlayerCaptionsToggle: View {
             .help("Subtítulos")
             .accessibilityLabel("Subtítulos")
             .accessibilityAddTraits(musicVideo.captionsEnabled ? .isSelected : [])
-            .accessibilityIdentifier("openfy.video.captions")
+            .accessibilityIdentifier(accessibilityID)
         }
     }
 }
@@ -641,6 +684,7 @@ struct PlayerVideoNoticeOverlay: View {
     var captionInset: CGFloat = 16
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
     var body: some View {
         ZStack {
@@ -656,12 +700,12 @@ struct PlayerVideoNoticeOverlay: View {
             case .offline:
                 notice("Se necesita conexión para ver el vídeo.")
             case .consent:
-                notice("¿Permitir vídeo con conexiones de uso medido?", action: "Permitir") {
+                notice("¿Permitir vídeo con conexiones de uso medido?", actionKey: "Permitir") {
                     musicVideo.authorizeCellular()
                 }
             case .stream:
                 if musicVideo.stage == .failed {
-                    notice("No se pudo cargar el vídeo.", action: "Reintentar") {
+                    notice("No se pudo cargar el vídeo.", actionKey: "Reintentar") {
                         musicVideo.retry()
                     }
                 } else if musicVideo.captionsEnabled {
@@ -671,7 +715,11 @@ struct PlayerVideoNoticeOverlay: View {
         }
     }
 
-    private func notice(_ text: String, action: String? = nil, perform: @escaping () -> Void = {}) -> some View {
+    private func notice(
+        _ text: LocalizedStringKey,
+        actionKey: String? = nil,
+        perform: @escaping () -> Void = {}
+    ) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
             Text(text)
                 .openfyFont(.bodyMedium)
@@ -679,10 +727,14 @@ struct PlayerVideoNoticeOverlay: View {
                 .foregroundStyle(colors.text)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Theme.Spacing.sm) {
-                if let action {
-                    OpenfyPill(action, variant: .primary, action: perform)
+                if let actionKey {
+                    OpenfyPill(PlayerText.localized(actionKey, locale: locale), variant: .primary, action: perform)
                 }
-                OpenfyPill("Volver a canción", systemImage: "music.note", variant: .secondary) {
+                OpenfyPill(
+                    PlayerText.localized("Volver a canción", locale: locale),
+                    systemImage: "music.note",
+                    variant: .secondary
+                ) {
                     intent.perform(.video(false))
                 }
             }
@@ -706,7 +758,7 @@ private struct PlayerVideoCaptionsLeaf: View {
            result.status == .synced,
            let index = activeLyricsLine(lines: result.lines, time: intent.position),
            !result.lines[index].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(result.lines[index].text)
+            Text(verbatim: result.lines[index].text)
                 .openfyFont(.titleSmall)
                 .foregroundStyle(colors.overlay)
                 .multilineTextAlignment(.center)
@@ -729,6 +781,7 @@ struct PlayerOptionsMenu: View {
     @ObservedObject var library: LibraryRepository
     @ObservedObject var downloads: DownloadManager
     @ObservedObject var search: SearchModel
+    var accessibilityID: String = "openfy.player.options"
     var onAddToPlaylist: ((SongActionTarget) -> Void)? = nil
     var onDeleteLocal: ((SongActionTarget) -> Void)? = nil
     var onRemoveDownload: ((String) -> Void)? = nil
@@ -739,6 +792,7 @@ struct PlayerOptionsMenu: View {
     var onNotice: ((String) -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @AppStorage("openfy.bigPictureStyle") private var storedBigPictureStyle = BigPictureStyle.classic.rawValue
 
     var body: some View {
@@ -764,7 +818,7 @@ struct PlayerOptionsMenu: View {
         .fixedSize()
         .help("Opciones de la canción")
         .accessibilityLabel("Opciones de la canción")
-        .accessibilityIdentifier("openfy.player.options")
+        .accessibilityIdentifier(accessibilityID)
     }
 
     @ViewBuilder
@@ -773,7 +827,7 @@ struct PlayerOptionsMenu: View {
             intent.perform(.favorite(!state.favorite))
         } label: {
             Label(
-                state.favorite ? "Quitar de favoritas" : "Añadir a favoritas",
+                state.favorite ? LocalizedStringKey("Quitar de favoritas") : LocalizedStringKey("Añadir a favoritas"),
                 systemImage: state.favorite ? "heart.fill" : "heart"
             )
         }
@@ -788,13 +842,19 @@ struct PlayerOptionsMenu: View {
 
         Divider()
 
+        let remoteBigPictureTitle = PlayerText.format(
+            state.bigPicture ? "Cerrar Big Picture en %@" : "Abrir Big Picture en %@",
+            locale: locale,
+            peer.name
+        )
         Button {
             intent.perform(state.bigPicture ? .bigPictureClose : .bigPictureOpen)
         } label: {
-            Label(
-                state.bigPicture ? "Cerrar Big Picture en \(peer.name)" : "Abrir Big Picture en \(peer.name)",
-                systemImage: "arrow.up.left.and.arrow.down.right"
-            )
+            Label {
+                Text(verbatim: remoteBigPictureTitle)
+            } icon: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
         }
 
         Button {
@@ -812,7 +872,7 @@ struct PlayerOptionsMenu: View {
             intent.perform(.favorite(!state.favorite))
         } label: {
             Label(
-                state.favorite ? "Quitar de favoritas" : "Añadir a favoritas",
+                state.favorite ? LocalizedStringKey("Quitar de favoritas") : LocalizedStringKey("Añadir a favoritas"),
                 systemImage: state.favorite ? "heart.fill" : "heart"
             )
         }
@@ -856,8 +916,10 @@ struct PlayerOptionsMenu: View {
             Menu {
                 ForEach(Array(refs.enumerated()), id: \.offset) { _, ref in
                     if let id = ref.id, !id.isEmpty {
-                        Button(ref.name) {
+                        Button {
                             PlayerTrackHelper.openDetail(.artist(id: id, name: ref.name), onDismissPlayer: onDismissPlayer)
+                        } label: {
+                            Text(verbatim: ref.name)
                         }
                     }
                 }
@@ -914,13 +976,18 @@ struct PlayerOptionsMenu: View {
 
         Menu {
             ForEach(BigPictureStyle.allCases, id: \.self) { style in
+                let styleTitle = PlayerText.localized(style.displayName, locale: locale)
                 Button {
                     storedBigPictureStyle = style.rawValue
                 } label: {
                     if KineticLyrics.bigPictureStyle(storedBigPictureStyle) == style {
-                        Label(style.displayName, systemImage: "checkmark")
+                        Label {
+                            Text(verbatim: styleTitle)
+                        } icon: {
+                            Image(systemName: "checkmark")
+                        }
                     } else {
-                        Text(style.displayName)
+                        Text(verbatim: styleTitle)
                     }
                 }
             }
@@ -990,10 +1057,15 @@ struct PlayerOptionsMenu: View {
 
     @ViewBuilder
     private func removeDownloadButton(songId: String, state: DownloadState?) -> some View {
+        let title = PlayerText.localized(DownloadRemoval.title(for: state), locale: locale)
         Button(role: .destructive) {
             onRemoveDownload?(songId)
         } label: {
-            Label(DownloadRemoval.title(for: state), systemImage: "trash")
+            Label {
+                Text(verbatim: title)
+            } icon: {
+                Image(systemName: "trash")
+            }
         }
     }
 }
@@ -1003,12 +1075,17 @@ struct PlayerScenesSheet: View {
     private let playback: PlaybackController
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
 
     @State private var failed = false
     @State private var ready = false
 
-    init(playback: PlaybackController = MacServices.shared.services.playback) {
+    init() {
+        self.playback = MacServices.shared.services.playback
+    }
+
+    init(playback: PlaybackController) {
         self.playback = playback
     }
 
@@ -1038,7 +1115,7 @@ struct PlayerScenesSheet: View {
                         Text("No se pudo abrir el estudio de escenas.")
                             .openfyFont(.bodyMedium)
                             .foregroundStyle(colors.text)
-                        OpenfyPill("Reintentar", variant: .primary) {
+                        OpenfyPill(PlayerText.localized("Reintentar", locale: locale), variant: .primary) {
                             ready = false
                             failed = false
                         }
