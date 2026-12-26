@@ -106,6 +106,17 @@ final class MacPagesTests: XCTestCase {
 
         XCTAssertEqual(MacPageFormat.minutesDecimal(0), "0.0")
         XCTAssertEqual(MacPageFormat.minutesDecimal(150_000), "2.5")
+
+        let es = Locale(identifier: "es")
+        XCTAssertEqual(MacPageFormat.songCount(1, locale: es), "1 canción")
+        XCTAssertEqual(MacPageFormat.songCount(4, locale: es), "4 canciones")
+        XCTAssertEqual(MacPageFormat.albumCount(1, locale: es), "1 álbum")
+        XCTAssertEqual(MacPageFormat.albumCount(3, locale: es), "3 álbumes")
+        XCTAssertEqual(MacPageFormat.artistCount(1, locale: es), "1 artista")
+        XCTAssertEqual(MacPageFormat.artistCount(2, locale: es), "2 artistas")
+        XCTAssertEqual(MacPageFormat.playlistCount(1, locale: es), "1 playlist")
+        XCTAssertEqual(MacPageFormat.playlistCount(5, locale: es), "5 playlists")
+        XCTAssertEqual(MacPageFormat.filteredCount(2, of: "4 canciones", locale: es), "2 de 4 canciones")
     }
 
     // MARK: - SongActionTarget Multi-Artist Submenu Support

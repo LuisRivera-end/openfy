@@ -26,6 +26,7 @@ struct FavoritesPage: View {
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
     @State private var rows: [SongTableRowItem] = []
+    @State private var hasLoadedRows = false
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
     @State private var enableKeepOnConfirm = false
@@ -59,7 +60,7 @@ struct FavoritesPage: View {
     }
 
     private var headerMeta: String {
-        var parts = [songCountText(library.favorites.count)]
+        var parts = [MacPageFormat.songCount(library.favorites.count, locale: locale)]
         let totalSeconds = library.favorites
             .map { Double(max(0, $0.duration)) / 1000.0 }
             .reduce(0, +)
@@ -100,8 +101,12 @@ struct FavoritesPage: View {
                         onlyDownloaded: $filterState.onlyDownloaded,
                         activeFilterCount: MacFilterBadgeCount.count(for: filterState),
                         countText: filterState.isFilteringOrSearching
-                            ? "\(rows.count) de \(songCountText(library.favorites.count))"
-                            : songCountText(rows.count),
+                            ? MacPageFormat.filteredCount(
+                                rows.count,
+                                of: MacPageFormat.songCount(library.favorites.count, locale: locale),
+                                locale: locale
+                            )
+                            : MacPageFormat.songCount(rows.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(
@@ -113,6 +118,8 @@ struct FavoritesPage: View {
 
                 if library.favorites.isEmpty {
                     emptyFavoritesView(colors: active)
+                } else if rows.isEmpty && !hasLoadedRows {
+                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
                 } else if rows.isEmpty {
                     DetailEmptyMatchesState {
                         filterState.reset()
@@ -148,7 +155,10 @@ struct FavoritesPage: View {
             await reloadRows()
         }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadableFavorites.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadableFavorites.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -180,16 +190,16 @@ struct FavoritesPage: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text(
-                library.keepFavoritesDownloaded
-                    ? "Las canciones ya descargadas seguirán disponibles sin conexión en esta Mac."
-                    : "Descargará automáticamente las canciones nuevas que marques como favoritas en esta Mac."
-            )
+            if library.keepFavoritesDownloaded {
+                Text("Las canciones ya descargadas seguirán disponibles sin conexión en esta Mac.")
+            } else {
+                Text("Descargará automáticamente las canciones nuevas que marques como favoritas en esta Mac.")
+            }
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -217,7 +227,7 @@ struct FavoritesPage: View {
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
 
-                Text(headerMeta)
+                Text(verbatim: headerMeta)
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(active.secondaryForeground)
 
@@ -230,12 +240,14 @@ struct FavoritesPage: View {
 
     private func favoritesActionButtons(songIdSet: Set<String>) -> some View {
         let canPlay = !rows.isEmpty
-        let downloadLabel = library.keepFavoritesDownloaded ? "Mantener descargadas" : "Descargar favoritas"
+        let downloadLabel: LocalizedStringKey = library.keepFavoritesDownloaded
+            ? "Mantener descargadas"
+            : "Descargar favoritas"
 
         return HStack(spacing: 10) {
             MacPlayingScope(songIds: songIdSet) { isPlaying in
                 MacActionPill(
-                    isPlaying ? "Pausar" : "Reproducir",
+                    isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                     systemImage: isPlaying ? "pause.fill" : "play.fill",
                     style: .primary
                 ) {
@@ -262,7 +274,9 @@ struct FavoritesPage: View {
                     requestToggleKeepDownloaded()
                 } label: {
                     Label(
-                        library.keepFavoritesDownloaded ? "Dejar de mantener descargadas" : "Mantener descargadas",
+                        library.keepFavoritesDownloaded
+                            ? LocalizedStringKey("Dejar de mantener descargadas")
+                            : LocalizedStringKey("Mantener descargadas"),
                         systemImage: library.keepFavoritesDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
                     )
                 }
@@ -294,7 +308,7 @@ struct FavoritesPage: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 34, height: 34)
-            .accessibilityLabel("Opciones de la colección")
+            .accessibilityLabel(Text("Opciones de la colección"))
         }
     }
 
@@ -351,6 +365,7 @@ struct FavoritesPage: View {
         guard !Task.isCancelled else { return }
         filterStats = stats
         rows = built
+        hasLoadedRows = true
     }
 
     private func wireKeepDownloadedEnqueuer() {

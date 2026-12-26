@@ -2,6 +2,18 @@ import SwiftUI
 
 /// macOS Local Collection page for a grouped local album or local artist in the library.
 struct LocalCollectionPage: View {
+    private struct ReloadKey: Equatable {
+        let kind: LocalCollectionGroup.Kind
+        let title: String
+        let albumArtist: String?
+        let songRevision: UInt64
+        let downloadRevision: UInt64
+        let listeningRevision: Int
+        let filterState: CollectionFilterState
+        let tableSort: SongTableSort
+        let visible: Bool
+    }
+
     let kind: LocalCollectionGroup.Kind
     let title: String
     var albumArtist: String?
@@ -14,11 +26,15 @@ struct LocalCollectionPage: View {
     @Environment(\.openfyShellBottomInset) private var bottomInset
     @Environment(\.macPageVisible) private var isPageVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
 
     @State private var dominantTintHex: String?
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
+    @State private var collectionSongs: [SongRecord] = []
+    @State private var rows: [SongTableRowItem] = []
+    @State private var hasLoadedRows = false
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
     @State private var errorMessage: String?
@@ -31,27 +47,8 @@ struct LocalCollectionPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var songs: [SongRecord] {
-        switch kind {
-        case .album:
-            return LibraryQuery.albumSongs(library.songs, name: title, artist: albumArtist)
-        case .artist:
-            let key = LibraryQuery.artistKey(title)
-            return library.songs.filter { LibraryQuery.artistKey(LibraryQuery.primaryArtist($0)) == key }
-        }
-    }
-
-    private var filteredSongs: [SongRecord] {
-        CollectionFilterEngine.apply(
-            records: songs,
-            state: filterState,
-            downloads: library.downloads,
-            stats: filterStats
-        )
-    }
-
     private var artwork: String? {
-        songs.compactMap(\.artwork).first(where: { !$0.isEmpty })
+        collectionSongs.compactMap(\.artwork).first(where: { !$0.isEmpty })
     }
 
     private var isTintedAlbum: Bool {
@@ -63,7 +60,7 @@ struct LocalCollectionPage: View {
     }
 
     private var downloadableSongs: [SongRecord] {
-        CollectionRules.downloadableSongs(songs, downloads: library.downloads)
+        CollectionRules.downloadableSongs(collectionSongs, downloads: library.downloads)
     }
 
     private var subtitle: String {
@@ -71,27 +68,27 @@ struct LocalCollectionPage: View {
         if kind == .album, let albumArtist, !albumArtist.isEmpty {
             parts.append(albumArtist)
         } else {
-            parts.append(kind == .album ? "Álbum" : "Artista")
+            parts.append(AppearancePreferences.localized(kind == .album ? "Álbum" : "Artista", locale: locale))
         }
-        parts.append(songCountText(songs.count))
-        let totalSeconds = songs.map { Double(max(0, $0.duration)) / 1000.0 }.reduce(0, +)
+        parts.append(MacPageFormat.songCount(collectionSongs.count, locale: locale))
+        let totalSeconds = collectionSongs.map { Double(max(0, $0.duration)) / 1000.0 }.reduce(0, +)
         let duration = DetailModel.formatCollectionDuration(totalSeconds)
         if !duration.isEmpty { parts.append(duration) }
         return parts.joined(separator: " · ")
     }
 
-    private var tableRows: [SongTableRowItem] {
-        let mapped = filteredSongs.enumerated().map { idx, record in
-            SongTableRowItem(
-                record: record,
-                number: idx + 1,
-                downloads: library.downloads,
-                stats: filterStats[record.id],
-                genre: LibraryQuery.genres(for: record).first,
-                showFormatBadge: true
-            )
-        }
-        return SongTableSort.sort(mapped, by: tableSort)
+    private var reloadKey: ReloadKey {
+        ReloadKey(
+            kind: kind,
+            title: title,
+            albumArtist: albumArtist,
+            songRevision: library.songRevision,
+            downloadRevision: library.downloadRevision,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort,
+            visible: isPageVisible
+        )
     }
 
     private var errorBinding: Binding<Bool> {
@@ -100,40 +97,46 @@ struct LocalCollectionPage: View {
 
     var body: some View {
         let active = activeColors
-        let songIds = Set(songs.map(\.id))
+        let songIds = Set(collectionSongs.map(\.id))
 
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 collectionHeader(colors: active, songIds: songIds)
 
-                if !songs.isEmpty {
+                if !collectionSongs.isEmpty {
                     MacCollectionFilterBar(
                         searchText: $filterState.query,
                         onlyDownloaded: $filterState.onlyDownloaded,
                         activeFilterCount: MacFilterBadgeCount.count(for: filterState),
                         countText: filterState.isFilteringOrSearching
-                            ? "\(filteredSongs.count) de \(songCountText(songs.count))"
-                            : songCountText(songs.count),
+                            ? MacPageFormat.filteredCount(
+                                rows.count,
+                                of: MacPageFormat.songCount(collectionSongs.count, locale: locale),
+                                locale: locale
+                            )
+                            : MacPageFormat.songCount(rows.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(
                             state: $filterState,
-                            songs: songs.map(SongFilterOptions.Song.init(record:))
+                            songs: collectionSongs.map(SongFilterOptions.Song.init(record:))
                         )
                     }
                 }
 
-                if songs.isEmpty {
+                if !hasLoadedRows {
+                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                } else if collectionSongs.isEmpty {
                     Text("No hay canciones en esta colección.")
                         .openfyFont(.bodyMedium)
                         .foregroundStyle(active.secondaryForeground)
                         .frame(maxWidth: .infinity)
                         .padding(36)
-                } else if tableRows.isEmpty {
+                } else if rows.isEmpty {
                     DetailEmptyMatchesState { filterState.reset() }
                 } else {
                     SongTable(
-                        rows: tableRows,
+                        rows: rows,
                         mode: kind == .album ? .album : .standard,
                         sort: tableSort,
                         onSortChange: { column in tableSort.toggle(column) },
@@ -160,9 +163,9 @@ struct LocalCollectionPage: View {
             stats: $filterStats,
             key: "\(kind):\(LibraryQuery.artistKey(title)):\(LibraryQuery.artistKey(albumArtist ?? ""))"
         )
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
+        .task(id: reloadKey) {
             guard isPageVisible else { return }
-            filterStats = await library.fetchListeningStatsBySong()
+            await reloadRows()
         }
         .task(id: artwork ?? "none") {
             guard isTintedAlbum else { return }
@@ -181,7 +184,10 @@ struct LocalCollectionPage: View {
             }
         }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadableSongs.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -193,13 +199,13 @@ struct LocalCollectionPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
     private func collectionHeader(colors active: OpenfyColors, songIds: Set<String>) -> some View {
         let coverSize: CGFloat = isNarrow ? 116 : 144
-        let canPlay = !tableRows.isEmpty
+        let canPlay = !rows.isEmpty
 
         return HStack(alignment: .bottom, spacing: 20) {
             OpenfyArtwork(
@@ -215,20 +221,20 @@ struct LocalCollectionPage: View {
                     .appFont(.caption.weight(.semibold))
                     .foregroundStyle(active.secondaryForeground)
 
-                Text(title)
+                Text(verbatim: title)
                     .appFont(Theme.Typography(size: isNarrow ? 26 : 32, relativeTo: .largeTitle, emphasis: .bold))
                     .foregroundStyle(active.text)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
 
-                Text(subtitle)
+                Text(verbatim: subtitle)
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(active.secondaryForeground)
 
                 HStack(spacing: 8) {
                     MacPlayingScope(songIds: songIds) { isPlaying in
                         MacActionPill(
-                            isPlaying ? "Pausar" : "Reproducir",
+                            isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                             systemImage: isPlaying ? "pause.fill" : "play.fill",
                             style: .primary
                         ) {
@@ -243,12 +249,12 @@ struct LocalCollectionPage: View {
                     .disabled(!canPlay)
 
                     MacActionPill("Reproducir a continuación", systemImage: "text.insert") {
-                        playback.userPlayNext(tableRows.compactMap(\.track))
+                        playback.userPlayNext(rows.compactMap(\.track))
                     }
                     .disabled(!canPlay)
 
                     Menu {
-                        let tracks = tableRows.compactMap(\.track)
+                        let tracks = rows.compactMap(\.track)
                         if !tracks.isEmpty {
                             Button("Reproducir a continuación", systemImage: "text.insert") {
                                 playback.userPlayNext(tracks)
@@ -274,7 +280,7 @@ struct LocalCollectionPage: View {
                     .menuIndicator(.hidden)
                     .frame(width: 34, height: 34)
                     .disabled(!canPlay)
-                    .accessibilityLabel("Opciones de la colección")
+                    .accessibilityLabel(Text("Opciones de la colección"))
                 }
                 .padding(.top, 4)
             }
@@ -282,8 +288,54 @@ struct LocalCollectionPage: View {
         }
     }
 
+    private func reloadRows() async {
+        let allSongs = library.songs
+        let downloadsMap = library.downloads
+        let currentKind = kind
+        let currentTitle = title
+        let currentAlbumArtist = albumArtist
+        let currentFilter = filterState
+        let currentSort = tableSort
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let result = await Task.detached(priority: .userInitiated) { () -> ([SongRecord], [SongTableRowItem]) in
+            let matched: [SongRecord]
+            switch currentKind {
+            case .album:
+                matched = LibraryQuery.albumSongs(allSongs, name: currentTitle, artist: currentAlbumArtist)
+            case .artist:
+                let key = LibraryQuery.artistKey(currentTitle)
+                matched = allSongs.filter { LibraryQuery.artistKey(LibraryQuery.primaryArtist($0)) == key }
+            }
+            let filtered = CollectionFilterEngine.apply(
+                records: matched,
+                state: currentFilter,
+                downloads: downloadsMap,
+                stats: stats
+            )
+            let mapped = filtered.enumerated().map { idx, record in
+                SongTableRowItem(
+                    record: record,
+                    number: idx + 1,
+                    downloads: downloadsMap,
+                    stats: stats[record.id],
+                    genre: LibraryQuery.genres(for: record).first,
+                    showFormatBadge: true
+                )
+            }
+            return (matched, SongTableSort.sort(mapped, by: currentSort))
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        collectionSongs = result.0
+        rows = result.1
+        hasLoadedRows = true
+    }
+
     private func playAll(shuffled: Bool) {
-        let tracks = tableRows.compactMap(\.track)
+        let tracks = rows.compactMap(\.track)
         guard !tracks.isEmpty else { return }
         if shuffled {
             playback.playShuffled(tracks, context: title)

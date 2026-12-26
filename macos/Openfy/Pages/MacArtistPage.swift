@@ -140,7 +140,7 @@ struct MacArtistPage: View {
         .sheet(isPresented: $showBiographySheet) {
             if let biography = model.descriptionText {
                 DetailDescriptionSheet(
-                    heading: "Acerca de",
+                    heading: AppearancePreferences.localized("Acerca de", locale: locale),
                     subjectTitle: model.title,
                     artwork: model.artwork ?? model.banner,
                     isCircularArtwork: true,
@@ -155,7 +155,10 @@ struct MacArtistPage: View {
                 .environment(\.openfyColors, active)
         }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadablePopularSongs.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadablePopularSongs.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -167,7 +170,7 @@ struct MacArtistPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -239,7 +242,7 @@ struct MacArtistPage: View {
 
             // Centered artist name + circular action triad
             VStack(spacing: 14) {
-                Text(model.title)
+                Text(verbatim: model.title)
                     .appFont(Theme.Typography(size: isNarrow ? 30 : 40, relativeTo: .largeTitle, emphasis: .bold))
                     .foregroundStyle(active.text)
                     .multilineTextAlignment(.center)
@@ -275,6 +278,10 @@ struct MacArtistPage: View {
 
         return HStack(spacing: 14) {
             if hasBio {
+                let aboutLabel = String(
+                    format: AppearancePreferences.localized("Acerca de %@", locale: locale),
+                    model.title
+                )
                 Button { showBiographySheet = true } label: {
                     Image(systemName: "info.circle")
                         .font(.system(size: 15, weight: .semibold))
@@ -283,8 +290,8 @@ struct MacArtistPage: View {
                         .openfySurface(.control, cornerRadius: sideSize / 2)
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
-                .help("Acerca de \(model.title)")
-                .accessibilityLabel("Acerca de \(model.title)")
+                .help(Text(verbatim: aboutLabel))
+                .accessibilityLabel(Text(verbatim: aboutLabel))
             }
 
             MacPlayingScope(songIds: songIds) { isPlaying in
@@ -302,7 +309,7 @@ struct MacArtistPage: View {
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .disabled(!canPlay)
-                .accessibilityLabel(isPlaying ? "Pausar" : "Reproducir")
+                .accessibilityLabel(isPlaying ? Text("Pausar") : Text("Reproducir"))
             }
 
             Button { playAll(shuffled: true) } label: {
@@ -315,16 +322,20 @@ struct MacArtistPage: View {
             .buttonStyle(OpenfyPressButtonStyle())
             .disabled(!canShuffle)
             .help("Aleatorio")
-            .accessibilityLabel("Aleatorio")
+            .accessibilityLabel(Text("Aleatorio"))
 
             Menu {
                 if !model.songs.isEmpty {
                     let pending = downloadablePopularSongs.count
-                    Button(
-                        pending == 0 ? "Ya descargadas" : "Descargar populares",
-                        systemImage: pending == 0 ? "checkmark.circle" : "arrow.down.to.line"
-                    ) {
+                    Button {
                         handleDownloadPopularTap()
+                    } label: {
+                        Label(
+                            pending == 0
+                                ? LocalizedStringKey("Ya descargadas")
+                                : LocalizedStringKey("Descargar populares"),
+                            systemImage: pending == 0 ? "checkmark.circle" : "arrow.down.to.line"
+                        )
                     }
                     .disabled(pending == 0)
 
@@ -344,8 +355,17 @@ struct MacArtistPage: View {
                     }
                 }
                 if hasBio {
-                    Button("Acerca de \(model.title)", systemImage: "info.circle") {
+                    Button {
                         showBiographySheet = true
+                    } label: {
+                        Label {
+                            Text(verbatim: String(
+                                format: AppearancePreferences.localized("Acerca de %@", locale: locale),
+                                model.title
+                            ))
+                        } icon: {
+                            Image(systemName: "info.circle")
+                        }
                     }
                 }
             } label: {
@@ -359,7 +379,7 @@ struct MacArtistPage: View {
             .menuIndicator(.hidden)
             .frame(width: sideSize, height: sideSize)
             .disabled(isPlaceholder)
-            .accessibilityLabel("Opciones del artista")
+            .accessibilityLabel(Text("Opciones del artista"))
         }
     }
 
@@ -460,16 +480,16 @@ struct MacArtistPage: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         if let year = latest.album.year {
-                            Text(String(year))
+                            Text(verbatim: String(year))
                                 .appFont(.caption.monospacedDigit())
                                 .foregroundStyle(active.secondaryForeground)
                         }
-                        Text(latest.album.title)
+                        Text(verbatim: latest.album.title)
                             .appFont(.footnote.weight(.semibold))
                             .foregroundStyle(active.text)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        Text(latest.kindLabel)
+                        Text(LocalizedStringKey(latest.kindLabel))
                             .appFont(.caption)
                             .foregroundStyle(active.secondaryForeground)
                     }
@@ -480,7 +500,12 @@ struct MacArtistPage: View {
                 .contentShape(RoundedRectangle(cornerRadius: active.radii.card, style: .continuous))
             }
             .buttonStyle(OpenfyPressButtonStyle())
-            .accessibilityLabel("Último lanzamiento: \(latest.album.title)")
+            .accessibilityLabel(
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("Último lanzamiento: %@", locale: locale),
+                    latest.album.title
+                ))
+            )
         }
     }
 
@@ -661,7 +686,7 @@ private struct ArtistPopularSongCell: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(song.title)
+                    Text(verbatim: song.title)
                         .appFont(Theme.Typography(size: 13, relativeTo: .body, emphasis: isCurrent ? .semibold : .medium))
                         .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                         .lineLimit(1)
@@ -669,11 +694,11 @@ private struct ArtistPopularSongCell: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(colors.accent)
-                            .accessibilityLabel("Descargada")
+                            .accessibilityLabel(Text("Descargada"))
                     }
                 }
                 if !metaLine.isEmpty {
-                    Text(metaLine)
+                    Text(verbatim: metaLine)
                         .appFont(.caption.monospacedDigit())
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
@@ -691,7 +716,7 @@ private struct ArtistPopularSongCell: View {
                     .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isFavorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
 
             SongMoreButton(
                 target: .youtube(song),

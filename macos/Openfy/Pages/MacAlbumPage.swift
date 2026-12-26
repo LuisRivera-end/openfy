@@ -4,6 +4,17 @@ import SwiftUI
 /// desktop horizontal header, motion artwork overlay, credited artist links, expandable description,
 /// "Guardar en tu biblioteca" + "Mantener descargado", inline filter bar, and album-mode `SongTable`.
 struct MacAlbumPage: View {
+    private struct ReloadKey: Equatable {
+        let songs: [YouTubeSong]
+        let songRevision: UInt64
+        let downloadRevision: UInt64
+        let favoriteIds: Set<String>
+        let listeningRevision: Int
+        let filterState: CollectionFilterState
+        let tableSort: SongTableSort
+        let visible: Bool
+    }
+
     @ObservedObject var model: DetailModel
     let navigation: MacNavigation
 
@@ -23,6 +34,9 @@ struct MacAlbumPage: View {
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
+    @State private var rows: [SongTableRowItem] = []
+    /// Songs the current rows were built from; until it matches, an empty table means "still loading".
+    @State private var rowsSource: [YouTubeSong]?
     @State private var isFilterPopoverPresented = false
     @State private var showDescriptionSheet = false
     @State private var showDownloadConfirmation = false
@@ -55,20 +69,23 @@ struct MacAlbumPage: View {
         library.savedAlbum(id: albumId) != nil
     }
 
-    private var filteredSongs: [YouTubeSong] {
-        CollectionFilterEngine.apply(
-            songs: model.songs,
-            state: filterState,
-            downloads: library.downloads,
-            songsById: library.songsById,
-            stats: filterStats
-        )
-    }
-
     private var filterableSongs: [SongFilterOptions.Song] {
         model.songs.map { song in
             SongFilterOptions.Song(song: song, record: library.songsById[SongRecord.youtubeId(song.videoId)])
         }
+    }
+
+    private var reloadKey: ReloadKey {
+        ReloadKey(
+            songs: model.songs,
+            songRevision: library.songRevision,
+            downloadRevision: library.downloadRevision,
+            favoriteIds: library.favoriteIds,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort,
+            visible: isPageVisible
+        )
     }
 
     private var downloadableAlbumSongs: [YouTubeSong] {
@@ -111,31 +128,11 @@ struct MacAlbumPage: View {
     private var trackSummary: String {
         var parts: [String] = []
         if !model.songs.isEmpty {
-            parts.append(songCountText(model.songs.count))
+            parts.append(MacPageFormat.songCount(model.songs.count, locale: locale))
         }
         let duration = model.formattedTotalDuration
         if !duration.isEmpty { parts.append(duration) }
         return parts.joined(separator: " · ")
-    }
-
-    private var tableRows: [SongTableRowItem] {
-        var originalNumbers: [String: Int] = [:]
-        for (idx, song) in model.songs.enumerated() {
-            originalNumbers[song.videoId] = DetailModel.trackNumber(for: song, at: idx)
-        }
-        let mapped = filteredSongs.enumerated().map { idx, song -> SongTableRowItem in
-            let songId = SongRecord.youtubeId(song.videoId)
-            let number = originalNumbers[song.videoId] ?? (idx + 1)
-            return SongTableRowItem(
-                song: song,
-                number: number,
-                library: library.songsById,
-                downloads: library.downloads,
-                favoriteIds: library.favoriteIds,
-                stats: filterStats[songId]
-            )
-        }
-        return SongTableSort.sort(mapped, by: tableSort)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -163,7 +160,7 @@ struct MacAlbumPage: View {
                             onlyDownloaded: $filterState.onlyDownloaded,
                             activeFilterCount: MacFilterBadgeCount.count(for: filterState),
                             countText: filterState.isFilteringOrSearching
-                                ? "\(filteredSongs.count) de \(trackSummary)"
+                                ? MacPageFormat.filteredCount(rows.count, of: trackSummary, locale: locale)
                                 : trackSummary,
                             isFilterPopoverPresented: $isFilterPopoverPresented
                         ) {
@@ -193,9 +190,9 @@ struct MacAlbumPage: View {
             }
             syncKeepDownloadedIfNeeded()
         }
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
+        .task(id: reloadKey) {
             guard isPageVisible else { return }
-            filterStats = await library.fetchListeningStatsBySong()
+            await reloadRows()
         }
         .onChange(of: model.songs) { _, _ in
             syncKeepDownloadedIfNeeded()
@@ -218,18 +215,21 @@ struct MacAlbumPage: View {
         .sheet(isPresented: $showDescriptionSheet) {
             if let description = model.descriptionText {
                 DetailDescriptionSheet(
-                    heading: "Acerca de este álbum",
+                    heading: AppearancePreferences.localized("Acerca de este álbum", locale: locale),
                     subjectTitle: model.title,
                     artwork: model.artwork,
                     isCircularArtwork: false,
                     text: description,
-                    attribution: "Texto de YouTube Music"
+                    attribution: AppearancePreferences.localized("Texto de YouTube Music", locale: locale)
                 )
                 .environment(\.openfyColors, active)
             }
         }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadableAlbumSongs.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadableAlbumSongs.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -261,16 +261,16 @@ struct MacAlbumPage: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text(
-                isKeepDownloaded
-                    ? "Las canciones ya descargadas seguirán disponibles en esta Mac."
-                    : "Mantendrá este álbum disponible sin conexión en esta Mac aunque cambien sus pistas."
-            )
+            if isKeepDownloaded {
+                Text("Las canciones ya descargadas seguirán disponibles en esta Mac.")
+            } else {
+                Text("Mantendrá este álbum disponible sin conexión en esta Mac aunque cambien sus pistas.")
+            }
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -317,7 +317,7 @@ struct MacAlbumPage: View {
             )
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(model.title)
+                Text(verbatim: model.title)
                     .appFont(Theme.Typography(size: isNarrow ? 24 : 32, relativeTo: .largeTitle, emphasis: .bold))
                     .foregroundStyle(active.text)
                     .lineLimit(2)
@@ -328,7 +328,7 @@ struct MacAlbumPage: View {
 
                 if let description = model.descriptionText {
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(description)
+                        Text(verbatim: description)
                             .openfyFont(.bodySmall)
                             .foregroundStyle(active.secondaryForeground)
                             .lineLimit(2)
@@ -340,7 +340,12 @@ struct MacAlbumPage: View {
                         .buttonStyle(.plain)
                         .appFont(.caption.weight(.semibold))
                         .foregroundStyle(active.accentText)
-                        .accessibilityLabel("Más información sobre \(model.title)")
+                        .accessibilityLabel(
+                            Text(verbatim: String(
+                                format: AppearancePreferences.localized("Más información sobre %@", locale: locale),
+                                model.title
+                            ))
+                        )
                     }
                 }
 
@@ -363,7 +368,7 @@ struct MacAlbumPage: View {
                         navigation.open(.detail(.artist(id: artistId, name: artist.name)))
                     } label: {
                         HStack(spacing: 2) {
-                            Text(artist.name)
+                            Text(verbatim: artist.name)
                                 .appFont(.footnote.weight(.semibold))
                                 .foregroundStyle(active.text)
                             Image(systemName: "chevron.right")
@@ -372,10 +377,15 @@ struct MacAlbumPage: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Artista: \(artist.name)")
-                    .accessibilityHint("Abre el perfil del artista")
+                    .accessibilityLabel(
+                        Text(verbatim: String(
+                            format: AppearancePreferences.localized("Artista: %@", locale: locale),
+                            artist.name
+                        ))
+                    )
+                    .accessibilityHint(Text("Abre el perfil del artista"))
                 } else {
-                    Text(artist.name)
+                    Text(verbatim: artist.name)
                         .appFont(.footnote.weight(.semibold))
                         .foregroundStyle(active.secondaryForeground)
                 }
@@ -386,11 +396,11 @@ struct MacAlbumPage: View {
                     Text(verbatim: "·")
                         .foregroundStyle(active.secondaryForeground)
                 }
-                Text(String(year))
+                Text(verbatim: String(year))
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(active.secondaryForeground)
             } else if isPlaceholder {
-                Text("2026")
+                Text(verbatim: "2026")
                     .appFont(.footnote)
                     .foregroundStyle(active.secondaryForeground)
                     .redacted(reason: .placeholder)
@@ -399,8 +409,8 @@ struct MacAlbumPage: View {
     }
 
     private func albumActionsRow(colors active: OpenfyColors, songIds: Set<String>, isPlaceholder: Bool) -> some View {
-        let canPlay = !filteredSongs.isEmpty && !isPlaceholder
-        let downloadTitle: String = {
+        let canPlay = !rows.isEmpty && !isPlaceholder
+        let downloadTitle: LocalizedStringKey = {
             switch downloadState {
             case .keptDownloaded: return "Mantener descargado"
             case .downloaded: return "Descargado"
@@ -412,7 +422,7 @@ struct MacAlbumPage: View {
         return HStack(spacing: 8) {
             MacPlayingScope(songIds: songIds) { isPlaying in
                 MacActionPill(
-                    isPlaying ? "Pausar" : "Reproducir",
+                    isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                     systemImage: isPlaying ? "pause.fill" : "play.fill",
                     style: .primary
                 ) {
@@ -435,7 +445,7 @@ struct MacAlbumPage: View {
             .disabled(model.songs.isEmpty || isPlaceholder)
 
             MacActionPill(
-                isSaved ? "Guardado" : "Guardar en tu biblioteca",
+                isSaved ? LocalizedStringKey("Guardado") : LocalizedStringKey("Guardar en tu biblioteca"),
                 systemImage: isSaved ? "bookmark.fill" : "bookmark"
             ) {
                 toggleSaved()
@@ -444,26 +454,37 @@ struct MacAlbumPage: View {
 
             Menu {
                 if !model.songs.isEmpty {
-                    Button("Reproducir a continuación", systemImage: "text.insert") {
-                        recordRecentContext()
-                        playback.userPlayNext(filteredSongs.map(Track.init(song:)))
+                    let visibleTracks = rows.compactMap(\.track)
+                    if !visibleTracks.isEmpty {
+                        Button("Reproducir a continuación", systemImage: "text.insert") {
+                            recordRecentContext()
+                            playback.userPlayNext(visibleTracks)
+                        }
+                        Button("Añadir a la cola", systemImage: "text.append") {
+                            recordRecentContext()
+                            playback.userAddToQueue(visibleTracks)
+                        }
+                        Divider()
                     }
-                    Button("Añadir a la cola", systemImage: "text.append") {
-                        recordRecentContext()
-                        playback.userAddToQueue(filteredSongs.map(Track.init(song:)))
-                    }
-                    Divider()
-                    Button(
-                        isKeepDownloaded ? "Dejar de mantener descargado" : "Mantener descargado",
-                        systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
-                    ) {
+                    Button {
                         requestToggleKeepDownloaded()
+                    } label: {
+                        Label(
+                            isKeepDownloaded
+                                ? LocalizedStringKey("Dejar de mantener descargado")
+                                : LocalizedStringKey("Mantener descargado"),
+                            systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                        )
                     }
-                    Button(
-                        isSaved ? "Quitar de tu biblioteca" : "Guardar en tu biblioteca",
-                        systemImage: isSaved ? "bookmark.fill" : "bookmark"
-                    ) {
+                    Button {
                         toggleSaved()
+                    } label: {
+                        Label(
+                            isSaved
+                                ? LocalizedStringKey("Quitar de tu biblioteca")
+                                : LocalizedStringKey("Guardar en tu biblioteca"),
+                            systemImage: isSaved ? "bookmark.fill" : "bookmark"
+                        )
                     }
                 }
                 if let url = shareURL {
@@ -488,7 +509,7 @@ struct MacAlbumPage: View {
             .menuIndicator(.hidden)
             .frame(width: 34, height: 34)
             .disabled(isPlaceholder)
-            .accessibilityLabel("Opciones del álbum")
+            .accessibilityLabel(Text("Opciones del álbum"))
         }
     }
 
@@ -500,11 +521,13 @@ struct MacAlbumPage: View {
                 .foregroundStyle(active.secondaryForeground)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
-        } else if tableRows.isEmpty {
+        } else if rows.isEmpty && rowsSource != model.songs {
+            SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+        } else if rows.isEmpty {
             DetailEmptyMatchesState { filterState.reset() }
         } else {
             SongTable(
-                rows: tableRows,
+                rows: rows,
                 mode: .album,
                 sort: tableSort,
                 onSortChange: { column in tableSort.toggle(column) },
@@ -516,6 +539,52 @@ struct MacAlbumPage: View {
     }
 
     // MARK: - Actions
+
+    private func reloadRows() async {
+        let sourceSongs = model.songs
+        let songsById = library.songsById
+        let downloadsMap = library.downloads
+        let favoriteIds = library.favoriteIds
+        let currentFilter = filterState
+        let currentSort = tableSort
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let built = await Task.detached(priority: .userInitiated) { () -> [SongTableRowItem] in
+            var originalNumbers: [String: Int] = [:]
+            originalNumbers.reserveCapacity(sourceSongs.count)
+            for (idx, song) in sourceSongs.enumerated() {
+                originalNumbers[song.videoId] = DetailModel.trackNumber(for: song, at: idx)
+            }
+            let filtered = CollectionFilterEngine.apply(
+                songs: sourceSongs,
+                state: currentFilter,
+                downloads: downloadsMap,
+                songsById: songsById,
+                stats: stats
+            )
+            let mapped = filtered.enumerated().map { idx, song -> SongTableRowItem in
+                let songId = SongRecord.youtubeId(song.videoId)
+                let number = originalNumbers[song.videoId] ?? (idx + 1)
+                let stored = songsById[songId]
+                return SongTableRowItem(
+                    song: song,
+                    number: number,
+                    library: songsById,
+                    downloads: downloadsMap,
+                    favoriteIds: favoriteIds,
+                    stats: stats[songId],
+                    genre: stored.flatMap { LibraryQuery.genres(for: $0).first }
+                )
+            }
+            return SongTableSort.sort(mapped, by: currentSort)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        rows = built
+        rowsSource = sourceSongs
+    }
 
     private var recentContext: RecentContext? {
         guard case let .album(id, _) = model.target else { return nil }
@@ -549,7 +618,7 @@ struct MacAlbumPage: View {
     }
 
     private func playAll(shuffled: Bool) {
-        let tracks = tableRows.compactMap(\.track)
+        let tracks = rows.compactMap(\.track)
         guard !tracks.isEmpty else { return }
         recordRecentContext()
         if shuffled {

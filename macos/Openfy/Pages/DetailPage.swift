@@ -27,6 +27,17 @@ struct DetailPage: View {
 // MARK: - F038: Artist "Todas las canciones" Stack Subpage
 
 struct ArtistAllSongsPage: View {
+    private struct ReloadKey: Equatable {
+        let songs: [YouTubeSong]
+        let songRevision: UInt64
+        let downloadRevision: UInt64
+        let favoriteIds: Set<String>
+        let listeningRevision: Int
+        let filterState: CollectionFilterState
+        let tableSort: SongTableSort
+        let visible: Bool
+    }
+
     let artistId: String
     let artistName: String
     let navigation: MacNavigation
@@ -39,10 +50,13 @@ struct ArtistAllSongsPage: View {
     @Environment(\.openfyWindowWidth) private var windowWidth
     @Environment(\.openfyShellBottomInset) private var bottomInset
     @Environment(\.macPageVisible) private var isPageVisible
+    @Environment(\.locale) private var locale
 
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
+    @State private var rows: [SongTableRowItem] = []
+    @State private var rowsSource: [YouTubeSong]?
     @State private var isFilterPopoverPresented = false
     @State private var errorMessage: String?
 
@@ -67,29 +81,17 @@ struct ArtistAllSongsPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var filteredSongs: [YouTubeSong] {
-        CollectionFilterEngine.apply(
+    private var reloadKey: ReloadKey {
+        ReloadKey(
             songs: model.songs,
-            state: filterState,
-            downloads: library.downloads,
-            songsById: library.songsById,
-            stats: filterStats
+            songRevision: library.songRevision,
+            downloadRevision: library.downloadRevision,
+            favoriteIds: library.favoriteIds,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort,
+            visible: isPageVisible
         )
-    }
-
-    private var tableRows: [SongTableRowItem] {
-        let mapped = filteredSongs.enumerated().map { idx, song in
-            let songId = SongRecord.youtubeId(song.videoId)
-            return SongTableRowItem(
-                song: song,
-                number: idx + 1,
-                library: library.songsById,
-                downloads: library.downloads,
-                favoriteIds: library.favoriteIds,
-                stats: filterStats[songId]
-            )
-        }
-        return SongTableSort.sort(mapped, by: tableSort)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -101,19 +103,19 @@ struct ArtistAllSongsPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeader(
                     eyebrow: artistName,
-                    title: "Todas las canciones",
-                    subtitle: model.songs.isEmpty ? nil : songCountText(model.songs.count)
+                    title: AppearancePreferences.localized("Todas las canciones", locale: locale),
+                    subtitle: model.songs.isEmpty ? nil : MacPageFormat.songCount(model.songs.count, locale: locale)
                 ) {
                     HStack(spacing: 8) {
                         MacActionPill("Reproducir", systemImage: "play.fill", style: .primary) {
                             playAll(shuffled: false)
                         }
-                        .disabled(tableRows.isEmpty)
+                        .disabled(rows.isEmpty)
 
                         MacActionPill("Aleatorio", systemImage: "shuffle") {
                             playAll(shuffled: true)
                         }
-                        .disabled(tableRows.isEmpty)
+                        .disabled(rows.isEmpty)
                     }
                 }
 
@@ -134,7 +136,13 @@ struct ArtistAllSongsPage: View {
                         searchText: $filterState.query,
                         onlyDownloaded: $filterState.onlyDownloaded,
                         activeFilterCount: MacFilterBadgeCount.count(for: filterState),
-                        countText: songCountText(tableRows.count),
+                        countText: filterState.isFilteringOrSearching
+                            ? MacPageFormat.filteredCount(
+                                rows.count,
+                                of: MacPageFormat.songCount(model.songs.count, locale: locale),
+                                locale: locale
+                            )
+                            : MacPageFormat.songCount(rows.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(
@@ -145,11 +153,13 @@ struct ArtistAllSongsPage: View {
                         )
                     }
 
-                    if tableRows.isEmpty {
+                    if rows.isEmpty && rowsSource != model.songs {
+                        SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                    } else if rows.isEmpty {
                         DetailEmptyMatchesState { filterState.reset() }
                     } else {
                         SongTable(
-                            rows: tableRows,
+                            rows: rows,
                             mode: .standard,
                             sort: tableSort,
                             onSortChange: { column in tableSort.toggle(column) },
@@ -163,7 +173,9 @@ struct ArtistAllSongsPage: View {
                         HStack {
                             Spacer()
                             MacActionPill(
-                                model.isLoadingMoreSongs ? "Cargando…" : "Ver más canciones",
+                                model.isLoadingMoreSongs
+                                    ? LocalizedStringKey("Cargando…")
+                                    : LocalizedStringKey("Ver más canciones"),
                                 systemImage: "plus.circle"
                             ) {
                                 Task { await model.loadMoreArtistSongs() }
@@ -187,14 +199,14 @@ struct ArtistAllSongsPage: View {
                 }
             }
         }
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
+        .task(id: reloadKey) {
             guard isPageVisible else { return }
-            filterStats = await library.fetchListeningStatsBySong()
+            await reloadRows()
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -202,8 +214,48 @@ struct ArtistAllSongsPage: View {
         RecentContext(kind: .artist, id: artistId, title: model.title, subtitle: "Artista", artwork: model.artwork)
     }
 
+    private func reloadRows() async {
+        let songs = model.songs
+        let songsById = library.songsById
+        let downloadsMap = library.downloads
+        let favoriteIds = library.favoriteIds
+        let currentFilter = filterState
+        let currentSort = tableSort
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let built = await Task.detached(priority: .userInitiated) { () -> [SongTableRowItem] in
+            let filtered = CollectionFilterEngine.apply(
+                songs: songs,
+                state: currentFilter,
+                downloads: downloadsMap,
+                songsById: songsById,
+                stats: stats
+            )
+            let mapped = filtered.enumerated().map { idx, song in
+                let songId = SongRecord.youtubeId(song.videoId)
+                let stored = songsById[songId]
+                return SongTableRowItem(
+                    song: song,
+                    number: idx + 1,
+                    library: songsById,
+                    downloads: downloadsMap,
+                    favoriteIds: favoriteIds,
+                    stats: stats[songId],
+                    genre: stored.flatMap { LibraryQuery.genres(for: $0).first }
+                )
+            }
+            return SongTableSort.sort(mapped, by: currentSort)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        rows = built
+        rowsSource = songs
+    }
+
     private func playAll(shuffled: Bool) {
-        let tracks = tableRows.compactMap(\.track)
+        let tracks = rows.compactMap(\.track)
         guard !tracks.isEmpty else { return }
         recents.record(recentContext)
         if shuffled {
@@ -261,10 +313,12 @@ struct ArtistDiscographyPage: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.openfyWindowWidth) private var windowWidth
     @Environment(\.openfyShellBottomInset) private var bottomInset
+    @Environment(\.locale) private var locale
 
     @State private var selectedFilter: Filter = .all
     @State private var albums: [YouTubeAlbum] = []
     @State private var singles: [YouTubeAlbum] = []
+    @State private var displayedReleases: [YouTubeAlbum] = []
     @State private var albumsCursor: String?
     @State private var singlesCursor: String?
     @State private var canExpandAlbums = false
@@ -286,18 +340,6 @@ struct ArtistDiscographyPage: View {
         [GridItem(.adaptive(minimum: isNarrow ? 148 : 164, maximum: 210), spacing: 18, alignment: .top)]
     }
 
-    private var displayedReleases: [YouTubeAlbum] {
-        switch selectedFilter {
-        case .all:
-            let combined = SearchCatalogLogic.deduplicateAlbums(albums + singles)
-            return combined.sorted { ($0.year ?? Int.min) > ($1.year ?? Int.min) }
-        case .albums:
-            return albums
-        case .singles:
-            return singles
-        }
-    }
-
     private var canLoadMore: Bool {
         switch selectedFilter {
         case .all: return canExpandAlbums || albumsCursor != nil || canExpandSingles || singlesCursor != nil
@@ -311,7 +353,7 @@ struct ArtistDiscographyPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeader(
                     eyebrow: artistName,
-                    title: "Discografía"
+                    title: AppearancePreferences.localized("Discografía", locale: locale)
                 )
 
                 HStack(spacing: 6) {
@@ -378,7 +420,7 @@ struct ArtistDiscographyPage: View {
                         HStack {
                             Spacer()
                             MacActionPill(
-                                isLoadingMore ? "Cargando…" : "Cargar más",
+                                isLoadingMore ? LocalizedStringKey("Cargando…") : LocalizedStringKey("Cargar más"),
                                 systemImage: "plus.circle"
                             ) {
                                 Task { await loadMore() }
@@ -394,10 +436,25 @@ struct ArtistDiscographyPage: View {
             .padding(.bottom, bottomInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: selectedFilter) { _, _ in
+            rebuildDisplayedReleases()
+        }
         .task {
             if !hasLoaded && !isLoading {
                 await loadInitial()
             }
+        }
+    }
+
+    private func rebuildDisplayedReleases() {
+        switch selectedFilter {
+        case .all:
+            let combined = SearchCatalogLogic.deduplicateAlbums(albums + singles)
+            displayedReleases = combined.sorted { ($0.year ?? Int.min) > ($1.year ?? Int.min) }
+        case .albums:
+            displayedReleases = albums
+        case .singles:
+            displayedReleases = singles
         }
     }
 
@@ -415,6 +472,7 @@ struct ArtistDiscographyPage: View {
             canExpandAlbums = profile.expandable?.albums == true
             canExpandSingles = profile.expandable?.singles == true
             hasLoaded = true
+            rebuildDisplayedReleases()
         } catch is CancellationError {
             return
         } catch {
@@ -444,6 +502,7 @@ struct ArtistDiscographyPage: View {
                 singlesCursor = page.nextCursor
                 canExpandSingles = false
             }
+            rebuildDisplayedReleases()
         } catch {
             // Keep existing releases visible; user can retry via "Cargar más".
         }

@@ -4,6 +4,16 @@ import SwiftUI
 /// inline filter bar, and `SongTable` supporting drag-to-reorder, keyboard reorder (⌥↑/⌥↓),
 /// and Supr/Backspace removal.
 struct PlaylistPage: View {
+    private struct ReloadKey: Equatable {
+        let playlistId: String
+        let entries: [PlaylistEntry]
+        let downloadRevision: UInt64
+        let listeningRevision: Int
+        let filterState: CollectionFilterState
+        let tableSort: SongTableSort
+        let visible: Bool
+    }
+
     let playlistId: String
     let navigation: MacNavigation
 
@@ -18,6 +28,9 @@ struct PlaylistPage: View {
     @Environment(\.locale) private var locale
 
     @State private var entries: [PlaylistEntry] = []
+    @State private var rows: [SongTableRowItem] = []
+    /// Entries the current rows were built from. Raw indices in `rows` are only valid while it equals `entries`.
+    @State private var rowsSource: [PlaylistEntry]?
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
@@ -43,7 +56,7 @@ struct PlaylistPage: View {
     }
 
     private var playlistName: String {
-        playlist?.name ?? "Playlist"
+        playlist?.name ?? AppearancePreferences.localized("Playlist", locale: locale)
     }
 
     private var songs: [SongRecord] {
@@ -80,47 +93,24 @@ struct PlaylistPage: View {
         )
     }
 
-    private var filteredEntries: [PlaylistEntry] {
-        CollectionFilterEngine.apply(
-            items: entries,
-            state: filterState,
-            title: { $0.song.title },
-            artists: { $0.song.artists.isEmpty ? [$0.song.artist] : $0.song.artists },
-            album: { $0.song.album },
-            isDownloaded: { entry in
-                entry.song.isLocal
-                    || entry.song.offlineReady
-                    || library.downloads[entry.song.id]?.downloadState == .ready
-            },
-            addedAt: { $0.song.addedAt },
-            stableId: \.id,
-            record: { $0.song },
-            duration: { Double($0.song.duration) },
-            stats: filterStats
-        )
-    }
-
     private var canReorder: Bool {
         !filterState.isFilteringOrSearching && tableSort == .original && entries.count > 1
     }
 
-    private var tableRows: [SongTableRowItem] {
-        let mapped = filteredEntries.enumerated().map { idx, entry in
-            SongTableRowItem(
-                record: entry.song,
-                number: idx + 1,
-                downloads: library.downloads,
-                stats: filterStats[entry.song.id],
-                genre: LibraryQuery.genres(for: entry.song).first,
-                rowId: entry.id,
-                playlistRawIndex: entry.index
-            )
-        }
-        return SongTableSort.sort(mapped, by: tableSort)
+    private var reloadKey: ReloadKey {
+        ReloadKey(
+            playlistId: playlistId,
+            entries: entries,
+            downloadRevision: library.downloadRevision,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort,
+            visible: isPageVisible
+        )
     }
 
     private var headerMeta: String {
-        var parts = [songCountText(songs.count)]
+        var parts = [MacPageFormat.songCount(songs.count, locale: locale)]
         let totalSeconds = songs.map { Double(max(0, $0.duration)) / 1000.0 }.reduce(0, +)
         let duration = DetailModel.formatCollectionDuration(totalSeconds)
         if !duration.isEmpty { parts.append(duration) }
@@ -147,8 +137,12 @@ struct PlaylistPage: View {
                         onlyDownloaded: $filterState.onlyDownloaded,
                         activeFilterCount: MacFilterBadgeCount.count(for: filterState),
                         countText: filterState.isFilteringOrSearching
-                            ? "\(filteredEntries.count) de \(songCountText(entries.count))"
-                            : songCountText(entries.count),
+                            ? MacPageFormat.filteredCount(
+                                rows.count,
+                                of: MacPageFormat.songCount(entries.count, locale: locale),
+                                locale: locale
+                            )
+                            : MacPageFormat.songCount(rows.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(
@@ -161,11 +155,13 @@ struct PlaylistPage: View {
 
                 if entries.isEmpty {
                     emptyPlaylistView
-                } else if tableRows.isEmpty {
+                } else if rows.isEmpty && rowsSource != entries {
+                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                } else if rows.isEmpty {
                     DetailEmptyMatchesState { filterState.reset() }
                 } else {
                     SongTable(
-                        rows: tableRows,
+                        rows: rows,
                         mode: .standard,
                         sort: tableSort,
                         onSortChange: { column in tableSort.toggle(column) },
@@ -173,7 +169,9 @@ struct PlaylistPage: View {
                             playlistId: playlistId,
                             totalCount: playlist?.entryIds.count ?? entries.count,
                             canReorder: canReorder,
-                            onReorder: { fromRaw, toRaw in reorderEntry(from: fromRaw, to: toRaw) },
+                            onReorderIndices: { fromRawIndices, toRaw in
+                                reorderEntries(from: fromRawIndices, onto: toRaw)
+                            },
                             onRemoveIndices: { indices in removeEntries(at: indices) }
                         ),
                         onPlay: { row, ordered in playRows(startingAt: row, ordered: ordered) },
@@ -192,9 +190,9 @@ struct PlaylistPage: View {
             wireKeepDownloadedEnqueuer()
             reloadEntries()
         }
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
+        .task(id: reloadKey) {
             guard isPageVisible else { return }
-            filterStats = await library.fetchListeningStatsBySong()
+            await reloadRows()
         }
         .onChange(of: playlist) { _, _ in
             reloadEntries()
@@ -211,7 +209,7 @@ struct PlaylistPage: View {
             Text("Escribe el nuevo nombre de la lista.")
         }
         .confirmationDialog(
-            "¿Eliminar «\(playlistName)»?",
+            String(format: AppearancePreferences.localized("¿Eliminar «%@»?", locale: locale), playlistName),
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
@@ -221,7 +219,10 @@ struct PlaylistPage: View {
             Text("Tus canciones seguirán en tu biblioteca.")
         }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadableSongs.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -249,16 +250,16 @@ struct PlaylistPage: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text(
-                isKeepDownloaded
-                    ? "Las canciones ya descargadas seguirán disponibles sin conexión en esta Mac."
-                    : "Descargará automáticamente las canciones nuevas que añadas a esta playlist en esta Mac."
-            )
+            if isKeepDownloaded {
+                Text("Las canciones ya descargadas seguirán disponibles sin conexión en esta Mac.")
+            } else {
+                Text("Descargará automáticamente las canciones nuevas que añadas a esta playlist en esta Mac.")
+            }
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -266,7 +267,7 @@ struct PlaylistPage: View {
 
     private func playlistHeader(songIds: Set<String>) -> some View {
         let coverSize: CGFloat = isNarrow ? 116 : 144
-        let canPlay = !tableRows.isEmpty
+        let canPlay = !rows.isEmpty
 
         return HStack(alignment: .bottom, spacing: 20) {
             OpenfyArtwork(
@@ -281,20 +282,20 @@ struct PlaylistPage: View {
                     .appFont(.caption.weight(.semibold))
                     .foregroundStyle(colors.secondaryForeground)
 
-                Text(playlistName)
+                Text(verbatim: playlistName)
                     .appFont(Theme.Typography(size: isNarrow ? 26 : 32, relativeTo: .largeTitle, emphasis: .bold))
                     .foregroundStyle(colors.text)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
 
-                Text(headerMeta)
+                Text(verbatim: headerMeta)
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
 
                 HStack(spacing: 8) {
                     MacPlayingScope(songIds: songIds) { isPlaying in
                         MacActionPill(
-                            isPlaying ? "Pausar" : "Reproducir",
+                            isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                             systemImage: isPlaying ? "pause.fill" : "play.fill",
                             style: .primary
                         ) {
@@ -309,7 +310,7 @@ struct PlaylistPage: View {
                     .disabled(!canPlay)
 
                     MacActionPill(
-                        isKeepDownloaded ? "Mantener descargada" : "Descargar en esta Mac",
+                        isKeepDownloaded ? LocalizedStringKey("Mantener descargada") : LocalizedStringKey("Descargar en esta Mac"),
                         systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.to.line"
                     ) {
                         handleDownloadButtonTap()
@@ -326,14 +327,18 @@ struct PlaylistPage: View {
                             renameText = playlistName
                             showRenameAlert = true
                         }
-                        Button(
-                            isKeepDownloaded ? "Dejar de mantener descargada" : "Mantener descargada",
-                            systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
-                        ) {
+                        Button {
                             toggleKeepDownloaded()
+                        } label: {
+                            Label(
+                                isKeepDownloaded
+                                    ? LocalizedStringKey("Dejar de mantener descargada")
+                                    : LocalizedStringKey("Mantener descargada"),
+                                systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                            )
                         }
 
-                        let visibleTracks = tableRows.compactMap(\.track)
+                        let visibleTracks = rows.compactMap(\.track)
                         if !visibleTracks.isEmpty {
                             Divider()
                             Button("Reproducir a continuación", systemImage: "text.insert") {
@@ -360,7 +365,7 @@ struct PlaylistPage: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 34, height: 34)
-                    .accessibilityLabel("Opciones de la colección")
+                    .accessibilityLabel(Text("Opciones de la colección"))
                 }
                 .padding(.top, 4)
             }
@@ -399,11 +404,58 @@ struct PlaylistPage: View {
     }
 
     private func reloadEntries() {
-        entries = library.playlistEntries(id: playlistId)
+        let updated = library.playlistEntries(id: playlistId)
+        if updated != entries { entries = updated }
+    }
+
+    private func reloadRows() async {
+        let sourceEntries = entries
+        let downloadsMap = library.downloads
+        let currentFilter = filterState
+        let currentSort = tableSort
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let built = await Task.detached(priority: .userInitiated) { () -> [SongTableRowItem] in
+            let filtered = CollectionFilterEngine.apply(
+                items: sourceEntries,
+                state: currentFilter,
+                title: { $0.song.title },
+                artists: { $0.song.artists.isEmpty ? [$0.song.artist] : $0.song.artists },
+                album: { $0.song.album },
+                isDownloaded: { entry in
+                    entry.song.isLocal
+                        || entry.song.offlineReady
+                        || downloadsMap[entry.song.id]?.downloadState == .ready
+                },
+                addedAt: { $0.song.addedAt },
+                stableId: \.id,
+                record: { $0.song },
+                duration: { Double($0.song.duration) },
+                stats: stats
+            )
+            let mapped = filtered.enumerated().map { idx, entry in
+                SongTableRowItem(
+                    record: entry.song,
+                    number: idx + 1,
+                    downloads: downloadsMap,
+                    stats: stats[entry.song.id],
+                    genre: LibraryQuery.genres(for: entry.song).first,
+                    rowId: entry.id,
+                    playlistRawIndex: entry.index
+                )
+            }
+            return SongTableSort.sort(mapped, by: currentSort)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        rows = built
+        rowsSource = sourceEntries
     }
 
     private func playAll(shuffled: Bool) {
-        let tracks = tableRows.compactMap(\.track)
+        let tracks = rows.compactMap(\.track)
         guard !tracks.isEmpty else { return }
         recordRecentContext()
         if shuffled {
@@ -434,29 +486,45 @@ struct PlaylistPage: View {
         }
     }
 
-    private func reorderEntry(from fromRaw: Int, to toRaw: Int) {
-        guard fromRaw != toRaw else { return }
+    private func reorderEntries(from sourceRawIndices: [Int], onto targetRaw: Int) -> Bool {
+        // Rows are rebuilt off the main thread: ignore a repeated key or drop that still carries old indices.
+        guard rowsSource == entries else { return false }
+        let total = playlist?.entryIds.count ?? entries.count
+        let steps = PlaylistReorderLogic.moveSteps(from: sourceRawIndices, onto: targetRaw, count: total)
+        guard !steps.isEmpty else { return false }
+        defer { reloadEntries() }
         do {
-            try library.movePlaylistEntry(id: playlistId, from: fromRaw, to: toRaw)
-            reloadEntries()
+            for step in steps {
+                try library.movePlaylistEntry(id: playlistId, from: step.from, to: step.to)
+            }
+            return true
         } catch {
             errorMessage = libraryErrorMessage(error)
+            return false
         }
     }
 
-    private func removeEntries(at rawIndices: [Int]) {
+    private func removeEntries(at rawIndices: [Int]) -> Set<Int> {
+        guard rowsSource == entries else { return [] }
         let descending = rawIndices.sorted(by: >)
-        do {
-            for idx in descending {
+        var removed = Set<Int>()
+        var firstError: Error?
+        defer { reloadEntries() }
+        for idx in descending {
+            do {
                 try library.removeFromPlaylist(id: playlistId, at: idx)
+                removed.insert(idx)
+            } catch {
+                firstError = error
+                break
             }
-            reloadEntries()
-            if !descending.isEmpty {
-                NoticeCenter.shared.show(.removedFromPlaylist)
-            }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
         }
+        if let firstError {
+            errorMessage = libraryErrorMessage(firstError)
+        } else if !removed.isEmpty {
+            NoticeCenter.shared.show(.removedFromPlaylist)
+        }
+        return removed
     }
 
     private func handleDownloadButtonTap() {
@@ -525,7 +593,7 @@ struct PlaylistPage: View {
     private func renamePlaylist() {
         let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la lista."
+            errorMessage = AppearancePreferences.localized("Escribe un nombre para la lista.", locale: locale)
             return
         }
         do {

@@ -109,14 +109,18 @@ struct LibraryPage: View {
         switch selectedSection {
         case .songs:
             return hasSearchOrFilters
-                ? "\(filteredSongs.count) de \(songCountText(library.songs.count))"
-                : songCountText(filteredSongs.count)
+                ? MacPageFormat.filteredCount(
+                    filteredSongs.count,
+                    of: MacPageFormat.songCount(library.songs.count, locale: locale),
+                    locale: locale
+                )
+                : MacPageFormat.songCount(filteredSongs.count, locale: locale)
         case .albums:
-            return albumGroups.count == 1 ? "1 álbum" : "\(albumGroups.count) álbumes"
+            return MacPageFormat.albumCount(albumGroups.count, locale: locale)
         case .artists:
-            return artistGroups.count == 1 ? "1 artista" : "\(artistGroups.count) artistas"
+            return MacPageFormat.artistCount(artistGroups.count, locale: locale)
         case .playlists:
-            return visiblePlaylists.count == 1 ? "1 playlist" : "\(visiblePlaylists.count) playlists"
+            return MacPageFormat.playlistCount(visiblePlaylists.count, locale: locale)
         }
     }
 
@@ -182,7 +186,7 @@ struct LibraryPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -296,7 +300,9 @@ struct LibraryPage: View {
                     ) {
                         openGroup(group)
                     }
-                    .accessibilityHint(group.kind == .album ? "Abre el álbum" : "Abre las canciones del artista")
+                    .accessibilityHint(
+                        group.kind == .album ? Text("Abre el álbum") : Text("Abre las canciones del artista")
+                    )
                 }
             }
         }
@@ -308,16 +314,16 @@ struct LibraryPage: View {
             HStack(spacing: 12) {
                 OpenfyTile(
                     artwork: .favorites,
-                    title: "Tus favoritas",
-                    subtitle: songCountText(library.favorites.count)
+                    title: AppearancePreferences.localized("Tus favoritas", locale: locale),
+                    subtitle: MacPageFormat.songCount(library.favorites.count, locale: locale)
                 ) {
                     navigation.select(.favorites)
                 }
 
                 OpenfyTile(
                     artwork: .symbol("headphones"),
-                    title: "Más reproducidas",
-                    subtitle: "Tu historial de escucha"
+                    title: AppearancePreferences.localized("Más reproducidas", locale: locale),
+                    subtitle: AppearancePreferences.localized("Tu historial de escucha", locale: locale)
                 ) {
                     navigation.select(.mostPlayed)
                 }
@@ -356,7 +362,7 @@ struct LibraryPage: View {
                         OpenfyCard(
                             artwork: playlistArtwork(playlist),
                             title: playlist.name,
-                            subtitle: "Playlist · \(songCountText(playlist.entryIds.count))",
+                            subtitle: "\(AppearancePreferences.localized("Playlist", locale: locale)) · \(MacPageFormat.songCount(playlist.entryIds.count, locale: locale))",
                             isCircular: false,
                             width: nil
                         ) {
@@ -526,8 +532,10 @@ struct LibraryPage: View {
     }
 
     private func collectionSubtitle(for group: LocalCollectionGroup) -> String {
-        let prefix = group.kind == .album ? (group.artist ?? "Álbum") : "Artista"
-        return "\(prefix) · \(songCountText(group.count))"
+        let prefix = group.kind == .album
+            ? (group.artist ?? AppearancePreferences.localized("Álbum", locale: locale))
+            : AppearancePreferences.localized("Artista", locale: locale)
+        return "\(prefix) · \(MacPageFormat.songCount(group.count, locale: locale))"
     }
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> OpenfyArtworkKind {
@@ -575,7 +583,7 @@ struct LibraryPage: View {
     private func createPlaylist() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la playlist."
+            errorMessage = AppearancePreferences.localized("Escribe un nombre para la playlist.", locale: locale)
             return
         }
         do {

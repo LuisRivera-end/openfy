@@ -334,10 +334,16 @@ struct SongTableSelection: Equatable, Sendable {
     var selectedIds: Set<String> = []
     var anchorId: String?
 
-    mutating func click(id: String, orderedIds: [String], command: Bool, shift: Bool) {
+    mutating func click(
+        id: String,
+        orderedIds: [String],
+        indexById: [String: Int]? = nil,
+        command: Bool,
+        shift: Bool
+    ) {
         if shift, let anchor = anchorId,
-           let start = orderedIds.firstIndex(of: anchor),
-           let end = orderedIds.firstIndex(of: id) {
+           let start = indexById?[anchor] ?? orderedIds.firstIndex(of: anchor),
+           let end = indexById?[id] ?? orderedIds.firstIndex(of: id) {
             let lower = min(start, end)
             let upper = max(start, end)
             let range = Set(orderedIds[lower...upper])
@@ -371,6 +377,14 @@ struct SongTableSelection: Equatable, Sendable {
         anchorId = nil
     }
 
+    mutating func remove(ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        selectedIds.subtract(ids)
+        if let anchorId, !selectedIds.contains(anchorId) {
+            self.anchorId = selectedIds.first
+        }
+    }
+
     mutating func prune(validIds: Set<String>) {
         selectedIds = selectedIds.intersection(validIds)
         if let anchorId, !validIds.contains(anchorId) {
@@ -378,13 +392,26 @@ struct SongTableSelection: Equatable, Sendable {
         }
     }
 
-    mutating func move(delta: Int, orderedIds: [String], extend: Bool) -> String? {
+    mutating func prune(contains: (String) -> Bool) {
+        guard !selectedIds.isEmpty || anchorId != nil else { return }
+        selectedIds = selectedIds.filter(contains)
+        if let anchorId, !contains(anchorId) {
+            self.anchorId = selectedIds.first
+        }
+    }
+
+    mutating func move(
+        delta: Int,
+        orderedIds: [String],
+        indexById: [String: Int]? = nil,
+        extend: Bool
+    ) -> String? {
         guard !orderedIds.isEmpty else { return nil }
         let currentIndex: Int
-        if let anchor = anchorId, let idx = orderedIds.firstIndex(of: anchor) {
+        if let anchor = anchorId, let idx = indexById?[anchor] ?? orderedIds.firstIndex(of: anchor) {
             currentIndex = idx
-        } else if let firstSelected = orderedIds.firstIndex(where: { selectedIds.contains($0) }) {
-            currentIndex = firstSelected
+        } else if let idx = firstSelectedIndex(orderedIds: orderedIds, indexById: indexById) {
+            currentIndex = idx
         } else {
             currentIndex = delta >= 0 ? -1 : orderedIds.count
         }
@@ -399,24 +426,77 @@ struct SongTableSelection: Equatable, Sendable {
         return targetId
     }
 
+    private func firstSelectedIndex(orderedIds: [String], indexById: [String: Int]?) -> Int? {
+        guard !selectedIds.isEmpty else { return nil }
+        if let indexById, selectedIds.count * 4 < orderedIds.count {
+            return selectedIds.compactMap { indexById[$0] }.min()
+        }
+        return orderedIds.firstIndex(where: { selectedIds.contains($0) })
+    }
+
     /// Resolves which rows a context menu or drag acts on.
     /// If the clicked row is part of the current selection, acts on ALL selected rows in visual order;
     /// otherwise acts only on the clicked row.
-    func targetIds(for clickedId: String, orderedIds: [String]) -> [String] {
-        if selectedIds.contains(clickedId) {
-            return orderedIds.filter { selectedIds.contains($0) }
+    func targetIds(
+        for clickedId: String,
+        orderedIds: [String],
+        indexById: [String: Int]? = nil
+    ) -> [String] {
+        guard selectedIds.contains(clickedId) else {
+            return [clickedId]
         }
-        return [clickedId]
+        if let indexById, selectedIds.count * 4 < orderedIds.count {
+            return selectedIds
+                .compactMap { id -> (Int, String)? in
+                    guard let idx = indexById[id] else { return nil }
+                    return (idx, id)
+                }
+                .sorted { $0.0 < $1.0 }
+                .map(\.1)
+        }
+        return orderedIds.filter { selectedIds.contains($0) }
+    }
+
+    /// Resolves selected rows in visual order without scanning all rows when the selection is small.
+    func selectedRows(
+        in rows: [SongTableRowItem],
+        indexById: [String: Int]? = nil
+    ) -> [SongTableRowItem] {
+        guard !selectedIds.isEmpty else { return [] }
+        if selectedIds.count == 1, let onlyId = selectedIds.first,
+           let idx = indexById?[onlyId], rows.indices.contains(idx) {
+            return [rows[idx]]
+        }
+        if let indexById, selectedIds.count * 4 < rows.count {
+            let indices = selectedIds.compactMap { indexById[$0] }.sorted()
+            return indices.compactMap { rows.indices.contains($0) ? rows[$0] : nil }
+        }
+        return rows.filter { selectedIds.contains($0.id) }
+    }
+
+    /// Resolves dragged rows in visual order (all selected rows if `row` is selected, otherwise `[row]`).
+    func draggedRows(
+        for row: SongTableRowItem,
+        rows: [SongTableRowItem],
+        indexById: [String: Int]? = nil
+    ) -> [SongTableRowItem] {
+        guard selectedIds.contains(row.id) else {
+            return [row]
+        }
+        let selected = selectedRows(in: rows, indexById: indexById)
+        return selected.isEmpty ? [row] : selected
     }
 
     /// Builds `MacDraggedSongs` payload for dragging a row (or the entire active multi-selection).
-    func draggedSongs(for row: SongTableRowItem, rows: [SongTableRowItem]) -> MacDraggedSongs {
-        let orderedIds = rows.map(\.id)
-        let targetRowIds = Set(targetIds(for: row.id, orderedIds: orderedIds))
+    func draggedSongs(
+        for row: SongTableRowItem,
+        rows: [SongTableRowItem],
+        indexById: [String: Int]? = nil
+    ) -> MacDraggedSongs {
+        let targets = draggedRows(for: row, rows: rows, indexById: indexById)
         var seen = Set<String>()
-        let songIds = rows.compactMap { candidate -> String? in
-            guard targetRowIds.contains(candidate.id), seen.insert(candidate.songId).inserted else { return nil }
-            return candidate.songId
+        let songIds = targets.compactMap { candidate -> String? in
+            seen.insert(candidate.songId).inserted ? candidate.songId : nil
         }
         return MacDraggedSongs(songIds: songIds)
     }
@@ -490,9 +570,22 @@ struct SongTableSelection: Equatable, Sendable {
     }
 }
 
-/// Pure playlist drag-and-drop index calculation.
+/// One sequential `movePlaylistEntry(from:to:)` operation.
+struct PlaylistReorderStep: Equatable, Hashable, Sendable {
+    let from: Int
+    let to: Int
+}
+
+/// Active in-table playlist drag metadata keeping exact row indices even for duplicate songs.
+struct PlaylistDragContext: Equatable, Sendable {
+    let playlistId: String
+    let sourceRawIndices: [Int]
+    let songIds: [String]
+}
+
+/// Pure playlist drag-and-drop index calculation supporting single and multi-row moves.
 enum PlaylistReorderLogic {
-    /// Resolves destination index when moving `sourceIndex` onto `targetIndex` within `count` entries.
+    /// Resolves destination index when moving a single `sourceIndex` onto `targetIndex` within `count` entries.
     static func destinationIndex(from sourceIndex: Int, onto targetIndex: Int, count: Int) -> Int? {
         guard count > 1,
               (0..<count).contains(sourceIndex),
@@ -502,15 +595,87 @@ enum PlaylistReorderLogic {
         }
         return targetIndex
     }
+
+    /// Computes the desired index permutation after moving all valid `sourceIndices` onto `targetIndex`,
+    /// preserving the relative order of the dragged selection.
+    static func reorderedOrder(from sourceIndices: [Int], onto targetIndex: Int, count: Int) -> [Int] {
+        let identity = Array(0..<max(0, count))
+        guard count > 1, (0..<count).contains(targetIndex) else { return identity }
+        let moving = Array(Set(sourceIndices.filter { (0..<count).contains($0) })).sorted()
+        guard !moving.isEmpty else { return identity }
+
+        let movingSet = Set(moving)
+        let remaining = identity.filter { !movingSet.contains($0) }
+        let removedBefore = moving.prefix(while: { $0 < targetIndex }).count
+        let allMovingDown = moving.allSatisfy { $0 < targetIndex }
+        let rawInsertion = allMovingDown ? (targetIndex - removedBefore + 1) : (targetIndex - removedBefore)
+        let insertionOffset = max(0, min(rawInsertion, remaining.count))
+
+        var result: [Int] = []
+        result.reserveCapacity(count)
+        result.append(contentsOf: remaining[..<insertionOffset])
+        result.append(contentsOf: moving)
+        result.append(contentsOf: remaining[insertionOffset...])
+        return result
+    }
+
+    /// Computes the exact minimal sequence of single-item `movePlaylistEntry(from:to:)` steps
+    /// that transforms `0..<count` into `reorderedOrder(from:onto:count:)`, preserving selection order.
+    static func moveSteps(from sourceIndices: [Int], onto targetIndex: Int, count: Int) -> [PlaylistReorderStep] {
+        guard count > 1, (0..<count).contains(targetIndex) else { return [] }
+        let moving = Array(Set(sourceIndices.filter { (0..<count).contains($0) })).sorted()
+        guard !moving.isEmpty else { return [] }
+
+        let desired = reorderedOrder(from: moving, onto: targetIndex, count: count)
+        let identity = Array(0..<count)
+        guard desired != identity else { return [] }
+
+        let removedBefore = moving.prefix(while: { $0 < targetIndex }).count
+        let allMovingDown = moving.allSatisfy { $0 < targetIndex }
+        let remainingCount = count - moving.count
+        let rawInsertion = allMovingDown ? (targetIndex - removedBefore + 1) : (targetIndex - removedBefore)
+        let blockStart = max(0, min(rawInsertion, remainingCount))
+
+        var current = identity
+        var steps: [PlaylistReorderStep] = []
+        steps.reserveCapacity(moving.count)
+
+        // Pass 1: move items that belong to the right of their current position (descending order).
+        for k in stride(from: moving.count - 1, through: 0, by: -1) {
+            let item = moving[k]
+            let dest = blockStart + k
+            guard let from = current.firstIndex(of: item), from < dest else { continue }
+            let moved = current.remove(at: from)
+            current.insert(moved, at: dest)
+            steps.append(PlaylistReorderStep(from: from, to: dest))
+        }
+
+        // Pass 2: move items that belong to the left of their current position (ascending order).
+        for k in 0..<moving.count {
+            let item = moving[k]
+            let dest = blockStart + k
+            guard let from = current.firstIndex(of: item), from > dest else { continue }
+            let moved = current.remove(at: from)
+            current.insert(moved, at: dest)
+            steps.append(PlaylistReorderStep(from: from, to: dest))
+        }
+
+        return steps
+    }
 }
 
 // MARK: - O(1) Keyed Observation Trackers (Zero Full-Table Redraws)
 
-/// Keyed `@Observable` selection tracker so clicking or arrow-moving only invalidates changed rows.
+/// Keyed `@Observable` selection tracker with cached row index so clicking, keyboard navigation,
+/// dragging, and context menus never scan 5,000 rows per redraw.
 @MainActor
 @Observable
 final class SongTableSelectionTracker {
     @ObservationIgnored private var model = SongTableSelection()
+    @ObservationIgnored private var cachedOrderedIds: [String] = []
+    @ObservationIgnored private var cachedIndexById: [String: Int] = [:]
+    @ObservationIgnored private var activePlaylistDrag: PlaylistDragContext?
+    @ObservationIgnored private var pendingSelectionId: String?
     private(set) var selectionCount = 0
 
     subscript(_ rowId: String) -> Bool {
@@ -520,35 +685,125 @@ final class SongTableSelectionTracker {
 
     var selectedIds: Set<String> { model.selectedIds }
 
-    func click(id: String, orderedIds: [String], command: Bool, shift: Bool) {
-        mutate { $0.click(id: id, orderedIds: orderedIds, command: command, shift: shift) }
+    /// Synchronizes the cached ID index when the table's row array changes and prunes vanished selections.
+    func syncRows(_ rows: [SongTableRowItem]) {
+        if cachedOrderedIds.count == rows.count {
+            var identical = true
+            for index in rows.indices where cachedOrderedIds[index] != rows[index].id {
+                identical = false
+                break
+            }
+            if identical { return }
+        }
+
+        var ids: [String] = []
+        ids.reserveCapacity(rows.count)
+        var map: [String: Int] = [:]
+        map.reserveCapacity(rows.count)
+        for (index, row) in rows.enumerated() {
+            ids.append(row.id)
+            map[row.id] = index
+        }
+        cachedOrderedIds = ids
+        cachedIndexById = map
+        let movedId = pendingSelectionId
+        pendingSelectionId = nil
+        mutate { selection in
+            if let movedId, map[movedId] != nil {
+                selection.selectedIds = [movedId]
+                selection.anchorId = movedId
+            } else {
+                selection.prune { map[$0] != nil }
+            }
+        }
     }
 
-    func selectAll(orderedIds: [String]) {
-        mutate { $0.selectAll(orderedIds: orderedIds) }
+    /// Playlist row ids contain their index, so a moved row gets a new id once the table reloads.
+    func selectAfterReload(id: String) {
+        pendingSelectionId = id
+    }
+
+    func click(id: String, command: Bool, shift: Bool) {
+        pendingSelectionId = nil
+        mutate {
+            $0.click(
+                id: id,
+                orderedIds: cachedOrderedIds,
+                indexById: cachedIndexById,
+                command: command,
+                shift: shift
+            )
+        }
+    }
+
+    func selectAll() {
+        mutate { $0.selectAll(orderedIds: cachedOrderedIds) }
     }
 
     func clear() {
         mutate { $0.clear() }
     }
 
-    func prune(validIds: Set<String>) {
-        mutate { $0.prune(validIds: validIds) }
+    func deselect(ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        mutate { $0.remove(ids: ids) }
     }
 
     @discardableResult
-    func move(delta: Int, orderedIds: [String], extend: Bool) -> String? {
+    func move(delta: Int, extend: Bool) -> String? {
         var result: String?
-        mutate { result = $0.move(delta: delta, orderedIds: orderedIds, extend: extend) }
+        mutate {
+            result = $0.move(
+                delta: delta,
+                orderedIds: cachedOrderedIds,
+                indexById: cachedIndexById,
+                extend: extend
+            )
+        }
         return result
     }
 
-    func targetIds(for clickedId: String, orderedIds: [String]) -> [String] {
-        model.targetIds(for: clickedId, orderedIds: orderedIds)
+    func selectedRows(in rows: [SongTableRowItem]) -> [SongTableRowItem] {
+        model.selectedRows(in: rows, indexById: cachedIndexById)
     }
 
-    func draggedSongs(for row: SongTableRowItem, rows: [SongTableRowItem]) -> MacDraggedSongs {
-        model.draggedSongs(for: row, rows: rows)
+    func targetRows(for row: SongTableRowItem, in rows: [SongTableRowItem], multiSelectAware: Bool) -> [SongTableRowItem] {
+        guard multiSelectAware else { return [row] }
+        return model.draggedRows(for: row, rows: rows, indexById: cachedIndexById)
+    }
+
+    func beginDrag(
+        for row: SongTableRowItem,
+        rows: [SongTableRowItem],
+        playlistId: String?
+    ) -> MacDraggedSongs {
+        let targets = model.draggedRows(for: row, rows: rows, indexById: cachedIndexById)
+        var seen = Set<String>()
+        let songIds = targets.compactMap { candidate -> String? in
+            seen.insert(candidate.songId).inserted ? candidate.songId : nil
+        }
+        if let playlistId {
+            let rawIndices = targets.compactMap(\.playlistRawIndex).sorted()
+            activePlaylistDrag = PlaylistDragContext(
+                playlistId: playlistId,
+                sourceRawIndices: rawIndices,
+                songIds: songIds
+            )
+        } else {
+            activePlaylistDrag = nil
+        }
+        return MacDraggedSongs(songIds: songIds)
+    }
+
+    func consumePlaylistDrag(matching payload: MacDraggedSongs, playlistId: String) -> [Int]? {
+        defer { activePlaylistDrag = nil }
+        guard let active = activePlaylistDrag,
+              active.playlistId == playlistId,
+              active.songIds == payload.songIds,
+              !active.sourceRawIndices.isEmpty else {
+            return nil
+        }
+        return active.sourceRawIndices
     }
 
     private func mutate(_ work: (inout SongTableSelection) -> Void) {
@@ -571,8 +826,10 @@ struct SongTablePlaylistBehavior {
     let playlistId: String
     let totalCount: Int
     let canReorder: Bool
-    let onReorder: (Int, Int) -> Void
-    let onRemoveIndices: ([Int]) -> Void
+    /// Moves one or more raw playlist indices onto `targetRawIndex`, returning `true` when all moves succeeded.
+    let onReorderIndices: ([Int], Int) -> Bool
+    /// Removes raw playlist indices, returning the exact subset of indices actually deleted.
+    let onRemoveIndices: ([Int]) -> Set<Int>
 }
 
 // MARK: - Main SongTable View
@@ -637,10 +894,6 @@ struct SongTable: View {
         SongTableLayout.showsInlineArtistSubtitle(forWidth: tableWidth, mode: mode)
     }
 
-    private var orderedIds: [String] {
-        rows.map(\.id)
-    }
-
     private var localDeleteAlertBinding: Binding<Bool> {
         Binding(
             get: { pendingLocalDeleteItems != nil },
@@ -661,8 +914,11 @@ struct SongTable: View {
                     tableWidth = newWidth
                 }
             }
-            .onChange(of: rows.count) { _, _ in
-                selectionTracker.prune(validIds: Set(rows.map(\.id)))
+            .onAppear {
+                selectionTracker.syncRows(rows)
+            }
+            .onChange(of: rows) { _, updated in
+                selectionTracker.syncRows(updated)
             }
             .sheet(
                 isPresented: Binding(
@@ -679,7 +935,7 @@ struct SongTable: View {
                 Button("Cancelar", role: .cancel) { pendingLocalDeleteItems = nil }
                 Button("Eliminar", role: .destructive) { confirmDeleteLocalItems() }
             } message: {
-                Text(localDeleteMessage)
+                Text(verbatim: localDeleteMessage)
             }
     }
 
@@ -731,7 +987,8 @@ struct SongTable: View {
         .onKeyPress(.downArrow) { handleArrowKey(delta: 1) }
         .onKeyPress(characters: CharacterSet(charactersIn: "aA")) { press in
             guard press.modifiers.contains(.command) else { return .ignored }
-            selectionTracker.selectAll(orderedIds: orderedIds)
+            selectionTracker.syncRows(rows)
+            selectionTracker.selectAll()
             return .handled
         }
     }
@@ -767,7 +1024,13 @@ struct SongTable: View {
                 OnDemandMenu { rowContextMenu(for: row, multiSelectAware: false) }
             }
         )
-        .draggable(selectionTracker.draggedSongs(for: row, rows: rows))
+        .draggable(
+            selectionTracker.beginDrag(
+                for: row,
+                rows: rows,
+                playlistId: canReorder ? playlist?.playlistId : nil
+            )
+        )
         .contextMenu {
             OnDemandMenu { rowContextMenu(for: row, multiSelectAware: true) }
         }
@@ -792,9 +1055,9 @@ struct SongTable: View {
 
     private func handleRowClick(_ row: SongTableRowItem) {
         let flags = NSApp.currentEvent?.modifierFlags ?? []
+        selectionTracker.syncRows(rows)
         selectionTracker.click(
             id: row.id,
-            orderedIds: orderedIds,
             command: flags.contains(.command),
             shift: flags.contains(.shift)
         )
@@ -818,20 +1081,26 @@ struct SongTable: View {
     }
 
     private func handleReturnKey() -> KeyPress.Result {
-        guard let first = selectedItemsInVisualOrder().first else { return .ignored }
+        selectionTracker.syncRows(rows)
+        guard let first = selectionTracker.selectedRows(in: rows).first else { return .ignored }
         onPlay(first, rows)
         return .handled
     }
 
     private func handleDeleteKey() -> KeyPress.Result {
-        let selected = selectedItemsInVisualOrder()
+        selectionTracker.syncRows(rows)
+        let selected = selectionTracker.selectedRows(in: rows)
         guard !selected.isEmpty else { return .ignored }
 
         if let playlistBehavior = playlist {
             let indices = selected.compactMap(\.playlistRawIndex).sorted(by: >)
             guard !indices.isEmpty else { return .ignored }
-            playlistBehavior.onRemoveIndices(indices)
-            selectionTracker.clear()
+            let removedIndices = playlistBehavior.onRemoveIndices(indices)
+            let removedRowIds = Set(selected.compactMap { row -> String? in
+                guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
+                return row.id
+            })
+            selectionTracker.deselect(ids: removedRowIds)
             return .handled
         }
 
@@ -845,8 +1114,9 @@ struct SongTable: View {
 
     private func handleArrowKey(delta: Int) -> KeyPress.Result {
         let flags = NSApp.currentEvent?.modifierFlags ?? []
+        selectionTracker.syncRows(rows)
         if flags.contains(.option), let playlistBehavior = playlist, playlistBehavior.canReorder {
-            let selected = selectedItemsInVisualOrder()
+            let selected = selectionTracker.selectedRows(in: rows)
             if selected.count == 1, let only = selected.first, let rawIndex = only.playlistRawIndex {
                 let target = rawIndex + delta
                 if let dest = PlaylistReorderLogic.destinationIndex(
@@ -854,12 +1124,14 @@ struct SongTable: View {
                     onto: target,
                     count: playlistBehavior.totalCount
                 ) {
-                    playlistBehavior.onReorder(rawIndex, dest)
-                    return .handled
+                    if playlistBehavior.onReorderIndices([rawIndex], dest) {
+                        selectionTracker.selectAfterReload(id: "\(dest):\(only.songId)")
+                    }
                 }
+                return .handled
             }
         }
-        _ = selectionTracker.move(delta: delta, orderedIds: orderedIds, extend: flags.contains(.shift))
+        _ = selectionTracker.move(delta: delta, extend: flags.contains(.shift))
         return .handled
     }
 
@@ -869,34 +1141,42 @@ struct SongTable: View {
         playlist: SongTablePlaylistBehavior
     ) -> Bool {
         guard let targetRaw = targetRow.playlistRawIndex,
-              let firstSongId = payloads.first?.songIds.first,
-              let sourceRow = rows.first(where: { $0.songId == firstSongId }),
-              let sourceRaw = sourceRow.playlistRawIndex,
-              let dest = PlaylistReorderLogic.destinationIndex(
-                  from: sourceRaw,
-                  onto: targetRaw,
-                  count: playlist.totalCount
-              ) else {
+              let payload = payloads.first else {
             return false
         }
-        playlist.onReorder(sourceRaw, dest)
-        return true
-    }
-
-    private func selectedItemsInVisualOrder() -> [SongTableRowItem] {
-        let ids = selectionTracker.selectedIds
-        guard !ids.isEmpty else { return [] }
-        return rows.filter { ids.contains($0.id) }
+        let sourceRawIndices: [Int]
+        if let tracked = selectionTracker.consumePlaylistDrag(matching: payload, playlistId: playlist.playlistId) {
+            // A sync may have changed the playlist during the drag: the indices must still name the same songs.
+            let wanted = Set(tracked)
+            var seen = Set<String>()
+            let current = rows
+                .filter { $0.playlistRawIndex.map(wanted.contains) ?? false }
+                .map(\.songId)
+                .filter { seen.insert($0).inserted }
+            guard current == payload.songIds else { return false }
+            sourceRawIndices = tracked
+        } else {
+            // Fallback only when a drop arrives without local drag metadata (never guess duplicate indices blindly).
+            let wanted = Set(payload.songIds)
+            let matched = rows.filter { wanted.contains($0.songId) }.compactMap(\.playlistRawIndex)
+            guard matched.count == payload.songIds.count else { return false }
+            sourceRawIndices = matched.sorted()
+        }
+        guard !PlaylistReorderLogic.moveSteps(
+            from: sourceRawIndices,
+            onto: targetRaw,
+            count: playlist.totalCount
+        ).isEmpty else {
+            return false
+        }
+        return playlist.onReorderIndices(sourceRawIndices, targetRaw)
     }
 
     // MARK: - Context Menu Builder (Single & Multi-Selection)
 
     @ViewBuilder
     private func rowContextMenu(for row: SongTableRowItem, multiSelectAware: Bool) -> some View {
-        let targetIds = multiSelectAware
-            ? Set(selectionTracker.targetIds(for: row.id, orderedIds: orderedIds))
-            : Set([row.id])
-        let items = rows.filter { targetIds.contains($0.id) }
+        let items = selectionTracker.targetRows(for: row, in: rows, multiSelectAware: multiSelectAware)
         let downloadStates = items.reduce(into: [String: DownloadState]()) { map, item in
             if let state = library.downloadRow(item.songId)?.downloadState {
                 map[item.songId] = state
@@ -911,7 +1191,7 @@ struct SongTable: View {
         )
 
         if items.count > 1 {
-            Text(String(
+            Text(verbatim: String(
                 format: AppearancePreferences.localized("%lld canciones seleccionadas", locale: locale),
                 items.count
             ))
@@ -994,8 +1274,10 @@ struct SongTable: View {
             if !library.playlists.isEmpty {
                 Divider()
                 ForEach(library.playlists) { playlist in
-                    Button(playlist.name) {
+                    Button {
                         addItems(items, to: playlist)
+                    } label: {
+                        Text(verbatim: playlist.name)
                     }
                 }
             }
@@ -1042,7 +1324,7 @@ struct SongTable: View {
             Button(role: .destructive) {
                 requestDownloadRemoval(only.songId)
             } label: {
-                Label(DownloadRemoval.title(for: state), systemImage: "trash")
+                Label(LocalizedStringKey(DownloadRemoval.title(for: state)), systemImage: "trash")
             }
         }
     }
@@ -1069,7 +1351,11 @@ struct SongTable: View {
                 Menu {
                     ForEach(artists, id: \.self) { target in
                         if case let .artist(_, name) = target {
-                            Button(name) { openDetail(target) }
+                            Button {
+                                openDetail(target)
+                            } label: {
+                                Text(verbatim: name)
+                            }
                         }
                     }
                 } label: {
@@ -1103,14 +1389,14 @@ struct SongTable: View {
         Divider()
         if actions.contains(.moveUpInPlaylist), let rawIndex = items.first?.playlistRawIndex {
             Button {
-                playlist.onReorder(rawIndex, rawIndex - 1)
+                _ = playlist.onReorderIndices([rawIndex], rawIndex - 1)
             } label: {
                 Label("Subir en la playlist", systemImage: "arrow.up")
             }
         }
         if actions.contains(.moveDownInPlaylist), let rawIndex = items.first?.playlistRawIndex {
             Button {
-                playlist.onReorder(rawIndex, rawIndex + 1)
+                _ = playlist.onReorderIndices([rawIndex], rawIndex + 1)
             } label: {
                 Label("Bajar en la playlist", systemImage: "arrow.down")
             }
@@ -1118,8 +1404,12 @@ struct SongTable: View {
         if actions.contains(.removeFromPlaylist) {
             let indices = items.compactMap(\.playlistRawIndex).sorted(by: >)
             Button(role: .destructive) {
-                playlist.onRemoveIndices(indices)
-                selectionTracker.clear()
+                let removedIndices = playlist.onRemoveIndices(indices)
+                let removedRowIds = Set(items.compactMap { row -> String? in
+                    guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
+                    return row.id
+                })
+                selectionTracker.deselect(ids: removedRowIds)
             } label: {
                 Label("Quitar de esta playlist", systemImage: "minus.circle")
             }
@@ -1179,17 +1469,25 @@ struct SongTable: View {
         pendingLocalDeleteItems = nil
         if let onDeleteLocal {
             onDeleteLocal(items)
-            selectionTracker.clear()
             return
         }
-        do {
-            for item in items where item.isLocal {
-                playback.removeLocalSong(id: item.songId)
-                _ = try library.deleteLocalSong(id: item.songId)
+        var removedRowIds = Set<String>()
+        var firstError: Error?
+        for item in items where item.isLocal {
+            do {
+                let deleted = try library.deleteLocalSong(id: item.songId)
+                if deleted {
+                    playback.removeLocalSong(id: item.songId)
+                }
+                removedRowIds.insert(item.id)
+            } catch {
+                firstError = error
+                break
             }
-            selectionTracker.clear()
-        } catch {
-            onError(libraryErrorMessage(error))
+        }
+        selectionTracker.deselect(ids: removedRowIds)
+        if let firstError {
+            onError(libraryErrorMessage(firstError))
         }
     }
 }
@@ -1298,6 +1596,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.locale) private var locale
     @State private var isHovered = false
 
     private var isSelected: Bool { selectionTracker[row.id] }
@@ -1345,11 +1644,13 @@ private struct SongTableRowCell<MenuContent: View>: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel(isCurrent: isCurrent))
+        .accessibilityLabel(Text(verbatim: accessibilityLabel(isCurrent: isCurrent)))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityAction(named: "Reproducir") { onDoubleClick() }
-        .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") { onToggleFavorite() }
-        .accessibilityAction(named: "Añadir a la cola") { onQuickAddToQueue() }
+        .accessibilityAction(named: Text("Reproducir")) { onDoubleClick() }
+        .accessibilityAction(named: isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas")) {
+            onToggleFavorite()
+        }
+        .accessibilityAction(named: Text("Añadir a la cola")) { onQuickAddToQueue() }
     }
 
     @ViewBuilder
@@ -1385,12 +1686,18 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .modifier(SongTableColumnFrame(column: .album))
 
         case .genre:
-            Text(row.genre ?? SongFilterOptions.noGenre)
-                .appFont(Theme.Typography(size: 12, relativeTo: .caption))
-                .foregroundStyle(colors.secondaryForeground)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(SongTableColumnFrame(column: .genre))
+            Group {
+                if let genre = row.genre, !genre.isEmpty, genre != SongFilterOptions.noGenre {
+                    Text(verbatim: genre)
+                } else {
+                    Text(LocalizedStringKey(SongFilterOptions.noGenre))
+                }
+            }
+            .appFont(Theme.Typography(size: 12, relativeTo: .caption))
+            .foregroundStyle(colors.secondaryForeground)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(SongTableColumnFrame(column: .genre))
 
         case .duration:
             Text(verbatim: row.formattedDuration)
@@ -1437,12 +1744,12 @@ private struct SongTableRowCell<MenuContent: View>: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isPlaying ? "Pausar" : "Reproducir")
+            .accessibilityLabel(isPlaying ? Text("Pausar") : Text("Reproducir"))
         } else if isCurrent {
             Image(systemName: isPlaying ? "waveform" : "play.fill")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(colors.accentText)
-                .accessibilityLabel(isPlaying ? "Reproduciendo" : "Pista actual")
+                .accessibilityLabel(isPlaying ? Text("Reproduciendo") : Text("Pista actual"))
         } else {
             Text(verbatim: "\(row.trackNumber)")
                 .appFont(Theme.Typography(size: 12, relativeTo: .caption, digits: true))
@@ -1482,7 +1789,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(row.title)
+                    Text(verbatim: row.title)
                         .appFont(Theme.Typography(
                             size: 13,
                             relativeTo: .body,
@@ -1495,7 +1802,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(colors.accent)
-                            .accessibilityLabel("Descargada")
+                            .accessibilityLabel(Text("Descargada"))
                     }
 
                     if let badge = row.formatBadge {
@@ -1512,7 +1819,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 }
 
                 if showsInlineArtist && !row.artistLine.isEmpty {
-                    Text(row.artistLine)
+                    Text(verbatim: row.artistLine)
                         .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
@@ -1526,7 +1833,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
     private var artistCell: some View {
         if row.actionTarget.artistTarget != nil {
             Button(action: onOpenArtist) {
-                Text(row.artistLine)
+                Text(verbatim: row.artistLine)
                     .appFont(Theme.Typography(size: 12.5, relativeTo: .footnote))
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(1)
@@ -1534,7 +1841,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
             }
             .buttonStyle(.plain)
         } else {
-            Text(row.artistLine)
+            Text(verbatim: row.artistLine)
                 .appFont(Theme.Typography(size: 12.5, relativeTo: .footnote))
                 .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
@@ -1547,7 +1854,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
         let text = row.albumTitle ?? ""
         if row.actionTarget.albumTarget != nil, !text.isEmpty {
             Button(action: onOpenAlbum) {
-                Text(text)
+                Text(verbatim: text)
                     .appFont(Theme.Typography(size: 12.5, relativeTo: .footnote))
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(1)
@@ -1555,7 +1862,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
             }
             .buttonStyle(.plain)
         } else {
-            Text(text)
+            Text(verbatim: text)
                 .appFont(Theme.Typography(size: 12.5, relativeTo: .footnote))
                 .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
@@ -1572,7 +1879,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isFavorite ? "Quitar de favoritas" : "Añadir a favoritas")
+        .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
     }
 
     private var moreCell: some View {
@@ -1587,7 +1894,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 }
                 .buttonStyle(.plain)
                 .help("Añadir a la cola")
-                .accessibilityLabel("Añadir a la cola")
+                .accessibilityLabel(Text("Añadir a la cola"))
             }
 
             Menu {
@@ -1602,7 +1909,12 @@ private struct SongTableRowCell<MenuContent: View>: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
-            .accessibilityLabel("Más opciones de \(row.title)")
+            .accessibilityLabel(
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("Más opciones de %@", locale: locale),
+                    row.title
+                ))
+            )
         }
     }
 
@@ -1611,9 +1923,9 @@ private struct SongTableRowCell<MenuContent: View>: View {
         if !row.artistLine.isEmpty { parts.append(row.artistLine) }
         if let album = row.albumTitle, !album.isEmpty, mode != .album { parts.append(album) }
         if row.durationSeconds != nil { parts.append(row.formattedDuration) }
-        if isFavorite { parts.append("Favorita") }
-        if isDownloaded && !row.isLocal { parts.append("Descargada") }
-        if isCurrent { parts.append("Reproduciendo") }
+        if isFavorite { parts.append(AppearancePreferences.localized("Favorita", locale: locale)) }
+        if isDownloaded && !row.isLocal { parts.append(AppearancePreferences.localized("Descargada", locale: locale)) }
+        if isCurrent { parts.append(AppearancePreferences.localized("Reproduciendo", locale: locale)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -1677,14 +1989,14 @@ struct MacBatchAddToPlaylistSheet: View {
             HStack(spacing: 8) {
                 TextField("Nueva playlist…", text: $newName)
                     .textFieldStyle(.roundedBorder)
-                MacActionPill(AppearancePreferences.localized("Crear", locale: locale), style: .primary) {
+                MacActionPill("Crear", style: .primary) {
                     createAndAdd()
                 }
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             if let localError {
-                Text(localError)
+                Text(verbatim: localError)
                     .openfyFont(.bodySmall)
                     .foregroundStyle(colors.danger)
             }
@@ -1704,12 +2016,12 @@ struct MacBatchAddToPlaylistSheet: View {
                                 add(to: playlist)
                             } label: {
                                 HStack(spacing: 10) {
-                                    Text(playlist.name)
+                                    Text(verbatim: playlist.name)
                                         .openfyFont(.bodyMedium)
                                         .foregroundStyle(colors.text)
                                         .lineLimit(1)
                                     Spacer()
-                                    Text(songCountText(playlist.entryIds.count))
+                                    Text(verbatim: MacPageFormat.songCount(playlist.entryIds.count, locale: locale))
                                         .openfyFont(.bodySmall)
                                         .foregroundStyle(colors.secondaryForeground)
                                 }
@@ -1749,7 +2061,7 @@ struct MacBatchAddToPlaylistSheet: View {
     private func createAndAdd() {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            localError = "Escribe un nombre para la playlist."
+            localError = AppearancePreferences.localized("Escribe un nombre para la playlist.", locale: locale)
             return
         }
         do {
