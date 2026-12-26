@@ -43,3 +43,7 @@
 ## Terminado
 
 Todas las filas de C1 cubiertas; comparación con los mockups de B4 sin controles ausentes; recorrido completo con teclado y VoiceOver con nombres correctos.
+
+## Paridad de diseño
+
+Cumple todas las filas de [paridad-diseno.md](paridad-diseno.md): estructura y funciones de escritorio de Windows, vistas de iOS con controles de macOS. Compara cada pantalla con su captura de iOS y de Windows antes de entregar.

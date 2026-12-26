@@ -41,3 +41,7 @@ Ningún archivo tiene dos autores. `MusicVideoQueue` y `PlayerGestures` de iOS n
 ## Terminado
 
 Filas de C2 cubiertas; memoria estable tras 50 ciclos con Escenas en 3D, vídeo y Recap; ningún dibujo con la ventana oculta.
+
+## Paridad de diseño
+
+Cumple todas las filas de [paridad-diseno.md](paridad-diseno.md): estructura y funciones de escritorio de Windows, vistas de iOS con controles de macOS. Compara cada pantalla con su captura de iOS y de Windows antes de entregar.
