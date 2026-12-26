@@ -78,12 +78,18 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
   #app .mobile-picture:not(.is-idle) .scenes-stack { top: max(18cqh, calc(122px + var(--picture-top))); }
 }
 
-/* Keep the variant images in the same compositing layer in WKWebView snapshots. */
-.mobile-editor .scene-variant, .mobile-picture .scene-variant { z-index: 0; }
-.mobile-editor .scene-variant img, .mobile-picture .scene-variant img { z-index: 0; }
-.mobile-editor .scene-variant::before, .mobile-picture .scene-variant::before { z-index: 1; }
-.mobile-editor .scene-variant > span, .mobile-picture .scene-variant > span { position: relative; z-index: 2; }
-.mobile-editor .scene-variant .scene-mark, .mobile-picture .scene-variant .scene-mark { z-index: 2; }
+/* The mobile preview and its cards share one WebKit surface. Fade via
+   the foreground gradient so masked images need no extra compositing layer. */
+:is(.mobile-editor, .mobile-picture) .scene-variant img {
+  -webkit-mask-image: none;
+  mask-image: none;
+  left: 0;
+  width: 100%;
+  object-position: 70% 45%;
+}
+:is(.mobile-editor, .mobile-picture) .scene-variant::before {
+  background: linear-gradient(90deg, #070914 0%, #070914ed 28%, #070914a8 49%, #07091408 73%);
+}
 
 /* System WebView on older Android phones has no container units or dynamic viewport. */
 @supports not (container-type: size) {

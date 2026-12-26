@@ -87,7 +87,11 @@ final class SceneStudioTests: XCTestCase {
         for id in ["scene-tile-nebula", "studio-preset-spiral-galaxy", "scene-spatial-3d"] {
             _ = try await web.evaluateJavaScript("document.querySelector('[data-testid=\(id)]').click()")
         }
-        try await Task.sleep(for: .milliseconds(1200))
+        _ = try await web.callAsyncJavaScript("""
+            await Promise.all([...document.images].map(image => image.decode()))
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+            """, arguments: [:], in: nil, in: .page)
+        try await Task.sleep(for: .milliseconds(900))
         let images = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('.scene-variant img')).filter(img => img.complete && img.naturalWidth > 0).length")
         XCTAssertEqual(images as? Int, 3)
         let selection = try await web.evaluateJavaScript("document.querySelector('.scenes').dataset.variant")
@@ -98,6 +102,30 @@ final class SceneStudioTests: XCTestCase {
         attachment.name = "Escenas-iOS"
         attachment.lifetime = .keepAlways
         add(attachment)
+
+        // A loaded WebP can still be absent from a composited snapshot. Check the
+        // right side of each button, away from the label, tick and focus border.
+        let frames = try await web.evaluateJavaScript("""
+            Array.from(document.querySelectorAll('.scene-variant'), tile => {
+                const rect = tile.getBoundingClientRect()
+                return [rect.left + rect.width * 0.60, rect.top + rect.height * 0.24, rect.width * 0.34, rect.height * 0.6]
+            })
+            """)
+        let bounds = try XCTUnwrap(frames as? [[Double]])
+        let bitmap = try XCTUnwrap(image.cgImage)
+        let scale = CGFloat(bitmap.width) / web.bounds.width
+        XCTAssertEqual(bounds.count, 3)
+        for rect in bounds {
+            let crop = CGRect(x: rect[0] * scale, y: rect[1] * scale, width: rect[2] * scale, height: rect[3] * scale)
+            let tile = try XCTUnwrap(bitmap.cropping(to: crop))
+            let context = try XCTUnwrap(CGContext(data: nil, width: 32, height: 16, bitsPerComponent: 8, bytesPerRow: 32,
+                                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(tile, in: CGRect(x: 0, y: 0, width: 32, height: 16))
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            let pixels = UnsafeBufferPointer(start: bytes, count: 512)
+            let contrast = withExtendedLifetime(context) { Int(pixels.max() ?? 0) - Int(pixels.min() ?? 0) }
+            XCTAssertGreaterThan(contrast, 25, "Missing scene thumbnail")
+        }
 
         // Recreate WebKit just as the application does when opening Big Picture.
         let stageReady = expectation(description: "Local scene stage")
