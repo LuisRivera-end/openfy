@@ -48,10 +48,11 @@ ffmpeg="$stage/app/.output/server/node_modules/ffmpeg-static/ffmpeg"
 chmod 755 "$ffmpeg"
 
 # Everything the server needs must load from the package alone, with the bundled Node.
+# Import as the server does: Nitro only traces the ES module files of sharp.
 for required in better-sqlite3/build/Release/better_sqlite3.node @jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm; do
   [[ -f "$stage/app/.output/server/node_modules/$required" ]] || { echo "Falta $required en el paquete." >&2; exit 1; }
 done
-(cd "$stage/app/.output/server" && "$stage/node/bin/node" -e "require('better-sqlite3'); require('sharp')")
+(cd "$stage/app/.output/server" && "$stage/node/bin/node" --input-type=module -e "import 'better-sqlite3'; import 'sharp'")
 "$ffmpeg" -hide_banner -version | head -1
 
 tar -C "$(dirname "$stage")" -czf "$out/$name.tar.gz" "$name"
