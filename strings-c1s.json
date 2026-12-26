@@ -1,0 +1,706 @@
+{
+  "1 canción en esta Mac": {
+    "es": "1 canción en esta Mac",
+    "en": "1 song on this Mac"
+  },
+  "Abrir Ajustes del Sistema": {
+    "es": "Abrir Ajustes del Sistema",
+    "en": "Open System Settings"
+  },
+  "Abrir Escenas": {
+    "es": "Abrir Escenas",
+    "en": "Open Scenes"
+  },
+  "Abrir al iniciar sesión": {
+    "es": "Abrir al iniciar sesión",
+    "en": "Open at login"
+  },
+  "Abrir minirreproductor": {
+    "es": "Abrir minirreproductor",
+    "en": "Open mini player"
+  },
+  "Abrir o cerrar Big Picture": {
+    "es": "Abrir o cerrar Big Picture",
+    "en": "Open or close Big Picture"
+  },
+  "Abrir o cerrar el minirreproductor": {
+    "es": "Abrir o cerrar el minirreproductor",
+    "en": "Open or close the mini player"
+  },
+  "Acerca de": {
+    "es": "Acerca de",
+    "en": "About"
+  },
+  "Aceptar en esta Mac": {
+    "es": "Aceptar en esta Mac",
+    "en": "Accept on this Mac"
+  },
+  "Acerca tu iPhone en la misma red local o usa el código QR para conectar tus dispositivos sin cuentas ni nube.": {
+    "es": "Acerca tu iPhone en la misma red local o usa el código QR para conectar tus dispositivos sin cuentas ni nube.",
+    "en": "Bring your iPhone onto the same local network or use the QR code to connect your devices without accounts or the cloud."
+  },
+  "Activa Openfy en Ajustes del Sistema para permitir el inicio automático.": {
+    "es": "Activa Openfy en Ajustes del Sistema para permitir el inicio automático.",
+    "en": "Enable Openfy in System Settings to allow opening at login."
+  },
+  "Activa el estilo Escenas en Reproducción para personalizar la letra palabra a palabra.": {
+    "es": "Activa el estilo Escenas en Reproducción para personalizar la letra palabra a palabra.",
+    "en": "Enable the Scenes style in Playback to customize word-by-word lyrics."
+  },
+  "Activa en Big Picture. Personaliza fondos, color y estilo de letra.": {
+    "es": "Activa en Big Picture. Personaliza fondos, color y estilo de letra.",
+    "en": "Active in Big Picture. Customize backgrounds, color, and lyrics style."
+  },
+  "Activar o desactivar el aleatorio": {
+    "es": "Activar o desactivar el aleatorio",
+    "en": "Toggle shuffle"
+  },
+  "Actualizaciones": {
+    "es": "Actualizaciones",
+    "en": "Updates"
+  },
+  "Al cerrar la ventana principal, la música continúa. Puedes volver a abrir Openfy desde el Dock o desde la barra de menús.": {
+    "es": "Al cerrar la ventana principal, la música continúa. Puedes volver a abrir Openfy desde el Dock o desde la barra de menús.",
+    "en": "Closing the main window keeps the music playing. You can reopen Openfy from the Dock or the menu bar."
+  },
+  "Al descargar una canción en esta Mac, Openfy guarda también su letra para mostrarla sin conexión.": {
+    "es": "Al descargar una canción en esta Mac, Openfy guarda también su letra para mostrarla sin conexión.",
+    "en": "When you download a song on this Mac, Openfy also saves its lyrics for offline viewing."
+  },
+  "Almacenamiento sin conexión": {
+    "es": "Almacenamiento sin conexión",
+    "en": "Offline storage"
+  },
+  "Alterna entre el minirreproductor compacto y con portada.": {
+    "es": "Alterna entre el minirreproductor compacto y con portada.",
+    "en": "Switch between the compact and artwork mini player."
+  },
+  "Analizar también con conexiones de uso medido": {
+    "es": "Analizar también con conexiones de uso medido",
+    "en": "Analyze on metered connections too"
+  },
+  "Apariencia": {
+    "es": "Apariencia",
+    "en": "Appearance"
+  },
+  "Archivos de audio locales": {
+    "es": "Archivos de audio locales",
+    "en": "Local audio files"
+  },
+  "Archivos locales con metadatos LRC o texto incrustado": {
+    "es": "Archivos locales con metadatos LRC o texto incrustado",
+    "en": "Local files with embedded LRC or plain lyrics"
+  },
+  "Archivos propios": {
+    "es": "Archivos propios",
+    "en": "Local files"
+  },
+  "Atajos": {
+    "es": "Atajos",
+    "en": "Shortcuts"
+  },
+  "Atajos de teclado": {
+    "es": "Atajos de teclado",
+    "en": "Keyboard shortcuts"
+  },
+  "Aún no hay equipos vinculados con Openfy Link": {
+    "es": "Aún no hay equipos vinculados con Openfy Link",
+    "en": "No devices linked with Openfy Link yet"
+  },
+  "Avanzar o retroceder 10 s": {
+    "es": "Avanzar o retroceder 10 s",
+    "en": "Seek forward or backward 10 s"
+  },
+  "Añade archivos MP3, M4A, AAC y FLAC a tu biblioteca local": {
+    "es": "Añade archivos MP3, M4A, AAC y FLAC a tu biblioteca local",
+    "en": "Add MP3, M4A, AAC, and FLAC files to your local library"
+  },
+  "Añadir o quitar de favoritos": {
+    "es": "Añadir o quitar de favoritos",
+    "en": "Add or remove from favorites"
+  },
+  "Barra de menús e inicio": {
+    "es": "Barra de menús e inicio",
+    "en": "Menu bar & login"
+  },
+  "Beta": {
+    "es": "Beta",
+    "en": "Beta"
+  },
+  "Biblioteca JSON": {
+    "es": "Biblioteca JSON",
+    "en": "JSON library"
+  },
+  "Biblioteca activa": {
+    "es": "Biblioteca activa",
+    "en": "Library sync on"
+  },
+  "Biblioteca exportada.": {
+    "es": "Biblioteca exportada.",
+    "en": "Library exported."
+  },
+  "Biblioteca importada.": {
+    "es": "Biblioteca importada.",
+    "en": "Library imported."
+  },
+  "Biblioteca pausada": {
+    "es": "Biblioteca pausada",
+    "en": "Library sync off"
+  },
+  "Busca un PC con Openfy o escribe su dirección IP y el código de 8 caracteres.": {
+    "es": "Busca un PC con Openfy o escribe su dirección IP y el código de 8 caracteres.",
+    "en": "Search for a PC running Openfy or enter its IP address and 8-character code."
+  },
+  "Buscar en red local": {
+    "es": "Buscar en red local",
+    "en": "Search local network"
+  },
+  "Caducado": {
+    "es": "Caducado",
+    "en": "Expired"
+  },
+  "Cambiar la repetición": {
+    "es": "Cambiar la repetición",
+    "en": "Cycle repeat mode"
+  },
+  "Cancelar copia": {
+    "es": "Cancelar copia",
+    "en": "Cancel transfer"
+  },
+  "Canción actual": {
+    "es": "Canción actual",
+    "en": "Current song"
+  },
+  "Cargando estudio de escenas": {
+    "es": "Cargando estudio de escenas",
+    "en": "Loading scenes studio"
+  },
+  "Color": {
+    "es": "Color",
+    "en": "Color"
+  },
+  "Combina tus favoritas y playlists desde un archivo JSON": {
+    "es": "Combina tus favoritas y playlists desde un archivo JSON",
+    "en": "Merge your favorites and playlists from a JSON file"
+  },
+  "Comparte la canción actual, su portada y el progreso en Discord de escritorio.": {
+    "es": "Comparte la canción actual, su portada y el progreso en Discord de escritorio.",
+    "en": "Share the current song, artwork, and progress in desktop Discord."
+  },
+  "Compatible con el escáner de Openfy para Android.": {
+    "es": "Compatible con el escáner de Openfy para Android.",
+    "en": "Compatible with Openfy for Android's scanner."
+  },
+  "Comprueba este número en %@:": {
+    "es": "Comprueba este número en %@:",
+    "en": "Check this number on %@:"
+  },
+  "Conectado": {
+    "es": "Conectado",
+    "en": "Connected"
+  },
+  "Contacto": {
+    "es": "Contacto",
+    "en": "Contact"
+  },
+  "Control rápido, volumen y aviso para continuar desde la parte superior de la pantalla.": {
+    "es": "Control rápido, volumen y aviso para continuar desde la parte superior de la pantalla.",
+    "en": "Quick controls, volume, and continue banner from the top of the screen."
+  },
+  "Copia de seguridad JSON": {
+    "es": "Copia de seguridad JSON",
+    "en": "JSON backup"
+  },
+  "Copia desde tu iPhone": {
+    "es": "Copia desde tu iPhone",
+    "en": "Transfer from your iPhone"
+  },
+  "Copiado": {
+    "es": "Copiado",
+    "en": "Copied"
+  },
+  "Copiar informe": {
+    "es": "Copiar informe",
+    "en": "Copy report"
+  },
+  "Cuando el servidor de Openfy Link esté activo, aquí verás el código temporal de 8 caracteres para vincular tu iPhone o Android.": {
+    "es": "Cuando el servidor de Openfy Link esté activo, aquí verás el código temporal de 8 caracteres para vincular tu iPhone o Android.",
+    "en": "Once the local Openfy Link server is active, the temporary 8-character pairing code for iPhone or Android will appear here."
+  },
+  "Cuando llegue el correo, descarga el ZIP o su carpeta y elígelo aquí.": {
+    "es": "Cuando llegue el correo, descarga el ZIP o su carpeta y elígelo aquí.",
+    "en": "When the email arrives, download the ZIP or its folder and select it here."
+  },
+  "Código QR no disponible todavía": {
+    "es": "Código QR no disponible todavía",
+    "en": "QR code not available yet"
+  },
+  "Código QR para Android": {
+    "es": "Código QR para Android",
+    "en": "QR code for Android"
+  },
+  "Código QR para iPhone": {
+    "es": "Código QR para iPhone",
+    "en": "QR code for iPhone"
+  },
+  "Desactivado por defecto. Si lo desactivas después, se quitarán de esta Mac las escuchas recibidas de tu PC.": {
+    "es": "Desactivado por defecto. Si lo desactivas después, se quitarán de esta Mac las escuchas recibidas de tu PC.",
+    "en": "Off by default. If you turn this off later, listening history received from your PC will be removed from this Mac."
+  },
+  "Desvincular equipo": {
+    "es": "Desvincular equipo",
+    "en": "Unlink device"
+  },
+  "Detener": {
+    "es": "Detener",
+    "en": "Stop"
+  },
+  "Detener búsqueda": {
+    "es": "Detener búsqueda",
+    "en": "Stop searching"
+  },
+  "Diagnóstico de 10 canciones": {
+    "es": "Diagnóstico de 10 canciones",
+    "en": "10-song diagnostic"
+  },
+  "Discord": {
+    "es": "Discord",
+    "en": "Discord"
+  },
+  "Ejecutar de nuevo": {
+    "es": "Ejecutar de nuevo",
+    "en": "Run again"
+  },
+  "El archivo JSON guarda tus favoritas y playlists sin incluir los archivos de audio.": {
+    "es": "El archivo JSON guarda tus favoritas y playlists sin incluir los archivos de audio.",
+    "en": "The JSON file stores your favorites and playlists without audio files."
+  },
+  "El código aparecerá al iniciarse el servidor local de Openfy Link.": {
+    "es": "El código aparecerá al iniciarse el servidor local de Openfy Link.",
+    "en": "The code will appear once the local Openfy Link server starts."
+  },
+  "Elegir archivo o carpeta de Spotify": {
+    "es": "Elegir archivo o carpeta de Spotify",
+    "en": "Choose Spotify file or folder"
+  },
+  "Elegir archivos": {
+    "es": "Elegir archivos",
+    "en": "Choose files"
+  },
+  "Elige qué quieres copiar desde tu iPhone por la red local.": {
+    "es": "Elige qué quieres copiar desde tu iPhone por la red local.",
+    "en": "Choose what you want to copy from your iPhone over your local network."
+  },
+  "Empezar copia": {
+    "es": "Empezar copia",
+    "en": "Start transfer"
+  },
+  "En espera": {
+    "es": "En espera",
+    "en": "Idle"
+  },
+  "En macOS, el icono alternativo se aplica mientras Openfy está abierto.": {
+    "es": "En macOS, el icono alternativo se aplica mientras Openfy está abierto.",
+    "en": "On macOS, the alternate icon applies while Openfy is running."
+  },
+  "Equipo vinculado correctamente.": {
+    "es": "Equipo vinculado correctamente.",
+    "en": "Device linked successfully."
+  },
+  "Equipos vinculados": {
+    "es": "Equipos vinculados",
+    "en": "Linked devices"
+  },
+  "Esperando": {
+    "es": "Esperando",
+    "en": "Waiting"
+  },
+  "Esperando confirmación en el otro equipo…": {
+    "es": "Esperando confirmación en el otro equipo…",
+    "en": "Waiting for confirmation on the other device…"
+  },
+  "Estable": {
+    "es": "Estable",
+    "en": "Stable"
+  },
+  "Exportando…": {
+    "es": "Exportando…",
+    "en": "Exporting…"
+  },
+  "Exportar": {
+    "es": "Exportar",
+    "en": "Export"
+  },
+  "Exportar biblioteca": {
+    "es": "Exportar biblioteca",
+    "en": "Export library"
+  },
+  "Favoritas y playlists sin archivos de audio": {
+    "es": "Favoritas y playlists sin archivos de audio",
+    "en": "Favorites and playlists without audio files"
+  },
+  "Formato del código QR": {
+    "es": "Formato del código QR",
+    "en": "QR code format"
+  },
+  "Fuentes y caché sin conexión": {
+    "es": "Fuentes y caché sin conexión",
+    "en": "Sources & offline cache"
+  },
+  "Funcionan mientras una ventana de Openfy tiene el foco y no estás escribiendo en un campo de texto.": {
+    "es": "Funcionan mientras una ventana de Openfy tiene el foco y no estás escribiendo en un campo de texto.",
+    "en": "Active while an Openfy window has focus and you are not typing in a text field."
+  },
+  "Historial compartido": {
+    "es": "Historial compartido",
+    "en": "Shared history"
+  },
+  "Imagen personalizada guardada.": {
+    "es": "Imagen personalizada guardada.",
+    "en": "Custom image saved."
+  },
+  "Importar archivos de audio": {
+    "es": "Importar archivos de audio",
+    "en": "Import audio files"
+  },
+  "Importar biblioteca": {
+    "es": "Importar biblioteca",
+    "en": "Import library"
+  },
+  "Importar imagen": {
+    "es": "Importar imagen",
+    "en": "Import image"
+  },
+  "Informe copiado.": {
+    "es": "Informe copiado.",
+    "en": "Report copied."
+  },
+  "Inicia Openfy automáticamente al encender tu Mac para mantener lista tu biblioteca.": {
+    "es": "Inicia Openfy automáticamente al encender tu Mac para mantener lista tu biblioteca.",
+    "en": "Start Openfy automatically when you log in so your library stays ready."
+  },
+  "Invertir el orden": {
+    "es": "Invertir el orden",
+    "en": "Reverse order"
+  },
+  "Ir a la página siguiente": {
+    "es": "Ir a la página siguiente",
+    "en": "Go to next page"
+  },
+  "La Cámara del iPhone abre Openfy directamente.": {
+    "es": "La Cámara del iPhone abre Openfy directamente.",
+    "en": "The iPhone Camera opens Openfy directly."
+  },
+  "Las canciones descargadas se guardan en esta Mac junto con sus portadas y letras para escucharlas sin conexión.": {
+    "es": "Las canciones descargadas se guardan en esta Mac junto con sus portadas y letras para escucharlas sin conexión.",
+    "en": "Downloaded songs are stored on this Mac along with their artwork and lyrics for offline listening."
+  },
+  "Letra cinética en Escenas": {
+    "es": "Letra cinética en Escenas",
+    "en": "Kinetic lyrics in Scenes"
+  },
+  "Letra en el minirreproductor": {
+    "es": "Letra en el minirreproductor",
+    "en": "Lyrics in mini player"
+  },
+  "Letra incrustada": {
+    "es": "Letra incrustada",
+    "en": "Embedded lyrics"
+  },
+  "Letras sincronizadas línea a línea y por palabra": {
+    "es": "Letras sincronizadas línea a línea y por palabra",
+    "en": "Line-by-line and word-by-word synced lyrics"
+  },
+  "Libera espacio en esta Mac sin quitar canciones de tus favoritas ni playlists.": {
+    "es": "Libera espacio en esta Mac sin quitar canciones de tus favoritas ni playlists.",
+    "en": "Free up space on this Mac without removing songs from your favorites or playlists."
+  },
+  "Licencia y avisos": {
+    "es": "Licencia y avisos",
+    "en": "License & notices"
+  },
+  "Logotipo de Openfy": {
+    "es": "Logotipo de Openfy",
+    "en": "Openfy logo"
+  },
+  "Mac": {
+    "es": "Mac",
+    "en": "Mac"
+  },
+  "Mac y escritorio": {
+    "es": "Mac y escritorio",
+    "en": "Mac & desktop"
+  },
+  "Mantiene el minirreproductor flotando sobre el resto de aplicaciones (⌥⌘M).": {
+    "es": "Mantiene el minirreproductor flotando sobre el resto de aplicaciones (⌥⌘M).",
+    "en": "Keeps the mini player floating above other apps (⌥⌘M)."
+  },
+  "Medir la carga de 10 canciones": {
+    "es": "Medir la carga de 10 canciones",
+    "en": "Measure loading across 10 songs"
+  },
+  "Minirreproductor siempre visible": {
+    "es": "Minirreproductor siempre visible",
+    "en": "Always-on-top mini player"
+  },
+  "Mostrar en la barra de menús": {
+    "es": "Mostrar en la barra de menús",
+    "en": "Show in menu bar"
+  },
+  "Mostrar lo que escucho en Discord": {
+    "es": "Mostrar lo que escucho en Discord",
+    "en": "Show what I'm listening to on Discord"
+  },
+  "Mostrar u ocultar la cola": {
+    "es": "Mostrar u ocultar la cola",
+    "en": "Show or hide queue"
+  },
+  "Mostrar u ocultar la letra": {
+    "es": "Mostrar u ocultar la letra",
+    "en": "Show or hide lyrics"
+  },
+  "Muestra el verso que suena cuando la canción tiene letra sincronizada.": {
+    "es": "Muestra el verso que suena cuando la canción tiene letra sincronizada.",
+    "en": "Shows the active line when the song has synced lyrics."
+  },
+  "Navegación": {
+    "es": "Navegación",
+    "en": "Navigation"
+  },
+  "No hay notas de versión disponibles.": {
+    "es": "No hay notas de versión disponibles.",
+    "en": "No release notes available."
+  },
+  "No se guardó la biblioteca.": {
+    "es": "No se guardó la biblioteca.",
+    "en": "Library was not saved."
+  },
+  "No se pudo abrir el archivo de imagen.": {
+    "es": "No se pudo abrir el archivo de imagen.",
+    "en": "Couldn't open the image file."
+  },
+  "No se pudo cambiar el inicio automático. Puedes ajustarlo en Ajustes del Sistema.": {
+    "es": "No se pudo cambiar el inicio automático. Puedes ajustarlo en Ajustes del Sistema.",
+    "en": "Couldn't update login item. You can change it in System Settings."
+  },
+  "No se pudo cargar el estudio de escenas.": {
+    "es": "No se pudo cargar el estudio de escenas.",
+    "en": "Couldn't load the scenes studio."
+  },
+  "No se pudo importar la biblioteca. Revisa el archivo.": {
+    "es": "No se pudo importar la biblioteca. Revisa el archivo.",
+    "en": "Couldn't import the library. Check the file."
+  },
+  "No se pudo importar la imagen. Elige un archivo PNG o JPEG válido.": {
+    "es": "No se pudo importar la imagen. Elige un archivo PNG o JPEG válido.",
+    "en": "Couldn't import the image. Choose a valid PNG or JPEG file."
+  },
+  "No se pudo preparar la biblioteca.": {
+    "es": "No se pudo preparar la biblioteca.",
+    "en": "Couldn't prepare the library."
+  },
+  "Novedades y diagnóstico": {
+    "es": "Novedades y diagnóstico",
+    "en": "What's new & diagnostics"
+  },
+  "Nuevo código": {
+    "es": "Nuevo código",
+    "en": "New code"
+  },
+  "Openfy en tu PC (opcional)": {
+    "es": "Openfy en tu PC (opcional)",
+    "en": "Openfy on your PC (optional)"
+  },
+  "Openfy para macOS · GPLv3": {
+    "es": "Openfy para macOS · GPLv3",
+    "en": "Openfy for macOS · GPLv3"
+  },
+  "Pausa la música antes de empezar.": {
+    "es": "Pausa la música antes de empezar.",
+    "en": "Pause playback before starting."
+  },
+  "Por defecto, el análisis en streaming (usado en AutoMix y en Fundido con duración inteligente) evita conexiones de uso medido y se pausa con el modo de bajo consumo.": {
+    "es": "Por defecto, el análisis en streaming (usado en AutoMix y en Fundido con duración inteligente) evita conexiones de uso medido y se pausa con el modo de bajo consumo.",
+    "en": "By default, streaming analysis for AutoMix and Crossfade with smart duration avoids metered connections and pauses in Low Power Mode."
+  },
+  "Posición de las canciones nuevas al añadirlas": {
+    "es": "Posición de las canciones nuevas al añadirlas",
+    "en": "Where newly queued songs are placed"
+  },
+  "Presentación": {
+    "es": "Presentación",
+    "en": "Display"
+  },
+  "Probar 10 canciones": {
+    "es": "Probar 10 canciones",
+    "en": "Test 10 songs"
+  },
+  "Progreso de la copia": {
+    "es": "Progreso de la copia",
+    "en": "Transfer progress"
+  },
+  "Prueba de YouTube": {
+    "es": "Prueba de YouTube",
+    "en": "YouTube test"
+  },
+  "Quitar imagen": {
+    "es": "Quitar imagen",
+    "en": "Remove image"
+  },
+  "Rechazar": {
+    "es": "Rechazar",
+    "en": "Decline"
+  },
+  "Reproducción o pausar": {
+    "es": "Reproducir o pausar",
+    "en": "Play or pause"
+  },
+  "Reproducción y transiciones": {
+    "es": "Reproducción y transiciones",
+    "en": "Playback & transitions"
+  },
+  "Reproducir o pausar": {
+    "es": "Reproducir o pausar",
+    "en": "Play or pause"
+  },
+  "Respaldo de texto plano cuando no hay letra sincronizada": {
+    "es": "Respaldo de texto plano cuando no hay letra sincronizada",
+    "en": "Plain-text fallback when synced lyrics are unavailable"
+  },
+  "Resultados locales": {
+    "es": "Resultados locales",
+    "en": "Local results"
+  },
+  "Salir de Big Picture o cerrar el panel": {
+    "es": "Salir de Big Picture o cerrar el panel",
+    "en": "Exit Big Picture or close panel"
+  },
+  "Se aplica a todo lo que suena en esta Mac.": {
+    "es": "Se aplica a todo lo que suena en esta Mac.",
+    "en": "Applies to everything that plays on this Mac."
+  },
+  "Se borrará 1 canción descargada de esta Mac. Las favoritas y las de tus listas seguirán en tu biblioteca.": {
+    "es": "Se borrará 1 canción descargada de esta Mac. Las favoritas y las de tus listas seguirán en tu biblioteca.",
+    "en": "1 downloaded song will be deleted from this Mac. Favorites and songs in your playlists will stay in your library."
+  },
+  "Se borrarán %lld canciones descargadas de esta Mac. Las favoritas y las de tus listas seguirán en tu biblioteca.": {
+    "es": "Se borrarán %lld canciones descargadas de esta Mac. Las favoritas y las de tus listas seguirán en tu biblioteca.",
+    "en": "%lld downloaded songs will be deleted from this Mac. Favorites and songs in your playlists will stay in your library."
+  },
+  "Se dejará de sincronizar con %@. Tus favoritos y listas seguirán en esta Mac.": {
+    "es": "Se dejará de sincronizar con %@. Tus favoritos y listas seguirán en esta Mac.",
+    "en": "Syncing with %@ will stop. Your favorites and playlists will stay on this Mac."
+  },
+  "Se reproducirán 35 segundos de la primera canción y tres de cada una de las demás por internet. La prueba se detiene ante el primer fallo. Tu cola y tu historial se conservan.": {
+    "es": "Se reproducirán 35 segundos de la primera canción y tres de cada una de las demás por internet. La prueba se detiene ante el primer fallo. Tu cola y tu historial se conservan.",
+    "en": "35 seconds of the first song and 3 seconds of each remaining song will play over the internet. The test stops at the first failure. Your queue and history are preserved."
+  },
+  "Selecciona un archivo ZIP, JSON o una carpeta descargada de Spotify": {
+    "es": "Selecciona un archivo ZIP, JSON o una carpeta descargada de Spotify",
+    "en": "Select a ZIP, JSON file, or folder downloaded from Spotify"
+  },
+  "Sigue el estilo y su color": {
+    "es": "Sigue el estilo y su color",
+    "en": "Follows style and color"
+  },
+  "Siguiente o anterior canción": {
+    "es": "Siguiente o anterior canción",
+    "en": "Next or previous song"
+  },
+  "Silenciar o reactivar el sonido": {
+    "es": "Silenciar o reactivar el sonido",
+    "en": "Mute or unmute"
+  },
+  "Solicitud": {
+    "es": "Solicitud",
+    "en": "Request"
+  },
+  "Soporte": {
+    "es": "Soporte",
+    "en": "Support"
+  },
+  "Subir o bajar el volumen": {
+    "es": "Subir o bajar el volumen",
+    "en": "Raise or lower volume"
+  },
+  "También puedes arrastrar archivos MP3, M4A, AAC o FLAC a la ventana principal o al icono del Dock.": {
+    "es": "También puedes arrastrar archivos MP3, M4A, AAC o FLAC a la ventana principal o al icono del Dock.",
+    "en": "You can also drag MP3, M4A, AAC, or FLAC files onto the main window or the Dock icon."
+  },
+  "Teñido con el color del estilo": {
+    "es": "Teñido con el color del estilo",
+    "en": "Tinted with the style color"
+  },
+  "Traer todo a tu Mac": {
+    "es": "Traer todo a tu Mac",
+    "en": "Bring everything to your Mac"
+  },
+  "Traer todo…": {
+    "es": "Traer todo…",
+    "en": "Bring everything…"
+  },
+  "Tu PC quedó vinculado. Elige si el PC y esta Mac comparten el historial de escucha.": {
+    "es": "Tu PC quedó vinculado. Elige si el PC y esta Mac comparten el historial de escucha.",
+    "en": "Your PC is now linked. Choose whether the PC and this Mac share listening history."
+  },
+  "Tu música y Spotify": {
+    "es": "Tu música y Spotify",
+    "en": "Your music & Spotify"
+  },
+  "Tu propia imagen": {
+    "es": "Tu propia imagen",
+    "en": "Your own image"
+  },
+  "Ventana flotante": {
+    "es": "Ventana flotante",
+    "en": "Floating window"
+  },
+  "Ventanas y biblioteca": {
+    "es": "Ventanas y biblioteca",
+    "en": "Windows & library"
+  },
+  "Ver avisos": {
+    "es": "Ver avisos",
+    "en": "View notices"
+  },
+  "Ver novedades": {
+    "es": "Ver novedades",
+    "en": "View what's new"
+  },
+  "Verde original": {
+    "es": "Verde original",
+    "en": "Original green"
+  },
+  "Vincula también un PC con Openfy para Windows en la misma red local. El permiso de historial es independiente para cada vínculo.": {
+    "es": "Vincula también un PC con Openfy para Windows en la misma red local. El permiso de historial es independiente para cada vínculo.",
+    "en": "You can also link a Windows PC running Openfy on the same local network. History sharing is configured independently per link."
+  },
+  "Vinculado": {
+    "es": "Vinculado",
+    "en": "Linked"
+  },
+  "Volver a la página anterior": {
+    "es": "Volver a la página anterior",
+    "en": "Go to previous page"
+  },
+  "1. Con un toque": {
+    "es": "1. Con un toque",
+    "en": "1. One-tap pairing"
+  },
+  "2. Código QR": {
+    "es": "2. Código QR",
+    "en": "2. QR code"
+  },
+  "3. Código en red local": {
+    "es": "3. Código en red local",
+    "en": "3. Local network code"
+  },
+  "Abre Openfy en tu iPhone cerca de esta Mac para iniciar la vinculación con un toque.": {
+    "es": "Abre Openfy en tu iPhone cerca de esta Mac para iniciar la vinculación con un toque.",
+    "en": "Open Openfy on your iPhone near this Mac to start one-tap pairing."
+  },
+  "Compartir informe": {
+    "es": "Compartir informe",
+    "en": "Share report"
+  }
+}

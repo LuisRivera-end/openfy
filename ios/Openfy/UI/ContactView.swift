@@ -28,6 +28,10 @@ struct ContactView: View {
     @State private var preview: Preview?
     @State private var mail: MailDraft?
     @State private var shared: SharedReport?
+    #if os(macOS)
+    @State private var savedFile: URL?
+    @State private var activeTask: Task<Void, Never>?
+    #endif
 
     private static let maxAnswer = 4000
 
@@ -122,6 +126,16 @@ struct ContactView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     if !status.isEmpty { Text(verbatim: status) }
+                    #if os(macOS)
+                    if let savedFile {
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([savedFile])
+                        } label: {
+                            Label(t("showFile"), systemImage: "folder")
+                        }
+                        .buttonStyle(.link)
+                    }
+                    #endif
                     Text(verbatim: ContactReport.address).textSelection(.enabled)
                 }
             }
@@ -141,6 +155,12 @@ struct ContactView: View {
         .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
         .sheet(item: $preview) { content in previewSheet(content.lines) }
+        #if os(macOS)
+        .onDisappear {
+            activeTask?.cancel()
+            activeTask = nil
+        }
+        #endif
         #if os(iOS)
         .sheet(item: $mail) { draft in
             MailComposer(draft: draft) { mail = nil }.ignoresSafeArea()
@@ -183,6 +203,9 @@ struct ContactView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { preview = nil } }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 420)
+        #endif
     }
 
     private func announce(_ text: String) {
@@ -193,13 +216,24 @@ struct ContactView: View {
     private func run(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
-        Task { @MainActor in
-            defer { busy = false }
-            do { try await action() } catch {
+        let task = Task { @MainActor in
+            defer {
+                busy = false
+                #if os(macOS)
+                activeTask = nil
+                #endif
+            }
+            do { try await action() } catch is CancellationError {
+            } catch {
                 DiagnosticsLog.warn("Contact", "Could not prepare the report: \((error as NSError).domain) \((error as NSError).code)")
                 announce(t("prepareFailed"))
             }
         }
+        #if os(macOS)
+        activeTask = task
+        #else
+        _ = task
+        #endif
     }
 
     private func send() {
@@ -213,6 +247,7 @@ struct ContactView: View {
             let contact = await prepare()
             let file = contact.attach ? try await Self.write(contact.report) : nil
             #if os(macOS)
+            savedFile = nil
             let body = ContactReport.body(message: contact.message, technical: contact.technical, errors: contact.errors)
             let items: [Any] = file.map { [body, $0] } ?? [body]
             if let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: items) {
@@ -221,9 +256,12 @@ struct ContactView: View {
                 service.perform(withItems: items)
                 announce(t("prepared"))
             } else {
+                var savedName: String?
                 if let file {
                     do {
                         let saved = try await Self.saveCopy(file)
+                        savedFile = saved
+                        savedName = saved.lastPathComponent
                         NSWorkspace.shared.activateFileViewerSelecting([saved])
                     } catch {
                         PlatformActions.share([file])
@@ -233,7 +271,13 @@ struct ContactView: View {
                 }
                 let link = ContactReport.mailto(subject: contact.subject, message: contact.message, technical: contact.technical, errors: contact.errors)
                 guard let url = URL(string: link.url) else { return }
-                openURL(url) { accepted in announce(accepted ? t("prepared") : t("openFailed", ContactReport.address)) }
+                openURL(url) { accepted in
+                    if let savedName {
+                        announce(accepted ? t("attach", savedName) : t("openFailed", ContactReport.address))
+                    } else {
+                        announce(accepted ? t("prepared") : t("openFailed", ContactReport.address))
+                    }
+                }
             }
             #else
             if MFMailComposeViewController.canSendMail() {
@@ -258,9 +302,16 @@ struct ContactView: View {
 
     #if os(macOS)
     private nonisolated static func saveCopy(_ url: URL) async throws -> URL {
-        let saved = URL.downloadsDirectory.appendingPathComponent(url.lastPathComponent)
-        try FileManager.default.copyItem(at: url, to: saved)
-        return saved
+        let base = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        var target = URL.downloadsDirectory.appendingPathComponent(url.lastPathComponent)
+        var suffix = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            target = URL.downloadsDirectory.appendingPathComponent("\(base)-\(suffix).\(ext)")
+            suffix += 1
+        }
+        try FileManager.default.copyItem(at: url, to: target)
+        return target
     }
     #endif
 

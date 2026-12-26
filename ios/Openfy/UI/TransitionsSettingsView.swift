@@ -160,6 +160,16 @@ struct TransitionsSettingsView: View {
                         Text(durationReadout)
                             .appFont(.rowSubtitle.weight(.semibold).monospacedDigit())
                             .foregroundStyle(sliderEnabled ? colors.accentText : colors.secondaryForeground)
+
+                        #if os(macOS)
+                        if sliderEnabled && mixSettings.crossfadeSeconds != MixConstants.defaultCrossfadeSeconds {
+                            Button("Restablecer a 6 segundos") {
+                                mixSettings.resetCrossfadeSeconds()
+                            }
+                            .buttonStyle(.link)
+                            .appFont(.caption)
+                        }
+                        #endif
                     }
 
                     Slider(
@@ -197,9 +207,15 @@ struct TransitionsSettingsView: View {
 
             Section {
                 Toggle(isOn: cellularBinding) {
+                    #if os(macOS)
+                    Text("Analizar también con conexiones de uso medido")
+                        .appFont(.rowTitle)
+                        .foregroundStyle(colors.text)
+                    #else
                     Text("Analizar también con datos móviles")
                         .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
+                    #endif
                 }
                 .tint(colors.accent)
                 .disabled(!streamingAnalysisRelevant)
@@ -208,8 +224,13 @@ struct TransitionsSettingsView: View {
                 .listRowSeparatorTint(colors.line)
                 .opacity(streamingAnalysisRelevant ? 1.0 : 0.5)
             } footer: {
+                #if os(macOS)
+                Text("Por defecto, el análisis en streaming (usado en AutoMix y en Fundido con duración inteligente) evita conexiones de uso medido y se pausa con el modo de bajo consumo.")
+                    .foregroundStyle(colors.secondaryForeground)
+                #else
                 Text("Por defecto, el análisis en streaming (usado en AutoMix y en Fundido con duración inteligente) se hace solo con Wi-Fi y se pausa en el modo de datos reducidos.")
                     .foregroundStyle(colors.secondaryForeground)
+                #endif
             }
         }
         #if os(macOS)

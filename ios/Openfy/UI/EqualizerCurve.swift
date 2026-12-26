@@ -127,6 +127,22 @@ struct EqualizerCurve: View {
                 }
             }
             .accessibilityAction(named: "Restablecer") { settings.setBand(i, db: 0) }
+            #if os(macOS)
+            .focusable()
+            .help("\(frequency(i)) · \(Self.gain(settings.gains[i]))")
+            .onKeyPress(.upArrow) {
+                settings.setBand(i, db: settings.gains[i] + 0.5)
+                return .handled
+            }
+            .onKeyPress(.downArrow) {
+                settings.setBand(i, db: settings.gains[i] - 0.5)
+                return .handled
+            }
+            .onKeyPress(.return) {
+                settings.setBand(i, db: 0)
+                return .handled
+            }
+            #endif
     }
 
     private func plot(step: CGFloat) -> some View {

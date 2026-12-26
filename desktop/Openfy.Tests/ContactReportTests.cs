@@ -15,6 +15,8 @@ public sealed class ContactReportTests
         Assert.Equal(Text(Root, "address"), ContactReport.Address);
         Assert.Equal(Root.GetProperty("maxMailto").GetInt32(), ContactReport.MaxMailto);
         Assert.Equal(Root.GetProperty("maxLogChars").GetInt32(), ContactReport.MaxLogChars);
+        Assert.Equal(Root.GetProperty("platforms").Deserialize<string[]>(), ContactReport.Platforms);
+        Assert.Contains("macOS", ContactReport.Platforms);
         Assert.Equal(Root.GetProperty("areas").Deserialize<string[]>(), ContactReport.Areas.Select(area => area.Id));
         Assert.Equal(Root.GetProperty("frequencies").Deserialize<string[]>(), ContactReport.Frequencies);
         foreach (var row in Root.GetProperty("subject").EnumerateArray())
