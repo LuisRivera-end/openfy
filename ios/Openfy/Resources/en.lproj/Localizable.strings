@@ -773,3 +773,4 @@
 "errors.handoffFailed" = "Couldn’t continue playback on the other device.";
 "errors.fileOnOtherDevice" = "The file is on your other device. Open Openfy there to play it.";
 "release.beta" = "beta";
+"releaseNotes.preReleaseVersion" = "%@ pre-release";

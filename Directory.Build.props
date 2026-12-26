@@ -4,11 +4,13 @@
     <Version>$([System.Text.RegularExpressions.Regex]::Replace('$(OpenfyProjectMetadata)', '(?s)^.*?&quot;version&quot;\s*:\s*&quot;([^&quot;]+)&quot;.*$', '$1'))</Version>
     <OpenfyChannel>stable</OpenfyChannel>
     <OpenfyChannel Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenfyProjectMetadata)', '&quot;openfyChannel&quot;\s*:\s*&quot;beta&quot;'))">beta</OpenfyChannel>
+    <OpenfyStage Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenfyProjectMetadata)', '&quot;openfyStage&quot;\s*:\s*&quot;pre-release&quot;'))">pre-release</OpenfyStage>
     <OpenfyBuild Condition="'$(OpenfyBuild)' == ''">1</OpenfyBuild>
     <InformationalVersion>$(Version)+$(OpenfyBuild)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="OpenfyChannel" Value="$(OpenfyChannel)" />
+    <AssemblyMetadata Include="OpenfyStage" Value="$(OpenfyStage)" />
   </ItemGroup>
 </Project>

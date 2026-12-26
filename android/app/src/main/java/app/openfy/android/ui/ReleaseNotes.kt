@@ -13,8 +13,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal fun OpenfyStrings.releaseLabel(version: String = BuildConfig.VERSION_NAME): String =
-    if (version == BuildConfig.VERSION_NAME && BuildConfig.OPENFY_CHANNEL == "beta")
-        t("releaseNotes.betaVersion", "version" to version) else version
+    if (version == BuildConfig.VERSION_NAME && BuildConfig.OPENFY_STAGE == "pre-release")
+        t("releaseNotes.preReleaseVersion", "version" to version) else version
 
 internal val ReleaseNotesLastSeenPref = stringPreferencesKey("releaseNotesLastSeen")
 

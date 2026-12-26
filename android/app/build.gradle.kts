@@ -33,6 +33,7 @@ plugins {
 val metadata = groovy.json.JsonSlurper().parseText(providers.fileContents(
     rootProject.layout.projectDirectory.file("../package.json")
 ).asText.get()) as Map<*, *>
+val releaseStage = if (metadata["openfyStage"] == "pre-release") "pre-release" else ""
 val releaseChannel = if (metadata["openfyChannel"] == "beta") "beta" else "stable"
 
 android {
@@ -47,6 +48,7 @@ android {
         require(versionCode!! in 1798313556..2100000000)
         versionName = metadata["version"] as String
         buildConfigField("String", "OPENFY_CHANNEL", "\"$releaseChannel\"")
+        buildConfigField("String", "OPENFY_STAGE", "\"$releaseStage\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

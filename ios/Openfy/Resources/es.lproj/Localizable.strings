@@ -773,3 +773,4 @@
 "errors.handoffFailed" = "No se pudo continuar la reproducción en el otro equipo.";
 "errors.fileOnOtherDevice" = "El archivo está en tu otro equipo. Abre Openfy allí para reproducirlo.";
 "release.beta" = "beta";
+"releaseNotes.preReleaseVersion" = "%@ pre-release";

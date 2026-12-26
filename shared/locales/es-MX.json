@@ -1172,7 +1172,7 @@
   "releaseNotes": {
     "title": "Novedades",
     "sinceVersion": "Esto es lo nuevo desde la {version}.",
-    "betaVersion": "{version} beta",
+    "preReleaseVersion": "{version} pre-release",
     "versionHeading": "Versión {version}",
     "done": "Entendido",
     "labels": {

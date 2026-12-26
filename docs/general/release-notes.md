@@ -6,7 +6,7 @@ Después de una actualización, Openfy muestra una sola vez el cuadro **Novedade
 
 Los cuatro clientes leen el mismo archivo, `shared/release-notes.json`. Va dentro de cada compilación, así que funciona sin conexión.
 
-En los [canales de actualización](../system/release-channels.md), solo la entrada de la versión instalada muestra el sufijo «beta» cuando corresponde. La final con igual versión y mayor compilación no vuelve a abrir el cuadro.
+En los [canales de actualización](../system/release-channels.md), solo la entrada de la versión instalada muestra el sufijo «pre-release» cuando `openfyStage` lo indica. macOS muestra «beta» por su canal independiente. La final con igual versión y mayor compilación no vuelve a abrir el cuadro.
 
 ## Añadir una versión
 

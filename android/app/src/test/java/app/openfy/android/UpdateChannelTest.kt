@@ -45,7 +45,7 @@ class UpdateChannelTest {
             put("browser_download_url", root + name)
             put("digest", "sha256:$sha")
         }
-        suspend fun check(channel: String, preview: Boolean, sha: String = digest): AndroidRelease? {
+        suspend fun check(channel: String, preview: Boolean, sha: String = digest, version: String = "1.0.0"): AndroidRelease? {
             val releases = buildJsonArray {
                 addJsonObject {
                     put("tag_name", tag)
@@ -57,7 +57,7 @@ class UpdateChannelTest {
                     }
                 }
             }
-            val installed = UpdateChannel.Installed(if (channel == "stable") "0.19.5" else "1.0.0", 200, channel)
+            val installed = UpdateChannel.Installed(version, 200, channel)
             return selectAndroidUpdate(releases, installed, 29, apk.abis, hash) { url, _ ->
                 assertEquals(root + AndroidRelease.DESCRIPTOR, url)
                 raw
@@ -66,7 +66,10 @@ class UpdateChannelTest {
         assertEquals(null, check("stable", true))
         assertEquals(apk, check("beta", true))
         assertEquals(apk, check("beta", false))
-        assertEquals(apk, check("stable", false))
+        for (version in listOf("0.9.0", "0.19.5", "1.0.0")) {
+            assertEquals(apk, check("stable", false, version = version))
+            assertEquals(null, check("stable", true, version = version))
+        }
         assertEquals(null, check("beta", true, "0".repeat(64)))
     }
 }

@@ -16,7 +16,8 @@ if(-not $OutputRoot) { $OutputRoot=Join-Path $projectRoot 'output\android' }
 $OutputRoot=[IO.Path]::GetFullPath($OutputRoot)
 $metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
 $version = $metadata.version
-$channel = if ($metadata.openfyChannel -ceq 'beta') { 'beta' } else { 'stable' }
+$channel = if ($metadata.openfyChannel) { $metadata.openfyChannel } else { 'stable' }
+if ($channel -cne 'stable') { throw 'Este paquete requiere el canal estable.' }
 $variant=if($Debug) { 'debug' } else { 'release' }
 $run=Join-Path $OutputRoot "$version-$BuildNumber-$variant-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $work=Join-Path $run '.work'

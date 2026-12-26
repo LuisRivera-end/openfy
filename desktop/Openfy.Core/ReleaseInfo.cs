@@ -8,6 +8,9 @@ namespace Openfy.Core;
 public record ReleaseInfo(string Version, long Build, string Channel = "stable")
 {
     public static ReleaseInfo Current { get; } = ReadCurrent();
+    public static string Stage { get; } = typeof(ReleaseInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(item => item.Key == "OpenfyStage")?.Value ?? "";
+
     private static ReleaseInfo ReadCurrent()
     {
         var text = typeof(ReleaseInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0+0";
