@@ -17,9 +17,9 @@ struct DetailPage: View {
     var body: some View {
         switch model.target {
         case .album:
-            AlbumPage(model: model, navigation: navigation)
+            MacAlbumPage(model: model, navigation: navigation)
         case .artist:
-            ArtistPage(model: model, navigation: navigation)
+            MacArtistPage(model: model, navigation: navigation)
         }
     }
 }

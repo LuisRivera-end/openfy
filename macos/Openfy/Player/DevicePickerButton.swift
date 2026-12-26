@@ -4,7 +4,7 @@ import SwiftUI
 struct DevicePickerButton: View {
     private let link: LinkModel
     private let intent: PlaybackIntent
-    private let openSettings: (() -> Void)?
+    private let openSettings: (@MainActor () -> Void)?
 
     @Environment(\.openfyColors) private var colors
     @State private var showPicker = false
@@ -15,7 +15,7 @@ struct DevicePickerButton: View {
         self.openSettings = { MacServices.shared.windows?.openSettings(.devices) }
     }
 
-    init(link: LinkModel, intent: PlaybackIntent, openSettings: (() -> Void)? = nil) {
+    init(link: LinkModel, intent: PlaybackIntent, openSettings: (@MainActor () -> Void)? = nil) {
         self.link = link
         self.intent = intent
         self.openSettings = openSettings

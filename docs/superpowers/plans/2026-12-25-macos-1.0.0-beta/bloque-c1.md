@@ -17,7 +17,7 @@
 | `Shell/ContinueBanner.swift` | «Sonando en tu iPhone · Continuar aquí» |
 | `Shell/PageHeader.swift`, `ShellMetrics.swift` | Cabecera y medidas |
 | `Pages/HomePage.swift`, `SearchPage.swift`, `LibraryPage.swift`, `FavoritesPage.swift`, `DownloadsPage.swift`, `HistoryPage.swift`, `MostPlayedPage.swift` | Páginas |
-| `Pages/AlbumPage.swift`, `ArtistPage.swift`, `PlaylistPage.swift`, `LocalCollectionPage.swift`, `DetailPage.swift` | Detalle |
+| `Pages/MacAlbumPage.swift`, `MacArtistPage.swift`, `PlaylistPage.swift`, `LocalCollectionPage.swift`, `DetailPage.swift` | Detalle |
 | `Pages/SongTable.swift`, `FilterPopover.swift` | Tabla y filtros comunes |
 | `Settings/SettingsWindow.swift`, `DevicesPage.swift`, `AudioTestPage.swift`, `AboutPage.swift` | Ajustes |
 

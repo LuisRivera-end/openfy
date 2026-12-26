@@ -454,8 +454,8 @@ El responsable es el único que puede editarlo durante el bloque C. «Congelado�
 | `UI/Components/OpenfySheetMenu.swift` | Adaptado | — | C1 |
 | `UI/Components/OpenfyType.swift` | Adaptado | — | C1 |
 | `UI/ContactView.swift` | Adaptado | — | C1 |
-| `UI/Detail/AlbumPage.swift` | Sustituido | `macos/Openfy/Pages/AlbumPage.swift` | C5 |
-| `UI/Detail/ArtistPage.swift` | Sustituido | `macos/Openfy/Pages/ArtistPage.swift` | C5 |
+| `UI/Detail/AlbumPage.swift` | Sustituido | `macos/Openfy/Pages/MacAlbumPage.swift` | C5 |
+| `UI/Detail/ArtistPage.swift` | Sustituido | `macos/Openfy/Pages/MacArtistPage.swift` | C5 |
 | `UI/Detail/CollectionFilterModel.swift` | Adaptado | — | C1 |
 | `UI/Detail/CollectionSwipeRow.swift` | Sustituido | `macos/Openfy/Pages/SongTable.swift` | C5 |
 | `UI/Detail/DetailSections.swift` | Adaptado | — | C1 |
