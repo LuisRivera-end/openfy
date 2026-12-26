@@ -123,23 +123,23 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
-            -skip-testing:OpenfyTests/RecapContractTests/testUnreadableHistoryDoesNotBecomeEmptyProgress \
+            -skip-testing:OpenfyTests/RecapContractTests/testBundledPlayerRendersAndExportsOnWebKit \
             -skip-testing:OpenfyTests/MixGridTests -skip-testing:OpenfyTests/MixScanTests \
             CODE_SIGNING_ALLOWED=NO -quiet
       - name: Resumen de las pruebas
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs
-      - name: Probar el historial en otro proceso
+      - name: Probar WebKit en otro proceso
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         run: |
           set -euo pipefail
           xcodebuild test-without-building -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -derivedDataPath ios/build/dd -resultBundlePath ios/build/History.xcresult \
+            -derivedDataPath ios/build/dd -resultBundlePath ios/build/WebKit.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
-            -only-testing:OpenfyTests/RecapContractTests/testUnreadableHistoryDoesNotBecomeEmptyProgress \
+            -only-testing:OpenfyTests/RecapContractTests/testBundledPlayerRendersAndExportsOnWebKit \
             CODE_SIGNING_ALLOWED=NO
-          xcrun xcresulttool get test-results summary --path ios/build/History.xcresult --compact | node ios/scripts/test-summary.mjs
+          xcrun xcresulttool get test-results summary --path ios/build/WebKit.xcresult --compact | node ios/scripts/test-summary.mjs
       - name: Pruebas del detector de compases
         # They analyse minutes of synthetic audio, too slow without the optimizer that the released app uses.
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
