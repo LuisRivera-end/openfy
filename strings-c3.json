@@ -1,0 +1,446 @@
+{
+  "%ld archivos fallaron al importar.": {
+    "es": "%ld archivos fallaron al importar.",
+    "en": "%ld files failed to import."
+  },
+  "%ld duplicadas omitidas.": {
+    "es": "%ld duplicadas omitidas.",
+    "en": "%ld duplicates skipped."
+  },
+  "1 archivo falló al importar.": {
+    "es": "1 archivo falló al importar.",
+    "en": "1 file failed to import."
+  },
+  "1 duplicada omitida.": {
+    "es": "1 duplicada omitida.",
+    "en": "1 duplicate skipped."
+  },
+  "Abre el DMG verificado en Descargas.": {
+    "es": "Abre el DMG verificado en Descargas.",
+    "en": "Open the verified DMG in Downloads."
+  },
+  "Abrir Big Picture": {
+    "es": "Abrir Big Picture",
+    "en": "Open Big Picture"
+  },
+  "Abrir Openfy": {
+    "es": "Abrir Openfy",
+    "en": "Open Openfy"
+  },
+  "Aceptar": {
+    "es": "Aceptar",
+    "en": "OK"
+  },
+  "Activo": {
+    "es": "Activo",
+    "en": "Active"
+  },
+  "Actualización disponible": {
+    "es": "Actualización disponible",
+    "en": "Update available"
+  },
+  "Actualizaciones de GitHub": {
+    "es": "Actualizaciones de GitHub",
+    "en": "GitHub updates"
+  },
+  "Actualizaciones de GitHub · Canal beta": {
+    "es": "Actualizaciones de GitHub · Canal beta",
+    "en": "GitHub updates · Beta channel"
+  },
+  "Adelante": {
+    "es": "Adelante",
+    "en": "Forward"
+  },
+  "Ajustes…": {
+    "es": "Ajustes…",
+    "en": "Settings…"
+  },
+  "Aleatorio": {
+    "es": "Aleatorio",
+    "en": "Shuffle"
+  },
+  "Aleatorio inteligente": {
+    "es": "Aleatorio inteligente",
+    "en": "Smart shuffle"
+  },
+  "Atajos de teclado": {
+    "es": "Atajos de teclado",
+    "en": "Keyboard shortcuts"
+  },
+  "Atrás": {
+    "es": "Atrás",
+    "en": "Back"
+  },
+  "Avanzar 10 s": {
+    "es": "Avanzar 10 s",
+    "en": "Skip forward 10 s"
+  },
+  "Bajar volumen": {
+    "es": "Bajar volumen",
+    "en": "Volume down"
+  },
+  "Buscando en GitHub…": {
+    "es": "Buscando en GitHub…",
+    "en": "Checking GitHub…"
+  },
+  "Buscar": {
+    "es": "Buscar",
+    "en": "Search"
+  },
+  "Buscar actualizaciones": {
+    "es": "Buscar actualizaciones",
+    "en": "Check for updates"
+  },
+  "Buscar y reproducir": {
+    "es": "Buscar y reproducir",
+    "en": "Search and play"
+  },
+  "Búsqueda": {
+    "es": "Búsqueda",
+    "en": "Search"
+  },
+  "Cambió el equipo seleccionado. Vuelve a intentarlo.": {
+    "es": "Cambió el equipo seleccionado. Vuelve a intentarlo.",
+    "en": "The selected device changed. Try again."
+  },
+  "Cancelar": {
+    "es": "Cancelar",
+    "en": "Cancel"
+  },
+  "Canción anterior": {
+    "es": "Canción anterior",
+    "en": "Previous song"
+  },
+  "Canción sin título": {
+    "es": "Canción sin título",
+    "en": "Untitled song"
+  },
+  "Cargando…": {
+    "es": "Cargando…",
+    "en": "Loading…"
+  },
+  "Cerrar": {
+    "es": "Cerrar",
+    "en": "Close"
+  },
+  "Cerrar Big Picture": {
+    "es": "Cerrar Big Picture",
+    "en": "Close Big Picture"
+  },
+  "Cola de reproducción": {
+    "es": "Cola de reproducción",
+    "en": "Play queue"
+  },
+  "Compartir logs": {
+    "es": "Compartir logs",
+    "en": "Share logs"
+  },
+  "Comprobar a diario": {
+    "es": "Comprobar a diario",
+    "en": "Check daily"
+  },
+  "Conecta el otro equipo y abre Openfy.": {
+    "es": "Conecta el otro equipo y abre Openfy.",
+    "en": "Connect the other device and open Openfy."
+  },
+  "Contacto": {
+    "es": "Contacto",
+    "en": "Contact"
+  },
+  "Continuar aquí": {
+    "es": "Continuar aquí",
+    "en": "Continue here"
+  },
+  "Continuar en %@": {
+    "es": "Continuar en %@",
+    "en": "Continue on %@"
+  },
+  "Continuar en otro equipo": {
+    "es": "Continuar en otro equipo",
+    "en": "Continue on another device"
+  },
+  "Controlando %@": {
+    "es": "Controlando %@",
+    "en": "Controlling %@"
+  },
+  "Crear": {
+    "es": "Crear",
+    "en": "Create"
+  },
+  "Crear playlist": {
+    "es": "Crear playlist",
+    "en": "Create playlist"
+  },
+  "Dejar de fijar": {
+    "es": "Dejar de fijar",
+    "en": "Unpin"
+  },
+  "Desactivado": {
+    "es": "Desactivado",
+    "en": "Off"
+  },
+  "Descargar DMG": {
+    "es": "Descargar DMG",
+    "en": "Download DMG"
+  },
+  "En pausa": {
+    "es": "En pausa",
+    "en": "Paused"
+  },
+  "Equipo": {
+    "es": "Equipo",
+    "en": "Device"
+  },
+  "Escribe un nombre para la playlist.": {
+    "es": "Escribe un nombre para la playlist.",
+    "en": "Enter a playlist name."
+  },
+  "Favorita": {
+    "es": "Favorita",
+    "en": "Favorite"
+  },
+  "GitHub ha limitado las consultas. Inténtalo más tarde.": {
+    "es": "GitHub ha limitado las consultas. Inténtalo más tarde.",
+    "en": "GitHub has limited requests. Try again later."
+  },
+  "Importación completada": {
+    "es": "Importación completada",
+    "en": "Import complete"
+  },
+  "Importar archivos de audio": {
+    "es": "Importar archivos de audio",
+    "en": "Import audio files"
+  },
+  "Indica el nombre de un equipo conectado.": {
+    "es": "Indica el nombre de un equipo conectado.",
+    "en": "Enter the name of a connected device."
+  },
+  "Letras": {
+    "es": "Letras",
+    "en": "Lyrics"
+  },
+  "Minirreproductor": {
+    "es": "Minirreproductor",
+    "en": "Mini player"
+  },
+  "Mostrar portada": {
+    "es": "Mostrar portada",
+    "en": "Show artwork"
+  },
+  "Mostrar ventana principal": {
+    "es": "Mostrar ventana principal",
+    "en": "Show main window"
+  },
+  "No disponible": {
+    "es": "No disponible",
+    "en": "Unavailable"
+  },
+  "No encontramos música para esa búsqueda.": {
+    "es": "No encontramos música para esa búsqueda.",
+    "en": "We found no music for that search."
+  },
+  "No hay ninguna canción en la cola.": {
+    "es": "No hay ninguna canción en la cola.",
+    "en": "There are no songs in the queue."
+  },
+  "No se importaron canciones nuevas.": {
+    "es": "No se importaron canciones nuevas.",
+    "en": "No new songs were imported."
+  },
+  "No se pudo buscar música. Revisa tu conexión.": {
+    "es": "No se pudo buscar música. Revisa tu conexión.",
+    "en": "Couldn’t search for music. Check your connection."
+  },
+  "No se pudo completar": {
+    "es": "No se pudo completar",
+    "en": "Couldn’t complete the operation"
+  },
+  "No se pudo consultar GitHub. Revisa tu conexión.": {
+    "es": "No se pudo consultar GitHub. Revisa tu conexión.",
+    "en": "Couldn’t reach GitHub. Check your connection."
+  },
+  "No se pudo controlar la reproducción.": {
+    "es": "No se pudo controlar la reproducción.",
+    "en": "Couldn’t control playback."
+  },
+  "No se pudo descargar o verificar el DMG. Vuelve a intentarlo.": {
+    "es": "No se pudo descargar o verificar el DMG. Vuelve a intentarlo.",
+    "en": "Couldn’t download or verify the DMG. Try again."
+  },
+  "No se pudo verificar la actualización.": {
+    "es": "No se pudo verificar la actualización.",
+    "en": "Couldn’t verify the update."
+  },
+  "Nombre de la playlist": {
+    "es": "Nombre de la playlist",
+    "en": "Playlist name"
+  },
+  "Openfy está al día": {
+    "es": "Openfy está al día",
+    "en": "Openfy is up to date"
+  },
+  "Openfy verifica el tamaño y la huella SHA-256 antes de abrir el DMG en Descargas.": {
+    "es": "Openfy verifica el tamaño y la huella SHA-256 antes de abrir el DMG en Descargas.",
+    "en": "Openfy verifies the size and SHA-256 checksum before opening the DMG in Downloads."
+  },
+  "Pausar": {
+    "es": "Pausar",
+    "en": "Pause"
+  },
+  "Pendiente de aprobación": {
+    "es": "Pendiente de aprobación",
+    "en": "Awaiting approval"
+  },
+  "Posición": {
+    "es": "Posición",
+    "en": "Position"
+  },
+  "Quitar de favoritos": {
+    "es": "Quitar de favoritos",
+    "en": "Remove from favorites"
+  },
+  "Añadir a favoritos": {
+    "es": "Añadir a favoritos",
+    "en": "Add to favorites"
+  },
+  "Reactivar el sonido": {
+    "es": "Reactivar el sonido",
+    "en": "Unmute"
+  },
+  "Repetir toda la cola": {
+    "es": "Repetir toda la cola",
+    "en": "Repeat queue"
+  },
+  "Repetir una canción": {
+    "es": "Repetir una canción",
+    "en": "Repeat one song"
+  },
+  "Reproducción": {
+    "es": "Reproducción",
+    "en": "Playback"
+  },
+  "Reproducir": {
+    "es": "Reproducir",
+    "en": "Play"
+  },
+  "Reproductor ampliado": {
+    "es": "Reproductor ampliado",
+    "en": "Expanded player"
+  },
+  "Retroceder 10 s": {
+    "es": "Retroceder 10 s",
+    "en": "Skip back 10 s"
+  },
+  "Salir": {
+    "es": "Salir",
+    "en": "Quit"
+  },
+  "Se importaron %ld canciones.": {
+    "es": "Se importaron %ld canciones.",
+    "en": "Imported %ld songs."
+  },
+  "Se importó 1 canción.": {
+    "es": "Se importó 1 canción.",
+    "en": "Imported 1 song."
+  },
+  "Siempre visible": {
+    "es": "Siempre visible",
+    "en": "Always on top"
+  },
+  "Siguiente canción": {
+    "es": "Siguiente canción",
+    "en": "Next song"
+  },
+  "Silenciar": {
+    "es": "Silenciar",
+    "en": "Mute"
+  },
+  "Sin reproducción": {
+    "es": "Sin reproducción",
+    "en": "Nothing playing"
+  },
+  "Subir volumen": {
+    "es": "Subir volumen",
+    "en": "Volume up"
+  },
+  "Última comprobación": {
+    "es": "Última comprobación",
+    "en": "Last checked"
+  },
+  "Ver versiones en GitHub": {
+    "es": "Ver versiones en GitHub",
+    "en": "View releases on GitHub"
+  },
+  "Vista compacta": {
+    "es": "Vista compacta",
+    "en": "Compact view"
+  },
+  "Volumen": {
+    "es": "Volumen",
+    "en": "Volume"
+  },
+  "Reproducir o pausar": {
+    "es": "Reproducir o pausar",
+    "en": "Play or pause"
+  },
+  "Siguiente o anterior canción": {
+    "es": "Siguiente o anterior canción",
+    "en": "Next or previous song"
+  },
+  "Avanzar o retroceder 10 s": {
+    "es": "Avanzar o retroceder 10 s",
+    "en": "Skip forward or back 10 s"
+  },
+  "Subir o bajar el volumen": {
+    "es": "Subir o bajar el volumen",
+    "en": "Raise or lower volume"
+  },
+  "Silenciar o reactivar el sonido": {
+    "es": "Silenciar o reactivar el sonido",
+    "en": "Mute or unmute"
+  },
+  "Activar o desactivar el aleatorio": {
+    "es": "Activar o desactivar el aleatorio",
+    "en": "Toggle shuffle"
+  },
+  "Cambiar la repetición": {
+    "es": "Cambiar la repetición",
+    "en": "Change repeat mode"
+  },
+  "Añadir o quitar de favoritos": {
+    "es": "Añadir o quitar de favoritos",
+    "en": "Add to or remove from favorites"
+  },
+  "Mostrar u ocultar la cola": {
+    "es": "Mostrar u ocultar la cola",
+    "en": "Show or hide the queue"
+  },
+  "Mostrar u ocultar la letra": {
+    "es": "Mostrar u ocultar la letra",
+    "en": "Show or hide lyrics"
+  },
+  "Volver a la página anterior": {
+    "es": "Volver a la página anterior",
+    "en": "Go back"
+  },
+  "Ir a la página siguiente": {
+    "es": "Ir a la página siguiente",
+    "en": "Go forward"
+  },
+  "Abrir o cerrar Big Picture": {
+    "es": "Abrir o cerrar Big Picture",
+    "en": "Open or close Big Picture"
+  },
+  "Abrir o cerrar el minirreproductor": {
+    "es": "Abrir o cerrar el minirreproductor",
+    "en": "Open or close the mini player"
+  },
+  "Abrir Ajustes": {
+    "es": "Abrir Ajustes",
+    "en": "Open Settings"
+  },
+  "Salir de Big Picture o cerrar el panel": {
+    "es": "Salir de Big Picture o cerrar el panel",
+    "en": "Exit Big Picture or close the panel"
+  }
+}
