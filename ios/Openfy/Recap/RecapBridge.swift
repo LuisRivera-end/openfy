@@ -10,6 +10,8 @@ enum RecapBridgeConstants {
     static let baseOrigin = "openfy-recap://app"
     static let entryURL = URL(string: "openfy-recap://app/index.html")!
     static let messageHandlerName = "openfyRecap"
+    /// Largest base64 piece of an exported file, shared with every platform by recap-bridge-contract.json.
+    static let maxChunkBase64 = 524_288
 }
 
 // MARK: - Seen state persistence
@@ -751,16 +753,25 @@ enum RecapPlayerToHostMessage: Codable, Equatable, Sendable {
                 trackKey: try container.decodeNullable(String.self, forKey: .trackKey),
                 contiguousDwellMs: try container.decode(Double.self, forKey: .contiguousDwellMs),
                 announcement: try container.decode(String.self, forKey: .announcement),
-                cue: try container.decodeIfPresent(Int.self, forKey: .cue),
-                positionMs: try container.decodeIfPresent(Int.self, forKey: .positionMs)
+                cue: try container.contains(.cue) ? container.decode(Int.self, forKey: .cue) : nil,
+                positionMs: try container.contains(.positionMs) ? container.decode(Int.self, forKey: .positionMs) : nil
             )
         case "shareChunk":
+            let offset = try container.decode(Int.self, forKey: .offset)
+            let base64 = try container.decode(String.self, forKey: .base64)
+            guard offset >= 0, base64.utf8.count <= RecapBridgeConstants.maxChunkBase64 else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .offset,
+                    in: container,
+                    debugDescription: "Share chunk outside the bridge limits"
+                )
+            }
             self = .shareChunk(
                 requestId: try container.decode(String.self, forKey: .requestId),
                 filename: try container.decode(String.self, forKey: .filename),
-                offset: try container.decode(Int.self, forKey: .offset),
+                offset: offset,
                 last: try container.decode(Bool.self, forKey: .last),
-                base64: try container.decode(String.self, forKey: .base64)
+                base64: base64
             )
         case "seen":
             self = .seen(periodId: try container.decode(String.self, forKey: .periodId))

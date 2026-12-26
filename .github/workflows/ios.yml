@@ -20,7 +20,7 @@ on:
       - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
       - 'tests/fixtures/mix-contract.json'
-      - 'tests/fixtures/recap-bridge-contract.json'
+      - 'tests/fixtures/recap-*.json'
       - '.github/workflows/ios.yml'
   pull_request:
     branches: [dev]
@@ -37,7 +37,7 @@ on:
       - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
       - 'tests/fixtures/mix-contract.json'
-      - 'tests/fixtures/recap-bridge-contract.json'
+      - 'tests/fixtures/recap-*.json'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
     inputs:

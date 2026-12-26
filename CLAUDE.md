@@ -170,7 +170,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | music-video sync and scroll | `music-video-contract`, `video-scroll-contract` | `music-video.ts`, `video-scroll.ts` | `MusicVideo.cs`, `VideoScroll.cs` | `playback/MusicVideoSync.kt`, `VideoScroll.kt` | `Playback/MusicVideoSync.swift` |
 | LAN sync | `lan-sync-contract` | `lan-sync.ts` | `LanSync.cs` | `sync/PairingPayload.kt` | `Sync/PairingPayload.swift` |
 | saved albums (whole albums in the library) | `saved-albums-contract` | `saved-albums.ts` | `SavedAlbums.cs` | `data/SavedAlbums.kt` | `Library/SavedAlbums.swift` |
-| Recap rules | `recap-contract` | `recap.ts` | `Recap.cs` | `recap/Recap.kt` | `Recap/Recap.swift` |
+| Recap rules | `recap-contract`, `recap-scenarios-contract` | `recap.ts` | `Recap.cs` | `recap/Recap.kt` | `Recap/Recap.swift` |
 | Recap player bridge (`RECAP_BRIDGE_PROTOCOL = 1`) | `recap-bridge-contract` | `recap-player/src/bridge/protocol.ts` | `RecapBridge.cs` | `recap/RecapBridge.kt` | `Recap/RecapBridge.swift` |
 | search suggestions | `search-suggestions-contract` | `search-suggestions.ts` | `SearchSuggestions.cs` | `ui/SearchSuggestions.kt` | `Search/SearchSuggestions.swift` |
 | recent searches | `recent-searches-contract` | `recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` | `Search/RecentSearches.swift` |

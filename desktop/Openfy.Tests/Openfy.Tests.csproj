@@ -24,6 +24,8 @@
   <ItemGroup><None Include="../../tests/fixtures/recent-searches-contract.json" Link="recent-searches-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/video-scroll-contract.json" Link="video-scroll-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/recap-contract.json" Link="recap-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recap-bridge-contract.json" Link="recap-bridge-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recap-scenarios-contract.json" Link="recap-scenarios-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/lan-sync-contract.json" Link="lan-sync-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../android/app/src/main/res/font/inter_*.ttf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/saved-albums-contract.json" Link="saved-albums-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>

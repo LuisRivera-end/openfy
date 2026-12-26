@@ -6,7 +6,7 @@
 
 «Tu resumen» es el resumen anual de la escucha, al estilo de los retrospectivos de fin de año. Muestra cuánto escuchaste, qué canciones, artistas, álbumes y géneros dominaron, a qué hora y qué día de la semana sueles escuchar, tu racha más larga y los descubrimientos del período. Se presenta como una historia de hasta catorce pantallas y como una página de resumen con una imagen para compartir.
 
-Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tablas ni migraciones: `PRAGMA user_version` sigue en 9. La API sigue calculando también los meses, pero la interfaz no los muestra. Web/PWA, Windows, Android e iOS comparten el motor visual unificado `recap-player/` para las historias y la tarjeta PNG, mientras que el cálculo de `RecapSummary`, las tarjetas de Inicio, la vista de lista/resumen y `RecapAudioPlayer` siguen siendo nativos en cada plataforma.
+Se calcula bajo demanda a partir de `listening_sessions`, así que no añade tablas ni migraciones. La API sigue calculando también los meses, pero la interfaz no los muestra. Web/PWA, Windows, Android e iOS comparten el motor visual unificado `recap-player/` para las historias y la tarjeta PNG, mientras que el cálculo de `RecapSummary`, las tarjetas de Inicio, la vista de lista/resumen y `RecapAudioPlayer` siguen siendo nativos en cada plataforma.
 
 ## Reglas
 
@@ -73,7 +73,7 @@ El resumen de cada usuario aporta los temas principales y una selección acotada
 
 Con las 14 historias, el vídeo dura 104,75 s. El perfil equilibrado solicita 6,3 Mbps de vídeo y 160 kbps de audio, unos 85 MB estimados. El tamaño final depende del contenido y del codificador. WebCodecs genera fotogramas con tiempos explícitos y prioriza H.264 con AAC. Si el dispositivo no ofrece ese codificador, se intenta VP9 y, para el audio, Opus cuando falta AAC. Si el entorno solo ofrece grabación MP4 con MediaRecorder, se graba en tiempo real y la frecuencia efectiva depende del dispositivo. Si falta la música o el códec, se informa del problema y se mantienen disponibles los formatos de imagen.
 
-El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con confirmación «shareResult». Los clientes nativos validan el nombre y la posición de los bloques y limitan el archivo a 192 MiB. Las carátulas y los cortes de audio se solicitan al anfitrión mediante el origen del reproductor.
+El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con confirmación «shareResult». Cada bloque ocupa como máximo 524 288 caracteres en base64. Los clientes nativos validan el nombre y la posición de los bloques y limitan el archivo a 192 MiB. Las carátulas y los cortes de audio se solicitan al anfitrión mediante el origen del reproductor.
 
 | Plataforma | Reproductor | Destino de la descarga |
 | --- | --- | --- |
@@ -81,6 +81,13 @@ El protocolo RecapBridge v1 admite «shareChunk» en bloques de 384 KiB con conf
 | Windows | RecapWebViewHost.cs y WebView2 | Selector de archivo |
 | Android | RecapStoryOverlay.kt y WebView | Descargas mediante MediaStore |
 | iOS | RecapStoryView.swift y WKWebView | «Guardar en Fotos» o «Compartir…» |
+
+### Peticiones del reproductor en iOS
+
+`RecapSchemeHandler` responde al reproductor en `openfy-recap://app/`: archivos incluidos, carátulas y cortes de audio. WebKit lo libera al cerrar la historia, y entonces se cancelan las descargas de carátulas pendientes.
+
+- `URLSession` retiene su delegado hasta que se invalida. Por eso la sesión de carátulas se crea al abrir la historia y su delegado es un objeto aparte (`ArtworkRedirectGuard`), que solo decide qué redirecciones se siguen. El propio `RecapSchemeHandler` no debe ser el delegado, ni la sesión debe crearse al destruirlo.
+- El trabajo en curso guarda su propia petición, no la dirección de memoria de la tarea de WebKit. WebKit puede reutilizar esa dirección, y una respuesta tardía no debe llegar a la petición siguiente.
 
 ### Exportación de iOS
 
@@ -110,16 +117,20 @@ Después de preparar un PNG, un GIF o un MP4 puedes elegir «Guardar en Fotos» 
 ## Pruebas
 
 - `tests/unit/recap.test.ts`: reglas puras de `shared/utils/recap.ts` y fixture `recap-contract.json`.
-- `tests/unit/recap-player.test.ts`: protocolo `RecapBridge` v1 (`recap-bridge-contract.json`), i18n (`es-MX`/`en-US`), anuncios de escena, `buildStorySlides`, `contiguousTrackDwellMs` y salida de `scripts/build-recap-player.mjs`.
-- `tests/unit/recap-api.test.ts`: rutas `/api/recap`, códigos 400 y 404, caché y fotos de artista.
+- `tests/fixtures/recap-scenarios-contract.json`: casos límite comunes. Incluye límites de los períodos y años bisiestos, apertura a medianoche en Ciudad de México, umbrales exactos, cambio de año y de temporada, horario de verano de 2022, empates, carátulas y datos ausentes, totales de más de 32 bits, y bucle u obsesión en sus límites. Web/servidor, Android e iOS calculan cada caso. Windows recibe el resumen del servidor y comprueba con ellos la tarjeta de Inicio y las historias. Lo cargan `tests/unit/recap-scenarios.test.ts`, `RecapScenariosTest.kt`, `RecapScenariosTests.cs` y `RecapScenariosTests.swift`. Para recalcular `expected` tras un cambio de reglas, ejecuta `recap-scenarios.test.ts` con `RECAP_FIXTURE_WRITE=1` y revisa la diferencia.
+- `invalidPlayerToHost` y `maxChunkBase64`, en `recap-bridge-contract.json`: mensajes del reproductor que las cuatro plataformas deben ignorar.
+- `tests/unit/recap-player.test.ts`: protocolo `RecapBridge` v1 (`recap-bridge-contract.json`), i18n (`es-MX`/`en-US`), anuncios de escena, `buildStorySlides`, `contiguousTrackDwellMs`, mensajes recibidos antes de iniciar y después de cerrar, y salida de `scripts/build-recap-player.mjs`.
+- `tests/unit/recap-api.test.ts`: rutas `/api/recap`, historial vacío, sesiones repetidas o atrasadas, canciones retiradas de la biblioteca y caché.
 - `tests/unit/recap-audio.test.ts`: fragmento de audio de cada historia (fundidos, pausa y reanudación del reproductor principal).
-- `tests/e2e/recap.spec.ts`: recorridos E2E de la experiencia web (Chromium y Mobile WebKit), comprobando el montaje visible de `.recap-cinema-root`.
+- `tests/e2e/recap.spec.ts`: recorridos E2E de la experiencia web (Chromium y Mobile WebKit), comprobando el montaje visible de `.recap-cinema-root` y que cerrar varias veces durante la carga deja un solo reproductor.
 - `desktop/Openfy.Tests/RecapTests.cs`: xUnit contra `recap-contract.json` y `recap-bridge-contract.json` (`item: null`, opcionales omitidos frente a nulos explícitos y rechazos de tipos/protocolo).
 - `--recap-check` (`desktop/Openfy.Windows/Views/MainWindow.RecapCheck.cs`): captura Inicio (nuevo/visto) y diapositivas del `WebView2` con `CapturePreviewPngAsync`, verifica persistencia de `seen` y escribe `recap-check.json`.
 - `android/app/src/test/java/app/openfy/android/RecapContractTest.kt`: pruebas unitarias JVM sobre `recap-contract.json`, `recap-bridge-contract.json`, normalización `portable → local`, escaping JS, sanitización PNG y allowlist de hosts/rutas.
 - `android/app/src/androidTest/java/app/openfy/android/RecapQaTest.kt`: prueba instrumentada sobre `WebView` (mute, recorrido de 14 diapositivas vía `seekSlide`, capturas, descargas y cierre).
-- `ios/OpenfyTests/RecapMovieExportTests.swift` comprueba la asociación de cortes por exportación, un MP4 de una sola historia, la mezcla de dos frecuencias de muestreo y el rechazo de una historia silenciosa.
+- `ios/OpenfyTests/RecapMovieExportTests.swift` comprueba la asociación de cortes por exportación, un MP4 de una sola historia, la mezcla de dos frecuencias de muestreo el rechazo de una historia silenciosa, los cortes fuera de orden o tardíos, y que una exportación fallida o cancelada conserva el vídeo y borra sus temporales.
 - `ios/OpenfyTests/RecapContractTests.swift`: pruebas XCTest sobre `recap-contract.json`, round-trip de `recap-bridge-contract.json`, rechazo de claves nullable faltantes y validación de `RecapSchemeHandler` (ejecución en macOS CI).
+- `ios/OpenfyTests/RecapSchemeHandlerTests.swift`: liberación al cerrar con o sin carátulas remotas, cancelaciones, respuestas tardías, peticiones no permitidas, límites del audio, carátulas alternativas y cierre de la historia durante la carga.
+- `ios/OpenfyTests/RecapScenariosTests.swift`: además del contrato común, historial vacío, ilegible, dañado, muy grande o sincronizado dos veces.
 
 ## Comprobaciones de integración
 
