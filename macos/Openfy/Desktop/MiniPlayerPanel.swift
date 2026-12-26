@@ -32,6 +32,7 @@ final class MiniPlayerPanel: NSObject, NSWindowDelegate {
         window.hasShadow = true
         window.title = DesktopText.localized("Minirreproductor")
         if !window.setFrameUsingName(frameName) { window.center() }
+        let services = self.services
         let root = ThemeHostView(themeStore: services.services.themeStore) {
             MiniRoot(mac: services, configure: { [weak self] in self?.configure($0) },
                      close: { [weak self] in self?.close() })

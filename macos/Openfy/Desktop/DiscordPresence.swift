@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import Darwin
 
 struct DiscordActivity: Equatable {
     let details: String
@@ -75,6 +76,8 @@ final class DiscordSession {
     let make: () -> any DiscordTransport
     private var socket: (any DiscordTransport)?
     private var latest: DiscordSample?
+    private var cached: DiscordActivity?
+    private var refresh = Date.distantFuture
     private var sent: DiscordActivity?
     private var logo = false
     private var heard: String?
@@ -93,16 +96,27 @@ final class DiscordSession {
         if sample.status == .playing { heard = sample.track?.id }
         if latest != sample {
             latest = sample
-            due = sample.activity(at: now) == nil ? now : now.addingTimeInterval(0.25)
+            cached = active ? sample.activity(at: now, logo: logo) : nil
+            refresh = sample.status == .buffering ? sample.captured.addingTimeInterval(2) : .distantFuture
+            due = cached == nil ? now : now.addingTimeInterval(0.25)
         }
-        if enabled != active { enabled = active; due = now; retry = .distantPast }
+        if enabled != active {
+            enabled = active
+            cached = active ? sample.activity(at: now, logo: logo) : nil
+            due = now
+            retry = .distantPast
+        }
     }
 
-    func tick(_ now: Date) {
+    func tick(_ now: Date, superseded: () -> Bool = { false }) {
         guard !closed, enabled else { disconnect(); return }
         guard now >= retry else { return }
         do {
-            let value = heard == nil ? nil : latest?.activity(at: now, logo: logo)
+            if now >= refresh {
+                cached = latest?.activity(at: now, logo: logo)
+                refresh = .distantFuture
+            }
+            let value = heard == nil ? nil : cached
             if socket == nil {
                 guard value != nil else { return }
                 let next = make()
@@ -110,15 +124,17 @@ final class DiscordSession {
                 try next.connect()
                 due = now
             }
-            guard let socket else { return }
-            if now >= due && value != sent { try socket.publish(value); sent = value }
+            guard let socket, !superseded() else { return }
+            if (now >= due || sent == nil) && value != sent { try socket.publish(value); sent = value }
             var fd = pollfd(fd: socket.descriptor, events: Int16(POLLIN), revents: 0)
             if socket.descriptor < 0 || poll(&fd, 1, 0) > 0 { try socket.receive() }
         } catch DiscordError.rejected where sent?.image != "openfy" && sent != nil {
+            guard !superseded() else { return }
             logo = true
             due = now
             do {
-                let fallback = latest?.activity(at: now, logo: true)
+                let fallback = heard == nil ? nil : latest?.activity(at: now, logo: true)
+                cached = fallback
                 try socket?.publish(fallback)
                 sent = fallback
             } catch { failed(now) }
@@ -165,10 +181,18 @@ private final class DiscordWorker: @unchecked Sendable {
                 condition.unlock()
                 autoreleasepool {
                     if let input { session.update(input.0, enabled: input.1, now: Date()) }
-                    session.tick(Date())
+                    session.tick(Date()) {
+                        condition.lock()
+                        defer { condition.unlock() }
+                        return stopped || pending != nil
+                    }
                 }
                 condition.lock()
-                if !stopped && pending == nil { _ = condition.wait(until: session.deadline(Date())) }
+                if !stopped && pending == nil {
+                    let deadline = session.deadline(Date())
+                    if deadline == .distantFuture { condition.wait() }
+                    else { _ = condition.wait(until: deadline) }
+                }
                 condition.unlock()
             }
         }
@@ -192,6 +216,11 @@ private final class DiscordWorker: @unchecked Sendable {
     }
 }
 
+// Changing the tracked lifetime consumes the outstanding one-shot observation even if playback stays idle.
+@MainActor @Observable private final class PresenceLifetime {
+    var generation: UInt64 = 0
+}
+
 @MainActor
 final class DiscordPresence {
     static let shared = DiscordPresence()
@@ -201,7 +230,7 @@ final class DiscordPresence {
     private var observation: NSKeyValueObservation?
     private weak var deck: AVPlayer?
     private var sequence: UInt64 = 0
-    private var generation: UInt64 = 0
+    private let lifetime = PresenceLifetime()
     private var enabled = true
     private var last: DiscordSample?
 
@@ -233,12 +262,13 @@ final class DiscordPresence {
 
     private func observe() {
         guard let mac else { return }
-        let epoch = generation
+        let epoch = lifetime.generation
         withObservationTracking {
+            _ = lifetime.generation
             _ = mac.local.state
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.generation == epoch else { return }
+                guard let self, self.lifetime.generation == epoch else { return }
                 self.observe()
             }
         }
@@ -270,10 +300,10 @@ final class DiscordPresence {
         sequence &+= 1
         let now = Date()
         let waiting = status == .buffering && last?.status == .buffering && last?.track?.id == track?.id
-        var sample = DiscordSample(generation: generation, sequence: sequence, track: track, status: status,
+        var sample = DiscordSample(generation: lifetime.generation, sequence: sequence, track: track, status: status,
                                    position: player.songPosition, duration: player.duration,
                                    captured: waiting ? last?.captured ?? now : now)
-        if let track, track.source == "youtube" { sample.saved = mac.services.library.song(id: track.id) }
+        if let track, track.source == "youtube" { sample.saved = mac.services.library.songsById[track.id] }
         sample.paused = DesktopText.localized("En pausa")
         sample.waiting = DesktopText.localized("Cargando…")
         sample.untitled = DesktopText.localized("Canción sin título")
@@ -282,7 +312,7 @@ final class DiscordPresence {
     }
 
     func stop() {
-        generation &+= 1
+        lifetime.generation &+= 1
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         observation?.invalidate()

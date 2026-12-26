@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import ServiceManagement
 
 enum LoginItem {
@@ -16,6 +17,11 @@ enum LoginItem {
         case .requiresApproval: return .approval
         default: return .unavailable
         }
+    }
+
+    @MainActor static func statusText(_ service: (any LoginItemControlling)? = nil,
+                                      locale: Locale) -> String {
+        AppearancePreferences.localized(state(service ?? SystemLoginItemController()).rawValue, locale: locale)
     }
 
     static func silent(login: Bool, menuBar: Bool) -> Bool { login && menuBar }

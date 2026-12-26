@@ -1,6 +1,18 @@
 import SwiftUI
 import AppKit
 
+struct MacMenuBarExtra: Scene {
+    @AppStorage(MacPreferenceKeys.menuBar) private var enabled = true
+
+    var body: some Scene {
+        MenuBarExtra(isInserted: $enabled) {
+            MenuBarPlayer()
+        } label: {
+            MenuBarPlayerLabel()
+        }.menuBarExtraStyle(.window)
+    }
+}
+
 struct MenuBarPlayer: View {
     private let mac = MacServices.shared
     var body: some View {
@@ -14,7 +26,17 @@ struct MenuBarPlayer: View {
 
 struct MenuBarPlayerLabel: View {
     var body: some View {
-        Label("Openfy", systemImage: "play.circle.fill")
+        let state = MacServices.shared.intent.state
+        Label {
+            if let title = state.track?.title { Text(verbatim: String(title.prefix(32))).lineLimit(1) }
+            else { Text("Openfy") }
+        } icon: {
+            if let icon = NSApp.applicationIconImage {
+                Image(nsImage: icon).resizable().scaledToFit().frame(width: 18, height: 18)
+            } else {
+                Image(systemName: "play.circle.fill")
+            }
+        }
     }
 }
 
@@ -87,6 +109,7 @@ struct DesktopPlayer: View {
                 icon("forward.end.fill", "Siguiente canción") { mac.intent.perform(.next) }.disabled(state.track == nil)
             }
             HStack(spacing: 0) {
+                DevicePickerButton()
                 DesktopProgress(mac: mac, state: state, times: false)
                 pin
                 icon("arrow.up.left.and.arrow.down.right", "Mostrar portada", resize)
@@ -196,7 +219,7 @@ private struct DesktopProgress: View {
 
     private func bar(_ position: Double) -> some View {
         let duration = state.duration.isFinite ? max(0, state.duration) : 0
-        let current = drag ?? min(duration, max(0, position.isFinite ? position : 0))
+        let current = min(duration, max(0, drag ?? (position.isFinite ? position : 0)))
         return VStack(spacing: 0) {
             GeometryReader { proxy in
                 let width = max(proxy.size.width, 1)
@@ -215,7 +238,12 @@ private struct DesktopProgress: View {
                 HStack { Text(verbatim: time(current)); Spacer(); Text(verbatim: time(duration)) }
                     .appFont(.caption).monospacedDigit()
             }
-        }.accessibilityElement(children: .ignore).accessibilityLabel("Posición")
+        }.focusable()
+            .onMoveCommand { direction in
+                guard direction == .left || direction == .right else { return }
+                mac.intent.perform(.seek(min(duration, max(0, current + (direction == .right ? 10 : -10)))))
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Posición")
             .accessibilityValue(Text(verbatim: time(current)))
             .accessibilityAdjustableAction { direction in
                 mac.intent.perform(.seek(min(duration, max(0, current + (direction == .increment ? 10 : -10)))))

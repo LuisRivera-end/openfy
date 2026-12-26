@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import UniformTypeIdentifiers
 
 enum MacAudioImport {
@@ -47,15 +48,16 @@ enum MacAudioImport {
 
     // Stage through an open descriptor. A path swapped after selection cannot redirect the repository's copy.
     static func stage(_ url: URL, in root: URL) throws -> URL {
-        guard url.isFileURL, extensions.contains(url.pathExtension.lowercased()) else { throw CocoaError(.fileReadUnsupportedScheme) }
+        guard url.isFileURL, (url.host ?? "").isEmpty, !url.path.utf8.contains(0), extensions.contains(url.pathExtension.lowercased()) else { throw CocoaError(.fileReadUnsupportedScheme) }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        let path = url.path.replacingOccurrences(of: "^/(tmp|var|etc)/", with: "/private/$1/", options: .regularExpression)
+        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
         let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? input.close() }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileReadUnknown) }
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw CocoaError(.fileReadUnknown) }
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -72,11 +74,15 @@ enum MacAudioImport {
     @MainActor static func importFiles(_ urls: [URL], library: LibraryRepository) async -> ImportSummary {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let staged = await Task.detached(priority: .utility) {
-            try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
-                                                     attributes: [.posixPermissions: 0o700])
+            do {
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch { return [URL?](repeating: nil, count: urls.count) }
             return urls.map { try? stage($0, in: root) }
         }.value
-        var summary = await library.importFiles(staged.compactMap { $0 })
+        let files = staged.compactMap { $0 }
+        var summary = ImportSummary()
+        if !files.isEmpty { summary = await library.importFiles(files) }
         for (url, file) in zip(urls, staged) where file == nil { summary.failed.append(url.lastPathComponent) }
         await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: root) }.value
         return summary

@@ -28,6 +28,8 @@ final class MacImportTests: XCTestCase {
 
     func testLogsDiscardUntrustedText() {
         XCTAssertEqual(DiagnosticsLog.safeEvent("query=Private song Bearer secret https://x.y/?token=q body={} code=403"), "code=403")
+        let history = DiagnosticsLog.safeHistory("2026-12-26T10:00:00Z W/Catalog: token=abc code=403\nPrivate song")
+        XCTAssertEqual(history, "2026-12-26T10:00:00Z W/Catalog: code=403")
         XCTAssertEqual(DiagnosticsLog.safeEvent("Title\nsecret"), "event")
     }
 }

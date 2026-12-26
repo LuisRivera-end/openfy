@@ -1,6 +1,7 @@
 import Foundation
 #if os(macOS)
 import AppKit
+import os
 #else
 import UIKit
 #endif
@@ -39,17 +40,31 @@ enum DiagnosticsLog {
         }
         return fields.isEmpty ? "event" : fields.joined(separator: " ")
     }
-    private static let slots = DispatchSemaphore(value: 128)
+    // Older installations may still have unstructured log lines. Never export their free text.
+    static func safeHistory(_ raw: String) -> String {
+        raw.split(separator: "\n").compactMap { line -> String? in
+            guard let match = line.wholeMatch(of: #/([0-9TZ:.-]{15,35} [IW]\/(?:Downloads|Motion|MixTrace|Playback|Mixup|Catalog|Contact|App): )(.+)/#)
+            else { return nil }
+            return String(match.1) + safeEvent(String(match.2))
+        }.joined(separator: "\n")
+    }
+
+    private static let pending = OSAllocatedUnfairLock(initialState: 0)
     #endif
 
     private static func record(_ level: String, _ tag: String, _ message: String) {
         #if os(macOS)
-        guard slots.wait(timeout: .now()) == .success else { return }
+        let accepted = pending.withLock { count in
+            guard count < 128 else { return false }
+            count += 1
+            return true
+        }
+        guard accepted else { return }
         let category = ["Downloads", "Motion", "MixTrace", "Playback", "Mixup", "Catalog", "Contact"].contains(tag) ? tag : "App"
         let input = String(message.prefix(2048))
         let date = Date()
         queue.async {
-            defer { slots.signal() }
+            defer { pending.withLock { $0 -= 1 } }
             if let file { append("\(date.formatted(.iso8601)) \(level)/\(category): \(safeEvent(input))\n", to: file) }
         }
         #else
@@ -79,7 +94,11 @@ enum DiagnosticsLog {
     /// Recorded events, after the pending writes.
     static func events() async -> String {
         await withCheckedContinuation { continuation in
+            #if os(macOS)
+            queue.async { continuation.resume(returning: safeHistory(file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")) }
+            #else
             queue.async { continuation.resume(returning: file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "") }
+            #endif
         }
     }
 
@@ -87,11 +106,17 @@ enum DiagnosticsLog {
     @MainActor
     static func report(downloads: [DownloadRecord]) async throws -> URL {
         let info = Bundle.main.infoDictionary
-        let states = Dictionary(grouping: downloads, by: \.state).map { "\($0.key)=\($0.value.count)" }.sorted()
         #if os(macOS)
+        let states = Dictionary(grouping: downloads, by: \.downloadState).map { "\($0.key.rawValue)=\($0.value.count)" }.sorted()
+        let total = downloads.reduce(Int64(0)) { sum, item in
+            let result = sum.addingReportingOverflow(max(0, item.bytes))
+            return result.overflow ? Int64.max : result.partialValue
+        }
         let device = ProcessInfo.processInfo.operatingSystemVersionString
         let platform = "macOS"
         #else
+        let states = Dictionary(grouping: downloads, by: \.state).map { "\($0.key)=\($0.value.count)" }.sorted()
+        let total = downloads.reduce(Int64(0)) { $0 + $1.bytes }
         let device = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)"
         let platform = "iOS"
         #endif
@@ -101,7 +126,7 @@ enum DiagnosticsLog {
         App: \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))
         Device: \(device)
         Online: \(NetworkReachability.shared.isOnline) · Low power: \(ProcessInfo.processInfo.isLowPowerModeEnabled)
-        Downloads: \(states.joined(separator: ", ")) · bytes=\(downloads.reduce(Int64(0)) { $0 + $1.bytes })
+        Downloads: \(states.joined(separator: ", ")) · bytes=\(total)
 
         --- Recent events ---
 
@@ -113,10 +138,11 @@ enum DiagnosticsLog {
         return try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Result {
-                    let events = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
                     #if os(macOS)
+                    let events = safeHistory(file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
                     let output = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-macos-logs-\(stamp).txt")
                     #else
+                    let events = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
                     let output = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-ios-logs-\(stamp).txt")
                     #endif
                     try Data((header + events).utf8).write(to: output, options: .atomic)

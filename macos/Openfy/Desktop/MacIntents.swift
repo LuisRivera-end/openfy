@@ -19,12 +19,27 @@ enum MacIntentFailure: String, LocalizedError {
 @MainActor
 enum MacIntentActions {
     static func perform(_ command: RemoteCommand, mac: MacServices) async throws {
-        if case .playTracks = command {} else if mac.intent.state.track == nil { throw MacIntentFailure.empty }
+        switch command {
+        case .playTracks: break
+        default:
+            guard mac.intent.state.track != nil else { throw MacIntentFailure.empty }
+        }
         if mac.link.target != nil {
-            guard await mac.link.send(command) == .accepted else { throw MacIntentFailure.unavailable }
+            try await send(command, link: mac.link)
         } else {
             mac.intent.perform(command)
         }
+    }
+
+    static func send(_ command: RemoteCommand, link: LinkModel) async throws {
+        guard await link.send(command) == .accepted else { throw MacIntentFailure.unavailable }
+    }
+
+    static func selection(query: String, songs: [YouTubeSong], artists: [YouTubeArtist],
+                          albums: [YouTubeAlbum]) throws -> TopSearchResult {
+        guard let result = SearchCatalogLogic.selectTopResult(query: query, artists: artists, songs: songs, albums: albums)
+        else { throw MacIntentFailure.missing }
+        return result
     }
 
     static func destination(_ name: String?, peers: [LinkPeer]) throws -> LinkPeer {
@@ -52,10 +67,7 @@ enum MacIntentActions {
         let (s, a, b) = await (songs, artists, albums)
         guard s != nil || a != nil || b != nil else { throw MacIntentFailure.search }
         let tracks = SearchCatalogLogic.deduplicateSongs(s?.songs ?? [])
-        guard let best = SearchCatalogLogic.selectTopResult(query: query, artists: a?.artists ?? [],
-                                                            songs: tracks, albums: b?.albums ?? []) else {
-            throw MacIntentFailure.missing
-        }
+        let best = try selection(query: query, songs: tracks, artists: a?.artists ?? [], albums: b?.albums ?? [])
         let result: [YouTubeSong]
         if case let .song(song) = best, let index = tracks.firstIndex(where: { $0.videoId == song.videoId }) {
             result = Array(tracks[index...])
@@ -66,7 +78,14 @@ enum MacIntentActions {
         try Task.checkCancellation()
         guard target == mac.link.selection else { throw MacIntentFailure.changed }
         guard !result.isEmpty else { throw MacIntentFailure.missing }
-        try await perform(.playTracks(result.map { Track(song: $0) }, startAt: 0), mac: mac)
+        let queue: [Track]
+        if mac.link.target != nil {
+            do { queue = try result.prefix(LinkLimits.tracks).map { try Track(song: $0).forLink() } }
+            catch { throw MacIntentFailure.unavailable }
+        } else {
+            queue = result.map { Track(song: $0) }
+        }
+        try await perform(.playTracks(queue, startAt: 0), mac: mac)
     }
 }
 

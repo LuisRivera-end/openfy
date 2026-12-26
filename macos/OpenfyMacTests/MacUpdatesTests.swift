@@ -55,6 +55,15 @@ final class MacUpdatesTests: XCTestCase {
         }
     }
 
+    func testResumeOnlyAppendsTheRequestedRange() throws {
+        XCTAssertEqual(try MacFeed.expectedBytes(status: 206, range: "bytes 4-7/9", offset: 4, end: 7, size: 9), 4)
+        XCTAssertEqual(try MacFeed.expectedBytes(status: 200, range: nil, offset: 4, end: 7, size: 9), 9)
+        for range in ["bytes 0-3/9", "bytes 4-7/10", "bytes 4-8/9", ""] {
+            XCTAssertThrowsError(try MacFeed.expectedBytes(status: 206, range: range, offset: 4, end: 7, size: 9))
+        }
+        XCTAssertThrowsError(try MacFeed.expectedBytes(status: 416, range: nil, offset: 4, end: 7, size: 9))
+    }
+
     @MainActor func testDailyCheckAndFailureBackoff() {
         let now = Date()
         XCTAssertEqual(MacUpdates.delay(now: now, checked: now, attempted: nil), 86400)

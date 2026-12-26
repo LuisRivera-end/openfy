@@ -48,6 +48,16 @@ final class ShortcutRouter {
         }
     }
 
+    // The focused SwiftUI element can be a virtual accessibility child of the hosting view.
+    private static func focusedRole(in window: NSWindow) -> String? {
+        guard let view = window.contentView else { return nil }
+        guard view.responds(to: NSSelectorFromString("accessibilityFocusedUIElement")),
+              let focused = view.value(forKey: "accessibilityFocusedUIElement") as? NSObject,
+              focused.responds(to: NSSelectorFromString("accessibilityRole")),
+              let name = focused.value(forKey: "accessibilityRole") as? String else { return nil }
+        return name
+    }
+
     func handle(_ event: NSEvent) -> Bool {
         guard let window = event.window, window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
         let key: String
@@ -61,10 +71,11 @@ final class ShortcutRouter {
         default: return false
         }
         let responder = window.firstResponder
-        let role = (window.accessibilityFocusedUIElement() as? NSAccessibilityProtocol)?.accessibilityRole()
-        let editing = responder is NSTextInputClient || role == .textField || role == .textArea || role == .comboBox
-        let focused = responder is NSControl || role == .button || role == .checkBox || role == .radioButton
-            || role == .slider || role == .popUpButton || role == .link || role == .menuButton
+        let role = Self.focusedRole(in: window) ?? ""
+        let editing = responder is NSTextView || responder is NSTextField
+            || ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
+        let focused = responder is NSControl || ["AXButton", "AXCheckBox", "AXRadioButton", "AXSlider",
+            "AXPopUpButton", "AXLink", "AXMenuButton", "AXTabGroup", "AXSwitch", "AXDisclosureTriangle"].contains(role)
         guard let action = Self.command(key, flags: event.modifierFlags, editable: editing, control: focused) else { return false }
         if event.type == .keyDown && event.isARepeat && !["seek-forward","seek-backward","volume-up","volume-down"].contains(action) {
             return true

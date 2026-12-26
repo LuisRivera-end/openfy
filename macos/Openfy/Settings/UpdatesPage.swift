@@ -8,6 +8,10 @@ struct UpdatesPage: View {
     init() {}
 
     var body: some View {
+        ScrollView { content.padding(Theme.Spacing.lg) }.background(OpenfyScreenBackground())
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SettingsSectionCard("Actualizaciones de GitHub · Canal beta") {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {

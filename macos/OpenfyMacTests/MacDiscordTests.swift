@@ -114,6 +114,30 @@ final class MacDiscordTests: XCTestCase {
         XCTAssertEqual(socket.values.compactMap { $0 }.map(\.image), ["https://i.ytimg.com/test.png", "openfy"])
     }
 
+    func testSupersededHandshakeAndReconnectDoNotReplayTheOldSong() {
+        let socket = Socket()
+        let session = DiscordSession { socket }
+        defer { session.close() }
+        session.update(song(), enabled: true, now: now)
+        session.tick(now, superseded: { true })
+        XCTAssertTrue(socket.values.isEmpty)
+        var latest = song(2)
+        latest.generation = 2
+        latest.position = 55
+        session.update(latest, enabled: true, now: now)
+        session.update(song(999), enabled: true, now: now)
+        session.tick(now)
+        XCTAssertEqual(socket.values.compactMap { $0?.start }, [now.addingTimeInterval(-55)])
+        session.tick(now.addingTimeInterval(5))
+        XCTAssertEqual(socket.values.count, 1)
+        latest.sequence += 1
+        session.update(latest, enabled: false, now: now)
+        session.tick(now)
+        XCTAssertTrue(socket.closed)
+        session.close()
+        XCTAssertTrue(socket.closed)
+    }
+
     func testFraming() throws {
         XCTAssertEqual(try DiscordSocket.frame(1, Data([7, 8])), Data([1, 0, 0, 0, 2, 0, 0, 0, 7, 8]))
         XCTAssertThrowsError(try DiscordSocket.frame(1, Data(count: 65537)))

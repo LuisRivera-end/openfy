@@ -29,16 +29,16 @@ final class DiscordSocket: DiscordTransport {
             let path = directory.appendingPathComponent("discord-ipc-\(index)").path
             var metadata = stat()
             guard lstat(path, &metadata) == 0, metadata.st_uid == getuid(),
-                  metadata.st_mode & S_IFMT == S_IFSOCK else { continue }
+                  metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFSOCK) else { continue }
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
             let bytes = path.utf8CString
             guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { continue }
             withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-                bytes.withUnsafeBytes { buffer.copyBytes(from: $0) }
+                bytes.withUnsafeBufferPointer { buffer.copyBytes(from: UnsafeRawBufferPointer($0)) }
             }
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0 else { continue }
             var on: Int32 = 1
             var timeout = timeval(tv_sec: 1, tv_usec: 0)
@@ -55,7 +55,7 @@ final class DiscordSocket: DiscordTransport {
             descriptor = fd
             do {
                 try sendFrame(0, JSONSerialization.data(withJSONObject: ["v": 1, "client_id": "1571729156608229426"]))
-                try receive()
+                for _ in 0..<4 where !ready { try receive() }
                 guard ready else { throw DiscordError.connection }
                 return
             } catch { close(); throw error }

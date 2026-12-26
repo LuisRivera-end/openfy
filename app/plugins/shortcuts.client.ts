@@ -85,7 +85,7 @@ export default defineNuxtPlugin(() => {
     if (!command || command === 'mini-player') return
     if (command === 'import' || command === 'new-playlist') {
       const button = document.querySelector<HTMLElement>(command === 'import' ? '[data-testid="file-input"]' : '.sidebar-library > header button:enabled')
-      if (button && library.connected) { event.preventDefault(); button.click() }
+      if (button && library.connected && (command !== 'import' || !library.importing)) { event.preventDefault(); button.click() }
       return
     }
     // Every other surface already closes itself with Escape; the docked lyrics panel did not.

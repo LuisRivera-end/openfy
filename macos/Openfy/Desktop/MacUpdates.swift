@@ -122,6 +122,18 @@ enum MacFeed {
         return best
     }
 
+    static func expectedBytes(status: Int, range: String?, offset: UInt64, end: UInt64, size: UInt64) throws -> UInt64 {
+        guard offset <= end, end < size else { throw UpdateFailure.invalid }
+        switch status {
+        case 200: return size
+        case 206:
+            guard range == "bytes \(offset)-\(end)/\(size)" else { throw UpdateFailure.invalid }
+            return end - offset + 1
+        case 416: throw UpdateFailure.invalid
+        default: throw UpdateFailure.unavailable
+        }
+    }
+
     static func download(_ release: MacRelease, progress: @Sendable (Double) async -> Void) async throws -> URL {
         guard release.valid(for: UpdateChannel.current, os: ProcessInfo.processInfo.operatingSystemVersion),
               allowed(release.downloadURL) else { throw UpdateFailure.invalid }
@@ -149,26 +161,24 @@ enum MacFeed {
                 let (temp, response) = try await client.download(for: request)
                 defer { try? fm.removeItem(at: temp) }
                 guard let http = response as? HTTPURLResponse, let final = http.url, allowed(final) else { throw UpdateFailure.invalid }
-                let expected: UInt64
+                let expected = try expectedBytes(status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"),
+                                                 offset: offset, end: end, size: size)
+                let input = try FileHandle(forReadingFrom: temp)
+                defer { try? input.close() }
+                guard try input.seekToEnd() == expected else { throw UpdateFailure.invalid }
                 if http.statusCode == 200 {
                     try output.truncate(atOffset: 0)
                     try output.seek(toOffset: 0)
                     offset = 0
-                    expected = size
-                } else if http.statusCode == 206 {
-                    guard http.value(forHTTPHeaderField: "Content-Range") == "bytes \(offset)-\(end)/\(size)"
-                    else { throw UpdateFailure.invalid }
-                    expected = end - offset + 1
-                } else { throw UpdateFailure.unavailable }
-                let input = try FileHandle(forReadingFrom: temp)
-                defer { try? input.close() }
-                guard try input.seekToEnd() == expected else { throw UpdateFailure.invalid }
+                }
                 try input.seek(toOffset: 0)
                 while let chunk = try input.read(upToCount: 1_048_576), !chunk.isEmpty {
                     try Task.checkCancellation()
                     try output.write(contentsOf: chunk)
                 }
-                offset = try output.offset()
+                let written = try output.offset()
+                guard written == offset + expected else { throw UpdateFailure.invalid }
+                offset = written
                 await progress(Double(offset) / Double(size))
             }
             try output.synchronize()
@@ -176,6 +186,9 @@ enum MacFeed {
         } catch UpdateFailure.invalid {
             try? fm.removeItem(at: part)
             throw UpdateFailure.invalid
+        } catch let failure as CocoaError where failure.code == .fileWriteOutOfSpace {
+            try? fm.removeItem(at: part)
+            throw failure
         }
         try Task.checkCancellation()
         let folder = try fm.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -183,6 +196,7 @@ enum MacFeed {
         if fm.fileExists(atPath: target.path) {
             target = folder.appendingPathComponent("Openfy-macos-\(release.tag)-\(UUID().uuidString).dmg")
         }
+        try Task.checkCancellation()
         try fm.moveItem(at: part, to: target)
         return target
     }
@@ -248,7 +262,7 @@ final class MacUpdates {
                 guard let self, let services, self.enabled, !Task.isCancelled else { return }
                 delay = Self.delay(now: Date(), checked: self.checked, attempted: self.defaults.object(forKey: self.attemptKey) as? Date)
                 if delay > 0 { continue }
-                if services.local.state.status == .loading || self.work != nil { delay = 30; continue }
+                if services.local.state.status == .loading || services.intent.state.status == .loading || self.work != nil { delay = 30; continue }
                 self.check()
                 delay = 3600
             }
@@ -256,7 +270,7 @@ final class MacUpdates {
     }
 
     func check() {
-        guard work == nil else { return }
+        guard work == nil, !ScreenshotFixtures.active else { return }
         let token = generation
         checking = true
         error = nil

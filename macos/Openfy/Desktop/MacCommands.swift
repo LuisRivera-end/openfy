@@ -14,6 +14,7 @@ struct MacCommands: Commands {
         CommandGroup(replacing: .appSettings) {
             Button { mac.windows?.openSettings(nil) } label: { label("Ajustes…") }.keyboardShortcut(",")
             Button { mac.windows?.openSettings(.updates); MacUpdates.shared.check() } label: { label("Buscar actualizaciones") }
+                .disabled(MacUpdates.shared.checking || MacUpdates.shared.progress != nil)
         }
         CommandGroup(replacing: .newItem) {
             Button { Self.createPlaylist() } label: { label("Crear playlist") }
@@ -29,12 +30,12 @@ struct MacCommands: Commands {
             marked("Cola de reproducción", "queue", mac.navigation.panel == .queue)
             marked("Letras", "lyrics", mac.navigation.panel == .lyrics)
         }
-        CommandMenu("Reproducción") {
+        CommandMenu(LocalizedStringKey(AppearancePreferences.localized("Reproducción", locale: AppearancePreferences.locale(language, system: .current)))) {
             transport
             Divider()
             action(mac.local.isBigPictureOpen ? "Cerrar Big Picture" : "Abrir Big Picture", "big-picture")
                 .disabled(mac.intent.state.track == nil && !mac.local.isBigPictureOpen)
-            action("Minirreproductor", "mini-player").keyboardShortcut("m", modifiers: [.command, .option])
+            action("Minirreproductor", "mini-player")
             transfers
         }
         CommandGroup(before: .windowList) {
