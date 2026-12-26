@@ -1,0 +1,102 @@
+{
+  "No hay ninguna canción en reproducción": {
+    "es": "No hay ninguna canción en reproducción",
+    "en": "No song is playing"
+  },
+  "Salir de Big Picture": {
+    "es": "Salir de Big Picture",
+    "en": "Exit Big Picture"
+  },
+  "Vídeo desactivado en el modo de datos reducidos.": {
+    "es": "Vídeo desactivado en el modo de datos reducidos.",
+    "en": "Video is disabled in Low Data Mode."
+  },
+  "Se necesita conexión para ver el vídeo.": {
+    "es": "Se necesita conexión para ver el vídeo.",
+    "en": "You need an internet connection to watch the video."
+  },
+  "Permitir": {
+    "es": "Permitir",
+    "en": "Allow"
+  },
+  "No se pudo cargar el vídeo.": {
+    "es": "No se pudo cargar el vídeo.",
+    "en": "Couldn’t load the video."
+  },
+  "Volver a canción": {
+    "es": "Volver a canción",
+    "en": "Back to song"
+  },
+  "Vídeo de %@": {
+    "es": "Vídeo de %@",
+    "en": "Video for %@"
+  },
+  "Todavía no hay un resumen disponible para este período.": {
+    "es": "Todavía no hay un resumen disponible para este período.",
+    "en": "There’s no Recap for this period yet."
+  },
+  "No se pudo cargar tu resumen.": {
+    "es": "No se pudo cargar tu resumen.",
+    "en": "Couldn’t load your Recap."
+  },
+  "No se pudo iniciar el reproductor de tu resumen.": {
+    "es": "No se pudo iniciar el reproductor de tu resumen.",
+    "en": "Couldn’t start the Recap player."
+  },
+  "Se interrumpió la visualización de tu resumen.": {
+    "es": "Se interrumpió la visualización de tu resumen.",
+    "en": "Your Recap was interrupted."
+  },
+  "Tarjeta %lld de %lld": {
+    "es": "Tarjeta %lld de %lld",
+    "en": "Card %lld of %lld"
+  },
+  "Tarjeta anterior": {
+    "es": "Tarjeta anterior",
+    "en": "Previous card"
+  },
+  "Siguiente tarjeta": {
+    "es": "Siguiente tarjeta",
+    "en": "Next card"
+  },
+  "Descargar (imagen, GIF o vídeo)": {
+    "es": "Descargar (imagen, GIF o vídeo)",
+    "en": "Download (image, GIF or video)"
+  },
+  "Atajos de teclado": {
+    "es": "Atajos de teclado",
+    "en": "Keyboard shortcuts"
+  },
+  "Cambiar tarjeta": {
+    "es": "Cambiar tarjeta",
+    "en": "Switch cards"
+  },
+  "Espacio": {
+    "es": "Espacio",
+    "en": "Space"
+  },
+  "Pausar o reanudar": {
+    "es": "Pausar o reanudar",
+    "en": "Pause or resume"
+  },
+  "Cerrar resumen": {
+    "es": "Cerrar resumen",
+    "en": "Close Recap"
+  },
+  "Posición del vídeo": {
+    "es": "Posición del vídeo",
+    "en": "Video position"
+  },
+  "Ampliar tarjeta": {
+    "es": "Ampliar tarjeta",
+    "en": "Enlarge card"
+  },
+  "Cerrar descargas": {
+    "es": "Cerrar descargas",
+    "en": "Close downloads"
+  },
+  "Reintentar el estudio de escenas": {
+    "es": "Reintentar el estudio de escenas",
+    "en": "Retry the scene studio"
+  }
+}

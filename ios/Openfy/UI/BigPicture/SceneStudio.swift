@@ -34,6 +34,10 @@ enum SceneStudioContract {
 struct SceneStudio: PlatformViewRepresentable {
     #if os(macOS)
     typealias NSViewType = WKWebView
+    @Environment(\.openfyColors) private var colors
+    @AppStorage(SceneStudioContract.preferences) private var preferences = "{}"
+    var mac: MacServices? = nil
+    var session: PictureSession? = nil
     #else
     typealias UIViewType = WKWebView
     #endif
@@ -77,20 +81,42 @@ struct SceneStudio: PlatformViewRepresentable {
         web.backgroundColor = .clear
         web.accessibilityIdentifier = settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics"
         #endif
+        #if os(macOS)
+        if session != nil {
+            // The desktop dock already provides the scene chooser and style switch.
+            let source = """
+            const style = document.createElement('style');
+            style.textContent = '#app .native-stage:not(.editing-scenes) .native-picker {display:none} ' +
+              '#app .native-stage:not(.is-idle) .native-hud {top:72px}';
+            document.head.append(style);
+            """
+            web.configuration.userContentController.addUserScript(WKUserScript(
+                source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
+            ))
+        }
+        session?.studio = context.coordinator
+        #endif
         context.coordinator.start(web)
         return web
     }
 
     func updatePlatformView(_ web: WKWebView, context: Context) {
         context.coordinator.host = self
+        #if os(macOS)
+        context.coordinator.preferencesChanged()
+        #endif
         context.coordinator.sync()
     }
 
     static func dismantlePlatformView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
+        #if os(macOS)
+        web.configuration.userContentController.removeAllUserScripts()
+        #else
         web.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
         web.navigationDelegate = nil
         web.stopLoading()
+        #endif
     }
 
     @MainActor
@@ -105,7 +131,47 @@ struct SceneStudio: PlatformViewRepresentable {
         private var cover: Task<Void, Never>?
         private var lyrics: Task<Void, Never>?
         private var clock: Task<Void, Never>?
+        #if os(macOS)
+        private var outbox = SceneOutbox()
+        private var revision = 0
+        private var applied: String?
+        private var refresh: Task<Void, Never>?
+        private var lastTheme: [String: String]?
+        private static weak var analyzer: Coordinator?
+
+        private func analyze(_ enabled: Bool) {
+            if enabled {
+                Self.analyzer = self
+            } else {
+                guard Self.analyzer === self else { return }
+                Self.analyzer = nil
+            }
+            AudioEffects.shared.setSceneAnalysis(enabled)
+        }
+
+        // The bundled store reads setup once per document. Recreate only the
+        // other window's document, never the editor that is writing a slider.
+        func preferencesChanged() {
+            guard loaded, !failed, applied != nil, applied != host.preferences else { return }
+            refresh?.cancel()
+            refresh = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled, let self, let web = self.web, !self.failed,
+                      self.applied != self.host.preferences else { return }
+                stop()
+                presented = false
+                menu = false
+                lastClock = nil
+                lastOptions = nil
+                lastTrack = nil
+                artwork = nil
+                web.configuration.userContentController.add(WeakScriptHandler(self), name: "scenes")
+                start(web)
+            }
+        }
+        #else
         private var sendingClock = false
+        #endif
         private var lastClock: [String: AnyHashable]?
         private var lastOptions: [String: AnyHashable]?
         private var lastTrack: Song?
@@ -124,7 +190,13 @@ struct SceneStudio: PlatformViewRepresentable {
             web.navigationDelegate = self
             guard let index = SceneStudioContract.index(),
                   var address = URLComponents(url: index, resolvingAgainstBaseURL: false) else {
+                #if os(macOS)
+                timeout = Task { @MainActor [weak self] in
+                    if !Task.isCancelled { self?.fail() }
+                }
+                #else
                 Task { @MainActor [weak self] in self?.fail() }
+                #endif
                 return
             }
             address.fragment = (host.settings ? "settings" : "stage") + SceneStudioContract.suffix
@@ -138,23 +210,45 @@ struct SceneStudio: PlatformViewRepresentable {
         }
 
         func stop() {
+            #if os(macOS)
+            let view = web
+            revision &+= 1
+            refresh?.cancel()
+            refresh = nil
+            outbox = SceneOutbox()
+            analyze(false)
+            view?.navigationDelegate = nil
+            view?.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
+            view?.stopLoading()
+            if loaded && !failed {
+                view?.evaluateJavaScript("window.receiveScene?.({type:'dispose'})", completionHandler: nil)
+            }
+            #endif
             loaded = false
             timeout?.cancel()
             clock?.cancel()
             cover?.cancel()
             lyrics?.cancel()
+            #if !os(macOS)
             if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
+            #else
+            clock = nil
+            #endif
             web = nil
         }
 
         private func fail() {
             guard !failed, web != nil else { return }
             failed = true
+            #if os(macOS)
+            stop()
+            #else
             timeout?.cancel()
             clock?.cancel()
             cover?.cancel()
             lyrics?.cancel()
             if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
+            #endif
             host.onFailure()
         }
 
@@ -167,19 +261,43 @@ struct SceneStudio: PlatformViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            #if os(macOS)
+            // A preference reload can cancel the previous document's navigation.
+            guard (error as? URLError)?.code != .cancelled else { return }
+            #endif
+            fail()
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            #if os(macOS)
+            // A preference reload can cancel the previous document's navigation.
+            guard (error as? URLError)?.code != .cancelled else { return }
+            #endif
+            fail()
+        }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !failed, message.frameInfo.isMainFrame, message.webView === web,
                   message.frameInfo.request.url?.standardizedFileURL.path == SceneStudioContract.index()?.standardizedFileURL.path,
                   let data = message.body as? [String: Any], let type = data["type"] as? String,
                   (host.settings ? SceneStudioContract.shared : SceneStudioContract.stage).contains(type) else { return }
+            #if os(macOS)
+            guard web != nil, loaded || type == "ready" || type == "failed" else { return }
+            if !host.settings && !SceneStudioContract.shared.contains(type) {
+                guard host.phase == .active, host.session?.closed != true else { return }
+            }
+            #endif
             let player = host.playback
             switch type {
             case "ready" where !loaded:
                 loaded = true
+                #if os(macOS)
+                applied = host.preferences
+                let value = SceneStudioContract.validPreferences(host.preferences) ? host.preferences : "{}"
+                post(["type": "setup", "preferences": value])
+                #else
                 post(["type": "setup", "preferences": UserDefaults.standard.string(forKey: SceneStudioContract.preferences) ?? "{}"])
+                #endif
                 sync()
             case "painted" where loaded && !presented:
                 timeout?.cancel()
@@ -188,13 +306,31 @@ struct SceneStudio: PlatformViewRepresentable {
             case "failed": fail()
             case "preferences":
                 if let value = data["value"] as? String, SceneStudioContract.validPreferences(value) {
+                    #if os(macOS)
+                    guard applied == host.preferences else { return }
+                    applied = value
+                    host.preferences = value
+                    #else
                     UserDefaults.standard.set(value, forKey: SceneStudioContract.preferences)
+                    #endif
                 }
             case "menu":
                 menu = data["open"] as? Bool ?? false
                 host.onMenu(menu)
             case "activity": host.onActivity()
             case "tap": host.onTap()
+            #if os(macOS)
+            case "escape": host.session?.escape()
+            case "toggle": host.mac?.intent.perform(.toggle)
+            case "favorite", "seek":
+                guard let mac = host.mac, let id = data["id"] as? String,
+                      id == mac.intent.state.track?.id, id == lastTrack?.track?.songId else { return }
+                if type == "favorite" { host.onFavorite() }
+                else if let seconds = data["seconds"] as? Double, seconds.isFinite,
+                        seconds >= 0, seconds <= mac.intent.state.duration {
+                    mac.intent.perform(.seek(seconds))
+                }
+            #else
             case "escape": host.onMenu(false)
             case "toggle": player.togglePlayPause()
             case "favorite", "seek":
@@ -203,18 +339,35 @@ struct SceneStudio: PlatformViewRepresentable {
                 else if let seconds = data["seconds"] as? Double, seconds.isFinite, seconds >= 0, seconds <= player.duration {
                     player.seek(to: seconds)
                 }
+            #endif
             default: break
             }
         }
 
+        #if os(macOS)
+        private func deliver(_ batch: [[String: Any]], to web: WKWebView) {
+            let token = revision
+            web.callAsyncJavaScript("for (const item of batch) window.receiveScene(item)",
+                                    arguments: ["batch": batch], in: nil, in: .page) { [weak self, weak web] result in
+                guard let self, let web, self.web === web, self.revision == token else { return }
+                if case .failure = result { self.fail(); return }
+                if let next = self.outbox.complete() { self.deliver(next, to: web) }
+            }
+        }
+        #endif
+
         private func post(_ message: [String: Any], tick: Bool = false) {
             guard let web, loaded, !failed else { return }
+            #if os(macOS)
+            if let batch = outbox.offer(message) { deliver(batch, to: web) }
+            #else
             if tick { sendingClock = true }
             web.callAsyncJavaScript("window.receiveScene(data)", arguments: ["data": message],
                                     in: nil, in: .page) { [weak self] result in
                 if tick { self?.sendingClock = false }
                 if case .failure = result { self?.fail() }
             }
+            #endif
         }
 
         func sync() {
@@ -232,14 +385,27 @@ struct SceneStudio: PlatformViewRepresentable {
                 "transparency": host.opaque ? "off" : "default", "expanded": expanded, "force24": false,
                 "insets": [Double(host.insets.top), Double(host.insets.trailing), Double(host.insets.bottom), Double(host.insets.leading)]
             ]
+            #if os(macOS)
+            let theme = host.colors.rawHex.filter { ["surface", "overlay", "text", "textMuted", "bg", "accent"].contains($0.key) }
+            if lastTheme != theme { lastTheme = theme; lastOptions = nil }
+            #endif
             if options != lastOptions {
                 lastOptions = options
                 var payload: [String: Any] = options
+                #if os(macOS)
+                payload["theme"] = theme
+                #else
                 payload["theme"] = ["surface": "#121318", "overlay": "#ffffff", "text": "#f7f7fa"]
+                #endif
                 post(payload)
             }
             let player = host.playback
+            #if os(macOS)
+            let song = Song(track: host.mac.map { SceneSelection.track($0) } ?? player.current,
+                            lines: host.lines, favorite: host.favorite)
+            #else
             let song = Song(track: player.current, lines: host.lines, favorite: host.favorite)
+            #endif
             if lastTrack != song { sendSong(song) }
             guard !host.settings else { return }
             if host.editing != menu {
@@ -247,8 +413,16 @@ struct SceneStudio: PlatformViewRepresentable {
                 post(["type": menu ? "open" : "dismiss"])
             }
             let active = host.phase == .active
+            #if os(macOS)
+            let playing = host.mac.map { $0.intent.state.status == .playing } ?? (player.status == .playing)
+            let activity = SceneActivity(visible: active, playing: playing, effects: effects, local: host.mac?.link.target == nil)
+            let running = activity.clock
+            analyze(activity.analysis)
+            #else
             AudioEffects.shared.setSceneAnalysis(active && effects)
-            if active && player.isPlaying {
+            let running = active && player.isPlaying
+            #endif
+            if running {
                 if clock == nil {
                     clock = Task { @MainActor [weak self] in
                         while !Task.isCancelled {
@@ -265,13 +439,20 @@ struct SceneStudio: PlatformViewRepresentable {
         }
 
         private func tick(force: Bool = false) {
+            #if os(macOS)
+            guard loaded, !failed, host.phase == .active else { return }
+            let now = SceneSelection.clock(host.mac, player: host.playback)
+            let duration = host.mac?.intent.state.duration ?? host.playback.duration
+            #else
             guard !sendingClock || force else { return }
             let player = host.playback
             let now = player.sceneClock()
+            let duration = player.duration
+            #endif
             let running = now.playing && host.phase == .active
             let bands = running ? now.bands : WordPulse.zero
             let stamp: [String: AnyHashable] = [
-                "type": "clock", "position": now.position, "duration": max(0, player.duration),
+                "type": "clock", "position": now.position, "duration": max(0, duration),
                 "playing": running, "bass": bands.bass, "mid": bands.mid, "high": bands.high
             ]
             guard lastClock != stamp else { return }
@@ -321,6 +502,9 @@ struct SceneStudio: PlatformViewRepresentable {
 }
 
 struct SceneStudioSettings: View {
+    #if os(macOS)
+    @Environment(\.openfyColors) private var colors
+    #endif
     @Environment(\.dismiss) private var dismiss
     @State private var failed = false
     @State private var ready = false
@@ -328,7 +512,11 @@ struct SceneStudioSettings: View {
     var body: some View {
         NavigationStack {
             ZStack {
+                #if os(macOS)
+                colors.surface.ignoresSafeArea()
+                #else
                 Color(red: 0.07, green: 0.075, blue: 0.095).ignoresSafeArea()
+                #endif
                 if failed {
                     Button("Reintentar") { ready = false; failed = false }
                 } else {
