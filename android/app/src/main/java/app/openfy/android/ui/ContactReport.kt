@@ -13,6 +13,7 @@ internal object ContactReport {
     private const val MaxErrorChars = 160
 
     /** The subject stays in Spanish in every language so the recipient can filter it. */
+    val platforms = listOf("Web", "PWA", "Windows", "Android", "iOS", "macOS")
     val areas = linkedMapOf(
         "playback" to "Reproducción", "downloads" to "Descargas", "lyrics" to "Letras", "mixup" to "Mixup",
         "sync" to "Sincronización", "search" to "Búsqueda", "appearance" to "Apariencia",

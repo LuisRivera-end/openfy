@@ -14,6 +14,7 @@ public static class ContactReport
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     /// <summary>The subject stays in Spanish in every language so the recipient can filter it.</summary>
+    public static readonly string[] Platforms = ["Web", "PWA", "Windows", "Android", "iOS", "macOS"];
     public static readonly (string Id, string Label)[] Areas =
     [
         ("playback", "Reproducción"), ("downloads", "Descargas"), ("lyrics", "Letras"), ("mixup", "Mixup"), ("sync", "Sincronización"),

@@ -18,7 +18,7 @@ final class ContactReportTests: XCTestCase {
         }
         let address: String
         let maxMailto, maxLogChars: Int
-        let areas, frequencies: [String]
+        let platforms, areas, frequencies: [String]
         let subject: [Subject]
         let redact: [Redact]
         let message: [Message]
@@ -36,6 +36,8 @@ final class ContactReportTests: XCTestCase {
         XCTAssertEqual(ContactReport.address, contract.address)
         XCTAssertEqual(ContactReport.maxMailto, contract.maxMailto)
         XCTAssertEqual(ContactReport.maxLogChars, contract.maxLogChars)
+        XCTAssertEqual(ContactReport.platforms, contract.platforms)
+        XCTAssertTrue(ContactReport.platforms.contains("macOS"))
         XCTAssertEqual(ContactReport.areas.map(\.id), contract.areas)
         XCTAssertEqual(ContactReport.frequencies, contract.frequencies)
         for item in contract.subject {

@@ -1,5 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import ZIPFoundation
+#endif
 
 /// Spotify data export import screen with instructions, file picker, resumable progress,
 /// and Importadas / Por revisar / No encontradas result tabs. Twin of Android's `SpotifyImportScreen.kt`.
@@ -29,7 +32,11 @@ struct SpotifyImportView: View {
     }
 
     private static let spotifyPrivacyURL = URL(string: "https://www.spotify.com/account/privacy/")!
+    #if os(macOS)
+    private static let allowedFileTypes: [UTType] = [.zip, .json, .folder]
+    #else
     private static let allowedFileTypes: [UTType] = [.zip, .json]
+    #endif
 
     let onOpenSearch: (() -> Void)?
 
@@ -46,13 +53,21 @@ struct SpotifyImportView: View {
     @State private var isPickerPresented = false
     @State private var showDiscardConfirmation = false
     @State private var pickerErrorMessage: String?
+    #if os(macOS)
+    @State private var isReadingFolder = false
+    @State private var folderLoadTask: Task<Void, Never>?
+    #endif
 
     init(onOpenSearch: (() -> Void)? = nil) {
         self.onOpenSearch = onOpenSearch
     }
 
     private var controlsDisabled: Bool {
-        importer.isRunning || importer.isBusy || importer.phase == .loading
+        #if os(macOS)
+        return importer.isRunning || importer.isBusy || isReadingFolder || importer.phase == .loading
+        #else
+        return importer.isRunning || importer.isBusy || importer.phase == .loading
+        #endif
     }
 
     private var activeErrorMessage: String? {
@@ -100,6 +115,11 @@ struct SpotifyImportView: View {
                 if importer.isBusy || importer.phase == .loading {
                     loadingBanner
                 }
+                #if os(macOS)
+                else if isReadingFolder {
+                    loadingBanner
+                }
+                #endif
 
                 if let error = activeErrorMessage {
                     errorBanner(error)
@@ -124,9 +144,17 @@ struct SpotifyImportView: View {
         .task {
             await importer.restoreIfNeeded()
         }
+        #if !os(macOS)
         .onChange(of: scenePhase) { _, newPhase in
             importer.handleScenePhase(newPhase)
         }
+        #endif
+        #if os(macOS)
+        .onDisappear {
+            folderLoadTask?.cancel()
+            folderLoadTask = nil
+        }
+        #endif
         .onChange(of: activeErrorMessage) { _, newMessage in
             if let newMessage, !newMessage.isEmpty {
                 AccessibilityNotification.Announcement(newMessage).post()
@@ -167,7 +195,11 @@ struct SpotifyImportView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 instructionStep(number: 1, text: "Abre la página de privacidad de Spotify.")
                 instructionStep(number: 2, text: "En «Descargar tus datos», solicita «Datos de la cuenta».")
+                #if os(macOS)
+                instructionStep(number: 3, text: "Cuando llegue el correo, descarga el ZIP o su carpeta y elígelo aquí.")
+                #else
                 instructionStep(number: 3, text: "Cuando llegue el correo, descarga el ZIP y elígelo aquí.")
+                #endif
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -197,8 +229,13 @@ struct SpotifyImportView: View {
                         Image(systemName: "doc.badge.plus")
                             .font(.body)
                             .accessibilityHidden(true)
+                        #if os(macOS)
+                        Text("Elegir archivo o carpeta de Spotify")
+                            .appFont(.rowTitle)
+                        #else
                         Text("Elegir archivo de Spotify")
                             .appFont(.rowTitle)
+                        #endif
                     }
                     .foregroundStyle(controlsDisabled ? colors.textMuted : colors.text)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
@@ -208,7 +245,11 @@ struct SpotifyImportView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(controlsDisabled)
+                #if os(macOS)
+                .accessibilityHint("Selecciona un archivo ZIP, JSON o una carpeta descargada de Spotify")
+                #else
                 .accessibilityHint("Selecciona un archivo ZIP o JSON descargado de Spotify")
+                #endif
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,6 +710,13 @@ struct SpotifyImportView: View {
         case let .success(urls):
             guard let url = urls.first else { return }
             pickerErrorMessage = nil
+            #if os(macOS)
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if isDirectory {
+                loadFolder(url)
+                return
+            }
+            #endif
             Task {
                 await importer.loadFile(url: url)
             }
@@ -679,6 +727,108 @@ struct SpotifyImportView: View {
             pickerErrorMessage = SpotifyExportError.unreadable.errorDescription
         }
     }
+
+    #if os(macOS)
+    private func loadFolder(_ folderURL: URL) {
+        guard !controlsDisabled else { return }
+        isReadingFolder = true
+        pickerErrorMessage = nil
+        folderLoadTask?.cancel()
+        folderLoadTask = Task { @MainActor in
+            defer {
+                isReadingFolder = false
+                folderLoadTask = nil
+            }
+            do {
+                let archiveURL = try await Task.detached(priority: .userInitiated) {
+                    try Self.packageSpotifyFolder(folderURL)
+                }.value
+                defer { try? FileManager.default.removeItem(at: archiveURL) }
+                guard !Task.isCancelled else { return }
+                await importer.loadFile(url: archiveURL)
+            } catch let error as SpotifyExportError {
+                pickerErrorMessage = error.errorDescription
+            } catch is CancellationError {
+            } catch {
+                pickerErrorMessage = SpotifyExportError.unreadable.errorDescription
+            }
+        }
+    }
+
+    /// Packages `YourLibrary.json` and `Playlist*.json` inside a user-selected Spotify export folder
+    /// into a bounded temporary ZIP so `SpotifyExport.read(url:)` applies identical parsing rules.
+    nonisolated static func packageSpotifyFolder(_ folderURL: URL) throws -> URL {
+        let accessed = folderURL.startAccessingSecurityScopedResource()
+        defer { if accessed { folderURL.stopAccessingSecurityScopedResource() } }
+
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: folderURL,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else {
+            throw SpotifyExportError.unreadable
+        }
+
+        let playlistPattern = try NSRegularExpression(pattern: "^Playlist\\d*\\.json$", options: [.caseInsensitive])
+        let archive = try Archive(accessMode: .create)
+        var entryCount = 0
+        var totalBytes: Int64 = 0
+        var matchedFiles = 0
+
+        for case let fileURL as URL in enumerator {
+            try Task.checkCancellation()
+            entryCount += 1
+            if entryCount > SpotifyExport.entryCountLimit {
+                throw SpotifyExportError.tooLarge
+            }
+            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  values.isSymbolicLink != true,
+                  values.isRegularFile == true else { continue }
+
+            let name = fileURL.lastPathComponent
+            let isLibrary = name.caseInsensitiveCompare("YourLibrary.json") == .orderedSame
+            let range = NSRange(name.startIndex..<name.endIndex, in: name)
+            let isPlaylist = playlistPattern.firstMatch(in: name, options: [], range: range) != nil
+            guard isLibrary || isPlaylist else { continue }
+
+            let size = Int64(values.fileSize ?? 0)
+            if size > SpotifyExport.entryLimit || totalBytes + size > SpotifyExport.archiveLimit {
+                throw SpotifyExportError.tooLarge
+            }
+            let data = try Data(contentsOf: fileURL)
+            if Int64(data.count) > SpotifyExport.entryLimit || totalBytes + Int64(data.count) > SpotifyExport.archiveLimit {
+                throw SpotifyExportError.tooLarge
+            }
+            totalBytes += Int64(data.count)
+            matchedFiles += 1
+            // Put each matched file in a numbered subfolder so basename() preserves YourLibrary.json / Playlist*.json.
+            let entryPath = "\(matchedFiles)/\(name)"
+            try archive.addEntry(
+                with: entryPath,
+                type: .file,
+                uncompressedSize: Int64(data.count),
+                compressionMethod: .deflate,
+                bufferSize: 32 * 1024,
+                provider: { position, count in
+                    let start = Int(position)
+                    return data.subdata(in: start..<(start + count))
+                }
+            )
+        }
+
+        guard matchedFiles > 0 else {
+            throw SpotifyExportError.unsupported
+        }
+        guard let zipData = archive.data else {
+            throw SpotifyExportError.unreadable
+        }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-spotify-\(UUID().uuidString).zip")
+        try zipData.write(to: tempURL, options: .atomic)
+        return tempURL
+    }
+    #endif
 
     private func triggerManualSearch(for track: SpotifyTrack) {
         let query = ([track.title] + track.artists)

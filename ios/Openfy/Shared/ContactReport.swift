@@ -11,6 +11,7 @@ enum ContactReport {
     private static let maxErrorChars = 160
 
     /// The subject stays in Spanish in every language so the recipient can filter it.
+    static let platforms = ["Web", "PWA", "Windows", "Android", "iOS", "macOS"]
     static let areas: [(id: String, label: String)] = [
         ("playback", "Reproducción"), ("downloads", "Descargas"), ("lyrics", "Letras"), ("mixup", "Mixup"),
         ("sync", "Sincronización"), ("search", "Búsqueda"), ("appearance", "Apariencia"),

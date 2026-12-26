@@ -2,6 +2,14 @@
   "address": "leliezerrivera@gmail.com",
   "maxMailto": 1900,
   "maxLogChars": 262144,
+  "platforms": [
+    "Web",
+    "PWA",
+    "Windows",
+    "Android",
+    "iOS",
+    "macOS"
+  ],
   "areas": [
     "playback",
     "downloads",
@@ -98,6 +106,22 @@
       "version": "0.19.5",
       "build": "42",
       "result": "[Openfy] Mejora · Android 0.19.5 (42)"
+    },
+    {
+      "kind": "bug",
+      "area": "playback",
+      "platform": "macOS",
+      "version": "1.0.0 beta",
+      "build": "1",
+      "result": "[Openfy] Error · Reproducción · macOS 1.0.0 beta (1)"
+    },
+    {
+      "kind": "idea",
+      "area": "other",
+      "platform": "macOS",
+      "version": "1.0.0 beta",
+      "build": "1",
+      "result": "[Openfy] Mejora · macOS 1.0.0 beta (1)"
     }
   ],
   "redact": [

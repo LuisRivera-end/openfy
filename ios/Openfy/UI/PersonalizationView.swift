@@ -1,6 +1,7 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+import UniformTypeIdentifiers
 #else
 import UIKit
 #endif
@@ -21,6 +22,13 @@ struct PersonalizationView: View {
     @AppStorage("openfy.language") private var language = "system"
     @AppStorage("openfy.font") private var font = "openfy"
     @AppStorage("openfy.logo") private var logo = "auto"
+    #if os(macOS)
+    @AppStorage(AppearancePreferences.customLogoPathKey) private var customLogoPath = ""
+    @State private var isLogoImporterPresented = false
+    @State private var isImportingLogo = false
+    @State private var logoImportError: String?
+    @State private var logoImportTask: Task<Void, Never>?
+    #endif
 
     private var hairline: CGFloat {
         1.0 / max(displayScale, 1.0)
@@ -30,10 +38,16 @@ struct PersonalizationView: View {
         if dynamicTypeSize.isAccessibilitySize {
             return [GridItem(.flexible(), spacing: Theme.Spacing.sm)]
         }
+        #if os(macOS)
+        return [
+            GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.sm)
+        ]
+        #else
         return [
             GridItem(.flexible(), spacing: Theme.Spacing.sm),
             GridItem(.flexible(), spacing: Theme.Spacing.sm)
         ]
+        #endif
     }
 
     private var swatchGridColumns: [GridItem] {
@@ -83,9 +97,13 @@ struct PersonalizationView: View {
                     colorSection
                     modeSection
                 } else if selectedSection == "Logotipo" {
+                    #if os(macOS)
+                    macLogoSection
+                    #else
                     preferenceChoices(selection: $logo, choices: [
                         ("auto", "Automático"), ("classic", "Clásico"), ("lilac", "Lila")
                     ])
+                    #endif
                 } else if selectedSection == "Fuente" {
                     preferenceChoices(selection: $font, choices: [
                         ("openfy", "Openfy"), ("system", "Sistema"),
@@ -116,7 +134,12 @@ struct PersonalizationView: View {
                         Text("settings.playbackAndAppearance.mixLayoutDiagonal").tag(MixScene.Arrangement.diagonal)
                         Text("settings.playbackAndAppearance.mixLayoutStacked").tag(MixScene.Arrangement.stacked)
                     }
+                    #if os(macOS)
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    #else
                     .pickerStyle(.menu)
+                    #endif
                     .frame(minHeight: Theme.Size.minTouchTarget)
                 }
 
@@ -139,7 +162,28 @@ struct PersonalizationView: View {
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onDisappear {
             themeStore.flushPendingPersistence()
+            #if os(macOS)
+            logoImportTask?.cancel()
+            logoImportTask = nil
+            #endif
         }
+        #if os(macOS)
+        .onChange(of: logo) { _, _ in syncMacAppIcon() }
+        .onChange(of: customLogoPath) { _, _ in syncMacAppIcon() }
+        .onChange(of: themeStore.style) { _, _ in syncMacAppIcon() }
+        .onChange(of: themeStore.mode) { _, newMode in
+            newMode.applyToActiveWindows()
+            syncMacAppIcon()
+        }
+        .onChange(of: colorScheme) { _, _ in syncMacAppIcon() }
+        .fileImporter(
+            isPresented: $isLogoImporterPresented,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            handleMacLogoImport(result)
+        }
+        #endif
     }
 
     private func preferenceChoices(
@@ -489,6 +533,208 @@ struct PersonalizationView: View {
     }
 
     // MARK: - Helpers
+
+    #if os(macOS)
+    private var macLogoSection: some View {
+        let cards: [(id: String, title: String, subtitle: String)] = [
+            ("auto", "Automático", "Sigue el estilo y su color"),
+            ("classic", "Clásico", "Verde original"),
+            ("lilac", "Color", "Teñido con el color del estilo"),
+            ("custom", "Personalizado", "Tu propia imagen"),
+        ]
+        let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.sm)]
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Logotipo de Openfy")
+                        .appFont(.sectionTitle)
+                        .foregroundStyle(colors.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("En macOS, el icono alternativo se aplica mientras Openfy está abierto.")
+                        .appFont(.caption)
+                        .foregroundStyle(colors.secondaryForeground)
+                }
+                Spacer(minLength: Theme.Spacing.sm)
+                Button {
+                    logoImportError = nil
+                    isLogoImporterPresented = true
+                } label: {
+                    HStack(spacing: 6) {
+                        if isImportingLogo {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "photo.badge.plus").accessibilityHidden(true)
+                        }
+                        Text("Importar imagen")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isImportingLogo)
+            }
+
+            LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
+                ForEach(cards, id: \.id) { card in
+                    macLogoVariantCard(id: card.id, title: card.title, subtitle: card.subtitle)
+                }
+            }
+
+            if !customLogoPath.isEmpty {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Text("Imagen personalizada guardada.")
+                        .appFont(.caption)
+                        .foregroundStyle(colors.secondaryForeground)
+                    Spacer()
+                    Button("Quitar imagen", role: .destructive) {
+                        clearMacCustomLogo()
+                    }
+                    .buttonStyle(.link)
+                    .appFont(.caption.weight(.semibold))
+                }
+            }
+
+            if let logoImportError {
+                Text(logoImportError)
+                    .appFont(.caption)
+                    .foregroundStyle(colors.danger)
+            }
+        }
+        .padding(Theme.Spacing.md)
+        .openfySurface(.surface, cornerRadius: colors.radii.card)
+    }
+
+    private func macLogoVariantCard(id: String, title: String, subtitle: String) -> some View {
+        let isSelected = logo == id || (id == "lilac" && logo == "color")
+        let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
+        return Button {
+            if id == "custom", customLogoPath.isEmpty {
+                logoImportError = nil
+                isLogoImporterPresented = true
+            } else {
+                logo = id
+            }
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                macLogoGlyph(for: id)
+                    .frame(width: 32, height: 32)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(LocalizedStringKey(title))
+                        .appFont(.rowTitle.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected && colors.style == .clay ? colors.accentText : colors.text)
+                        .lineLimit(1)
+                    Text(LocalizedStringKey(subtitle))
+                        .appFont(.caption2)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(colors.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .openfySurface(isSelected && colors.style == .clay ? .well : .raised, cornerRadius: colors.radii.card)
+            .overlay {
+                if isSelected && colors.style != .clay {
+                    shape.strokeBorder(colors.style == .minimal ? colors.text : colors.accent, lineWidth: 1.5)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private func macLogoGlyph(for id: String) -> some View {
+        if id == "custom" {
+            if !customLogoPath.isEmpty {
+                ArtworkView(source: customLogoPath, resolution: .sized(32), isCircular: true)
+                    .frame(width: 32, height: 32)
+            } else {
+                ZStack {
+                    Circle()
+                        .strokeBorder(colors.line, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(colors.secondaryForeground)
+                }
+                .accessibilityHidden(true)
+            }
+        } else {
+            let pair = AppearancePreferences.macLogoPalette(
+                logo: id,
+                colors: colors,
+                themeStore: themeStore,
+                colorScheme: colorScheme
+            )
+            MacLogoDiscGlyph(background: Color(nsColor: pair.bg), accent: Color(nsColor: pair.accent))
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func handleMacLogoImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case let .success(urls):
+            guard let source = urls.first else { return }
+            isImportingLogo = true
+            logoImportError = nil
+            logoImportTask?.cancel()
+            logoImportTask = Task { @MainActor in
+                defer {
+                    isImportingLogo = false
+                    logoImportTask = nil
+                }
+                do {
+                    let savedPath = try await Task.detached(priority: .userInitiated) {
+                        try AppearancePreferences.importCustomLogo(from: source)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    customLogoPath = savedPath
+                    logo = "custom"
+                    syncMacAppIcon()
+                } catch is CancellationError {
+                } catch {
+                    logoImportError = "No se pudo importar la imagen. Elige un archivo PNG o JPEG válido."
+                }
+            }
+        case let .failure(error):
+            if (error as NSError).code != NSUserCancelledError {
+                logoImportError = "No se pudo abrir el archivo de imagen."
+            }
+        }
+    }
+
+    private func clearMacCustomLogo() {
+        let oldPath = customLogoPath
+        customLogoPath = ""
+        if logo == "custom" {
+            logo = "auto"
+        }
+        syncMacAppIcon()
+        if !oldPath.isEmpty {
+            Task.detached(priority: .utility) {
+                try? FileManager.default.removeItem(atPath: oldPath)
+            }
+        }
+    }
+
+    private func syncMacAppIcon() {
+        AppearancePreferences.applyMacAppIcon(
+            logo: logo,
+            customPath: customLogoPath,
+            colors: colors,
+            themeStore: themeStore,
+            colorScheme: colorScheme
+        )
+    }
+    #endif
 
     private func colorChoiceLabel(_ selection: ColorSelection, includeHex: Bool) -> String {
         switch selection {
@@ -1150,3 +1396,40 @@ private final class PersonalizationPreviewCache {
         return resolved
     }
 }
+
+#if os(macOS)
+private struct MacLogoDiscGlyph: View {
+    let background: Color
+    let accent: Color
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let s = min(canvasSize.width, canvasSize.height) / 512.0
+            let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: canvasSize)), with: .color(background))
+            let outerR = 155.0 * s
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)),
+                with: .color(accent)
+            )
+            let grooveR = 91.0 * s
+            context.stroke(
+                Path(ellipseIn: CGRect(x: center.x - grooveR, y: center.y - grooveR, width: grooveR * 2, height: grooveR * 2)),
+                with: .color(background),
+                style: StrokeStyle(lineWidth: 18.0 * s)
+            )
+            let holeR = 29.0 * s
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - holeR, y: center.y - holeR, width: holeR * 2, height: holeR * 2)),
+                with: .color(background)
+            )
+            var stem = Path()
+            let stemX = center.x + (304.0 - 256.0) * s
+            let stemTop = center.y + (161.0 - 256.0) * s
+            stem.move(to: CGPoint(x: stemX, y: stemTop))
+            stem.addLine(to: CGPoint(x: stemX, y: stemTop + 111.0 * s))
+            context.stroke(stem, with: .color(accent), style: StrokeStyle(lineWidth: 33.0 * s, lineCap: .round))
+        }
+    }
+}
+#endif
