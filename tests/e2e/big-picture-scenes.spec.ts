@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import sharp from 'sharp'
+import contract from '../fixtures/scenes-studio-contract.json' with { type: 'json' }
 import { generateAudio } from '../helpers/audio'
 import { importButton, isPhone } from '../helpers/ui'
 import type { Library, Track } from '../../shared/types/music'
@@ -194,7 +195,7 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
     await page.getByTestId('studio-preset-cosmic-eclipse').tap()
     const preview = page.getByTestId('scenes-studio-preview')
     await expect(preview).toHaveAttribute('data-scene', 'horizon')
-    const toggle = page.getByTestId('scene-eclipse-3d')
+    const toggle = page.getByTestId('scene-spatial-3d')
     await page.locator('label.scene-toggle', { has: toggle }).tap()
     await expect(toggle).toBeChecked()
     await expect(preview).toBeInViewport({ ratio: .95 })
@@ -752,13 +753,106 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(scenes).toHaveAttribute('data-motion-style', 'elastic')
   })
 
+  test('renders all nine 3D scenes, blends, saved selections and preset thumbnails', async ({ page }) => {
+    test.slow()
+    await page.addInitScript(key => {
+      localStorage.setItem('openfy-big-picture-style', 'scenes')
+      localStorage.setItem(key, 'on')
+    }, contract.spatial3D.migrate)
+    await page.goto('/settings/playback')
+    const preview = page.getByTestId('scenes-studio-preview')
+    const toggle = page.getByTestId('scene-spatial-3d')
+    await expect(toggle).toBeChecked()
+    await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+    const frames = new Set<string>()
+    await page.getByTestId('scene-mode-single').click()
+    for (const id of contract.scenes) {
+      const tile = page.getByTestId('scene-tile-' + id)
+      await expect(tile.locator('img')).toHaveAttribute('src', '/scenes/3d-' + id + '.webp')
+      await tile.click()
+      await expect(preview).toHaveAttribute('data-scene', id)
+      await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 20000 })
+      const frame = await preview.locator('canvas').evaluate(node => {
+        const gl = (node as HTMLCanvasElement).getContext('webgl2')!
+        const image = (node as HTMLCanvasElement).toDataURL()
+        return { ok: gl.getError() === gl.NO_ERROR, length: image.length, sample: image.slice(7000, 7130) }
+      })
+      expect(frame.ok, id).toBe(true)
+      expect(frame.length, id).toBeGreaterThan(8000)
+      frames.add(frame.sample)
+    }
+    expect(frames.size).toBe(contract.scenes.length)
+    await page.getByTestId('scene-mode-custom').click()
+    await page.getByTestId('scene-tile-aurora').click()
+    await expect(preview).toHaveAttribute('data-scene', 'relief')
+    await expect(preview).toHaveAttribute('data-spatial', '3d')
+    // A running preview copies the opaque framebuffer to crossfade into the next scene.
+    await page.getByRole('button', { name: 'Reproducir vista previa' }).click()
+    await page.getByRole('button', { name: 'Ver escena siguiente' }).click()
+    await expect(preview).toHaveAttribute('data-scene', 'contours')
+    await expect(preview).toHaveAttribute('data-spatial', '3d')
+    expect(await preview.locator('canvas').evaluate(node => (node as HTMLCanvasElement).getContext('webgl2')!.getError())).toBe(0)
+    await page.getByRole('button', { name: 'Pausar vista previa' }).click()
+    for (const preset of contract.presets) {
+      const tile = page.getByTestId('studio-preset-' + preset.id)
+      await expect(tile.locator('img')).toHaveAttribute('src', '/scenes/3d-' + preset.id + '.webp')
+      await tile.click()
+      await expect(preview).toHaveAttribute('data-scene', preset.base)
+      await expect(preview).toHaveAttribute('data-spatial', '3d')
+      expect(await preview.locator('canvas').evaluate(node => (node as HTMLCanvasElement).getContext('webgl2')!.getError())).toBe(0)
+    }
+    await page.locator('label.scene-toggle', { has: toggle }).click()
+    await expect(toggle).not.toBeChecked()
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.getByTestId('scene-tile-prism').locator('img')).toHaveAttribute('src', '/scenes/prism.webp')
+  })
+
+  test('recovers from a failed 3D allocation and retains a 3D still on context loss', async ({ page }) => {
+    test.slow()
+    await page.addInitScript(key => {
+      localStorage.setItem('openfy-big-picture-style', 'scenes')
+      localStorage.setItem(key, 'on')
+    }, contract.spatial3D.storage)
+    await page.goto('/settings/playback')
+    const preview = page.getByTestId('scenes-studio-preview')
+    const canvas = preview.locator('canvas')
+    await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+    await page.getByTestId('scene-mode-single').click()
+    // Fail the next allocation only. Nebula needs a texture for the volume.
+    await canvas.evaluate(el => {
+      const gl = (el as HTMLCanvasElement).getContext('webgl2')!
+      Object.defineProperty(gl, 'createTexture', {
+        configurable: true,
+        value() {
+          Reflect.deleteProperty(gl, 'createTexture')
+          return null
+        },
+      })
+    })
+    await page.getByTestId('scene-tile-nebula').click()
+    await expect(preview).toHaveAttribute('data-spatial', 'fallback')
+    await expect.poll(() => canvas.evaluate(el => {
+      const gl = (el as HTMLCanvasElement).getContext('webgl2')!
+      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null
+      return !!program && !!gl.getUniformLocation(program, 'uBlendMode')
+    }), { timeout: 30000 }).toBe(true)
+    await expect(preview).toHaveAttribute('data-renderer', 'webgl')
+    await expect(page.getByTestId('scene-spatial-3d')).toBeChecked()
+    await page.getByTestId('scene-tile-prism').click()
+    await expect(preview).toHaveAttribute('data-spatial', '3d')
+    await canvas.evaluate(el => (el as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext())
+    await expect(preview).toHaveAttribute('data-renderer', 'css')
+    await expect(preview.locator('.scenes-still img')).toHaveAttribute('src', '/scenes/3d-prism.webp')
+  })
+
   test('compares the optional 3D eclipse in preview and playback and restores the original mix', async ({ page }) => {
     test.slow()
     await page.goto('/settings/playback')
     await page.getByTestId('big-picture-style').locator('[data-value="scenes"]').click()
     const preview = page.getByTestId('scenes-studio-preview')
-    const toggle = page.getByTestId('scene-eclipse-3d')
-    await expect(toggle).toHaveCount(0)
+    const toggle = page.getByTestId('scene-spatial-3d')
+    await expect(toggle).not.toBeChecked()
     await page.getByTestId('studio-preset-cosmic-eclipse').click()
     await expect(toggle).not.toBeChecked()
     await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
@@ -766,7 +860,7 @@ test.describe('Big Picture «Escenas»', () => {
     const still = () => canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL())
     const before = await still()
     await page.locator('label.scene-toggle', { has: toggle }).click()
-    await expect(preview).toHaveAttribute('data-eclipse', '3d', { timeout: 30000 })
+    await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
     await expect(canvas).toHaveCount(1)
     const after = await still()
     expect(after !== before).toBe(true)
@@ -781,16 +875,16 @@ test.describe('Big Picture «Escenas»', () => {
 
     const dialog = await open(page, null)
     const scene = dialog.locator('.scenes')
-    await expect(scene).toHaveAttribute('data-eclipse', '3d', { timeout: 30000 })
+    await expect(scene).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
     await seek(page, 12.45)
     await expect(scene.locator('.scenes-word.is-current')).toContainText('stars')
     await assertScenesClearance(dialog, { checkSeek: true })
     await page.screenshot({ path: 'output/big-picture-scenes/web-eclipse-3d.png' })
     const menu = await openPicker(page)
-    const live = menu.getByTestId('popover-eclipse-3d')
+    const live = menu.getByTestId('popover-spatial-3d')
     await expect(live).toBeChecked()
-    await menu.locator('label.scene-toggle', { has: page.getByTestId('popover-eclipse-3d') }).click()
-    await expect(scene).not.toHaveAttribute('data-eclipse', '3d')
+    await menu.locator('label.scene-toggle', { has: page.getByTestId('popover-spatial-3d') }).click()
+    await expect(scene).not.toHaveAttribute('data-spatial', '3d')
     await expect(scene).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
     await expect.poll(() => scene.locator('canvas').evaluate(el => {
       const gl = (el as HTMLCanvasElement).getContext('webgl2')!
@@ -798,14 +892,15 @@ test.describe('Big Picture «Escenas»', () => {
       return !!program && !!gl.getUniformLocation(program, 'uBlendMode')
     })).toBe(true)
     await expect(scene).toHaveAttribute('data-blend-scene', 'orbit')
-    await menu.locator('label.scene-toggle', { has: page.getByTestId('popover-eclipse-3d') }).click()
-    await expect(scene).toHaveAttribute('data-eclipse', '3d')
+    await menu.locator('label.scene-toggle', { has: page.getByTestId('popover-spatial-3d') }).click()
+    await expect(scene).toHaveAttribute('data-spatial', '3d')
     await menu.getByTestId('popover-preset-crystal-ocean').click()
-    await expect(live).toHaveCount(0)
+    await expect(live).toBeChecked()
     await expect(scene).toHaveAttribute('data-scene', 'caustics')
-    await expect(scene).not.toHaveAttribute('data-eclipse', '3d')
+    await expect(scene).toHaveAttribute('data-spatial', '3d')
     await menu.getByTestId('popover-studio-reset').click()
-    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-eclipse-3d'))).toBe('off')
+    await expect(live).not.toBeChecked()
+    expect(await page.evaluate(key => localStorage.getItem(key), contract.spatial3D.storage)).toBe('off')
   })
 
   test('controls blend, color, layout, typography, and custom harmony from the live Director popover', async ({ page }) => {

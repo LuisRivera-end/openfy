@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { WEB_SCENES, type WebSceneName } from '../lib/scenes-palette'
+import { sceneStill, WEB_SCENES, type WebSceneName } from '../lib/scenes-palette'
 
 const props = defineProps<{ layer?: boolean; live: boolean }>()
 const emit = defineEmits<{ picked: [] }>()
@@ -54,7 +54,7 @@ function move(event: KeyboardEvent, index: number) {
       :tabindex="multiple || selected(id) || (!layer && appearance.bigPictureSceneMode === 'auto' && index === 0) ? 0 : -1"
       @click="choose(id)" @keydown="move($event, index)"
     >
-      <img :src="'/scenes/' + id + '.webp'" alt="" draggable="false">
+      <img :src="sceneStill(id, appearance.scenes3D)" alt="" draggable="false">
       <span>{{ t('player.scenes.' + id) }}</span>
       <i v-if="selected(id) || multiple" class="scene-mark"><OIcon v-if="selected(id)" name="check" :size="12" /></i>
     </button>

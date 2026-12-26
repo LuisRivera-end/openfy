@@ -153,9 +153,9 @@ onMounted(() => {
           <ScenesChoice v-model="appearance.scenesMotionSpeed" :items="SCENES_MOTION_SPEEDS" :label="studio('motionSpeed')" :prefix="prefix + '-motion-speed'" labels="motionSpeeds" />
           <ScenesChoice v-model="appearance.scenesHudStyle" :items="SCENES_HUD_STYLES" :label="studio('hudStyle')" :prefix="prefix + '-hud-style'" labels="hudStyles" />
         </template>
-        <label v-if="tab === 'scenes' && appearance.eclipseAvailable" class="scene-toggle" :title="studio('eclipse3DDesc')">
-          {{ studio('eclipse3D') }}
-          <span class="switch"><input v-model="appearance.scenesEclipse3D" type="checkbox" switch :data-testid="prefix + '-eclipse-3d'" :aria-label="studio('eclipse3D')"><span /></span>
+        <label v-if="tab === 'scenes'" class="scene-toggle" :title="studio('scenes3DDesc')">
+          {{ studio('scenes3D') }}
+          <span class="switch"><input v-model="appearance.scenes3D" type="checkbox" switch :data-testid="prefix + '-spatial-3d'" :aria-label="studio('scenes3D')"><span /></span>
         </label>
         <label v-if="tab === 'scenes' || tab === 'style'" class="scene-toggle">
           {{ t('player.scenesContextLine') }}

@@ -4,9 +4,10 @@ import { build } from 'esbuild'
 import { chromium } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 
+const all = process.argv.includes('--all')
 const software = process.argv.includes('--software')
 const width = 1920, height = 1080
-const out = 'output/eclipse/' + (software ? 'software' : 'gpu')
+const out = 'output/eclipse/' + (all ? 'tour/' : '') + (software ? 'software' : 'gpu')
 await mkdir(out, { recursive: true })
 const { outputFiles } = await build({
   stdin: {
@@ -42,12 +43,12 @@ try {
     const directStart = performance.now()
     let directState = 'original'
     const direct = scenes.createScenesRenderer(directCanvas, () => { directState = 'lost' }, {
-      onEclipseChange: value => { directState = value },
+      onSpatialChange: value => { directState = value },
     })
     if (!direct) throw Error('Cannot create a second WebGL context for startup timing')
     direct.setScene('horizon', true)
     direct.setBlend('screen', 'orbit', .52, true)
-    direct.setStyle({ eclipse3D: true })
+    direct.setStyle({ spatial3D: true })
     direct.resize()
     direct.renderOnce()
     while (directState === 'loading' && performance.now() - directStart < 60000) await new Promise(requestAnimationFrame)
@@ -60,7 +61,8 @@ try {
     let state = 'original', ready = false, current = null, query = null
     const renderer = scenes.createScenesRenderer(canvas, () => { state = 'lost' }, {
       onFirstFrame: () => { ready = true },
-      onEclipseChange: next => { state = next },
+      onAwaitingOriginal: () => { ready = false },
+      onSpatialChange: next => { state = next },
     })
     if (!renderer) throw Error('Shader link failed')
     const preset = scenes.SCENES_STUDIO_PRESETS.find(item => item.id === 'cosmic-eclipse')
@@ -77,16 +79,23 @@ try {
     if (!ready) throw Error('Original mix did not draw: ' + state)
     const firstDrawMs = performance.now()-t0
     console.log('Original ready: ' + Math.round(firstDrawMs) + ' ms')
-    const draw = gl.drawArrays.bind(gl), instances = gl.drawArraysInstanced.bind(gl)
-    const finish = () => {
-      if (!query) return
-      gl.endQuery(ext.TIME_ELAPSED_EXT)
-      current.queries.push(query)
-      query = null
-    }
-    // Sample both passes of the 3D variant, including every instanced particle.
+    const draw = gl.drawArrays.bind(gl)
+    // Time every pass submitted by one animation callback, including strips, dust and the mixer.
+    const raf = window.requestAnimationFrame.bind(window)
+    let counted = false
+    window.requestAnimationFrame = callback => raf(now => {
+      counted = false
+      try { callback(now) } finally {
+        if (query) {
+          gl.endQuery(ext.TIME_ELAPSED_EXT)
+          current.queries.push(query)
+          query = null
+        }
+      }
+    })
     gl.drawArrays = (...args) => {
-      if (current) {
+      if (current && !counted) {
+        counted = true
         current.draws.push(performance.now())
         current.sizes.add(canvas.width + 'x' + canvas.height)
         if (ext && current.draws.length % 5 === 0) {
@@ -95,9 +104,7 @@ try {
         }
       }
       draw(...args)
-      if (state !== '3d') finish()
     }
-    gl.drawArraysInstanced = (...args) => { instances(...args); finish() }
     let epoch = 0
     renderer.setPulse(() => {
       const t = (performance.now() - epoch) / 1000
@@ -110,17 +117,28 @@ try {
         if (state === 'lost' || state === 'fallback') throw Error('Renderer ' + state)
       } while (performance.now() - start < ms)
     }
-    window.runEclipse = async (use3D, sampleMs) => {
+    window.prepareScene = async (id, use3D) => {
       const start = performance.now()
-      renderer.setStyle({ eclipse3D: use3D })
+      const look = scenes.SCENES_STUDIO_PRESETS.find(p => p.id === id)
+      const scene = look?.singleScene ?? id
+      const grade = look && { mode: look.colorMode, preset: look.colorPreset, intensity: look.colorIntensity,
+        atmosphere: look.atmosphere, hueShift: look.hueShift }
+      // Reset the same starting time before every sample, including consecutive runs of one scene.
+      renderer.setScene(scene === 'aurora' ? 'relief' : 'aurora', true)
+      renderer.setScene(scene, true)
+      renderer.setPalette(scenes.resolveScenesPalette(scene, null, null, grade), true)
+      renderer.setBlend(look?.blendMode ?? 'none', look?.blendScene ?? 'orbit', look?.blendBalance ?? .45, true)
+      renderer.setStyle({ spatial3D: use3D, atmosphere: scenes.atmosphereGain(look?.atmosphere ?? 'balanced') })
       renderer.renderOnce()
       await tick()
-      while (state === 'loading' && performance.now() - start < 60000) await tick()
-      if (state !== (use3D ? '3d' : 'original')) throw Error('Unexpected pass: ' + state)
-      const switchMs = performance.now() - start
+      while ((!ready || state === 'loading') && performance.now() - start < 60000) await tick()
+      if (!ready || state !== (use3D ? '3d' : 'original')) throw Error('Unexpected pass: ' + state + ' for ' + id)
+      return performance.now() - start
+    }
+    window.runScene = async (sampleMs, warmupMs) => {
       epoch = performance.now()
       renderer.setActive(true)
-      await wait(2000)
+      await wait(warmupMs)
       if (ext) gl.getParameter(ext.GPU_DISJOINT_EXT)
       const sample = { draws: [], queries: [], sizes: new Set() }
       current = sample
@@ -138,9 +156,11 @@ try {
       }
       const deltas = draws.slice(1).map((t,i)=>t-draws[i])
       if (!deltas.length) throw Error('No draws')
-      return { pass: state, switchMs, sizes: [...sample.sizes], deltas, gpuMs }
+      if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL error')
+      return { pass: state, sizes: [...sample.sizes], deltas, gpuMs }
     }
-    return { gpu, directDrawMs, firstDrawMs, timerQuery: !!ext, userAgent: navigator.userAgent }
+    return { gpu, directDrawMs, firstDrawMs, timerQuery: !!ext, userAgent: navigator.userAgent,
+      scenes: [...scenes.WEB_SCENES, ...scenes.SCENES_STUDIO_PRESETS.filter(p => p.sceneMode === 'single').map(p => p.id)] }
   })
   const runs = []
   const round = x => Math.round(x*100)/100
@@ -152,17 +172,25 @@ try {
       p95Interval: pct(deltas,.95), gpuMedian: pct(gpuMs,.5), gpuP95: pct(gpuMs,.95), gpuSamples: gpuMs.length,
     }
   }
-  for (const use3D of [false, true, true, false, false, true]) {
-    const sample = await page.evaluate(flag => window.runEclipse(flag, 8000), use3D)
-    console.log(JSON.stringify({ ...summary(sample), switchMs: round(sample.switchMs) }))
-    if (!runs.some(r => r.pass === sample.pass)) await page.screenshot({ path: out + '/' + sample.pass + '.png' })
-    runs.push(sample)
+  const results = []
+  const ids = all ? info.scenes : ['cosmic-eclipse']
+  for (const id of ids) {
+    for (const use3D of (all ? [false, true] : [false, true, true, false, false, true])) {
+      const switchMs = await page.evaluate(([name, flag]) => window.prepareScene(name, flag), [id, use3D])
+      const pass = use3D ? '3d' : 'original'
+      if (!runs.some(r => r.pass === pass && r.id === id)) {
+        await page.screenshot({ path: out + '/' + (all ? id + '-' : '') + pass + '.png' })
+      }
+      const sample = await page.evaluate(full => window.runScene(full ? 4000 : 8000, full ? 1500 : 2000), all)
+      console.log(JSON.stringify({ id, ...summary(sample), switchMs: round(switchMs) }))
+      runs.push({id, switchMs, ...sample})
+    }
+    for (const pass of ['original','3d']) {
+      const group = runs.filter(r => r.id === id && r.pass === pass)
+      results.push({ id, ...summary({ pass, sizes: [...new Set(group.flatMap(r=>r.sizes))],
+        deltas: group.flatMap(r=>r.deltas), gpuMs: group.flatMap(r=>r.gpuMs) }) })
+    }
   }
-  const results = ['original','3d'].map(pass => {
-    const group = runs.filter(r => r.pass === pass)
-    return summary({ pass, sizes: [...new Set(group.flatMap(r=>r.sizes))],
-      deltas: group.flatMap(r=>r.deltas), gpuMs: group.flatMap(r=>r.gpuMs) })
-  })
   console.table(results)
   await writeFile(out+'/result.json', JSON.stringify({ info, width, height, results, runs },null,2)+'\n')
 } finally {

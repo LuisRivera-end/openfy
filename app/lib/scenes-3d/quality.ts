@@ -1,5 +1,5 @@
 // Count late draws over complete windows. A resize or tab switch must not count as GPU pressure.
-export function eclipseQuality(interval: number) {
+export function spatialQuality(interval: number) {
   let scale = 1, elapsed = 0, draws = 0, late = 0, stable = 0
   return (ms: number) => {
     if (ms <= 0 || ms > 500) {

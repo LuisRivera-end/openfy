@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import contract from '../fixtures/scenes-studio-contract.json'
-import { eclipseQuality } from '../../app/lib/eclipse-quality'
+import { spatialQuality } from '../../app/lib/scenes-3d/quality'
 import {
   BIG_PICTURE_SCENE_MODES,
   DEFAULT_SCENES_COLOR_GRADE,
-  DEFAULT_ECLIPSE_3D,
-  supportsEclipse3D,
+  DEFAULT_SCENES_3D,
+  sceneStill,
   SCENES_ATMOSPHERES,
   SCENES_BLEND_MODES,
   SCENES_BOX_INK,
@@ -120,21 +120,25 @@ describe('scenes-palette', () => {
     }
   })
 
-  it('only offers the 3D camera for the fixed Cosmic Eclipse combination', () => {
-    const spec = contract.eclipse3D
-    expect(DEFAULT_ECLIPSE_3D).toBe(spec.default)
-    const matches: object[] = []
-    for (const mode of BIG_PICTURE_SCENE_MODES) for (const base of WEB_SCENES) {
-      for (const blend of SCENES_BLEND_MODES) for (const layer of WEB_SCENES) {
-        if (supportsEclipse3D(mode, base, blend, layer)) matches.push({ mode, base, blend, layer })
-      }
-    }
-    expect(matches).toEqual([{ mode: spec.mode, base: spec.base, blend: spec.blend, layer: spec.layer }])
+  it('keeps 3D optional in every mode, with dedicated stills and a shared eclipse', () => {
+    const spec = contract.spatial3D
+    expect(DEFAULT_SCENES_3D).toBe(spec.default)
+    expect(BIG_PICTURE_SCENE_MODES).toEqual(spec.modes)
+    expect(SCENES_BLEND_MODES).toEqual(spec.blends)
+    const eclipse = SCENES_STUDIO_PRESETS.find(p => p.id === 'cosmic-eclipse')!
+    expect([eclipse.singleScene, eclipse.blendMode, eclipse.blendScene]).toEqual(Object.values(spec.eclipse))
     expect(spec.fallback).toBe('original')
+    for (const id of [...WEB_SCENES, ...SCENES_STUDIO_PRESETS.map(p => p.id)]) {
+      const still = sceneStill(id, true)
+      expect(still).toBe('/scenes/' + spec.stillPrefix + id + '.webp')
+      const data = readFileSync(new URL('../../public' + still, import.meta.url))
+      expect(data.toString('ascii', 8, 12), id).toBe('WEBP')
+      expect(data.equals(readFileSync(new URL('../../public' + sceneStill(id, false), import.meta.url))), id).toBe(false)
+    }
   })
 
   it('adapts only after sustained missed frames and recovers slowly without counting a pause', () => {
-    const quality = eclipseQuality(1000 / 60)
+    const quality = spatialQuality(1000 / 60)
     const sample = (frames: number, ms: number) => {
       let scale = 1
       for (let i = 0; i < frames; i++) scale = quality(ms)

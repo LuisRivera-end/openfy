@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import BigPictureScenes from './BigPictureScenes.vue'
-import { WEB_SCENES } from '../lib/scenes-palette'
+import { sceneStill, WEB_SCENES } from '../lib/scenes-palette'
 
 const { t } = useI18n()
 const appearance = useAppearanceStore()
@@ -62,7 +62,7 @@ onBeforeUnmount(() => observer?.disconnect())
       :show-context-line="appearance.scenesContextLine"
     />
     <div class="scenes-studio-preview-hud" :style="sceneView?.paletteStyle" :data-hud-style="appearance.scenesHudStyle" aria-hidden="true">
-      <img :src="artwork || '/scenes/' + scene + '.webp'" alt="">
+      <img :src="artwork || sceneStill(scene, appearance.scenes3D)" alt="">
       <div><strong>{{ title }}</strong><span>{{ artist }}</span></div>
       <OIcon name="heart" :size="13" />
     </div>
@@ -70,8 +70,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <button v-if="appearance.effects && !reduced" type="button" :aria-label="sample(playing ? 'pause' : 'play')" @click="playing = !playing">
         <OIcon :name="playing ? 'pause' : 'play'" :size="17" />
       </button>
-      <span v-if="sceneView?.eclipseState === '3d'">{{ t('player.scenesStudio.eclipse3D') }}</span>
-      <span v-else>{{ t('player.scenes.' + scene) }}{{ layer }}</span>
+      <span>{{ t('player.scenes.' + scene) }}{{ layer }}<template v-if="sceneView?.spatialState === '3d'"> · 3D</template></span>
       <template v-if="pool.length > 1">
         <button type="button" :aria-label="sample('previous')" @click="step(-1)"><OIcon name="back" :size="16" /></button>
         <button type="button" :aria-label="sample('nextScene')" @click="step(1)"><OIcon name="forward" :size="16" /></button>

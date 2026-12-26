@@ -9,7 +9,12 @@
   "motionStyles": ["fluid", "elastic", "focus", "kinetic"],
   "speeds": ["calm", "normal", "energetic"],
   "hud": ["glass", "floating", "minimal"],
-  "eclipse3D": { "default": false, "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "fallback": "original" },
+  "spatial3D": {
+    "default": false, "storage": "openfy-scenes-3d", "migrate": "openfy-scenes-eclipse-3d",
+    "modes": ["auto", "single", "custom"], "blends": ["none", "screen", "veil", "duet"],
+    "eclipse": { "base": "horizon", "blend": "screen", "layer": "orbit" },
+    "fallback": "original", "stillPrefix": "3d-"
+  },
   "presets": [
     { "id": "concert", "mode": "auto", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display" },
     { "id": "cosmic-eclipse", "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "layout": "poster", "type": "condensed" },

@@ -1,8 +1,7 @@
 import { Matrix3, Matrix4, Object3D, PerspectiveCamera } from 'three'
 import { gsap } from 'gsap'
-import type { ScenesPalette } from './scenes-palette'
+import type { ScenePass } from './scenes-3d/pass'
 import { linkSceneProgram, SCENE_LIGHTING, SCENES_VERTEX } from './scenes-shader'
-import { eclipseQuality } from './eclipse-quality'
 
 // Analytic sphere, ring plane and water share one perspective camera with the instanced dust.
 // A full-screen triangle avoids depth textures, an HDR buffer or a second WebGL context.
@@ -90,6 +89,41 @@ void main() {
   float horizon = uDisc.w;
   float sea = uv.y-horizon;
   vec3 col;
+#ifdef ORBIT
+  vec3 starLight=normalize(vec3(-.78,.45,.23));
+  float mist=fbm3((p+ray.xy*.3)*3.+vec2(time*.014,1.));
+  float belt=exp(-abs(p.x*.35+p.y+mist*.21-.13)*3.);
+  vec3 tint=mix(gold,uSecondary,.4);
+  col=night*.62+tint*mist*.4*belt+uSecondary*exp(-abs(edge)*13.)*.39;
+  if (hit < 1e2) {
+    vec3 norm=normalize(uEye+ray*hit);
+    vec3 local=transpose(uRing)*norm;
+    float day=smoothstep(-.23,.74,dot(norm,starLight));
+    float ridges=fbm3(local.xy*vec2(4.,14.)+vec2(time*.05,2.));
+    float swirl=local.y+.021*sin(8.*local.x+time*.18)+.035*ridges;
+    float stripe=fbm3(vec2(swirl*21.,time*.021));
+    float detail=vnoise(vec2(swirl*123.,local.z*1.8));
+    vec3 cloud=mix(uPrimary,uSecondary,clamp(.5+.36*sin(swirl*12.)+.19*stripe,0.,1.));
+    cloud=mix(cloud,vec3(.85,.87,1.),smoothstep(.44,.94,stripe)*.85);
+    float fresnel=pow(1.-clamp(-dot(ray,norm),0.,1.),2.);
+    float shadow=1.-.69*smoothstep(.018,.06,local.y)*(1.-smoothstep(.18,.25,local.y))*smoothstep(.12,.44,local.z);
+    col=night*.72+cloud*(.32+stripe*.89+detail*.28)*(.055+day*1.15)*shadow;
+    col+=mix(uSecondary,vec3(.72,.96,1.),.57)*fresnel*(.24+day*2.25)*energy;
+  } else {
+    float glow=max(0.,dot(dir,normalize(starLight.xy)));
+    col+=mix(uSecondary,sun,.58)*exp(-outside*64.)*(.17+glow*1.36);
+  }
+  col=annulus(col,ray,hit,sun,uPrimary);
+  // A small companion crosses the empty part of the orbit.
+  vec2 moon=p-vec2(-.39+.085*cos(time*.105),.215+.043*sin(time*.105));
+  float m=length(moon);
+  float mr=.036;
+  if(m<mr){
+    vec3 moonNormal=vec3(moon/mr,sqrt(max(0.,1.-dot(moon,moon)/(mr*mr))));
+    col=night*.67+mix(uSecondary,vec3(.9),.47)*max(0.,dot(moonNormal,starLight))*(.4+.5*fbm2(moon*165.));
+  }
+  col+=tint*.34*exp(-abs(m-mr)*324.);
+#else
   if (sea < 0.0) {
     // Dust clouds sweep obliquely behind a backlit planetary limb.
     vec2 sky = vec2(p.x*.77+p.y*.31, p.y-p.x*.25);
@@ -119,7 +153,9 @@ void main() {
     nightside += vec3(.04,.06,.12)*fresnel*(1.-lit);
     col = mix(nightside,col,face);
     col += sun * exp(-abs(edge)*440.) * (.55+1.78*glow+streak);
+#ifndef HORIZON
     col = annulus(col,ray,hit,sun,fire);
+#endif
     // A sun bead, a short anamorphic streak and optical bloom. No post-process pass.
     vec2 q = p - axis*(radius+.003);
     float point = length(q);
@@ -145,6 +181,7 @@ void main() {
     col += sun*reflected*smoothstep(.61,.78,ripple)*(.68+uMusic.z*.45);
     col += gold*exp(-sea*250.)*(.10+.38*reflected);
   }
+#endif
   float vignette = .52+.48*smoothstep(.0,.66,uv.x);
   vignette *= .80+.20*smoothstep(.0,.16,uv.y);
   vignette *= 1.-.46*smoothstep(.78,1.,uv.y);
@@ -164,7 +201,11 @@ void main() {
   float seed = hash1(id+.347);
   float s = hash1(id*1.73+8.);
   float v = hash1(id*3.87+91.);
+#ifdef HORIZON
+  bool star = true;
+#else
   bool star = (gl_InstanceID % 4 == 0);
+#endif
   vec3 pos;
   float size;
   if (star) {
@@ -210,17 +251,11 @@ void main() {
 }
 `
 
-export interface EclipsePass {
-  draw: (phase: number, palette: ScenesPalette, scrim: [number, number, number], mode: number, atmosphere: number,
-    balance: number, bass: number, mid: number, high: number, beat: number) => void
-  quality: (elapsed: number) => number
-  dispose: () => void
-}
-
-export async function createEclipsePass(gl: WebGL2RenderingContext, signal: AbortSignal, interval: number): Promise<EclipsePass | null> {
+export async function createEclipsePass(gl: WebGL2RenderingContext, signal: AbortSignal, subject: 'eclipse' | 'orbit' | 'horizon'): Promise<ScenePass | null> {
+  const shader = (s: string) => s.replace('#version 300 es', '#version 300 es\n#define ' + subject.toUpperCase())
   const [sky, dust] = await Promise.all([
-    linkSceneProgram(gl, SCENES_VERTEX, ECLIPSE_SKY, signal),
-    linkSceneProgram(gl, DUST_VERTEX, DUST_FRAGMENT, signal),
+    linkSceneProgram(gl, SCENES_VERTEX, shader(ECLIPSE_SKY), signal).catch(() => null),
+    linkSceneProgram(gl, shader(DUST_VERTEX), DUST_FRAGMENT, signal).catch(() => null),
   ])
   if (!sky || !dust || signal.aborted) {
     gl.deleteProgram(sky)
@@ -252,12 +287,11 @@ export async function createEclipsePass(gl: WebGL2RenderingContext, signal: Abor
   const ringBasis = new Matrix3()
   const focalLength = .5 / Math.tan(camera.fov * Math.PI / 360)
   return {
-    quality: eclipseQuality(interval),
     draw(phase, colors, scrim, mode, atmosphere, balance, bass, mid, high, beat) {
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight
       shot.render(phase % shot.duration(), true)
-      const dist = pose.distance * Math.max(1, .91 * h / w)
-      const x = mode === 2 ? .5 : pose.x, y = mode === 2 ? .368 : pose.y
+      const dist = pose.distance * Math.max(1, .91 * h / w) * (subject === 'horizon' ? 1.09 : 1)
+      const x = mode === 2 ? .5 : pose.x, y = mode === 2 ? .368 : subject === 'orbit' ? .49 : pose.y
       camera.position.set(Math.sin(pose.yaw)*dist, pose.lift*dist, Math.cos(pose.yaw)*dist)
       camera.lookAt(0, 0, 0)
       camera.setViewOffset(w, h, (.5 - x) * w, (.5 - y) * h, w, h)
@@ -265,8 +299,8 @@ export async function createEclipsePass(gl: WebGL2RenderingContext, signal: Abor
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       inverse.copy(vp).invert()
       const radius = focalLength / Math.sqrt(camera.position.lengthSq() - 1)
-      const horizon = Math.max(.705, y + radius + .058)
-      ring.rotation.set(.17 + bass * .012, 0, pose.tilt, 'ZXY')
+      const horizon = subject === 'orbit' ? 1.2 : Math.max(.705, y + radius + .058)
+      ring.rotation.set((subject === 'orbit' ? .32 : .17) + bass * .012, 0, subject === 'orbit' ? -pose.tilt : pose.tilt, 'ZXY')
       ring.updateMatrix()
       ringBasis.setFromMatrix4(ring.matrix)
       for (const u of programs) {
@@ -281,7 +315,7 @@ export async function createEclipsePass(gl: WebGL2RenderingContext, signal: Abor
         gl.uniform3fv(u.scrim, scrim)
         gl.uniform1i(u.mode, mode)
         gl.uniform1f(u.time, phase)
-        gl.uniform1f(u.balance, balance)
+        gl.uniform1f(u.balance, subject === 'orbit' ? .60 : balance)
         gl.uniform4f(u.music, bass, mid, high, beat)
         if (u.program === sky) {
           gl.uniformMatrix4fv(invLoc, false, inverse.elements)
@@ -291,7 +325,7 @@ export async function createEclipsePass(gl: WebGL2RenderingContext, signal: Abor
           gl.uniformMatrix4fv(vpLoc, false, vp.elements)
           gl.enable(gl.BLEND)
           gl.blendFunc(gl.ONE, gl.ONE)
-          gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.min(16000, Math.max(2400, Math.round(w * h / 110))))
+          gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.min(subject === 'horizon' ? 3600 : 16000, Math.max(1400, Math.round(w * h / 110))))
           gl.disable(gl.BLEND)
         }
       }

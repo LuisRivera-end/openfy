@@ -22,6 +22,7 @@ import {
   pickWebScene,
   resolveScenesPalette,
   sampleScenesColors,
+  sceneStill,
   SCENES_BOX_INK,
   SCENES_STUDIO_PRESETS,
   type BigPictureSceneChoice,
@@ -68,8 +69,8 @@ const surface = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const stack = ref<HTMLElement>()
 const rendererType = ref<'webgl' | 'css'>('css')
-const eclipse3D = computed(() => appearance.eclipseAvailable && appearance.scenesEclipse3D)
-const eclipseState = ref<'original' | 'loading' | '3d' | 'fallback'>('original')
+const spatial3D = computed(() => appearance.scenes3D)
+const spatialState = ref<'original' | 'loading' | '3d' | 'fallback'>('original')
 const prefersReduced = ref(false)
 const hidden = ref(false)
 const sceneTransitioning = ref(false)
@@ -194,7 +195,7 @@ const paletteStyle = computed(() => ({
   '--scenes-vignette': cssRgb(colors.value.vignette),
 }))
 // The HUD is a sibling of the scene and shares its resolved artwork colors.
-defineExpose({ paletteStyle, eclipseState })
+defineExpose({ paletteStyle, spatialState })
 const sceneStyle = computed(() => ({
   ...paletteStyle.value,
   '--scenes-box-ink': SCENES_BOX_INK,
@@ -430,7 +431,7 @@ function syncRenderer(sceneChanged: boolean, instant: boolean, paletteInstant = 
     speedScale: speedParams.value.timeScale,
     reactivity: speedParams.value.reactivity,
     scrimMode: scrimMode.value,
-    eclipse3D: eclipse3D.value,
+    spatial3D: spatial3D.value,
   })
   renderer.setPalette(colors.value, paletteInstant || !animating.value)
   if (!hidden.value) renderer.renderOnce()
@@ -451,7 +452,7 @@ watch(
     resolvedAtmosphere,
     resolvedMotionSpeed,
     scrimMode,
-    eclipse3D,
+    spatial3D,
   ],
   ([name, reducedNow, id], [previousName, reducedBefore, previousId]) => {
     const trackChanged = id !== previousId
@@ -473,7 +474,7 @@ function useFallback() {
   renderer?.dispose()
   renderer = null
   rendererType.value = 'css'
-  eclipseState.value = 'original'
+  spatialState.value = 'original'
 }
 
 onMounted(() => {
@@ -507,7 +508,7 @@ onMounted(() => {
     lyricScrim,
     onFirstFrame: () => { rendererType.value = 'webgl' },
     onAwaitingOriginal: () => { rendererType.value = 'css' },
-    onEclipseChange: state => { eclipseState.value = state },
+    onSpatialChange: state => { spatialState.value = state },
   })
   if (!renderer) return
   if (!preview.value) renderer.setPulse(audioBands)
@@ -542,7 +543,7 @@ onBeforeUnmount(() => {
     :data-section="section.index"
     :data-preview="preview || undefined"
     :data-renderer="rendererType"
-    :data-eclipse="eclipse3D ? eclipseState : undefined"
+    :data-spatial="spatial3D ? spatialState : undefined"
     :data-reduced-motion="reduced"
     :data-blend-mode="resolvedBlendMode"
     :data-blend-scene="resolvedBlendMode !== 'none' ? resolvedBlendScene : undefined"
@@ -555,10 +556,10 @@ onBeforeUnmount(() => {
     :aria-hidden="preview || undefined"
   >
     <div v-if="rendererType === 'css'" class="scenes-still" aria-hidden="true">
-      <img v-if="gradedStill" class="is-graded" :src="'/scenes/' + gradedStill + '.webp'" alt="">
+      <img v-if="gradedStill" class="is-graded" :src="sceneStill(gradedStill, spatial3D)" alt="">
       <template v-else>
-        <img :src="'/scenes/' + activeScene + '.webp'" alt="">
-        <img v-if="resolvedBlendMode !== 'none'" :src="'/scenes/' + resolvedBlendScene + '.webp'" alt="">
+        <img :src="sceneStill(activeScene, spatial3D)" alt="">
+        <img v-if="resolvedBlendMode !== 'none'" :src="sceneStill(resolvedBlendScene, spatial3D)" alt="">
       </template>
     </div>
     <canvas ref="canvas" class="scenes-canvas" aria-hidden="true" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SCENES_STUDIO_PRESETS } from '../lib/scenes-palette'
+import { sceneStill, SCENES_STUDIO_PRESETS } from '../lib/scenes-palette'
 
 defineProps<{ live?: boolean }>()
 const appearance = useAppearanceStore()
@@ -22,7 +22,7 @@ const { t } = useI18n()
         :title="t('player.scenesStudio.presets.' + preset.id + '.desc')"
         @click="appearance.applyScenesStudioPreset(preset.id)"
       >
-        <img :src="'/scenes/' + preset.id + '.webp'" alt="" draggable="false">
+        <img :src="sceneStill(preset.id, appearance.scenes3D)" alt="" draggable="false">
         <span>{{ t('player.scenesStudio.presets.' + preset.id + '.name') }}</span>
         <i v-if="appearance.activeScenesStudioPreset === preset.id" class="scene-mark"><OIcon name="check" :size="12" /></i>
       </button>
