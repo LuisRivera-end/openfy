@@ -594,7 +594,7 @@ struct PersonalizationView: View {
             }
 
             if let logoImportError {
-                Text(logoImportError)
+                Text(LocalizedStringKey(logoImportError))
                     .appFont(.caption)
                     .foregroundStyle(colors.danger)
             }

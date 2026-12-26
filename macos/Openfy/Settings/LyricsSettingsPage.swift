@@ -104,11 +104,11 @@ struct LyricsSettingsPage: View {
         SettingsSectionCard("Canción actual") {
             HStack(spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(playback.current?.title ?? "")
+                    Text(verbatim: playback.current?.title ?? "")
                         .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
-                    Text(lyricsStatusText)
+                    Text(LocalizedStringKey(lyricsStatusText))
                         .appFont(.caption)
                         .foregroundStyle(colors.secondaryForeground)
                 }

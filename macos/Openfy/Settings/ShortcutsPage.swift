@@ -28,6 +28,7 @@ struct ShortcutGuideEntry: Identifiable, Hashable, Sendable {
 struct ShortcutsPage: View {
     private let entries: [ShortcutGuideEntry]
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
 
     init() {
@@ -97,7 +98,7 @@ struct ShortcutsPage: View {
         .padding(.vertical, 10)
         .frame(minHeight: ShellMetrics.minClickTarget)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.label), \(item.keys)")
+        .accessibilityLabel(Text(verbatim: "\(AppearancePreferences.localized(item.label, locale: locale)), \(item.keys)"))
     }
 
     // MARK: - Contract loading & macOS default guide

@@ -20,6 +20,7 @@ struct AudioTestPage: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     @State private var report = ""
     @State private var current = ""
@@ -140,7 +141,7 @@ struct AudioTestPage: View {
                             Button(copied ? "Copiado" : "Copiar informe") {
                                 PlatformActions.copy(report)
                                 copied = true
-                                PlatformFeedback.announce("Informe copiado.")
+                                PlatformFeedback.announce(AppearancePreferences.localized("Informe copiado.", locale: locale))
                             }
                             .buttonStyle(.bordered)
                         }

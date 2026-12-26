@@ -99,7 +99,7 @@ struct MacSettingsPage: View {
                     }
 
                     if let loginError {
-                        Text(loginError)
+                        Text(LocalizedStringKey(loginError))
                             .appFont(.caption)
                             .foregroundStyle(colors.danger)
                             .padding(.horizontal, Theme.Spacing.md)

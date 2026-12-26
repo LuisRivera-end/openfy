@@ -13,8 +13,8 @@ public static class ContactReport
     private const int MaxErrors = 5, MaxErrorChars = 160;
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    /// <summary>The subject stays in Spanish in every language so the recipient can filter it.</summary>
     public static readonly string[] Platforms = ["Web", "PWA", "Windows", "Android", "iOS", "macOS"];
+    /// <summary>The subject stays in Spanish in every language so the recipient can filter it.</summary>
     public static readonly (string Id, string Label)[] Areas =
     [
         ("playback", "Reproducción"), ("downloads", "Descargas"), ("lyrics", "Letras"), ("mixup", "Mixup"), ("sync", "Sincronización"),

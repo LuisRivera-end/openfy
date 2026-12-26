@@ -33,6 +33,7 @@ struct LibrarySettingsPage: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
     @State private var selectedTab: Tab = .library
     @State private var exportDocument: MacLibraryJSONDocument?
@@ -42,7 +43,6 @@ struct LibrarySettingsPage: View {
     @State private var jsonStatus = ""
     @State private var isAudioImporterPresented = false
     @State private var isImportingAudio = false
-    @State private var ioTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -77,10 +77,10 @@ struct LibrarySettingsPage: View {
             switch result {
             case .success:
                 jsonStatus = "Biblioteca exportada."
-                PlatformFeedback.announce(jsonStatus)
+                PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
             case .failure:
                 jsonStatus = "No se guardó la biblioteca."
-                PlatformFeedback.announce(jsonStatus)
+                PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
             }
         }
         .fileImporter(
@@ -89,10 +89,6 @@ struct LibrarySettingsPage: View {
             allowsMultipleSelection: false
         ) { result in
             handleJSONImport(result)
-        }
-        .onDisappear {
-            ioTask?.cancel()
-            ioTask = nil
         }
     }
 
@@ -136,7 +132,7 @@ struct LibrarySettingsPage: View {
                         Image(systemName: "info.circle")
                             .foregroundStyle(colors.accent)
                             .accessibilityHidden(true)
-                        Text(jsonStatus)
+                        Text(LocalizedStringKey(jsonStatus))
                             .appFont(.footnote)
                             .foregroundStyle(colors.text)
                     }
@@ -207,7 +203,7 @@ struct LibrarySettingsPage: View {
             isExportingJSON = true
         } catch {
             jsonStatus = "No se pudo preparar la biblioteca."
-            PlatformFeedback.announce(jsonStatus)
+            PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
         }
     }
 
@@ -217,32 +213,26 @@ struct LibrarySettingsPage: View {
             guard let url = urls.first else { return }
             isBusyJSON = true
             jsonStatus = ""
-            ioTask?.cancel()
-            ioTask = Task { @MainActor in
-                defer {
-                    isBusyJSON = false
-                    ioTask = nil
-                }
+            Task { @MainActor in
+                defer { isBusyJSON = false }
                 do {
                     let data = try await Task.detached(priority: .userInitiated) {
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                         return try Data(contentsOf: url)
                     }.value
-                    guard !Task.isCancelled else { return }
                     try library.importLibrary(data)
                     jsonStatus = "Biblioteca importada."
-                    PlatformFeedback.announce(jsonStatus)
-                } catch is CancellationError {
+                    PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
                 } catch {
                     jsonStatus = "No se pudo importar la biblioteca. Revisa el archivo."
-                    PlatformFeedback.announce(jsonStatus)
+                    PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
                 }
             }
         case let .failure(error):
             if (error as NSError).code != NSUserCancelledError {
                 jsonStatus = "No se pudo importar la biblioteca. Revisa el archivo."
-                PlatformFeedback.announce(jsonStatus)
+                PlatformFeedback.announce(AppearancePreferences.localized(jsonStatus, locale: locale))
             }
         }
     }

@@ -203,7 +203,11 @@ enum AppearancePreferences {
         ctx.addPath(clip)
         ctx.clip()
         ctx.interpolationQuality = .high
-        ctx.draw(thumbnail, in: rect)
+        // Fill the square without stretching images that are not square.
+        let scale = max(rect.width / CGFloat(thumbnail.width), rect.height / CGFloat(thumbnail.height))
+        let drawn = CGSize(width: CGFloat(thumbnail.width) * scale, height: CGFloat(thumbnail.height) * scale)
+        ctx.draw(thumbnail, in: CGRect(x: rect.midX - drawn.width / 2, y: rect.midY - drawn.height / 2,
+                                       width: drawn.width, height: drawn.height))
         return ctx.makeImage()
     }
 

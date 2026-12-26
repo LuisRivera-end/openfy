@@ -122,7 +122,6 @@ struct DevicesPage: View {
     @State private var manualAddress = ""
     @State private var manualCode = ""
     @State private var isDiscoveringPCs = false
-    @State private var actionTask: Task<Void, Never>?
 
     init(
         link: LinkModel,
@@ -179,8 +178,6 @@ struct DevicesPage: View {
             qrTask = nil
             countdownTask?.cancel()
             countdownTask = nil
-            actionTask?.cancel()
-            actionTask = nil
             if isDiscoveringPCs {
                 sync.stopDiscovery()
                 isDiscoveringPCs = false
@@ -345,12 +342,12 @@ struct DevicesPage: View {
                 HStack(spacing: Theme.Spacing.sm) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(transfer.paused
-                             ? "Copia en pausa · \(Self.importPartTitle(transfer.part))"
-                             : "Copiando \(Self.importPartTitle(transfer.part)) (\(percent) %)")
+                             ? "Copia en pausa · \(Self.importPartTitle(transfer.part, locale: locale))"
+                             : "Copiando \(Self.importPartTitle(transfer.part, locale: locale)) (\(percent) %)")
                             .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
 
-                        Text(Self.transferDetail(transfer))
+                        Text(verbatim: Self.transferDetail(transfer, locale: locale))
                             .appFont(.caption.monospacedDigit())
                             .foregroundStyle(colors.secondaryForeground)
                     }
@@ -567,7 +564,7 @@ struct DevicesPage: View {
                 Spacer(minLength: 4)
                 if let offer = pairingOffer {
                     let expired = offer.remainingSeconds() == 0
-                    Text(verbatim: expired ? "Caducado" : countdownText)
+                    Text(verbatim: expired ? AppearancePreferences.localized("Caducado", locale: locale) : countdownText)
                         .appFont(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(expired ? colors.danger : colors.accentText)
                 }
@@ -715,9 +712,9 @@ struct DevicesPage: View {
                     Text("PCs en tu red local")
                         .appFont(.rowTitle)
                         .foregroundStyle(colors.text)
-                    Text(sync.localNetworkDenied
+                    Text(LocalizedStringKey(sync.localNetworkDenied
                          ? (sync.localNetworkPermissionMessage ?? LanDiscovery.localNetworkDeniedMessage)
-                         : (isDiscoveringPCs ? "Buscando tu PC en la red local…" : "Busca un PC con Openfy o escribe su dirección IP y el código de 8 caracteres."))
+                         : (isDiscoveringPCs ? "Buscando tu PC en la red local…" : "Busca un PC con Openfy o escribe su dirección IP y el código de 8 caracteres.")))
                         .appFont(.caption)
                         .foregroundStyle(colors.secondaryForeground)
                         .fixedSize(horizontal: false, vertical: true)
@@ -865,7 +862,7 @@ struct DevicesPage: View {
                             if enabled { selectedImportParts.insert(part) } else { selectedImportParts.remove(part) }
                         }
                     )) {
-                        Text(Self.importPartTitle(part))
+                        Text(verbatim: Self.importPartTitle(part, locale: locale))
                             .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
                     }
@@ -975,11 +972,8 @@ struct DevicesPage: View {
     }
 
     private func runAction(_ operation: @escaping @MainActor () async -> Void) {
-        actionTask?.cancel()
-        actionTask = Task { @MainActor in
-            defer { actionTask = nil }
-            await operation()
-        }
+        // Pairing, unlinking and copying belong to the models: leaving this page must not stop them halfway.
+        Task { @MainActor in await operation() }
     }
 
     private func submitManualPCPairing() {
@@ -1070,28 +1064,31 @@ struct DevicesPage: View {
         return "\(AppearancePreferences.localized(libraryPart, locale: locale)) · \(AppearancePreferences.localized(historyPart, locale: locale))"
     }
 
-    static func importPartTitle(_ part: ImportPart) -> String {
+    static func importPartTitle(_ part: ImportPart, locale: Locale = .current) -> String {
+        let key: String
         switch part {
-        case .favorites: return "Favoritas"
-        case .playlists: return "Playlists"
-        case .albums: return "Álbumes"
-        case .history: return "Historial"
-        case .downloads: return "Descargas"
-        case .localFiles: return "Archivos propios"
-        case .theme: return "Tema"
-        case .equalizer: return "Ecualizador"
+        case .favorites: key = "Favoritas"
+        case .playlists: key = "Playlists"
+        case .albums: key = "Álbumes"
+        case .history: key = "Historial"
+        case .downloads: key = "Descargas"
+        case .localFiles: key = "Archivos propios"
+        case .theme: key = "Tema"
+        case .equalizer: key = "Ecualizador"
         }
+        return AppearancePreferences.localized(key, locale: locale)
     }
 
-    static func transferDetail(_ transfer: TransferProgress) -> String {
+    static func transferDetail(_ transfer: TransferProgress, locale: Locale = .current) -> String {
+        let format = AppearancePreferences.localized("%@ de %@", locale: locale)
         var segments: [String] = []
         if transfer.total > 0 {
-            segments.append("\(transfer.completed) de \(transfer.total)")
+            segments.append(String(format: format, "\(transfer.completed)", "\(transfer.total)"))
         }
         if transfer.totalBytes > 0 {
             let done = ByteCountFormatter.string(fromByteCount: transfer.bytes, countStyle: .file)
             let total = ByteCountFormatter.string(fromByteCount: transfer.totalBytes, countStyle: .file)
-            segments.append("\(done) de \(total)")
+            segments.append(String(format: format, done, total))
         }
         return segments.joined(separator: " · ")
     }

@@ -36,7 +36,6 @@ struct DownloadsSettingsPage: View {
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
     @State private var isClearing = false
-    @State private var clearTask: Task<Void, Never>?
 
     private var downloadedCount: Int {
         _ = library.downloadRevision
@@ -152,10 +151,6 @@ struct DownloadsSettingsPage: View {
         } message: {
             Text(Self.clearConfirmationMessage(count: max(downloadedCount, activeOrReadyCount), locale: locale))
         }
-        .onDisappear {
-            clearTask?.cancel()
-            clearTask = nil
-        }
     }
 
     private var canClear: Bool {
@@ -174,14 +169,10 @@ struct DownloadsSettingsPage: View {
 
     private func clearAllDownloads() {
         isClearing = true
-        clearTask?.cancel()
-        clearTask = Task { @MainActor in
-            defer {
-                isClearing = false
-                clearTask = nil
-            }
+        // Not tied to the page: a half-finished delete would leave the size and the list disagreeing.
+        Task { @MainActor in
+            defer { isClearing = false }
             await downloads.removeAll()
-            guard !Task.isCancelled else { return }
             usedBytes = await downloads.usedBytes()
         }
     }
