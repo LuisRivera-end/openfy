@@ -41,6 +41,16 @@ final class SceneStudioTests: XCTestCase {
         }
     }
 
+    func testRewindDoesNotWaitForOldDecodedAudio() {
+        let meter = SceneSpectrum()
+        meter.capture(frames: 4096, time: 2, rate: 48000) { _ in 0 }
+        XCTAssertEqual(meter.sample(at: 2.05), .zero)
+        meter.capture(frames: 2048, time: 1, rate: 48000) { index in
+            Float(sin(2 * Double.pi * 750 * Double(index) / 48000)) * 0.4
+        }
+        XCTAssertGreaterThan(meter.sample(at: 1.05).mid, 0.2)
+    }
+
     @MainActor
     func testLocalStudioOpensAndPersistsAnEdit() async throws {
         let defaults = UserDefaults.standard
@@ -77,7 +87,9 @@ final class SceneStudioTests: XCTestCase {
         for id in ["scene-tile-nebula", "studio-preset-spiral-galaxy", "scene-spatial-3d"] {
             _ = try await web.evaluateJavaScript("document.querySelector('[data-testid=\(id)]').click()")
         }
-        try await Task.sleep(for: .milliseconds(650))
+        try await Task.sleep(for: .milliseconds(1200))
+        let images = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('.scene-variant img')).filter(img => img.complete && img.naturalWidth > 0).length")
+        XCTAssertEqual(images as? Int, 3)
         let selection = try await web.evaluateJavaScript("document.querySelector('.scenes').dataset.variant")
         XCTAssertEqual(selection as? String, "spiral-galaxy")
         XCTAssertTrue(defaults.string(forKey: key)?.contains("spiral-galaxy") == true)
@@ -86,5 +98,30 @@ final class SceneStudioTests: XCTestCase {
         attachment.name = "Escenas-iOS"
         attachment.lifetime = .keepAlways
         add(attachment)
+
+        // Recreate WebKit just as the application does when opening Big Picture.
+        let stageReady = expectation(description: "Local scene stage")
+        let dismissed = expectation(description: "Native menu dismissed")
+        let stage = SceneStudio(lines: [LyricsLine(time: 0, text: "La noche se ilumina")], editing: true,
+                                onMenu: { if !$0 { dismissed.fulfill() } },
+                                onReady: { stageReady.fulfill() }, onFailure: { XCTFail("Stage failed") })
+            .environmentObject(player)
+        let stageHost = UIHostingController(rootView: stage)
+        window.rootViewController = stageHost
+        stageHost.view.layoutIfNeeded()
+        await fulfillment(of: [stageReady], timeout: 20)
+        let live = try XCTUnwrap(find(stageHost.view))
+        try await Task.sleep(for: .milliseconds(1000))
+        let restored = try await live.evaluateJavaScript("document.querySelector('.native-stage .scenes').dataset.variant")
+        XCTAssertEqual(restored as? String, "spiral-galaxy")
+        let height = try await live.evaluateJavaScript("document.querySelector('.scenes-menu').clientHeight")
+        XCTAssertGreaterThan(height as? Int ?? 0, 150)
+        let menuImage = try await live.takeSnapshot(configuration: nil)
+        let menuCapture = XCTAttachment(image: menuImage)
+        menuCapture.name = "Escenas-iOS-menu"
+        menuCapture.lifetime = .keepAlways
+        add(menuCapture)
+        _ = try await live.evaluateJavaScript("document.querySelector('.mobile-close').click()")
+        await fulfillment(of: [dismissed], timeout: 5)
     }
 }

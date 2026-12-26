@@ -39,3 +39,85 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
   .mobile-close { top: max(12px, env(safe-area-inset-top)); right: 14px; }
   .native-stage.mobile-picture.editing-scenes .scenes-stack { inset: 6% 5% 70%; }
 }
+
+#app .mobile-editor {
+  --bg: #101116;
+  --surface: #121318;
+  --text: #f7f7fb;
+  --text-muted: #b6b6c4;
+  --text-strong: #fff;
+  --overlay: #fff;
+  --accent: #40df91;
+  --safe-top: 0px;
+  color: var(--text);
+  color-scheme: dark;
+  background-color: var(--surface);
+}
+#app .mobile-editor .scenes-monitor { top: -12px; padding-top: 12px; }
+#app .native-stage.mobile-picture .native-hud.is-scenes-lyrics {
+  display: block;
+  height: auto;
+  inset-inline: 0;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  transform: none;
+}
+#app .native-stage.mobile-picture .native-hud.is-scenes-lyrics > header {
+  display: flex;
+  position: static;
+  justify-content: center;
+  padding: 0;
+  height: auto;
+}
+#app .native-stage.mobile-picture.editing-scenes .native-hud { display: none; }
+@media (orientation: landscape) {
+  #app .mobile-picture .native-hud .scenes-header-track { max-width: min(260px, 34vw); }
+}
+@media (orientation: portrait) {
+  #app .mobile-picture:not(.is-idle) .scenes-stack { top: max(18cqh, 122px); }
+}
+
+/* Keep the variant images in the same compositing layer in WKWebView snapshots. */
+.mobile-editor .scene-variant, .mobile-picture .scene-variant { z-index: 0; }
+.mobile-editor .scene-variant img, .mobile-picture .scene-variant img { z-index: 0; }
+.mobile-editor .scene-variant::before, .mobile-picture .scene-variant::before { z-index: 1; }
+.mobile-editor .scene-variant > span, .mobile-picture .scene-variant > span { position: relative; z-index: 2; }
+.mobile-editor .scene-variant .scene-mark, .mobile-picture .scene-variant .scene-mark { z-index: 2; }
+
+/* System WebView on older Android phones has no container units or dynamic viewport. */
+@supports not (container-type: size) {
+  #app .mobile-editor { height: 100vh; }
+  .mobile-editor .scenes-studio { display: flex; flex-direction: column; align-items: stretch; }
+  .mobile-editor .studio-controls { order: 1; }
+  .mobile-editor .scene-tools { order: 2; }
+  .mobile-editor .scenes-studio-preview { height: 52vw; max-height: 42vh; }
+  .mobile-editor .scenes-studio-preview-hud { top: 7px; left: 50%; font-size: 8px; width: 40%; padding: 4px 7px; border-radius: 7px; }
+  .mobile-editor .scenes-studio-preview-hud img { width: 17px; height: 17px; }
+  .mobile-editor .scenes-studio-preview-hud svg { width: 12px; height: 12px; }
+  .mobile-editor .scene-preview-controls { bottom: 7px; left: 8px; right: 8px; font-size: 11px; }
+  .mobile-editor .scene-preview-controls button { width: 28px; height: 28px; }
+  .mobile-editor .scenes[data-preview] .scenes-stack { top: 19%; bottom: 20%; left: 5%; right: 30%; font-size: 9vw; }
+  .mobile-editor .scenes[data-preview] .scenes-context { font-size: 10px; }
+  .native-stage.mobile-picture .scenes-context { max-width: 100%; font-size: 14px; }
+  .mobile-picture .scenes-stack .scenes-word:not(.is-current),
+  .mobile-editor .scenes-stack .scenes-word:not(.is-current) { font-size: .28em; }
+  .native-stage.mobile-picture.editing-scenes .scenes-stack { top: 6%; bottom: 70%; }
+  .native-stage.mobile-picture.editing-scenes .scenes-context { display: none; }
+  .mobile-editor .scenes-studio-tabs, .mobile-editor .studio-controls, .mobile-editor .scene-tools,
+  .mobile-editor .scenes-studio-panel > *, .mobile-picture .scenes-studio-panel > * { margin-top: 12px; }
+  .mobile-editor .scenes-gallery .scene-tile { min-height: 76px; padding: 7px; }
+  .mobile-editor .scenes-gallery .scene-tile span { font-size: 11px; }
+  .native-stage.mobile-picture .scenes-stack { top: 22%; right: 39%; bottom: 23%; left: 5%; font-size: 16vh; }
+  .native-stage.mobile-picture .scenes-header-track { width: 40vw; max-width: 270px; }
+  .native-stage.mobile-picture .scenes-menu { top: 8px; right: 10px; width: 47vw; }
+  .native-stage.mobile-picture .scenes-studio.is-live { max-height: calc(100vh - 16px); overflow: auto; }
+  .native-stage.mobile-picture .mobile-close { right: calc(47vw + 18px); }
+  @media (orientation: portrait) {
+    .native-stage.mobile-picture .scenes-stack { left: 7%; right: 7%; font-size: 18vw; }
+    .native-stage.mobile-picture .scenes-header-track { width: 76vw; }
+    .native-stage.mobile-picture .scenes-menu { top: auto; bottom: 12px; width: calc(100vw - 20px); }
+    .native-stage.mobile-picture .scenes-studio.is-live { max-height: 65vh; }
+    .native-stage.mobile-picture .mobile-close { top: 12px; right: 14px; }
+  }
+}

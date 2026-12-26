@@ -38,17 +38,17 @@ interface WebViewBridge {
 type MobileWindow = Window & {
   chrome?: { webview?: WebViewBridge }
   webkit?: { messageHandlers?: { scenes?: { postMessage: (message: PlayerMessage) => void } } }
-  OpenfyScenes?: { postMessage: (message: string) => void }
   receiveScene?: (data: HostMessage) => void
   openfyStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 }
 const native = window as MobileWindow
 const host = native.chrome?.webview
+let androidPort: MessagePort | undefined
 export const mobile = location.hash === '#settings' || location.hash === '#stage'
 export const settings = location.search === '?settings' || location.hash === '#settings'
 export function send(message: PlayerMessage) {
   if (!mobile) host?.postMessage(message)
-  else if (native.OpenfyScenes) native.OpenfyScenes.postMessage(JSON.stringify(message))
+  else if (androidPort) androidPort.postMessage(JSON.stringify(message))
   else native.webkit?.messageHandlers?.scenes?.postMessage(message)
 }
 
@@ -160,7 +160,16 @@ export function connect(mount?: () => void) {
         menu.value = false
     }
   }
-  if (mobile) native.receiveScene = receive
+  if (mobile && location.protocol === 'https:') {
+    // Only accept the channel transferred by the Android host to our local origin.
+    window.addEventListener('message', event => {
+      if (androidPort || event.data !== 'openfy-scenes' || !event.ports[0] || location.origin !== 'https://scenes.openfy.invalid') return
+      androidPort = event.ports[0]
+      androidPort.onmessage = e => receive(JSON.parse(e.data))
+      send({ type: 'ready' })
+    })
+    return
+  } else if (mobile) native.receiveScene = receive
   else {
     host?.addEventListener('message', ({ data }) => receive(data))
     mount?.()

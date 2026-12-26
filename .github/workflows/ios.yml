@@ -159,7 +159,8 @@ jobs:
           for (const test of JSON.parse(readFileSync(dir + 'manifest.json', 'utf8'))) {
             for (const item of test.attachments ?? []) {
               if (item.suggestedHumanReadableName?.startsWith('Escenas-iOS')) {
-                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/Escenas-iOS.png')
+                const name = item.suggestedHumanReadableName.startsWith('Escenas-iOS-menu') ? 'Escenas-iOS-menu' : 'Escenas-iOS'
+                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/' + name + '.png')
               }
             }
           }

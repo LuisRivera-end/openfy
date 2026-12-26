@@ -62,10 +62,27 @@ final class SceneSpectrum {
 
     func sample(at position: Double) -> WordPulse {
         guard position.isFinite, let fft else { return .zero }
-        if position < cursor - 0.05 || position > cursor + 0.5 { last = nil }
+        let rewound = position < cursor - 0.05
+        if rewound || position > cursor + 0.5 { last = nil }
         cursor = position
         let end = OSAtomicAdd32Barrier(0, written)
-        var at = OSAtomicAdd32Barrier(0, read)
+        let start = OSAtomicAdd32Barrier(0, read)
+        var at = start
+        // Already decoded samples from before a backward seek can otherwise
+        // block the new timeline. Keep any new run already copied by the tap.
+        if rewound {
+            var previous = Double.infinity
+            var next = start
+            while next != end {
+                let time = times[Int(next) & (Self.slots - 1)]
+                if time < previous { at = next }
+                previous = time
+                next &+= 1
+            }
+            if at == start && start != end && times[Int(start) & (Self.slots - 1)] > position + 0.18 {
+                at = end
+            }
+        }
         var selected: Int?
         while at != end {
             let slot = Int(at) & (Self.slots - 1)
@@ -89,8 +106,7 @@ final class SceneSpectrum {
             }
             last = (times[slot], WordPulse(bass: min(1, 5 * bands.x), mid: min(1, 3 * bands.y), high: min(1, 2 * bands.z)))
         }
-        let prior = OSAtomicAdd32Barrier(0, read)
-        if prior != at { OSAtomicAdd32Barrier(at &- prior, read) }
+        if start != at { OSAtomicAdd32Barrier(at &- start, read) }
         guard let last, abs(position - last.time) < 0.18 else { return .zero }
         return last.sample
     }

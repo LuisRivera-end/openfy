@@ -56,7 +56,7 @@ await build({
     ] }),
   ],
   build: {
-    outDir, target: mobile ? ['safari17', 'chrome100'] : 'es2022', modulePreload: { polyfill: false },
+    outDir, target: mobile ? ['safari17', 'chrome74'] : 'es2022', modulePreload: { polyfill: false },
     ...(mobile && {
       cssCodeSplit: false,
       rolldownOptions: { output: { codeSplitting: false, format: 'iife' } },
