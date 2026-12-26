@@ -1,4 +1,4 @@
-import { nextTick, reactive, ref, shallowReactive, type InjectionKey, type Ref } from 'vue'
+import { computed, nextTick, reactive, ref, shallowReactive, type InjectionKey, type Ref } from 'vue'
 import { translate } from '../shared/utils/locale'
 import type { LocaleId, TranslationParams } from '../shared/types/locale'
 import type { LyricsLine } from '../shared/types/lyrics'
@@ -18,7 +18,7 @@ type HostMessage =
   | { type: 'cover'; id: string; artwork: string | null }
   | { type: 'clock'; position: number; duration: number; playing: boolean; bass: number; mid: number; high: number }
   | { type: 'options'; insets?: [number, number, number, number]; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
-  | { type: 'dismiss' | 'open' }
+  | { type: 'dismiss' | 'open' | 'dispose' }
   | { type: 'setup'; preferences: string }
 
 type PlayerMessage =
@@ -35,19 +35,26 @@ interface WebViewBridge {
   addEventListener(event: 'message', handler: (event: MessageEvent<HostMessage>) => void): void
 }
 
-type MobileWindow = Window & {
+type NativeWindow = Window & {
   chrome?: { webview?: WebViewBridge }
   webkit?: { messageHandlers?: { scenes?: { postMessage: (message: PlayerMessage) => void } } }
   receiveScene?: (data: HostMessage) => void
   openfyStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 }
-const native = window as MobileWindow
+const native = window as NativeWindow
 const host = native.chrome?.webview
 let androidPort: MessagePort | undefined
 export const mobile = location.hash === '#settings' || location.hash === '#stage'
-export const settings = location.search === '?settings' || location.hash === '#settings'
+export const mac = location.hash === '#settings-mac' || location.hash === '#stage-mac'
+export const transport = mobile && location.protocol === 'https:' ? 'android' : mobile || mac ? 'webkit' : 'webview2'
+export const settings = location.hash === '#settings' || location.hash === '#settings-mac'
+  || (transport === 'webview2' && location.search === '?settings')
+export const visible = ref(!mac)
+export const maxFps = computed(() => options.force24 ? 24 : mobile ? 30 : mac ? 60 : undefined)
+let disposed = false
 export function send(message: PlayerMessage) {
-  if (!mobile) host?.postMessage(message)
+  if (disposed) return
+  if (transport === 'webview2') host?.postMessage(message)
   else if (androidPort) androidPort.postMessage(JSON.stringify(message))
   else native.webkit?.messageHandlers?.scenes?.postMessage(message)
 }
@@ -107,10 +114,27 @@ export async function loadArtwork(src: string) {
   return image
 }
 
-export function connect(mount?: () => void) {
-  let initialized = !mobile
+export function connect(mount?: () => void, unmount?: () => void) {
+  let initialized = transport === 'webview2'
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    window.removeEventListener('pagehide', dispose)
+    delete native.receiveScene
+    unmount?.()
+    delete native.openfyStorage
+    player.current = null
+    player.playing = false
+    visible.value = false
+    menu.value = false
+  }
+  if (mac) window.addEventListener('pagehide', dispose, { once: true })
   function receive(data: HostMessage) {
+    if (disposed) return
     switch (data.type) {
+      case 'dispose':
+        if (mac) dispose()
+        break
       case 'setup':
         if (initialized) break
         initialized = true
@@ -149,7 +173,10 @@ export function connect(mount?: () => void) {
         options.force24 = data.force24
         options.motion = data.motion
         options.transparency = data.transparency
-        player.expanded = data.expanded
+        // On Mac expanded means the window is visible. The shared preview
+        // reads player.expanded as "covered by another player".
+        if (mac) visible.value = data.expanded
+        else player.expanded = data.expanded
         break
       case 'clock':
         anchor = performance.now()
@@ -164,7 +191,7 @@ export function connect(mount?: () => void) {
         menu.value = false
     }
   }
-  if (mobile && location.protocol === 'https:') {
+  if (transport === 'android') {
     // Only accept the channel transferred by the Android host to our local origin.
     window.addEventListener('message', event => {
       if (androidPort || event.data !== 'openfy-scenes' || !event.ports[0] || location.origin !== 'https://scenes.openfy.invalid') return
@@ -173,7 +200,7 @@ export function connect(mount?: () => void) {
       send({ type: 'ready' })
     })
     return
-  } else if (mobile) native.receiveScene = receive
+  } else if (transport === 'webkit') native.receiveScene = receive
   else {
     host?.addEventListener('message', ({ data }) => receive(data))
     mount?.()

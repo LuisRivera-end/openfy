@@ -106,3 +106,61 @@ describe('mobile scene studio', () => {
     expect(contract.native.mobile.settings).not.toContain('seek')
   })
 })
+
+describe('Mac scene studio', () => {
+  const profile = contract.native.mac
+  it.each([profile.stageFragment, profile.settingsFragment])('runs %s over WebKit with desktop controls', async hash => {
+    const postMessage = vi.fn()
+    const mount = vi.fn()
+    const unmount = vi.fn()
+    const host = Object.assign(new EventTarget(), {
+      webkit: { messageHandlers: { scenes: { postMessage } } },
+      chrome: { webview: { postMessage: vi.fn() } },
+      receiveScene: (_: object) => {},
+      openfyStorage: undefined as Storage | undefined,
+    })
+    vi.stubGlobal('location', { hash, protocol: 'file:' })
+    vi.stubGlobal('window', host)
+    vi.stubGlobal('document', { documentElement: { style: { setProperty: vi.fn() } } })
+    const bridge = await import('../../scenes-player/bridge')
+    bridge.connect(mount, unmount)
+    const receive = host.receiveScene
+    const settings = hash === '#settings-mac'
+    expect(bridge.settings).toBe(settings)
+    expect(bridge.transport).toBe(profile.transport)
+    expect(bridge.mobile).toBe(false)
+    expect(bridge.visible.value).toBe(false)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'ready' })
+    expect(mount).not.toHaveBeenCalled()
+    receive({ type: 'setup', preferences: '{"openfy-scenes-3d":"on"}' })
+    receive({ type: 'setup', preferences: '{}' })
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(host.openfyStorage?.getItem('openfy-scenes-3d')).toBe('on')
+    const options = { type: 'options', locale: 'es-MX', theme: {}, expanded: true, force24: false }
+    receive(options)
+    expect(bridge.visible.value).toBe(true)
+    expect(bridge.maxFps.value).toBe(profile.maxFps)
+    expect(profile.clockHz).toBe(60)
+    expect(bridge.usePlayerStore().expanded).toBe(false)
+    receive({ type: 'open' })
+    expect(bridge.menu.value).toBe(!settings)
+    receive({ ...options, expanded: false })
+    expect(bridge.visible.value).toBe(false)
+    receive({ ...options, force24: true })
+    expect(bridge.maxFps.value).toBe(24)
+    expect(bridge.visible.value).toBe(true)
+    host.openfyStorage?.setItem('openfy-scenes-3d', 'off')
+    receive({ type: 'track', track: { id: 'last' } })
+    if (settings) host.dispatchEvent(new Event('pagehide'))
+    receive({ type: profile.close })
+    receive(options)
+    await Promise.resolve()
+    expect(unmount).toHaveBeenCalledTimes(1)
+    expect(host.receiveScene).toBeUndefined()
+    expect(host.openfyStorage).toBeUndefined()
+    expect(bridge.usePlayerStore().current).toBeNull()
+    expect(bridge.visible.value).toBe(false)
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(host.chrome.webview.postMessage).not.toHaveBeenCalled()
+  })
+})

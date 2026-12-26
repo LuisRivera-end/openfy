@@ -4,7 +4,7 @@ import BigPictureScenes from '../app/components/BigPictureScenes.vue'
 import ScenesStudio from '../app/components/ScenesStudio.vue'
 import { useAppearanceStore } from '../app/stores/appearance'
 import { SCENE_SWATCHES, type WebSceneName } from '../app/lib/scenes-palette'
-import { menu, mobile, options, send, settings, useI18n, usePlayerStore } from './bridge'
+import { mac, maxFps, menu, mobile, options, send, settings, transport, useI18n, usePlayerStore, visible } from './bridge'
 
 const appearance = useAppearanceStore()
 const player = usePlayerStore()
@@ -35,7 +35,7 @@ function close() {
   picker.value?.focus({ preventScroll: true })
 }
 function keydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || settings) return
+  if (event.defaultPrevented || settings || !visible.value) return
   activity()
   if (event.key === 'Escape') {
     if (menu.value) close()
@@ -47,7 +47,7 @@ function keydown(event: KeyboardEvent) {
 }
 watch(menu, open => send({ type: 'menu', open }))
 onMounted(() => {
-  if (editor.value && !mobile) {
+  if (editor.value && transport === 'webview2') {
     observer = new ResizeObserver(() => send({ type: 'size', height: editor.value!.offsetHeight }))
     observer.observe(editor.value)
   }
@@ -60,13 +60,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="settings" ref="editor" class="scenes-settings-block" :class="{ 'mobile-editor': mobile }">
+  <div v-if="visible && settings" ref="editor" class="scenes-settings-block" :class="{ 'mobile-editor': mobile, 'mac-editor': mac }">
     <ScenesStudio />
   </div>
-  <div v-else class="native-stage big-picture" :data-controls="idle ? 'compact' : 'full'" :class="{ 'is-idle': idle, 'editing-scenes': menu, 'mobile-picture': mobile }"
+  <div v-else-if="visible" class="native-stage big-picture" :data-controls="idle ? 'compact' : 'full'" :class="{ 'is-idle': idle, 'editing-scenes': menu, 'mobile-picture': mobile }"
     @pointermove="activity" @pointerdown="menu = false"
     @click.self="mobile && send({ type: 'tap' })">
-    <BigPictureScenes v-if="track" ref="stage" :key="Number(options.force24)" :max-fps="options.force24 ? 24 : mobile ? 30 : undefined" :track-id="track.id" :lines="track.lines" :artwork="track.artwork"
+    <BigPictureScenes v-if="track" ref="stage" :key="Number(options.force24)" :max-fps="maxFps" :track-id="track.id" :lines="track.lines" :artwork="track.artwork"
       :palette="track.palette" :playing="player.playing" :scene-mode="appearance.bigPictureSceneMode"
       :single-scene="appearance.bigPictureSingleScene" :scene-pool="appearance.bigPictureScenePool"
       :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
