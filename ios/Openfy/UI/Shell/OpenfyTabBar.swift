@@ -218,21 +218,21 @@ struct OpenfyTabBar: View {
         let isSelected = selectedTab == tab
         let foreground = highlighted ? selectedForeground : colors.tabInactiveForeground
         let label = VStack(spacing: showsLabels ? 3 : 0) {
-                Image(systemName: highlighted ? tab.selectedIcon : tab.icon)
-                    .font(.system(size: showsLabels ? 18 : 20, weight: highlighted ? .semibold : .regular))
-                    .imageScale(.medium)
+            Image(systemName: highlighted ? tab.selectedIcon : tab.icon)
+                .font(.system(size: showsLabels ? 18 : 20, weight: highlighted ? .semibold : .regular))
+                .imageScale(.medium)
 
-                if showsLabels {
-                    Text(LocalizedStringKey(tab.title))
-                        .appFont(.caption2.weight(highlighted ? .semibold : .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+            if showsLabels {
+                Text(LocalizedStringKey(tab.title))
+                    .appFont(.caption2.weight(highlighted ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(foreground)
-            .padding(.horizontal, Theme.Spacing.xxs)
-            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, maxHeight: .infinity)
-            .contentShape(Capsule())
+        }
+        .foregroundStyle(foreground)
+        .padding(.horizontal, Theme.Spacing.xxs)
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, maxHeight: .infinity)
+        .contentShape(Capsule())
 
         if isCompact {
             label
