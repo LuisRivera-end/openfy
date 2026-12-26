@@ -38,7 +38,7 @@ enum PlatformActions {
         guard var controller = (view?.window ?? window)?.rootViewController else { return }
         while let next = controller.presentedViewController { controller = next }
         let picker = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        let source = view ?? controller.view
+        let source: UIView? = view ?? controller.view
         picker.popoverPresentationController?.sourceView = source
         if let source { picker.popoverPresentationController?.sourceRect = source.bounds }
         controller.present(picker, animated: true)

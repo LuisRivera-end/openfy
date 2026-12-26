@@ -1,6 +1,8 @@
 import AVFoundation
 import MediaPlayer
+#if os(iOS)
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -30,9 +32,10 @@ final class MotionArtTests: XCTestCase {
                                                          base: url, artist: false, format: .tall))
     }
 
+    #if os(iOS)
     @MainActor
     func testLockScreenUsesSupportedArtworkAndRespectsPreference() throws {
-        guard #available(iOS 26.0, *) else { throw XCTSkip("Requires MediaPlayer on iOS 26") }
+        guard #available(iOS 26.0, macOS 26, *) else { throw XCTSkip("Requires MediaPlayer on iOS 26") }
         let track = Track(videoId: "one", title: "Song", artists: ["A", "B"], album: "Album", artwork: nil, duration: 10)
         let tall = MPNowPlayingInfoProperty3x4AnimatedArtwork
         let square = MPNowPlayingInfoProperty1x1AnimatedArtwork
@@ -170,6 +173,8 @@ final class MotionArtTests: XCTestCase {
         let cancelled = await source.asset(wifi: true)
         XCTAssertNil(cancelled)
     }
+
+    #endif
 
     private actor Provider: MotionProvider {
         private(set) var calls = 0

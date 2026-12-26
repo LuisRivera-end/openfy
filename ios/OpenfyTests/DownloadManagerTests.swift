@@ -354,7 +354,7 @@ final class DownloadManagerTests: XCTestCase {
         // Removing the underlying file and reconciling must mark the row as error,
         // and orphan files without a database row must be deleted.
         try FileManager.default.removeItem(at: finalURL)
-        manager.reconcile()
+        await manager.reconcile().value
 
         let reconciled = try XCTUnwrap(library.download(id: songId))
         XCTAssertEqual(reconciled.downloadState, .error)

@@ -8,8 +8,13 @@ final class SceneStudioTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "scenes-studio-contract", withExtension: "json", subdirectory: "fixtures"))
         let contract = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let native = try XCTUnwrap(contract["native"] as? [String: Any])
+        #if os(macOS)
+        let mobile = try XCTUnwrap(native["mac"] as? [String: Any])
+        XCTAssertEqual((mobile["clockHz"] ?? mobile["maxFps"]) as? Int, SceneStudioContract.clockHz)
+        #else
         let mobile = try XCTUnwrap(native["mobile"] as? [String: Any])
         XCTAssertEqual(native["clockHz"] as? Int, SceneStudioContract.clockHz)
+        #endif
         XCTAssertEqual(mobile["settings"] as? [String], SceneStudioContract.shared)
         XCTAssertEqual(mobile["stage"] as? [String], SceneStudioContract.stage)
         XCTAssertTrue(SceneStudioContract.validPreferences(#"{"openfy-scenes-3d":"on"}"#))
@@ -92,7 +97,8 @@ final class SceneStudioTests: XCTestCase {
         defer { defaults.set(old, forKey: key) }
         let ready = expectation(description: "Local scene studio")
         let loader = YouTubeResourceLoader(catalog: Catalog(runtime: ProviderRuntime()))
-        let player = PlaybackController(loader: loader)
+        let player = PlaybackController(loader: loader, store: PlaybackSessionStore(key: "scene-test-\(UUID())"))
+        defer { player.close() }
         var editorLoaded = false
         let view = SceneStudio(settings: true, startupTimeout: startup,
                                onReady: { editorLoaded = true; ready.fulfill() },
@@ -101,6 +107,11 @@ final class SceneStudioTests: XCTestCase {
                                    if !editorLoaded { ready.fulfill() }
                                })
             .environmentObject(player)
+        #if os(macOS)
+        let host = NSHostingController(rootView: view)
+        let window = MacTestHost.show(host.view)
+        defer { MacTestHost.close(window) }
+        #else
         let host = UIHostingController(rootView: view)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let previous = scene?.keyWindow
@@ -113,9 +124,10 @@ final class SceneStudioTests: XCTestCase {
             previous?.makeKey()
         }
         host.view.layoutIfNeeded()
+        #endif
         await fulfillment(of: [ready], timeout: 80)
         guard editorLoaded else { return }
-        func find(_ view: UIView) -> WKWebView? {
+        func find(_ view: PlatformView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             for child in view.subviews {
                 if let web = find(child) { return web }
@@ -133,7 +145,7 @@ final class SceneStudioTests: XCTestCase {
         XCTAssertTrue(defaults.string(forKey: key)?.contains("spiral-galaxy") == true)
         let image = try await web.takeSnapshot(configuration: nil)
         let attachment = XCTAttachment(image: image)
-        attachment.name = "Escenas-iOS"
+        attachment.name = "Escenas\(SceneStudioContract.suffix)"
         attachment.lifetime = .keepAlways
         add(attachment)
 
@@ -173,9 +185,15 @@ final class SceneStudioTests: XCTestCase {
                                     if !stageLoaded { stageReady.fulfill() }
                                 })
             .environmentObject(player)
+        #if os(macOS)
+        let stageHost = NSHostingController(rootView: stage)
+        window.contentView = stageHost.view
+        stageHost.view.layoutSubtreeIfNeeded()
+        #else
         let stageHost = UIHostingController(rootView: stage)
         window.rootViewController = stageHost
         stageHost.view.layoutIfNeeded()
+        #endif
         await fulfillment(of: [stageReady], timeout: 80)
         guard stageLoaded else { return }
         let live = try XCTUnwrap(find(stageHost.view))
@@ -187,7 +205,7 @@ final class SceneStudioTests: XCTestCase {
         XCTAssertGreaterThan(height as? Int ?? 0, 150)
         let menuImage = try await live.takeSnapshot(configuration: nil)
         let menuCapture = XCTAttachment(image: menuImage)
-        menuCapture.name = "Escenas-iOS-menu"
+        menuCapture.name = "Escenas\(SceneStudioContract.suffix)-menu"
         menuCapture.lifetime = .keepAlways
         add(menuCapture)
         for id in ["studio-tab-style", "popover-layout-center", "popover-layout-cinema"] {
@@ -195,7 +213,11 @@ final class SceneStudioTests: XCTestCase {
             let width = try await live.evaluateJavaScript("document.querySelector('.scenes-stack').clientWidth")
             XCTAssertGreaterThan(width as? Int ?? 0, 100)
         }
+        #if os(macOS)
+        _ = try await live.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}))")
+        #else
         _ = try await live.evaluateJavaScript("document.querySelector('.mobile-close').click()")
+        #endif
         await fulfillment(of: [dismissed], timeout: 5)
     }
 }

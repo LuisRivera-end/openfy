@@ -93,6 +93,7 @@ struct SceneStudio: PlatformViewRepresentable {
         private var failed = false
         private var timeout: Task<Void, Never>?
         private var cover: Task<Void, Never>?
+        private var lyrics: Task<Void, Never>?
         private var clock: Task<Void, Never>?
         private var sendingClock = false
         private var lastClock: [String: AnyHashable]?
@@ -131,6 +132,7 @@ struct SceneStudio: PlatformViewRepresentable {
             timeout?.cancel()
             clock?.cancel()
             cover?.cancel()
+            lyrics?.cancel()
             if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
             web = nil
         }
@@ -140,6 +142,9 @@ struct SceneStudio: PlatformViewRepresentable {
             failed = true
             timeout?.cancel()
             clock?.cancel()
+            cover?.cancel()
+            lyrics?.cancel()
+            if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
             host.onFailure()
         }
 
@@ -206,10 +211,15 @@ struct SceneStudio: PlatformViewRepresentable {
             guard loaded, !failed else { return }
             let locale = AppearancePreferences.locale(host.language, system: .autoupdatingCurrent)
             let effects = host.effects && !host.reduced
+            #if os(macOS)
+            let expanded = host.phase == .active
+            #else
+            let expanded = host.phase != .active
+            #endif
             let options: [String: AnyHashable] = [
                 "type": "options", "locale": locale.language.languageCode?.identifier == "en" ? "en-US" : "es-MX",
                 "idle": host.idle, "effects": effects, "motion": host.motion && !host.reduced,
-                "transparency": host.opaque ? "off" : "default", "expanded": host.phase != .active, "force24": false,
+                "transparency": host.opaque ? "off" : "default", "expanded": expanded, "force24": false,
                 "insets": [Double(host.insets.top), Double(host.insets.trailing), Double(host.insets.bottom), Double(host.insets.leading)]
             ]
             if options != lastOptions {
@@ -259,18 +269,32 @@ struct SceneStudio: PlatformViewRepresentable {
             post(stamp, tick: true)
         }
 
+        private nonisolated static func encode(_ lines: [LyricsLine]) async -> Any? {
+            guard !Task.isCancelled, let data = try? JSONEncoder().encode(lines), !Task.isCancelled else { return nil }
+            return try? JSONSerialization.jsonObject(with: data)
+        }
+
         private func sendSong(_ song: Song) {
             let track = song.track
             let changed = lastTrack?.track?.songId != track?.songId || lastTrack?.track?.artwork != track?.artwork
             lastTrack = song
             if changed { cover?.cancel(); artwork = nil }
             let id = track?.songId ?? ""
-            var info: [String: Any] = ["id": id, "title": track?.title ?? "", "artist": track?.artistLine ?? "",
+            let info: [String: Any] = ["id": id, "title": track?.title ?? "", "artist": track?.artistLine ?? "",
                 "favorite": song.favorite, "artwork": artwork as Any? ?? NSNull(), "palette": [String](), "lines": NSNull()]
-            if let lines = song.lines, let data = try? JSONEncoder().encode(lines) {
-                info["lines"] = try? JSONSerialization.jsonObject(with: data)
+            lyrics?.cancel()
+            if let lines = song.lines, !lines.isEmpty {
+                lyrics = Task { @MainActor [weak self] in
+                    let encoded = await Self.encode(lines)
+                    guard let self, !Task.isCancelled, self.lastTrack == song else { return }
+                    var payload = info
+                    if let encoded { payload["lines"] = encoded }
+                    payload["artwork"] = self.artwork as Any? ?? NSNull()
+                    self.post(["type": "track", "track": payload])
+                }
+            } else {
+                post(["type": "track", "track": info])
             }
-            post(["type": "track", "track": info])
             guard changed, let source = track?.artwork else { return }
             cover = Task { @MainActor [weak self] in
                 guard let image = await ScenesTintCache.shared.image(source: source), !Task.isCancelled else { return }

@@ -367,6 +367,7 @@ final class MusicVideoRenderer: ObservableObject {
         deck.pause()
         deck.currentItem?.cancelPendingSeeks()
         deck.replaceCurrentItem(with: nil)
+        loader?.close()
         loader = nil
         seeking = false
         updateAfterSeek = false
@@ -386,14 +387,15 @@ final class MusicVideoRenderer: ObservableObject {
     }
 
     private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
-        -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        throws -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        guard let url = YouTubeResourceLoader.url(for: id) else { throw AudioStreamError.resolveFailed }
         let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
         let loader = YouTubeResourceLoader { _ in
             YouTubeAudioStream(videoId: id, resolve: { _, expired in
                 try await catalog.resolveVideo(id, cellular: low, renew: expired || renew)
             }, videoChunks: { url, range in try transport.chunks(url, range: range) })
         }
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
+        let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return (AVPlayerItem(asset: asset), loader)
     }
@@ -425,7 +427,7 @@ final class MusicVideoRenderer: ObservableObject {
                 if let clipURL {
                     item = AVPlayerItem(url: clipURL)
                 } else {
-                    let remote = remoteItem(id: id, catalog: catalog, cellular: cellular,
+                    let remote = try remoteItem(id: id, catalog: catalog, cellular: cellular,
                                             low: cellular || attempt > 0, renew: attempt > 0)
                     loader = remote.loader
                     item = remote.item
@@ -437,6 +439,7 @@ final class MusicVideoRenderer: ObservableObject {
                 var alternate: (layer: AVPlayerLayer, loader: YouTubeResourceLoader)?
                 @MainActor func discardAlternate() {
                     alternate?.layer.player?.replaceCurrentItem(with: nil)
+                    alternate?.loader.close()
                     alternate?.layer.removeFromSuperlayer()
                     alternate = nil
                 }
@@ -460,7 +463,7 @@ final class MusicVideoRenderer: ObservableObject {
                        MusicVideoSync.shouldRaceVideo(waiting: playback.waitingForVideo,
                            ready: layer.isReadyForDisplay, elapsed: began.duration(to: .now)) {
                         attemptedAlternate = true
-                        let low = remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
+                        let low = try remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
                         low.item.preferredForwardBufferDuration = 2
                         let player = AVPlayer(playerItem: low.item)
                         player.volume = deck.volume

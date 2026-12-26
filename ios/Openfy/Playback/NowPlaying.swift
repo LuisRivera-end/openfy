@@ -212,7 +212,7 @@ final class NowPlaying {
         let token = command.addTarget { [weak self] event in
             guard self != nil else { return .commandFailed }
             Task { @MainActor [weak self] in
-                guard self != nil else { return }
+                guard self?.targets.isEmpty == false else { return }
                 _ = handler(event)
             }
             return .success
@@ -225,7 +225,7 @@ final class NowPlaying {
         targets.removeAll()
     }
 
-    func close() {
+    func disconnect() {
         removeTargets()
         favorites?.cancel()
         artworkTask?.cancel()
@@ -241,6 +241,10 @@ final class NowPlaying {
         motion?.cancel()
         motion = nil
         #endif
+    }
+
+    func close() {
+        disconnect()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
     }

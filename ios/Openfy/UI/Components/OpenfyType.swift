@@ -260,7 +260,15 @@ enum OpenfyType {
         return .system(spec.textStyle, design: .default, weight: spec.weight.swiftUIWeight)
     }
 
-#if canImport(UIKit)
+#if os(macOS)
+    static func uiFont(weight: OpenfyFontWeight, size: CGFloat, scaled: Bool = true,
+                       isFontAvailable: (String) -> Bool = OpenfyType.isFontRegistered) -> PlatformFont {
+        if isFontAvailable(weight.postScriptName), let face = PlatformFont(name: weight.postScriptName, size: size) {
+            return face
+        }
+        return .systemFont(ofSize: size, weight: weight.uiKitWeight)
+    }
+#else
     /// Resolves a `UIFont` for `role` under `style`, scaling with `UIFontMetrics` when `scaled` is `true`.
     static func uiFont(
         for role: OpenfyTextRole,

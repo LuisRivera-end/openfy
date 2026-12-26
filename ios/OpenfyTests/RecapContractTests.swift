@@ -173,6 +173,11 @@ final class RecapContractTests: XCTestCase {
             },
             onFailure: { XCTFail($0) }
         )
+        #if os(macOS)
+        let host = NSHostingController(rootView: player)
+        let window = MacTestHost.show(host.view)
+        defer { MacTestHost.close(window) }
+        #else
         let host = UIHostingController(rootView: player)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let previousWindow = scene?.keyWindow
@@ -186,9 +191,10 @@ final class RecapContractTests: XCTestCase {
             previousWindow?.makeKey()
         }
         host.view.layoutIfNeeded()
+        #endif
         await fulfillment(of: [firstSlide], timeout: 45)
         guard announced else { return }
-        func findWebView(_ view: UIView) -> WKWebView? {
+        func findWebView(_ view: PlatformView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             for child in view.subviews {
                 if let web = findWebView(child) { return web }
@@ -211,7 +217,7 @@ final class RecapContractTests: XCTestCase {
         let clips = try controller.soundtrack.take(requestId: "42-0")
         XCTAssertEqual(clips.first?.data, Data([7, 11, 13]))
         XCTAssertEqual(clips.first?.milliseconds, 5000)
-        let png = try XCTUnwrap(UIImage(data: image))
+        let png = try XCTUnwrap(PlatformImage(data: image))
         XCTAssertEqual(png.size, CGSize(width: 1080, height: 1920))
 
         // The last chunk is delivered before WebKit processes the native shareResult.

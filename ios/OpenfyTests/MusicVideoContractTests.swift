@@ -1,5 +1,9 @@
 import AVFoundation
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -98,10 +102,19 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(playback.videoClock(for: clip.videoId)?.position, 2)
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ScreenshotVideo", withExtension: "mp4"))
         let renderer = MusicVideoRenderer(localClip: url)
+        #if os(macOS)
+        let surface = NSView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        surface.wantsLayer = true
+        renderer.layer.frame = surface.bounds
+        surface.layer?.addSublayer(renderer.layer)
+        let window = MacTestHost.show(surface, size: surface.bounds.size)
+        defer { MacTestHost.close(window) }
+        #else
         let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
         renderer.layer.frame = surface.bounds
         surface.layer.addSublayer(renderer.layer)
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(surface)
+        #endif
         let task = Task { await renderer.run(id: clip.videoId, cellular: false, video: video, playback: playback) }
         defer {
             task.cancel()
@@ -132,7 +145,8 @@ final class MusicVideoContractTests: XCTestCase {
         playback.seek(to: 9)
         XCTAssertEqual(playback.songPosition, 6, accuracy: 0.001)
         playback.save(force: true)
-        let saved = try XCTUnwrap(store.load())
+        let persisted = await store.restore()
+        let saved = try XCTUnwrap(persisted)
         XCTAssertEqual(saved.position, 6, accuracy: 0.001)
         XCTAssertEqual(saved.queueEntryKeys, ["a", "b"])
         XCTAssertEqual(saved.queueContext, "Álbum")
@@ -587,10 +601,19 @@ extension MusicVideoContractTests {
         let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults), musicVideo: video)
         let renderer = MusicVideoRenderer(localClip: url)
         let picture = try XCTUnwrap(renderer.layer.player)
+        #if os(macOS)
+        let surface = NSView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        surface.wantsLayer = true
+        renderer.layer.frame = surface.bounds
+        surface.layer?.addSublayer(renderer.layer)
+        let window = MacTestHost.show(surface, size: surface.bounds.size)
+        defer { MacTestHost.close(window) }
+        #else
         let surface = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
         renderer.layer.frame = surface.bounds
         surface.layer.addSublayer(renderer.layer)
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(surface)
+        #endif
         let song = YouTubeSong(videoId: id, title: "Timing", artists: ["Openfy"], duration: local ? 10 : 240, videoType: "OMV")
         var result: [String: Any] = ["id": id, "local": local]
         var drift: [Int] = []

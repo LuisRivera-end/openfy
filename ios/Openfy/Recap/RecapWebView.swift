@@ -15,15 +15,19 @@ final class RecapWebController: ObservableObject {
     private var isPlayerReady = false
     private var pendingMessages: [RecapHostToPlayerMessage] = []
 
+    private var delivery: Task<Void, Never>?
+
     fileprivate func attach(_ webView: WKWebView) {
+        if let previous = self.webView, previous !== webView { detach(previous) }
         self.webView = webView
     }
 
     fileprivate func detach(_ webView: WKWebView) {
-        if self.webView === webView {
-            self.webView = nil
-            soundtrack.reset()
-        }
+        guard self.webView === webView else { return }
+        delivery?.cancel()
+        delivery = nil
+        self.webView = nil
+        soundtrack.reset()
         isPlayerReady = false
         pendingMessages.removeAll()
     }
@@ -34,12 +38,9 @@ final class RecapWebController: ObservableObject {
     }
 
     func send(_ message: RecapHostToPlayerMessage) {
-        guard isPlayerReady, webView != nil else {
-            if pendingMessages.count >= 64 { pendingMessages.removeFirst() }
-            pendingMessages.append(message)
-            return
-        }
-        evaluateHostMessage(message)
+        if pendingMessages.count >= 64 { pendingMessages.removeFirst() }
+        pendingMessages.append(message)
+        flushPending()
     }
 
     func sendCommand(_ command: RecapCommand) {
@@ -56,21 +57,21 @@ final class RecapWebController: ObservableObject {
     }
 
     private func flushPending() {
-        guard webView != nil, !pendingMessages.isEmpty else { return }
-        let queued = pendingMessages
-        pendingMessages.removeAll()
-        for message in queued {
-            evaluateHostMessage(message)
+        guard isPlayerReady, let webView, delivery == nil, !pendingMessages.isEmpty else { return }
+        let message = pendingMessages.removeFirst()
+        delivery = Task { @MainActor [weak self, weak webView] in
+            let script = await Self.script(for: message)
+            guard !Task.isCancelled, let self, let webView, self.webView === webView else { return }
+            if let script { _ = try? await webView.evaluateJavaScript(script) }
+            guard !Task.isCancelled, self.webView === webView else { return }
+            self.delivery = nil
+            self.flushPending()
         }
     }
 
-    private func evaluateHostMessage(_ message: RecapHostToPlayerMessage) {
-        guard let webView,
-              let json = try? RecapBridge.encodeForJavaScript(message) else {
-            return
-        }
-        let script = "window.__OPENFY_RECAP__ && window.__OPENFY_RECAP__.receive(\(json));"
-        webView.evaluateJavaScript(script, completionHandler: nil)
+    private nonisolated static func script(for message: RecapHostToPlayerMessage) async -> String? {
+        guard let json = try? RecapBridge.encodeForJavaScript(message) else { return nil }
+        return "window.__OPENFY_RECAP__ && window.__OPENFY_RECAP__.receive(\(json));"
     }
 }
 
@@ -118,6 +119,7 @@ struct RecapWebView: PlatformViewRepresentable {
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
+        coordinator.schemeHandler = schemeHandler
         schemeHandler.exportAudio = exportAudio
         schemeHandler.soundtrack = controller.soundtrack
         let configuration = WKWebViewConfiguration()
@@ -191,6 +193,8 @@ struct RecapWebView: PlatformViewRepresentable {
 
     static func dismantlePlatformView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.startup?.cancel()
+        coordinator.schemeHandler?.close()
+        coordinator.schemeHandler = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
@@ -210,6 +214,7 @@ struct RecapWebView: PlatformViewRepresentable {
         var hasReceivedReady = false
         var currentSlideIndex = 0
         var startup: Task<Void, Never>?
+        weak var schemeHandler: RecapSchemeHandler?
 
         func loadPlayer(in webView: WKWebView) {
             startup?.cancel()

@@ -14,6 +14,7 @@ final class PlaybackClock {
     var duration: Double = 0
     var mixScene: MixSceneSnapshot?
     var isTransitionActive = false
+    var queueRevision = 0
     var queue: [Track] = []
     var index = 0
     var queueEntryKeys: [String] = []
@@ -128,8 +129,13 @@ struct PlaybackSessionStore {
     private static let writer = DispatchQueue(label: "app.openfy.queue-persistence", qos: .utility)
     // Explicitly seeded queues (including screenshot fixtures) are already
     // decoded. Cold launches read the persisted queue on the serial writer.
-    private final class Seed {
-        var session: PlaybackSession?
+    private final class Seed: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: PlaybackSession?
+        var session: PlaybackSession? {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
     }
     private let seed = Seed()
     var initial: PlaybackSession? { seed.session }
@@ -139,10 +145,6 @@ struct PlaybackSessionStore {
     init(defaults: UserDefaults = .standard, key: String = "openfy.playback.session.v1") {
         self.defaults = defaults
         self.key = key
-    }
-
-    func load() -> PlaybackSession? {
-        Self.writer.sync { readSession() }
     }
 
     func restore() async -> PlaybackSession? {
@@ -191,12 +193,12 @@ final class PlaybackController: ObservableObject {
         case failed(String)
     }
 
-    private(set) var queueRevision = 0
+    var queueRevision: Int { clock.queueRevision }
     private(set) var queue: [Track] {
         get { clock.queue }
         set {
             MixStallTrace.shared.event("set.queue")
-            queueRevision &+= 1
+            clock.queueRevision &+= 1
             clock.queue = newValue
             currentChanged()
         }
@@ -206,7 +208,7 @@ final class PlaybackController: ObservableObject {
         set {
             guard clock.index != newValue else { return }
             MixStallTrace.shared.event("set.index")
-            queueRevision &+= 1
+            clock.queueRevision &+= 1
             clock.index = newValue
             currentChanged()
         }
@@ -277,7 +279,7 @@ final class PlaybackController: ObservableObject {
         get { clock.shuffleMode }
         set {
             guard clock.shuffleMode != newValue else { return }
-            queueRevision &+= 1
+            clock.queueRevision &+= 1
             update(\.shuffleMode, newValue, "shuffleMode")
             queueChanges.send()
         }
@@ -290,7 +292,7 @@ final class PlaybackController: ObservableObject {
         get { clock.repeatMode }
         set {
             guard clock.repeatMode != newValue else { return }
-            queueRevision &+= 1
+            clock.queueRevision &+= 1
             update(\.repeatMode, newValue, "repeatMode")
             queueChanges.send()
         }
@@ -518,6 +520,9 @@ final class PlaybackController: ObservableObject {
     private var requestedAt: Double?
     private var upcomingFile: AVURLAsset?
     private var upcomingFileTask: Task<Void, Never>?
+    private var upcomingVideoTask: Task<Void, Never>?
+    private var analysisWarmTask: Task<Void, Never>?
+    private var lengthTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     private var activeItemObservation: NSKeyValueObservation?
     private var standbyItemObservation: NSKeyValueObservation?
@@ -744,8 +749,12 @@ final class PlaybackController: ObservableObject {
         clearTimer()
         shuffleTask?.cancel()
         upcomingFileTask?.cancel()
-        analysisScheduler.cancelAll()
-        analysisScheduler.onAnalysisReady = nil
+        upcomingVideoTask?.cancel()
+        analysisWarmTask?.cancel()
+        for task in lengthTasks.values { task.cancel() }
+        lengthTasks.removeAll()
+        analysisScheduler.close()
+        handoffFile = nil
         musicVideo?.close()
         indexedOrigin?.stop()
         indexedOrigin = nil
@@ -766,12 +775,48 @@ final class PlaybackController: ObservableObject {
         clearDeck(deckB)
         audioSession.onEvent = nil
         audioSession.deactivate()
+        loader.close()
         nowPlaying.close()
         MixStallTrace.shared.stop()
     }
 
     deinit {
+        restoreTask?.cancel()
+        upcomingFileTask?.cancel()
+        upcomingVideoTask?.cancel()
+        analysisWarmTask?.cancel()
+        for task in lengthTasks.values { task.cancel() }
+        lengthTasks.removeAll()
+        recoveryTask?.cancel()
+        confirmTask?.cancel()
+        shuffleTask?.cancel()
+        transitionTask?.cancel()
+        preparationTask?.cancel()
+        handoffTask?.cancel()
+        tempoTask?.cancel()
+        playTask?.cancel()
         sleepTask?.cancel()
+        #if os(macOS)
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        #endif
+        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
+        if let fadingOutEndObserver { NotificationCenter.default.removeObserver(fadingOutEndObserver) }
+        if !closed {
+            let route = audioSession
+            let remote = nowPlaying
+            let players = [deckA, deckB]
+            let resourceLoader = loader
+            Task { @MainActor in
+                route.deactivate()
+                remote.disconnect()
+                resourceLoader.close()
+                for player in players {
+                    player.pause()
+                    AudioEffects.shared.detach(player.currentItem)
+                    player.replaceCurrentItem(with: nil)
+                }
+            }
+        }
         indexedOrigin?.stop()
         if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
         if let timeObserverA { deckA.removeTimeObserver(timeObserverA) }
@@ -914,7 +959,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func commitHandoff(position seconds: Double, playing: Bool) async throws {
-        guard let pending = pendingHandoff, pending.ready else { throw URLError(.resourceUnavailable) }
+        guard !closed, let pending = pendingHandoff, pending.ready else { throw URLError(.resourceUnavailable) }
         let offer = pending.offer
         let deck = standbyDeck
         let item = pending.item
@@ -1113,6 +1158,7 @@ final class PlaybackController: ObservableObject {
         queue = keptTracks
         queueEntryKeys = keptKeys
         manualKeys.subtract(removedKeys)
+        addedKeys.subtract(removedKeys)
         originalOrder.removeAll { removedKeys.contains($0) }
         if queue.isEmpty {
             cancelPreloadOnly()
@@ -1265,7 +1311,7 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         recognitionRevision &+= 1
-        guard current != nil else { return }
+        guard !closed, current != nil else { return }
         if activeTransition != nil { return }
         if needsItem, let counterpart {
             loadRecording(counterpart, autoplay: true)
@@ -1552,12 +1598,16 @@ final class PlaybackController: ObservableObject {
         }
         if track.isLocal, track.songId.hasPrefix("portable:") {
             let hash = String(track.songId.dropFirst("portable:".count))
-            guard hash.utf8.count == 64, hash.allSatisfy(\.isHexDigit), let url = handoffFile?(hash) else { return nil }
+            guard hash.utf8.count == 64, hash.allSatisfy(\.isHexDigit), let url = handoffFile?(hash), url.isFileURL else { return nil }
             return AVURLAsset(url: url)
         }
-        guard !track.isLocal, !track.videoId.isEmpty else { return nil }
+        return streamAsset(for: track)
+    }
+
+    private func streamAsset(for track: Track) -> AVURLAsset? {
+        guard !track.isLocal, let url = YouTubeResourceLoader.url(for: track.videoId) else { return nil }
         loader.beginPlayback(for: track.videoId)
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
+        let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return asset
     }
@@ -1588,7 +1638,10 @@ final class PlaybackController: ObservableObject {
         let catalog = track.playbackEndSeconds
         guard catalog == nil || url.isFileURL else { return }
         let stream = url.isFileURL || track.isLocal || track.videoId.isEmpty ? nil : loader.stream(for: track.videoId)
-        Task(priority: .utility) { [weak self, weak item] in
+        let key = ObjectIdentifier(item)
+        lengthTasks[key]?.cancel()
+        lengthTasks[key] = Task(priority: .utility) { [weak self, weak item] in
+            defer { if !Task.isCancelled { self?.lengthTasks[key] = nil } }
             let measured: Double?
             if let stream {
                 var start = Data()
@@ -1599,7 +1652,7 @@ final class PlaybackController: ObservableObject {
             } else {
                 measured = nil
             }
-            guard let self, let item, let measured else { return }
+            guard !Task.isCancelled, let self, !self.closed, let item, let measured else { return }
             self.library?.correctLength(songId: track.songId, seconds: measured)
             guard catalog == nil || SongLength.isDoubled(catalog, known: measured) else { return }
             self.indexedLengths[track.songId] = measured
@@ -1676,7 +1729,7 @@ final class PlaybackController: ObservableObject {
         }
 
         guard let asset = makeAsset(for: track) else {
-            AudioEffects.shared.detach(activeDeck.currentItem)
+            detachEffects(from: activeDeck)
             activeDeck.replaceCurrentItem(with: nil)
             fail(track, reason: track.isLocal ? .unavailable : .unknown)
             save(force: true)
@@ -1687,7 +1740,7 @@ final class PlaybackController: ObservableObject {
             // Resolve off the UI thread. A pause or new selection cancels the pending item.
             needsItem = true
             activeItemObservation = nil
-            AudioEffects.shared.detach(activeDeck.currentItem)
+            detachEffects(from: activeDeck)
             activeDeck.replaceCurrentItem(with: nil)
             status = .loading
             audioSession.activate()
@@ -1748,7 +1801,10 @@ final class PlaybackController: ObservableObject {
                 if failed {
                     // Only fall back for a local format/transport failure before playback.
                     // Never re-resolve a denial or replay an already advancing track.
-                    if let fallback, let origin = self.indexedOrigin, !origin.upstreamFailed,
+                    if asset.url.isFileURL, !track.isLocal, !ready,
+                       let stream = self.streamAsset(for: track) {
+                        self.install(stream, track: track, autoplay: self.isPlaying)
+                    } else if let fallback, let origin = self.indexedOrigin, !origin.upstreamFailed,
                        item.currentTime().seconds <= 0 {
                         origin.stop()
                         self.indexedOrigin = nil
@@ -1773,7 +1829,7 @@ final class PlaybackController: ObservableObject {
         }
 
         activeDeck.automaticallyWaitsToMinimizeStalling = true
-        AudioEffects.shared.detach(activeDeck.currentItem)
+        detachEffects(from: activeDeck)
         activeDeck.replaceCurrentItem(with: item)
         if position > 0 {
             activeDeck.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -1928,12 +1984,15 @@ final class PlaybackController: ObservableObject {
     // MARK: - Dual-deck Preload, Crossfade & AutoMix
 
     private func scheduleUpcomingAnalysis() {
+        guard !closed else { return }
+        upcomingVideoTask?.cancel()
+        analysisWarmTask?.cancel()
         let upcoming = nextIndex.flatMap { upcomingEntry($0)?.track }
         nowPlaying.prefetchArtwork(upcoming?.artwork)
         if let musicVideo, musicVideo.isEnabled {
             prepareUpcomingFile(nil)
             analysisScheduler.cancelAll()
-            if let upcoming { Task { await musicVideo.resolve(upcoming) } }
+            if let upcoming { upcomingVideoTask = Task { await musicVideo.resolve(upcoming) } }
             return
         }
         prepareUpcomingFile(upcoming.flatMap { localAudioURL(for: $0) })
@@ -1957,8 +2016,9 @@ final class PlaybackController: ObservableObject {
         for id in idsToWarm { transitionMetadata[id] = transitionInput(id) }
 
         let store = mixStore
-        Task { [weak self] in
+        analysisWarmTask = Task { [weak self] in
             _ = await store.loadAnalyses(songIds: idsToWarm, videoIdsBySongId: videoIds)
+            guard !Task.isCancelled, self?.current == currentTrack else { return }
             self?.monitorTransition()
         }
 
@@ -2469,11 +2529,17 @@ final class PlaybackController: ObservableObject {
         cancelPreloadOnly()
     }
 
+    private func detachEffects(from deck: AVPlayer) {
+        guard let item = deck.currentItem else { return }
+        lengthTasks.removeValue(forKey: ObjectIdentifier(item))?.cancel()
+        AudioEffects.shared.detach(item)
+    }
+
     private func clearDeck(_ deck: AVPlayer) {
         let trace = MixStallTrace.shared
         trace.measure("clear.prerolls") { deck.cancelPendingPrerolls() }
         trace.measure("clear.pause") { deck.pause() }
-        AudioEffects.shared.detach(deck.currentItem)
+        detachEffects(from: deck)
         trace.measure("clear.replaceItem") { deck.replaceCurrentItem(with: nil) }
         setGain(1.0, on: deck)
         deck.defaultRate = 1.0
@@ -2639,7 +2705,8 @@ final class PlaybackController: ObservableObject {
         let monotonicMs = Self.monotonicMs()
         lastSampleMonotonicMs = monotonicMs
 
-        let posMs = max(0, Int64((position * 1000).rounded()))
+        guard position.isFinite, position >= 0, position < Double(Int64.max) / 1000 else { return }
+        let posMs = Int64((position * 1000).rounded())
         let durMs = max(0, Int64((duration * 1000).rounded()))
         let previousDays = listeningClock.days
         let counted = listeningClock.sample(

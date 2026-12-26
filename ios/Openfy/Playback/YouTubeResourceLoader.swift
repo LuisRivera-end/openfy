@@ -378,11 +378,14 @@ final class YouTubeAudioStream: @unchecked Sendable {
 final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "openfy-yt"
 
-    static func url(for videoId: String) -> URL {
+    static func url(for videoId: String) -> URL? {
+        guard !videoId.isEmpty, videoId.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }) else { return nil }
         var components = URLComponents()
         components.scheme = scheme
         components.host = videoId
-        return components.url!
+        return components.url
     }
 
     let queue = DispatchQueue(label: "app.openfy.resource-loader")
@@ -390,6 +393,16 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     private let lock = NSLock()
     private var streams: [String: YouTubeAudioStream] = [:]
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    func close() {
+        let pending = lock.withLock {
+            let pending = Array(tasks.values)
+            tasks.removeAll()
+            streams.removeAll()
+            return pending
+        }
+        for task in pending { task.cancel() }
+    }
 
     init(makeStream: @escaping (String) -> YouTubeAudioStream) {
         self.makeStream = makeStream

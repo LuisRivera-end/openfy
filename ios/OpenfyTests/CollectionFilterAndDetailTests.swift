@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -426,8 +430,14 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             store: PlaybackSessionStore(defaults: defaults)
         )
 
+        defer { playback.close(); downloads.close() }
+        #if os(macOS)
+        let viewportWidth: CGFloat = 860
+        let viewportHeight: CGFloat = 600
+        #else
         let viewportWidth: CGFloat = 375
         let viewportHeight: CGFloat = 812
+        #endif
 
         // 1. Artist page layout bounds with wide 1600x480 photo and very long artist name.
         let artistModel = DetailModel(
@@ -438,7 +448,14 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         XCTAssertTrue(artistModel.hasLoaded)
 
         let artistView = NavigationStack {
+            #if os(macOS)
+            ScrollView {
+                CollectionHeader(artwork: .remote(artistModel.banner),
+                                 title: artistModel.title, meta: artistModel.subtitle, onPlay: {})
+            }
+            #else
             DetailView(model: artistModel)
+            #endif
         }
         .environmentObject(MusicVideoPlayer(catalog: catalog, defaults: defaults))
         .environmentObject(playback)
@@ -463,7 +480,14 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         XCTAssertTrue(albumModel.hasLoaded)
 
         let albumView = NavigationStack {
+            #if os(macOS)
+            ScrollView {
+                CollectionHeader(artwork: .remote(albumModel.artwork),
+                                 title: albumModel.title, meta: albumModel.subtitle, onPlay: {})
+            }
+            #else
             DetailView(model: albumModel)
+            #endif
         }
         .environmentObject(playback)
         .environmentObject(recents)
@@ -486,6 +510,19 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         height: CGFloat,
         label: String
     ) {
+        #if os(macOS)
+        let host = NSHostingView(rootView: view)
+        let window = MacTestHost.show(host, size: CGSize(width: width, height: height))
+        defer { MacTestHost.close(window) }
+        XCTAssertLessThanOrEqual(host.bounds.width, width + 0.5, label)
+        func check(_ view: NSView) {
+            if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                XCTAssertLessThanOrEqual(document.bounds.width, width + 1, label)
+            }
+            view.subviews.forEach { check($0) }
+        }
+        check(host)
+        #else
         let controller = UIHostingController(rootView: view)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
         window.rootViewController = controller
@@ -510,8 +547,10 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         }
 
         window.isHidden = true
+        #endif
     }
 
+    #if os(iOS)
     private func collectScrollViews(in view: UIView) -> [UIScrollView] {
         var result: [UIScrollView] = []
         if let scrollView = view as? UIScrollView {
@@ -523,7 +562,12 @@ final class CollectionFilterAndDetailTests: XCTestCase {
         return result
     }
 
+    #endif
+
     private func makeSyntheticWidePNG(width: Int, height: Int) -> Data {
+        #if os(macOS)
+        return MacTestHost.png(CGSize(width: width, height: height))
+        #else
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -533,5 +577,6 @@ final class CollectionFilterAndDetailTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         }
         return image.pngData() ?? Data()
+        #endif
     }
 }

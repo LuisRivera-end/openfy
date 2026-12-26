@@ -27,11 +27,10 @@ final class OpenfyTypeTests: XCTestCase {
         )
     }
 
-#if canImport(UIKit)
     func testAllFourRegisteredInterFontsResolve() {
         XCTAssertTrue(
             OpenfyType.areAllInterFontsRegistered(),
-            "All four Inter cuts must be registered in UIAppFonts"
+            "All four Inter cuts must be registered in the app bundle"
         )
 
         for weight in OpenfyFontWeight.allCases {
@@ -91,7 +90,6 @@ final class OpenfyTypeTests: XCTestCase {
             _ = OpenfyType.font(role, style: .classic, isFontAvailable: { _ in false })
         }
     }
-#endif
 
     func testTypographyScaleMatchesAndroidThemeSpec() {
         let standardExpectations: [(OpenfyTextRole, CGFloat, OpenfyFontWeight, CGFloat)] = [

@@ -339,9 +339,9 @@ final class RecapAudioPlayer {
             return nil
         }()
 
-        guard let videoId else { return nil }
+        guard let videoId, let url = YouTubeResourceLoader.url(for: videoId) else { return nil }
         let loader = ensureRemoteLoader()
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: videoId))
+        let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return asset
     }

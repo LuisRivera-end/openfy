@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -14,8 +18,12 @@ final class PlaybackReadinessTests: XCTestCase {
                         size: size, isPlaying: playing, isLoading: loading, action: {}
                     )
                     .environment(\.openfyColors, colors)
+                    #if os(macOS)
+                    let measured = NSHostingView(rootView: button).fittingSize
+                    #else
                     let measured = UIHostingController(rootView: button)
                         .sizeThatFits(in: CGSize(width: 390, height: 844))
+                    #endif
                     XCTAssertEqual(measured, CGSize(width: size, height: size),
                                    "\(style), playing=\(playing), loading=\(loading)")
                 }
@@ -23,7 +31,7 @@ final class PlaybackReadinessTests: XCTestCase {
         }
     }
 
-    func testRapidSkipsPersistInOrderAndClearingWins() throws {
+    func testRapidSkipsPersistInOrderAndClearingWins() async throws {
         let suite = "PlaybackReadinessTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -34,9 +42,11 @@ final class PlaybackReadinessTests: XCTestCase {
         for index in [0, 1, 2, 3, 2] {
             store.enqueue(PlaybackSession(queue: queue, index: index, position: 0))
         }
-        XCTAssertEqual(store.load()?.index, 2)
+        let restored = await store.restore()
+        XCTAssertEqual(restored?.index, 2)
         store.enqueue(nil)
-        XCTAssertNil(store.load())
+        let cleared = await store.restore()
+        XCTAssertNil(cleared)
     }
 
     @MainActor
@@ -44,10 +54,14 @@ final class PlaybackReadinessTests: XCTestCase {
         let source = "https://lh3.googleusercontent.com/" + UUID().uuidString + "=s128"
         let cover = try XCTUnwrap(PlaybackCover(source))
         let size = CGSize(width: 40, height: 40)
+        #if os(macOS)
+        let image = try XCTUnwrap(NSImage(data: MacTestHost.png(size)))
+        #else
         let image = UIGraphicsImageRenderer(size: size).image { context in
             UIColor.blue.setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }
+        #endif
         ArtworkImageCache.shared.insert(image, forKey: source)
         XCTAssertTrue(cover.thumbnail === image)
         XCTAssertNil(cover.cached)
@@ -63,11 +77,15 @@ final class PlaybackReadinessTests: XCTestCase {
     func testLocalCoverPrefetchSharesFileAndPathKeys() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: url) }
+        #if os(macOS)
+        try MacTestHost.png(CGSize(width: 64, height: 64)).write(to: url)
+        #else
         let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
             UIColor.red.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         }
         try XCTUnwrap(image.pngData()).write(to: url)
+        #endif
         let cover = try XCTUnwrap(PlaybackCover(url.path))
         let loaded = await cover.load()
         XCTAssertNotNil(loaded)

@@ -56,3 +56,10 @@ enum PlayerGesture {
         return value < 0 ? -travel : travel
     }
 }
+
+enum BackSwipe {
+    static func committed(_ delta: CGSize, rtl: Bool) -> Bool {
+        let forward = rtl ? -delta.width : delta.width
+        return forward >= 64 && forward > abs(delta.height) * 1.4
+    }
+}

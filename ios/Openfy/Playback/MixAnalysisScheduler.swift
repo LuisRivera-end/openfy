@@ -2,6 +2,9 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import Network
+#if os(macOS)
+import IOKit.ps
+#endif
 
 /// Observes `NWPathMonitor` for online status, `isExpensive` (cellular / personal hotspot),
 /// and `isConstrained` (Low Data Mode). Defaults to `isExpensive = true` and `isConstrained = true`
@@ -37,6 +40,11 @@ final class MixNetworkMonitor: @unchecked Sendable {
 
     func setPathChangeHandler(_ handler: (@Sendable () -> Void)?) {
         lock.withLock { pathChangeHandler = handler }
+    }
+
+    func close() {
+        setPathChangeHandler(nil)
+        monitor.cancel()
     }
 
     func start() {
@@ -98,6 +106,39 @@ final class MixAnalysisScheduler {
     private let loader: YouTubeResourceLoader
     private let networkMonitor: MixNetworkMonitor
 
+    #if os(macOS)
+    private var powerTask: Task<Void, Never>?
+    private var suspended = false
+    private var requested: (local: [(songId: String, fileURL: URL)], stream: [StreamTarget])?
+
+    private func watchPower() {
+        guard powerTask == nil else { return }
+        powerTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                let low = await Self.batteryWarning()
+                guard !Task.isCancelled, let self, let requested = self.requested else { return }
+                if low != self.suspended {
+                    self.suspended = low
+                    if low {
+                        self.cancelJobs()
+                    } else {
+                        self.scheduleUpcoming(localTargets: requested.local, streamTargets: requested.stream)
+                    }
+                }
+                if !low && self.activeJob == nil {
+                    self.powerTask = nil
+                    return
+                }
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    private nonisolated static func batteryWarning() async -> Bool {
+        IOPSGetBatteryWarningLevel() != kIOPSLowBatteryWarningNone || ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+    #endif
+
     private var activeJob: AnalysisJob?
     private var pendingJob: AnalysisJob?
     nonisolated(unsafe) private var activeTask: Task<Void, Never>?
@@ -121,12 +162,31 @@ final class MixAnalysisScheduler {
     }
 
     deinit {
+        #if os(macOS)
+        powerTask?.cancel()
+        #endif
         activeTask?.cancel()
         networkMonitor.setPathChangeHandler(nil)
     }
 
+    func close() {
+        cancelAll()
+        onAnalysisReady = nil
+        networkMonitor.close()
+    }
+
     /// Cancels all in-flight and pending analyses.
     func cancelAll() {
+        #if os(macOS)
+        powerTask?.cancel()
+        powerTask = nil
+        requested = nil
+        suspended = false
+        #endif
+        cancelJobs()
+    }
+
+    private func cancelJobs() {
         activeTask?.cancel()
         activeTask = nil
         activeJob = nil
@@ -153,6 +213,11 @@ final class MixAnalysisScheduler {
         localTargets: [(songId: String, fileURL: URL)],
         streamTargets: [StreamTarget]
     ) {
+        #if os(macOS)
+        requested = (localTargets, streamTargets)
+        watchPower()
+        guard !suspended else { return }
+        #endif
         var jobs: [AnalysisJob] = []
 
         for target in localTargets {
@@ -241,7 +306,7 @@ final class MixAnalysisScheduler {
         case let .local(songId, fileURL):
             activeTask = Task(priority: .background) { [weak self] in
                 defer {
-                    if let self, self.activeJob == job {
+                    if let self, !Task.isCancelled, self.activeJob == job {
                         self.activeJob = nil
                         self.activeTask = nil
                         if !Task.isCancelled {
@@ -284,7 +349,7 @@ final class MixAnalysisScheduler {
             let stream = loader.stream(for: target.videoId)
             activeTask = Task(priority: .background) { [weak self] in
                 defer {
-                    if let self, self.activeJob == job {
+                    if let self, !Task.isCancelled, self.activeJob == job {
                         self.activeJob = nil
                         self.activeTask = nil
                         if !Task.isCancelled {

@@ -2,7 +2,11 @@ import Combine
 import GRDB
 import Observation
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -36,6 +40,10 @@ final class DownloadPerformanceTests: XCTestCase {
 
     @MainActor
     func testArtworkThumbnailPreservesAspectRatioAndOriginalSize() throws {
+        #if os(macOS)
+        let size = CGSize(width: 1280, height: 640)
+        let data = MacTestHost.png(size)
+        #else
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let size = CGSize(width: 1280, height: 640)
@@ -43,6 +51,7 @@ final class DownloadPerformanceTests: XCTestCase {
             UIColor.blue.setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }
+        #endif
         let thumb = try XCTUnwrap(ArtworkDecoder.image(data, maxPixelSize: 256))
         XCTAssertEqual(thumb.size, CGSize(width: 256, height: 128))
         XCTAssertEqual(ArtworkDecoder.image(data)?.size, size)
