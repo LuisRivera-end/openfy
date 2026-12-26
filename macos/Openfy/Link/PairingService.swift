@@ -4,7 +4,7 @@ import CryptoKit
 actor PairingService {
     struct Finish: Codable, Sendable {
         var requestId: UUID
-        var accepted: Bool?
+        var accepted: Bool
     }
 
     private let store: any SyncHubStore
@@ -87,7 +87,7 @@ actor PairingService {
         guard visible, PairingCode.isValid(normalized),
               let index = codes.firstIndex(where: { $0.end > now && LinkPairing.equal($0.digest, digest) })
         else { throw RouteError.badCode }
-        guard !issuing else { throw LinkFailure.limit }
+        guard !busy else { throw LinkFailure.limit }
         let held = codes.remove(at: index)
         do { return try await issue(id: request.deviceId, deviceName: request.name) }
         catch {
@@ -97,7 +97,7 @@ actor PairingService {
     }
 
     func start(_ body: LinkPairingGate.Start, now: Int64 = LinkTime.uptime) async throws -> LinkPairingGate.Challenge {
-        guard visible, !issuing else { throw LinkFailure.unavailable }
+        guard (visible || identity != nil), !issuing else { throw LinkFailure.unavailable }
         let challenge = try gate.start(body, nonceB: Self.bytes(), nowMs: now)
         expiry?.cancel()
         approved = false
@@ -164,6 +164,7 @@ actor PairingService {
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         try await store.pair(deviceId: id, name: deviceName.trimmingCharacters(in: .whitespacesAndNewlines),
                              tokenHash: Self.hash(token), now: LinkTime.now)
+        issuing = false
         await notify(.done)
         return .init(token: token, deviceId: id, protocolVersion: 1, serviceId: identity.serviceId, name: name)
     }

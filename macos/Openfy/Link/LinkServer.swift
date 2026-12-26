@@ -53,6 +53,22 @@ final class LinkConnections: @unchecked Sendable {
         prior?.close()
     }
 
+    func activateStream(_ channel: Channel) {
+        lock.withLock { clients[ObjectIdentifier(channel)]?.stream = true }
+    }
+
+    private var consumers = 0
+    var taskCount: Int { lock.withLock { consumers } }
+    func beginConsumer() { lock.withLock { consumers += 1 } }
+    func endConsumer() { lock.withLock { consumers -= 1 } }
+
+    func current(_ socket: LinkChannelServer) -> Bool {
+        lock.withLock {
+            guard !closing, let client = clients[ObjectIdentifier(socket.channel)] else { return false }
+            return client.device == socket.device.id && client.socket === socket && !revoked.contains(socket.device.id)
+        }
+    }
+
     func revoke(_ id: String) {
         let active = lock.withLock {
             revoked.insert(id)
@@ -112,6 +128,7 @@ actor LinkServer {
         let routes = self.routes
         func bind(_ port: Int) -> EventLoopFuture<Channel> {
             NIOTSListenerBootstrap(group: loops)
+                .serverChannelOption(NIOTSChannelOptions.enablePeerToPeer, value: true)
                 .bindTimeout(.seconds(2))
                 .childChannelInitializer { channel in
                     guard routes.events.admit(channel) else { return channel.eventLoop.makeFailedFuture(LinkFailure.limit) }
@@ -250,8 +267,7 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
         let promise = channel.eventLoop.makePromise(of: HTTPHeaders?.self)
         do {
             let route = try LinkRoute(method: head.method.rawValue, path: head.uri)
-            guard route == .channel, try route.length(head.headers) == 0,
-                  head.headers["origin"].isEmpty else { throw RouteError.missing }
+            guard route == .channel, try route.length(head.headers) == 0 else { throw RouteError.missing }
             work = Task { [weak self, routes] in
                 do {
                     let device = try await routes.authenticate(head.headers)
@@ -290,14 +306,17 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                 let path = String(head.uri.prefix { $0 != "?" })
                 let route = try LinkRoute(method: head.method.rawValue, path: path)
                 guard route != .channel else { throw RouteError.invalid }
+                if route.pairing, head.headers.first(name: "X-Openfy-OS")?.lowercased() == "mac" {
+                    throw RouteError.invalid
+                }
                 size = try route.length(head.headers)
                 self.route = route
                 self.head = head
                 work = Task { [weak self, routes] in
                     do {
-                        let peer = route.pairing ? nil : try await routes.authenticate(head.headers)
+                        let peer: SyncDevice? = route.pairing ? nil : try await routes.authenticate(head.headers)
                         try Task.checkCancellation()
-                        if let peer { try routes.events.bind(channel, to: peer.id, stream: route == .events) }
+                        if let peer { try routes.events.bind(channel, to: peer.id) }
                         if case .put(let hash) = route, let peer {
                             try await routes.files.validatePut(hash: hash, device: peer.id, headers: head.headers)
                         }
@@ -314,14 +333,13 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                 dispatched = true
                 Self.reject(RouteError.map(error), channel: channel)
             }
-        case .body(var buffer):
+        case .body(let buffer):
             guard authorized, buffer.readableBytes <= size - body.count else {
                 dispatched = true
                 Self.reject(.oversized, channel: channel)
                 return
             }
             body.append(contentsOf: buffer.readableBytesView)
-            buffer.clear()
         case .end:
             ended = true
             dispatch(channel)
@@ -338,6 +356,7 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                 ("Cache-Control", "no-cache, no-store"), ("Connection", "keep-alive"), ("X-Accel-Buffering", "no")])
             let response = HTTPResponseHead(version: .http1_1, status: .ok, headers: headers)
             channel.writeAndFlush(HTTPServerResponsePart.head(response)).whenFailure { _ in channel.close(promise: nil) }
+            routes.events.activateStream(channel)
             pulse = channel.eventLoop.scheduleRepeatedTask(initialDelay: .seconds(25), delay: .seconds(25)) { _ in
                 LinkConnections.stream(": ping\n\n", on: channel)
             }
@@ -367,7 +386,7 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
     }
 
     private static func respond(_ channel: Channel, status: Int, bytes: Data) {
-        let headers = HTTPHeaders([("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+        let headers = HTTPHeaders([("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("X-Openfy-OS", "mac"),
                                    ("Content-Length", String(bytes.count)), ("Connection", "close")])
         let head = HTTPResponseHead(version: .http1_1, status: .init(statusCode: status), headers: headers)
         channel.write(HTTPServerResponsePart.head(head), promise: nil)

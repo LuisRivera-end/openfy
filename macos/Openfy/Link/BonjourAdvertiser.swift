@@ -27,20 +27,24 @@ final class BonjourAdvertiser: @unchecked Sendable {
             defer {
                 service.stop()
                 service.remove(from: .current, forMode: .default)
-                lock.withLock { loop = nil }
+                self.lock.withLock { self.loop = nil }
             }
-            let active = lock.withLock {
-                loop = CFRunLoopGetCurrent()
-                return !stopped
+            let active = self.lock.withLock {
+                self.loop = CFRunLoopGetCurrent()
+                return !self.stopped
             }
-            if active { CFRunLoopRun() }
+            if active {
+                while !self.lock.withLock({ self.stopped }) {
+                    if CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false) == .finished { break }
+                }
+            }
         }
         thread.name = "Openfy Bonjour"
         thread.start()
         path.pathUpdateHandler = { [weak self] value in
-            guard let self, !lock.withLock({ stopped }) else { return }
-            if receivedFirst { changed() }
-            receivedFirst = true
+            guard let self, !self.lock.withLock({ self.stopped }) else { return }
+            if self.receivedFirst { changed() }
+            self.receivedFirst = true
         }
         path.start(queue: queue)
     }
