@@ -9,7 +9,8 @@
         { "type": "improved", "text": "AutoMix solo iguala el ritmo cuando reconoce bien los compases de las dos canciones. Si no, hace un fundido limpio de 4 segundos como máximo." },
         { "type": "fixed", "text": "AutoMix ya no confunde una bajada en medio de la canción con su final." },
         { "type": "improved", "text": "Android y web: la canción que entra empieza más ajustada al ritmo de la que sale." },
-        { "type": "improved", "text": "Openfy vuelve a analizar tu música en segundo plano para usar las mezclas nuevas." }
+        { "type": "improved", "text": "Openfy vuelve a analizar tu música en segundo plano para usar las mezclas nuevas." },
+        { "type": "fixed", "text": "iPhone: Openfy ya no se cierra al salir de Tu resumen." }
       ]
     },
     {

@@ -3,8 +3,34 @@ import WebKit
 
 /// Custom URL scheme handler serving the bundled `recap-player` assets and proxied artwork
 /// on a single origin (`openfy-recap://app/...`) so WebKit never encounters tainted canvases.
-final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDelegate, @unchecked Sendable {
-    private final class ActiveTask {
+final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
+    /// `URLSession` retains its delegate until it is invalidated, so the delegate cannot be the handler:
+    /// the handler would never be released, or would be retained again while it is being deallocated.
+    final class ArtworkRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+        private let allowFixtureHost: Bool
+
+        init(allowFixtureHost: Bool) {
+            self.allowFixtureHost = allowFixtureHost
+            super.init()
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            let allowed = request.url.map {
+                RecapSchemeHandler.isAllowedArtworkURL($0, allowFixtureHost: allowFixtureHost)
+            } ?? false
+            completionHandler(allowed ? request : nil)
+        }
+    }
+
+    /// One request from the page. Work in flight keeps this object, not the address of WebKit's task,
+    /// because WebKit can reuse that address for the next request once the first one is stopped.
+    private final class ActiveTask: @unchecked Sendable {
         var stopped = false
         var dataTask: URLSessionDataTask?
         var task: (any WKURLSchemeTask)?
@@ -47,29 +73,21 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
     private let lock = NSLock()
     private var activeTasks: [ObjectIdentifier: ActiveTask] = [:]
     private let fileQueue = DispatchQueue(label: "app.openfy.recap-scheme.files", qos: .userInitiated)
-    private lazy var artworkSession: URLSession = {
-        let config = URLSessionConfiguration.default
-        let cacheDir = URL.cachesDirectory.appendingPathComponent("openfy-recap-artwork", isDirectory: true)
-        config.urlCache = URLCache(
-            memoryCapacity: 32 * 1024 * 1024,
-            diskCapacity: 128 * 1024 * 1024,
-            directory: cacheDir
-        )
-        config.requestCachePolicy = .returnCacheDataElseLoad
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 25
-        config.httpCookieAcceptPolicy = .never
-        config.httpShouldSetCookies = false
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
-    }()
+    private let artworkSession: URLSession
 
     init(
         bundle: Bundle = .main,
         artworkRoot: URL? = nil,
-        allowFixtureHost: Bool = false
+        allowFixtureHost: Bool = false,
+        artworkConfiguration: URLSessionConfiguration = RecapSchemeHandler.cachedArtworkConfiguration()
     ) {
         self.bundle = bundle
         self.allowFixtureHost = allowFixtureHost
+        self.artworkSession = URLSession(
+            configuration: artworkConfiguration,
+            delegate: ArtworkRedirectGuard(allowFixtureHost: allowFixtureHost),
+            delegateQueue: nil
+        )
         if let artworkRoot {
             self.artworkRootProvider = { artworkRoot }
         } else {
@@ -84,36 +102,52 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         artworkSession.invalidateAndCancel()
     }
 
+    static func cachedArtworkConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.default
+        let cacheDir = URL.cachesDirectory.appendingPathComponent("openfy-recap-artwork", isDirectory: true)
+        config.urlCache = URLCache(
+            memoryCapacity: 32 * 1024 * 1024,
+            diskCapacity: 128 * 1024 * 1024,
+            directory: cacheDir
+        )
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 25
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+        return config
+    }
+
     // MARK: - WKURLSchemeHandler
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
-        let key = ObjectIdentifier(urlSchemeTask)
+        let state = ActiveTask(task: urlSchemeTask)
         lock.lock()
-        activeTasks[key] = ActiveTask(task: urlSchemeTask)
+        activeTasks[ObjectIdentifier(urlSchemeTask)] = state
         lock.unlock()
 
         guard let requestURL = urlSchemeTask.request.url else {
-            finish(key: key, status: 400, mimeType: "text/plain; charset=utf-8", data: Data("Bad Request".utf8), requestURL: nil)
+            finish(state: state, status: 400, mimeType: "text/plain; charset=utf-8", data: Data("Bad Request".utf8), requestURL: nil)
             return
         }
 
         let scheme = requestURL.scheme?.lowercased()
         let host = requestURL.host?.lowercased()
         guard scheme == RecapBridgeConstants.scheme, host == RecapBridgeConstants.host else {
-            finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL)
+            finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL)
             return
         }
 
         let method = (urlSchemeTask.request.httpMethod ?? "GET").uppercased()
         guard method == "GET" || method == "HEAD" else {
-            finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL)
+            finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL)
             return
         }
         let headOnly = (method == "HEAD")
         let path = requestURL.path
 
         if path == "/favicon.ico" {
-            finish(key: key, status: 204, mimeType: "image/x-icon", data: Data(), requestURL: requestURL, headOnly: true)
+            finish(state: state, status: 204, mimeType: "image/x-icon", data: Data(), requestURL: requestURL, headOnly: true)
             return
         }
 
@@ -122,7 +156,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             func field(_ name: String) -> String { query.first { $0.name == name }?.value ?? "" }
             guard let exportAudio, let cue = Int(field("cue")), (0...950).contains(cue),
                   let ms = Int(field("ms")), (1...12000).contains(ms) else {
-                finish(key: key, status: 400, mimeType: "text/plain", data: Data(), requestURL: requestURL)
+                finish(state: state, status: 400, mimeType: "text/plain", data: Data(), requestURL: requestURL)
                 return
             }
             let songKey = field("key")
@@ -134,26 +168,26 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                 do {
                     if id.isEmpty {
                         let bytes = try await exportAudio(songKey, cue, ms)
-                        finish(key: key, status: 200, mimeType: "audio/mp4", data: bytes, requestURL: requestURL)
+                        finish(state: state, status: 200, mimeType: "audio/mp4", data: bytes, requestURL: requestURL)
                     } else {
                         guard let soundtrack, let index, let count, !headOnly else { throw URLError(.badURL) }
                         try await soundtrack.stage(id: id, index: index, count: count, ms: ms) {
                             try await exportAudio(songKey, cue, ms)
                         }
-                        finish(key: key, status: 200, mimeType: "text/plain", data: Data("OK".utf8), requestURL: requestURL)
+                        finish(state: state, status: 200, mimeType: "text/plain", data: Data("OK".utf8), requestURL: requestURL)
                     }
                 } catch {
-                    finish(key: key, status: 404, mimeType: "text/plain", data: Data(), requestURL: requestURL)
+                    finish(state: state, status: 404, mimeType: "text/plain", data: Data(), requestURL: requestURL)
                 }
             }
             return
         }
         if path == "/artwork" {
-            handleArtwork(key: key, requestURL: requestURL, headOnly: headOnly)
+            handleArtwork(state: state, requestURL: requestURL, headOnly: headOnly)
             return
         }
 
-        handleStaticAsset(key: key, requestURL: requestURL, path: path, headOnly: headOnly)
+        handleStaticAsset(state: state, requestURL: requestURL, path: path, headOnly: headOnly)
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
@@ -168,26 +202,10 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         dataTask?.cancel()
     }
 
-    // MARK: - URLSessionTaskDelegate
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        guard let target = request.url, Self.isAllowedArtworkURL(target, allowFixtureHost: allowFixtureHost) else {
-            completionHandler(nil)
-            return
-        }
-        completionHandler(request)
-    }
-
     // MARK: - Static bundle assets
 
     private func handleStaticAsset(
-        key: ObjectIdentifier,
+        state: ActiveTask,
         requestURL: URL,
         path: String,
         headOnly: Bool
@@ -216,13 +234,13 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             if path.hasPrefix("/fonts/") {
                 let rawName = String(path.dropFirst("/fonts/".count))
                 guard Self.isSafeFlatFilename(rawName) else {
-                    finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
+                    finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
                     return
                 }
                 let ext = (rawName as NSString).pathExtension.lowercased()
                 let baseName = (rawName as NSString).deletingPathExtension
                 guard !baseName.isEmpty, let mime = Self.fontMimeByExt[ext] else {
-                    finish(key: key, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
+                    finish(state: state, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
                     return
                 }
                 asset = (
@@ -236,7 +254,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         }
 
         guard let asset, let fileURL = asset.resource else {
-            finish(key: key, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
@@ -245,7 +263,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             do {
                 let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
                 self.finish(
-                    key: key,
+                    state: state,
                     status: 200,
                     mimeType: asset.mime,
                     data: data,
@@ -255,7 +273,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                 )
             } catch {
                 self.finish(
-                    key: key,
+                    state: state,
                     status: 404,
                     mimeType: "text/plain; charset=utf-8",
                     data: Data("Not Found".utf8),
@@ -269,7 +287,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
     // MARK: - Artwork proxy (local files + allowlisted HTTPS)
 
     private func handleArtwork(
-        key: ObjectIdentifier,
+        state: ActiveTask,
         requestURL: URL,
         headOnly: Bool
     ) {
@@ -277,7 +295,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         let rawSrc = components?.queryItems?.first(where: { $0.name == "src" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !rawSrc.isEmpty, !rawSrc.contains("\0") else {
-            finish(key: key, status: 400, mimeType: "text/plain; charset=utf-8", data: Data("Bad Request".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 400, mimeType: "text/plain; charset=utf-8", data: Data("Bad Request".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
@@ -288,7 +306,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         if rawSrc.lowercased().hasPrefix("https://") {
             guard let remoteURL = URL(string: rawSrc),
                   Self.isAllowedArtworkURL(remoteURL, allowFixtureHost: allowFixtureHost) else {
-                finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
+                finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
                 return
             }
             let sizedString = ArtworkUrls.sized(rawSrc, px: requestedSize) ?? rawSrc
@@ -300,7 +318,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                 targetURL = remoteURL
             }
             fetchRemoteArtwork(
-                key: key,
+                state: state,
                 originalRequestURL: requestURL,
                 remoteURL: targetURL,
                 headOnly: headOnly,
@@ -310,23 +328,23 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         }
 
         if rawSrc.contains("://") || rawSrc.lowercased().hasPrefix("data:") || rawSrc.lowercased().hasPrefix("javascript:") {
-            finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
         guard let artworkRoot = artworkRootProvider() else {
-            finish(key: key, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
         guard let localURL = Self.resolveLocalArtworkURL(src: rawSrc, artworkRoot: artworkRoot) else {
-            finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
         let ext = localURL.pathExtension.lowercased()
         guard let mime = Self.localImageMimeByExt[ext] else {
-            finish(key: key, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
+            finish(state: state, status: 403, mimeType: "text/plain; charset=utf-8", data: Data("Forbidden".utf8), requestURL: requestURL, headOnly: headOnly)
             return
         }
 
@@ -334,11 +352,11 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             guard let self else { return }
             guard FileManager.default.fileExists(atPath: localURL.path),
                   let data = try? Data(contentsOf: localURL, options: [.mappedIfSafe]) else {
-                self.finish(key: key, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
+                self.finish(state: state, status: 404, mimeType: "text/plain; charset=utf-8", data: Data("Not Found".utf8), requestURL: requestURL, headOnly: headOnly)
                 return
             }
             self.finish(
-                key: key,
+                state: state,
                 status: 200,
                 mimeType: mime,
                 data: data,
@@ -350,7 +368,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
     }
 
     private func fetchRemoteArtwork(
-        key: ObjectIdentifier,
+        state: ActiveTask,
         originalRequestURL: URL,
         remoteURL: URL,
         headOnly: Bool,
@@ -371,7 +389,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             if error != nil {
                 if allowFallback, let fallback = Self.fallbackURL(for: remoteURL, allowFixtureHost: self.allowFixtureHost) {
                     self.fetchRemoteArtwork(
-                        key: key,
+                        state: state,
                         originalRequestURL: originalRequestURL,
                         remoteURL: fallback,
                         headOnly: headOnly,
@@ -379,7 +397,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                     )
                     return
                 }
-                self.finish(key: key, status: 502, mimeType: "text/plain; charset=utf-8", data: Data("Bad Gateway".utf8), requestURL: originalRequestURL, headOnly: headOnly)
+                self.finish(state: state, status: 502, mimeType: "text/plain; charset=utf-8", data: Data("Bad Gateway".utf8), requestURL: originalRequestURL, headOnly: headOnly)
                 return
             }
 
@@ -390,7 +408,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                   data.count <= Self.maxRemoteArtworkBytes else {
                 if allowFallback, let fallback = Self.fallbackURL(for: remoteURL, allowFixtureHost: self.allowFixtureHost) {
                     self.fetchRemoteArtwork(
-                        key: key,
+                        state: state,
                         originalRequestURL: originalRequestURL,
                         remoteURL: fallback,
                         headOnly: headOnly,
@@ -399,7 +417,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
                     return
                 }
                 let status = (response as? HTTPURLResponse)?.statusCode == 404 ? 404 : 502
-                self.finish(key: key, status: status, mimeType: "text/plain; charset=utf-8", data: Data("Artwork unavailable".utf8), requestURL: originalRequestURL, headOnly: headOnly)
+                self.finish(state: state, status: status, mimeType: "text/plain; charset=utf-8", data: Data("Artwork unavailable".utf8), requestURL: originalRequestURL, headOnly: headOnly)
                 return
             }
 
@@ -411,12 +429,12 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
             } else if let inferredMime {
                 contentType = inferredMime
             } else {
-                self.finish(key: key, status: 502, mimeType: "text/plain; charset=utf-8", data: Data("Invalid image content type".utf8), requestURL: originalRequestURL, headOnly: headOnly)
+                self.finish(state: state, status: 502, mimeType: "text/plain; charset=utf-8", data: Data("Invalid image content type".utf8), requestURL: originalRequestURL, headOnly: headOnly)
                 return
             }
 
             self.finish(
-                key: key,
+                state: state,
                 status: 200,
                 mimeType: contentType,
                 data: data,
@@ -427,7 +445,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         }
 
         lock.lock()
-        guard let state = activeTasks[key], !state.stopped else {
+        guard !state.stopped else {
             lock.unlock()
             return
         }
@@ -440,7 +458,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
     // MARK: - Thread-safe WebKit completion
 
     private func finish(
-        key: ObjectIdentifier,
+        state: ActiveTask,
         status: Int,
         mimeType: String,
         data: Data,
@@ -451,11 +469,11 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, URLSessionTaskDele
         let deliver = { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            guard let state = self.activeTasks.removeValue(forKey: key), !state.stopped,
-                  let urlSchemeTask = state.task else {
+            guard !state.stopped, let urlSchemeTask = state.task else {
                 self.lock.unlock()
                 return
             }
+            self.activeTasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))
             state.stopped = true
             state.dataTask = nil
             state.task = nil
