@@ -37,5 +37,7 @@ site/test-results
 ios/build/
 macos/build/
 ios/*.xcodeproj
+macos/*.xcodeproj
+macos/Openfy/Info.plist
 *.ipa
 ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
