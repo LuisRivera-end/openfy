@@ -64,6 +64,15 @@ struct WebGLView: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "probe")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.loadHTMLString(Self.html, baseURL: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak view] in
+            view?.takeSnapshot(with: nil) { image, error in
+                guard let data = image?.tiffRepresentation, let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else {
+                    NSLog("SONDA SNAPSHOT failed %@", String(describing: error))
+                    return
+                }
+                try? png.write(to: URL(fileURLWithPath: "/tmp/sonda-snapshot.png"))
+            }
+        }
         return view
     }
 
@@ -84,27 +93,42 @@ struct WebGLView: NSViewRepresentable {
         }
     }
 
+    /// Six tiles, left to right: CSS red, 2D green, WebGL2 blue, WebGL2 preserved magenta, WebGL1 yellow, WebGL2 shader.
     static let html = """
-    <!doctype html><body style="margin:0;background:#102"><canvas id="c" width="1200" height="560"></canvas><script>
-    const gl = document.getElementById('c').getContext('webgl2');
+    <!doctype html><body style="margin:0;background:#102;display:flex;gap:10px;align-items:flex-start">
+    <div style="width:200px;height:300px;background:#f00"></div>
+    <canvas id="a" width="200" height="300"></canvas><canvas id="b" width="200" height="300"></canvas>
+    <canvas id="c" width="200" height="300"></canvas><canvas id="d" width="200" height="300"></canvas>
+    <canvas id="e" width="200" height="300"></canvas><script>
     const post = t => window.webkit.messageHandlers.probe.postMessage(t);
-    if (!gl) { post('WebGL2 unavailable'); } else {
-      const info = gl.getExtension('WEBGL_debug_renderer_info');
-      const renderer = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-      const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); shaders.push(s); return s; };
-      const shaders = [];
-      const p = gl.createProgram();
+    window.onerror = (message, source, line) => post('JS error ' + message + ' line ' + line);
+    post('start visibility=' + document.visibilityState);
+    const el = id => document.getElementById(id);
+    const two = el('a').getContext('2d'); two.fillStyle = '#0f0'; two.fillRect(0, 0, 200, 300);
+    const blue = el('b').getContext('webgl2'), kept = el('c').getContext('webgl2', { preserveDrawingBuffer: true }), one = el('d').getContext('webgl');
+    const gl = el('e').getContext('webgl2');
+    const fill = (context, r, g, b) => { if (context) { context.clearColor(r, g, b, 1); context.clear(context.COLOR_BUFFER_BIT); } };
+    fill(kept, 1, 0, 1);
+    const shaders = [];
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); shaders.push(s); return s; };
+    let p, time;
+    if (gl) {
+      p = gl.createProgram();
       gl.attachShader(p, shader(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){vec2 v=vec2((gl_VertexID&1)*4-1,(gl_VertexID&2)*2-1);gl_Position=vec4(v,0,1);}'));
-      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;uniform float t;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/200.;o=vec4(.5+.5*sin(u.x+t*3.),.5+.5*sin(u.y+t*2.),.5+.5*sin(u.x+u.y+t),1);}'));
-      gl.linkProgram(p); gl.useProgram(p);
-      const time = gl.getUniformLocation(p, 't');
-      let frames = 0, sent = false; const start = performance.now();
-      const draw = now => { gl.uniform1f(time, now / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); frames++;
-        if (!sent && now - start > 3000) { sent = true; const px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-          post('WebGL2 ' + gl.getParameter(gl.VERSION) + ' renderer=' + renderer + ' rafFps=' + (frames * 1000 / (now - start)).toFixed(1) + ' linked=' + gl.getProgramParameter(p, gl.LINK_STATUS) + ' glError=' + gl.getError() + ' pixel=' + px.join(',') + ' shaderLog=' + shaders.map(s => gl.getShaderInfoLog(s)).join('|')); }
-        requestAnimationFrame(draw); };
-      requestAnimationFrame(draw);
+      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;uniform float t;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/50.;o=vec4(.5+.5*sin(u.x+t*3.),.5+.5*sin(u.y+t*2.),1.,1);}'));
+      gl.linkProgram(p); gl.useProgram(p); time = gl.getUniformLocation(p, 't');
     }
+    let frames = 0, sent = false; const start = performance.now();
+    const draw = now => {
+      fill(blue, 0, 0, 1); fill(one, 1, 1, 0);
+      if (gl) { gl.uniform1f(time, now / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      frames++;
+      if (!sent && now - start > 3000) { sent = true; const px = new Uint8Array(4);
+        if (gl) gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        post((gl ? 'WebGL2 ' : 'no WebGL2 ') + 'contexts=' + [blue, kept, one, gl].map(c => !!c).join(',') + ' renderer=' + (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '?') + ' rafFps=' + (frames * 1000 / (now - start)).toFixed(1) + ' glError=' + (gl ? gl.getError() : '-') + ' pixel=' + px.join(',')); }
+      requestAnimationFrame(draw); };
+    requestAnimationFrame(draw);
     </script>
     """
 }

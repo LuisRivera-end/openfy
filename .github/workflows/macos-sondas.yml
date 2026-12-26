@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: macos-sondas-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -74,12 +74,13 @@ jobs:
           swiftc -O -parse-as-library scripts/recorder.swift -o build/recorder
           open build/dd/Build/Products/Debug/SondaMac.app; sleep 6
           build/recorder build/out/sck.mp4 10 sondas.openfy.mac; echo "SONDA SCK exit=$?"
+          cp /tmp/sonda-snapshot.png build/out/webkit-snapshot.png; echo "SONDA SNAPSHOT file=$?"
           pkill SondaMac; true
       - name: screencapture recortado mientras XCUITest conduce
         timeout-minutes: 8
         continue-on-error: true
         run: |
-          screencapture -v -V 45 -x -R80,143,1440,900 build/out/conducido.mov &
+          screencapture -v -V 45 -x $([ "${{ matrix.runner }}" = macos-26 ] && echo -R80,143,1440,900) build/out/conducido.mov &
           recorder=$!
           xcodebuild test-without-building -project Sondas.xcodeproj -scheme SondaUI -destination platform=macOS \
             -derivedDataPath build/dd -resultBundlePath build/UI2.xcresult > build/out/uitest2.log 2>&1
@@ -101,6 +102,7 @@ jobs:
           retention-days: 7
 
   motor:
+    if: false
     name: Audio, fugas y DMG (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -240,6 +242,7 @@ jobs:
           retention-days: 7
 
   red:
+    if: false
     name: Paquetes y red (${{ matrix.runner }})
     strategy:
       fail-fast: false
