@@ -42,6 +42,12 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
+      # The app comes from the tag; the packaging scripts come from the branch that runs this
+      # workflow, so a packaging fix does not need to move a published tag.
+      - name: Usar los scripts de empaquetado de esta rama
+        run: |
+          git fetch --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- scripts/package-linux.sh scripts/check-linux-package.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.22.3
