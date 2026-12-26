@@ -4,7 +4,7 @@ import SwiftUI
 struct DevicePickerButton: View {
     private let link: LinkModel
     private let intent: PlaybackIntent
-    private let openSettings: (() -> Void)?
+    private let openSettings: (@MainActor () -> Void)?
     private let accessibilityID: String
 
     @Environment(\.openfyColors) private var colors
@@ -21,7 +21,7 @@ struct DevicePickerButton: View {
     init(
         link: LinkModel,
         intent: PlaybackIntent,
-        openSettings: (() -> Void)? = nil,
+        openSettings: (@MainActor () -> Void)? = nil,
         accessibilityID: String = "openfy.player.devicePicker"
     ) {
         self.link = link

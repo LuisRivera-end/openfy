@@ -3,7 +3,7 @@ import SwiftUI
 /// macOS Artist detail page with full-bleed banner reaching beneath the transparent toolbar
 /// and bleeding behind the sidebar, dynamic scroll toolbar wash, centered name, circular action triad,
 /// 2-column popular tracks + latest release layout, discography/all-songs links, music videos, and similar artists.
-struct ArtistPage: View {
+struct MacArtistPage: View {
     @ObservedObject var model: DetailModel
     let navigation: MacNavigation
 

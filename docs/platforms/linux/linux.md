@@ -56,7 +56,7 @@ Detén el servicio, extrae la versión nueva junto a la anterior y ejecuta `open
 
 ## Cómo se publica
 
-`.github/workflows/release-linux.yml` se lanza a mano (`workflow_dispatch`) con la etiqueta de un release ya creado, por ejemplo `v0.6.3-build.1795300000`. Comprueba que la versión coincide con `package.json`, compila en `ubuntu-24.04` (x64) y `ubuntu-24.04-arm` (arm64) con `scripts/package-linux.sh`, prueba cada paquete en contenedores (estado, PWA, service worker, SQLite y una conversión AAC con el FFmpeg incluido) y sube los archivos al release. También añade sus huellas a `SHA256SUMS.txt`.
+`.github/workflows/release-linux.yml` se lanza a mano (`workflow_dispatch`) con la etiqueta de un release ya creado, por ejemplo `v0.6.3-build.1795300000`. Comprueba que la versión coincide con `package.json`, compila en `ubuntu-24.04` (x64) y `ubuntu-24.04-arm` (arm64) con `scripts/package-linux.sh`, prueba cada paquete en contenedores (estado, PWA, service worker, SQLite y una conversión AAC con el FFmpeg incluido) y sube los archivos al release. También añade sus huellas a `SHA256SUMS.txt`. La app se compila desde la etiqueta; los scripts de empaquetado salen de la rama que lanza el workflow, para poder corregirlos sin mover una etiqueta publicada.
 
 ```bash
 gh workflow run release-linux.yml -R LuisRivera-end/openfy --ref dev -f tag=v0.6.3-build.1795300000

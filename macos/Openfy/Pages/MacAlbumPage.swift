@@ -3,7 +3,7 @@ import SwiftUI
 /// macOS remote Album detail page with frame-wide artwork tinting via `macDetailSurface`,
 /// desktop horizontal header, motion artwork overlay, credited artist links, expandable description,
 /// "Guardar en tu biblioteca" + "Mantener descargado", inline filter bar, and album-mode `SongTable`.
-struct AlbumPage: View {
+struct MacAlbumPage: View {
     @ObservedObject var model: DetailModel
     let navigation: MacNavigation
 

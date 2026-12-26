@@ -70,6 +70,14 @@ struct SpotifyImportView: View {
         #endif
     }
 
+    private var showsLoading: Bool {
+        #if os(macOS)
+        return importer.isBusy || importer.phase == .loading || isReadingFolder
+        #else
+        return importer.isBusy || importer.phase == .loading
+        #endif
+    }
+
     private var activeErrorMessage: String? {
         importer.errorMessage ?? pickerErrorMessage
     }
@@ -112,14 +120,9 @@ struct SpotifyImportView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 instructionsCard
 
-                if importer.isBusy || importer.phase == .loading {
+                if showsLoading {
                     loadingBanner
                 }
-                #if os(macOS)
-                else if isReadingFolder {
-                    loadingBanner
-                }
-                #endif
 
                 if let error = activeErrorMessage {
                     errorBanner(error)

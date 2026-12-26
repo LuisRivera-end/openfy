@@ -91,17 +91,6 @@ struct MainWindow<SideContent: View>: View {
                     detailSurfaces = detailSurfaces.filter { $0.value.id != id }
                 }
             })
-            .environmentObject(services.playback)
-            .environmentObject(services.mixSettings)
-            .environmentObject(services.search)
-            .environmentObject(services.musicVideo)
-            .environmentObject(services.library)
-            .environmentObject(services.downloads)
-            .environmentObject(services.lyrics)
-            .environmentObject(services.recents)
-            .environmentObject(services.home)
-            .environmentObject(services.sync)
-            .environmentObject(services.spotifyImporter)
             .confirmsDownloadRemoval()
             .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
             .frame(minWidth: ShellMetrics.windowMinWidth, minHeight: ShellMetrics.windowMinHeight)
@@ -168,6 +157,18 @@ struct MainWindow<SideContent: View>: View {
                 Text(dropErrorMessage ?? "")
             }
             .accessibilityIdentifier(MacShellIdentifiers.window)
+            // Last, so the backgrounds, sheets and import modifiers above receive them too.
+            .environmentObject(services.playback)
+            .environmentObject(services.mixSettings)
+            .environmentObject(services.search)
+            .environmentObject(services.musicVideo)
+            .environmentObject(services.library)
+            .environmentObject(services.downloads)
+            .environmentObject(services.lyrics)
+            .environmentObject(services.recents)
+            .environmentObject(services.home)
+            .environmentObject(services.sync)
+            .environmentObject(services.spotifyImporter)
     }
 
     // MARK: - Split Shell Layout

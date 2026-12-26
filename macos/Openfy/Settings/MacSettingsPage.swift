@@ -43,10 +43,10 @@ struct MacSettingsPage: View {
 
     init(
         windows: (any MacWindows)? = nil,
-        loginController: any LoginItemControlling = SystemLoginItemController()
+        loginController: (any LoginItemControlling)? = nil
     ) {
         self.windows = windows
-        self.loginController = loginController
+        self.loginController = loginController ?? SystemLoginItemController()
     }
 
     private var launchAtLoginBinding: Binding<Bool> {

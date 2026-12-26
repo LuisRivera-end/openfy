@@ -86,7 +86,7 @@ enum DevicePickerLogic {
 struct DevicePicker: View {
     private let link: LinkModel
     private let intent: PlaybackIntent
-    private let openSettings: (() -> Void)?
+    private let openSettings: (@MainActor () -> Void)?
     private let onDismiss: () -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -99,7 +99,7 @@ struct DevicePicker: View {
     init(
         link: LinkModel = MacServices.shared.link,
         intent: PlaybackIntent = MacServices.shared.intent,
-        openSettings: (() -> Void)? = { MacServices.shared.windows?.openSettings(.devices) },
+        openSettings: (@MainActor () -> Void)? = { MacServices.shared.windows?.openSettings(.devices) },
         onDismiss: @escaping () -> Void = {}
     ) {
         self.link = link
