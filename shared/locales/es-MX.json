@@ -409,6 +409,203 @@
     "exitBigPicture": "Salir de Big Picture",
     "enterBigPicture": "Abrir Big Picture",
     "toggleBigPictureStyle": "Cambiar estilo de Big Picture",
+    "chooseScene": "Elegir escena",
+    "sceneAuto": "Automático",
+    "sceneCustom": "Selección personalizada",
+    "sceneCustomShort": "Selección ({count})",
+    "scenesContextLine": "Verso de contexto",
+    "scenes": {
+      "aurora": "Aurora",
+      "relief": "Relieve",
+      "contours": "Contornos",
+      "nebula": "Nebulosa",
+      "prism": "Prisma",
+      "horizon": "Horizonte",
+      "caustics": "Cáusticas",
+      "orbit": "Órbita",
+      "velvet": "Terciopelo"
+    },
+    "scenesStudio": {
+      "tabs": {
+        "scenes": "Escenas",
+        "color": "Color",
+        "style": "Estilo"
+      },
+      "reset": "Restablecer",
+      "scenes3D": "Escenas en 3D",
+      "scenes3DDesc": "Activa la profundidad y los movimientos de cámara en las nueve escenas.",
+      "colorMode": "Origen del color",
+      "colorModeTitle": "Color y atmósfera",
+      "colorModeDesc": "Sigue los colores de la portada, aplica una paleta de estudio o crea tu propia combinación.",
+      "colorModes": {
+        "album": "Portada",
+        "preset": "Paleta",
+        "custom": "Propio"
+      },
+      "colorPresets": {
+        "obsidian-gold": "Oro Obsidiana",
+        "arctic-cyan": "Cian Ártico",
+        "crimson-velvet": "Carmesí",
+        "electric-neon": "Neón Eléctrico",
+        "emerald-mist": "Esmeralda",
+        "silver-noir": "Plata Noir"
+      },
+      "customPrimary": "Principal",
+      "customSecondary": "Secundario",
+      "harmonies": {
+        "analogous": "Análogo",
+        "complementary": "Complementario",
+        "triadic": "Tríada"
+      },
+      "hueShift": "Matiz",
+      "intensity": "Intensidad",
+      "intensities": {
+        "subtle": "Sutil",
+        "balanced": "Equilibrado",
+        "vivid": "Intenso"
+      },
+      "atmosphere": "Atmósfera",
+      "atmospheres": {
+        "velvet": "Terciopelo",
+        "balanced": "Equilibrado",
+        "radiant": "Radiante"
+      },
+      "styleTitle": "Diseño y animaciones",
+      "styleDesc": "Personaliza la composición de la letra, el carácter tipográfico y el ritmo del movimiento.",
+      "layout": "Diseño",
+      "layouts": {
+        "editorial": "Editorial",
+        "center": "Monumental",
+        "cinema": "Cine",
+        "poster": "Póster"
+      },
+      "typography": "Tipografía",
+      "typographies": {
+        "display": "Moderna",
+        "serif": "Serif",
+        "mono": "Mono",
+        "condensed": "Cartel"
+      },
+      "motionStyle": "Animación",
+      "motionStyles": {
+        "fluid": "Fluida",
+        "elastic": "Elástica",
+        "focus": "Enfoque",
+        "kinetic": "Rítmica"
+      },
+      "motionSpeed": "Velocidad",
+      "motionSpeeds": {
+        "calm": "Serena",
+        "normal": "Normal",
+        "energetic": "Enérgica"
+      },
+      "hudStyle": "Reproductor superior",
+      "hudStyles": {
+        "glass": "Liquid Glass",
+        "floating": "Flotante",
+        "minimal": "Mínimo"
+      },
+      "hudInIdle": "Mantener reproductor en reposo",
+      "hudInIdleDesc": "Mantiene visibles los datos de la canción y la barra de progreso cuando se ocultan los demás controles.",
+      "hudInIdleShort": "Visible en reposo",
+      "original": "Original",
+      "back": "Volver a todas las escenas",
+      "openVariants": "Abre las variantes de esta escena.",
+      "presets": {
+        "concert": {
+          "name": "Concierto",
+          "desc": "9 escenas automáticas y color del álbum"
+        },
+        "cosmic-eclipse": {
+          "name": "Eclipse Cósmico",
+          "desc": "Anillos de luz y reflejos dorados"
+        },
+        "crystal-ocean": {
+          "name": "Océano Cristal",
+          "desc": "Luz polar bajo el agua"
+        },
+        "cinema-noir": {
+          "name": "Cine Noir",
+          "desc": "Seda y líneas de luz carmesí"
+        },
+        "liquid-neon": {
+          "name": "Neón Líquido",
+          "desc": "Cristales en una nube violeta"
+        },
+        "silver-minimal": {
+          "name": "Plata Minimal",
+          "desc": "Montañas en tonos de plata"
+        },
+        "polar-crown": {
+          "name": "Corona boreal",
+          "desc": "Cortinas de luz que convergen en el cielo"
+        },
+        "sky-lanterns": {
+          "name": "Noche de faroles",
+          "desc": "Faroles de papel bajo luces polares"
+        },
+        "dune-sea": {
+          "name": "Mar de dunas",
+          "desc": "Crestas de arena bajo el sol del desierto"
+        },
+        "ink-valley": {
+          "name": "Valle de tinta",
+          "desc": "Picos de jade, bruma y aves en vuelo"
+        },
+        "pulse-tunnel": {
+          "name": "Túnel de pulso",
+          "desc": "Arcos de neón en fuga"
+        },
+        "tidal-map": {
+          "name": "Archipiélago",
+          "desc": "Islas de líneas talladas por la marea"
+        },
+        "spiral-galaxy": {
+          "name": "Galaxia espiral",
+          "desc": "Brazos de polvo y un núcleo de estrellas"
+        },
+        "pulsar": {
+          "name": "Púlsar",
+          "desc": "Un corazón eléctrico y dos chorros de luz"
+        },
+        "rose-window": {
+          "name": "Rosetón",
+          "desc": "Un vitral de pétalos giratorios"
+        },
+        "glass-city": {
+          "name": "Ciudad de cristal",
+          "desc": "Una ciudad de vidrio al ritmo de la música"
+        },
+        "solar-highway": {
+          "name": "Autopista solar",
+          "desc": "Carretera de neón bajo un sol rayado"
+        },
+        "midnight-beacon": {
+          "name": "Faro de medianoche",
+          "desc": "Un haz de luz recorre la costa"
+        },
+        "jellyfish": {
+          "name": "Medusas",
+          "desc": "Campanas de luz y filamentos marinos"
+        },
+        "lotus-pond": {
+          "name": "Laguna de loto",
+          "desc": "Flores flotantes y ondas de lluvia"
+        },
+        "binary-suns": {
+          "name": "Soles gemelos",
+          "desc": "Dos estrellas unidas por arcos de plasma"
+        },
+        "space-station": {
+          "name": "Estación orbital",
+          "desc": "Un observatorio con alas solares sobre el planeta"
+        },
+        "silk-rose": {
+          "name": "Rosa de seda",
+          "desc": "Pétalos de satén que se abren en espiral"
+        }
+      }
+    },
     "expandedSongOptions": "Opciones de la canción en reproductor ampliado",
     "playbackMode": "Modo de reproducción",
     "modeSong": "Canción",
@@ -729,6 +926,44 @@
       "bigPictureStyleDesc": "Clásico muestra la portada y la letra. Escenas muestra la letra palabra a palabra sobre escenas animadas que cambian con la canción.",
       "bigPictureStyleClassic": "Clásico",
       "bigPictureStyleScenes": "Escenas",
+      "bigPictureScene": "Escena predeterminada",
+      "bigPictureSceneDesc": "Automático cambia la escena con cada sección de la canción. También puedes fijar una sola escena.",
+      "bigPictureSceneAuto": "Automático",
+      "bigPictureSceneMode": "Modo de escenas",
+      "bigPictureSceneModeDesc": "Elige si rotan todas las escenas, si prefieres fijar una sola o seleccionar tus favoritas.",
+      "sceneModeAuto": "Automático",
+      "sceneModeSingle": "Una escena",
+      "sceneModeCustom": "Mi selección",
+      "bigPictureSceneAutoHint": "Las escenas cambian con la canción. Elige una para dejarla fija.",
+      "bigPictureSceneSingleLabel": "Elegir una escena fija",
+      "bigPictureSceneCustomLabel": "Elegir escenas activas",
+      "bigPictureSceneCount": "{count} de {total} escenas activas",
+      "bigPictureSceneSelectAll": "Seleccionar todas",
+      "sceneDesc": {
+        "aurora": "Cortinas polares y mar",
+        "relief": "Montañas al anochecer",
+        "contours": "Curvas topográficas",
+        "nebula": "Nubes volumétricas",
+        "prism": "Luz en cristal tallado",
+        "horizon": "Eclipse y corona solar",
+        "caustics": "Reflejos líquidos",
+        "orbit": "Anillos celestes",
+        "velvet": "Pliegues de seda"
+      },
+      "studioPreview": {
+        "play": "Reproducir vista previa",
+        "pause": "Pausar vista previa",
+        "previous": "Ver escena anterior",
+        "nextScene": "Ver escena siguiente",
+        "prev": "bajo las",
+        "current": "estrellas",
+        "next": "de esta noche",
+        "context": "bajo las estrellas de esta noche",
+        "trackTitle": "Luz de medianoche",
+        "trackArtist": "Openfy Sessions"
+      },
+      "scenesContextLine": "Verso de contexto",
+      "scenesContextLineDesc": "Muestra el verso completo bajo las palabras destacadas en Big Picture Escenas.",
       "mixLayout": "Diseño de la mezcla",
       "mixLayoutDesc": "Cómo se colocan las dos portadas y el crossfader mientras AutoMix o Crossfade mezclan canciones.",
       "mixLayoutPair": "Par",

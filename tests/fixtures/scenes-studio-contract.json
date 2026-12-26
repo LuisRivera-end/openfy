@@ -1,0 +1,72 @@
+{
+  "scenes": ["aurora", "relief", "contours", "nebula", "prism", "horizon", "caustics", "orbit", "velvet"],
+  "modes": ["auto", "single", "custom"],
+  "native": {
+    "clockHz": 30,
+    "mobile": {
+      "settings": ["ready", "painted", "failed", "preferences"],
+      "stage": ["ready", "painted", "failed", "preferences", "tap", "activity", "menu", "escape", "toggle", "favorite", "seek"],
+      "maxPreferencesBytes": 65536, "fftSize": 2048, "frequencyEdges": [250, 2500],
+      "maxFps": 30, "previewFps": 24
+    },
+    "clockKeys": ["position", "duration", "playing", "bass", "mid", "high", "type"],
+    "settings": ["ready", "painted", "failed", "size"],
+    "stage": ["ready", "painted", "failed", "menu", "activity", "escape", "toggle", "favorite", "seek"]
+  },
+  "navigation": {
+    "tabs": ["scenes", "color", "style"],
+    "storage": "openfy-scenes-variant",
+    "default": "original",
+    "automatic": "concert",
+    "variants": {
+      "aurora": ["polar-crown", "sky-lanterns"],
+      "relief": ["silver-minimal", "dune-sea", "ink-valley"],
+      "contours": ["pulse-tunnel", "tidal-map"],
+      "nebula": ["spiral-galaxy", "pulsar"],
+      "prism": ["liquid-neon", "rose-window", "glass-city"],
+      "horizon": ["cosmic-eclipse", "solar-highway", "midnight-beacon"],
+      "caustics": ["crystal-ocean", "jellyfish", "lotus-pond"],
+      "orbit": ["binary-suns", "space-station"],
+      "velvet": ["cinema-noir", "silk-rose"]
+    }
+  },
+  "blendModes": ["none", "screen", "veil", "duet"],
+  "balance": { "min": 0.15, "max": 0.85, "default": 0.45 },
+  "hue": { "min": -60, "max": 60, "default": 0 },
+  "layouts": ["editorial", "center", "cinema", "poster"],
+  "typographies": ["display", "serif", "mono", "condensed"],
+  "motionStyles": ["fluid", "elastic", "focus", "kinetic"],
+  "speeds": ["calm", "normal", "energetic"],
+  "hud": ["glass", "floating", "minimal"],
+  "spatial3D": {
+    "default": false, "storage": "openfy-scenes-3d", "migrate": "openfy-scenes-eclipse-3d",
+    "modes": ["auto", "single", "custom"], "blends": ["none", "screen", "veil", "duet"],
+    "eclipse": { "base": "horizon", "blend": "screen", "layer": "orbit" },
+    "fallback": "original", "stillPrefix": "3d-"
+  },
+  "presets": [
+    { "id": "concert", "mode": "auto", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass" },
+    { "id": "cosmic-eclipse", "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "layout": "poster", "type": "condensed", "hud": "glass" },
+    { "id": "crystal-ocean", "mode": "single", "base": "caustics", "blend": "veil", "layer": "aurora", "layout": "editorial", "type": "display", "hud": "glass" },
+    { "id": "cinema-noir", "mode": "single", "base": "velvet", "blend": "duet", "layer": "contours", "layout": "cinema", "type": "serif", "hud": "floating" },
+    { "id": "liquid-neon", "mode": "single", "base": "prism", "blend": "screen", "layer": "nebula", "layout": "center", "type": "mono", "hud": "glass" },
+    { "id": "silver-minimal", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "editorial", "type": "serif", "hud": "minimal" },
+    { "id": "polar-crown", "mode": "single", "base": "aurora", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "glass", "artwork": true },
+    { "id": "sky-lanterns", "mode": "single", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "floating", "artwork": true },
+    { "id": "dune-sea", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "minimal", "artwork": true },
+    { "id": "ink-valley", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "floating", "artwork": true },
+    { "id": "pulse-tunnel", "mode": "single", "base": "contours", "blend": "none", "layer": null, "layout": "center", "type": "mono", "hud": "minimal", "artwork": true },
+    { "id": "tidal-map", "mode": "single", "base": "contours", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass", "artwork": true },
+    { "id": "spiral-galaxy", "mode": "single", "base": "nebula", "blend": "none", "layer": null, "layout": "editorial", "type": "serif", "hud": "glass", "artwork": true },
+    { "id": "pulsar", "mode": "single", "base": "nebula", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "floating", "artwork": true },
+    { "id": "rose-window", "mode": "single", "base": "prism", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "minimal", "artwork": true },
+    { "id": "glass-city", "mode": "single", "base": "prism", "blend": "none", "layer": null, "layout": "poster", "type": "mono", "hud": "glass", "artwork": true },
+    { "id": "solar-highway", "mode": "single", "base": "horizon", "blend": "none", "layer": null, "layout": "editorial", "type": "condensed", "hud": "floating", "artwork": true },
+    { "id": "midnight-beacon", "mode": "single", "base": "horizon", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "minimal", "artwork": true },
+    { "id": "jellyfish", "mode": "single", "base": "caustics", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass", "artwork": true },
+    { "id": "lotus-pond", "mode": "single", "base": "caustics", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "floating", "artwork": true },
+    { "id": "binary-suns", "mode": "single", "base": "orbit", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "glass", "artwork": true },
+    { "id": "space-station", "mode": "single", "base": "orbit", "blend": "none", "layer": null, "layout": "editorial", "type": "mono", "hud": "minimal", "artwork": true },
+    { "id": "silk-rose", "mode": "single", "base": "velvet", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "glass", "artwork": true }
+  ]
+}

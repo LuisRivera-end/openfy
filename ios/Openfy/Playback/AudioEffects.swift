@@ -131,6 +131,20 @@ final class AudioEffects {
         deck.tap?.publish(parameters(deck))
     }
 
+    private var analyzingScenes = false
+
+    func setSceneAnalysis(_ enabled: Bool) {
+        guard analyzingScenes != enabled else { return }
+        analyzingScenes = enabled
+        for deck in decks { update(deck) }
+    }
+
+    func sceneBands(of item: AVPlayerItem?, at time: Double) -> WordPulse {
+        guard analyzingScenes, let item else { return .zero }
+        return decks.first { $0.item === item }?.tap?.spectrum.sample(at: time) ?? .zero
+    }
+
+    private var needsProcessor: Bool { active || analyzingScenes }
     private var active: Bool { settings.enabled || settings.normalizeVolume }
 
     private func parameters(_ deck: Deck) -> SIMD16<Float> {
@@ -142,6 +156,7 @@ final class AudioEffects {
         if settings.normalizeVolume { values[11] = Float(deck.measurement?.gain() ?? 0) }
         values[12] = active ? 1 : 0
         values[13] = deck.bassDb ?? 0
+        values[14] = analyzingScenes ? 1 : 0
         return values
     }
 
@@ -149,14 +164,14 @@ final class AudioEffects {
         guard let item = deck.item else { return }
         if let tap = deck.tap {
             tap.publish(parameters(deck))
-            if active || deck.mixes {
+            if needsProcessor || deck.mixes {
                 deck.removal?.cancel()
                 deck.removal = nil
             } else if deck.removal == nil {
                 // Allow the last buffer to ramp to dry before dropping the mix.
                 deck.removal = Task { @MainActor [weak deck] in
                     try? await Task.sleep(nanoseconds: 80_000_000)
-                    guard !Task.isCancelled, let deck, !self.active, !deck.mixes else { return }
+                    guard !Task.isCancelled, let deck, !self.needsProcessor, !deck.mixes else { return }
                     deck.item?.audioMix = nil
                     deck.tap = nil
                     deck.removal = nil
@@ -165,7 +180,7 @@ final class AudioEffects {
             return
         }
         // If preparation failed, don't retry on a playing item when metadata arrives.
-        guard active || deck.mixes, deck.preparation == nil, !deck.attemptedMixTap else { return }
+        guard needsProcessor || deck.mixes, deck.preparation == nil, !deck.attemptedMixTap else { return }
         deck.attemptedMixTap = deck.mixes
         let asset = item.asset
         deck.preparation = Task { @MainActor [weak deck] in
@@ -175,9 +190,9 @@ final class AudioEffects {
                 let stored = try? await Loudness.local(songId: deck.track.songId, database: database)
                 if deck.measurement == nil { deck.measurement = stored }
             }
-            guard self.active || deck.mixes, deck.item != nil,
+            guard self.needsProcessor || deck.mixes, deck.item != nil,
                   let tracks = try? await asset.loadTracks(withMediaType: .audio),
-                  let audio = tracks.first, self.active || deck.mixes, let item = deck.item,
+                  let audio = tracks.first, self.needsProcessor || deck.mixes, let item = deck.item,
                   self.decks.contains(where: { $0 === deck }) else { return }
             let tap = AudioEffectsTap(initial: self.parameters(deck))
             guard let processor = tap.makeProcessor() else { return }

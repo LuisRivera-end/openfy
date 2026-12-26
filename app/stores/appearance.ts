@@ -15,6 +15,45 @@ import {
 } from '../../shared/utils/branding'
 import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
 import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } from '../../shared/utils/kinetic'
+import {
+  DEFAULT_SCENES_3D,
+  DEFAULT_SCENES_COLOR_GRADE,
+  SCENES_STUDIO_PRESETS,
+  WEB_SCENES,
+  bigPictureSceneChoice,
+  bigPictureSceneMode as normalizeBigPictureSceneMode,
+  computeHarmonicSecondaryHex,
+  normalizeScenePool,
+  normalizeScenesAtmosphere,
+  savedSceneVariant,
+  sceneVariants,
+  normalizeScenesColorIntensity,
+  normalizeScenesColorMode,
+  normalizeScenesColorPreset,
+  normalizeScenesHex,
+  normalizeScenesHudStyle,
+  normalizeScenesHueShift,
+  normalizeScenesLayout,
+  normalizeScenesMotionSpeed,
+  normalizeScenesMotionStyle,
+  normalizeScenesTypography,
+  normalizeWebScene,
+  type BigPictureSceneChoice,
+  type BigPictureSceneMode,
+  type ScenesAtmosphere,
+  type ScenesColorGrade,
+  type ScenesColorIntensity,
+  type ScenesColorMode,
+  type ScenesColorPresetId,
+  type ScenesHarmony,
+  type ScenesHudStyle,
+  type ScenesLayout,
+  type ScenesMotionSpeed,
+  type ScenesMotionStyle,
+  type ScenesStudioPresetId,
+  type ScenesTypography,
+  type WebSceneName,
+} from '../lib/scenes-palette'
 import { mixParseArrangement, type MixArrangement } from '../../shared/utils/mix-scene'
 
 /** Glass surfaces: `default` follows the system's reduced-transparency preference; `on` and `off` override it. */
@@ -37,6 +76,35 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const motionArt = ref(true)
   /** Big Picture type, per device (`classic` | `scenes`); unknown stored values fall back to classic. */
   const bigPictureStyle = ref<BigPictureStyle>('classic')
+  /** Big Picture «Escenas» scene override, per device (`auto` or a specific WebGL scene, kept synced for backward compat). */
+  const bigPictureScene = ref<BigPictureSceneChoice>('auto')
+  /** Big Picture «Escenas» scene rotation mode, per device (`auto` | `single` | `custom`). */
+  const bigPictureSceneMode = ref<BigPictureSceneMode>('auto')
+  /** Big Picture «Escenas» locked scene used when `bigPictureSceneMode === 'single'`. */
+  const bigPictureSingleScene = ref<WebSceneName>('aurora')
+  /** Big Picture «Escenas» active scene subset used when `bigPictureSceneMode === 'custom'` (never empty). */
+  const bigPictureScenePool = ref<WebSceneName[]>([...WEB_SCENES])
+  /** Big Picture «Escenas» context line whisper beneath the kinetic word stack. */
+  const scenesContextLine = ref(true)
+  // A variant owns its composition. Color and text edits must not change its identity.
+  const sceneVariant = ref<ScenesStudioPresetId | null>(null)
+  const activeSceneVariant = computed(() => bigPictureSceneMode.value === 'single'
+    ? sceneVariants(bigPictureSingleScene.value).find(item => item.id === sceneVariant.value) ?? null
+    : null)
+  const scenesColorMode = ref<ScenesColorMode>(DEFAULT_SCENES_COLOR_GRADE.mode)
+  const scenesColorPreset = ref<ScenesColorPresetId>(DEFAULT_SCENES_COLOR_GRADE.preset)
+  const scenesCustomPrimary = ref(DEFAULT_SCENES_COLOR_GRADE.customPrimary)
+  const scenesCustomSecondary = ref(DEFAULT_SCENES_COLOR_GRADE.customSecondary)
+  const scenesColorIntensity = ref<ScenesColorIntensity>(DEFAULT_SCENES_COLOR_GRADE.intensity)
+  const scenesHueShift = ref(DEFAULT_SCENES_COLOR_GRADE.hueShift)
+  const scenesAtmosphere = ref<ScenesAtmosphere>(DEFAULT_SCENES_COLOR_GRADE.atmosphere)
+  const scenesLayout = ref<ScenesLayout>('editorial')
+  const scenesTypography = ref<ScenesTypography>('display')
+  const scenesMotionStyle = ref<ScenesMotionStyle>('fluid')
+  const scenesMotionSpeed = ref<ScenesMotionSpeed>('normal')
+  const scenesHudStyle = ref<ScenesHudStyle>('glass')
+  const scenesHudInIdle = ref(true)
+  const scenes3D = ref(DEFAULT_SCENES_3D)
   /** Crossfade/AutoMix scene arrangement, per device (`pair` | `diagonal` | `stacked`); unknown stored values fall back to pair. */
   const mixLayout = ref<MixArrangement>('pair')
   const transparency = ref<TransparencyMode>('default')
@@ -56,10 +124,64 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const systemReducedMotionQuery = import.meta.client ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const systemReducedMotion = ref(systemReducedMotionQuery?.matches ?? false)
 
+  let retiredVariant = false
   if (import.meta.client) {
     try { const saved = localStorage.getItem('openfy-transparency') as TransparencyMode | null; if (saved && transparencyModes.includes(saved)) transparency.value = saved } catch {}
     try { motionArt.value = localStorage.getItem('openfy-motion-art') !== 'off' } catch {}
     try { bigPictureStyle.value = normalizeBigPictureStyle(localStorage.getItem('openfy-big-picture-style')) } catch {}
+    try {
+      const savedChoice = bigPictureSceneChoice(localStorage.getItem('openfy-big-picture-scene'))
+      const savedSingleRaw = localStorage.getItem('openfy-big-picture-single-scene')
+      const rawMode = localStorage.getItem('openfy-big-picture-scene-mode')
+      if (savedSingleRaw !== null) bigPictureSingleScene.value = normalizeWebScene(savedSingleRaw, 'aurora')
+      else if (savedChoice !== 'auto') bigPictureSingleScene.value = savedChoice
+      if (rawMode === null) {
+        bigPictureSceneMode.value = savedChoice !== 'auto' ? 'single' : 'auto'
+      } else {
+        bigPictureSceneMode.value = normalizeBigPictureSceneMode(rawMode)
+        if (bigPictureSceneMode.value === 'single' && savedChoice !== 'auto') bigPictureSingleScene.value = savedChoice
+      }
+      bigPictureScene.value = bigPictureSceneMode.value === 'single' ? bigPictureSingleScene.value : 'auto'
+    } catch {}
+    try { bigPictureScenePool.value = normalizeScenePool(localStorage.getItem('openfy-big-picture-scene-pool')) } catch {}
+    try { scenesContextLine.value = localStorage.getItem('openfy-scenes-context-line') !== 'off' } catch {}
+    try {
+      const saved = localStorage.getItem('openfy-scenes-variant')
+      retiredVariant = saved === 'opera'
+      localStorage.removeItem('openfy-scenes-look-opera')
+      sceneVariant.value = savedSceneVariant(bigPictureSceneMode.value, bigPictureSingleScene.value, saved, {
+        blend: localStorage.getItem('openfy-scenes-blend-mode'),
+        layer: localStorage.getItem('openfy-scenes-blend-scene'),
+        color: localStorage.getItem('openfy-scenes-color-mode'),
+        preset: localStorage.getItem('openfy-scenes-color-preset'),
+        typography: localStorage.getItem('openfy-scenes-typography'),
+      })?.id ?? null
+      const resolved = sceneVariant.value ?? 'original'
+      if (saved !== resolved) localStorage.setItem('openfy-scenes-variant', resolved)
+      if (saved === null) {
+        for (const key of ['mode', 'scene', 'balance']) localStorage.removeItem('openfy-scenes-blend-' + key)
+      }
+    } catch {}
+    try { scenesColorMode.value = normalizeScenesColorMode(localStorage.getItem('openfy-scenes-color-mode')) } catch {}
+    try { scenesColorPreset.value = normalizeScenesColorPreset(localStorage.getItem('openfy-scenes-color-preset')) } catch {}
+    try { scenesCustomPrimary.value = normalizeScenesHex(localStorage.getItem('openfy-scenes-custom-primary'), DEFAULT_SCENES_COLOR_GRADE.customPrimary) } catch {}
+    try { scenesCustomSecondary.value = normalizeScenesHex(localStorage.getItem('openfy-scenes-custom-secondary'), DEFAULT_SCENES_COLOR_GRADE.customSecondary) } catch {}
+    try { scenesColorIntensity.value = normalizeScenesColorIntensity(localStorage.getItem('openfy-scenes-color-intensity')) } catch {}
+    try {
+      const raw = localStorage.getItem('openfy-scenes-hue-shift')
+      if (raw !== null) scenesHueShift.value = normalizeScenesHueShift(Number(raw))
+    } catch {}
+    try { scenesAtmosphere.value = normalizeScenesAtmosphere(localStorage.getItem('openfy-scenes-atmosphere')) } catch {}
+    try { scenesLayout.value = normalizeScenesLayout(localStorage.getItem('openfy-scenes-layout')) } catch {}
+    try { scenesTypography.value = normalizeScenesTypography(localStorage.getItem('openfy-scenes-typography')) } catch {}
+    try { scenesMotionStyle.value = normalizeScenesMotionStyle(localStorage.getItem('openfy-scenes-motion-style')) } catch {}
+    try { scenesMotionSpeed.value = normalizeScenesMotionSpeed(localStorage.getItem('openfy-scenes-motion-speed')) } catch {}
+    try { scenesHudStyle.value = normalizeScenesHudStyle(localStorage.getItem('openfy-scenes-hud-style')) } catch {}
+    try {
+      const saved = localStorage.getItem('openfy-scenes-3d') ?? localStorage.getItem('openfy-scenes-eclipse-3d')
+      scenes3D.value = saved === 'on'
+    } catch {}
+    try { scenesHudInIdle.value = localStorage.getItem('openfy-scenes-hud-idle') !== 'off' } catch {}
     try { mixLayout.value = mixParseArrangement(localStorage.getItem('openfy-mix-layout')) } catch {}
     try { localStorage.removeItem('openfy-new-design') } catch {}
     try { effects.value = localStorage.getItem('openfy-motion') !== 'off' } catch {}
@@ -185,6 +307,241 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (normalized !== value) { bigPictureStyle.value = normalized; return }
     try { localStorage.setItem('openfy-big-picture-style', normalized) } catch {}
   })
+  let syncingBigPictureScene = false
+  function persistBigPictureSceneState() {
+    try { localStorage.setItem('openfy-big-picture-scene-mode', bigPictureSceneMode.value) } catch {}
+    try { localStorage.setItem('openfy-big-picture-single-scene', bigPictureSingleScene.value) } catch {}
+    try { localStorage.setItem('openfy-big-picture-scene', bigPictureSceneMode.value === 'single' ? bigPictureSingleScene.value : 'auto') } catch {}
+    if (bigPictureSceneMode.value === 'custom') {
+      try { localStorage.setItem('openfy-big-picture-scene-pool', JSON.stringify(normalizeScenePool(bigPictureScenePool.value))) } catch {}
+    }
+  }
+  watch(bigPictureScene, value => {
+    const normalized = bigPictureSceneChoice(value)
+    if (normalized !== value) { bigPictureScene.value = normalized; return }
+    if (syncingBigPictureScene) return
+    syncingBigPictureScene = true
+    try {
+      if (normalized === 'auto') {
+        bigPictureSceneMode.value = 'auto'
+      } else {
+        bigPictureSingleScene.value = normalized
+        bigPictureSceneMode.value = 'single'
+      }
+    } finally {
+      syncingBigPictureScene = false
+    }
+    persistBigPictureSceneState()
+  }, { flush: 'sync' })
+  watch([bigPictureSceneMode, bigPictureSingleScene], ([mode, single]) => {
+    const normalizedMode = normalizeBigPictureSceneMode(mode)
+    const normalizedSingle = normalizeWebScene(single, 'aurora')
+    if (normalizedMode !== mode) { bigPictureSceneMode.value = normalizedMode; return }
+    if (normalizedSingle !== single) { bigPictureSingleScene.value = normalizedSingle; return }
+    if (sceneVariant.value && !activeSceneVariant.value) selectSceneVariant(null)
+    if (!syncingBigPictureScene) {
+      syncingBigPictureScene = true
+      try {
+        bigPictureScene.value = normalizedMode === 'single' ? normalizedSingle : 'auto'
+      } finally {
+        syncingBigPictureScene = false
+      }
+    }
+    persistBigPictureSceneState()
+  }, { flush: 'sync' })
+  watch(bigPictureScenePool, value => {
+    const normalized = normalizeScenePool(value)
+    if (normalized.length !== value.length || normalized.some((scene, i) => scene !== value[i])) {
+      bigPictureScenePool.value = normalized
+      return
+    }
+    try { localStorage.setItem('openfy-big-picture-scene-pool', JSON.stringify(normalized)) } catch {}
+  }, { deep: true })
+  function setBigPictureSceneMode(mode: BigPictureSceneMode) {
+    bigPictureSceneMode.value = normalizeBigPictureSceneMode(mode)
+  }
+  function selectSingleBigPictureScene(scene: WebSceneName) {
+    bigPictureSingleScene.value = normalizeWebScene(scene, 'aurora')
+    bigPictureSceneMode.value = 'single'
+  }
+  function toggleBigPictureSceneInPool(scene: WebSceneName) {
+    const normalized = normalizeWebScene(scene, 'aurora')
+    const current = normalizeScenePool(bigPictureScenePool.value)
+    if (current.includes(normalized)) {
+      if (current.length <= 1) return
+      bigPictureScenePool.value = current.filter(item => item !== normalized)
+    } else {
+      const next = new Set([...current, normalized])
+      bigPictureScenePool.value = WEB_SCENES.filter(item => next.has(item))
+    }
+  }
+  function selectAllBigPictureScenes() {
+    bigPictureScenePool.value = [...WEB_SCENES]
+  }
+  watch(scenesContextLine, value => { try { localStorage.setItem('openfy-scenes-context-line', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
+  watch(scenesColorMode, value => {
+    const normalized = normalizeScenesColorMode(value)
+    if (normalized !== value) { scenesColorMode.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-color-mode', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesColorPreset, value => {
+    const normalized = normalizeScenesColorPreset(value)
+    if (normalized !== value) { scenesColorPreset.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-color-preset', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesCustomPrimary, value => {
+    const normalized = normalizeScenesHex(value, DEFAULT_SCENES_COLOR_GRADE.customPrimary)
+    if (normalized !== value) { scenesCustomPrimary.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-custom-primary', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesCustomSecondary, value => {
+    const normalized = normalizeScenesHex(value, DEFAULT_SCENES_COLOR_GRADE.customSecondary)
+    if (normalized !== value) { scenesCustomSecondary.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-custom-secondary', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesColorIntensity, value => {
+    const normalized = normalizeScenesColorIntensity(value)
+    if (normalized !== value) { scenesColorIntensity.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-color-intensity', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesHueShift, value => {
+    const normalized = normalizeScenesHueShift(value)
+    if (normalized !== value) { scenesHueShift.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-hue-shift', String(normalized)) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesAtmosphere, value => {
+    const normalized = normalizeScenesAtmosphere(value)
+    if (normalized !== value) { scenesAtmosphere.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-atmosphere', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesLayout, value => {
+    const normalized = normalizeScenesLayout(value)
+    if (normalized !== value) { scenesLayout.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-layout', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesTypography, value => {
+    const normalized = normalizeScenesTypography(value)
+    if (normalized !== value) { scenesTypography.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-typography', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesMotionStyle, value => {
+    const normalized = normalizeScenesMotionStyle(value)
+    if (normalized !== value) { scenesMotionStyle.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-motion-style', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesMotionSpeed, value => {
+    const normalized = normalizeScenesMotionSpeed(value)
+    if (normalized !== value) { scenesMotionSpeed.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-motion-speed', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenesHudStyle, value => {
+    const normalized = normalizeScenesHudStyle(value)
+    if (normalized !== value) { scenesHudStyle.value = normalized; return }
+    try { localStorage.setItem('openfy-scenes-hud-style', normalized) } catch {}
+  }, { flush: 'sync' })
+  watch(scenes3D, value => { try { localStorage.setItem('openfy-scenes-3d', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
+  watch(scenesHudInIdle, value => { try { localStorage.setItem('openfy-scenes-hud-idle', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
+
+  const scenesColorGrade = computed<ScenesColorGrade>(() => ({
+    mode: scenesColorMode.value,
+    preset: scenesColorPreset.value,
+    customPrimary: scenesCustomPrimary.value,
+    customSecondary: scenesCustomSecondary.value,
+    intensity: scenesColorIntensity.value,
+    hueShift: scenesHueShift.value,
+    atmosphere: scenesAtmosphere.value,
+  }))
+  // The existing per-option keys always contain the live values. Snapshot a look
+  // only when leaving it, so trying a variant never replaces the user's original.
+  function captureLook() {
+    return {
+      colorMode: scenesColorMode.value, colorPreset: scenesColorPreset.value,
+      customPrimary: scenesCustomPrimary.value, customSecondary: scenesCustomSecondary.value,
+      colorIntensity: scenesColorIntensity.value, hueShift: scenesHueShift.value,
+      atmosphere: scenesAtmosphere.value, layout: scenesLayout.value, typography: scenesTypography.value,
+      motionStyle: scenesMotionStyle.value, motionSpeed: scenesMotionSpeed.value,
+      hudStyle: scenesHudStyle.value, contextLine: scenesContextLine.value,
+    }
+  }
+  type Look = ReturnType<typeof captureLook>
+  const savedLooks = new Map<string, Look>()
+  const defaults = SCENES_STUDIO_PRESETS.find(p => p.id === 'concert')!
+  function restoreLook(look: Partial<Look>) {
+    scenesColorMode.value = normalizeScenesColorMode(look.colorMode)
+    scenesColorPreset.value = normalizeScenesColorPreset(look.colorPreset)
+    scenesCustomPrimary.value = normalizeScenesHex(look.customPrimary, DEFAULT_SCENES_COLOR_GRADE.customPrimary)
+    scenesCustomSecondary.value = normalizeScenesHex(look.customSecondary, DEFAULT_SCENES_COLOR_GRADE.customSecondary)
+    scenesColorIntensity.value = normalizeScenesColorIntensity(look.colorIntensity)
+    scenesHueShift.value = normalizeScenesHueShift(look.hueShift)
+    scenesAtmosphere.value = normalizeScenesAtmosphere(look.atmosphere)
+    scenesLayout.value = normalizeScenesLayout(look.layout)
+    scenesTypography.value = normalizeScenesTypography(look.typography)
+    scenesMotionStyle.value = normalizeScenesMotionStyle(look.motionStyle)
+    scenesMotionSpeed.value = normalizeScenesMotionSpeed(look.motionSpeed)
+    scenesHudStyle.value = normalizeScenesHudStyle(look.hudStyle)
+    scenesContextLine.value = look.contextLine !== false
+  }
+  function savedLook(key: string) {
+    try {
+      const look = savedLooks.get(key) ?? JSON.parse(localStorage.getItem(key) ?? 'null')
+      if (look && typeof look === 'object') return look as Partial<Look>
+    } catch {}
+  }
+  // Restore the original after installing the per-option persistence watchers.
+  if (retiredVariant) restoreLook(savedLook('openfy-scenes-look-original') ?? defaults)
+  function selectSceneVariant(id: ScenesStudioPresetId | null) {
+    if (id === sceneVariant.value) return
+    const preset = sceneVariants(bigPictureSingleScene.value).find(item => item.id === id)
+    if (id && (!preset || bigPictureSceneMode.value !== 'single')) return
+    const oldKey = 'openfy-scenes-look-' + (sceneVariant.value ?? 'original')
+    const key = 'openfy-scenes-look-' + (id ?? 'original')
+    const previous = captureLook()
+    savedLooks.set(oldKey, previous)
+    try { localStorage.setItem(oldKey, JSON.stringify(previous)) } catch {}
+    sceneVariant.value = id
+    restoreLook(savedLook(key) ?? preset ?? defaults)
+    try { localStorage.setItem('openfy-scenes-variant', id ?? 'original') } catch {}
+  }
+  function applyScenesHarmony(harmony: ScenesHarmony) {
+    scenesCustomSecondary.value = computeHarmonicSecondaryHex(scenesCustomPrimary.value, harmony)
+    scenesColorMode.value = 'custom'
+  }
+  function resetScenesStudio() {
+    sceneVariant.value = null
+    savedLooks.clear()
+    try {
+      localStorage.setItem('openfy-scenes-variant', 'original')
+      for (const key of ['original', ...SCENES_STUDIO_PRESETS.map(p => p.id)]) localStorage.removeItem('openfy-scenes-look-' + key)
+    } catch {}
+    bigPictureSceneMode.value = 'auto'
+    bigPictureSingleScene.value = defaults.singleScene
+    selectAllBigPictureScenes()
+    restoreLook(defaults)
+    scenesHudInIdle.value = true
+    scenes3D.value = DEFAULT_SCENES_3D
+  }
+  // Two native windows can share an origin. Mirror one complete edit without
+  // saving the receiving window's previous look over the author's storage.
+  function scenesSnapshot() {
+    return {
+      mode: bigPictureSceneMode.value, scene: bigPictureSingleScene.value,
+      pool: [...bigPictureScenePool.value], variant: sceneVariant.value, look: captureLook(),
+      spatial: scenes3D.value, idle: scenesHudInIdle.value,
+    }
+  }
+  function mirrorScenes(snapshot: ReturnType<typeof scenesSnapshot>) {
+    savedLooks.clear()
+    sceneVariant.value = null
+    bigPictureSingleScene.value = normalizeWebScene(snapshot.scene)
+    setBigPictureSceneMode(snapshot.mode)
+    bigPictureScenePool.value = normalizeScenePool(snapshot.pool)
+    if (snapshot.mode === 'single') {
+      sceneVariant.value = sceneVariants(bigPictureSingleScene.value).find(item => item.id === snapshot.variant)?.id ?? null
+    }
+    restoreLook(snapshot.look)
+    scenes3D.value = snapshot.spatial
+    scenesHudInIdle.value = snapshot.idle
+  }
   function setMixLayout(value: unknown) {
     mixLayout.value = mixParseArrangement(value)
   }
@@ -252,6 +609,36 @@ export const useAppearanceStore = defineStore('appearance', () => {
     immersiveLyrics,
     motionArt,
     bigPictureStyle,
+    bigPictureScene,
+    bigPictureSceneMode,
+    bigPictureSingleScene,
+    bigPictureScenePool,
+    setBigPictureSceneMode,
+    selectSingleBigPictureScene,
+    toggleBigPictureSceneInPool,
+    selectAllBigPictureScenes,
+    scenesContextLine,
+    scenesColorMode,
+    scenesColorPreset,
+    scenesCustomPrimary,
+    scenesCustomSecondary,
+    scenesColorIntensity,
+    scenesHueShift,
+    scenesAtmosphere,
+    scenesLayout,
+    scenesTypography,
+    scenesMotionStyle,
+    scenesMotionSpeed,
+    scenesHudStyle,
+    scenesHudInIdle,
+    scenes3D,
+    scenesColorGrade,
+    activeSceneVariant,
+    scenesSnapshot,
+    mirrorScenes,
+    selectSceneVariant,
+    applyScenesHarmony,
+    resetScenesStudio,
     mixLayout,
     setMixLayout,
     transparency,

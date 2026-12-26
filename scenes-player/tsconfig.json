@@ -1,0 +1,5 @@
+{
+  "extends": "../.nuxt/tsconfig.app.json",
+  "include": ["../.nuxt/nuxt.d.ts", "./**/*.ts", "./**/*.vue"],
+  "compilerOptions": { "noEmit": true }
+}

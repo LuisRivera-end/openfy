@@ -47,6 +47,7 @@ final class AudioEffectsTap {
     private var attack: Float = 0
     /// What the song sounds like before its gains; see `EndingListener`.
     let levels = LevelMeter()
+    let spectrum = SceneSpectrum()
     private let ceiling = Float(pow(10.0, Loudness.ceiling / 20))
 
     init(initial: SIMD16<Float> = .zero) {
@@ -246,6 +247,13 @@ final class AudioEffectsTap {
             let count = min(4096, frames - offset)
             render(offset: offset, count: count)
             offset += count
+        }
+        if target[14] != 0 {
+            spectrum.capture(frames: frames, time: time, rate: rate) { frame in
+                var sum: Float = 0
+                for c in 0..<channels { sum += lanes[c].samples![frame * stride] }
+                return sum / Float(channels)
+            }
         }
         for c in 0..<channels {
             lanes[c].samples = nil

@@ -409,6 +409,203 @@
     "exitBigPicture": "Exit Big Picture",
     "enterBigPicture": "Open Big Picture",
     "toggleBigPictureStyle": "Change Big Picture style",
+    "chooseScene": "Choose scene",
+    "sceneAuto": "Automatic",
+    "sceneCustom": "Custom selection",
+    "sceneCustomShort": "Custom ({count})",
+    "scenesContextLine": "Context line",
+    "scenes": {
+      "aurora": "Aurora",
+      "relief": "Relief",
+      "contours": "Contours",
+      "nebula": "Nebula",
+      "prism": "Prism",
+      "horizon": "Horizon",
+      "caustics": "Caustics",
+      "orbit": "Orbit",
+      "velvet": "Velvet"
+    },
+    "scenesStudio": {
+      "tabs": {
+        "scenes": "Scenes",
+        "color": "Color",
+        "style": "Style"
+      },
+      "reset": "Reset",
+      "scenes3D": "3D scenes",
+      "scenes3DDesc": "Use depth and camera motion in all nine scenes.",
+      "colorMode": "Color source",
+      "colorModeTitle": "Color & atmosphere",
+      "colorModeDesc": "Follow the album artwork, apply a studio palette, or build your own combination.",
+      "colorModes": {
+        "album": "Album",
+        "preset": "Palette",
+        "custom": "Custom"
+      },
+      "colorPresets": {
+        "obsidian-gold": "Obsidian Gold",
+        "arctic-cyan": "Arctic Cyan",
+        "crimson-velvet": "Crimson Velvet",
+        "electric-neon": "Electric Neon",
+        "emerald-mist": "Emerald Mist",
+        "silver-noir": "Silver Noir"
+      },
+      "customPrimary": "Primary",
+      "customSecondary": "Secondary",
+      "harmonies": {
+        "analogous": "Analogous",
+        "complementary": "Complementary",
+        "triadic": "Triadic"
+      },
+      "hueShift": "Hue shift",
+      "intensity": "Intensity",
+      "intensities": {
+        "subtle": "Subtle",
+        "balanced": "Balanced",
+        "vivid": "Vivid"
+      },
+      "atmosphere": "Atmosphere",
+      "atmospheres": {
+        "velvet": "Velvet",
+        "balanced": "Balanced",
+        "radiant": "Radiant"
+      },
+      "styleTitle": "Layout & animations",
+      "styleDesc": "Customize lyrics framing, typography character, and kinetic motion pace.",
+      "layout": "Layout",
+      "layouts": {
+        "editorial": "Editorial",
+        "center": "Monumental",
+        "cinema": "Cinema",
+        "poster": "Poster"
+      },
+      "typography": "Typography",
+      "typographies": {
+        "display": "Modern",
+        "serif": "Serif",
+        "mono": "Mono",
+        "condensed": "Poster"
+      },
+      "motionStyle": "Animation",
+      "motionStyles": {
+        "fluid": "Fluid",
+        "elastic": "Elastic",
+        "focus": "Focus",
+        "kinetic": "Kinetic"
+      },
+      "motionSpeed": "Speed",
+      "motionSpeeds": {
+        "calm": "Calm",
+        "normal": "Normal",
+        "energetic": "Energetic"
+      },
+      "hudStyle": "Top now-playing bar",
+      "hudStyles": {
+        "glass": "Liquid Glass",
+        "floating": "Floating",
+        "minimal": "Minimal"
+      },
+      "hudInIdle": "Keep now-playing bar while idle",
+      "hudInIdleDesc": "Keeps the track details and progress bar visible when the other controls fade out.",
+      "hudInIdleShort": "Visible when idle",
+      "original": "Original",
+      "back": "Back to all scenes",
+      "openVariants": "Opens variations of this scene.",
+      "presets": {
+        "concert": {
+          "name": "Concert",
+          "desc": "All 9 auto scenes with album color"
+        },
+        "cosmic-eclipse": {
+          "name": "Cosmic Eclipse",
+          "desc": "Luminous rings and golden reflections"
+        },
+        "crystal-ocean": {
+          "name": "Crystal Ocean",
+          "desc": "Polar light beneath the waves"
+        },
+        "cinema-noir": {
+          "name": "Cinema Noir",
+          "desc": "Silk and lines of crimson light"
+        },
+        "liquid-neon": {
+          "name": "Liquid Neon",
+          "desc": "Crystals in a violet cloud"
+        },
+        "silver-minimal": {
+          "name": "Silver Minimal",
+          "desc": "Mountains in shades of silver"
+        },
+        "polar-crown": {
+          "name": "Polar Crown",
+          "desc": "Ribbons of light meet overhead"
+        },
+        "sky-lanterns": {
+          "name": "Sky Lanterns",
+          "desc": "Paper lanterns under the northern lights"
+        },
+        "dune-sea": {
+          "name": "Dune Sea",
+          "desc": "Windblown sand under a desert sun"
+        },
+        "ink-valley": {
+          "name": "Ink Valley",
+          "desc": "Jade peaks, mist and birds in flight"
+        },
+        "pulse-tunnel": {
+          "name": "Pulse Tunnel",
+          "desc": "Neon arches racing into the distance"
+        },
+        "tidal-map": {
+          "name": "Archipelago",
+          "desc": "Islands traced by the tide"
+        },
+        "spiral-galaxy": {
+          "name": "Spiral Galaxy",
+          "desc": "Dust lanes around a starry core"
+        },
+        "pulsar": {
+          "name": "Pulsar",
+          "desc": "An electric heart and twin jets of light"
+        },
+        "rose-window": {
+          "name": "Rose Window",
+          "desc": "Rotating stained glass petals"
+        },
+        "glass-city": {
+          "name": "Glass City",
+          "desc": "Glass towers rise with the beat"
+        },
+        "solar-highway": {
+          "name": "Solar Highway",
+          "desc": "A neon road under a striped sun"
+        },
+        "midnight-beacon": {
+          "name": "Midnight Beacon",
+          "desc": "A beam sweeps the coast"
+        },
+        "jellyfish": {
+          "name": "Jellyfish",
+          "desc": "Luminous bells and trailing tendrils"
+        },
+        "lotus-pond": {
+          "name": "Lotus Pond",
+          "desc": "Floating flowers and rain ripples"
+        },
+        "binary-suns": {
+          "name": "Binary Suns",
+          "desc": "Two stars linked by arcs of plasma"
+        },
+        "space-station": {
+          "name": "Space Station",
+          "desc": "An observatory with solar wings above a planet"
+        },
+        "silk-rose": {
+          "name": "Silk Rose",
+          "desc": "Satin petals spiral open"
+        }
+      }
+    },
     "expandedSongOptions": "Song options in expanded player",
     "playbackMode": "Playback mode",
     "modeSong": "Song",
@@ -729,6 +926,44 @@
       "bigPictureStyleDesc": "Classic shows the artwork and lyrics. Scenes shows the lyrics word by word over animated scenes that change with the song.",
       "bigPictureStyleClassic": "Classic",
       "bigPictureStyleScenes": "Scenes",
+      "bigPictureScene": "Default scene",
+      "bigPictureSceneDesc": "Automatic changes the scene with each section of the song. You can also lock a single scene.",
+      "bigPictureSceneAuto": "Automatic",
+      "bigPictureSceneMode": "Scene mode",
+      "bigPictureSceneModeDesc": "Choose whether all scenes rotate automatically, lock a single scene, or pick your favorites.",
+      "sceneModeAuto": "Automatic",
+      "sceneModeSingle": "Single scene",
+      "sceneModeCustom": "My selection",
+      "bigPictureSceneAutoHint": "Scenes change with the song. Choose one to keep it on screen.",
+      "bigPictureSceneSingleLabel": "Choose a single scene",
+      "bigPictureSceneCustomLabel": "Choose active scenes",
+      "bigPictureSceneCount": "{count} of {total} scenes active",
+      "bigPictureSceneSelectAll": "Select all",
+      "sceneDesc": {
+        "aurora": "Polar curtains & sea",
+        "relief": "Mountains at dusk",
+        "contours": "Topographic curves",
+        "nebula": "Volumetric clouds",
+        "prism": "Light through cut glass",
+        "horizon": "Eclipse & solar corona",
+        "caustics": "Liquid reflections",
+        "orbit": "Celestial rings",
+        "velvet": "Sculpted silk folds"
+      },
+      "studioPreview": {
+        "play": "Play preview",
+        "pause": "Pause preview",
+        "previous": "Preview previous scene",
+        "nextScene": "Preview next scene",
+        "prev": "under the",
+        "current": "stars",
+        "next": "of tonight",
+        "context": "under the stars of tonight",
+        "trackTitle": "Midnight Light",
+        "trackArtist": "Openfy Sessions"
+      },
+      "scenesContextLine": "Context line",
+      "scenesContextLineDesc": "Shows the full line beneath the highlighted words in Big Picture Scenes.",
       "mixLayout": "Mix layout",
       "mixLayoutDesc": "How the two covers and the crossfader are arranged while AutoMix or Crossfade blends songs.",
       "mixLayoutPair": "Side by side",

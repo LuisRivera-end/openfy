@@ -296,6 +296,14 @@ final class PlaybackController: ObservableObject {
         get { clock.counterpart }
         set { update(\.counterpart, newValue, "counterpart") }
     }
+    func sceneClock() -> (position: Double, playing: Bool, bands: WordPulse) {
+        let time = activeDeck.currentTime().seconds
+        let running = status == .playing && !needsItem && activeDeck.timeControlStatus == .playing && time.isFinite
+        guard running else { return (max(0, position), false, .zero) }
+        let bands = AudioEffects.shared.sceneBands(of: activeDeck.currentItem, at: time)
+        return (max(0, audibleTrack?.playbackPosition(time) ?? time), true, bands)
+    }
+
     var audibleTrack: Track? { counterpart ?? current }
     var songPosition: Double {
         guard counterpart != nil else { return position }

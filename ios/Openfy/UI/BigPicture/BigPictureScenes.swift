@@ -233,6 +233,16 @@ final class ScenesTintCache {
         guard let source, !source.isEmpty else { return nil }
         if let hit = entries[source] { return hit }
 
+        guard let cgImage = await image(source: source) else { return nil }
+        let tint = await Task.detached(priority: .utility) {
+            ScenesPaletteEngine.sampleTint(from: cgImage)
+        }.value
+        guard !Task.isCancelled, let tint else { return nil }
+        remember(tint, for: source)
+        return tint
+    }
+
+    func image(source: String) async -> CGImage? {
         let cache = ArtworkImageCache.shared
         let cgImage: CGImage?
         if source.hasPrefix("https://") || source.hasPrefix("http://") {
@@ -272,13 +282,7 @@ final class ScenesTintCache {
             }
         }
 
-        guard !Task.isCancelled, let cgImage else { return nil }
-        let tint = await Task.detached(priority: .utility) {
-            ScenesPaletteEngine.sampleTint(from: cgImage)
-        }.value
-        guard !Task.isCancelled, let tint else { return nil }
-        remember(tint, for: source)
-        return tint
+        return Task.isCancelled ? nil : cgImage
     }
 
     private func remember(_ tint: SceneRgb, for key: String) {

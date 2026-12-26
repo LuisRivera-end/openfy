@@ -1,0 +1,41 @@
+/* Only the stage and studio are embedded. WinUI owns the surrounding page and transport. */
+html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
+*, *::before, *::after { box-sizing: border-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#app .scenes-settings-block { margin: 0; padding: 4px; border: 0; }
+@container studio (min-width: 831px) {
+  #app .scenes-studio-preview { max-height: none; }
+}
+.native-stage { position: absolute; inset: 0; background: #07070c; }
+.native-stage .native-hud { position: absolute; inset: 18px 0 auto; min-height: 0; padding: 0; pointer-events: none; }
+.native-stage .native-hud > header { display: flex; justify-content: center; margin: 0; padding: 0; }
+.native-stage .native-hud .scenes-header-track { pointer-events: auto; }
+.native-stage .scenes-mini-cover { object-fit: cover; }
+.native-stage .native-picker { position: absolute; top: 24px; right: max(108px, calc((100vw - 1520px) / 2 + 60px)); z-index: 12; transition: opacity 250ms; }
+.native-stage.is-idle .native-picker { opacity: 0; pointer-events: none; }
+.native-stage .scenes-menu { right: -48px; }
+.native-stage .scenes-studio.is-live { max-height: min(690px, calc(100vh - 246px)); }
+@media (max-width: 820px) {
+  .native-stage .scene-picker-label { display: none; }
+  .native-stage .native-picker { right: 70px; }
+}
+
+/* Mobile hosts draw their own transport and safe-area buttons. */
+#app .mobile-editor { height: 100dvh; overflow: auto; padding: 12px 14px 32px; overscroll-behavior: contain; }
+.native-stage.mobile-picture { --picture-top: 0px; --picture-bottom: 0px; --director-width: min(380px, 47vw); container-type: size; }
+.native-stage.mobile-picture .native-hud { top: max(env(safe-area-inset-top), 5px); }
+.native-stage.mobile-picture .scenes-header-track { max-width: min(290px, 35vw); }
+.native-stage.mobile-picture .native-picker { position: static; }
+.native-stage.mobile-picture .scenes-menu { inset: 10px max(14px, env(safe-area-inset-right)) auto auto; }
+.native-stage.mobile-picture .scenes-studio.is-live { max-height: calc(100dvh - 20px); }
+.native-stage.mobile-picture.editing-scenes .native-hud { visibility: hidden; }
+.mobile-close { position: absolute; z-index: 21; top: 12px; right: calc(var(--director-width) + max(22px, env(safe-area-inset-right) + 8px)); display: grid; place-items: center; width: 44px; height: 44px; color: white; background: #13141be6; border: 1px solid #ffffff38; border-radius: 50%; }
+@media (orientation: portrait) {
+  .native-stage.mobile-picture { --director-width: calc(100vw - 24px); }
+  .native-stage.mobile-picture .native-hud { top: calc(58px + env(safe-area-inset-top)); }
+  .native-stage.mobile-picture .scenes-header-track { max-width: min(312px, 85vw); }
+  .native-stage.mobile-picture .scenes-menu { inset: auto 12px max(12px, env(safe-area-inset-bottom)) auto; }
+  .native-stage.mobile-picture .scenes-studio.is-live { max-height: 65dvh; }
+  .mobile-close { top: max(12px, env(safe-area-inset-top)); right: 14px; }
+  .native-stage.mobile-picture.editing-scenes .scenes-stack { inset: 6% 5% 70%; }
+}
