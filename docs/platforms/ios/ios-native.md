@@ -19,9 +19,11 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
   - Tiempo máximo de **60 segundos** por llamada al proveedor (**15 segundos** para `resolveMusicVideo` y para resolver el audio de una pista).
   - Conjunto de métodos permitidos idéntico al del proveedor de Android.
 
-### Espaciado en artista y Descargas
+### Espaciado en artista, álbum y Descargas
 
 En el perfil del artista, cada título de sección visible deja **28 pt** por encima, igual que en Inicio. Los títulos, las tarjetas y las portadas de canciones populares empiezan a **20 pt** del borde. Las canciones conservan su propia fila para los gestos laterales. Si no hay vídeos, el carrusel desaparece sin dejar un hueco antes de «Fans también escuchan».
+
+En los álbumes del catálogo, los créditos se centran por filas bajo el título. Cada artista conserva su enlace si tiene identificador y un área táctil mínima de 44 × 44 pt. Los nombres pasan a otra fila si no caben juntos y pueden ocupar varias líneas. El título aparece en la barra solo cuando el título grande sale por arriba. Al deslizar para volver, el título compacto se oculta para dejar libre el botón de opciones y se recupera si se cancela el gesto.
 
 En Descargas, la fila de acciones de la cola deja **12 pt** arriba y abajo dentro del desplazamiento horizontal para que se vean completas las sombras de los botones.
 

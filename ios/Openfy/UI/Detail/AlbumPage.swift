@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Remote album detail page with always-dark artwork tinting, large cover art,
 /// centered title, separately linked artists, expandable description,
@@ -20,6 +21,8 @@ struct AlbumDetailPage: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var dominantTintHex: String?
+    @State private var titleScrolledAway = false
+    @State private var leavingAlbum = false
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var showFilterSheet = false
@@ -168,10 +171,20 @@ struct AlbumDetailPage: View {
         }
         .background(active.bg.ignoresSafeArea())
         .detailSurface(active)
-        .navigationTitle(model.title)
-        .background(NavigationTitleFont().frame(width: 0, height: 0))
+        .navigationTitle("")
+        .background(AlbumNavigationObserver(leaving: $leavingAlbum).frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(model.title)
+                    .appFont(.headline)
+                    .foregroundStyle(active.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .opacity(titleScrolledAway && !leavingAlbum ? 1 : 0)
+                    .accessibilityHidden(!titleScrolledAway || leavingAlbum)
+                    .accessibilityIdentifier("openfy.album.compactTitle")
+            }
             DetailOptionsToolbar(
                 label: "Opciones del álbum",
                 identifier: "openfy.album.options",
@@ -353,6 +366,11 @@ struct AlbumDetailPage: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        proxy.frame(in: .scrollView).maxY <= 0
+                    } action: { hidden in
+                        titleScrolledAway = hidden
+                    }
 
                 if !model.albumArtists.isEmpty {
                     albumArtistsFlow(colors: active)
@@ -467,7 +485,7 @@ struct AlbumDetailPage: View {
     }
 
     private func albumArtistsFlow(colors active: OpenfyColors) -> some View {
-        VStack(spacing: 4) {
+        WrappingFlowLayout(horizontalSpacing: Theme.Spacing.sm, verticalSpacing: Theme.Spacing.xxs) {
             ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { _, artist in
                 if let artistId = artist.id, !artistId.isEmpty {
                     Button {
@@ -484,7 +502,7 @@ struct AlbumDetailPage: View {
                                 .foregroundStyle(active.secondaryForeground)
                                 .accessibilityHidden(true)
                         }
-                        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .center)
+                        .frame(minWidth: OpenfyLayout.minTouchTarget, minHeight: OpenfyLayout.minTouchTarget)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -698,5 +716,34 @@ struct AlbumDetailPage: View {
             library: library,
             downloads: downloads
         )
+    }
+}
+
+/// During an interactive pop UIKit slides the title past the trailing toolbar item.
+/// Hide it at the start, and restore it on cancellation or when returning from an artist.
+private struct AlbumNavigationObserver: UIViewControllerRepresentable {
+    @Binding var leaving: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.setLeaving = { leaving = $0 }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        var setLeaving: ((Bool) -> Void)?
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard transitionCoordinator?.isInteractive == true else { return }
+            setLeaving?(true)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            setLeaving?(false)
+        }
     }
 }

@@ -5,7 +5,7 @@ import UIKit
 
 // MARK: - Wrapping Flow Layout (Prevents Horizontal Page Overflow)
 
-/// Left-aligned wrapping flow layout used for album artist links so long or multiple
+/// Centered wrapping flow layout used for album artist links so long or multiple
 /// artist names wrap cleanly across lines and never widen the parent container.
 struct WrappingFlowLayout: Layout {
     let horizontalSpacing: CGFloat
@@ -37,7 +37,7 @@ struct WrappingFlowLayout: Layout {
         var currentY = bounds.minY
 
         for row in rows {
-            var currentX = bounds.minX
+            var currentX = bounds.midX - row.width / 2
             for item in row.items {
                 let subview = subviews[item.index]
                 let itemProposal = ProposedViewSize(
@@ -69,11 +69,12 @@ struct WrappingFlowLayout: Layout {
         var current = Row()
 
         for index in subviews.indices {
-            let constrainedProposal = ProposedViewSize(
-                width: effectiveMax.isFinite ? effectiveMax : nil,
-                height: nil
-            )
-            let rawSize = subviews[index].sizeThatFits(constrainedProposal)
+            // Measure at the natural width first. Only a name wider than a whole
+            // row should wrap internally, and its measured height must include every line.
+            let ideal = subviews[index].sizeThatFits(.unspecified)
+            let rawSize = ideal.width > effectiveMax
+                ? subviews[index].sizeThatFits(ProposedViewSize(width: effectiveMax, height: nil))
+                : ideal
             let itemSize = CGSize(
                 width: min(rawSize.width, effectiveMax),
                 height: rawSize.height
