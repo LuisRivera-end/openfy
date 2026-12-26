@@ -307,6 +307,26 @@ class MixGridTests {
     }
 
     @Test
+    fun followsTheEndingsOfTheSharedContract() {
+        for (ending in fixture.getValue("endings").jsonArray.map { it.jsonObject }) {
+            val name = ending.getValue("name").jsonPrimitive.content
+            val gain = ending.getValue("gain").jsonArray.map { p -> p.jsonArray.map { it.jsonPrimitive.double } }
+            val (pcm) = Song("", 126.0, 0.4, "club", 5, 120).synthesize()
+            for (i in pcm.indices) {
+                val t = i.toDouble() / RATE
+                val k = gain.indexOfLast { it[0] <= t }
+                if (k < 0) continue
+                val next = gain.getOrNull(k + 1) ?: listOf(gain[k][0] + 1, gain[k][1])
+                pcm[i] = (pcm[i] * (gain[k][1] + (next[1] - gain[k][1]) * minOf(1.0, (t - gain[k][0]) / (next[0] - gain[k][0])))).toFloat()
+            }
+            for (analysis in bothWays(pcm, 120)) {
+                assertEquals(name, ending.getValue("fadeStartSec").jsonPrimitive.double * 1000, analysis.outroFadeStartMs!!.toDouble(), 700.0)
+                assertEquals(name, ending.getValue("audibleEndSec").jsonPrimitive.double * 1000, analysis.audibleEndMs!!.toDouble(), 700.0)
+            }
+        }
+    }
+
+    @Test
     fun findsWhereAFadeStopsBeingHeard() {
         for (seconds in listOf(5, 20)) {
             val from = 120.0 - seconds

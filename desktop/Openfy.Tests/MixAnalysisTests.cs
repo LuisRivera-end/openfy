@@ -48,6 +48,7 @@ public sealed class MixAnalysisTests
         Assert.Equal(MixAnalysis.MinGridConfidence, constants.GetProperty("minGridConfidence").GetDouble());
         Assert.Equal(MixAnalysis.BeatmatchBars.ToArray(), constants.GetProperty("beatmatchBars").Deserialize<int[]>());
         Assert.Equal(MixAnalysis.FadeOutMinSeconds, constants.GetProperty("fadeOutMinSeconds").GetDouble());
+        Assert.Equal(MixAnalysis.MaxUnsyncedSeconds, constants.GetProperty("maxUnsyncedSeconds").GetDouble());
         Assert.Equal(MixAnalysis.UnanalyzedPreloadSeconds, constants.GetProperty("unanalyzedPreloadSeconds").GetDouble());
         Assert.Equal(EndingWatch.SampleMs, constants.GetProperty("endingSampleMs").GetInt32());
         Assert.Equal(MixAnalysis.DefaultTransitionMode, constants.GetProperty("defaultTransitionMode").GetString());
@@ -306,8 +307,8 @@ public sealed class MixAnalysisTests
             new TransitionTrackInput(200, new TrackMixAnalysis(120, 0, "8A", OutroStartMs: 175000, AnalyzedAt: 1)),
             new TransitionTrackInput(180, new TrackMixAnalysis(120, 0, "8A", IntroEndMs: 25000, AnalyzedAt: 1)),
             new TransitionOptions("automix", 8));
-        Assert.Equal(167.0, earlyCue.OutgoingStartSec);
-        Assert.Equal(8.0, earlyCue.DurationSec);
+        Assert.Equal(171, earlyCue.OutgoingStartSec);
+        Assert.Equal(4, earlyCue.DurationSec);
         Assert.Equal(0.0, earlyCue.IncomingStartSec);
     }
 

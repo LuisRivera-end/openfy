@@ -44,6 +44,8 @@ const val MIX_ANALYZER_VERSION = 4
 private const val GRID_SECONDS = 45
 /** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
 private val AUDIBLE_RATIO = 10.0.pow(-15.0 / 20.0)
+/** 30 dB under the song's normal level: silence. */
+private val SILENT_RATIO = 10.0.pow(-30.0 / 20.0)
 private const val STREAM_WINDOW_SECONDS = 45
 private const val MIN_BPM = 65.0
 private const val MAX_BPM = 185.0
@@ -111,6 +113,41 @@ private data class IntroOutroResult(
     val audibleEndMs: Int?,
     val activeEndMs: Int,
 )
+
+/**
+ * Follows the ending from the last moment at full level. A dip that comes back is not a fade: the fade starts after
+ * the music rises 6 dB for the last time to at least half its level. A quiet remainder after 3 s of silence is not
+ * part of the ending. `from` is where to start looking and `fadeWin` the fade found so far (-1 when there is none).
+ * Returns the fade window and the last audible one.
+ */
+private fun followEnding(smooth: DoubleArray, from: Int, fadeWin: Int, audibleWin: Int, bodyRms: Double): Pair<Int, Int> {
+    var fade = fadeWin
+    var audible = audibleWin
+    var low = Double.POSITIVE_INFINITY
+    var peak = Double.POSITIVE_INFINITY
+    var silent = 0
+    var gapWin = -1
+    for (w in max(0, from)..audibleWin) {
+        val value = smooth[w]
+        if (value >= low * 2.0 && value >= bodyRms * 0.5) {
+            fade = w
+            peak = value
+            low = value
+            gapWin = -1
+        } else if (value >= peak * 0.72) {
+            fade = w
+            peak = max(peak, value)
+        }
+        low = min(low, value)
+        silent = if (value < bodyRms * SILENT_RATIO) silent + 1 else 0
+        if (silent == 60 && gapWin < 0) gapWin = w - 60
+    }
+    if (gapWin >= 0) {
+        audible = gapWin
+        while (audible >= 0 && smooth[audible] < bodyRms * AUDIBLE_RATIO) audible--
+    }
+    return fade to audible
+}
 
 /** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
 private fun audibleEnd(rawMs: Int, fadeStartMs: Int, outroEndMs: Int, durationMs: Double): Int? =
@@ -286,6 +323,10 @@ private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate:
             streak = 0
         }
     }
+    var audibleWin = min(lastActive, numWindows - 1)
+    while (audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+    followEnding(smoothRms, if (outroFadeWin >= 0) outroFadeWin + 1 else outroScanStartWin, outroFadeWin, audibleWin, bodyRms)
+        .let { (fade, audible) -> outroFadeWin = fade; audibleWin = audible }
     val rawOutroFadeMs = if (outroFadeWin >= 0) {
         jsRound((min(sampleCount, (outroFadeWin + 1) * winSamples).toDouble() / sampleRate) * 1000.0).toInt()
     } else if (outroScanEndWin >= outroScanStartWin && smoothRms[outroScanStartWin] < energyThreshold) {
@@ -294,9 +335,6 @@ private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate:
         outroEndMs
     }
     val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
-
-    var audibleWin = min(lastActive, numWindows - 1)
-    while (audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
     val audibleMs = jsRound(min(sampleCount, (audibleWin + 1) * winSamples).toDouble() / sampleRate * 1000.0).toInt()
 
     return IntroOutroResult(
@@ -923,6 +961,10 @@ fun analyzeHeadAndTailForMix(
             streak = 0
         }
     }
+    var audibleWin = lastActive
+    while (audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+    followEnding(tailSmooth, if (outroFadeWin >= 0) outroFadeWin + 1 else outroScanStartWin, outroFadeWin, audibleWin, bodyRms)
+        .let { (fade, audible) -> outroFadeWin = fade; audibleWin = audible }
     val rawOutroFadeMs = when {
         outroFadeWin >= 0 -> tailEndMs(outroFadeWin)
         outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin] < energyThreshold ->
@@ -931,8 +973,6 @@ fun analyzeHeadAndTailForMix(
     }
 
     val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
-    var audibleWin = lastActive
-    while (audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
 
     // Tempo, beat offset and key from the head unless it is silent.
     val useHead = head.size >= sampleRate * 2 && headRms >= 1e-4

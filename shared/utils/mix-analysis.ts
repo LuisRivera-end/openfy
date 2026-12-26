@@ -29,6 +29,8 @@ export const MIN_GRID_CONFIDENCE = 0.5
 export const BEATMATCH_BARS = [2, 4, 8] as const
 /** A recording that fades for longer than this is mixed from the start of its fade. */
 export const FADE_OUT_MIN_SECONDS = 2
+/** Longest overlap of two songs that do not share a beat, unless the listener chose the length of a plain crossfade. */
+export const MAX_UNSYNCED_SECONDS = 4
 /** Without cues the next song is ready this long before the end, so the ending watch can bring it in. */
 export const UNANALYZED_PRELOAD_SECONDS = 35
 
@@ -389,10 +391,15 @@ export function computeTransitionPlan(
       durationSec = smart ? target * 0.85 : target
     } else {
       kind = 'fade'
-      durationSec = smart ? clamp(target * 0.5, 1.2, 4.5) : Math.min(target, 4)
+      durationSec = smart ? clamp(target * 0.5, 1.2, 4.5) : target
     }
     durationSec = clamp(durationSec, Math.min(MIN_SMART_DURATION_SECONDS, maxDur), maxDur)
-    outgoingStartSec = startFor(durationSec)
+    if (mode === 'crossfade' && !smart) outgoingStartSec = startFor(durationSec)
+    else {
+      // Without a shared beat the drums clash: overlap briefly, once the outgoing song is really ending.
+      durationSec = Math.min(durationSec, MAX_UNSYNCED_SECONDS)
+      outgoingStartSec = Math.max(earliest, end - durationSec)
+    }
     durationSec = Math.min(durationSec, end - outgoingStartSec)
   }
 
