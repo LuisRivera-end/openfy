@@ -273,7 +273,16 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(mini.isHittable, line: line)
             XCTAssertEqual(mini.label, originalSong, line: line)
             XCTAssertTrue(app.buttons["\(ShellID.miniPlayer).playPause"].isHittable, line: line)
-            XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            // A scrolled page compacts the dock (and expands it again at either end),
+            // so the active tab is reported by whichever control is on screen.
+            let expand = app.buttons[ShellID.expandTabs]
+            if expand.exists {
+                XCTAssertTrue(expand.isHittable, line: line)
+                XCTAssertEqual(expand.value as? String, "Buscar", line: line)
+                XCTAssertFalse(search.exists, line: line)
+            } else {
+                XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            }
             XCTAssertFalse(close.exists, line: line)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = name + "-clay-light"
@@ -932,9 +941,13 @@ final class ScreenshotTests: XCTestCase {
         }
         // Vary the starting point to avoid repeating a drag on the same swipeable song row.
         let starts: [CGFloat] = [0.80, 0.41, 0.72, 0.53, 0.76, 0.36]
+        let artistMini = app.buttons[ShellID.miniPlayer]
         for attempt in 0..<12 {
             if visibleArtistClip() { break }
-            let fromY = starts[attempt % starts.count]
+            // Dragging up from the mini player opens the full player, and it sits higher
+            // when the dock does not compact (Minimal). Start every drag above it.
+            let ceiling = artistMini.exists ? (artistMini.frame.minY - 40) / viewport.height : 1
+            let fromY = min(starts[attempt % starts.count], ceiling)
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: fromY))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: max(0.16, fromY - 0.48)))
             start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)
