@@ -26,8 +26,9 @@ final class MotionNetwork: ObservableObject {
         let pathMonitor = NWPathMonitor()
         monitor = pathMonitor
         pathMonitor.pathUpdateHandler = { [weak self, weak pathMonitor] path in
-            let unmetered = path.status == .satisfied && path.usesInterfaceType(.wifi)
-                && !path.isConstrained && !path.isExpensive
+            // A desktop Mac is often wired: cable counts like Wi-Fi, a phone hotspot does not.
+            let fixed = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+            let unmetered = path.status == .satisfied && fixed && !path.isConstrained && !path.isExpensive
             Task { @MainActor [weak self, weak pathMonitor] in
                 guard let self, let pathMonitor, self.monitor === pathMonitor else { return }
                 self.allowed = unmetered
