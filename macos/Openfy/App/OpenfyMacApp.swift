@@ -16,8 +16,7 @@ struct OpenfyMacApp: App {
     var body: some Scene {
         Window("Openfy", id: "main") {
             ThemeHostView(themeStore: services.themeStore) {
-                Text(verbatim: "Openfy")
-                    .frame(minWidth: 860, minHeight: 600)
+                MainWindow()
             }
             .defaultAppStorage(services.preferencesDefaults)
             .windowPhase()
