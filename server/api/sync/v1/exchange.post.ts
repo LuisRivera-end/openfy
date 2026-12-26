@@ -4,7 +4,15 @@ import { authenticateBearerToken, exchangeSync, SyncError } from '../../../utils
 import { getRequestLocale } from '../../../utils/locale'
 import type { SyncOperation } from '../../../../shared/types/sync'
 
+const author = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+const stamp = z.object({
+  clock: z.record(author, z.number().int().positive().safe()),
+  editedAt: z.number().int().nonnegative().max(8640000000000000),
+  by: author,
+}).refine(value => Object.keys(value.clock).length <= 32 && Object.hasOwn(value.clock, value.by))
+
 const common = {
+  stamp: stamp.optional(),
   operationId: z.string().uuid(),
   sequence: z.number().int().positive().safe(),
   baseRevision: z.number().int().nonnegative().safe(),

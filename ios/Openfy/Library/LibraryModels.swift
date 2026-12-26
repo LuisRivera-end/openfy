@@ -265,6 +265,7 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
     }
 }
 
+/// Read only during the v8 to v9 migration.
 struct OutboxRecord: Codable, FetchableRecord, PersistableRecord, Hashable, Sendable {
     static let databaseTableName = "outbox"
 

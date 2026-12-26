@@ -4,15 +4,15 @@ import Foundation
 /// Splits accumulated milliseconds across local midnight in `America/Mexico_City` and marks a play
 /// counted at the 90 % threshold with a 250 ms position-advance grace window.
 struct ListeningClock: Sendable {
-    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600)!
+    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600) ?? .current
 
     private var hasAnchor = false
     private var position: Int64 = 0
     private var clock: Int64 = 0
-    private var wall: Int64 = 0
     private var audible = false
     private(set) var listenedMs: Int64 = 0
     private(set) var days: [String: Int64] = [:]
+    private(set) var carriedMs: Int64 = 0
     private(set) var qualified = false
 
     init() {}
@@ -23,16 +23,16 @@ struct ListeningClock: Sendable {
         hasAnchor = false
         position = 0
         clock = 0
-        wall = 0
         audible = false
     }
 
     /// Full reset for a new track, clearing both the anchor and all accumulated state.
-    mutating func reset() {
+    mutating func reset(carriedMs: Int64 = 0, carriedQualified: Bool = false) {
+        self.carriedMs = max(0, carriedMs)
         rebase()
         listenedMs = 0
         days = [:]
-        qualified = false
+        qualified = carriedQualified
     }
 
     /// Records a playback sample. Returns `true` only at the instant the play crosses 90 %.
@@ -49,7 +49,6 @@ struct ListeningClock: Sendable {
             hasAnchor = true
             position = positionMs
             clock = monotonicMs
-            wall = atMs
             audible = playing
             return false
         }
@@ -66,7 +65,7 @@ struct ListeningClock: Sendable {
         if amount > 0 {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = Self.timeZone
-            var start = max(wall, atMs - amount)
+            var start = atMs - amount
             while start < atMs {
                 let startDate = Date(timeIntervalSince1970: Double(start) / 1000.0)
                 let components = calendar.dateComponents([.year, .month, .day], from: startDate)
@@ -92,14 +91,13 @@ struct ListeningClock: Sendable {
             }
         }
 
-        let counted = !qualified && durationMs > 0 && Double(listenedMs) >= Double(durationMs) * 0.9
+        let counted = !qualified && durationMs > 0 && Double(listenedMs) + Double(carriedMs) >= Double(durationMs) * 0.9
         if counted {
             qualified = true
         }
 
         position = positionMs
         clock = monotonicMs
-        wall = atMs
         audible = playing
         return counted
     }
