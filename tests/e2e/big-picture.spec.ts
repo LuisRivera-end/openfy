@@ -719,9 +719,14 @@ test.describe('Big Picture', () => {
     const scrollState = await page.evaluate(() => ({
       rootOverflow: getComputedStyle(document.documentElement).overflowY,
       bodyOverflow: getComputedStyle(document.body).overflowY,
-      rootScrollable: document.documentElement.scrollHeight > document.documentElement.clientHeight,
     }))
-    expect(scrollState).toEqual({ rootOverflow: 'hidden', bodyOverflow: 'hidden', rootScrollable: false })
+    expect(scrollState).toEqual({ rootOverflow: 'hidden', bodyOverflow: 'hidden' })
+    // The page behind may be longer than the window; what matters is that the wheel cannot move it.
+    await page.evaluate(() => { const filler = document.createElement('div'); filler.style.height = '3000px'; document.querySelector('main')!.append(filler) })
+    await page.mouse.move(400, 40)
+    await page.mouse.wheel(0, 600)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
     await page.screenshot({ path: 'output/big-picture-check/web-narrow.png' })
   })
 

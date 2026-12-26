@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateAudio } from '../helpers/audio'
-import type { PlaybackSnapshotV3, YouTubeSong } from '../../shared/types/music'
+import type { Library, PlaybackSnapshotV3, YouTubeSong } from '../../shared/types/music'
 import type { RecentListening } from '../../shared/types/telemetry'
 import { addToQueue } from '../helpers/ui'
 
@@ -14,6 +14,10 @@ test.beforeAll(async ({ request }) => {
   directory = await mkdtemp(join(tmpdir(), 'openfy-recent-context-'))
   const audio = join(directory, 'context.m4a'); generateAudio(audio, { duration: 30, format: 'aac', frequency: 331 })
   expect((await request.post('/__test/youtube-audio', { data: await readFile(audio) })).ok()).toBe(true)
+  // Favorites left by earlier specs may have no audio, and shuffle could pick one of them.
+  const existing = await (await request.get('/api/library')).json() as Library
+  for (const track of existing.tracks.filter(track => track.favorite)) await request.put(`/api/tracks/${track.id}/favorite`, { data: { favorite: false } })
+  for (const saved of (existing.youtubeSongs || []).filter(saved => saved.favorite)) await request.put('/api/music/saved', { data: { song: saved.song, favorite: false } })
   expect((await request.put('/api/music/saved', { data: { song, favorite: true } })).ok()).toBe(true)
   const playlist = await (await request.post('/api/playlists', { data: { name: 'Origen de playlist' } })).json()
   playlistId = playlist.id
