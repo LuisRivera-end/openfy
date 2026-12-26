@@ -41,6 +41,7 @@ const props = defineProps<{
   palette: string[]
   playing: boolean
   previewTime?: number
+  maxFps?: number
   sceneMode?: BigPictureSceneMode
   singleScene?: WebSceneName
   scenePool?: readonly WebSceneName[]
@@ -498,6 +499,7 @@ onMounted(() => {
   const touch = matchMedia('(pointer: coarse)').matches
   renderer = createScenesRenderer(canvas.value, useFallback, {
     ...(preview.value ? { resolution: 1, maxFps: 24 } : touch ? PHONE_AMBIENT : {}),
+    ...(props.maxFps ? { maxFps: props.maxFps } : {}),
     lyricScrim,
     onFirstFrame: () => { rendererType.value = 'webgl' },
     onAwaitingOriginal: () => { rendererType.value = 'css' },

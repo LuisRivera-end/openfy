@@ -21,6 +21,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del backend.' }
   & $openfyNode scripts/build-recap-player.mjs desktop/Openfy.Windows/Assets/RecapPlayer
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del reproductor de Tu resumen.' }
+  & $openfyNode scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del estudio de escenas.' }
   & $sdk build desktop/Openfy.Windows/Openfy.Windows.csproj -c Release
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación nativa.' }
   Write-Host 'Openfy nativo está preparado. Ejecuta .\scripts\start-desktop.ps1'

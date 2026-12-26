@@ -1,6 +1,6 @@
 # Rendimiento y mantenimiento de compilaciones
 
-> **Categoría:** Plataforma · Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente (actualizado 2026-11-25) | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente con verificación de Escenas del 2026-12-26 | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
 
 Validación del 15 de noviembre de 2026, zona America/Mexico_City.
 
@@ -15,6 +15,34 @@ La cola elimina su primera entrada una vez al avanzar; no mueve todas las restan
 Inicio y Favoritas conservan una vista cada uno y la reutilizan al volver mientras los datos coincidan. Los cambios de biblioteca, estadísticas y filtros invalidan Favoritas; el contenido de Inicio tiene su propia firma. Las filas de biblioteca se describen una vez por snapshot, la búsqueda vacía no normaliza cada título, y navegar entre filtros existentes no vuelve a guardar toda la cola. Los estilos se aplican al contenido que cambia.
 
 Las mediciones de navegación usan 500 favoritas y una cola de 500, doce sugerencias sintéticas sin portadas y cuatro ciclos Inicio → Favoritas → Inicio. En la instalación final los cambios posteriores a la primera apertura rondaron 6–7 ms de trabajo síncrono, incluido UpdateLayout. La primera apertura todavía incluye construir los controles y fue de unos 71 ms en esa ejecución. No son mediciones de latencia de red, decodificación de portadas ni una garantía de cada frame en el equipo del usuario.
+
+## Estudio de Escenas
+
+El [estudio compartido](../../general/big-picture.md#integración-con-windows) se genera con Vite desde `scenes-player/` y los componentes de `app/`. Usa el Node de `.openfy-runtime.json`. En preparación y empaquetado se genera `desktop/Openfy.Windows/Assets/ScenesPlayer/` antes de evaluar el proyecto .NET. `start-desktop.ps1` actualiza directamente los archivos junto al ejecutable de desarrollo. El instalador lleva su propia copia. La publicación comprueba la entrada HTML y el empaquetado exige además una miniatura 3D. El perfil de WebView2 queda en `<estado>/scenes-webview`.
+
+Para repetir la comparación desde la raíz en Windows con Chrome instalado, compila la web de producción y usa una carpeta de trabajo nueva, sin datos personales. El recorrido de ventanas necesita un escritorio interactivo, una salida de audio, WebGL2 y un puerto libre. La reproducción se silencia durante la prueba.
+
+```powershell
+$node = (Get-Content .openfy-runtime.json -Raw | ConvertFrom-Json).nodePath
+$env:Path = "$(Split-Path $node);$env:Path"
+$sdk = "$env:LOCALAPPDATA\Openfy\development\dotnet\dotnet.exe"
+$dest = Join-Path (Get-Location) ("output\scenes-" + [guid]::NewGuid().ToString("N"))
+& $node "$env:LOCALAPPDATA\Openfy\runtime\node_modules\npm\bin\npm-cli.js" run build
+& $node scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+& $node node_modules/vue-tsc/bin/vue-tsc.js -p scenes-player/tsconfig.json --noEmit
+& $sdk build desktop/Openfy.Windows/Openfy.Windows.csproj -c Release
+& $sdk test desktop/Openfy.Tests -c Release
+& $node scripts/create-big-picture-fixtures.mjs "$dest\songs"
+$exe = "desktop\Openfy.Windows\bin\Release\net10.0-windows10.0.26100.0\win-x64\Openfy.exe"
+$flags = @("--workspace", "`"$(Get-Location)`"", "--state-dir", "`"$dest\state`"", "--data-dir", "`"$dest\data`"",
+  "--port", "43271", "--visual-players", "`"$dest`"", "--visual-fixtures", "`"$dest\songs`"", "--scenes-check", "--scenes-full-frames")
+Start-Process -FilePath $exe -ArgumentList $flags -WindowStyle Hidden -Wait
+& $node scripts/check-windows-scenes.mjs $dest
+```
+
+Consulta `visual-players.json` y comprueba que `passed` sea verdadero. El recorrido abre Ajustes y Big Picture, verifica selección en ambos sentidos, letra, búsqueda, pausa, persistencia, vuelta a Clásico y recuperación Direct3D. Sin `--scenes-full-frames` guarda muestras de 320 × 180 para la comprobación rápida. Con esa opción guarda los lienzos completos de los nueve fondos y las 22 variantes en 2D y 3D. Concierto se prueba mediante el cambio de sección automático.
+
+`check-windows-scenes.mjs` admite como segundo argumento la ruta de otra compilación de `server/index.mjs`. Abre la web con el estado de prueba de Windows, recorre el mismo menú y escribe los PNG de referencia y `comparison/results.json`. Si difieren los tamaños o cualquier canal RGB devuelve error. El 26 de diciembre de 2026, los 62 pares a 1920 × 1080 y 9,5 s coincidieron en una RTX 4060 Ti con ANGLE y D3D11. Esta medición compara el fondo pausado con el sombreado de lectura. Excluye la interfaz superpuesta, la velocidad de reproducción y el rendimiento en otros equipos.
 
 ## Espacio y empaquetado
 

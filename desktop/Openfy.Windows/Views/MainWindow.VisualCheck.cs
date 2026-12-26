@@ -847,7 +847,7 @@ public sealed partial class MainWindow
         nint CreateForWindow(nint window, in Guid iid);
     }
 
-    private static GraphicsCaptureItem CaptureItemForWindow(nint window)
+    internal static GraphicsCaptureItem CaptureItemForWindow(nint window)
     {
         var interop = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>();
         var item = interop.CreateForWindow(window, new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760"));

@@ -36,6 +36,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación web.' }
   & $openfyNode scripts/build-recap-player.mjs desktop/Openfy.Windows/Assets/RecapPlayer
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del reproductor de Tu resumen.' }
+  & $openfyNode scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del estudio de escenas.' }
   & $sdk publish desktop/Openfy.Windows/Openfy.Windows.csproj -c Release --artifacts-path (Join-Path $work 'dotnet') -o $stage "-p:OpenfyBuild=$BuildNumber"
   if ($LASTEXITCODE -ne 0) { throw 'Falló la publicación nativa.' }
   $backend = Join-Path $stage 'backend'
@@ -49,7 +51,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt') -Force
   & $openfyNode scripts/collect-desktop-notices.mjs $stage
   if ($LASTEXITCODE -ne 0) { throw 'No se pudieron recopilar los avisos de terceros.' }
-  $required = @('App.xbf','Openfy.pri','Assets\RecapPlayer\index.html','Assets\RecapPlayer\recap-player.js','Microsoft.Graphics.Canvas.dll','Microsoft.Graphics.Canvas.Interop.dll','runtime\node.exe','backend\.output\server\node_modules\better-sqlite3\build\Release\better_sqlite3.node','backend\.output\server\node_modules\ffmpeg-static\ffmpeg.exe','backend\.output\server\node_modules\@jitl\quickjs-wasmfile-release-sync\dist\emscripten-module.wasm')
+  $required = @('App.xbf','Openfy.pri','Assets\ScenesPlayer\index.html','Assets\ScenesPlayer\scenes\3d-midnight-beacon.webp','Assets\RecapPlayer\index.html','Assets\RecapPlayer\recap-player.js','Microsoft.Graphics.Canvas.dll','Microsoft.Graphics.Canvas.Interop.dll','runtime\node.exe','backend\.output\server\node_modules\better-sqlite3\build\Release\better_sqlite3.node','backend\.output\server\node_modules\ffmpeg-static\ffmpeg.exe','backend\.output\server\node_modules\@jitl\quickjs-wasmfile-release-sync\dist\emscripten-module.wasm')
   foreach ($file in $required) { if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) { throw "El paquete está incompleto: $file" } }
   # Exercise the published executable from another working directory. A build
   # tree can hide missing XBF/PRI resources that make the installed app crash.

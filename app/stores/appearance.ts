@@ -520,6 +520,28 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenesHudInIdle.value = true
     scenes3D.value = DEFAULT_SCENES_3D
   }
+  // Two native windows can share an origin. Mirror one complete edit without
+  // saving the receiving window's previous look over the author's storage.
+  function scenesSnapshot() {
+    return {
+      mode: bigPictureSceneMode.value, scene: bigPictureSingleScene.value,
+      pool: [...bigPictureScenePool.value], variant: sceneVariant.value, look: captureLook(),
+      spatial: scenes3D.value, idle: scenesHudInIdle.value,
+    }
+  }
+  function mirrorScenes(snapshot: ReturnType<typeof scenesSnapshot>) {
+    savedLooks.clear()
+    sceneVariant.value = null
+    bigPictureSingleScene.value = normalizeWebScene(snapshot.scene)
+    setBigPictureSceneMode(snapshot.mode)
+    bigPictureScenePool.value = normalizeScenePool(snapshot.pool)
+    if (snapshot.mode === 'single') {
+      sceneVariant.value = sceneVariants(bigPictureSingleScene.value).find(item => item.id === snapshot.variant)?.id ?? null
+    }
+    restoreLook(snapshot.look)
+    scenes3D.value = snapshot.spatial
+    scenesHudInIdle.value = snapshot.idle
+  }
   function setMixLayout(value: unknown) {
     mixLayout.value = mixParseArrangement(value)
   }
@@ -612,6 +634,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenes3D,
     scenesColorGrade,
     activeSceneVariant,
+    scenesSnapshot,
+    mirrorScenes,
     selectSceneVariant,
     applyScenesHarmony,
     resetScenesStudio,

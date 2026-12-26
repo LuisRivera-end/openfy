@@ -1,6 +1,12 @@
 {
   "scenes": ["aurora", "relief", "contours", "nebula", "prism", "horizon", "caustics", "orbit", "velvet"],
   "modes": ["auto", "single", "custom"],
+  "native": {
+    "clockHz": 30,
+    "clockKeys": ["position", "duration", "playing", "bass", "mid", "high", "type"],
+    "settings": ["ready", "painted", "failed", "size"],
+    "stage": ["ready", "painted", "failed", "menu", "activity", "escape", "toggle", "favorite", "seek"]
+  },
   "navigation": {
     "tabs": ["scenes", "color", "style"],
     "storage": "openfy-scenes-variant",

@@ -17,21 +17,21 @@ internal static class ShaderCache
     private static readonly object Gate = new();
     private static Task<Core>? core;
     private static Task<byte[]>? scene;
-    private static readonly Stopwatch Clock = new();
-    /// <summary>Milliseconds since the warm-up started, for the session log.</summary>
-    public static double ElapsedMs => Clock.Elapsed.TotalMilliseconds;
-
-    /// <summary>Starts compiling (or loading) every shader in the background; safe to call more than once.</summary>
+    /// <summary>Starts compiling (or loading) the ambient shaders in the background; safe to call more than once.</summary>
     public static void Warm()
     {
         lock (Gate)
         {
             if (core != null) return;
-            Clock.Start();
-            // On a cache miss (first launch after a shader change) this costs 10–15 s of one core at BelowNormal, even if Big Picture never opens.
-            // The scene shader waits for the core pair so the ambient background is never behind the slow compile.
             core = Task.Run(() => new Core(Load("ambient-vs", ReactiveSurface.Shader, "VS", "vs_5_0"), Load("ambient-ps", ReactiveSurface.Shader, "PS", "ps_5_0")));
-            scene = core.ContinueWith(_ => {
+        }
+    }
+    // The legacy Direct3D pass costs seconds on a cache miss. Compile only on recovery.
+    public static Task<byte[]> SceneShaderBytecode
+    {
+        get
+        {
+            lock (Gate) return scene ??= CoreShaders.ContinueWith(_ => {
                 var thread = Thread.CurrentThread; var priority = thread.Priority;
                 try { thread.Priority = ThreadPriority.BelowNormal; return Load("scenes-ps", SceneShader.Source, "PS", "ps_5_0"); }
                 finally { thread.Priority = priority; }
@@ -39,7 +39,6 @@ internal static class ShaderCache
         }
     }
     public static Task<Core> CoreShaders { get { Warm(); return core!; } }
-    public static Task<byte[]> SceneShaderBytecode { get { Warm(); return scene!; } }
 
     /// <summary>A cached file that the device rejected: drop it so the next launch compiles again.</summary>
     public static void Discard(string name, string source, string entry, string profile)
