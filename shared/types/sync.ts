@@ -1,13 +1,16 @@
 import type { PlaybackEntry, SavedAlbumRecord, YouTubeSong } from './music'
 import type { ListeningSession } from './telemetry'
 
+export interface SyncStamp { clock: Record<string, number>; editedAt: number; by: string }
 export interface SyncPlaylist { name: string; trackIds: string[]; songs: YouTubeSong[] }
 export interface SyncFavorite { song: YouTubeSong; favorite: boolean }
 export interface SyncOperation {
+  stamp?: SyncStamp
   operationId: string; sequence: number; kind: 'favorite' | 'playlist' | 'deletePlaylist'
   entityId: string; baseRevision: number; payload: SyncFavorite | SyncPlaylist | Record<string, never>
 }
 export interface SyncChange {
+  stamp?: SyncStamp
   cursor: number; kind: 'favorite' | 'playlist'; entityId: string; revision: number
   deleted: boolean; payload: SyncFavorite | SyncPlaylist | null
 }

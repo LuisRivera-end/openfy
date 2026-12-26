@@ -96,8 +96,8 @@ afterAll(async () => {
 })
 
 describe('Android private synchronization', () => {
-  it('migrates additively to schema 13 and pairs without OPENFY_ORIGIN', () => {
-    expect(librarySchema()).toBe(13)
+  it('migrates additively to schema 14 and pairs without OPENFY_ORIGIN', () => {
+    expect(librarySchema()).toBe(14)
 
     process.env.OPENFY_SYNC_LAN = 'off'
     expect(() => createPairing()).toThrow(/red local/)
@@ -133,6 +133,45 @@ describe('Android private synchronization', () => {
     expect(() => pairDevice(fresh.code, randomUUID(), 'Repetido')).toThrow()
     expect(() => authenticateDevice('invalid', deviceId)).toThrow()
     expect(() => authenticateDevice(token, randomUUID())).toThrow()
+  })
+
+  it('matches the shared pair and complete exchange responses, including delayed and replayed edits', async () => {
+    const previous = process.env.OPENFY_DATA_DIR
+    const isolated = await mkdtemp(join(tmpdir(), 'openfy-link-'))
+    closeDatabase()
+    try {
+      process.env.OPENFY_DATA_DIR = isolated
+      const { pair, exchanges } = contractFixture
+      process.env.OPENFY_SYNC_SERVICE_ID = pair.response.serviceId
+      process.env.OPENFY_SYNC_NAME = pair.response.name
+      const paired = pairDevice(createPairing().code, pair.request.deviceId, pair.request.name)
+      expect(paired.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect({ ...paired, token: pair.response.token }).toEqual(pair.response)
+      for (const { request, response } of exchanges) {
+        const result = exchangeSync(request.deviceId, paired.token, request.cursor, request.operations as SyncOperation[], request)
+        expect(result).toEqual(response)
+      }
+      const file = join(isolated, 'openfy.sqlite')
+      closeDatabase()
+      const old = new Database(file)
+      old.exec('ALTER TABLE sync_changes DROP COLUMN stamp; ALTER TABLE sync_entities DROP COLUMN stamp; DROP TABLE sync_identity; PRAGMA user_version = 13')
+      old.close()
+      expect(librarySchema()).toBe(14)
+      const before = libraryConnection().prepare('SELECT * FROM sync_changes ORDER BY cursor').all()
+      expect(before).toHaveLength(3)
+      expect(before.every(row => !!(row as { stamp: string }).stamp)).toBe(true)
+      closeDatabase()
+      const half = new Database(file)
+      half.exec('ALTER TABLE sync_entities DROP COLUMN stamp; PRAGMA user_version = 13')
+      half.close()
+      expect(librarySchema()).toBe(14)
+      expect(libraryConnection().prepare('SELECT * FROM sync_changes ORDER BY cursor').all()).toEqual(before)
+    } finally {
+      closeDatabase()
+      configureDesktopEnv()
+      restoreEnv('OPENFY_DATA_DIR', previous)
+      await rm(isolated, { recursive: true, force: true })
+    }
   })
 
   it('replaces only YouTube slots and preserves all local order', () => {
@@ -218,7 +257,7 @@ describe('Android private synchronization', () => {
     try {
       closeDatabase()
       process.env.OPENFY_DATA_DIR = migDir
-      expect(librarySchema()).toBe(13)
+      expect(librarySchema()).toBe(14)
       const filename = join(dataPaths().root, 'openfy.sqlite')
       const seededSessionId = randomUUID()
       const seededDeviceId = randomUUID()
@@ -251,7 +290,7 @@ describe('Android private synchronization', () => {
       `)
       v9.close()
 
-      expect(librarySchema()).toBe(13)
+      expect(librarySchema()).toBe(14)
       const conn = libraryConnection()
       const cols = (conn.pragma('table_info(sync_devices)') as { name: string }[]).map(c => c.name)
       expect(cols).toEqual(expect.arrayContaining([
@@ -266,7 +305,7 @@ describe('Android private synchronization', () => {
       const half = new Database(filename)
       half.pragma('user_version = 9')
       half.close()
-      expect(librarySchema()).toBe(13)
+      expect(librarySchema()).toBe(14)
       const changesAfter = libraryConnection().prepare('SELECT session_id FROM listening_changes').all()
       expect(changesAfter).toHaveLength(1)
     } finally {

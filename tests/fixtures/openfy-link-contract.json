@@ -1,0 +1,311 @@
+{
+  "v": 1,
+  "limits": {
+    "body": 8388608,
+    "headers": 16384,
+    "readSeconds": 15,
+    "message": 262144,
+    "perSecond": 20,
+    "chunk": 1048576,
+    "queue": 200,
+    "tracks": 500
+  },
+  "messages": {
+    "hello": [
+      "name",
+      "os",
+      "version",
+      "capabilities"
+    ],
+    "ping": [
+      "sentAtMs"
+    ],
+    "pong": [
+      "sentAtMs",
+      "remoteAtMs"
+    ],
+    "state": [
+      "state"
+    ],
+    "queue": [
+      "entries",
+      "index",
+      "revision"
+    ],
+    "command": [
+      "commandId",
+      "expectedRevision",
+      "command"
+    ],
+    "result": [
+      "commandId",
+      "result"
+    ],
+    "lyrics": [
+      "trackId",
+      "lines"
+    ],
+    "handoff.part": [
+      "handoffId",
+      "part",
+      "total",
+      "data"
+    ],
+    "handoff.offer": [
+      "handoffId",
+      "snapshot?",
+      "total?"
+    ],
+    "handoff.ready": [
+      "handoffId"
+    ],
+    "handoff.commit": [
+      "handoffId",
+      "position",
+      "sampledAtMs",
+      "playing"
+    ],
+    "handoff.started": [
+      "handoffId"
+    ],
+    "handoff.cancel": [
+      "handoffId",
+      "reason"
+    ],
+    "file.request": [
+      "hash",
+      "offset"
+    ],
+    "file.cancel": [
+      "hash"
+    ],
+    "library.changed": [],
+    "settingsSnapshot": [
+      "theme",
+      "equalizer"
+    ]
+  },
+  "commands": [
+    "play",
+    "pause",
+    "toggle",
+    "next",
+    "previous",
+    "seek",
+    "shuffle",
+    "repeat",
+    "favorite",
+    "jump",
+    "queue.move",
+    "queue.remove",
+    "queue.playNext",
+    "queue.add",
+    "playTracks",
+    "volume",
+    "mute",
+    "video",
+    "bigPicture.open",
+    "bigPicture.close",
+    "bigPicture.scene"
+  ],
+  "pair": {
+    "nonceA": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+    "nonceB": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+    "pin": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+    "deviceId": "11111111-1111-4111-8111-111111111111",
+    "commit": "cs1uhCLEB/ttCYaQ8RMLfe1+wvf14dML2dUh8BU2N5M=",
+    "code": "899962"
+  },
+  "offset": {
+    "samples": [
+      [
+        0,
+        110,
+        20
+      ],
+      [
+        20,
+        129,
+        40
+      ],
+      [
+        40,
+        590,
+        60
+      ],
+      [
+        60,
+        171,
+        80
+      ],
+      [
+        80,
+        90,
+        100
+      ]
+    ],
+    "expected": 100
+  },
+  "handoff": {
+    "order": [
+      "handoff.offer",
+      "handoff.ready",
+      "handoff.commit",
+      "handoff.started"
+    ],
+    "readyMs": 8000,
+    "startedMs": 4000,
+    "recovery": "state",
+    "positionToleranceMs": 500
+  },
+  "clocks": [
+    {
+      "left": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "right": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "order": "equal",
+      "merged": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      }
+    },
+    {
+      "left": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "right": {
+        "clock": {
+          "a": 2
+        },
+        "editedAt": 12,
+        "by": "a"
+      },
+      "order": "older",
+      "merged": {
+        "clock": {
+          "a": 2
+        },
+        "editedAt": 12,
+        "by": "a"
+      }
+    },
+    {
+      "left": {
+        "clock": {
+          "a": 2
+        },
+        "editedAt": 12,
+        "by": "a"
+      },
+      "right": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "order": "newer",
+      "merged": {
+        "clock": {
+          "a": 2
+        },
+        "editedAt": 12,
+        "by": "a"
+      }
+    },
+    {
+      "left": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "right": {
+        "clock": {
+          "b": 1
+        },
+        "editedAt": 10,
+        "by": "b"
+      },
+      "order": "concurrent",
+      "merged": {
+        "clock": {
+          "a": 1,
+          "b": 1
+        },
+        "editedAt": 10,
+        "by": "b"
+      }
+    },
+    {
+      "left": {
+        "clock": {
+          "a": 1,
+          "b": 1
+        },
+        "editedAt": 10,
+        "by": "b"
+      },
+      "right": {
+        "clock": {
+          "a": 1
+        },
+        "editedAt": 10,
+        "by": "a"
+      },
+      "order": "newer",
+      "merged": {
+        "clock": {
+          "a": 1,
+          "b": 1
+        },
+        "editedAt": 10,
+        "by": "b"
+      }
+    },
+    {
+      "left": {
+        "clock": {
+          "b": 1
+        },
+        "editedAt": 10,
+        "by": "b"
+      },
+      "right": {
+        "clock": {
+          "a": 2
+        },
+        "editedAt": 12,
+        "by": "a"
+      },
+      "order": "concurrent",
+      "merged": {
+        "clock": {
+          "a": 2,
+          "b": 1
+        },
+        "editedAt": 12,
+        "by": "a"
+      }
+    }
+  ]
+}

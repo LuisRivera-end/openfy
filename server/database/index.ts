@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { mkdirSync } from 'node:fs'
@@ -211,6 +212,20 @@ export function getDatabase() {
       }
       connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND outro_grid_confidence IS NULL')
       connection!.exec('PRAGMA user_version = 13')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 14) {
+    connection.transaction(() => {
+      const db = connection!
+      db.exec('CREATE TABLE IF NOT EXISTS sync_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL)')
+      db.prepare('INSERT OR IGNORE INTO sync_identity VALUES(1,?)').run(randomUUID())
+      const { id } = db.prepare('SELECT id FROM sync_identity').get() as { id: string }
+      for (const table of ['sync_entities', 'sync_changes']) {
+        const columns = db.pragma(`table_info(${table})`) as { name: string }[]
+        if (!columns.some(column => column.name === 'stamp')) db.exec(`ALTER TABLE ${table} ADD COLUMN stamp TEXT`)
+        db.prepare(`UPDATE ${table} SET stamp=json_object('clock',json_object(?,revision),'editedAt',0,'by',?) WHERE stamp IS NULL`).run(id, id)
+      }
+      db.exec('PRAGMA user_version = 14')
     })()
   }
   database = drizzle(connection, { schema })

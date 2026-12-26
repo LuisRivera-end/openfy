@@ -1,3 +1,4 @@
+import { advanced, compare, conflictName, merged, wins } from '../../shared/utils/sync-clock'
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { hostname, networkInterfaces } from 'node:os'
 import QRCode from 'qrcode'
@@ -34,6 +35,7 @@ import type {
   SyncOperation,
   SyncPlaylist,
   SyncPreferences,
+  SyncStamp,
 } from '../../shared/types/sync'
 import type { ListeningContext, StoredListeningSession } from '../../shared/types/telemetry'
 import { withRealLength } from './song-length'
@@ -42,7 +44,7 @@ export class SyncError extends Error {
   constructor(message: string, public statusCode = 400) { super(message) }
 }
 
-interface Entity { revision: number; payload: string | null; deleted: number }
+interface Entity { stamp: string | null; revision: number; payload: string | null; deleted: number }
 interface SyncDeviceRow {
   id: string
   name: string
@@ -148,34 +150,46 @@ export function applyPortable(existing: string[], incoming: string[]) {
   })
 }
 
-function record(kind: 'favorite' | 'playlist', id: string, value: unknown, device = 'windows', deleted = false) {
+function entityFor(kind: SyncChange['kind'], id: string) {
+  return libraryConnection().prepare('SELECT revision,payload,deleted,stamp FROM sync_entities WHERE kind=? AND entity_id=?').get(kind, id) as Entity | undefined
+}
+
+function revokedDevices() {
+  const rows = libraryConnection().prepare('SELECT id FROM sync_devices WHERE revoked=1').all() as { id: string }[]
+  return new Set(rows.map(row => row.id))
+}
+
+function record(kind: SyncChange['kind'], id: string, value: unknown, device = 'windows', deleted = false, stamp?: SyncStamp) {
   const db = libraryConnection(), payload = deleted ? null : JSON.stringify(value)
-  const prior = db.prepare('SELECT revision,payload,deleted FROM sync_entities WHERE kind=? AND entity_id=?').get(kind, id) as Entity | undefined
-  if (prior && prior.payload === payload && !!prior.deleted === deleted) return prior.revision
+  const prior = entityFor(kind, id)
+  const previous = prior?.stamp ? JSON.parse(prior.stamp) as SyncStamp : undefined
+  if (prior && prior.payload === payload && !!prior.deleted === deleted && (!stamp || (previous && compare(previous, stamp) === 'equal'))) return prior.revision
   const revision = (prior?.revision || 0) + 1
-  db.prepare(`INSERT INTO sync_entities(kind,entity_id,revision,deleted,payload) VALUES(?,?,?,?,?)
-    ON CONFLICT(kind,entity_id) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted,payload=excluded.payload`).run(kind, id, revision, +deleted, payload)
-  db.prepare('INSERT INTO sync_changes(kind,entity_id,revision,deleted,payload,device_id) VALUES(?,?,?,?,?,?)').run(kind, id, revision, +deleted, payload, device)
+  const author = device === 'windows' ? (db.prepare('SELECT id FROM sync_identity').get() as { id: string }).id : device
+  const encoded = JSON.stringify(stamp ?? advanced(previous, author, Date.now(), revokedDevices()))
+  db.prepare(`INSERT INTO sync_entities(kind,entity_id,revision,deleted,payload,stamp) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(kind,entity_id) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted,payload=excluded.payload,stamp=excluded.stamp`).run(kind, id, revision, +deleted, payload, encoded)
+  db.prepare('INSERT INTO sync_changes(kind,entity_id,revision,deleted,payload,device_id,stamp) VALUES(?,?,?,?,?,?,?)').run(kind, id, revision, +deleted, payload, device, encoded)
   return revision
 }
 
-export function captureFavorite(videoId: string, device = 'windows') {
+export function captureFavorite(videoId: string, device = 'windows', stamp?: SyncStamp) {
   const db = libraryConnection()
   const row = db.prepare('SELECT song,favorite FROM youtube_songs WHERE video_id=?').get(videoId) as { song: string; favorite: number } | undefined
   if (!row) return 0
-  if (!row.favorite && !db.prepare("SELECT 1 FROM sync_entities WHERE kind='favorite' AND entity_id=?").get(`youtube:${videoId}`)) return 0
-  return record('favorite', `youtube:${videoId}`, { song: JSON.parse(row.song), favorite: !!row.favorite }, device)
+  if (!stamp && !row.favorite && !db.prepare("SELECT 1 FROM sync_entities WHERE kind='favorite' AND entity_id=?").get(`youtube:${videoId}`)) return 0
+  return record('favorite', `youtube:${videoId}`, { song: JSON.parse(row.song), favorite: !!row.favorite }, device, false, stamp)
 }
 
-export function capturePlaylist(id: string, device = 'windows') {
+export function capturePlaylist(id: string, device = 'windows', stamp?: SyncStamp) {
   const db = libraryConnection()
   if (db.prepare('SELECT 1 FROM sync_local_playlists WHERE id=?').get(id)) return 0
   const row = db.prepare('SELECT name,track_ids FROM playlists WHERE id=?').get(id) as { name: string; track_ids: string } | undefined
-  if (!row) return record('playlist', id, null, device, true)
+  if (!row) return record('playlist', id, null, device, true, stamp)
   const trackIds = portable(JSON.parse(row.track_ids))
   const songs = trackIds.map(key => db.prepare('SELECT song FROM youtube_songs WHERE video_id=?').get(key.slice(8)) as { song: string } | undefined)
     .filter((item): item is { song: string } => !!item).map(item => JSON.parse(item.song))
-  return record('playlist', id, { name: row.name, trackIds, songs }, device)
+  return record('playlist', id, { name: row.name, trackIds, songs }, device, false, stamp)
 }
 
 /**
@@ -425,6 +439,84 @@ function preserveLocals(id: string) {
   db.prepare('INSERT INTO sync_local_playlists(id) VALUES(?)').run(localId)
 }
 
+function conflictUUID(id: string, a: SyncStamp, b: SyncStamp) {
+  const bytes = createHash('sha1').update(Buffer.from(id.replaceAll('-', ''), 'hex')).update(conflictName(a, b)).digest()
+  bytes[6] = (bytes[6]! & 15) | 80
+  bytes[8] = (bytes[8]! & 63) | 128
+  const hex = bytes.subarray(0, 16).toString('hex')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
+function conflictTitle(name: string, label: string) {
+  const suffix = ` (conflicto ${label.trim().slice(0, 40) || 'Android'})`
+  const base = name.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+  return base ? base + suffix : suffix.trimStart()
+}
+
+function putPlaylist(id: string, payload: SyncPlaylist, deviceId: string, stamp?: SyncStamp, existing?: string[]) {
+  const db = libraryConnection()
+  payload.songs.forEach(saveSong)
+  for (const key of payload.trackIds) if (!db.prepare('SELECT 1 FROM youtube_songs WHERE video_id=?').get(key.slice(8))) throw new SyncError('Faltan los metadatos de una canción de la playlist.')
+  const row = db.prepare('SELECT track_ids FROM playlists WHERE id=?').get(id) as { track_ids: string } | undefined
+  const combined = applyPortable(existing ?? (row ? JSON.parse(row.track_ids) : []), payload.trackIds)
+  db.prepare(`INSERT INTO playlists(id,name,track_ids,revision,updated_at) VALUES(?,?,?,1,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,track_ids=excluded.track_ids,revision=playlists.revision+1,updated_at=excluded.updated_at`)
+    .run(id, payload.name, JSON.stringify(combined), Date.now())
+  return capturePlaylist(id, deviceId, stamp)
+}
+
+function resolveOperation(deviceId: string, label: string, op: SyncOperation): Pick<SyncAcknowledgement, 'revision' | 'conflictId'> {
+  const db = libraryConnection(), id = op.entityId
+  const kind = op.kind === 'favorite' ? 'favorite' : 'playlist'
+  if (kind === 'playlist' && db.prepare('SELECT 1 FROM sync_local_playlists WHERE id=?').get(id)) throw new SyncError('La lista es local.', 409)
+  const prior = entityFor(kind, id)
+  const stored: SyncStamp | undefined = prior?.stamp ? JSON.parse(prior.stamp) : undefined
+  const incoming = op.stamp
+  const order = incoming && stored ? compare(incoming, stored) : undefined
+  if (order === 'older' || order === 'equal') return { revision: prior!.revision }
+  const concurrent = order === 'concurrent' && incoming && stored
+  const stamp = concurrent ? merged(incoming!, concurrent, revokedDevices()) : incoming
+  const current = prior?.payload ? JSON.parse(prior.payload) : null
+  const retain = () => record(kind, id, current, deviceId, !!prior?.deleted, stamp)
+
+  if (kind === 'favorite') {
+    const payload = op.payload as SyncFavorite
+    if (id !== `youtube:${payload.song.videoId}`) throw new SyncError('La identidad de la canción no coincide.')
+    if (concurrent && !wins(incoming!, concurrent)) return { revision: retain() }
+    saveSong(payload.song)
+    db.prepare('UPDATE youtube_songs SET favorite=? WHERE video_id=?').run(+payload.favorite, payload.song.videoId)
+    return { revision: captureFavorite(payload.song.videoId, deviceId, stamp) }
+  }
+
+  const deleting = op.kind === 'deletePlaylist'
+  const payload = op.payload as SyncPlaylist
+  const normalized = deleting ? null : { name: payload.name, trackIds: portable(payload.trackIds), songs: payload.songs }
+  const differs = deleting ? !prior?.deleted : !current || current.name !== normalized?.name
+    || JSON.stringify(current.trackIds) !== JSON.stringify(normalized?.trackIds)
+  const conflict = prior && (concurrent ? differs : !incoming && op.baseRevision !== prior.revision
+    && (deleting ? !prior.deleted : prior.deleted || prior.payload !== JSON.stringify(normalized)))
+  let conflictId: string | undefined
+  if (conflict) {
+    conflictId = concurrent ? conflictUUID(id, concurrent, incoming!) : randomUUID()
+    // Tombstones stay on the original id. For two edits, every replica chooses the same winner.
+    const keepIncoming = deleting || (!!concurrent && !prior.deleted && wins(incoming!, concurrent))
+    const loser: SyncPlaylist = keepIncoming ? current : normalized!
+    const author = concurrent ? (keepIncoming ? concurrent.by : incoming!.by) : label
+    const name = deleting && !concurrent ? loser.name.slice(0, 75) + ' (conflicto Windows)' : conflictTitle(loser.name, author)
+    if (!entityFor('playlist', conflictId)) {
+      const existing = keepIncoming && deleting ? db.prepare('SELECT track_ids FROM playlists WHERE id=?').get(id) as { track_ids: string } | undefined : undefined
+      putPlaylist(conflictId, { ...loser, name }, deviceId, stamp, existing ? JSON.parse(existing.track_ids) : undefined)
+    }
+    if (!keepIncoming) return { revision: concurrent ? retain() : prior.revision, conflictId }
+  }
+  if (!normalized) {
+    if (!conflictId) preserveLocals(id)
+    db.prepare('DELETE FROM playlists WHERE id=?').run(id)
+    return { revision: record('playlist', id, null, deviceId, true, stamp), ...(conflictId ? { conflictId } : {}) }
+  }
+  return { revision: putPlaylist(id, normalized, deviceId, stamp), ...(conflictId ? { conflictId } : {}) }
+}
+
 function applyOperation(deviceId: string, op: SyncOperation): SyncAcknowledgement {
   const db = libraryConnection()
   const fingerprint = hash(JSON.stringify(op))
@@ -435,53 +527,7 @@ function applyOperation(deviceId: string, op: SyncOperation): SyncAcknowledgemen
   }
   const device = db.prepare('SELECT last_sequence,name FROM sync_devices WHERE id=?').get(deviceId) as { last_sequence: number; name: string | null }
   if (op.sequence <= device.last_sequence) throw new SyncError('La secuencia de sincronización no es válida.', 409)
-  let revision = 0, conflictId: string | undefined
-  if (op.kind === 'favorite') {
-    const payload = op.payload as SyncFavorite
-    if (op.entityId !== `youtube:${payload.song.videoId}`) throw new SyncError('La identidad de la canción no coincide.')
-    saveSong(payload.song)
-    db.prepare('UPDATE youtube_songs SET favorite=? WHERE video_id=?').run(+payload.favorite, payload.song.videoId)
-    revision = captureFavorite(payload.song.videoId, deviceId)
-  } else {
-    const entity = db.prepare("SELECT revision,payload,deleted FROM sync_entities WHERE kind='playlist' AND entity_id=?").get(op.entityId) as Entity | undefined
-    let id = op.entityId
-    if (op.kind === 'deletePlaylist') {
-      if (entity && !entity.deleted && op.baseRevision !== entity.revision) {
-        // Keep the intervening edit as a new shared collection before acknowledging the offline delete.
-        const existing = db.prepare('SELECT name,track_ids FROM playlists WHERE id=?').get(id) as { name: string; track_ids: string } | undefined
-        if (existing) {
-          conflictId = randomUUID()
-          db.prepare('INSERT INTO playlists(id,name,track_ids,revision,updated_at) VALUES(?,?,?,1,?)')
-            .run(conflictId, `${existing.name.slice(0, 75)} (conflicto Windows)`, existing.track_ids, Date.now())
-          capturePlaylist(conflictId, deviceId)
-        }
-      } else preserveLocals(id)
-      db.prepare('DELETE FROM playlists WHERE id=?').run(id)
-      revision = record('playlist', id, null, deviceId, true)
-    } else {
-      const payload = op.payload as SyncPlaylist
-      const normalized = { name: payload.name, trackIds: portable(payload.trackIds), songs: payload.songs }
-      if (entity && op.baseRevision !== entity.revision && (entity.deleted || entity.payload !== JSON.stringify(normalized))) {
-        conflictId = id = randomUUID()
-        // Name the copy after the paired device (Android or iPhone) so the owner knows where it came from,
-        // keeping the total UTF-16 length within the 100-character playlist name limit.
-        const deviceLabel = device.name?.trim().slice(0, 40) || 'Android'
-        const suffix = ` (conflicto ${deviceLabel})`
-        const base = payload.name.slice(0, Math.max(0, 100 - suffix.length)).trimEnd()
-        normalized.name = base ? `${base}${suffix}` : suffix.trimStart()
-      }
-      normalized.songs.forEach(saveSong)
-      for (const key of normalized.trackIds) if (!db.prepare('SELECT 1 FROM youtube_songs WHERE video_id=?').get(key.slice(8))) throw new SyncError('Faltan los metadatos de una canción de la playlist.')
-      const existing = db.prepare('SELECT track_ids FROM playlists WHERE id=?').get(id) as { track_ids: string } | undefined
-      const combined = applyPortable(existing ? JSON.parse(existing.track_ids) : [], normalized.trackIds)
-      db.prepare(`INSERT INTO playlists(id,name,track_ids,revision,updated_at) VALUES(?,?,?,1,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name,track_ids=excluded.track_ids,revision=playlists.revision+1,updated_at=excluded.updated_at`)
-        .run(id, normalized.name, JSON.stringify(combined), Date.now())
-      const applied = capturePlaylist(id, deviceId)
-      revision = conflictId ? entity!.revision : applied
-    }
-  }
-  const ack = { operationId: op.operationId, entityId: op.entityId, revision, ...(conflictId ? { conflictId } : {}) }
+  const ack = { operationId: op.operationId, entityId: op.entityId, ...resolveOperation(deviceId, device.name ?? '', op) }
   db.prepare('INSERT INTO sync_operations(device_id,operation_id,sequence,fingerprint,acknowledgement) VALUES(?,?,?,?,?)').run(deviceId, op.operationId, op.sequence, fingerprint, JSON.stringify(ack))
   db.prepare('UPDATE sync_devices SET last_sequence=?,last_seen=? WHERE id=?').run(op.sequence, Date.now(), deviceId)
   return ack
@@ -651,7 +697,7 @@ export function exchangeSync(
     const libResult = db.transaction(() => {
       seedSync()
       const acks = operations.map(op => applyOperation(deviceId, op))
-      const rows = db.prepare('SELECT cursor,kind,entity_id,revision,deleted,payload FROM sync_changes WHERE cursor>? ORDER BY cursor LIMIT 501').all(cursor) as { cursor: number; kind: SyncChange['kind']; entity_id: string; revision: number; deleted: number; payload: string | null }[]
+      const rows = db.prepare('SELECT cursor,kind,entity_id,revision,deleted,payload,stamp FROM sync_changes WHERE cursor>? ORDER BY cursor LIMIT 501').all(cursor) as { cursor: number; kind: SyncChange['kind']; entity_id: string; revision: number; deleted: number; payload: string | null; stamp: string | null }[]
       const more = rows.length > 500
       const mappedChanges = rows.slice(0, 500).map(row => ({
         cursor: row.cursor,
@@ -660,6 +706,7 @@ export function exchangeSync(
         revision: row.revision,
         deleted: !!row.deleted,
         payload: row.payload ? JSON.parse(row.payload) : null,
+        ...(row.stamp ? { stamp: JSON.parse(row.stamp) as SyncStamp } : {}),
       }))
       const updatedCursor = mappedChanges.at(-1)?.cursor ?? cursor
       return { acks, mappedChanges, updatedCursor, more }

@@ -13,6 +13,7 @@ struct ListeningClock: Sendable {
     private var audible = false
     private(set) var listenedMs: Int64 = 0
     private(set) var days: [String: Int64] = [:]
+    private(set) var carriedMs: Int64 = 0
     private(set) var qualified = false
 
     init() {}
@@ -28,11 +29,12 @@ struct ListeningClock: Sendable {
     }
 
     /// Full reset for a new track, clearing both the anchor and all accumulated state.
-    mutating func reset() {
+    mutating func reset(carriedMs: Int64 = 0, carriedQualified: Bool = false) {
+        self.carriedMs = max(0, carriedMs)
         rebase()
         listenedMs = 0
         days = [:]
-        qualified = false
+        qualified = carriedQualified
     }
 
     /// Records a playback sample. Returns `true` only at the instant the play crosses 90 %.
@@ -66,7 +68,7 @@ struct ListeningClock: Sendable {
         if amount > 0 {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = Self.timeZone
-            var start = max(wall, atMs - amount)
+            var start = atMs - amount
             while start < atMs {
                 let startDate = Date(timeIntervalSince1970: Double(start) / 1000.0)
                 let components = calendar.dateComponents([.year, .month, .day], from: startDate)
@@ -92,7 +94,7 @@ struct ListeningClock: Sendable {
             }
         }
 
-        let counted = !qualified && durationMs > 0 && Double(listenedMs) >= Double(durationMs) * 0.9
+        let counted = !qualified && durationMs > 0 && Double(listenedMs) + Double(carriedMs) >= Double(durationMs) * 0.9
         if counted {
             qualified = true
         }

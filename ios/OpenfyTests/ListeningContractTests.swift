@@ -29,11 +29,14 @@ final class ListeningContractTests: XCTestCase {
             let samples: [Sample]
             let listenedMs: Int64
             let qualified: Bool
+            let carriedMs: Int64?
+            let carriedQualified: Bool?
         }
 
         let startedAt: Int64
         let entry: Entry
         let cases: [Case]
+        let handoffCases: [Case]
     }
 
     func testListeningMatchesSharedContractFixture() throws {
@@ -48,8 +51,9 @@ final class ListeningContractTests: XCTestCase {
         XCTAssertFalse(fixture.cases.isEmpty)
 
         let durationMs = Int64((fixture.entry.song.duration * 1000.0).rounded())
-        for item in fixture.cases {
+        for item in fixture.cases + fixture.handoffCases {
             var clock = ListeningClock()
+            clock.reset(carriedMs: item.carriedMs ?? 0, carriedQualified: item.carriedQualified ?? false)
             var countedTriggers = 0
 
             for sample in item.samples {
@@ -66,6 +70,8 @@ final class ListeningContractTests: XCTestCase {
                 }
             }
 
+            XCTAssertEqual(clock.days.values.reduce(0, +), item.listenedMs)
+            XCTAssertEqual(clock.qualified, item.qualified || item.carriedQualified == true)
             XCTAssertEqual(clock.listenedMs, item.listenedMs, item.name)
             XCTAssertEqual(countedTriggers == 1, item.qualified, item.name)
             XCTAssertLessThanOrEqual(countedTriggers, 1, item.name)

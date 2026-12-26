@@ -26,15 +26,30 @@ struct SyncPairResponse: Codable, Equatable, Sendable {
 
 // MARK: - Library Operations & Changes
 
+enum SyncPeerKind: String, Codable, Sendable { case mac, pc }
+
 struct SyncFavoritePayload: Codable, Equatable, Hashable, Sendable {
     let song: YouTubeSong
     let favorite: Bool
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(PortableSong(song), forKey: .song)
+        try box.encode(favorite, forKey: .favorite)
+    }
 }
 
 struct SyncPlaylistPayload: Codable, Equatable, Hashable, Sendable {
     let name: String
     let trackIds: [String]
     let songs: [YouTubeSong]
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(name, forKey: .name)
+        try box.encode(trackIds, forKey: .trackIds)
+        try box.encode(songs.map(PortableSong.init), forKey: .songs)
+    }
 }
 
 struct SyncEmptyPayload: Codable, Equatable, Hashable, Sendable {}
@@ -59,13 +74,15 @@ struct SyncOperation: Codable, Equatable, Hashable, Sendable {
     let baseRevision: Int64
     let payload: SyncOperationPayload
 
+    let stamp: SyncStamp?
+
     private enum CodingKeys: String, CodingKey {
         case operationId
         case sequence
         case kind
         case entityId
         case baseRevision
-        case payload
+        case payload, stamp
     }
 
     init(
@@ -74,7 +91,8 @@ struct SyncOperation: Codable, Equatable, Hashable, Sendable {
         kind: SyncOperationKind,
         entityId: String,
         baseRevision: Int64,
-        payload: SyncOperationPayload
+        payload: SyncOperationPayload,
+        stamp: SyncStamp? = nil
     ) {
         self.operationId = operationId
         self.sequence = sequence
@@ -82,10 +100,13 @@ struct SyncOperation: Codable, Equatable, Hashable, Sendable {
         self.entityId = entityId
         self.baseRevision = baseRevision
         self.payload = payload
+        self.stamp = stamp
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        stamp = try container.decodeIfPresent(SyncStamp.self, forKey: .stamp)
+        guard stamp?.valid != false else { throw SyncHubError.invalidRequest }
         operationId = try container.decode(String.self, forKey: .operationId)
         sequence = try container.decode(Int64.self, forKey: .sequence)
         kind = try container.decode(SyncOperationKind.self, forKey: .kind)
@@ -109,6 +130,7 @@ struct SyncOperation: Codable, Equatable, Hashable, Sendable {
         try container.encode(kind, forKey: .kind)
         try container.encode(entityId, forKey: .entityId)
         try container.encode(baseRevision, forKey: .baseRevision)
+        try container.encodeIfPresent(stamp, forKey: .stamp)
         switch payload {
         case .favorite(let value):
             try container.encode(value, forKey: .payload)
@@ -138,13 +160,15 @@ struct SyncChange: Codable, Equatable, Hashable, Sendable {
     let deleted: Bool
     let payload: SyncChangePayload?
 
+    let stamp: SyncStamp?
+
     private enum CodingKeys: String, CodingKey {
         case cursor
         case kind
         case entityId
         case revision
         case deleted
-        case payload
+        case payload, stamp
     }
 
     init(
@@ -153,7 +177,8 @@ struct SyncChange: Codable, Equatable, Hashable, Sendable {
         entityId: String,
         revision: Int64,
         deleted: Bool,
-        payload: SyncChangePayload?
+        payload: SyncChangePayload?,
+        stamp: SyncStamp? = nil
     ) {
         self.cursor = cursor
         self.kind = kind
@@ -161,10 +186,13 @@ struct SyncChange: Codable, Equatable, Hashable, Sendable {
         self.revision = revision
         self.deleted = deleted
         self.payload = payload
+        self.stamp = stamp
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        stamp = try container.decodeIfPresent(SyncStamp.self, forKey: .stamp)
+        guard stamp?.valid != false else { throw SyncHubError.invalidRequest }
         cursor = try container.decode(Int64.self, forKey: .cursor)
         kind = try container.decode(SyncChangeKind.self, forKey: .kind)
         entityId = try container.decode(String.self, forKey: .entityId)
@@ -190,6 +218,7 @@ struct SyncChange: Codable, Equatable, Hashable, Sendable {
         try container.encode(entityId, forKey: .entityId)
         try container.encode(revision, forKey: .revision)
         try container.encode(deleted, forKey: .deleted)
+        try container.encodeIfPresent(stamp, forKey: .stamp)
         switch payload {
         case .favorite(let value):
             try container.encode(value, forKey: .payload)
@@ -349,7 +378,7 @@ enum ListeningEntryWire: Codable, Equatable, Hashable, Sendable {
         case .youtube(let song):
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode("youtube", forKey: .source)
-            try container.encode(song, forKey: .song)
+            try container.encode(PortableSong(song), forKey: .song)
         case .portable(let entry):
             try entry.encode(to: encoder)
         }
