@@ -20,6 +20,7 @@ struct OpenfyMacApp: App {
                     .frame(minWidth: 860, minHeight: 600)
             }
             .defaultAppStorage(services.preferencesDefaults)
+            .windowPhase()
         }
         .defaultSize(width: 1180, height: 760)
     }

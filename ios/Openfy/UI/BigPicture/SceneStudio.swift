@@ -11,7 +11,11 @@ enum SceneStudioContract {
     #endif
     static let preferences = "openfy.sceneStudio.v1"
     static let shared = ["ready", "painted", "failed", "preferences"]
+    #if os(macOS)
+    static let stage = shared + ["activity", "menu", "escape", "toggle", "favorite", "seek"]
+    #else
     static let stage = shared + ["tap", "activity", "menu", "escape", "toggle", "favorite", "seek"]
+    #endif
 
     static func validPreferences(_ text: String) -> Bool {
         guard text.utf8.count <= 65536,

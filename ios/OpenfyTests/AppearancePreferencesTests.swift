@@ -44,7 +44,10 @@ final class AppearancePreferencesTests: XCTestCase {
         let regular = size(.system, .large)
         let mono = size(.mono, .large)
         XCTAssertGreaterThan(mono.width, regular.width)
+        #if !os(macOS)
+        // macOS has no Dynamic Type; the environment value leaves the size unchanged there.
         XCTAssertGreaterThan(size(.mono, .accessibility1).height, mono.height)
+        #endif
     }
 
     func testLanguageUsesSelectedLocaleOrSystemFallback() {

@@ -35,8 +35,11 @@ final class RecapMovieExportTests: XCTestCase {
             let formats = try await audio.load(.formatDescriptions)
             XCTAssertEqual(CMFormatDescriptionGetMediaSubType(try XCTUnwrap(formats.first)), kAudioFormatMPEG4AAC)
         }
+        #if !os(macOS)
+        // The Mac saves through NSSavePanel and never asks for the photo library.
         let reason = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String
         XCTAssertFalse(reason?.isEmpty ?? true)
+        #endif
     }
 
     func testSilentChapterIsRejectedBeforeSharing() async throws {

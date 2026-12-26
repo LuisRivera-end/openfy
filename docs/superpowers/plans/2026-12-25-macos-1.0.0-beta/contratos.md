@@ -292,3 +292,9 @@ El código manda si difiere de los ejemplos anteriores.
 | `UpdateChannel.swift`, `update-channel.ts` y su contrato | Regla de betas. E la lleva a C#, Kotlin y a los buscadores de versiones |
 
 **Posición:** `PlaybackIntent.state` no trae el tiempo del reproductor local, para no redibujar en cada avance. El tiempo se lee de `PlaybackIntent.position`, solo donde se dibuja.
+
+## Visibilidad de las ventanas
+
+- La raíz de cada ventana de Mac (principal, Ajustes, Big Picture, Recap, minirreproductor y barra de menús) aplica `.windowPhase()`. Con él, `scenePhase` vale `.active` mientras la ventana se ve, aunque otra app tenga el foco, y `.inactive` cuando está oculta, minimizada o cubierta por completo.
+- Sin ese modificador, Escenas, vídeo, fondo animado, onda de progreso, cola y portada en movimiento se congelan al hacer clic en otra app. El código compartido sigue leyendo `scenePhase`; no se añaden comprobaciones propias de Mac.
+- Nada que deba seguir con la ventana oculta (importar de Spotify, sincronizar, descargar) depende de `scenePhase` en Mac.

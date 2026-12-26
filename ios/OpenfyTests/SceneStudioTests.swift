@@ -108,7 +108,7 @@ final class SceneStudioTests: XCTestCase {
                                })
             .environmentObject(player)
         #if os(macOS)
-        let host = NSHostingController(rootView: view)
+        let host = NSHostingController(rootView: view.windowPhase())
         let window = MacTestHost.show(host.view)
         defer { MacTestHost.close(window) }
         #else
@@ -186,7 +186,7 @@ final class SceneStudioTests: XCTestCase {
                                 })
             .environmentObject(player)
         #if os(macOS)
-        let stageHost = NSHostingController(rootView: stage)
+        let stageHost = NSHostingController(rootView: stage.windowPhase())
         window.contentView = stageHost.view
         stageHost.view.layoutSubtreeIfNeeded()
         #else
