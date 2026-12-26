@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-26",
+      "summary": "Personaliza el fondo de Big Picture mientras escuchas música.",
+      "items": [
+        { "type": "new", "text": "En la web, Windows, Android y iPhone puedes elegir entre nueve escenas y ver cada una en 2D o en 3D." },
+        { "type": "improved", "text": "Prueba los colores y estilos de cada escena con una vista previa desde Ajustes o desde el reproductor." }
+      ]
+    },
+    {
       "version": "0.19.5",
       "date": "2026-12-25",
       "summary": "AutoMix mezcla mejor el final de cada canción.",

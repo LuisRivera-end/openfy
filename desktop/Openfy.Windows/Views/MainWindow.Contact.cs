@@ -105,7 +105,7 @@ public sealed partial class MainWindow
 
         async Task<PreparedContact> PrepareAsync()
         {
-            var subject = ContactReport.Subject(bug, draft.Area, "Windows", ReleaseInfo.Current.Version, ReleaseInfo.Current.Build.ToString(CultureInfo.InvariantCulture));
+            var subject = ContactReport.Subject(bug, draft.Area, "Windows", I18n.ReleaseLabel(ReleaseInfo.Current.Version), ReleaseInfo.Current.Build.ToString(CultureInfo.InvariantCulture));
             var message = ContactReport.Message(bug
                 ? [(T("what"), draft.Main), (T("steps"), draft.Detail), (T("frequency"), draft.Frequency.Length > 0 ? T("frequencies." + draft.Frequency) : "")]
                 : [(T("idea"), draft.Main), (T("purpose"), draft.Detail)]);

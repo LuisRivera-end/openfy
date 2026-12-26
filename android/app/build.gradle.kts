@@ -30,6 +30,11 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val metadata = groovy.json.JsonSlurper().parseText(providers.fileContents(
+    rootProject.layout.projectDirectory.file("../package.json")
+).asText.get()) as Map<*, *>
+val releaseChannel = if (metadata["openfyChannel"] == "beta") "beta" else "stable"
+
 android {
     namespace = "app.openfy.android"
     compileSdk = 37
@@ -38,8 +43,10 @@ android {
         applicationId = "app.openfy.android"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("openfyBuild").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("openfyVersion").orElse("0.5.5").get()
+        versionCode = providers.gradleProperty("openfyBuild").orElse("1798313556").get().toInt()
+        require(versionCode!! in 1798313556..2100000000)
+        versionName = metadata["version"] as String
+        buildConfigField("String", "OPENFY_CHANNEL", "\"$releaseChannel\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -52,7 +59,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

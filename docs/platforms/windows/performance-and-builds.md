@@ -1,6 +1,8 @@
 # Rendimiento y mantenimiento de compilaciones
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente con verificación de Escenas del 2026-12-26 | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente para 1.0.0 beta con verificación de Escenas del 2026-12-26 | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+
+`package-desktop.ps1` añade `channel` a `openfy-update.json` y a la copia local `latest.json`. Se mantienen el protocolo 1 y los esquemas 1 a 14. Para una comprobación aislada usa `-FeedRoot` con `-NoInstall`. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Validación del 15 de noviembre de 2026, zona America/Mexico_City.
 

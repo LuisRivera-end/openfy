@@ -3,12 +3,14 @@ name: iOS
 # Swift can only be compiled on macOS: the iOS app is built and tested here, never on Windows.
 # push/pull_request: provider bundle + XcodeGen + unit tests on the simulator.
 # workflow_dispatch with a tag: also the unsigned .ipa and its AltStore Source entry; with
-# publish, both are attached to that release and GitHub Pages regenerates source.json.
+# publish, both are attached to that release and GitHub Pages regenerates the matching AltStore source.
 on:
   push:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'package.json'
+      - 'tests/fixtures/update-channel-contract.json'
       - 'mobile/**'
       - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
@@ -35,6 +37,8 @@ on:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'package.json'
+      - 'tests/fixtures/update-channel-contract.json'
       - 'mobile/**'
       - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
@@ -113,6 +117,8 @@ jobs:
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cd ios && xcodegen generate
@@ -139,7 +145,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
@@ -177,7 +183,7 @@ jobs:
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-optimized -resultBundlePath ios/build/MixGrid.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
@@ -221,6 +227,8 @@ jobs:
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cp ios/UITestAssets/ScreenshotVideo.mp4 ios/Openfy/Resources/
@@ -250,7 +258,7 @@ jobs:
           if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
             filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
           fi
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots ${filter[@]+"${filter[@]}"} \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots ${filter[@]+"${filter[@]}"} \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -375,6 +383,8 @@ jobs:
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cd ios && xcodegen generate
@@ -386,7 +396,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project ios/Openfy.xcodeproj -scheme Openfy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build/dd \
-            OPENFY_VERSION="$VERSION" OPENFY_BUILD="$BUILD" \
+            OPENFY_VERSION="$VERSION" OPENFY_BUILD="$BUILD" OPENFY_CHANNEL="$OPENFY_CHANNEL" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
           rm -rf Payload && mkdir Payload
           cp -R ios/build/dd/Build/Products/Release-iphoneos/Openfy.app Payload/
@@ -405,6 +415,7 @@ jobs:
           check() { if [ "$2" != "$3" ]; then echo "$1: esperado «$3», obtenido «$2»" >&2; exit 1; fi; }
           check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios
           check CFBundleShortVersionString "$(plutil -extract CFBundleShortVersionString raw "$plist")" "$VERSION"
+          check OpenfyChannel "$(plutil -extract OpenfyChannel raw "$plist")" "$OPENFY_CHANNEL"
           check CFBundleVersion "$(plutil -extract CFBundleVersion raw "$plist")" "$BUILD"
           plutil -extract UIBackgroundModes json -o - "$plist" | grep -q '"audio"' || { echo "UIBackgroundModes no incluye audio" >&2; exit 1; }
           lipo -archs "$app/Openfy" | grep -qw arm64 || { echo "El binario no es arm64" >&2; exit 1; }
@@ -455,6 +466,9 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
+          channel=$(node -p "require('./openfy-ios-source-entry.json').channel || 'stable'")
+          test "$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq 'if .isPrerelease then "beta" else "stable" end')" = "$channel"
+          echo "SOURCE_CHANNEL=$channel" >> "$GITHUB_ENV"
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
           for file in Openfy-ios.ipa openfy-ios-source-entry.json; do
             awk -v name="*$file" '$2 != name' SHA256SUMS.txt > sums.tmp
@@ -467,4 +481,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: gh workflow run pages.yml -R "$REPO" --ref main
+        run: gh workflow run pages.yml -R "$REPO" --ref main -f channel="$SOURCE_CHANNEL"

@@ -1172,6 +1172,7 @@
   "releaseNotes": {
     "title": "What's new",
     "sinceVersion": "Here's what's new since {version}.",
+    "betaVersion": "{version} beta",
     "versionHeading": "Version {version}",
     "done": "Got it",
     "labels": {

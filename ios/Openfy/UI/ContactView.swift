@@ -277,7 +277,7 @@ struct ContactView: View {
     @MainActor
     private func prepare() async -> Prepared {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let version = ReleaseNotes.displayVersion(info?["CFBundleShortVersionString"] as? String ?? "?", locale: locale)
         let build = info?["CFBundleVersion"] as? String ?? "?"
         #if os(macOS)
         let platform = "macOS"

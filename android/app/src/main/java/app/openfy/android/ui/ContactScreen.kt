@@ -71,7 +71,7 @@ private fun network(context: Context): String {
 
 private fun technicalLines(context: Context, bug: Boolean, theme: String, strings: OpenfyStrings): List<ContactLine> {
     fun line(key: String, value: String) = strings.t("settings.contact.tech.$key") to value
-    val basic = listOf(line("app", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"), line("platform", "Android"))
+    val basic = listOf(line("app", "${strings.releaseLabel()} (${BuildConfig.VERSION_CODE})"), line("platform", "Android"))
     if (!bug) return basic
     val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
     val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
@@ -163,7 +163,7 @@ internal fun ContactScreen(app: OpenfyApplication, bug: Boolean, theme: String, 
     var preview by remember { mutableStateOf<String?>(null) }
 
     suspend fun prepare(): PreparedContact {
-        val subject = ContactReport.subject(bug, area, "Android", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString())
+        val subject = ContactReport.subject(bug, area, "Android", strings.releaseLabel(), BuildConfig.VERSION_CODE.toString())
         val message = ContactReport.message(
             if (bug) listOf(t("what") to main, t("steps") to detail, t("frequency") to (if (frequency.isEmpty()) "" else t("frequencies.$frequency")))
             else listOf(t("idea") to main, t("purpose") to detail)

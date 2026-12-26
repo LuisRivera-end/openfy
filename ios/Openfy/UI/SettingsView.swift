@@ -58,7 +58,7 @@ struct SettingsView: View {
     }
 
     private var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "—"
+        ReleaseNotes.displayVersion(ReleaseNotes.currentVersion, locale: locale)
     }
 
     private var buildNumber: String {

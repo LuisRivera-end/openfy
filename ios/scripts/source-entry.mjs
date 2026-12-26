@@ -20,6 +20,8 @@ const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 if (pkg.version !== version) throw new Error(`package.json (${pkg.version}) no coincide con la etiqueta (${version})`)
 
 const info = JSON.parse(await readFile(plistJson, 'utf8'))
+const channel = pkg.openfyChannel === 'beta' ? 'beta' : 'stable'
+if ((info.OpenfyChannel ?? 'stable') !== channel) throw new Error('El canal del IPA no coincide con package.json')
 const notes = JSON.parse(await readFile(resolve(root, 'shared/release-notes.json'), 'utf8'))
 const release = notes.releases.find(entry => entry.version === version)
 if (!release) throw new Error(`Falta la entrada ${version} en shared/release-notes.json`)
@@ -31,6 +33,7 @@ const privacy = Object.fromEntries(Object.entries(info)
 const entry = {
   bundleIdentifier: info.CFBundleIdentifier,
   version,
+  channel,
   buildVersion,
   date: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   size: (await stat(ipa)).size,

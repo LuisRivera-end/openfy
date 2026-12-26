@@ -1,6 +1,8 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente con el estudio de Escenas | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 beta con el estudio de Escenas | **Código:** `android/`, `scripts/package-android.ps1`
+
+Gradle lee `versionName` y `BuildConfig.OPENFY_CHANNEL` de `package.json`. El APK usa como `versionCode` el número de compilación de la etiqueta (`-PopenfyBuild`), con mínimo 1798313556 y máximo 2100000000. El empaquetador usa segundos Unix por defecto y añade el canal a ambos manifiestos. Elige un número superior al último distribuido, también para la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Abrir `android/` en Android Studio. Producción usa `app.openfy.android` y debug `app.openfy.android.debug`, con datos separados. Se admiten Android 10 (API 29), ARM64 y x86_64; compilación/destino API 37.
 
@@ -201,7 +203,7 @@ La primera compilación puede generar la clave en `%LOCALAPPDATA%\Openfy\develop
 
 ## Actualizaciones por GitHub
 
-Producción comprueba una vez al día las últimas 30 releases estables de `LuisRivera-end/openfy`, el mismo repositorio de Windows. Ajustes permite comprobar manualmente, descargar y abrir el instalador de Android. Una versión nueva aparece también en la pantalla principal. La comprobación no depende de Windows ni de la vinculación. Debug conserva su identificador independiente y se actualiza mediante herramientas de desarrollo.
+Producción comprueba una vez al día las últimas 30 publicaciones (solo finales en estable, también preliminares en beta) de `LuisRivera-end/openfy`, el mismo repositorio de Windows. Ajustes permite comprobar manualmente, descargar y abrir el instalador de Android. Una versión nueva aparece también en la pantalla principal. La comprobación no depende de Windows ni de la vinculación. Debug conserva su identificador independiente y se actualiza mediante herramientas de desarrollo.
 
 Cada release debe adjuntar el APK de producción y `openfy-android-update.json`, ambos generados por `package-android.ps1`, junto a los artefactos de Windows/PWA. Publicar los archivos en GitHub es un paso de distribución; el script local no publica una release. Se exige el digest SHA-256 de los assets de GitHub, tamaño y hash del APK, versión creciente, ABI/API compatibles, identidad del paquete y el mismo certificado que la instalación existente. El instalador del sistema vuelve a verificar el APK y pide confirmación. Si Android solicita autorizar Openfy como origen, el usuario puede hacerlo en Ajustes y regresar al botón Instalar. No se desinstala la versión anterior.
 

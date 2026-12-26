@@ -1,7 +1,8 @@
 {
   "name": "openfy",
   "private": true,
-  "version": "0.19.5",
+  "version": "1.0.0",
+  "openfyChannel": "beta",
   "type": "module",
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"

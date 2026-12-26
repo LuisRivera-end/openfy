@@ -150,7 +150,7 @@ internal static partial class Program
             id = Guid.ParseExact(request.Transaction, "D");
             if (!string.Equals(path, Path.Combine(Control, "requests", id + ".json"), StringComparison.OrdinalIgnoreCase)) throw new IOException("Solicitud no reconocida.");
             var manifest = UpdateManifest.Parse(JsonSerializer.Serialize(request.Manifest, Contracts.Json));
-            if (manifest.Release != release) throw new IOException("El paquete difiere del solicitado.");
+            if (!manifest.Release.MatchesPackage(release)) throw new IOException("El paquete difiere del solicitado.");
             manifest.VerifyAsync(Environment.ProcessPath!).GetAwaiter().GetResult();
             profile = new(request.DataRoot, request.StateRoot, request.Port);
         }

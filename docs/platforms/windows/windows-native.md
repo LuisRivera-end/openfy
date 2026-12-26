@@ -1,6 +1,8 @@
 # Openfy nativo para Windows 11
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente con Escenas y Motion UI | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente para 1.0.0 beta con Escenas y Motion UI | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
+
+El canal de GitHub procede de `package.json` por medio de `Directory.Build.props` y `ReleaseInfo`. El feed local admite una beta más reciente incluso desde una instalación estable. Las solicitudes antiguas identifican el paquete por versión y compilación. Consulta los [canales de actualización](../../system/release-channels.md).
 
 La aplicación de `desktop/Openfy.slnx` usa .NET 10, WinUI 3, MVVM, NAudio/WASAPI y Direct3D 11. WebView2 está acotado a dos experiencias con recursos locales. [Tu resumen](../../system/recap.md) usa `Views/RecapWebViewHost.cs`, `Assets/RecapPlayer/` y el perfil `recap-webview`. El [estudio de Escenas](../../general/big-picture.md#integración-con-windows) usa `Views/SceneStudioHost.cs`, `Assets/ScenesPlayer/` y el perfil `scenes-webview` en el mismo directorio de estado. Son orígenes independientes y las vistas se cierran al salir. El audio y la navegación siguen en el cliente nativo. Node/Nitro sigue siendo el único propietario de SQLite y sirve la PWA del iPhone. Arranca automáticamente al abrir Openfy.
 

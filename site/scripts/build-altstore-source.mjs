@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildAltStoreSource } from './altstore-source.mjs'
 
 const DEFAULT_REPO = 'LuisRivera-end/openfy'
@@ -105,9 +106,8 @@ async function fetchSourceEntry(downloadUrl, releaseLabel) {
   }
 }
 
-async function main() {
-  const outputDir = process.argv[2]?.trim()
-  if (!outputDir || process.argv.length > 3) {
+export async function generateSources(outputDir, betaOnly = false) {
+  if (!outputDir) {
     throw new Error('Uso: node scripts/build-altstore-source.mjs <directorio-salida>')
   }
 
@@ -117,9 +117,10 @@ async function main() {
 
   const releases = await fetchAllReleases(repo, headers)
   const entries = []
+  const previews = []
 
   for (const release of releases) {
-    if (release.draft || release.prerelease) continue
+    if (release.draft !== false || typeof release.prerelease !== 'boolean') continue
     if (!Array.isArray(release.assets)) continue
 
     const asset = release.assets.find(
@@ -136,22 +137,32 @@ async function main() {
     }
 
     const entry = await fetchSourceEntry(asset.browser_download_url, releaseLabel)
-    entries.push(entry)
+    if (releaseLabel !== 'v' + entry.version + '-build.' + entry.buildVersion) {
+      throw new Error('La etiqueta no coincide con la entrada de AltStore')
+    }
+    const channel = release.prerelease ? 'beta' : 'stable'
+    if ((entry.channel ?? 'stable') !== channel) continue
+    if (release.prerelease) previews.push(entry)
+    else entries.push(entry)
   }
 
-  const source = buildAltStoreSource(entries)
-  await mkdir(outputDir, { recursive: true })
-  const outputPath = join(outputDir, 'source.json')
-  await writeFile(outputPath, `${JSON.stringify(source, null, 2)}\n`, 'utf8')
-
-  const versionCount = source.apps[0]?.versions.length ?? 0
-  console.log(`Source de AltStore: ${versionCount} versiones → ${outputPath}`)
+  await writeSources(outputDir, entries, previews, betaOnly)
 }
 
-try {
-  await main()
-} catch (error) {
-  const message = error instanceof Error ? error.message : 'Error inesperado al generar la Source de AltStore.'
-  console.error(message)
-  process.exitCode = 1
+export async function writeSources(outputDir, entries, previews, betaOnly = false) {
+  await mkdir(outputDir, { recursive: true })
+  const stable = entries.filter(entry => (entry.channel ?? 'stable') === 'stable')
+  const beta = buildAltStoreSource([...stable, ...previews.filter(entry => entry.channel === 'beta')])
+  beta.identifier += '.beta'
+  beta.name = 'Openfy beta'
+  const write = (name, source) => writeFile(join(outputDir, name), JSON.stringify(source, null, 2) + '\n')
+  if (!betaOnly) await write('source.json', buildAltStoreSource(stable))
+  await write('source-beta.json', beta)
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await generateSources(process.argv[2]?.trim(), process.env.SOURCE_CHANNEL === 'beta').catch(error => {
+    console.error(error instanceof Error ? error.message : 'Error al generar las Sources de AltStore.')
+    process.exitCode = 1
+  })
 }

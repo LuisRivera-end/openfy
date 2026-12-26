@@ -69,7 +69,7 @@ final class GitHubUpdatesTests: XCTestCase {
             release(sample(version: "0.25.0"), preview: true),
             ["tag_name": "v0.26.0-build.300", "draft": false, "prerelease": false, "assets": []]
         ])
-        let result = try await GitHubUpdates.latest(os: .init(majorVersion: 17, minorVersion: 0, patchVersion: 0)) { url, _ in
+        let result = try await GitHubUpdates.latest(installed: .init(version: "0.19.5", build: 1, channel: .stable), os: .init(majorVersion: 17, minorVersion: 0, patchVersion: 0)) { url, _ in
             if url.host == "api.github.com" { return index }
             let match = try XCTUnwrap(entries.first { url == IOSRelease.asset(IOSRelease.manifestName, tag: $0.tag) })
             return try JSONEncoder().encode(match)
@@ -77,6 +77,22 @@ final class GitHubUpdatesTests: XCTestCase {
         XCTAssertEqual(result, expected)
         let none = try await GitHubUpdates.latest { _, _ in Data("[]".utf8) }
         XCTAssertNil(none)
+    }
+
+    func testChannelSelection() async throws {
+        let entry = sample(version: "1.0.0", build: "201")
+        for channel in [UpdateChannel.stable, .beta] {
+            for preview in [true, false] {
+                let index = try JSONSerialization.data(withJSONObject: [release(entry, preview: preview)])
+                let installed = UpdateChannel.Installed(version: channel == .beta ? "1.0.0" : "0.19.5",
+                                                       build: 200, channel: channel)
+                let result = try await GitHubUpdates.latest(installed: installed) { url, _ in
+                    if url.host == "api.github.com" { return index }
+                    return try JSONEncoder().encode(entry)
+                }
+                XCTAssertEqual(result, preview && channel == .stable ? nil : entry)
+            }
+        }
     }
 
     func testGitHubRateLimitIsNotReportedAsUpToDate() throws {

@@ -45,7 +45,7 @@ export default defineNuxtConfig({
   ssr: false,
   spaLoadingTemplate: 'spa-loading-template.html',
   ...(process.env.OPENFY_BUILD_DIR ? { buildDir: process.env.OPENFY_BUILD_DIR } : {}),
-  runtimeConfig: { public: { release: { version: metadata.version, build: Number(process.env.OPENFY_BUILD || 1) } } },
+  runtimeConfig: { public: { release: { version: metadata.version, channel: "openfyChannel" in metadata && metadata.openfyChannel === "beta" ? "beta" : "stable", build: Number(process.env.OPENFY_BUILD || 1) } } },
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.

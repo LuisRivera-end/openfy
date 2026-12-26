@@ -6,8 +6,8 @@ import UIKit
 final class IOSUpdateCenter {
     static let shared = IOSUpdateCenter()
     static let automaticKey = "openfy.updates.automatic"
-    private let cacheKey = "openfy.updates.latest"
-    private let checkedKey = "openfy.updates.checked"
+    private let cacheKey = "openfy.updates.latest.\(UpdateChannel.current.channel.rawValue)"
+    private let checkedKey = "openfy.updates.checked.\(UpdateChannel.current.channel.rawValue)"
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     private(set) var release: IOSRelease?
@@ -35,7 +35,7 @@ final class IOSUpdateCenter {
         if let error { return error }
         if update != nil { return "Actualización disponible" }
         if checked == nil { return "Buscar actualizaciones" }
-        return release == nil ? "Aún no hay versiones compatibles para iOS en GitHub." : "Openfy está al día"
+        return "Openfy está al día"
     }
 
     func check(automatic: Bool = false) async {
@@ -44,12 +44,12 @@ final class IOSUpdateCenter {
         if automatic {
             guard defaults.object(forKey: Self.automaticKey) as? Bool ?? true else { return }
             if let checked, Date().timeIntervalSince(checked) < 86400 { return }
-            if let attempt = defaults.object(forKey: "openfy.updates.attempt") as? Date,
+            if let attempt = defaults.object(forKey: "openfy.updates.attempt.\(UpdateChannel.current.channel.rawValue)") as? Date,
                Date().timeIntervalSince(attempt) < 3600 { return }
         }
         checking = true
         defer { checking = false }
-        defaults.set(Date(), forKey: "openfy.updates.attempt")
+        defaults.set(Date(), forKey: "openfy.updates.attempt.\(UpdateChannel.current.channel.rawValue)")
         do {
             let result = try await GitHubUpdates.latest()
             try Task.checkCancellation()
@@ -69,6 +69,7 @@ final class IOSUpdateCenter {
 }
 
 struct GitHubUpdatesView: View {
+    @Environment(\.locale) private var locale
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.openURL) private var openURL
@@ -82,7 +83,7 @@ struct GitHubUpdatesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(verbatim: "Openfy \(center.version) · \(center.build)")
+                    Text(verbatim: "Openfy \(ReleaseNotes.displayVersion(center.version, locale: locale)) · \(center.build)")
                         .openfyFont(.titleSmall)
                     Text(LocalizedStringKey(center.status))
                         .openfyFont(.bodyLarge)
