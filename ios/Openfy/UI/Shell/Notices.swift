@@ -1,10 +1,9 @@
 import SwiftUI
-import UIKit
 
 @MainActor
 enum Haptics {
     static func light() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        PlatformFeedback.impact()
     }
 }
 
@@ -81,7 +80,7 @@ final class NoticeCenter {
     }
 
     private func announce(_ notice: OpenfyNotice) {
-        UIAccessibility.post(notification: .announcement, argument: notice.text(locale: Alerts.locale))
+        PlatformFeedback.announce(notice.text(locale: Alerts.locale))
     }
 }
 
@@ -214,7 +213,7 @@ struct PlaybackFailureAnnouncer: View {
             .accessibilityHidden(true)
             .onChange(of: playback.status) { _, status in
                 if case let .failed(message) = status {
-                    UIAccessibility.post(notification: .announcement, argument: message)
+                    PlatformFeedback.announce(message)
                 }
             }
     }

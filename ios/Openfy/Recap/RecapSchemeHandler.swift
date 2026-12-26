@@ -33,6 +33,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendabl
     private final class ActiveTask: @unchecked Sendable {
         var stopped = false
         var dataTask: URLSessionDataTask?
+        var audio: Task<Void, Never>?
         var task: (any WKURLSchemeTask)?
 
         init(task: any WKURLSchemeTask) {
@@ -102,6 +103,21 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendabl
         artworkSession.invalidateAndCancel()
     }
 
+    func close() {
+        lock.lock()
+        let tasks = Array(activeTasks.values)
+        activeTasks.removeAll()
+        for state in tasks {
+            state.stopped = true
+            state.task = nil
+        }
+        lock.unlock()
+        for state in tasks { state.audio?.cancel() }
+        exportAudio = nil
+        soundtrack = nil
+        artworkSession.invalidateAndCancel()
+    }
+
     static func cachedArtworkConfiguration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.default
         let cacheDir = URL.cachesDirectory.appendingPathComponent("openfy-recap-artwork", isDirectory: true)
@@ -163,8 +179,8 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendabl
             let id = field("exportId")
             let index = Int(field("index"))
             let count = Int(field("count"))
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+            state.audio = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled else { return }
                 do {
                     if id.isEmpty {
                         let bytes = try await exportAudio(songKey, cue, ms)
@@ -199,6 +215,7 @@ final class RecapSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendabl
         state?.dataTask = nil
         state?.task = nil
         lock.unlock()
+        state?.audio?.cancel()
         dataTask?.cancel()
     }
 

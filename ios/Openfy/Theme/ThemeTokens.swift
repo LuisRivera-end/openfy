@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
-#if canImport(UIKit)
+#if os(macOS)
+import AppKit
+#else
 import UIKit
 #endif
 
@@ -113,7 +115,16 @@ enum ThemeMode: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-#if canImport(UIKit)
+#if os(macOS)
+    @MainActor
+    func applyToActiveWindows() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+#else
     /// UIKit interface style override matching this mode (`.unspecified` restores the system setting).
     var uiUserInterfaceStyle: UIUserInterfaceStyle {
         switch self {

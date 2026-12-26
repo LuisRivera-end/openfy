@@ -153,7 +153,7 @@ final class KineticLyricsContractTests: XCTestCase {
     func testLocalActionTargetPreservesSourceWithoutLibraryRecord() throws {
         let track = Track(videoId: "", title: "Local", artists: ["Artista"], album: nil,
                           artwork: nil, duration: nil, songId: "local:1", source: "local", localPath: "song.m4a")
-        let target = try XCTUnwrap(BigPictureView.localActionTarget(track))
+        let target = try XCTUnwrap(SongActionTarget.localActionTarget(track))
         XCTAssertTrue(target.isLocal)
         XCTAssertEqual(target.songId, track.songId)
         guard case let .record(record) = target else { return XCTFail("Expected a local record") }

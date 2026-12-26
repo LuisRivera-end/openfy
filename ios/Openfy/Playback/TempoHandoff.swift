@@ -64,12 +64,13 @@ enum TempoHandoff {
     }
 
     /// Both decks carry the same signal, so a linear fade keeps the level constant.
-    static func fade(from old: AVPlayer, to new: AVPlayer) async {
+    static func fade(from old: AVPlayer, to new: AVPlayer,
+                     apply: (AVPlayer, Float) -> Void = { $0.volume = $1 }) async {
         let start = hostSeconds
         while !Task.isCancelled {
             let progress = Float(min(1, (hostSeconds - start) / fadeSec))
-            new.volume = progress
-            old.volume = 1 - progress
+            apply(new, progress)
+            apply(old, 1 - progress)
             if progress >= 1 { return }
             try? await Task.sleep(for: .milliseconds(10))
         }

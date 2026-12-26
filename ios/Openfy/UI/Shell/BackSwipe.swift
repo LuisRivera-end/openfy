@@ -7,13 +7,6 @@ extension View {
     }
 }
 
-enum BackSwipe {
-    static func committed(_ delta: CGSize, rtl: Bool) -> Bool {
-        let forward = rtl ? -delta.width : delta.width
-        return forward >= 64 && forward > abs(delta.height) * 1.4
-    }
-}
-
 private struct BackSwipeModifier: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     let enabled: Bool

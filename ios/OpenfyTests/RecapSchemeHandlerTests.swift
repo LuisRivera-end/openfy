@@ -309,22 +309,32 @@ final class RecapSchemeHandlerTests: XCTestCase {
             let box = Box()
             autoreleasepool {
                 let controller = RecapWebController()
-                let host = UIHostingController(rootView: RecapWebView(
+                let player = RecapWebView(
                     controller: controller, safeAreaInsets: .init(top: 0, bottom: 0, left: 0, right: 0),
                     isPaused: true, checkMode: true, allowFixtureArtwork: false,
                     exportAudio: { _, _, _ in Data() },
                     onMessage: { _ in XCTAssertFalse(closed, "a closed story must stay silent") },
                     onFailure: { XCTFail($0) }
-                ))
+                )
+                #if os(macOS)
+                let host = NSHostingController(rootView: player)
+                let window = MacTestHost.show(host.view)
+                #else
+                let host = UIHostingController(rootView: player)
                 let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
                 window.rootViewController = host
                 window.isHidden = false
                 host.view.layoutIfNeeded()
+                #endif
                 box.controller = controller
                 box.web = Self.webView(in: host.view)
                 XCTAssertNotNil(box.web)
+                #if os(macOS)
+                MacTestHost.close(window)
+                #else
                 window.isHidden = true
                 window.rootViewController = nil
+                #endif
             }
             boxes.append(box)
         }
@@ -335,7 +345,7 @@ final class RecapSchemeHandlerTests: XCTestCase {
         await fulfillment(of: [released], timeout: 30)
     }
 
-    private static func webView(in view: UIView) -> WKWebView? {
+    private static func webView(in view: PlatformView) -> WKWebView? {
         (view as? WKWebView) ?? view.subviews.lazy.compactMap { webView(in: $0) }.first
     }
 }

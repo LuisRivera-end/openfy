@@ -1,0 +1,208 @@
+name: Openfy
+options:
+  bundleIdPrefix: app.openfy
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: es
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: "arm64 x86_64"
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: targeted
+    SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/../ios/Native/include"
+    OPENFY_VERSION: "1.0.0"
+    OPENFY_BUILD: "1"
+    MARKETING_VERSION: "$(OPENFY_VERSION)"
+    CURRENT_PROJECT_VERSION: "$(OPENFY_BUILD)"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+  configs:
+    Release:
+      ONLY_ACTIVE_ARCH: NO
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    exactVersion: 7.8.0
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    exactVersion: 0.9.19
+  swift-nio:
+    url: https://github.com/apple/swift-nio
+    exactVersion: 2.86.0
+  swift-nio-transport-services:
+    url: https://github.com/apple/swift-nio-transport-services
+    exactVersion: 1.24.0
+  swift-nio-ssl:
+    url: https://github.com/apple/swift-nio-ssl
+    exactVersion: 2.32.0
+  swift-certificates:
+    url: https://github.com/apple/swift-certificates
+    exactVersion: 1.12.0
+targets:
+  QuickJS:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: ../ios/third-party/quickjs-ng/quickjs-amalgam.c
+      - path: ../ios/Native
+        excludes: ["include/module.modulemap"]
+    settings:
+      base:
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../ios/third-party/quickjs-ng $(SRCROOT)/../ios/Native/include"
+        SKIP_INSTALL: YES
+  Openfy:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../ios/Openfy
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+          - Link/Phone
+          - UI/Link
+          - App/OpenfyApp.swift
+          - App/OrientationLock.swift
+          - CarPlay/CarPlayLibrary.swift
+          - CarPlay/CarPlaySceneDelegate.swift
+          - Home/HomeView.swift
+          - Motion/LockScreenAmbient.swift
+          - Playback/AudioSessionCoordinator.swift
+          - Playback/NowPlayingMotion.swift
+          - Recap/RecapStoryView.swift
+          - Recognize/Microphone.swift
+          - Recognize/RecognitionClient.swift
+          - Recognize/RecognitionModel.swift
+          - UI/AccessSeriesView.swift
+          - UI/AirPlayButton.swift
+          - UI/BigPicture/BigPictureView.swift
+          - UI/Detail/AlbumPage.swift
+          - UI/Detail/ArtistPage.swift
+          - UI/Detail/CollectionSwipeRow.swift
+          - UI/DetailView.swift
+          - UI/DownloadsView.swift
+          - UI/FavoritesView.swift
+          - UI/GitHubUpdatesView.swift
+          - UI/LibraryFilterSheet.swift
+          - UI/LibraryView.swift
+          - UI/LocalCollectionView.swift
+          - UI/LyricsView.swift
+          - UI/MiniPlayerView.swift
+          - UI/MostPlayedView.swift
+          - UI/PairingView.swift
+          - UI/Player/MusicVideoQueue.swift
+          - UI/Player/MusicVideoStage.swift
+          - UI/Player/PlayerGestures.swift
+          - UI/PlayerView.swift
+          - UI/PlaylistDetailView.swift
+          - UI/QRScannerView.swift
+          - UI/QueueView.swift
+          - UI/RecognitionSheet.swift
+          - UI/RootView.swift
+          - UI/SearchView.swift
+          - UI/SettingsView.swift
+          - UI/Shell/BackSwipe.swift
+          - UI/Shell/OpenfyPageHeader.swift
+          - UI/Shell/OpenfyShellMetrics.swift
+          - UI/Shell/OpenfyTabBar.swift
+          - UI/SongRowView.swift
+          - UI/SyncSettingsView.swift
+      - path: Openfy
+        excludes: [Info.plist]
+      - path: build/provider
+        type: folder
+        buildPhase: resources
+      - path: build/recap-player
+        type: folder
+        buildPhase: resources
+      - path: build/scenes-player
+        type: folder
+        buildPhase: resources
+      - path: ../shared/release-notes.json
+        buildPhase: resources
+    dependencies:
+      - target: QuickJS
+      - package: GRDB
+      - package: ZIPFoundation
+      - package: swift-nio
+        products: [NIOCore, NIOPosix, NIOHTTP1, NIOWebSocket, NIOFoundationCompat]
+      - package: swift-nio-transport-services
+        product: NIOTransportServices
+      - package: swift-nio-ssl
+        product: NIOSSL
+      - package: swift-certificates
+        product: X509
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.openfy.macos
+        PRODUCT_MODULE_NAME: Openfy
+        PRODUCT_NAME: Openfy
+        ENABLE_APP_SANDBOX: NO
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Openfy/Info.plist
+      properties:
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleDisplayName: Openfy
+        CFBundleName: Openfy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: es
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSPrincipalClass: NSApplication
+        ATSApplicationFontsPath: "."
+        NSLocalNetworkUsageDescription: Openfy busca tu iPhone y tu PC en la red local para sincronizar y continuar tu música.
+        NSBonjourServices: [_openfy._tcp]
+        CFBundleURLTypes:
+          - CFBundleURLName: app.openfy.macos
+            CFBundleURLSchemes: [openfy]
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
+    scheme:
+      testTargets: [OpenfyMacTests]
+  OpenfyMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: ../ios/OpenfyTests
+        excludes: [CarPlayTests.swift, RecognitionTests.swift]
+      - path: OpenfyMacTests
+      - path: ../ios/UITestAssets/ScreenshotVideo.mp4
+        buildPhase: resources
+      - path: ../tests/fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Openfy
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.openfy.macos.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Openfy.app/Contents/MacOS/Openfy"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  OpenfyMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: OpenfyMacUITests
+        optional: true
+    dependencies:
+      - target: Openfy
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.openfy.macos.uitests
+        TEST_TARGET_NAME: Openfy
+schemes:
+  OpenfyMacUITests:
+    build:
+      targets:
+        Openfy: all
+        OpenfyMacUITests: [test]
+    test:
+      targets: [OpenfyMacUITests]

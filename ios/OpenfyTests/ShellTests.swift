@@ -1,5 +1,7 @@
 import Observation
+#if os(iOS)
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -12,6 +14,7 @@ final class ShellTests: XCTestCase {
         XCTAssertFalse(BackSwipe.committed(CGSize(width: 90, height: 0), rtl: true))
     }
 
+    #if os(iOS)
     func testTabStripTracksGrabPointAndCancelsVerticalEscapes() {
         let strip = TabStripGeometry(width: 360, rtl: false)
         let start = CGPoint(x: 30, y: 27)
@@ -367,6 +370,8 @@ final class ShellTests: XCTestCase {
         XCTAssertFalse(state.isTabBarCompact)
         XCTAssertFalse(state.isHeaderCompact)
     }
+
+    #endif
 
     @MainActor
     func testWideArtistFixtureLoadsOfflineWithoutNetwork() async throws {

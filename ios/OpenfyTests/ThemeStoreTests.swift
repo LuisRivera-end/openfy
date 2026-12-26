@@ -1,5 +1,8 @@
 import SwiftUI
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 @testable import Openfy
 
 final class ThemeStoreTests: XCTestCase {
@@ -281,7 +284,19 @@ final class ThemeStoreTests: XCTestCase {
         XCTAssertEqual(persistedAfterFlush.colors[.glass], .custom("#778899"))
     }
 
-#if canImport(UIKit)
+#if os(macOS)
+    @MainActor
+    func testThemeModeMapsToExpectedUIUserInterfaceStyle() {
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        ThemeMode.dark.applyToActiveWindows()
+        XCTAssertEqual(NSApp.appearance?.name, .darkAqua)
+        ThemeMode.light.applyToActiveWindows()
+        XCTAssertEqual(NSApp.appearance?.name, .aqua)
+        ThemeMode.system.applyToActiveWindows()
+        XCTAssertNil(NSApp.appearance)
+    }
+#else
     func testThemeModeMapsToExpectedUIUserInterfaceStyle() {
         XCTAssertEqual(ThemeMode.system.uiUserInterfaceStyle, .unspecified)
         XCTAssertEqual(ThemeMode.light.uiUserInterfaceStyle, .light)

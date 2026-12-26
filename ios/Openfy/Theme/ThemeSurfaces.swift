@@ -68,7 +68,7 @@ extension OpenfyColors {
 
     /// ShapeStyle for the bottom tab bar matching the active visual style and Reduce Transparency.
     func tabBarBackgroundStyle(reduceTransparency: Bool) -> AnyShapeStyle {
-        if #available(iOS 26.0, *), usesSystemGlass, !reduceTransparency {
+        if #available(iOS 26.0, macOS 26.0, *), usesSystemGlass, !reduceTransparency {
             return AnyShapeStyle(.clear)
         }
         switch style {
@@ -85,7 +85,7 @@ extension OpenfyColors {
 
     /// ShapeStyle for navigation bars matching the active visual style and Reduce Transparency.
     func navBarBackgroundStyle(reduceTransparency: Bool) -> AnyShapeStyle {
-        if #available(iOS 26.0, *), usesSystemGlass, !reduceTransparency {
+        if #available(iOS 26.0, macOS 26.0, *), usesSystemGlass, !reduceTransparency {
             return AnyShapeStyle(.clear)
         }
         switch style {
@@ -366,7 +366,10 @@ extension View {
         colors: OpenfyColors,
         reduceTransparency: Bool
     ) -> some View {
-        if #available(iOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
+        #if os(macOS)
+        self
+        #else
+        if #available(iOS 26.0, macOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
             self
         } else {
             self.toolbarBackground(
@@ -374,13 +377,14 @@ extension View {
                 for: .navigationBar
             )
         }
+        #endif
     }
 
     /// Applies iOS 26's soft top scroll edge effect so scrolled section headers
     /// do not collide visually with the compact navigation bar title.
     @ViewBuilder
     func openfyTopScrollEdgeEffect() -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             self.scrollEdgeEffectStyle(.soft, for: .top)
         } else {
             self

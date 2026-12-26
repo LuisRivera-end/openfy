@@ -27,6 +27,7 @@ final class MixStallTrace: NSObject {
     private var stopAt = Double.infinity
     private var entries: [Entry] = []
     private var link: CADisplayLink?
+    private var timeout: Task<Void, Never>?
     private var redraws: [String: Int] = [:]
 
     var running: Bool { link != nil }
@@ -40,15 +41,26 @@ final class MixStallTrace: NSObject {
         entries = []
         redraws = [:]
         stopAt = max(host, CACurrentMediaTime()) + Self.maxSec
-        let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        guard let link = DisplayLink.make(target: self, selector: #selector(frame(_:))) else { return }
         link.add(to: .main, forMode: .common)
         self.link = link
+        scheduleTimeout()
+    }
+
+    private func scheduleTimeout() {
+        timeout?.cancel()
+        let delay = max(0, stopAt - CACurrentMediaTime())
+        timeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { self?.stop() }
+        }
     }
 
     /// Keeps watching for a moment, because SwiftUI draws the result after the call returns.
     func settle() {
         guard running else { return }
         stopAt = min(stopAt, CACurrentMediaTime() + Self.settleSec)
+        scheduleTimeout()
     }
 
     func event(_ name: String) {
@@ -90,7 +102,13 @@ final class MixStallTrace: NSObject {
         entries.append(Entry(name: name, atMs: (start - origin) * 1000, ms: ms))
     }
 
+    func stop() {
+        if running { finish(reason: "stopped") }
+    }
+
     private func finish(reason: String) {
+        timeout?.cancel()
+        timeout = nil
         link?.invalidate()
         link = nil
         let header = "Trace \(reason) frames=\(frames) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled)"

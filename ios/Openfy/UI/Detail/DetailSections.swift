@@ -339,7 +339,7 @@ struct DetailDescriptionSheet: View {
                 .padding(.bottom, Theme.Spacing.xl)
             }
             .background(sheetBackground.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Cerrar") {
@@ -348,10 +348,12 @@ struct DetailDescriptionSheet: View {
                 }
             }
         }
+        #if os(iOS)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)
         .presentationBackground(sheetBackground)
+        #endif
     }
 }
 
@@ -364,8 +366,16 @@ struct DetailOptionsToolbar: ToolbarContent {
     let isLoading: Bool
     @Binding var isPresented: Bool
 
+    private var placement: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
+    }
+
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: placement) {
             Button {
                 isPresented = true
             } label: {
@@ -393,9 +403,11 @@ struct DetailNavigationBarChrome: ViewModifier {
     func body(content: Content) -> some View {
         // Keep the scroll view alive when a hero moves behind the navigation bar.
         content
+            #if os(iOS)
             .toolbarBackground(isTransparentHero ? Color.clear : colors.bg, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(isAlwaysDark || colors.isDark ? .dark : .light, for: .navigationBar)
+            #endif
     }
 }
 
@@ -405,7 +417,9 @@ struct DetailNavigationBarChrome: ViewModifier {
 @MainActor
 enum DetailSharePresenter {
     static func present(url: URL) {
-#if canImport(UIKit)
+#if os(macOS)
+        PlatformActions.share([url])
+#else
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
         guard let root = activeScene?.windows.first(where: \.isKeyWindow)?.rootViewController

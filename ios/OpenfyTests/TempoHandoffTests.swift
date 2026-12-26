@@ -111,7 +111,10 @@ final class TempoHandoffTests: XCTestCase {
             }, fetch: { _, range in data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) })
         }
         let playback = PlaybackController(loader: loader, store: store, mixSettings: settings, mixStore: mixStore)
-        defer { playback.pause() }
+        defer { playback.close() }
+        #if os(macOS)
+        let outgoing = playback.activeDeck
+        #endif
         playback.play()
 
         func wait(_ seconds: Int, _ message: String, until condition: () -> Bool) async throws {
@@ -121,6 +124,20 @@ final class TempoHandoffTests: XCTestCase {
         }
         try await wait(25, "AutoMix did not start") { playback.index == 1 }
         let mixed = playback.activeDeck
+        #if os(macOS)
+        try await wait(3, "No audible overlap") { mixed.volume > 0.01 && outgoing.volume > 0.01 }
+        let initial = (mixed.volume, outgoing.volume)
+        playback.setVolume(0.4)
+        XCTAssertEqual(mixed.volume, initial.0 * 0.4, accuracy: 0.001)
+        XCTAssertEqual(outgoing.volume, initial.1 * 0.4, accuracy: 0.001)
+        playback.setMuted(true)
+        XCTAssertEqual(mixed.volume, 0)
+        XCTAssertEqual(outgoing.volume, 0)
+        playback.setVolume(1)
+        playback.setMuted(false)
+        XCTAssertEqual(mixed.volume, initial.0, accuracy: 0.001)
+        XCTAssertEqual(outgoing.volume, initial.1, accuracy: 0.001)
+        #endif
         XCTAssertEqual(mixed.rate, 1.05, accuracy: 0.001)
         var rates: Set<Float> = []
         try await wait(25, "The song kept the transition tempo") {

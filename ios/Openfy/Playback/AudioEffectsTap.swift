@@ -50,7 +50,11 @@ final class AudioEffectsTap {
     let spectrum = SceneSpectrum()
     private let ceiling = Float(pow(10.0, Loudness.ceiling / 20))
 
-    init(initial: SIMD16<Float> = .zero) {
+    // Optional diagnostic sink. Production taps only meter the untreated input.
+    private let outputLevels: LevelMeter?
+
+    init(initial: SIMD16<Float> = .zero, outputLevels: LevelMeter? = nil) {
+        self.outputLevels = outputLevels
         slots.initialize(repeating: initial, count: 3)
         middle.initialize(to: 1)
         bands.initialize(repeating: Band(), count: 11)
@@ -140,6 +144,7 @@ final class AudioEffectsTap {
         for i in 0..<8 { lanes[i] = Channel() }
         envelope = 1
         levels.clear()
+        outputLevels?.clear()
     }
 
     private func reset() {
@@ -214,7 +219,7 @@ final class AudioEffectsTap {
         }
     }
 
-    private func measure(frames: Int, time: Double) {
+    private func measure(_ meter: LevelMeter, frames: Int, time: Double) {
         guard time.isFinite else { return }
         for frame in 0..<frames {
             var energy: Float = 0
@@ -223,7 +228,7 @@ final class AudioEffectsTap {
                 let sample = lane.pointee.samples![frame * lane.pointee.stride]
                 energy += sample * sample
             }
-            levels.add(energy: Double(energy) / Double(channels), time: time + Double(frame + 1) / rate, rate: rate)
+            meter.add(energy: Double(energy) / Double(channels), time: time + Double(frame + 1) / rate, rate: rate)
         }
     }
 
@@ -240,7 +245,7 @@ final class AudioEffectsTap {
             lanes[c].samples = base.advanced(by: planar ? 0 : c)
             lanes[c].stride = stride
         }
-        measure(frames: frames, time: time)
+        measure(levels, frames: frames, time: time)
         receive()
         var offset = 0
         while offset < frames {
@@ -248,6 +253,7 @@ final class AudioEffectsTap {
             render(offset: offset, count: count)
             offset += count
         }
+        if let outputLevels { measure(outputLevels, frames: frames, time: time) }
         if target[14] != 0 {
             spectrum.capture(frames: frames, time: time, rate: rate) { frame in
                 var sum: Float = 0

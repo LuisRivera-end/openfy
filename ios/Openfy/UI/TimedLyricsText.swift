@@ -10,7 +10,7 @@ struct TimedLyricsText: View {
     let reduceMotion: Bool
 
     var body: some View {
-        if #available(iOS 18.0, *), !reduceMotion {
+        if #available(iOS 18.0, macOS 15.0, *), !reduceMotion {
             let text = line.words.enumerated().reduce(Text(verbatim: "")) { result, pair in
                 result + Text(verbatim: pair.element.text).customAttribute(WordIndex(index: pair.offset))
             }
@@ -54,12 +54,12 @@ struct TimedLyricsText: View {
     }
 }
 
-@available(iOS 18.0, *)
+@available(iOS 18.0, macOS 15.0, *)
 private struct WordIndex: TextAttribute {
     let index: Int
 }
 
-@available(iOS 18.0, *)
+@available(iOS 18.0, macOS 15.0, *)
 private struct LyricsSweepRenderer: TextRenderer {
     let current: ActiveLyricsWord
     let ink: Color

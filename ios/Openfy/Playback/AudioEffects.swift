@@ -11,9 +11,26 @@ final class AudioEffects {
     private var observation: (any DatabaseCancellable)?
     private var scan: Task<Void, Never>?
 
+    // One shared engine for the process. Window dismissal must not interrupt playback.
+    func close() {
+        database = nil
+        changes?.cancel()
+        changes = nil
+        for deck in decks {
+            deck.preparation?.cancel()
+            deck.removal?.cancel()
+            deck.item?.audioMix = nil
+            deck.tap = nil
+        }
+        decks.removeAll()
+        streams.removeAll()
+    }
+
     private func observeLocalFiles() {
         observation?.cancel()
+        observation = nil
         scan?.cancel()
+        scan = nil
         guard let database else { return }
         let pendingFile = ValueObservation.tracking { db in
             try Loudness.PendingFile.fetchOne(db, sql: """
@@ -25,12 +42,13 @@ final class AudioEffects {
                 """)
         }
         observation = pendingFile.removeDuplicates().start(
-            in: database.writer, scheduling: .immediate, onError: { _ in },
+            in: database.writer, scheduling: .async(onQueue: .main), onError: { _ in },
             onChange: { [weak self] file in
                 MainActor.assumeIsolated {
-                    self?.scan?.cancel()
+                    guard let self, self.database === database else { return }
+                    self.scan?.cancel()
                     guard let file else { return }
-                    self?.scan = Task.detached(priority: .background) {
+                    self.scan = Task.detached(priority: .background) {
                         await file.scan(database: database)
                     }
                 }
@@ -101,11 +119,23 @@ final class AudioEffects {
     }
 
     func attach(to item: AVPlayerItem, track: Track, mixes: Bool) {
-        decks.removeAll { $0.item == nil || $0.item === item }
+        detach(item)
         let deck = Deck(item, track, mixes: mixes)
         decks.append(deck)
         if !track.isLocal { deck.measurement = streams[track.videoId] }
         update(deck)
+    }
+
+    func detach(_ item: AVPlayerItem?) {
+        guard let item else { return }
+        decks.removeAll { deck in
+            guard deck.item == nil || deck.item === item else { return false }
+            deck.preparation?.cancel()
+            deck.removal?.cancel()
+            deck.item?.audioMix = nil
+            deck.tap = nil
+            return true
+        }
     }
 
     func preparation(for item: AVPlayerItem) -> Task<Void, Never>? {

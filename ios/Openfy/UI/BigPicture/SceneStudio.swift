@@ -2,7 +2,13 @@ import SwiftUI
 import WebKit
 
 enum SceneStudioContract {
+    #if os(macOS)
+    static let clockHz = 60
+    static let suffix = "-mac"
+    #else
     static let clockHz = 30
+    static let suffix = ""
+    #endif
     static let preferences = "openfy.sceneStudio.v1"
     static let shared = ["ready", "painted", "failed", "preferences"]
     static let stage = shared + ["tap", "activity", "menu", "escape", "toggle", "favorite", "seek"]
@@ -21,7 +27,13 @@ enum SceneStudioContract {
 }
 
 /// Only the scene and editor live in WebKit. The audio session, library and transport stay native.
-struct SceneStudio: UIViewRepresentable {
+struct SceneStudio: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = WKWebView
+    #else
+    typealias UIViewType = WKWebView
+    #endif
+
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -46,27 +58,31 @@ struct SceneStudio: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(context.coordinator, name: "scenes")
+        config.userContentController.add(WeakScriptHandler(context.coordinator), name: "scenes")
         let web = WKWebView(frame: .zero, configuration: config)
+        #if os(macOS)
+        web.setAccessibilityIdentifier(settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics")
+        #else
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.isOpaque = false
         web.backgroundColor = .clear
         web.accessibilityIdentifier = settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics"
+        #endif
         context.coordinator.start(web)
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
+    func updatePlatformView(_ web: WKWebView, context: Context) {
         context.coordinator.host = self
         context.coordinator.sync()
     }
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    static func dismantlePlatformView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
         web.navigationDelegate = nil
@@ -83,6 +99,7 @@ struct SceneStudio: UIViewRepresentable {
         private var failed = false
         private var timeout: Task<Void, Never>?
         private var cover: Task<Void, Never>?
+        private var lyrics: Task<Void, Never>?
         private var clock: Task<Void, Never>?
         private var sendingClock = false
         private var lastClock: [String: AnyHashable]?
@@ -106,8 +123,9 @@ struct SceneStudio: UIViewRepresentable {
                 Task { @MainActor [weak self] in self?.fail() }
                 return
             }
-            address.fragment = host.settings ? "settings" : "stage"
-            web.loadFileURL(address.url!, allowingReadAccessTo: index.deletingLastPathComponent())
+            address.fragment = (host.settings ? "settings" : "stage") + SceneStudioContract.suffix
+            guard let url = address.url else { fail(); return }
+            web.loadFileURL(url, allowingReadAccessTo: index.deletingLastPathComponent())
             let deadline = host.startupTimeout
             timeout = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: deadline)
@@ -120,6 +138,7 @@ struct SceneStudio: UIViewRepresentable {
             timeout?.cancel()
             clock?.cancel()
             cover?.cancel()
+            lyrics?.cancel()
             if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
             web = nil
         }
@@ -129,6 +148,9 @@ struct SceneStudio: UIViewRepresentable {
             failed = true
             timeout?.cancel()
             clock?.cancel()
+            cover?.cancel()
+            lyrics?.cancel()
+            if !host.settings { AudioEffects.shared.setSceneAnalysis(false) }
             host.onFailure()
         }
 
@@ -195,10 +217,15 @@ struct SceneStudio: UIViewRepresentable {
             guard loaded, !failed else { return }
             let locale = AppearancePreferences.locale(host.language, system: .autoupdatingCurrent)
             let effects = host.effects && !host.reduced
+            #if os(macOS)
+            let expanded = host.phase == .active
+            #else
+            let expanded = host.phase != .active
+            #endif
             let options: [String: AnyHashable] = [
                 "type": "options", "locale": locale.language.languageCode?.identifier == "en" ? "en-US" : "es-MX",
                 "idle": host.idle, "effects": effects, "motion": host.motion && !host.reduced,
-                "transparency": host.opaque ? "off" : "default", "expanded": host.phase != .active, "force24": false,
+                "transparency": host.opaque ? "off" : "default", "expanded": expanded, "force24": false,
                 "insets": [Double(host.insets.top), Double(host.insets.trailing), Double(host.insets.bottom), Double(host.insets.leading)]
             ]
             if options != lastOptions {
@@ -222,7 +249,7 @@ struct SceneStudio: UIViewRepresentable {
                     clock = Task { @MainActor [weak self] in
                         while !Task.isCancelled {
                             self?.tick()
-                            try? await Task.sleep(for: .milliseconds(1000 / SceneStudioContract.clockHz))
+                            try? await Task.sleep(for: .nanoseconds(1_000_000_000 / SceneStudioContract.clockHz))
                         }
                     }
                 }
@@ -248,28 +275,38 @@ struct SceneStudio: UIViewRepresentable {
             post(stamp, tick: true)
         }
 
+        private nonisolated static func encode(_ lines: [LyricsLine]) async -> Any? {
+            guard !Task.isCancelled, let data = try? JSONEncoder().encode(lines), !Task.isCancelled else { return nil }
+            return try? JSONSerialization.jsonObject(with: data)
+        }
+
         private func sendSong(_ song: Song) {
             let track = song.track
             let changed = lastTrack?.track?.songId != track?.songId || lastTrack?.track?.artwork != track?.artwork
             lastTrack = song
             if changed { cover?.cancel(); artwork = nil }
             let id = track?.songId ?? ""
-            var info: [String: Any] = ["id": id, "title": track?.title ?? "", "artist": track?.artistLine ?? "",
+            let info: [String: Any] = ["id": id, "title": track?.title ?? "", "artist": track?.artistLine ?? "",
                 "favorite": song.favorite, "artwork": artwork as Any? ?? NSNull(), "palette": [String](), "lines": NSNull()]
-            if let lines = song.lines, let data = try? JSONEncoder().encode(lines) {
-                info["lines"] = try? JSONSerialization.jsonObject(with: data)
+            lyrics?.cancel()
+            if let lines = song.lines, !lines.isEmpty {
+                lyrics = Task { @MainActor [weak self] in
+                    let encoded = await Self.encode(lines)
+                    guard let self, !Task.isCancelled, self.lastTrack == song else { return }
+                    var payload = info
+                    if let encoded { payload["lines"] = encoded }
+                    payload["artwork"] = self.artwork as Any? ?? NSNull()
+                    self.post(["type": "track", "track": payload])
+                }
+            } else {
+                post(["type": "track", "track": info])
             }
-            post(["type": "track", "track": info])
             guard changed, let source = track?.artwork else { return }
             cover = Task { @MainActor [weak self] in
                 guard let image = await ScenesTintCache.shared.image(source: source), !Task.isCancelled else { return }
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                let size = CGSize(width: 128, height: 128)
-                let renderer = UIGraphicsImageRenderer(size: size, format: format)
-                let bytes = renderer.jpegData(withCompressionQuality: 0.88) { _ in
-                    UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
-                }
+                guard let bytes = await Task.detached(priority: .utility, operation: {
+                    PlatformArtwork.jpeg(image, side: 128, quality: 0.88)
+                }).value else { return }
                 guard let self, !Task.isCancelled, self.lastTrack?.track?.songId == id else { return }
                 let artwork = "data:image/jpeg;base64," + bytes.base64EncodedString()
                 self.artwork = artwork
@@ -296,7 +333,7 @@ struct SceneStudioSettings: View {
                 }
             }
             .navigationTitle("Escenas")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
             }

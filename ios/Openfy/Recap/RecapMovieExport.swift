@@ -124,7 +124,7 @@ enum RecapMovieExport {
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { throw Failure.exportFailed }
         if let range { session.timeRange = range }
         session.audioMix = mix
-        if #available(iOS 18, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             try await session.export(to: url, as: type)
         } else {
             session.outputURL = url

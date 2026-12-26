@@ -48,8 +48,7 @@ enum OpenfyFontWeight: String, CaseIterable, Equatable, Hashable, Sendable {
         }
     }
 
-#if canImport(UIKit)
-    var uiKitWeight: UIFont.Weight {
+    var uiKitWeight: PlatformFont.Weight {
         switch self {
         case .regular: return .regular
         case .medium: return .medium
@@ -57,7 +56,6 @@ enum OpenfyFontWeight: String, CaseIterable, Equatable, Hashable, Sendable {
         case .bold: return .bold
         }
     }
-#endif
 }
 
 /// Semantic typography roles matching Android's `openfyTypography` in `Theme.kt`.
@@ -166,11 +164,7 @@ enum OpenfyType {
 
     /// Returns `true` when the font with `postScriptName` is registered and loadable by UIKit.
     static func isFontRegistered(_ postScriptName: String) -> Bool {
-#if canImport(UIKit)
-        return UIFont(name: postScriptName, size: 12) != nil
-#else
-        return false
-#endif
+        return PlatformFont(name: postScriptName, size: 12) != nil
     }
 
     /// Returns `true` when all four bundled Inter cuts are registered.
@@ -266,7 +260,15 @@ enum OpenfyType {
         return .system(spec.textStyle, design: .default, weight: spec.weight.swiftUIWeight)
     }
 
-#if canImport(UIKit)
+#if os(macOS)
+    static func uiFont(weight: OpenfyFontWeight, size: CGFloat, scaled: Bool = true,
+                       isFontAvailable: (String) -> Bool = OpenfyType.isFontRegistered) -> PlatformFont {
+        if isFontAvailable(weight.postScriptName), let face = PlatformFont(name: weight.postScriptName, size: size) {
+            return face
+        }
+        return .systemFont(ofSize: size, weight: weight.uiKitWeight)
+    }
+#else
     /// Resolves a `UIFont` for `role` under `style`, scaling with `UIFontMetrics` when `scaled` is `true`.
     static func uiFont(
         for role: OpenfyTextRole,

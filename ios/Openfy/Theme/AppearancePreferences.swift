@@ -1,6 +1,10 @@
 import CoreText
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 enum AppearancePreferences {
     enum FontChoice: String, CaseIterable, Sendable {
@@ -32,7 +36,26 @@ enum AppearancePreferences {
 
     /// The caller owns scaling, so UIKit, SwiftUI and the kinetic lyrics measurer
     /// can all use the same face without scaling twice.
-    static func uiFont(_ choice: FontChoice, size: CGFloat, weight: OpenfyFontWeight) -> UIFont {
+    static func uiFont(_ choice: FontChoice, size: CGFloat, weight: OpenfyFontWeight) -> PlatformFont {
+        #if os(macOS)
+        let base = NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+        let bold = weight == .bold || weight == .semibold
+        switch choice {
+        case .openfy: return NSFont(name: weight.postScriptName, size: size) ?? base
+        case .system: return base
+        case .mono: return .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .condensed: return .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
+        case .serif:
+            return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+        case .smallcaps:
+            let features = [[kCTFontFeatureTypeIdentifierKey: kLowerCaseType,
+                             kCTFontFeatureSelectorIdentifierKey: kLowerCaseSmallCapsSelector]]
+            return NSFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size) ?? base
+        case .typewriter: return NSFont(name: bold ? "Courier-Bold" : "Courier", size: size) ?? base
+        case .casual: return NSFont(name: bold ? "Chalkboard-Bold" : "Chalkboard", size: size) ?? base
+        case .script: return NSFont(name: bold ? "SnellRoundhand-Bold" : "SnellRoundhand", size: size) ?? base
+        }
+        #else
         let base = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         switch choice {
         case .openfy:
@@ -61,6 +84,7 @@ enum AppearancePreferences {
             let bold = weight == .bold || weight == .semibold
             return UIFont(name: names[bold ? 1 : 0], size: size) ?? UIFont(name: names[0], size: size) ?? base
         }
+        #endif
     }
 }
 
