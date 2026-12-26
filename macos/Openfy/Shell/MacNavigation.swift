@@ -23,6 +23,8 @@ final class MacNavigation {
     var section: SidebarItem = .home
     var expanded = false
     var panel: PlayerPanel?
+    /// The expanded player closes its own panel before closing itself.
+    @ObservationIgnored var escapeExpanded: (() -> Void)?
     /// The search field takes focus whenever it changes.
     private(set) var searchFocus = 0
     private(set) var stacks: [SidebarItem: [MacRoute]] = [:]
@@ -90,15 +92,15 @@ final class MacNavigation {
         panel = nil
     }
 
-    /// Handles the Escape key in priority order: side panel first, then expanded player.
+    /// Closes what is on top: the expanded player covers the side panel.
     @discardableResult
     func handleEscape() -> Bool {
-        if panel != nil {
-            panel = nil
+        if expanded {
+            if let escapeExpanded { escapeExpanded() } else { expanded = false }
             return true
         }
-        if expanded {
-            expanded = false
+        if panel != nil {
+            panel = nil
             return true
         }
         return false

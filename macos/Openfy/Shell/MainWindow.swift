@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private let supportedAudioExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
+
 /// Root window shell of Openfy for macOS: sidebar, integrated toolbar with global search,
 /// per-section navigation content (`PageContent`), right-side panel slot (`SidePanel`),
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
@@ -191,6 +193,16 @@ struct MainWindow<SideContent: View>: View {
         .navigationSplitViewStyle(.balanced)
         .navigationTitle("")
         .background(windowBackground)
+        .accessibilityHidden(mac.navigation.expanded)
+        .overlay {
+            if mac.navigation.expanded {
+                ExpandedPlayer()
+                    .environment(\.openfyColors, baseColors)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
+                       : .easeOut(duration: ShellMetrics.sidePanelDuration), value: mac.navigation.expanded)
     }
 
     @ViewBuilder
@@ -248,7 +260,8 @@ struct MainWindow<SideContent: View>: View {
             }
         }
         .overlay(alignment: .bottom) {
-            floatingBottomStack
+            // Behind the expanded player it would keep redrawing the clock for nobody.
+            if !mac.navigation.expanded { floatingBottomStack }
         }
         .noticeOverlay(
             edge: .bottom,
@@ -404,14 +417,12 @@ struct MainWindow<SideContent: View>: View {
         .ignoresSafeArea()
     }
 
-    private static let supportedAudioExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
-
     private func handleDroppedAudioFiles(_ urls: [URL]) -> Bool {
         let validURLs = urls.filter { url in
             guard url.isFileURL else { return false }
             let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             guard !isDirectory else { return false }
-            return Self.supportedAudioExtensions.contains(url.pathExtension.lowercased())
+            return supportedAudioExtensions.contains(url.pathExtension.lowercased())
         }
         guard !validURLs.isEmpty, !isImporting else { return false }
 

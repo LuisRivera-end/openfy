@@ -136,15 +136,22 @@ final class MacNavigationTests: XCTestCase {
         navigation.togglePanel(.lyrics)
         XCTAssertNil(navigation.panel)
 
-        // Escape closes panel first, then expanded player, then returns false.
+        // The expanded player covers the side panel, so Escape closes it first.
         navigation.expanded = true
         navigation.togglePanel(.queue)
+        var asked = 0
+        navigation.escapeExpanded = { asked += 1 }
         XCTAssertTrue(navigation.handleEscape())
-        XCTAssertNil(navigation.panel)
+        XCTAssertEqual(asked, 1)
         XCTAssertTrue(navigation.expanded)
+        navigation.escapeExpanded = nil
 
         XCTAssertTrue(navigation.handleEscape())
         XCTAssertFalse(navigation.expanded)
+        XCTAssertEqual(navigation.panel, .queue)
+
+        XCTAssertTrue(navigation.handleEscape())
+        XCTAssertNil(navigation.panel)
 
         XCTAssertFalse(navigation.handleEscape())
     }

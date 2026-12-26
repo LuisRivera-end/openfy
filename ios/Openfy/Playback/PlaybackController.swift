@@ -542,7 +542,7 @@ final class PlaybackController: ObservableObject {
     private var needsItem = false
 
     // Queue order tracking for 3-state Shuffle / Smart Shuffle.
-    private var queueEntryKeys: [String] {
+    private(set) var queueEntryKeys: [String] {
         get { clock.queueEntryKeys }
         set { update(\.queueEntryKeys, newValue, "queueEntryKeys") }
     }
