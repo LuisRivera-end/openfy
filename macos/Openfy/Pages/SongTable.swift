@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import Observation
 import SwiftUI
 
@@ -507,75 +506,6 @@ enum PlaylistReorderLogic {
 
 // MARK: - O(1) Keyed Observation Trackers (Zero Full-Table Redraws)
 
-struct SongTableRowPlaybackState: Equatable, Sendable {
-    var isCurrent = false
-    var isPlaying = false
-}
-
-/// Keyed `@Observable` playback tracker so changing tracks only invalidates the old and new row (O(1)),
-/// and playback position ticks never touch any row in a 5,000-song table.
-@MainActor
-@Observable
-final class SongTableCurrentTracker {
-    @ObservationIgnored private var activeSongId: String?
-    @ObservationIgnored private var playing = false
-    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
-    @ObservationIgnored private weak var boundPlayback: PlaybackController?
-
-    subscript(_ songId: String) -> SongTableRowPlaybackState {
-        access(keyPath: \.[songId])
-        let current = activeSongId == songId
-        return SongTableRowPlaybackState(isCurrent: current, isPlaying: current && playing)
-    }
-
-    func bind(to playback: PlaybackController) {
-        guard boundPlayback !== playback else { return }
-        stop()
-        boundPlayback = playback
-        update(songId: playback.current?.songId, isPlaying: playback.isPlaying)
-
-        playback.$current
-            .map { $0?.songId }
-            .removeDuplicates()
-            .sink { [weak self] nextId in
-                guard let self else { return }
-                self.update(songId: nextId, isPlaying: self.playing)
-            }
-            .store(in: &cancellables)
-
-        playback.$status
-            .map { $0 == .playing }
-            .removeDuplicates()
-            .sink { [weak self] nextPlaying in
-                guard let self else { return }
-                self.update(songId: self.activeSongId, isPlaying: nextPlaying)
-            }
-            .store(in: &cancellables)
-    }
-
-    func update(songId: String?, isPlaying: Bool) {
-        let oldId = activeSongId
-        let oldPlaying = playing
-        guard oldId != songId || oldPlaying != isPlaying else { return }
-
-        var changedIds = Set<String>()
-        if let oldId { changedIds.insert(oldId) }
-        if let songId { changedIds.insert(songId) }
-
-        activeSongId = songId
-        playing = isPlaying
-
-        for id in changedIds {
-            withMutation(keyPath: \.[id]) {}
-        }
-    }
-
-    func stop() {
-        cancellables.removeAll()
-        boundPlayback = nil
-    }
-}
-
 /// Keyed `@Observable` selection tracker so clicking or arrow-moving only invalidates changed rows.
 @MainActor
 @Observable
@@ -668,11 +598,9 @@ struct SongTable: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.openfyOpenSongDetail) private var openDetail
     @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
-    @Environment(\.macPageVisible) private var isPageVisible
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
 
-    @State private var currentTracker = SongTableCurrentTracker()
     @State private var selectionTracker = SongTableSelectionTracker()
     @State private var tableWidth: CGFloat = 880
     @State private var addToPlaylistItems: [SongTableRowItem]?
@@ -731,21 +659,6 @@ struct SongTable: View {
             } action: { newWidth in
                 if newWidth > 0, abs(newWidth - tableWidth) > 2 {
                     tableWidth = newWidth
-                }
-            }
-            .onAppear {
-                if isPageVisible {
-                    currentTracker.bind(to: playback)
-                }
-            }
-            .onDisappear {
-                currentTracker.stop()
-            }
-            .onChange(of: isPageVisible) { _, visible in
-                if visible {
-                    currentTracker.bind(to: playback)
-                } else {
-                    currentTracker.stop()
                 }
             }
             .onChange(of: rows.count) { _, _ in
@@ -838,7 +751,6 @@ struct SongTable: View {
             showsInlineArtist: inlineArtist,
             rowHeight: rowHeight,
             isDropTargeted: dropTargetedRowId == row.id,
-            currentTracker: currentTracker,
             selectionTracker: selectionTracker,
             onSingleClick: { handleRowClick(row) },
             onDoubleClick: { playRow(row) },
@@ -852,12 +764,12 @@ struct SongTable: View {
                 if let artist = row.actionTarget.artistTarget { openDetail(artist) }
             },
             menuContent: {
-                rowContextMenu(for: row, multiSelectAware: false)
+                OnDemandMenu { rowContextMenu(for: row, multiSelectAware: false) }
             }
         )
         .draggable(selectionTracker.draggedSongs(for: row, rows: rows))
         .contextMenu {
-            rowContextMenu(for: row, multiSelectAware: true)
+            OnDemandMenu { rowContextMenu(for: row, multiSelectAware: true) }
         }
 
         if canReorder, let playlistBehavior = playlist {
@@ -893,7 +805,7 @@ struct SongTable: View {
     }
 
     private func togglePlayRow(_ row: SongTableRowItem) {
-        if currentTracker[row.songId].isCurrent {
+        if playback.isCurrent(songId: row.songId) {
             playback.togglePlayPause()
         } else {
             onPlay(row, rows)
@@ -1282,6 +1194,12 @@ struct SongTable: View {
     }
 }
 
+/// Menu builders run with every row. A nested body waits until the menu opens, so scrolling never walks all the songs.
+private struct OnDemandMenu<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 // MARK: - Table Header Bar
 
 private struct SongTableHeaderBar: View {
@@ -1365,7 +1283,6 @@ private struct SongTableRowCell<MenuContent: View>: View {
     let showsInlineArtist: Bool
     let rowHeight: CGFloat
     let isDropTargeted: Bool
-    let currentTracker: SongTableCurrentTracker
     let selectionTracker: SongTableSelectionTracker
     let onSingleClick: () -> Void
     let onDoubleClick: () -> Void
@@ -1376,6 +1293,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
     let onOpenArtist: () -> Void
     @ViewBuilder let menuContent: () -> MenuContent
 
+    @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1383,15 +1301,14 @@ private struct SongTableRowCell<MenuContent: View>: View {
     @State private var isHovered = false
 
     private var isSelected: Bool { selectionTracker[row.id] }
-    private var playbackState: SongTableRowPlaybackState { currentTracker[row.songId] }
     private var isFavorite: Bool { library.favoriteIds.contains(row.songId) }
     private var isDownloaded: Bool {
         row.isLocal || row.isDownloaded || library.downloadRow(row.songId)?.downloadState == .ready
     }
 
     var body: some View {
-        let isCurrent = playbackState.isCurrent
-        let isPlaying = playbackState.isPlaying
+        let isCurrent = playback.isCurrent(songId: row.songId)
+        let isPlaying = playback.isPlaying(songId: row.songId)
 
         HStack(spacing: 12) {
             ForEach(columns) { column in

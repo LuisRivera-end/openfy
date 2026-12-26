@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 // MARK: - Visibility-Aware Frame Tinting
@@ -34,65 +33,20 @@ extension View {
     }
 }
 
-// MARK: - Isolated Playing-State Observer (Never Reads Live Position)
-
-/// Observes only `playback.$current` and `playback.$status` so collection headers never redraw on ticks.
-@MainActor
-@Observable
-final class MacPlayingStateObserver {
-    private(set) var currentSongId: String?
-    private(set) var isPlaying = false
-
-    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
-    @ObservationIgnored private weak var boundPlayback: PlaybackController?
-
-    func bind(to playback: PlaybackController) {
-        guard boundPlayback !== playback else { return }
-        stop()
-        boundPlayback = playback
-        currentSongId = playback.current?.songId
-        isPlaying = playback.isPlaying
-
-        playback.$current
-            .map { $0?.songId }
-            .removeDuplicates()
-            .sink { [weak self] songId in
-                self?.currentSongId = songId
-            }
-            .store(in: &cancellables)
-
-        playback.$status
-            .map { $0 == .playing }
-            .removeDuplicates()
-            .sink { [weak self] playing in
-                self?.isPlaying = playing
-            }
-            .store(in: &cancellables)
-    }
-
-    func stop() {
-        cancellables.removeAll()
-        boundPlayback = nil
-    }
-}
-
 /// Evaluates whether a collection is currently playing without exposing `PlaybackController` ticks to parents.
 struct MacPlayingScope<Content: View>: View {
     let songIds: Set<String>
     @ViewBuilder let content: (Bool) -> Content
 
     @EnvironmentObject private var playback: PlaybackController
-    @State private var observer = MacPlayingStateObserver()
 
     private var isActive: Bool {
-        guard observer.isPlaying, let id = observer.currentSongId else { return false }
+        guard playback.status == .playing, let id = playback.current?.songId else { return false }
         return songIds.contains(id)
     }
 
     var body: some View {
         content(isActive)
-            .onAppear { observer.bind(to: playback) }
-            .onDisappear { observer.stop() }
     }
 }
 

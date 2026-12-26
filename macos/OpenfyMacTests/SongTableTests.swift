@@ -209,21 +209,4 @@ final class SongTableTests: XCTestCase {
         XCTAssertEqual(sortedByTitle.first?.title, "Pista 0001")
         XCTAssertEqual(sortedByTitle.last?.title, "Pista 5000")
     }
-
-    // MARK: - O(1) Keyed Current Row Tracker
-
-    func testCurrentTrackerTracksActiveAndPlayingStatePerSong() {
-        let tracker = SongTableCurrentTracker()
-        XCTAssertEqual(tracker["youtube:a"], SongTableRowPlaybackState(isCurrent: false, isPlaying: false))
-
-        tracker.update(songId: "youtube:a", isPlaying: true)
-        XCTAssertEqual(tracker["youtube:a"], SongTableRowPlaybackState(isCurrent: true, isPlaying: true))
-        XCTAssertEqual(tracker["youtube:b"], SongTableRowPlaybackState(isCurrent: false, isPlaying: false))
-
-        tracker.update(songId: "youtube:b", isPlaying: false)
-        XCTAssertEqual(tracker["youtube:a"], SongTableRowPlaybackState(isCurrent: false, isPlaying: false))
-        XCTAssertEqual(tracker["youtube:b"], SongTableRowPlaybackState(isCurrent: true, isPlaying: false))
-
-        tracker.stop()
-    }
 }
