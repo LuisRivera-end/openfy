@@ -9,8 +9,12 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const outDir = path.resolve(root, process.argv[2] || 'output/scenes-player')
 const mobile = process.argv.includes('--mobile')
+const mac = process.argv.includes('--mac')
+if (mobile && mac) throw new Error('Choose either --mobile or --mac')
+const local = mobile || mac
+const destination = process.argv.slice(2).find(arg => !arg.startsWith('--'))
+const outDir = path.resolve(root, destination || (mac ? 'macos/build/scenes-player' : 'output/scenes-player'))
 const adapter = path.resolve(root, 'scenes-player/bridge.ts').replaceAll('\\', '/')
 const app = path.resolve(root, 'app').replaceAll('\\', '/')
 
@@ -23,21 +27,35 @@ if (!existsSync(path.join(root, '.nuxt/tsconfig.app.json'))) {
   })
 }
 
-// The iOS file sandbox cannot load ES modules from sibling file URLs.
-// Mobile uses a single classic script with the same shaders and lazy renderer startup.
+// WKWebView cannot load ES modules from sibling file URLs.
 await build({
   root: path.join(root, 'scenes-player'),
-  base: mobile ? './' : '/',
+  base: local ? './' : '/',
   configFile: false,
   publicDir: false,
-  define: { 'import.meta.client': 'true', 'import.meta.server': 'false', ...(mobile && { localStorage: 'window.openfyStorage' }) },
+  define: { 'import.meta.client': 'true', 'import.meta.server': 'false', ...(local && { localStorage: 'window.openfyStorage' }) },
   resolve: { alias: [
+    ...(mac ? [{ find: '../lib/scenes-gl', replacement: path.resolve(root, 'scenes-player/mac-renderer.ts').replaceAll('\\', '/') }] : []),
     { find: /^(?:\.\.\/lib|\.)\/audio-graph$/, replacement: adapter },
     { find: /^\.\.\/composables\/use(?:Artwork|MobileBigPicture)$/, replacement: adapter },
   ] },
   plugins: [
     vue(), tailwindcss(),
-    mobile && {
+    mac && {
+      name: 'scenes-mac-lifetime',
+      // Scope the shared modules' page-lifetime resources to this embedding.
+      // Never patch the WebView globals or the other bundles.
+      transform(code, id) {
+        const file = id.replaceAll('\\', '/')
+        if (file === app + '/lib/scenes-shader.ts') {
+          return "import { schedulePoll as setTimeout } from '../../scenes-player/mac-lifetime'\n" + code
+        }
+        if (file === app + '/stores/appearance.ts') {
+          return "import { appearanceWindow as window, mediaQuery as matchMedia } from '../../scenes-player/mac-lifetime'\n" + code
+        }
+      },
+    },
+    local && {
       name: 'scenes-local-files',
       transformIndexHtml: {
         order: 'post',
@@ -56,12 +74,12 @@ await build({
     ] }),
   ],
   build: {
-    outDir, target: mobile ? ['safari17', 'chrome74'] : 'es2022', modulePreload: { polyfill: false },
-    ...(mobile && {
+    outDir, target: mobile ? ['safari17', 'chrome74'] : mac ? 'safari17' : 'es2022', modulePreload: { polyfill: false },
+    ...(local && {
       cssCodeSplit: false,
       rolldownOptions: { output: { codeSplitting: false, format: 'iife' } },
     }),
-    emptyOutDir: ['desktop/Openfy.Windows/Assets/ScenesPlayer', 'output/scenes-player', 'ios/build/scenes-player', 'android/app/build/generated/scenes-player-assets/scenes-player']
+    emptyOutDir: ['desktop/Openfy.Windows/Assets/ScenesPlayer', 'output/scenes-player', 'macos/build/scenes-player', 'ios/build/scenes-player', 'android/app/build/generated/scenes-player-assets/scenes-player']
       .some(dir => path.resolve(root, dir) === outDir),
   },
 })

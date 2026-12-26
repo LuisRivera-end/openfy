@@ -3,6 +3,7 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
 *, *::before, *::after { box-sizing: border-box; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #app .scenes-settings-block { margin: 0; padding: 4px; border: 0; }
+#app .mac-editor { height: 100dvh; overflow: auto; overscroll-behavior: contain; }
 @container studio (min-width: 831px) {
   #app .scenes-studio-preview { max-height: none; }
 }

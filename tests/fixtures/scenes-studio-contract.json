@@ -9,6 +9,14 @@
       "maxPreferencesBytes": 65536, "fftSize": 2048, "frequencyEdges": [250, 2500],
       "maxFps": 30, "previewFps": 24
     },
+    "mac": {
+      "settings": ["ready", "painted", "failed", "preferences"],
+      "stage": ["ready", "painted", "failed", "preferences", "activity", "menu", "escape", "toggle", "favorite", "seek"],
+      "stageFragment": "#stage-mac", "settingsFragment": "#settings-mac",
+      "transport": "webkit", "layout": "desktop", "expandedWhenVisible": true, "close": "dispose",
+      "maxPreferencesBytes": 65536, "fftSize": 2048, "frequencyEdges": [250, 2500],
+      "clockHz": 60, "maxFps": 60, "previewFps": 24
+    },
     "clockKeys": ["position", "duration", "playing", "bass", "mid", "high", "type"],
     "settings": ["ready", "painted", "failed", "size"],
     "stage": ["ready", "painted", "failed", "menu", "activity", "escape", "toggle", "favorite", "seek"]
