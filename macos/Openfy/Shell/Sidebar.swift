@@ -1,0 +1,963 @@
+import SwiftUI
+
+/// Persistent macOS sidebar: official Openfy brand mark, primary navigation,
+/// "Tu colección" with live artwork mosaics and counts, playlist creation and drag-drop,
+/// empty playlist guidance, and Openfy Link peer status footer.
+struct Sidebar: View {
+    let navigation: MacNavigation
+    let link: LinkModel
+    let windows: (any MacWindows)?
+    let detailSurface: MacDetailSurface?
+    let isNarrow: Bool
+
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    @State private var recapPeriodId: String?
+    @State private var showCreatePlaylist = false
+    @State private var newPlaylistName = ""
+    @State private var renamingPlaylist: PlaylistRecord?
+    @State private var renameText = ""
+    @State private var deletingPlaylist: PlaylistRecord?
+    @State private var playlistError: String?
+
+    private var readyDownloadCount: Int {
+        _ = library.downloadRevision
+        return library.downloads.values.reduce(into: 0) { count, row in
+            if row.downloadState == .ready { count += 1 }
+        }
+    }
+
+    private var downloadsSubtitle: String {
+        let count = readyDownloadCount
+        if count > 0 {
+            return String(
+                format: AppearancePreferences.localized("%lld en esta Mac", locale: locale),
+                count
+            )
+        }
+        return AppearancePreferences.localized("En esta Mac", locale: locale)
+    }
+
+    private var primaryPeer: LinkPeer? {
+        link.target
+            ?? link.peers.first(where: { $0.status == .online })
+            ?? link.peers.first
+    }
+
+    private var playlistErrorBinding: Binding<Bool> {
+        Binding(
+            get: { playlistError != nil },
+            set: { if !$0 { playlistError = nil } }
+        )
+    }
+
+    private var renameBinding: Binding<Bool> {
+        Binding(
+            get: { renamingPlaylist != nil },
+            set: { if !$0 { renamingPlaylist = nil } }
+        )
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(
+            get: { deletingPlaylist != nil },
+            set: { if !$0 { deletingPlaylist = nil } }
+        )
+    }
+
+    var body: some View {
+        sidebarSurface
+            .accessibilityIdentifier(MacShellIdentifiers.sidebar)
+            .task(id: library.listeningRevision) {
+                await refreshRecapAvailability()
+            }
+            .alert("Crear playlist", isPresented: $showCreatePlaylist) {
+                TextField("Nombre", text: $newPlaylistName)
+                Button("Crear") { submitNewPlaylist() }
+                Button("Cancelar", role: .cancel) { newPlaylistName = "" }
+            } message: {
+                Text("Escribe un nombre para tu nueva playlist.")
+            }
+            .alert("Cambiar nombre", isPresented: renameBinding) {
+                TextField("Nombre", text: $renameText)
+                Button("Guardar") { submitRenamePlaylist() }
+                Button("Cancelar", role: .cancel) { renamingPlaylist = nil }
+            } message: {
+                Text("Escribe el nuevo nombre de la playlist.")
+            }
+            .alert(
+                deletingPlaylist.map {
+                    String(format: AppearancePreferences.localized("¿Eliminar «%@»?", locale: locale), $0.name)
+                } ?? "",
+                isPresented: deleteBinding
+            ) {
+                Button("Eliminar", role: .destructive) { confirmDeletePlaylist() }
+                Button("Cancelar", role: .cancel) { deletingPlaylist = nil }
+            } message: {
+                Text("Las canciones seguirán en tu biblioteca.")
+            }
+            .alert("No se pudo completar", isPresented: playlistErrorBinding) {
+                Button("Aceptar", role: .cancel) { playlistError = nil }
+            } message: {
+                Text(playlistError ?? "")
+            }
+    }
+
+    @ViewBuilder
+    private var sidebarSurface: some View {
+        let content = VStack(spacing: 0) {
+            brandHeader
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 10) {
+                    primaryNavigationGroup
+                    OpenfyDivider()
+                        .padding(.horizontal, 6)
+                    collectionGroup
+                }
+                .padding(.horizontal, isNarrow ? 8 : 10)
+                .padding(.bottom, 12)
+            }
+            .scrollIndicators(.automatic)
+
+            if let peer = primaryPeer {
+                SidebarPeerFooter(
+                    peer: peer,
+                    isControlled: link.target?.id == peer.id,
+                    remote: link.target?.id == peer.id ? link.remote : nil,
+                    onOpenDevices: { windows?.openSettings(.devices) }
+                )
+                .padding(.horizontal, isNarrow ? 8 : 10)
+                .padding(.bottom, isNarrow ? 8 : 10)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        if colors.style == .clay {
+            content
+                .openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
+                .padding(ShellMetrics.clayOuterPadding)
+        } else {
+            content
+                .background { sidebarBackground }
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(colors.line)
+                        .frame(width: 1.0 / max(displayScale, 1.0))
+                        .accessibilityHidden(true)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var sidebarBackground: some View {
+        ZStack(alignment: .top) {
+            if colors.style == .minimal || reduceTransparency {
+                colors.surface
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                colors.surface.opacity(colors.isDark ? 0.72 : 0.78)
+            }
+
+            if let bleed = detailSurface?.sidebarBleedColor,
+               colors.style != .minimal,
+               colors.style != .clay,
+               !reduceTransparency {
+                RadialGradient(
+                    colors: [bleed.opacity(0.36), bleed.opacity(0.14), .clear],
+                    center: UnitPoint(x: 0.85, y: 0.16),
+                    startRadius: 10,
+                    endRadius: 240
+                )
+                .frame(height: 290)
+                .allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    // MARK: - Brand Header
+
+    private var brandHeader: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: ShellMetrics.sidebarTrafficLightLeading)
+            Button {
+                navigation.select(.home)
+            } label: {
+                OpenfyBrandMark(
+                    size: isNarrow ? ShellMetrics.logoSizeCompact : ShellMetrics.logoSizeWide,
+                    isTinted: detailSurface != nil
+                )
+            }
+            .buttonStyle(.plain)
+            .help(AppearancePreferences.localized("Inicio", locale: locale))
+            .accessibilityLabel(Text("Openfy"))
+            .accessibilityHint(Text("Ir a Inicio"))
+            .accessibilityIdentifier(MacShellIdentifiers.brandMark)
+        }
+        .padding(.horizontal, isNarrow ? 12 : 16)
+        .frame(height: ShellMetrics.toolbarHeight)
+    }
+
+    // MARK: - Navigation Group
+
+    private var primaryNavigationGroup: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SidebarNavRow(
+                title: AppearancePreferences.localized("Inicio", locale: locale),
+                systemImage: "house",
+                selectedImage: "house.fill",
+                isActive: navigation.section == .home && !navigation.isShowingHistory,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navHome
+            ) {
+                navigation.select(.home)
+            }
+
+            SidebarNavRow(
+                title: AppearancePreferences.localized("Tu biblioteca", locale: locale),
+                systemImage: "books.vertical",
+                selectedImage: "books.vertical.fill",
+                isActive: navigation.section == .library && !navigation.isShowingHistory,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navLibrary
+            ) {
+                navigation.select(.library)
+            }
+
+            SidebarNavRow(
+                title: AppearancePreferences.localized("Historial", locale: locale),
+                systemImage: "clock",
+                selectedImage: "clock.fill",
+                isActive: navigation.isShowingHistory,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navHistory
+            ) {
+                navigation.openHistory()
+            }
+
+            if let periodId = recapPeriodId {
+                SidebarNavRow(
+                    title: AppearancePreferences.localized("Tu resumen", locale: locale),
+                    systemImage: "sparkles",
+                    selectedImage: "sparkles",
+                    isActive: false,
+                    isNarrow: isNarrow,
+                    identifier: MacShellIdentifiers.navRecap
+                ) {
+                    windows?.openRecap(periodId)
+                }
+            }
+        }
+    }
+
+    // MARK: - "Tu colección" Group
+
+    private var collectionGroup: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: Theme.Spacing.xs) {
+                Text("Tu colección")
+                    .appFont(.caption.weight(.semibold))
+                    .foregroundStyle(colors.secondaryForeground)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    newPlaylistName = ""
+                    showCreatePlaylist = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(AppearancePreferences.localized("Crear playlist", locale: locale))
+                .accessibilityLabel(Text("Crear playlist"))
+                .accessibilityIdentifier(MacShellIdentifiers.createPlaylist)
+            }
+            .padding(.horizontal, 8)
+
+            SidebarCollectionRow(
+                title: AppearancePreferences.localized("Más reproducidas", locale: locale),
+                subtitle: AppearancePreferences.localized("Tu historial de escucha", locale: locale),
+                artwork: .symbol("headphones"),
+                isActive: navigation.section == .mostPlayed,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navMostPlayed
+            ) {
+                navigation.select(.mostPlayed)
+            }
+
+            SidebarCollectionRow(
+                title: AppearancePreferences.localized("Tus favoritas", locale: locale),
+                subtitle: localizedSongCount(library.favorites.count),
+                artwork: .favorites,
+                isActive: navigation.section == .favorites,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navFavorites
+            ) {
+                navigation.select(.favorites)
+            }
+
+            SidebarCollectionRow(
+                title: AppearancePreferences.localized("Descargas", locale: locale),
+                subtitle: downloadsSubtitle,
+                artwork: .symbol("arrow.down.to.line"),
+                isActive: navigation.section == .downloads,
+                isNarrow: isNarrow,
+                identifier: MacShellIdentifiers.navDownloads
+            ) {
+                navigation.select(.downloads)
+            }
+
+            if library.playlists.isEmpty {
+                SidebarEmptyPlaylistsCard {
+                    newPlaylistName = ""
+                    showCreatePlaylist = true
+                }
+                .padding(.top, 6)
+                .padding(.horizontal, 4)
+            } else {
+                ForEach(library.playlists) { playlist in
+                    SidebarPlaylistRow(
+                        playlist: playlist,
+                        covers: playlistCovers(for: playlist),
+                        subtitle: playlistSubtitle(for: playlist),
+                        isActive: navigation.section == .playlist(playlist.id),
+                        isNarrow: isNarrow,
+                        onSelect: { navigation.select(.playlist(playlist.id)) },
+                        onRename: {
+                            renameText = playlist.name
+                            renamingPlaylist = playlist
+                        },
+                        onDelete: { deletingPlaylist = playlist },
+                        onDropSongs: { songIds in addDroppedSongs(songIds, to: playlist) }
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func localizedSongCount(_ count: Int) -> String {
+        let key = count == 1 ? "1 canción" : "%lld canciones"
+        let format = AppearancePreferences.localized(key, locale: locale)
+        return count == 1 ? format : String(format: format, count)
+    }
+
+    private func playlistSubtitle(for playlist: PlaylistRecord) -> String {
+        let label = AppearancePreferences.localized("Playlist", locale: locale)
+        return "\(label) · \(localizedSongCount(playlist.entryIds.count))"
+    }
+
+    private func playlistCovers(for playlist: PlaylistRecord) -> [String] {
+        var seen = Set<String>()
+        var covers: [String] = []
+        for entryId in playlist.entryIds {
+            if let artwork = library.songsById[entryId]?.artwork,
+               !artwork.isEmpty,
+               seen.insert(artwork).inserted {
+                covers.append(artwork)
+                if covers.count == 4 { break }
+            }
+        }
+        return covers
+    }
+
+    private func refreshRecapAvailability() async {
+        do {
+            let annual = try await RecapRepository.annual(library: library)
+            guard !Task.isCancelled else { return }
+            recapPeriodId = annual.summary?.periodId
+        } catch {
+            guard !Task.isCancelled else { return }
+            recapPeriodId = nil
+        }
+    }
+
+    private func submitNewPlaylist() {
+        let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            playlistError = AppearancePreferences.localized("Escribe un nombre para la playlist.", locale: locale)
+            return
+        }
+        do {
+            let created = try library.createPlaylist(name: trimmed)
+            newPlaylistName = ""
+            navigation.select(.playlist(created.id))
+        } catch {
+            playlistError = libraryErrorMessage(error)
+        }
+    }
+
+    private func submitRenamePlaylist() {
+        guard let playlist = renamingPlaylist else { return }
+        let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            playlistError = AppearancePreferences.localized("Escribe un nombre para la playlist.", locale: locale)
+            return
+        }
+        do {
+            try library.renamePlaylist(id: playlist.id, name: trimmed)
+            renamingPlaylist = nil
+        } catch {
+            playlistError = libraryErrorMessage(error)
+        }
+    }
+
+    private func confirmDeletePlaylist() {
+        guard let playlist = deletingPlaylist else { return }
+        deletingPlaylist = nil
+        do {
+            try library.deletePlaylist(id: playlist.id)
+            navigation.handlePlaylistDeleted(playlist.id)
+        } catch {
+            playlistError = libraryErrorMessage(error)
+        }
+    }
+
+    private func addDroppedSongs(_ songIds: [String], to playlist: PlaylistRecord) -> Bool {
+        let validIds = songIds.filter { library.songsById[$0] != nil }
+        guard !validIds.isEmpty else { return false }
+        do {
+            for id in validIds {
+                try library.addToPlaylist(id: playlist.id, songId: id)
+            }
+            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
+            return true
+        } catch {
+            NoticeCenter.shared.fail("addToPlaylist", Alerts.failure(error))
+            return false
+        }
+    }
+}
+
+// MARK: - Official Openfy Brand Mark (disc SVG geometry + openfy. wordmark)
+
+/// Renders the official Openfy disc logo (`public/icons/openfy.svg`) with all Settings > Logotipo
+/// variants (`auto`, `classic`, `lilac`/`color`, `custom`) and the `openfy.` wordmark.
+struct OpenfyBrandMark: View {
+    let size: CGFloat
+    let isTinted: Bool
+
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("openfy.logo") private var logoChoice = "auto"
+    @AppStorage("openfy.logo.customPath") private var customLogoPath = ""
+
+    private var discColors: (bg: Color, accent: Color) {
+        switch logoChoice {
+        case "classic":
+            return (OpenfyColors.classicDark.bg, OpenfyColors.classicDark.accent)
+        case "lilac", "color":
+            if isTinted {
+                return (colors.bg, colors.accent)
+            }
+            let targetStyle: ThemeStyle = themeStore.style == .classic ? .glass : themeStore.style
+            let palette = OpenfyColors.resolve(
+                style: targetStyle,
+                mode: themeStore.mode,
+                colorScheme: colorScheme,
+                selection: themeStore.selection(for: targetStyle)
+            )
+            return (palette.isDark ? palette.bg : palette.tile, palette.accent)
+        default:
+            // "auto": follows active theme/mode and page tint on Album/Artist pages.
+            if isTinted {
+                return (colors.bg, colors.accent)
+            }
+            if colors.style == .classic {
+                return (OpenfyColors.classicDark.bg, OpenfyColors.classicDark.accent)
+            }
+            return (colors.isDark ? colors.bg : colors.tile, colors.accent)
+        }
+    }
+
+    private var wordmarkSize: CGFloat {
+        size >= ShellMetrics.logoSizeWide ? 18 : 16
+    }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            logoBadge
+            HStack(spacing: 0) {
+                Text(verbatim: "openfy")
+                    .foregroundStyle(colors.text)
+                Text(verbatim: ".")
+                    .foregroundStyle(colors.style == .minimal ? colors.text : colors.accent)
+            }
+            .appFont(Theme.Typography(size: wordmarkSize, relativeTo: .headline, emphasis: .bold))
+            .tracking(-0.6)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private var logoBadge: some View {
+        if logoChoice == "custom", !customLogoPath.isEmpty {
+            ArtworkView(source: customLogoPath, resolution: .sized(size), isCircular: true)
+                .frame(width: size, height: size)
+        } else {
+            let pair = discColors
+            OpenfyBrandDisc(background: pair.bg, accent: pair.accent)
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Exact geometric rendering of `public/icons/openfy.svg` (512 × 512 coordinate space).
+private struct OpenfyBrandDisc: View {
+    let background: Color
+    let accent: Color
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let s = min(canvasSize.width, canvasSize.height) / 512.0
+            let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+
+            context.fill(
+                Path(ellipseIn: CGRect(origin: .zero, size: canvasSize)),
+                with: .color(background)
+            )
+
+            let outerR = 155.0 * s
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)),
+                with: .color(accent)
+            )
+
+            let grooveR = 91.0 * s
+            context.stroke(
+                Path(ellipseIn: CGRect(x: center.x - grooveR, y: center.y - grooveR, width: grooveR * 2, height: grooveR * 2)),
+                with: .color(background),
+                style: StrokeStyle(lineWidth: 18.0 * s)
+            )
+
+            let holeR = 29.0 * s
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - holeR, y: center.y - holeR, width: holeR * 2, height: holeR * 2)),
+                with: .color(background)
+            )
+
+            var stem = Path()
+            let stemX = center.x + (304.0 - 256.0) * s
+            let stemTop = center.y + (161.0 - 256.0) * s
+            stem.move(to: CGPoint(x: stemX, y: stemTop))
+            stem.addLine(to: CGPoint(x: stemX, y: stemTop + 111.0 * s))
+            context.stroke(
+                stem,
+                with: .color(accent),
+                style: StrokeStyle(lineWidth: 33.0 * s, lineCap: .round)
+            )
+        }
+    }
+}
+
+// MARK: - Sidebar Subviews
+
+private struct SidebarNavRow: View {
+    let title: String
+    let systemImage: String
+    let selectedImage: String
+    let isActive: Bool
+    let isNarrow: Bool
+    let identifier: String
+    let action: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    @State private var isHovered = false
+
+    private var rowHeight: CGFloat {
+        isNarrow ? ShellMetrics.navRowHeightCompact : ShellMetrics.navRowHeightWide
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: isActive ? selectedImage : systemImage)
+                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? colors.accent : colors.secondaryForeground)
+                    .frame(width: 18, alignment: .center)
+                    .accessibilityHidden(true)
+
+                Text(title)
+                    .appFont(Theme.Typography(
+                        size: isNarrow ? 12.5 : 13,
+                        relativeTo: .body,
+                        emphasis: isActive ? .semibold : .medium
+                    ))
+                    .foregroundStyle(isActive ? (colors.style == .clay ? colors.accentText : colors.text) : colors.secondaryForeground)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, isNarrow ? 8 : 10)
+            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+            .background { rowBackground }
+            .overlay(alignment: .leading) {
+                if isActive && colors.style != .clay {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(colors.accent)
+                        .frame(width: ShellMetrics.activeIndicatorWidth, height: max(12, rowHeight - 14))
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if reduceMotion {
+                isHovered = hovering
+            } else {
+                withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) {
+                    isHovered = hovering
+                }
+            }
+        }
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder
+    private var rowBackground: some View {
+        if isActive {
+            switch colors.style {
+            case .clay:
+                Color.clear
+                    .openfySurface(.well, cornerRadius: colors.radii.control)
+            case .minimal:
+                let hairline = 1.0 / max(displayScale, 1.0)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(colors.raised)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(colors.line, lineWidth: hairline)
+                    )
+            case .classic, .glass:
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(colors.raised)
+            }
+        } else if isHovered {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(colors.overlay.opacity(0.06))
+        }
+    }
+}
+
+private struct SidebarCollectionRow: View {
+    let title: String
+    let subtitle: String
+    let artwork: OpenfyArtworkKind
+    let isActive: Bool
+    let isNarrow: Bool
+    let isDropTargeted: Bool
+    let identifier: String
+    let action: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    @State private var isHovered = false
+
+    init(
+        title: String,
+        subtitle: String,
+        artwork: OpenfyArtworkKind,
+        isActive: Bool,
+        isNarrow: Bool,
+        isDropTargeted: Bool = false,
+        identifier: String,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.artwork = artwork
+        self.isActive = isActive
+        self.isNarrow = isNarrow
+        self.isDropTargeted = isDropTargeted
+        self.identifier = identifier
+        self.action = action
+    }
+
+    private var thumbSize: CGFloat {
+        isNarrow ? ShellMetrics.collectionThumbCompact : ShellMetrics.collectionThumbWide
+    }
+
+    private var thumbRadius: CGFloat {
+        ShellMetrics.collectionThumbCornerRadius(for: colors.style)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: isNarrow ? 8 : 10) {
+                OpenfyArtwork(kind: artwork, resolutionSize: thumbSize, cornerRadius: thumbRadius)
+                    .frame(width: thumbSize, height: thumbSize)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .appFont(Theme.Typography(
+                            size: isNarrow ? 12 : 12.5,
+                            relativeTo: .footnote,
+                            emphasis: .semibold
+                        ))
+                        .foregroundStyle(isActive && colors.style == .clay ? colors.accentText : colors.text)
+                        .lineLimit(1)
+
+                    Text(subtitle)
+                        .appFont(Theme.Typography(
+                            size: isNarrow ? 10 : 11,
+                            relativeTo: .caption2,
+                            emphasis: .regular
+                        ))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, isNarrow ? 6 : 8)
+            .padding(.vertical, isNarrow ? 4 : 5)
+            .background { rowBackground }
+            .overlay(alignment: .leading) {
+                if isActive && colors.style != .clay {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(colors.accent)
+                        .frame(width: ShellMetrics.activeIndicatorWidth, height: max(18, thumbSize - 10))
+                }
+            }
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(colors.accent, lineWidth: 2)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if reduceMotion {
+                isHovered = hovering
+            } else {
+                withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) {
+                    isHovered = hovering
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder
+    private var rowBackground: some View {
+        if isDropTargeted {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(colors.accent.opacity(0.14))
+        } else if isActive {
+            switch colors.style {
+            case .clay:
+                Color.clear
+                    .openfySurface(.well, cornerRadius: 14)
+            case .minimal:
+                let hairline = 1.0 / max(displayScale, 1.0)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(colors.raised)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(colors.line, lineWidth: hairline)
+                    )
+            case .classic, .glass:
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(colors.raised)
+            }
+        } else if isHovered {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(colors.overlay.opacity(0.06))
+        }
+    }
+}
+
+private struct SidebarPlaylistRow: View {
+    let playlist: PlaylistRecord
+    let covers: [String]
+    let subtitle: String
+    let isActive: Bool
+    let isNarrow: Bool
+    let onSelect: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
+    let onDropSongs: ([String]) -> Bool
+
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        SidebarCollectionRow(
+            title: playlist.name,
+            subtitle: subtitle,
+            artwork: .mosaic(covers),
+            isActive: isActive,
+            isNarrow: isNarrow,
+            isDropTargeted: isDropTargeted,
+            identifier: MacShellIdentifiers.playlistRow(playlist.id),
+            action: onSelect
+        )
+        .dropDestination(for: MacDraggedSongs.self) { payloads, _ in
+            let ids = payloads.flatMap(\.songIds)
+            return onDropSongs(ids)
+        } isTargeted: { targeted in
+            isDropTargeted = targeted
+        }
+        .contextMenu {
+            Button("Abrir", action: onSelect)
+            Button("Cambiar nombre", action: onRename)
+            Divider()
+            Button("Eliminar", role: .destructive, action: onDelete)
+        }
+    }
+}
+
+private struct SidebarEmptyPlaylistsCard: View {
+    let onCreate: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Un lugar para cada momento.")
+                .appFont(.caption.weight(.bold))
+                .foregroundStyle(colors.text)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Crea tu primera playlist.")
+                .appFont(.caption2)
+                .foregroundStyle(colors.secondaryForeground)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: onCreate) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text("Crear playlist")
+                        .appFont(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(colors.text)
+                .padding(.horizontal, 10)
+                .frame(minHeight: ShellMetrics.minClickTarget)
+                .openfySurface(.control, cornerRadius: colors.radii.control)
+                .contentShape(RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous))
+            }
+            .buttonStyle(OpenfyPressButtonStyle())
+            .padding(.top, 4)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .openfySurface(.surface, cornerRadius: colors.radii.card)
+    }
+}
+
+private struct SidebarPeerFooter: View {
+    let peer: LinkPeer
+    let isControlled: Bool
+    let remote: RemoteState?
+    let onOpenDevices: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
+
+    private var dotColor: Color {
+        switch peer.status {
+        case .online: return colors.accent
+        case .connecting: return colors.textMuted
+        case .offline, .suspended: return colors.statusOffline
+        }
+    }
+
+    private var statusText: String {
+        if isControlled, let track = remote?.track, remote?.status == .playing {
+            return String(
+                format: AppearancePreferences.localized("Sonando: %@", locale: locale),
+                track.title
+            )
+        }
+        switch peer.status {
+        case .online:
+            return AppearancePreferences.localized("Openfy Link · Conectado", locale: locale)
+        case .connecting:
+            return AppearancePreferences.localized("Conectando…", locale: locale)
+        case .suspended:
+            return peer.system == .iphone
+                ? AppearancePreferences.localized("Abre Openfy en tu iPhone", locale: locale)
+                : AppearancePreferences.localized("En reposo", locale: locale)
+        case .offline:
+            return peer.system == .iphone
+                ? AppearancePreferences.localized("Abre Openfy en tu iPhone", locale: locale)
+                : AppearancePreferences.localized("Sin conexión", locale: locale)
+        }
+    }
+
+    private var deviceSymbol: String {
+        switch peer.system {
+        case .iphone: return "iphone"
+        case .mac: return "laptopcomputer"
+        case .pc: return "desktopcomputer"
+        case .android: return "iphone"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            OpenfyDivider()
+            Button(action: onOpenDevices) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: ShellMetrics.peerDotSize, height: ShellMetrics.peerDotSize)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(peer.name)
+                            .appFont(.caption.weight(.semibold))
+                            .foregroundStyle(colors.text)
+                            .lineLimit(1)
+                        Text(statusText)
+                            .appFont(.caption2)
+                            .foregroundStyle(colors.secondaryForeground)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: deviceSymbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .openfySurface(.surface, cornerRadius: 11)
+                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(AppearancePreferences.localized("Tus equipos", locale: locale))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(peer.name), \(statusText)")
+            .accessibilityHint(Text("Abre Tus equipos en Ajustes"))
+            .accessibilityIdentifier(MacShellIdentifiers.peerStatus)
+        }
+    }
+}
