@@ -96,10 +96,18 @@ struct DevicePicker: View {
     @State private var retryAction: (() -> Void)?
     @State private var handoffTask: Task<Void, Never>?
 
+    init(onDismiss: @escaping () -> Void = {}) {
+        let mac = MacServices.shared
+        self.link = mac.link
+        self.intent = mac.intent
+        self.openSettings = { MacServices.shared.windows?.openSettings(.devices) }
+        self.onDismiss = onDismiss
+    }
+
     init(
-        link: LinkModel = MacServices.shared.link,
-        intent: PlaybackIntent = MacServices.shared.intent,
-        openSettings: (@MainActor () -> Void)? = { MacServices.shared.windows?.openSettings(.devices) },
+        link: LinkModel,
+        intent: PlaybackIntent,
+        openSettings: (@MainActor () -> Void)? = nil,
         onDismiss: @escaping () -> Void = {}
     ) {
         self.link = link

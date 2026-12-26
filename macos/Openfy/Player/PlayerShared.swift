@@ -248,6 +248,8 @@ struct PlayerRemoteStatusPill: View {
     let peer: LinkPeer
     let link: LinkModel
     var showContinueButton: Bool = true
+    var bannerAccessibilityID: String = "openfy.player.remoteBanner"
+    var continueAccessibilityID: String = "openfy.player.continueHere"
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
@@ -274,7 +276,7 @@ struct PlayerRemoteStatusPill: View {
             .background(colors.accent.opacity(0.16), in: Capsule())
             .overlay(Capsule().strokeBorder(colors.accentText.opacity(0.45), lineWidth: 1))
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("openfy.player.remoteBanner")
+            .accessibilityIdentifier(bannerAccessibilityID)
 
             if showContinueButton && peer.canControl {
                 Button {
@@ -298,7 +300,7 @@ struct PlayerRemoteStatusPill: View {
                 .buttonStyle(OpenfyPressButtonStyle())
                 .disabled(handingOff)
                 .accessibilityLabel(Text(verbatim: continueLabel))
-                .accessibilityIdentifier("openfy.player.continueHere")
+                .accessibilityIdentifier(continueAccessibilityID)
             }
         }
     }
@@ -1079,7 +1081,11 @@ struct PlayerScenesSheet: View {
     @State private var failed = false
     @State private var ready = false
 
-    init(playback: PlaybackController = MacServices.shared.services.playback) {
+    init() {
+        self.playback = MacServices.shared.services.playback
+    }
+
+    init(playback: PlaybackController) {
         self.playback = playback
     }
 

@@ -33,11 +33,11 @@ struct LyricsFollowState: Equatable, Sendable {
         return lines.firstIndex { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? 0
     }
 
-    static func sourceCredit(for source: LyricsSource) -> String? {
+    static func sourceCredit(for source: LyricsSource, locale: Locale = Locale(identifier: "es")) -> String? {
         switch source {
-        case .lrclib: return "Fuente: LRCLIB"
-        case .youtube: return "Fuente: YouTube Music"
-        case .embedded: return "Fuente: Letra incrustada"
+        case .lrclib: return PlayerText.localized("Fuente: LRCLIB", locale: locale)
+        case .youtube: return PlayerText.localized("Fuente: YouTube Music", locale: locale)
+        case .embedded: return PlayerText.localized("Fuente: Letra incrustada", locale: locale)
         case .none: return nil
         }
     }
@@ -58,6 +58,7 @@ struct LyricsPanel: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
 
     init() {
         let mac = MacServices.shared
@@ -73,10 +74,10 @@ struct LyricsPanel: View {
     }
 
     init(
-        intent: PlaybackIntent = MacServices.shared.intent,
-        link: LinkModel = MacServices.shared.link,
-        playback: PlaybackController = MacServices.shared.services.playback,
-        lyrics: LyricsModel = MacServices.shared.services.lyrics,
+        intent: PlaybackIntent,
+        link: LinkModel,
+        playback: PlaybackController,
+        lyrics: LyricsModel,
         fontSize: CGFloat = 22,
         topPaddingFraction: CGFloat = 0.24,
         edgeFadeFraction: CGFloat = ImmersiveLayout.BigPicture.lyricsEdge,
@@ -96,8 +97,8 @@ struct LyricsPanel: View {
 
     var body: some View {
         Group {
-            if let peer = link.target, intent.state.track?.id != playback.current?.songId {
-                remoteLyricsPlaceholder(peer: peer)
+            if link.target != nil {
+                remoteLyricsContent
             } else {
                 localLyricsContent
             }
@@ -107,32 +108,69 @@ struct LyricsPanel: View {
         .accessibilityIdentifier("openfy.player.lyrics")
     }
 
+    // MARK: - Remote Lyrics
+
+    @ViewBuilder
+    private var remoteLyricsContent: some View {
+        let state = intent.state
+        if state.track == nil {
+            if state.status == .loading {
+                loadingView
+            } else {
+                statusMessage(
+                    systemImage: "music.note.list",
+                    title: PlayerText.localized("Reproduce una canción para ver su letra.", locale: locale),
+                    source: nil,
+                    showRetry: false
+                )
+            }
+        } else if let remoteLyrics = link.remoteLyrics {
+            let lines = remoteLyrics.lines.map { LyricsLine(time: Double($0.startMs) / 1000.0, text: $0.text) }
+            if lines.isEmpty {
+                statusMessage(
+                    systemImage: "quote.bubble",
+                    title: PlayerText.localized("No encontramos letras para esta canción.", locale: locale),
+                    source: nil,
+                    showRetry: false
+                )
+            } else {
+                LyricsSyncedViewport(
+                    lines: lines,
+                    source: .none,
+                    intent: intent,
+                    link: link,
+                    fontSize: fontSize,
+                    topPaddingFraction: topPaddingFraction,
+                    edgeFadeFraction: edgeFadeFraction,
+                    bottomInset: bottomInset,
+                    onUserActivity: onUserActivity
+                )
+            }
+        } else {
+            loadingView
+        }
+    }
+
+    // MARK: - Local Lyrics
+
     @ViewBuilder
     private var localLyricsContent: some View {
         switch lyrics.state {
         case .idle:
             statusMessage(
                 systemImage: "music.note.list",
-                title: "Reproduce una canción para ver su letra.",
+                title: PlayerText.localized("Reproduce una canción para ver su letra.", locale: locale),
                 source: nil,
                 showRetry: false
             )
 
         case .loading:
-            VStack(spacing: Theme.Spacing.md) {
-                ProgressView()
-                    .tint(colors.accentText)
-                Text("Buscando letra…")
-                    .openfyFont(.bodyMedium)
-                    .foregroundStyle(colors.text.opacity(0.76))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .combine)
+            loadingView
 
         case let .failed(message):
             statusMessage(
                 systemImage: "exclamationmark.triangle",
-                title: message,
+                title: PlayerText.localized(message, locale: locale),
                 iconColor: colors.danger,
                 source: nil,
                 showRetry: true
@@ -143,13 +181,25 @@ struct LyricsPanel: View {
         }
     }
 
+    private var loadingView: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            ProgressView()
+                .tint(colors.accentText)
+            Text("Buscando letra…")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.text.opacity(0.76))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private func loadedContent(_ result: LyricsResult) -> some View {
         switch result.status {
         case .notFound:
             statusMessage(
                 systemImage: "quote.bubble",
-                title: "No encontramos letras para esta canción.",
+                title: PlayerText.localized("No encontramos letras para esta canción.", locale: locale),
                 source: nil,
                 showRetry: true
             )
@@ -157,16 +207,17 @@ struct LyricsPanel: View {
         case .instrumental:
             statusMessage(
                 systemImage: "music.note",
-                title: "Instrumental",
+                title: PlayerText.localized("Instrumental", locale: locale),
                 source: result.source,
                 showRetry: false
             )
 
         case .error:
             let message = result.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = message.isEmpty ? LyricsRepository.defaultErrorMessage : message
             statusMessage(
                 systemImage: "exclamationmark.triangle",
-                title: message.isEmpty ? LyricsRepository.defaultErrorMessage : message,
+                title: PlayerText.localized(key, locale: locale),
                 iconColor: colors.danger,
                 source: nil,
                 showRetry: true
@@ -190,36 +241,10 @@ struct LyricsPanel: View {
         }
     }
 
-    private func remoteLyricsPlaceholder(peer: LinkPeer) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            PlayerRemoteStatusPill(peer: peer, link: link, showContinueButton: true)
-
-            if let track = intent.state.track {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(track.title)
-                        .appFont(.init(size: 20, relativeTo: .title3, emphasis: .bold))
-                        .foregroundStyle(colors.text)
-                    if !track.artist.isEmpty {
-                        Text(track.artist)
-                            .openfyFont(.bodyMedium)
-                            .foregroundStyle(colors.text.opacity(0.76))
-                    }
-                }
-            }
-
-            Text("Las letras sincronizadas se muestran cuando la canción suena en esta Mac.")
-                .openfyFont(.bodyMedium)
-                .foregroundStyle(colors.text.opacity(0.72))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(.vertical, Theme.Spacing.md)
-    }
-
     private func plainContent(text: String, source: LyricsSource) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                Text(text)
+                Text(verbatim: text)
                     .appFont(.init(size: fontSize, relativeTo: .title2, emphasis: .bold))
                     .foregroundStyle(colors.text)
                     .lineSpacing(6)
@@ -227,8 +252,8 @@ struct LyricsPanel: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let credit = LyricsFollowState.sourceCredit(for: source) {
-                    Text(credit)
+                if let credit = LyricsFollowState.sourceCredit(for: source, locale: locale) {
+                    Text(verbatim: credit)
                         .openfyFont(.bodySmall)
                         .foregroundStyle(colors.text.opacity(0.66))
                         .padding(.top, Theme.Spacing.sm)
@@ -253,7 +278,7 @@ struct LyricsPanel: View {
                 .foregroundStyle(iconColor ?? colors.text.opacity(0.72))
                 .accessibilityHidden(true)
 
-            Text(title)
+            Text(verbatim: title)
                 .appFont(.init(size: 22, relativeTo: .title2, emphasis: .bold))
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.leading)
@@ -283,8 +308,8 @@ struct LyricsPanel: View {
                 .accessibilityIdentifier("openfy.lyrics.retry")
             }
 
-            if let source, let credit = LyricsFollowState.sourceCredit(for: source) {
-                Text(credit)
+            if let source, let credit = LyricsFollowState.sourceCredit(for: source, locale: locale) {
+                Text(verbatim: credit)
                     .openfyFont(.bodySmall)
                     .foregroundStyle(colors.text.opacity(0.68))
             }
@@ -308,7 +333,7 @@ struct LyricsPanel: View {
 
 // MARK: - Synchronized Viewport (isolated playhead reader)
 
-/// Leaf view that reads `PlaybackIntent.position` and drives smooth line/word progression.
+/// Leaf view that reads `PlaybackIntent.position` and drives smooth line/word progression (both local and remote).
 private struct LyricsSyncedViewport: View {
     let lines: [LyricsLine]
     let source: LyricsSource
@@ -323,6 +348,7 @@ private struct LyricsSyncedViewport: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
 
     @State private var clock: LyricsClock?
     @State private var lastBoundary = Date.distantPast
@@ -332,12 +358,25 @@ private struct LyricsSyncedViewport: View {
     var body: some View {
         let state = intent.state
         let playing = state.status == .playing
-        let position = intent.position
-        let activeClock = clock ?? LyricsClock(position: position, playing: playing)
-        let nowTime = activeClock.time(at: lastBoundary)
+        let isRemoteTicking = link.target != nil && playing && scenePhase == .active
+
+        // One tree for playing and paused, so the scroll position survives a pause.
+        TimelineView(.animation(minimumInterval: 0.25, paused: !isRemoteTicking)) { _ in
+            syncedBody(state: state, playing: playing, position: intent.position)
+        }
+    }
+
+    private func syncedBody(state: RemoteState, playing: Bool, position: Double) -> some View {
+        let activeClock: LyricsClock = {
+            if link.target != nil {
+                return LyricsClock(position: position, playing: playing)
+            }
+            return clock ?? LyricsClock(position: position, playing: playing)
+        }()
+        let nowTime = link.target != nil ? position : activeClock.time(at: lastBoundary)
         let activeIndex = LyricsFollowState.resolvedActiveIndex(lines: lines, time: nowTime, isPlaying: activeClock.playing)
 
-        ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottom) {
             GeometryReader { viewport in
                 let anchorTop = max(24, viewport.size.height * topPaddingFraction)
                 let anchorBottom = max(48, viewport.size.height - anchorTop - 56) + bottomInset
@@ -424,7 +463,9 @@ private struct LyricsSyncedViewport: View {
             syncClock(position: position, playing: playing, smooth: false)
         }
         .onChange(of: position) { _, updated in
-            syncClock(position: updated, playing: playing, smooth: true)
+            if link.target == nil {
+                syncClock(position: updated, playing: playing, smooth: true)
+            }
         }
         .onChange(of: state.status) { _, _ in
             syncClock(position: intent.position, playing: intent.state.status == .playing, smooth: false)
@@ -433,8 +474,8 @@ private struct LyricsSyncedViewport: View {
             follow.onTrackChanged(nextId)
             syncClock(position: intent.position, playing: intent.state.status == .playing, smooth: false)
         }
-        .task(id: LyricsWakeKey(clock: activeClock, active: scenePhase == .active)) {
-            guard scenePhase == .active, activeClock.playing else { return }
+        .task(id: LyricsWakeKey(clock: activeClock, active: scenePhase == .active && link.target == nil)) {
+            guard scenePhase == .active, link.target == nil, activeClock.playing else { return }
             var index = (activeIndex ?? -1) + 1
             while index < lines.count, let wake = activeClock.wakeDate(for: lines[index].time) {
                 do {
@@ -460,7 +501,7 @@ private struct LyricsSyncedViewport: View {
         let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.isEmpty {
-            Text("···")
+            Text(verbatim: "···")
                 .appFont(.init(size: max(18, fontSize - 4), relativeTo: .title3, emphasis: .bold))
                 .foregroundStyle(isActive ? colors.text : colors.text.opacity(0.36))
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
@@ -498,7 +539,7 @@ private struct LyricsSyncedViewport: View {
                 }
             }
             .animation(reduceMotion ? nil : .smooth(duration: 0.36), value: isActive)
-            .accessibilityLabel(line.text)
+            .accessibilityLabel(Text(verbatim: line.text))
             .accessibilityHint("Haz clic para ir a este momento")
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
@@ -522,15 +563,15 @@ private struct LyricsSyncedViewport: View {
                 reduceMotion: reduceMotion
             )
         } else {
-            Text(line.text)
+            Text(verbatim: line.text)
                 .foregroundStyle(isActive ? colors.text : colors.text.opacity(idleOpacity))
         }
     }
 
     private var footerCredit: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            if let credit = LyricsFollowState.sourceCredit(for: source) {
-                Text("\(credit) · Haz clic en cualquier verso para saltar")
+            if let credit = LyricsFollowState.sourceCredit(for: source, locale: locale) {
+                Text(verbatim: PlayerText.format("%@ · Haz clic en cualquier verso para saltar", locale: locale, credit))
                     .openfyFont(.bodySmall)
                     .foregroundStyle(colors.text.opacity(0.62))
             } else {

@@ -348,4 +348,255 @@ final class MacPlayerTests: XCTestCase {
         XCTAssertNil(driver.lastHandoff?.0)
         XCTAssertEqual(driver.lastHandoff?.1, onlinePhone.id)
     }
+
+    // MARK: - English Localizations
+
+    func testEnglishLocalizationsForDeviceStatusShuffleRepeatAndHandoffFailure() {
+        let en = Locale(identifier: "en")
+
+        let onlinePhone = LinkPeer(id: "p-on", name: "Sofia's iPhone", system: .iphone, status: .online)
+        let pc = LinkPeer(id: "pc-1", name: "Office PC", system: .pc, status: .online)
+        let connectingMac = LinkPeer(id: "m-conn", name: "MacBook", system: .mac, status: .connecting)
+        let suspendedPhone = LinkPeer(id: "p-susp", name: "iPhone", system: .iphone, status: .suspended)
+        let offlineMac = LinkPeer(id: "m-off", name: "Mac mini", system: .mac, status: .offline)
+
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: onlinePhone, isTarget: true, remoteTrackTitle: "Noche", locale: en),
+            "Playing · Noche"
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: onlinePhone, isTarget: false, remoteTrackTitle: nil, locale: en),
+            "Connected"
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: pc, isTarget: false, remoteTrackTitle: nil, locale: en),
+            "Sync only"
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: connectingMac, isTarget: false, remoteTrackTitle: nil, locale: en),
+            "Connecting…"
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: suspendedPhone, isTarget: false, remoteTrackTitle: nil, locale: en),
+            "Paused in background"
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.statusText(for: offlineMac, isTarget: false, remoteTrackTitle: nil, locale: en),
+            "Offline"
+        )
+
+        XCTAssertEqual(PlayerTrackHelper.shuffleValue(.off, locale: en), "Off")
+        XCTAssertEqual(PlayerTrackHelper.shuffleValue(.shuffle, locale: en), "On")
+        XCTAssertEqual(PlayerTrackHelper.shuffleValue(.smart, locale: en), "Smart")
+
+        XCTAssertEqual(PlayerTrackHelper.repeatValue(.off, locale: en), "Repeat: off")
+        XCTAssertEqual(PlayerTrackHelper.repeatValue(.all, locale: en), "Repeat: entire queue")
+        XCTAssertEqual(PlayerTrackHelper.repeatValue(.one, locale: en), "Repeat: one song")
+
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.suspended, locale: en),
+            "Open Openfy on the other device to continue."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.unavailable, locale: en),
+            "Could not connect to the other device."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.rejected, locale: en),
+            "The other device rejected the request."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.staleQueue, locale: en),
+            "The queue changed on the other device. Try again."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.fileOnOtherDevice, locale: en),
+            "That local file is only on the other device."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.invalid, locale: en),
+            "Could not complete the device switch."
+        )
+        XCTAssertEqual(
+            DevicePickerLogic.failureMessage(for: LinkFailure.limit, locale: en),
+            "Could not complete the device switch."
+        )
+    }
+
+    // MARK: - Remote Volume Coalescing
+
+    func testPlaybackIntentCoalesces60RemoteVolumeUpdatesWithoutFailing() async {
+        let driver = CoalescingVolumeLinkDriver()
+        let remoteMac = LinkPeer(id: "mac-remote", name: "Mac Studio", system: .mac, status: .online)
+        driver.peers = [remoteMac]
+
+        let link = LinkModel(driver: driver)
+        defer { link.stop() }
+        link.start()
+        driver.onEvent?(.state(peerId: remoteMac.id, state: RemoteState(status: .playing, volume: 0.2, muted: false), offsetMs: 0))
+        link.select(remoteMac)
+
+        let intent = PlaybackIntent(
+            link: link,
+            localState: { RemoteState(status: .playing, volume: 0.5, muted: false) },
+            localAction: { _ in }
+        )
+        defer { intent.stop() }
+
+        // Pause the first in-flight request so 60 consecutive updates queue up behind it and must coalesce.
+        driver.pauseFirstSend = true
+        intent.perform(.volume(0.01))
+        for _ in 0..<50 where !driver.firstSendEntered { await Task.yield() }
+        XCTAssertTrue(driver.firstSendEntered)
+
+        for step in 1...60 {
+            intent.perform(.volume(Float(step) / 60.0))
+        }
+        driver.releaseFirstSend()
+
+        for _ in 0..<100 where driver.deliveredVolumes.last != 1.0 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(intent.lastResult, .accepted)
+        XCTAssertEqual(driver.deliveredVolumes.last ?? -1, 1.0, accuracy: 0.0001)
+        XCTAssertLessThan(driver.deliveredVolumes.count, 60)
+    }
+
+    // MARK: - Big Picture Classic Layout & Remote Queue Keys
+
+    func testBigPictureNextCardLyricsClearanceAndUniformRestingScale() {
+        let viewport = CGSize(width: 1440, height: 900)
+        let dockTop = viewport.height - 128
+
+        // Visible controls: card at dockTop - 136 = 636; lyrics default bottom at 900 - 148 = 752 -> trim 132 so lyrics end at 620 (16 px above 636).
+        let visibleBounds = ImmersiveLayout.nextCardBounds(
+            viewport: viewport,
+            contentRight: viewport.width - ImmersiveLayout.BigPicture.sideMargin,
+            contentWidth: min(1520, viewport.width - 2 * ImmersiveLayout.BigPicture.sideMargin),
+            dockTop: dockTop,
+            idle: false
+        )
+        let visibleInset = BigPictureClassicLayout.lyricsBottomClearance(
+            viewportHeight: viewport.height,
+            baseBottomClearance: 148,
+            cardTopY: visibleBounds.y,
+            cardVisible: true
+        )
+        XCTAssertEqual((viewport.height - 148) - visibleInset, visibleBounds.y - 16, accuracy: 0.01)
+
+        // Resting mode: corner card at 900 - 32 - 160 = 708; lyrics default bottom at 900 - 24 = 876 -> trim 184 so lyrics end at 692 (16 px above 708).
+        let restingBounds = ImmersiveLayout.nextCardBounds(
+            viewport: viewport,
+            contentRight: viewport.width - ImmersiveLayout.BigPicture.sideMargin,
+            contentWidth: min(1520, viewport.width - 2 * ImmersiveLayout.BigPicture.sideMargin),
+            dockTop: dockTop,
+            idle: true
+        )
+        let restingInset = BigPictureClassicLayout.lyricsBottomClearance(
+            viewportHeight: viewport.height,
+            baseBottomClearance: 24,
+            cardTopY: restingBounds.y,
+            cardVisible: true
+        )
+        XCTAssertEqual((viewport.height - 24) - restingInset, restingBounds.y - 16, accuracy: 0.01)
+
+        // Hidden card requires zero bottom trim.
+        XCTAssertEqual(
+            BigPictureClassicLayout.lyricsBottomClearance(
+                viewportHeight: viewport.height,
+                baseBottomClearance: 148,
+                cardTopY: visibleBounds.y,
+                cardVisible: false
+            ),
+            0
+        )
+
+        // Resting keeps unscaled lyrics width constant (no line re-wrapping) and respects sideMargin = 48.
+        let fullMetrics = BigPictureClassicLayout.splitMetrics(
+            size: viewport,
+            topSlotHeight: 66,
+            dockSlotHeight: 128,
+            resting: false,
+            nextCardInset: 0
+        )
+        let restMetrics = BigPictureClassicLayout.splitMetrics(
+            size: viewport,
+            topSlotHeight: 66,
+            dockSlotHeight: 128,
+            resting: true,
+            nextCardInset: restingInset
+        )
+        XCTAssertEqual(fullMetrics.lyricsBaseWidth, restMetrics.lyricsBaseWidth, accuracy: 0.01)
+        XCTAssertEqual(fullMetrics.scale, 1.0, accuracy: 0.001)
+        XCTAssertGreaterThan(restMetrics.scale, 1.0)
+        XCTAssertLessThanOrEqual(restMetrics.scale, ImmersiveLayout.BigPicture.compactScale)
+        let scaledRowWidth = restMetrics.baseCoverSide * restMetrics.scale
+            + restMetrics.columnGap
+            + restMetrics.lyricsBaseWidth * restMetrics.scale
+        XCTAssertLessThanOrEqual(scaledRowWidth, viewport.width - 2 * ImmersiveLayout.BigPicture.sideMargin + 0.01)
+    }
+
+    func testRemoteQueueReorderUsesEntryFallbackToId() {
+        let entries = [
+            RemoteTrack(id: "youtube:a", title: "A", artist: "Art", entry: "e1"),
+            RemoteTrack(id: "youtube:b", title: "B", artist: "Art", entry: nil),
+            RemoteTrack(id: "youtube:a", title: "A", artist: "Art", entry: "e3")
+        ]
+        let keys = entries.map { $0.entry ?? $0.id }
+        XCTAssertEqual(keys, ["e1", "youtube:b", "e3"])
+        XCTAssertEqual(
+            QueueReorder.moveCommand(ids: keys, id: "e3", direction: .up),
+            .queueMove(id: "e3", before: "youtube:b")
+        )
+        XCTAssertEqual(
+            QueueReorder.moveCommand(ids: keys, id: "e1", direction: .down),
+            .queueMove(id: "e1", before: "e3")
+        )
+    }
+}
+
+@MainActor
+private final class CoalescingVolumeLinkDriver: LinkDriver {
+    var onEvent: ((LinkDriverEvent) -> Void)?
+    var peers: [LinkPeer] = []
+    var deliveredVolumes: [Float] = []
+    var pauseFirstSend = false
+    private(set) var firstSendEntered = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func start() {
+        onEvent?(.peers(peers))
+    }
+
+    func stop() {
+        releaseFirstSend()
+    }
+
+    func releaseFirstSend() {
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func send(_ command: RemoteCommand, to peer: LinkPeer) async -> CommandResult {
+        if pauseFirstSend && !firstSendEntered {
+            firstSendEntered = true
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+            }
+        } else {
+            await Task.yield()
+        }
+        if case let .volume(level) = command {
+            deliveredVolumes.append(level)
+        }
+        return .accepted
+    }
+
+    func handoff(from source: LinkPeer?, to target: LinkPeer?) async throws {}
+    func answerPairing(_ accepted: Bool) {}
+    func cancelPairing() {}
+    func startImport(_ parts: Set<ImportPart>) async {}
+    func cancelImport() {}
+    func unlink(_ peer: LinkPeer) async {}
 }

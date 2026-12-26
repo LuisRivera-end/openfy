@@ -1,5 +1,78 @@
 import SwiftUI
 
+/// Pure Big Picture Classic layout helpers shared by `BigPictureClassic` and `MacPlayerTests`.
+enum BigPictureClassicLayout {
+    static let nextCardClearance: CGFloat = 16
+    static let lyricsFontSize: CGFloat = 25
+
+    /// Extra bottom trim so the lyrics column ends exactly 16 px above the visible "Up Next" card in both modes.
+    static func lyricsBottomClearance(
+        viewportHeight: CGFloat,
+        baseBottomClearance: CGFloat,
+        cardTopY: CGFloat,
+        cardVisible: Bool
+    ) -> CGFloat {
+        guard cardVisible else { return 0 }
+        let defaultBottomY = viewportHeight - baseBottomClearance
+        let targetBottomY = cardTopY - nextCardClearance
+        return max(0, defaultBottomY - targetBottomY)
+    }
+
+    struct SplitMetrics: Equatable, Sendable {
+        let baseCoverSide: CGFloat
+        let lyricsBaseWidth: CGFloat
+        let columnGap: CGFloat
+        let scale: CGFloat
+        let lyricsVisualHeight: CGFloat
+        let lyricsUnscaledHeight: CGFloat
+    }
+
+    /// Computes constant unscaled cover/lyrics dimensions plus a uniform resting scale (up to 1.2)
+    /// that respects `sideMargin` (48 px) without altering lyric line wraps.
+    static func splitMetrics(
+        size: CGSize,
+        topSlotHeight: CGFloat,
+        dockSlotHeight: CGFloat,
+        resting: Bool,
+        nextCardInset: CGFloat
+    ) -> SplitMetrics {
+        let sideMargin = ImmersiveLayout.BigPicture.sideMargin
+        let fullBottomClearance = dockSlotHeight + 20
+        let restBottomClearance: CGFloat = 24
+        let bottomClearance = resting ? restBottomClearance : fullBottomClearance
+        let fullHeight = max(220, size.height - topSlotHeight - fullBottomClearance)
+        let restHeight = max(220, size.height - topSlotHeight - restBottomClearance)
+        let availableHeight = max(220, size.height - topSlotHeight - bottomClearance)
+
+        let usableWidth = max(320, size.width - sideMargin * 2)
+        let columnGap = min(116, max(44, size.width * 0.055))
+        let baseCoverSide = max(
+            180,
+            min(520, min(size.width * 0.30, min(fullHeight - 116, size.height * 0.48)))
+        )
+        let maxLyricsForFullScale = (usableWidth - columnGap) / ImmersiveLayout.BigPicture.compactScale - baseCoverSide
+        let maxLyricsForBase = usableWidth - columnGap - baseCoverSide
+        let lyricsBaseWidth = min(620, max(240, min(maxLyricsForBase, maxLyricsForFullScale)))
+
+        let horizontalLimit = (usableWidth - columnGap) / max(1, baseCoverSide + lyricsBaseWidth)
+        let verticalLimit = restHeight / max(1, baseCoverSide + 134)
+        let restScale = max(1.0, min(ImmersiveLayout.BigPicture.compactScale, min(horizontalLimit, verticalLimit)))
+        let scale: CGFloat = resting ? restScale : 1.0
+
+        let visualHeight = max(140, availableHeight - nextCardInset)
+        let unscaledHeight = max(140, visualHeight / scale)
+
+        return SplitMetrics(
+            baseCoverSide: baseCoverSide,
+            lyricsBaseWidth: lyricsBaseWidth,
+            columnGap: columnGap,
+            scale: scale,
+            lyricsVisualHeight: visualHeight,
+            lyricsUnscaledHeight: unscaledHeight
+        )
+    }
+}
+
 /// Classic Big Picture fullscreen stage for macOS.
 /// Respects `ImmersiveLayout`, `big-picture.md` timings and positions, and `@Environment(\.bigPictureResting)`.
 /// Never reads `PlaybackClock.position` directly; only small leaf views observe playhead ticks.
@@ -17,10 +90,12 @@ struct BigPictureClassic: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.bigPictureResting) private var resting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @AppStorage("openfy.interfaceAnimations") private var interfaceAnimations = true
 
     @State private var showLyricsColumn = true
     @State private var lyricsAnswered = false
+    @State private var nextCardInset: CGFloat = 0
 
     private static let topSlotHeight: CGFloat = 66
     private static let dockSlotHeight: CGFloat = 128
@@ -74,6 +149,10 @@ struct BigPictureClassic: View {
         Double(ImmersiveLayout.BigPicture.compactMs) / 1000.0
     }
 
+    private var cardDuration: Double {
+        Double(ImmersiveLayout.BigPicture.cardEnterMs) / 1000.0
+    }
+
     private var layoutDuration: Double {
         Double(ImmersiveLayout.BigPicture.layoutMs) / 1000.0
     }
@@ -108,8 +187,10 @@ struct BigPictureClassic: View {
     }
 
     private var lyricsStatusWire: (status: String?, pending: Bool) {
-        if isRemote && intent.state.track?.id != playback.current?.songId {
-            return (nil, false)
+        if isRemote {
+            guard intent.state.track != nil else { return (nil, false) }
+            guard let remoteLyrics = link.remoteLyrics else { return (nil, true) }
+            return (remoteLyrics.lines.isEmpty ? "not_found" : "synced", false)
         }
         switch lyrics.state {
         case .idle:
@@ -134,6 +215,7 @@ struct BigPictureClassic: View {
                 height: size.height,
                 lyrics: showLyricsColumn
             )
+            let baseBottomClearance: CGFloat = resting ? 24 : (Self.dockSlotHeight + 20)
 
             ZStack {
                 if showingVideo {
@@ -141,11 +223,17 @@ struct BigPictureClassic: View {
                 } else if let track = state.track {
                     ambientBackdrop(track: track, isPlaying: isPlaying, hasLyrics: layout == .split)
 
-                    classicContent(track: track, state: state, layout: layout, size: size)
-                        .mixAnchor(.stage)
-                        .overlayPreferenceValue(MixAnchorKey.self) { anchors in
-                            mixOverlay(anchors)
-                        }
+                    classicContent(
+                        track: track,
+                        state: state,
+                        layout: layout,
+                        size: size,
+                        bottomClearance: baseBottomClearance
+                    )
+                    .mixAnchor(.stage)
+                    .overlayPreferenceValue(MixAnchorKey.self) { anchors in
+                        mixOverlay(anchors)
+                    }
 
                     BigPictureNextCardWatcher(
                         intent: intent,
@@ -154,9 +242,13 @@ struct BigPictureClassic: View {
                         mixSettings: mixSettings,
                         viewport: size,
                         dockTop: size.height - Self.dockSlotHeight,
+                        baseBottomClearance: baseBottomClearance,
                         resting: resting,
                         avoidRect: layout == .cover ? centeredAvoidRect(size: size) : nil,
-                        allowMotion: allowMotion
+                        allowMotion: allowMotion,
+                        onLyricsBottomInsetChange: { inset in
+                            updateNextCardInset(inset)
+                        }
                     )
                 } else {
                     emptyStage
@@ -177,6 +269,12 @@ struct BigPictureClassic: View {
         }
         .onChange(of: lyrics.state) { _, _ in
             updateLyricsLayout(animate: lyricsAnswered)
+        }
+        .onChange(of: link.remoteLyrics) { _, _ in
+            updateLyricsLayout(animate: lyricsAnswered)
+        }
+        .onChange(of: link.target?.id) { _, _ in
+            updateLyricsLayout(animate: false)
         }
         .onChange(of: intent.state.track?.id) { _, _ in
             updateLyricsLayout(animate: lyricsAnswered)
@@ -217,10 +315,9 @@ struct BigPictureClassic: View {
         track: RemoteTrack,
         state: RemoteState,
         layout: ImmersiveLayout,
-        size: CGSize
+        size: CGSize,
+        bottomClearance: CGFloat
     ) -> some View {
-        let bottomClearance: CGFloat = resting ? 24 : (Self.dockSlotHeight + 20)
-
         switch layout {
         case .split:
             splitStage(track: track, state: state, size: size, bottomClearance: bottomClearance)
@@ -239,57 +336,61 @@ struct BigPictureClassic: View {
     ) -> some View {
         let sideMargin = ImmersiveLayout.BigPicture.sideMargin
         let availableHeight = max(220, size.height - Self.topSlotHeight - bottomClearance)
-        let leftColumnBase = min(520, max(300, size.width * 0.30))
-        let baseSide = max(180, min(leftColumnBase, min(availableHeight - 108, size.height * 0.50)))
-        let maxRestScale = min(
-            ImmersiveLayout.BigPicture.compactScale,
-            (availableHeight - 96) / max(1, baseSide)
+        let metrics = BigPictureClassicLayout.splitMetrics(
+            size: size,
+            topSlotHeight: Self.topSlotHeight,
+            dockSlotHeight: Self.dockSlotHeight,
+            resting: resting,
+            nextCardInset: nextCardInset
         )
-        let scale: CGFloat = (resting && allowMotion) ? max(1.0, maxRestScale) : 1.0
-        let coverSide = baseSide * scale
-        let columnGap = min(116, max(44, size.width * 0.055))
-        let contentWidth = min(1520, size.width - sideMargin * 2)
-        let lyricsTopOffset = coverSide * ImmersiveLayout.BigPicture.lyricsTop
-        let extraRightShift = resting ? min(sideMargin * 0.45, (coverSide - baseSide) * 0.5) : 0
+        let scale = metrics.scale
 
-        return HStack(alignment: .center, spacing: columnGap) {
+        return HStack(alignment: .center, spacing: metrics.columnGap) {
             VStack(alignment: .leading, spacing: 18) {
-                artworkView(track: track, side: coverSide, isPlaying: state.status == .playing || state.status == .loading)
+                artworkView(
+                    track: track,
+                    side: metrics.baseCoverSide,
+                    isPlaying: state.status == .playing || state.status == .loading
+                )
 
                 metadataBlock(track: track, state: state, large: true)
-                    .frame(width: coverSide)
+                    .frame(width: metrics.baseCoverSide)
                     .mixHidden(replacesInfo)
 
                 if resting {
                     PlayerMiniProgress(intent: intent, link: link)
-                        .frame(width: coverSide)
+                        .frame(width: metrics.baseCoverSide)
                         .mixHidden(replacesInfo)
                         .transition(allowMotion ? .opacity : .identity)
                 }
             }
-            .frame(width: coverSide, alignment: .leading)
+            .frame(width: metrics.baseCoverSide, alignment: .leading)
+            .scaleEffect(scale, anchor: .leading)
+            .frame(width: metrics.baseCoverSide * scale, alignment: .leading)
 
             LyricsPanel(
                 intent: intent,
                 link: link,
                 playback: playback,
                 lyrics: lyrics,
-                fontSize: resting ? 28 : 25,
+                fontSize: BigPictureClassicLayout.lyricsFontSize,
                 topPaddingFraction: ImmersiveLayout.BigPicture.lyricsTop,
                 edgeFadeFraction: ImmersiveLayout.BigPicture.lyricsEdge,
-                bottomInset: resting ? 24 : 20
+                bottomInset: 0
             )
-            .padding(.top, max(0, lyricsTopOffset - 32))
-            .frame(maxWidth: .infinity, maxHeight: availableHeight)
-            .offset(x: extraRightShift)
+            .frame(width: metrics.lyricsBaseWidth, height: metrics.lyricsUnscaledHeight, alignment: .topLeading)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: metrics.lyricsBaseWidth * scale, height: metrics.lyricsVisualHeight, alignment: .topLeading)
+            .frame(maxHeight: availableHeight, alignment: .top)
             .mixHidden(replacesInfo)
             .accessibilityIdentifier("openfy.bigPicture.classic.lyrics")
         }
-        .frame(maxWidth: contentWidth, maxHeight: availableHeight)
+        .frame(maxWidth: size.width - sideMargin * 2, maxHeight: availableHeight)
         .padding(.horizontal, sideMargin)
         .padding(.top, Self.topSlotHeight)
         .padding(.bottom, bottomClearance)
         .animation(allowMotion ? .easeInOut(duration: compactDuration) : nil, value: resting)
+        .animation(allowMotion ? .easeOut(duration: cardDuration) : nil, value: nextCardInset)
     }
 
     private func coverStage(
@@ -298,31 +399,37 @@ struct BigPictureClassic: View {
         size: CGSize,
         bottomClearance: CGFloat
     ) -> some View {
-        let availableHeight = max(220, size.height - Self.topSlotHeight - bottomClearance)
-        let leftColumnBase = min(520, max(300, size.width * 0.30))
-        let baseSide = max(180, min(leftColumnBase, min(availableHeight - 108, size.height * 0.50)))
-        let maxRestScale = min(
-            ImmersiveLayout.BigPicture.compactScale,
-            (availableHeight - 96) / max(1, baseSide)
-        )
-        let scale: CGFloat = (resting && allowMotion) ? max(1.0, maxRestScale) : 1.0
-        let coverSide = baseSide * scale
+        let sideMargin = ImmersiveLayout.BigPicture.sideMargin
+        let fullHeight = max(220, size.height - Self.topSlotHeight - (Self.dockSlotHeight + 20))
+        let restHeight = max(220, size.height - Self.topSlotHeight - 24)
+        let baseSide = max(180, min(520, min(size.width * 0.30, min(fullHeight - 116, size.height * 0.48))))
+        let horizontalLimit = max(320, size.width - sideMargin * 2) / max(1, baseSide)
+        let verticalLimit = restHeight / max(1, baseSide + 134)
+        let restScale = max(1.0, min(ImmersiveLayout.BigPicture.compactScale, min(horizontalLimit, verticalLimit)))
+        let scale: CGFloat = resting ? restScale : 1.0
 
         return VStack(spacing: 18) {
             Spacer(minLength: 0)
 
-            artworkView(track: track, side: coverSide, isPlaying: state.status == .playing || state.status == .loading)
+            VStack(spacing: 18) {
+                artworkView(
+                    track: track,
+                    side: baseSide,
+                    isPlaying: state.status == .playing || state.status == .loading
+                )
 
-            VStack(spacing: 10) {
-                metadataBlock(track: track, state: state, large: true)
+                VStack(spacing: 10) {
+                    metadataBlock(track: track, state: state, large: true)
 
-                if resting {
-                    PlayerMiniProgress(intent: intent, link: link)
-                        .transition(allowMotion ? .opacity : .identity)
+                    if resting {
+                        PlayerMiniProgress(intent: intent, link: link)
+                            .transition(allowMotion ? .opacity : .identity)
+                    }
                 }
+                .frame(width: baseSide)
+                .mixHidden(replacesInfo)
             }
-            .frame(width: coverSide)
-            .mixHidden(replacesInfo)
+            .scaleEffect(scale, anchor: .center)
 
             Spacer(minLength: 0)
         }
@@ -352,9 +459,10 @@ struct BigPictureClassic: View {
                 fontSize: 23,
                 topPaddingFraction: 0.20,
                 edgeFadeFraction: ImmersiveLayout.BigPicture.lyricsEdge,
-                bottomInset: 16
+                bottomInset: 0
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, nextCardInset)
             .mixHidden(replacesInfo)
             .accessibilityIdentifier("openfy.bigPicture.classic.lyrics")
 
@@ -368,6 +476,7 @@ struct BigPictureClassic: View {
         .padding(.top, Self.topSlotHeight + 8)
         .padding(.bottom, bottomClearance)
         .animation(allowMotion ? .easeInOut(duration: compactDuration) : nil, value: resting)
+        .animation(allowMotion ? .easeOut(duration: cardDuration) : nil, value: nextCardInset)
     }
 
     // MARK: - Artwork & Metadata
@@ -406,10 +515,11 @@ struct BigPictureClassic: View {
         let localTarget = (!isRemote ? playback.current : nil).map {
             PlayerTrackHelper.actionTarget($0, library: library, search: search)
         }
+        let favoriteKey: LocalizedStringKey = state.favorite ? "Quitar de favoritas" : "Añadir a favoritas"
 
         return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
+                Text(verbatim: track.title)
                     .appFont(.init(size: large ? 26 : 18, relativeTo: large ? .title : .headline, emphasis: .bold))
                     .foregroundStyle(playerColors.text)
                     .lineLimit(2)
@@ -417,11 +527,12 @@ struct BigPictureClassic: View {
 
                 if !track.artist.isEmpty {
                     if let artist = localTarget?.artistTarget {
+                        let artistLabel = PlayerText.format("Ir al artista %@", locale: locale, track.artist)
                         Button {
                             PlayerTrackHelper.openDetail(artist, onDismissPlayer: onClose)
                         } label: {
                             HStack(spacing: 3) {
-                                Text(track.artist)
+                                Text(verbatim: track.artist)
                                     .openfyFont(large ? .bodyLarge : .bodyMedium)
                                     .lineLimit(1)
                                 Image(systemName: "chevron.right")
@@ -432,9 +543,9 @@ struct BigPictureClassic: View {
                             .frame(minHeight: 28)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Ir al artista \(track.artist)")
+                        .accessibilityLabel(Text(verbatim: artistLabel))
                     } else {
-                        Text(track.artist)
+                        Text(verbatim: track.artist)
                             .openfyFont(large ? .bodyLarge : .bodyMedium)
                             .foregroundStyle(playerColors.text.opacity(0.78))
                             .lineLimit(1)
@@ -453,8 +564,8 @@ struct BigPictureClassic: View {
                     .contentShape(Circle())
             }
             .buttonStyle(OpenfyPressButtonStyle())
-            .help(state.favorite ? "Quitar de favoritas" : "Añadir a favoritas")
-            .accessibilityLabel(state.favorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            .help(favoriteKey)
+            .accessibilityLabel(favoriteKey)
             .accessibilityAddTraits(state.favorite ? .isSelected : [])
         }
     }
@@ -504,6 +615,12 @@ struct BigPictureClassic: View {
         return CGRect(x: x, y: y, width: side, height: side + 96)
     }
 
+    private func updateNextCardInset(_ inset: CGFloat) {
+        let rounded = (inset * 2).rounded() / 2
+        guard abs(rounded - nextCardInset) > 0.25 else { return }
+        nextCardInset = rounded
+    }
+
     private func updateLyricsLayout(animate: Bool) {
         let wire = lyricsStatusWire
         let next = ImmersiveLayout.bigPictureLyrics(
@@ -528,6 +645,7 @@ struct BigPictureClassic: View {
 // MARK: - Up Next Card Watcher (isolated playhead reader)
 
 /// Reads `PlaybackIntent.position` strictly for the 10-second Up Next card so `BigPictureClassic` never redraws on ticks.
+/// Notifies the parent only when the bottom clearance needed for the card changes.
 private struct BigPictureNextCardWatcher: View {
     let intent: PlaybackIntent
     let link: LinkModel
@@ -535,9 +653,11 @@ private struct BigPictureNextCardWatcher: View {
     @ObservedObject var mixSettings: MixSettings
     let viewport: CGSize
     let dockTop: CGFloat
+    let baseBottomClearance: CGFloat
     let resting: Bool
     let avoidRect: CGRect?
     let allowMotion: Bool
+    let onLyricsBottomInsetChange: (CGFloat) -> Void
 
     @Environment(\.openfyColors) private var colors
 
@@ -574,6 +694,12 @@ private struct BigPictureNextCardWatcher: View {
             idle: resting,
             avoid: avoidRect
         )
+        let requiredInset = BigPictureClassicLayout.lyricsBottomClearance(
+            viewportHeight: viewport.height,
+            baseBottomClearance: baseBottomClearance,
+            cardTopY: bounds.y,
+            cardVisible: shouldShow
+        )
         let cardDuration = Double(ImmersiveLayout.BigPicture.cardEnterMs) / 1000.0
 
         ZStack(alignment: .topLeading) {
@@ -593,8 +719,18 @@ private struct BigPictureNextCardWatcher: View {
             }
         }
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+        .allowsHitTesting(shouldShow)
         .animation(allowMotion ? .easeOut(duration: cardDuration) : nil, value: shouldShow)
         .animation(allowMotion ? .easeInOut(duration: cardDuration) : nil, value: resting)
+        .onAppear {
+            onLyricsBottomInsetChange(requiredInset)
+        }
+        .onChange(of: requiredInset) { _, inset in
+            onLyricsBottomInsetChange(inset)
+        }
+        .onDisappear {
+            onLyricsBottomInsetChange(0)
+        }
     }
 }
 
@@ -607,20 +743,29 @@ private struct BigPictureNextCardView: View {
     let onSelect: () -> Void
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
     private var countdownText: String {
         if isLoading || remainingSeconds == 0 {
-            return "Preparando reproducción…"
+            return PlayerText.localized("Preparando reproducción…", locale: locale)
         }
         if !isPlaying {
-            return "En pausa · \(remainingSeconds) s"
+            return PlayerText.format("En pausa · %lld s", locale: locale, remainingSeconds)
         }
-        return "Empieza en \(remainingSeconds) s"
+        return PlayerText.format("Empieza en %lld s", locale: locale, remainingSeconds)
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
         let artSide = min(107, max(54, 72 * scale))
+        let countdown = countdownText
+        let a11yLabel = PlayerText.format(
+            "A continuación: %@, %@. %@",
+            locale: locale,
+            track.title,
+            track.artistLine,
+            countdown
+        )
 
         Button(action: onSelect) {
             HStack(spacing: Theme.Spacing.sm) {
@@ -634,26 +779,26 @@ private struct BigPictureNextCardView: View {
                             .openfyFont(.labelSmall)
                             .fontWeight(.semibold)
                             .foregroundStyle(colors.accentText)
-                        Text("· \(countdownText)")
+                        Text(verbatim: "· \(countdown)")
                             .openfyFont(.labelSmall, monospacedDigits: true)
                             .foregroundStyle(colors.accentText.opacity(0.88))
                             .lineLimit(1)
                     }
 
-                    Text(track.title)
+                    Text(verbatim: track.title)
                         .appFont(.init(size: 16 * min(1.15, scale), relativeTo: .headline, emphasis: .bold))
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
 
                     HStack(spacing: 6) {
                         if !track.artistLine.isEmpty {
-                            Text(track.artistLine)
+                            Text(verbatim: track.artistLine)
                                 .openfyFont(.bodySmall)
                                 .foregroundStyle(colors.text.opacity(0.76))
                                 .lineLimit(1)
                         }
                         if let duration = track.duration, duration.isFinite, duration > 0 {
-                            Text("· \(Theme.TimeFormat.mmss(duration))")
+                            Text(verbatim: "· \(Theme.TimeFormat.mmss(duration))")
                                 .openfyFont(.labelSmall, monospacedDigits: true)
                                 .foregroundStyle(colors.text.opacity(0.62))
                         }
@@ -668,7 +813,7 @@ private struct BigPictureNextCardView: View {
             .contentShape(shape)
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .accessibilityLabel("A continuación: \(track.title), \(track.artistLine). \(countdownText)")
+        .accessibilityLabel(Text(verbatim: a11yLabel))
         .accessibilityHint("Haz clic para reproducir ahora")
         .accessibilityIdentifier("openfy.bigPicture.nextCard")
     }

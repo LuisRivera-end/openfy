@@ -1144,3 +1144,33 @@
 "Ir a Descargas" = "Go to Downloads";
 "Recientes:" = "Recent:";
 "Volver" = "Back";
+
+/* macOS: reproductor */
+"%@ (Vídeo)" = "%@ (Video)";
+"%@ (Vídeo) · %@" = "%@ (Video) · %@";
+"%@, posición %lld" = "%@, position %lld";
+"%lld min" = "%lld min";
+"A continuación: %@, %@. %@" = "Up next: %@, %@. %@";
+"AirPlay" = "AirPlay";
+"Aleatorio: %@" = "Shuffle: %@";
+"Cambiar estilo de Big Picture" = "Change Big Picture style";
+"Cargando cola…" = "Loading queue…";
+"Elegir escena" = "Choose scene";
+"Eliminar «%@»" = "Delete \"%@\"";
+"Eliminar de la biblioteca" = "Delete from library";
+"Empieza en %lld s" = "Starts in %lld s";
+"En pausa · %lld s" = "Paused · %lld s";
+"Esta Mac, %@" = "This Mac, %@";
+"Instrumental" = "Instrumental";
+"Ir al artista %@" = "Go to artist %@";
+"Mixup" = "Mixup";
+"No se pudieron consultar las letras. Reintenta cuando tengas conexión." = "Could not load lyrics. Try again when you're online.";
+"Opciones de la pista actual" = "Current track options";
+"Preparando reproducción…" = "Preparing playback…";
+"Reproduce esta canción en la siguiente vuelta" = "Play this song on the next round";
+"Reproduciendo desde" = "Playing from";
+"Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca." = "This imported song will be removed from your library and any playlists it appears in.";
+"Siguiente vuelta · %@" = "Next round · %@";
+"Temporizador cancelado" = "Sleep timer canceled";
+"Temporizador: %lld min" = "Sleep timer: %lld min";
+"Temporizador: al terminar la canción" = "Sleep timer: end of song";
