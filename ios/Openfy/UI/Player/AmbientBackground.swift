@@ -70,7 +70,7 @@ final class AmbientCover: Sendable {
                 guard !Task.isCancelled, let url = URL(string: key) else { return nil }
                 guard let (data, response) = try? await URLSession.shared.data(from: url),
                       let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let image = UIImage(data: data), let cgImage = image.cgImage else { continue }
+                      let image = PlatformImage(data: data), let cgImage = image.cgImage else { continue }
                 cache.insert(image, forKey: key)
                 return sample(cgImage)
             }
@@ -83,10 +83,10 @@ final class AmbientCover: Sendable {
         } else if source.hasPrefix("/") {
             file = URL(fileURLWithPath: source)
         } else {
-            file = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source)
+            file = PlatformArtwork.root.appendingPathComponent(source)
         }
         guard let file else { return nil }
-        let image = cache.image(forKey: "file:" + file.path) ?? UIImage(contentsOfFile: file.path)
+        let image = cache.image(forKey: "file:" + file.path) ?? PlatformImage(contentsOfFile: file.path)
         guard let cgImage = image?.cgImage else { return nil }
         return sample(cgImage)
     }
@@ -108,21 +108,21 @@ final class AmbientCover: Sendable {
     }
 }
 
-private struct AmbientSurface: UIViewRepresentable {
+private struct AmbientSurface: PlatformViewRepresentable {
     let cover: AmbientCover?
     let playing: Bool
     let active: Bool
     let lyrics: Bool
 
-    func makeUIView(context: Context) -> AmbientCanvas {
+    func makePlatformView(context: Context) -> AmbientCanvas {
         AmbientCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
     }
 
-    func updateUIView(_ view: AmbientCanvas, context: Context) {
+    func updatePlatformView(_ view: AmbientCanvas, context: Context) {
         view.update(cover: cover, animate: playing, active: active, lyrics: lyrics)
     }
 
-    static func dismantleUIView(_ view: AmbientCanvas, coordinator: ()) {
+    static func dismantlePlatformView(_ view: AmbientCanvas, coordinator: ()) {
         view.isPaused = true
     }
 }
@@ -147,8 +147,10 @@ private final class AmbientCanvas: MTKView {
         enableSetNeedsDisplay = true
         preferredFramesPerSecond = 30
         autoResizeDrawable = false
+        #if os(iOS)
         isUserInteractionEnabled = false
         isOpaque = false
+        #endif
         guard let device, let library = device.makeDefaultLibrary() else { return }
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "ambientVertex")
@@ -160,8 +162,14 @@ private final class AmbientCanvas: MTKView {
 
     required init(coder: NSCoder) { fatalError("AmbientCanvas is created programmatically") }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    #if os(macOS)
+    override func layout() { super.layout(); resizeCanvas() }
+    private func setNeedsDisplay() { needsDisplay = true }
+    #else
+    override func layoutSubviews() { super.layoutSubviews(); resizeCanvas() }
+    #endif
+
+    private func resizeCanvas() {
         // One pixel per point keeps soft edges without paying the full Retina cost.
         let target = CGSize(width: max(1, bounds.width.rounded()),
                             height: max(1, bounds.height.rounded()))
@@ -196,7 +204,11 @@ private final class AmbientCanvas: MTKView {
             current = makeTexture(next.pixels)
             elapsed = 0
             let rgb = next.fallbackRGB
+            #if os(macOS)
+            clearColor = MTLClearColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1)
+            #else
             backgroundColor = UIColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1)
+            #endif
         }
         let pause = !animate || current == nil || pipeline == nil
         let pauseChanged = pause != isPaused

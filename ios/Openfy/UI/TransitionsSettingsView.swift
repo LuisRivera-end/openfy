@@ -212,13 +212,17 @@ struct TransitionsSettingsView: View {
                     .foregroundStyle(colors.secondaryForeground)
             }
         }
+        #if os(macOS)
+        .listStyle(.inset)
+        #else
         .listStyle(.insetGrouped)
+        #endif
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Transiciones")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.large)
+        .platformTitleMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
     }
 

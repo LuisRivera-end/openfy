@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import WebKit
 
 /// Imperative bridge handle for sending host-to-player messages to the hosted `WKWebView`
@@ -31,6 +35,7 @@ final class RecapWebController: ObservableObject {
 
     func send(_ message: RecapHostToPlayerMessage) {
         guard isPlayerReady, webView != nil else {
+            if pendingMessages.count >= 64 { pendingMessages.removeFirst() }
             pendingMessages.append(message)
             return
         }
@@ -88,7 +93,7 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 }
 
 /// Hosts the bundled `recap-player` web engine inside a locked-down `WKWebView`.
-struct RecapWebView: UIViewRepresentable {
+struct RecapWebView: PlatformViewRepresentable {
     let controller: RecapWebController
     let safeAreaInsets: RecapSafeAreaInsets
     let isPaused: Bool
@@ -106,7 +111,7 @@ struct RecapWebView: UIViewRepresentable {
         )
     }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
         let userContentController = WKUserContentController()
         let weakHandler = WeakScriptMessageHandler(delegate: coordinator)
@@ -118,16 +123,19 @@ struct RecapWebView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
+        #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
+        #endif
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        let background = UIColor(red: 9.0 / 255.0, green: 9.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
         webView.navigationDelegate = coordinator
+        webView.allowsBackForwardNavigationGestures = false
+        #if os(iOS)
+        let background = UIColor(red: 9.0 / 255.0, green: 9.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
         webView.isOpaque = false
         webView.backgroundColor = background
-        webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
@@ -138,8 +146,9 @@ struct RecapWebView: UIViewRepresentable {
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.scrollView.backgroundColor = background
+        #endif
         #if DEBUG
-        if #available(iOS 16.4, *) {
+        if #available(iOS 16.4, macOS 13.3, *) {
             webView.isInspectable = true
         }
         #endif
@@ -152,7 +161,7 @@ struct RecapWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func updatePlatformView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onMessage = onMessage
         coordinator.onFailure = onFailure
@@ -180,7 +189,7 @@ struct RecapWebView: UIViewRepresentable {
         }
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantlePlatformView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.startup?.cancel()
         webView.stopLoading()
         webView.navigationDelegate = nil

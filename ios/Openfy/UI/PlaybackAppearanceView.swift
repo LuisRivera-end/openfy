@@ -36,11 +36,15 @@ struct PlaybackAppearanceView: View {
                 .accessibilityIdentifier("openfy.settings.ambientMotion")
 
                 Toggle(isOn: $animatedArtwork) {
-                    if #available(iOS 26.0, *) {
+                    #if os(macOS)
+                        toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                    #else
+                    if #available(iOS 26.0, macOS 26.0, *) {
                         toggleLabel("Portada animada", detail: "Descarga vídeos con Wi-Fi. En la pantalla de bloqueo, usa el movimiento ambiente si la portada es fija.")
                     } else {
                         toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
                     }
+                    #endif
                 }
                 .accessibilityIdentifier("openfy.settings.animatedArtwork")
 
@@ -72,7 +76,7 @@ struct PlaybackAppearanceView: View {
         .sheet(isPresented: $showStudio) { SceneStudioSettings() }
         .navigationTitle("Reproducción y apariencia")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .openfySheetMenu(
             isPresented: $showQueueMenu,

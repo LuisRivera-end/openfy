@@ -38,8 +38,18 @@ final class MusicVideoPlayer: ObservableObject {
     }
 
     func attach(_ stage: MusicVideoRenderer) {
+        stage.applyVolume(playback?.outputVolume ?? 1)
         renderer = stage
         expectsStage = true
+    }
+
+    func close() {
+        selection?.cancel()
+        for request in requests.values { request.cancel() }
+        requests.removeAll()
+        monitor.cancel()
+        renderer?.stop()
+        playback = nil
     }
 
     func detach(_ stage: MusicVideoRenderer) {
@@ -169,6 +179,11 @@ final class MusicVideoPlayer: ObservableObject {
 
     private func eligible(_ track: Track) -> Bool {
         track.source == "youtube" && track.videoType != "UGC" && ListeningEntryCodec.isValidYouTubeVideoId(track.videoId)
+    }
+
+    func preparedMatch(for track: Track) -> MusicVideoMatch? {
+        guard eligible(track), case .stream = access else { return nil }
+        return match(for: track)
     }
 
     private func match(for track: Track) -> MusicVideoMatch? {
@@ -342,6 +357,12 @@ final class MusicVideoRenderer: ObservableObject {
         layer.player = deck
     }
 
+    // Only the matching recording on the audio deck can be heard.
+    func applyVolume(_ value: Float) {
+        deck.volume = value
+        deck.isMuted = true
+    }
+
     private func clear() {
         deck.pause()
         deck.currentItem?.cancelPendingSeeks()
@@ -442,6 +463,7 @@ final class MusicVideoRenderer: ObservableObject {
                         let low = remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
                         low.item.preferredForwardBufferDuration = 2
                         let player = AVPlayer(playerItem: low.item)
+                        player.volume = deck.volume
                         player.isMuted = true
                         player.allowsExternalPlayback = false
                         player.preventsDisplaySleepDuringVideoPlayback = false
@@ -462,6 +484,7 @@ final class MusicVideoRenderer: ObservableObject {
                             alternate = nil
                             deck.replaceCurrentItem(with: nil)
                             deck = player
+                            applyVolume(playback.outputVolume)
                             layer.player = player
                             loader = low.loader
                             item = readyItem

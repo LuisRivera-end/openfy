@@ -1,12 +1,21 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import ImageIO
 
 /// Force decoding on the worker that loaded the bytes. Local album covers can
 /// be several thousand pixels wide even for a small scrolling song row.
 enum ArtworkDecoder {
-    static func image(_ data: Data, maxPixelSize: Int? = nil) -> UIImage? {
-        if let maxPixelSize, maxPixelSize > 0,
+    static func image(_ data: Data, maxPixelSize: Int? = nil) -> PlatformImage? {
+        #if os(macOS)
+        let limit: Int? = min(maxPixelSize ?? 2048, 4096)
+        #else
+        let limit = maxPixelSize
+        #endif
+        if let maxPixelSize = limit, maxPixelSize > 0,
            let source = CGImageSourceCreateWithData(data as CFData, nil),
            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -14,10 +23,14 @@ enum ArtworkDecoder {
                kCGImageSourceShouldCacheImmediately: true,
                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
            ] as CFDictionary) {
-            return UIImage(cgImage: thumbnail)
+            return PlatformImage(cgImage: thumbnail)
         }
-        guard let image = UIImage(data: data) else { return nil }
+        #if os(macOS)
+        return nil
+        #else
+        guard let image = PlatformImage(data: data) else { return nil }
         return image.preparingForDisplay() ?? image
+        #endif
     }
 }
 
@@ -25,25 +38,55 @@ enum ArtworkDecoder {
 final class ArtworkImageCache: @unchecked Sendable {
     static let shared = ArtworkImageCache()
 
-    private let cache: NSCache<NSString, UIImage> = {
-        let storage = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, PlatformImage> = {
+        let storage = NSCache<NSString, PlatformImage>()
         storage.countLimit = 240
+        #if os(macOS)
+        storage.totalCostLimit = 128 * 1024 * 1024
+        #else
         storage.totalCostLimit = 64 * 1024 * 1024
+        #endif
         return storage
     }()
 
-    private init() {}
+    #if os(macOS)
+    private var pressure: DispatchSourceMemoryPressure?
+    #endif
 
-    func image(forKey key: String) -> UIImage? {
+    private init() { startMonitoring() }
+
+    func startMonitoring() {
+        #if os(macOS)
+        guard pressure == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        source.setEventHandler { [weak self] in self?.cache.removeAllObjects() }
+        pressure = source
+        source.resume()
+        #endif
+    }
+
+    func close() {
+        #if os(macOS)
+        pressure?.cancel()
+        pressure = nil
+        #endif
+        cache.removeAllObjects()
+    }
+
+    func image(forKey key: String) -> PlatformImage? {
         cache.object(forKey: key as NSString)
     }
 
-    func insert(_ image: UIImage, forKey key: String) {
+    func insert(_ image: PlatformImage, forKey key: String) {
         let cost: Int
         if let cgImage = image.cgImage {
             cost = cgImage.bytesPerRow * cgImage.height
         } else {
+            #if os(macOS)
+            cost = Int(image.size.width * image.size.height * 4)
+            #else
             cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+            #endif
         }
         cache.setObject(image, forKey: key as NSString, cost: max(cost, 1))
     }
@@ -65,7 +108,7 @@ struct ArtworkView: View {
         case missing
     }
 
-    private static let filesRoot: URL? = try? LibraryDatabase.filesRoot()
+    private static let filesRoot: URL? = PlatformArtwork.root
 
     let source: String?
     let resolution: Resolution
@@ -77,7 +120,7 @@ struct ArtworkView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var loadedImage: UIImage?
+    @State private var loadedImage: PlatformImage?
     @State private var loadedKey: String?
     @State private var loadState: LoadState = .loading
     @State private var imageOpacity: Double = 1
@@ -150,7 +193,7 @@ struct ArtworkView: View {
     }
 
     /// Synchronously resolves cached artwork to avoid flashing a placeholder on tab switches.
-    private var displayedImage: UIImage? {
+    private var displayedImage: PlatformImage? {
         guard let key = cacheKey else { return nil }
         if let cached = ArtworkImageCache.shared.image(forKey: key) {
             return cached
@@ -195,7 +238,7 @@ struct ArtworkView: View {
     @ViewBuilder
     private var artworkContent: some View {
         if let image = displayedImage {
-            Image(uiImage: image)
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
                 .opacity(imageOpacity)
@@ -254,7 +297,7 @@ struct ArtworkView: View {
         }
         loadState = .loading
 
-        let fetched: UIImage?
+        let fetched: PlatformImage?
         if let primary = primaryURLString {
             var limit: Int?
             if case let .sized(points) = resolution { limit = max(1, Int((points * displayScale).rounded())) }
@@ -298,7 +341,7 @@ struct ArtworkView: View {
         }
     }
 
-    private func fetchRemoteImage(primary: String) async -> UIImage? {
+    private func fetchRemoteImage(primary: String) async -> PlatformImage? {
         if let image = await downloadImage(urlString: primary) {
             return image
         }
@@ -310,7 +353,7 @@ struct ArtworkView: View {
         return await downloadImage(urlString: fallback)
     }
 
-    private func downloadImage(urlString: String) async -> UIImage? {
+    private func downloadImage(urlString: String) async -> PlatformImage? {
         guard let url = URL(string: urlString) else { return nil }
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
@@ -318,8 +361,9 @@ struct ArtworkView: View {
                 return nil
             }
             guard !Task.isCancelled else { return nil }
+            let limit = localPixelLimit
             return await Task.detached(priority: .utility) {
-                ArtworkDecoder.image(data)
+                ArtworkDecoder.image(data, maxPixelSize: limit)
             }.value
         } catch {
             return nil

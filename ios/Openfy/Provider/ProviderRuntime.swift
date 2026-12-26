@@ -80,7 +80,7 @@ final class ProviderRuntime: @unchecked Sendable {
         self.callTimeout = callTimeout
         self.http = http
         self.decipher = decipher
-        thread.startAndWait()
+        thread.start()
     }
 
     deinit {
@@ -361,7 +361,8 @@ enum HostEncoding {
 /// A thread with its own run loop that owns every JavaScriptCore call.
 final class JSHostThread: Thread, @unchecked Sendable {
     private var runLoop: CFRunLoop?
-    private let ready = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var startup: [() -> Void] = []
 
     override init() {
         super.init()
@@ -370,21 +371,25 @@ final class JSHostThread: Thread, @unchecked Sendable {
         qualityOfService = .userInitiated
     }
 
-    func startAndWait() {
-        start()
-        ready.wait()
-    }
-
     override func main() {
-        runLoop = CFRunLoopGetCurrent()
         RunLoop.current.add(Port(), forMode: .default)
-        ready.signal()
+        lock.lock()
+        runLoop = CFRunLoopGetCurrent()
+        for block in startup { schedule(block) }
+        startup.removeAll()
+        lock.unlock()
         while !isCancelled {
             _ = autoreleasepool { RunLoop.current.run(mode: .default, before: .distantFuture) }
         }
     }
 
     func perform(_ block: @escaping () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        if runLoop == nil { startup.append(block) } else { schedule(block) }
+    }
+
+    private func schedule(_ block: @escaping () -> Void) {
         guard let runLoop else { return }
         CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) {
             autoreleasepool { block() }

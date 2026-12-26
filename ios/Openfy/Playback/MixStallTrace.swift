@@ -40,7 +40,7 @@ final class MixStallTrace: NSObject {
         entries = []
         redraws = [:]
         stopAt = max(host, CACurrentMediaTime()) + Self.maxSec
-        let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        guard let link = DisplayLink.make(target: self, selector: #selector(frame(_:))) else { return }
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -88,6 +88,10 @@ final class MixStallTrace: NSObject {
     private func add(_ name: String, _ start: Double, _ ms: Double) {
         guard entries.count < Self.maxEntries else { return }
         entries.append(Entry(name: name, atMs: (start - origin) * 1000, ms: ms))
+    }
+
+    func stop() {
+        if running { finish(reason: "stopped") }
     }
 
     private func finish(reason: String) {

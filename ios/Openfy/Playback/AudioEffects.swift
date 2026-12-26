@@ -25,7 +25,7 @@ final class AudioEffects {
                 """)
         }
         observation = pendingFile.removeDuplicates().start(
-            in: database.writer, scheduling: .immediate, onError: { _ in },
+            in: database.writer, scheduling: .async(onQueue: .main), onError: { _ in },
             onChange: { [weak self] file in
                 MainActor.assumeIsolated {
                     self?.scan?.cancel()
@@ -106,6 +106,18 @@ final class AudioEffects {
         decks.append(deck)
         if !track.isLocal { deck.measurement = streams[track.videoId] }
         update(deck)
+    }
+
+    func detach(_ item: AVPlayerItem?) {
+        guard let item else { return }
+        decks.removeAll { deck in
+            guard deck.item == nil || deck.item === item else { return false }
+            deck.preparation?.cancel()
+            deck.removal?.cancel()
+            deck.item?.audioMix = nil
+            deck.tap = nil
+            return true
+        }
     }
 
     func preparation(for item: AVPlayerItem) -> Task<Void, Never>? {

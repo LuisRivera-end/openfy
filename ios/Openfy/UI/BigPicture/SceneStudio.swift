@@ -2,7 +2,13 @@ import SwiftUI
 import WebKit
 
 enum SceneStudioContract {
+    #if os(macOS)
+    static let clockHz = 60
+    static let suffix = "-mac"
+    #else
     static let clockHz = 30
+    static let suffix = ""
+    #endif
     static let preferences = "openfy.sceneStudio.v1"
     static let shared = ["ready", "painted", "failed", "preferences"]
     static let stage = shared + ["tap", "activity", "menu", "escape", "toggle", "favorite", "seek"]
@@ -21,7 +27,7 @@ enum SceneStudioContract {
 }
 
 /// Only the scene and editor live in WebKit. The audio session, library and transport stay native.
-struct SceneStudio: UIViewRepresentable {
+struct SceneStudio: PlatformViewRepresentable {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -46,27 +52,31 @@ struct SceneStudio: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(context.coordinator, name: "scenes")
+        config.userContentController.add(WeakScriptHandler(context.coordinator), name: "scenes")
         let web = WKWebView(frame: .zero, configuration: config)
+        #if os(macOS)
+        web.setAccessibilityIdentifier(settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics")
+        #else
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.isOpaque = false
         web.backgroundColor = .clear
         web.accessibilityIdentifier = settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics"
+        #endif
         context.coordinator.start(web)
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
+    func updatePlatformView(_ web: WKWebView, context: Context) {
         context.coordinator.host = self
         context.coordinator.sync()
     }
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    static func dismantlePlatformView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
         web.navigationDelegate = nil
@@ -106,8 +116,9 @@ struct SceneStudio: UIViewRepresentable {
                 Task { @MainActor [weak self] in self?.fail() }
                 return
             }
-            address.fragment = host.settings ? "settings" : "stage"
-            web.loadFileURL(address.url!, allowingReadAccessTo: index.deletingLastPathComponent())
+            address.fragment = (host.settings ? "settings" : "stage") + SceneStudioContract.suffix
+            guard let url = address.url else { fail(); return }
+            web.loadFileURL(url, allowingReadAccessTo: index.deletingLastPathComponent())
             let deadline = host.startupTimeout
             timeout = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: deadline)
@@ -222,7 +233,7 @@ struct SceneStudio: UIViewRepresentable {
                     clock = Task { @MainActor [weak self] in
                         while !Task.isCancelled {
                             self?.tick()
-                            try? await Task.sleep(for: .milliseconds(1000 / SceneStudioContract.clockHz))
+                            try? await Task.sleep(for: .nanoseconds(1_000_000_000 / SceneStudioContract.clockHz))
                         }
                     }
                 }
@@ -263,13 +274,9 @@ struct SceneStudio: UIViewRepresentable {
             guard changed, let source = track?.artwork else { return }
             cover = Task { @MainActor [weak self] in
                 guard let image = await ScenesTintCache.shared.image(source: source), !Task.isCancelled else { return }
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                let size = CGSize(width: 128, height: 128)
-                let renderer = UIGraphicsImageRenderer(size: size, format: format)
-                let bytes = renderer.jpegData(withCompressionQuality: 0.88) { _ in
-                    UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
-                }
+                guard let bytes = await Task.detached(priority: .utility, operation: {
+                    PlatformArtwork.jpeg(image, side: 128, quality: 0.88)
+                }).value else { return }
                 guard let self, !Task.isCancelled, self.lastTrack?.track?.songId == id else { return }
                 let artwork = "data:image/jpeg;base64," + bytes.base64EncodedString()
                 self.artwork = artwork
@@ -296,7 +303,7 @@ struct SceneStudioSettings: View {
                 }
             }
             .navigationTitle("Escenas")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
             }

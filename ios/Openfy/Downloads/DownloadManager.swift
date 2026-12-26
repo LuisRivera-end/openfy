@@ -449,12 +449,16 @@ final class DownloadManager: ObservableObject {
     }
 
     func fileURL(forSongId id: String) -> URL? {
+        guard let url = readyURL(forSongId: id), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    /// Playback opens the asset asynchronously. Do not stat every entry on a queue change.
+    func readyURL(forSongId id: String) -> URL? {
         guard let record = library.downloads[id], record.downloadState == .ready,
               let videoId = Self.videoId(fromSongId: id)
         else { return nil }
-        let url = finalFileURL(forVideoId: videoId)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return url
+        return finalFileURL(forVideoId: videoId)
     }
 
     // MARK: - Queue execution

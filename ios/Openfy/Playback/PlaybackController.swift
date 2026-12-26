@@ -126,6 +126,13 @@ struct PlaybackSession: Codable, Equatable {
 
 struct PlaybackSessionStore {
     private static let writer = DispatchQueue(label: "app.openfy.queue-persistence", qos: .utility)
+    // Explicitly seeded queues (including screenshot fixtures) are already
+    // decoded. Cold launches read the persisted queue on the serial writer.
+    private final class Seed {
+        var session: PlaybackSession?
+    }
+    private let seed = Seed()
+    var initial: PlaybackSession? { seed.session }
     let defaults: UserDefaults
     let key: String
 
@@ -135,7 +142,17 @@ struct PlaybackSessionStore {
     }
 
     func load() -> PlaybackSession? {
-        guard let data = Self.writer.sync(execute: { defaults.data(forKey: key) }),
+        Self.writer.sync { readSession() }
+    }
+
+    func restore() async -> PlaybackSession? {
+        await withCheckedContinuation { continuation in
+            Self.writer.async { continuation.resume(returning: readSession()) }
+        }
+    }
+
+    private func readSession() -> PlaybackSession? {
+        guard let data = defaults.data(forKey: key),
               let session = try? JSONDecoder().decode(PlaybackSession.self, from: data),
               session.queue.indices.contains(session.index)
         else { return nil }
@@ -143,12 +160,13 @@ struct PlaybackSessionStore {
     }
 
     func save(_ session: PlaybackSession?) {
-        Self.writer.sync { write(session) }
+        enqueue(session)
     }
 
     /// Serialize large queues away from remote commands and scene transitions.
     /// The serial writer preserves order across rapid skips, clears and restores.
     func enqueue(_ session: PlaybackSession?) {
+        seed.session = session
         Self.writer.async { write(session) }
     }
 
@@ -173,10 +191,12 @@ final class PlaybackController: ObservableObject {
         case failed(String)
     }
 
+    private(set) var queueRevision = 0
     private(set) var queue: [Track] {
         get { clock.queue }
         set {
             MixStallTrace.shared.event("set.queue")
+            queueRevision &+= 1
             clock.queue = newValue
             currentChanged()
         }
@@ -186,6 +206,7 @@ final class PlaybackController: ObservableObject {
         set {
             guard clock.index != newValue else { return }
             MixStallTrace.shared.event("set.index")
+            queueRevision &+= 1
             clock.index = newValue
             currentChanged()
         }
@@ -230,7 +251,14 @@ final class PlaybackController: ObservableObject {
     // Only views that render transport state should refresh on pause or resume.
     private(set) var status: Status {
         get { clock.status }
-        set { if clock.status != newValue { clock.status = newValue } }
+        set {
+            guard clock.status != newValue else { return }
+            clock.status = newValue
+            #if os(macOS)
+            updateActivity()
+            nowPlaying.setPlaybackState(newValue)
+            #endif
+        }
     }
     private(set) var pauseRevision: UInt64 = 0
     /// Seconds into the current track.
@@ -248,6 +276,8 @@ final class PlaybackController: ObservableObject {
     private(set) var shuffleMode: ShuffleMode {
         get { clock.shuffleMode }
         set {
+            guard clock.shuffleMode != newValue else { return }
+            queueRevision &+= 1
             update(\.shuffleMode, newValue, "shuffleMode")
             queueChanges.send()
         }
@@ -259,6 +289,8 @@ final class PlaybackController: ObservableObject {
     private(set) var repeatMode: RepeatMode {
         get { clock.repeatMode }
         set {
+            guard clock.repeatMode != newValue else { return }
+            queueRevision &+= 1
             update(\.repeatMode, newValue, "repeatMode")
             queueChanges.send()
         }
@@ -412,9 +444,61 @@ final class PlaybackController: ObservableObject {
     /// Real length in seconds, by song, of those whose catalog gives none or twice as much.
     private var indexedLengths: [String: Double] = [:]
     private let analysisScheduler: MixAnalysisScheduler
-    private let audioSession = AudioSessionCoordinator()
+    private let audioSession = SystemAudioRoute()
+    @Published private(set) var volume: Float = 1
+    @Published private(set) var isMuted = false
+    var outputVolume: Float { isMuted ? 0 : volume }
+    private var gainA: Float = 1
+    private var gainB: Float = 1
+
+    func setVolume(_ value: Float) {
+        #if os(macOS)
+        guard value.isFinite else { return }
+        volume = min(1, max(0, value))
+        store.defaults.set(volume, forKey: "openfy.player.volume")
+        applyVolume()
+        #endif
+    }
+
+    func setMuted(_ muted: Bool) {
+        #if os(macOS)
+        isMuted = muted
+        store.defaults.set(muted, forKey: "openfy.player.muted")
+        applyVolume()
+        #endif
+    }
+
+    // Keep the mix envelope independent of the final fader, even at zero.
+    private func setGain(_ gain: Float, on deck: AVPlayer) {
+        if deck === deckA { gainA = gain } else { gainB = gain }
+        deck.volume = gain * outputVolume
+    }
+
+    private func applyVolume() {
+        deckA.volume = gainA * outputVolume
+        deckB.volume = gainB * outputVolume
+        musicVideo?.renderer?.applyVolume(outputVolume)
+    }
+
+    #if os(macOS)
+    private var activity: NSObjectProtocol?
+
+    private func updateActivity() {
+        if status == .playing {
+            if activity == nil {
+                activity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiatedAllowingIdleSystemSleep], reason: "Audio playback")
+            }
+        } else if let activity {
+            ProcessInfo.processInfo.endActivity(activity)
+            self.activity = nil
+        }
+    }
+    #endif
+
     private var recognitionRevision: UInt64 = 0
 
+    #if os(iOS)
     func pauseForRecognition() -> (() -> Void)? {
         guard isPlaying, let id = current?.songId else { return nil }
         pause()
@@ -428,6 +512,7 @@ final class PlaybackController: ObservableObject {
 
     func beginRecognition() throws { try audioSession.beginRecognition() }
     func endRecognition() { audioSession.endRecognition() }
+    #endif
     private let nowPlaying = NowPlaying()
     private let audioLog = Logger(subsystem: "app.openfy.ios", category: "Playback")
     private var requestedAt: Double?
@@ -535,37 +620,30 @@ final class PlaybackController: ObservableObject {
 
         deckA.automaticallyWaitsToMinimizeStalling = true
         deckB.automaticallyWaitsToMinimizeStalling = true
+        #if os(iOS)
         deckA.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         deckB.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        #endif
 
-        if let session = store.load() {
-            queueContext = session.queueContext
-            repeatMode = session.repeatMode ?? .off
-            queue = session.queue
-            index = session.index
-            let track = session.queue[session.index]
-            position = track.playbackPosition(session.position)
-            duration = track.playbackSeconds(itemSeconds: nil)
-            status = .paused
-            needsItem = true
-            if let savedKeys = session.queueEntryKeys, savedKeys.count == session.queue.count,
-               Set(savedKeys).count == savedKeys.count {
-                queueEntryKeys = savedKeys
-            } else {
-                queueEntryKeys = Self.makeEntryKeys(count: session.queue.count)
-            }
-            if let savedOriginal = session.originalOrder, savedOriginal.count == queueEntryKeys.count,
-               Set(savedOriginal) == Set(queueEntryKeys) {
-                originalOrder = savedOriginal
-            } else {
-                originalOrder = queueEntryKeys
-            }
-            manualKeys = Set(session.manualKeys ?? []).intersection(queueEntryKeys)
-            addedKeys = Set(session.addedKeys ?? []).intersection(queueEntryKeys)
-            origin = session.origin
-            if let savedShuffle = session.shuffleMode {
-                shuffleMode = savedShuffle
-                mixSettings.setShuffleMode(savedShuffle)
+        #if os(macOS)
+        if let stored = store.defaults.object(forKey: "openfy.player.volume") as? NSNumber, stored.floatValue.isFinite {
+            volume = min(1, max(0, stored.floatValue))
+        }
+        isMuted = store.defaults.bool(forKey: "openfy.player.muted")
+        applyVolume()
+        #endif
+
+        if let initial = store.initial {
+            restoreSession(initial)
+        } else {
+            let revision = queueRevision
+            restoreTask = Task { [weak self] in
+                let session = await store.restore()
+                guard let self, !Task.isCancelled else { return }
+                self.restoreTask = nil
+                guard let session, self.queueRevision == revision, self.queue.isEmpty else { return }
+                self.restoreSession(session)
+                self.refreshNowPlaying()
             }
         }
 
@@ -653,12 +731,286 @@ final class PlaybackController: ObservableObject {
         refreshNowPlaying()
     }
 
+    private var closed = false
+    private var restoreTask: Task<Void, Never>?
+
+    /// The app owns this controller, not a player window. Call only at shutdown.
+    func close() {
+        guard !closed else { return }
+        closed = true
+        restoreTask?.cancel()
+        cancelHandoff()
+        pause()
+        clearTimer()
+        shuffleTask?.cancel()
+        upcomingFileTask?.cancel()
+        analysisScheduler.cancelAll()
+        analysisScheduler.onAnalysisReady = nil
+        musicVideo?.close()
+        indexedOrigin?.stop()
+        indexedOrigin = nil
+        activeItemObservation?.invalidate()
+        standbyItemObservation?.invalidate()
+        controlObservationA?.invalidate()
+        controlObservationB?.invalidate()
+        cancellables.removeAll()
+        for token in [activeEndObserver, failedEndObserver, fadingOutEndObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(token)
+        }
+        activeEndObserver = nil
+        failedEndObserver = nil
+        fadingOutEndObserver = nil
+        if let timeObserverA { deckA.removeTimeObserver(timeObserverA); self.timeObserverA = nil }
+        if let timeObserverB { deckB.removeTimeObserver(timeObserverB); self.timeObserverB = nil }
+        clearDeck(deckA)
+        clearDeck(deckB)
+        audioSession.onEvent = nil
+        audioSession.deactivate()
+        nowPlaying.close()
+        MixStallTrace.shared.stop()
+    }
+
     deinit {
         sleepTask?.cancel()
         indexedOrigin?.stop()
         if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
         if let timeObserverA { deckA.removeTimeObserver(timeObserverA) }
         if let timeObserverB { deckB.removeTimeObserver(timeObserverB) }
+    }
+
+    // MARK: - Openfy Link
+
+    private struct PendingHandoff {
+        let token: UUID
+        let offer: PlaybackHandoff
+        let recording: Track
+        let item: AVPlayerItem
+        var ready = false
+    }
+
+    private var pendingHandoff: PendingHandoff?
+    private var offerToken: UUID?
+    private var inheritedMs: Int64 = 0
+    private var inheritedQualified = false
+
+    private func restoreSession(_ session: PlaybackSession) {
+        guard session.queue.indices.contains(session.index) else { return }
+        let keys: [String]
+        if let saved = session.queueEntryKeys, saved.count == session.queue.count, Set(saved).count == saved.count {
+            keys = saved
+        } else {
+            keys = Self.makeEntryKeys(count: session.queue.count)
+        }
+        queueEntryKeys = keys
+        if let saved = session.originalOrder, saved.count == keys.count, Set(saved) == Set(keys) {
+            originalOrder = saved
+        } else {
+            originalOrder = keys
+        }
+        manualKeys = Set(session.manualKeys ?? []).intersection(keys)
+        addedKeys = Set(session.addedKeys ?? []).intersection(keys)
+        origin = session.origin
+        queueContext = session.queueContext
+        repeatMode = session.repeatMode ?? .off
+        if let mode = session.shuffleMode { applyQueueMode(mode) }
+        roundCache = nil
+        queue = session.queue
+        index = session.index
+        let song = session.queue[session.index]
+        position = song.playbackPosition(session.position)
+        duration = song.playbackSeconds(itemSeconds: nil)
+        status = .paused
+        needsItem = true
+    }
+
+    private func sessionSnapshot(at seconds: Double) -> PlaybackSession {
+        PlaybackSession(queue: queue, index: index, position: seconds, shuffleMode: shuffleMode,
+                        queueEntryKeys: queueEntryKeys, originalOrder: originalOrder,
+                        repeatMode: repeatMode, queueContext: queueContext,
+                        manualKeys: manualKeys.isEmpty ? nil : manualKeys.sorted(), origin: origin,
+                        addedKeys: addedKeys.isEmpty ? nil : addedKeys.sorted())
+    }
+
+    private func sampleCurrentTime() {
+        guard status == .playing, !needsItem, let track = audibleTrack else { return }
+        let now = activeDeck.currentTime().seconds
+        if now.isFinite { position = track.playbackPosition(now) }
+    }
+
+    func handoffSnapshot() -> PlaybackHandoff {
+        // A crossfade promotes the incoming deck before publishing its position.
+        sampleCurrentTime()
+        sampleListening(forceFlush: false)
+        let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+        var session = sessionSnapshot(at: position)
+        session.queue = queue.map { $0.handoffTrack(hash: $0.isLocal ? library?.songsById[$0.songId]?.hash : nil) }
+        return PlaybackHandoff(id: UUID(), session: session, playing: isPlaying, sampledAtMs: stamp,
+                               videoMode: musicVideo?.isEnabled == true,
+                               sleepEndsAtMs: sleepTimerEnd.map { Int64($0.timeIntervalSince1970 * 1000) },
+                               sleepAtTrackEnd: sleepAtTrackEnd, carriedMs: inheritedMs + listeningClock.listenedMs,
+                               carriedQualified: inheritedQualified || listeningClock.qualified)
+    }
+
+    // The Link driver supplies local files that are still being transferred.
+    // Only a locally resolved URL can be opened, never a path from the offer.
+    var handoffFile: ((String) -> URL?)?
+
+    func prepareHandoff(_ handoff: PlaybackHandoff) async throws {
+        cancelHandoff()
+        guard !closed, handoff.isValid else { throw URLError(.cannotDecodeContentData) }
+        let token = UUID()
+        offerToken = token
+        var offer = handoff
+        var byHash: [String: SongRecord] = [:]
+        if handoff.session.queue.contains(where: \.isLocal), let library {
+            for record in library.songs where record.isLocal {
+                if let hash = record.hash { byHash["portable:" + hash.lowercased()] = record }
+            }
+        }
+        offer.session.queue = handoff.session.queue.map { track in
+            if track.isLocal, let local = byHash[track.songId] { return local.track ?? track.handoffTrack() }
+            return track.handoffTrack()
+        }
+        let song = offer.session.queue[offer.session.index]
+        do {
+            if offer.videoMode { await musicVideo?.resolve(song) }
+            try Task.checkCancellation()
+            guard offerToken == token else { throw CancellationError() }
+            let match = offer.videoMode ? musicVideo?.preparedMatch(for: song) : nil
+            let recording = song.counterpartRecording(match) ?? song
+            guard (recording.isLocal || ListeningEntryCodec.isValidYouTubeVideoId(recording.videoId)),
+                  let asset = makeAsset(for: recording) else { throw URLError(.resourceUnavailable) }
+            // Reserve the existing spare deck. Never take the live item away
+            // from the destination just because another peer made an offer.
+            cancelTransitionAndPreload()
+            offerToken = token
+            let deck = standbyDeck
+            let item = makeItem(asset: asset, track: recording, buffer: 4)
+            pendingHandoff = PendingHandoff(token: token, offer: offer, recording: recording, item: item)
+            setGain(0, on: deck)
+            deck.replaceCurrentItem(with: item)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+            await AudioEffects.shared.preparation(for: item)?.value
+            while item.status != .readyToPlay || deck.status != .readyToPlay {
+                try Task.checkCancellation()
+                guard pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
+                guard item.status != .failed, deck.status != .failed else { throw URLError(.cannotDecodeRawData) }
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
+            let cue = CMTime(seconds: recording.playbackPosition(offer.session.position), preferredTimescale: 600)
+            guard await deck.seek(to: cue, toleranceBefore: .zero, toleranceAfter: .zero),
+                  !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item,
+                  deck.rate == 0, await deck.preroll(atRate: 1),
+                  !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item else {
+                throw URLError(.cannotLoadFromNetwork)
+            }
+            pendingHandoff?.ready = true
+        } catch {
+            if offerToken == token { cancelHandoff() }
+            throw error
+        }
+    }
+
+    func commitHandoff(position seconds: Double, playing: Bool) async throws {
+        guard let pending = pendingHandoff, pending.ready else { throw URLError(.resourceUnavailable) }
+        let offer = pending.offer
+        let deck = standbyDeck
+        let item = pending.item
+        let token = pending.token
+        var committed = false
+        defer { if !committed, offerToken == token { cancelHandoff() } }
+        guard seconds.isFinite, (0...86_400).contains(seconds), deck.currentItem === item else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        pendingHandoff?.ready = false
+        let target = pending.recording.playbackPosition(seconds)
+        let started = Self.hostSeconds
+        let cue = CMTime(seconds: target, preferredTimescale: 600)
+        guard await deck.seek(to: cue, toleranceBefore: .zero, toleranceAfter: .zero),
+              !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
+        let end = offer.sleepEndsAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        let expired = end.map { $0 <= Date() } ?? false
+        let shouldPlay = playing && !expired
+        if shouldPlay {
+            audioSession.activate()
+            // Correct only local preparation latency. Link already applied the clock offset.
+            deck.automaticallyWaitsToMinimizeStalling = false
+            let adjusted = pending.recording.playbackPosition(target + Self.hostSeconds - started)
+            deck.setRate(1, time: CMTime(seconds: adjusted, preferredTimescale: 600),
+                         atHostTime: CMClockGetTime(CMClockGetHostTimeClock()))
+            while deck.timeControlStatus != .playing {
+                try Task.checkCancellation()
+                guard pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
+                guard Self.hostSeconds - started < 4, item.status != .failed else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        guard !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item,
+              item.status == .readyToPlay else { throw CancellationError() }
+        pendingHandoff = nil
+        offerToken = nil
+        restoreTask?.cancel()
+        restoreTask = nil
+        sampleCurrentTime()
+        flushListening()
+        clearTimer()
+        cancelRecovery()
+        playTask?.cancel()
+        shuffleTask?.cancel()
+        waitingForVideo = false
+        if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
+        failedEndObserver = nil
+        activeItemObservation?.invalidate()
+        clearDeck(activeDeck)
+        indexedOrigin?.stop()
+        indexedOrigin = nil
+        standbyDeck = activeDeck
+        activeDeck = deck
+        deck.automaticallyWaitsToMinimizeStalling = true
+        queueRecovery.newQueue()
+        restoreSession(offer.session)
+        let song = offer.session.queue[offer.session.index]
+        musicVideo?.startQueue(videoMode: offer.videoMode)
+        _ = musicVideo?.select(song)
+        counterpart = pending.recording == song ? nil : pending.recording
+        needsItem = false
+        let time = deck.currentTime().seconds
+        position = shouldPlay && time.isFinite ? pending.recording.playbackPosition(time) : target
+        duration = playbackSeconds(for: pending.recording, item: item)
+        observeActiveItem(item, track: pending.recording)
+        resetListening(for: song, carriedMs: offer.carriedMs, carriedQualified: offer.carriedQualified)
+        if !expired, let end {
+            sleepTimerEnd = end
+            sleepTask = SleepTimer.schedule(until: end) { [weak self] in self?.fadeToSleep() }
+        }
+        sleepAtTrackEnd = offer.sleepAtTrackEnd
+        setGain(1, on: deck)
+        status = shouldPlay ? .playing : .paused
+        sampleListening(forceFlush: false)
+        refreshQueue()
+        committed = true
+    }
+
+    func cancelHandoff() {
+        offerToken = nil
+        guard let pending = pendingHandoff else { return }
+        pendingHandoff = nil
+        if standbyDeck.currentItem === pending.item {
+            pending.item.cancelPendingSeeks()
+            clearDeck(standbyDeck)
+        }
+    }
+
+    func releaseForHandoff() {
+        sampleCurrentTime()
+        pause()
+        clearTimer()
+        activeSession = nil
+        listeningClock.reset()
+        inheritedMs = 0
+        inheritedQualified = false
     }
 
     // MARK: - Commands
@@ -852,7 +1204,7 @@ final class PlaybackController: ObservableObject {
     private func clearTimer() {
         sleepTask?.cancel()
         sleepTask = nil
-        if isFadingToSleep { activeDeck.volume = 1 }
+        if isFadingToSleep { setGain(1, on: activeDeck) }
         isFadingToSleep = false
         sleepTimerEnd = nil
         sleepAtTrackEnd = false
@@ -866,7 +1218,7 @@ final class PlaybackController: ObservableObject {
             for step in 1...SleepTimer.fadeSteps {
                 do { try await Task.sleep(for: SleepTimer.fadeDuration / SleepTimer.fadeSteps) } catch { return }
                 guard let self, !Task.isCancelled else { return }
-                self.activeDeck.volume = 1 - Float(step) / Float(SleepTimer.fadeSteps)
+                self.setGain(1 - Float(step) / Float(SleepTimer.fadeSteps), on: activeDeck)
             }
             self?.pause()
             self?.cancelSleepTimer()
@@ -1005,7 +1357,7 @@ final class PlaybackController: ObservableObject {
         waitingForVideo = false
         playTask?.cancel()
         cancelRecovery()
-        captureVideoPosition()
+        sampleCurrentTime()
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false
         cancelTransitionAndPreload()
@@ -1172,13 +1524,9 @@ final class PlaybackController: ObservableObject {
 
     private func localAudioURL(for track: Track) -> URL? {
         if track.isLocal {
-            let localURL = library?.song(id: track.songId).flatMap { library?.localFileURL(for: $0) }
-            if let localURL, FileManager.default.fileExists(atPath: localURL.path) {
-                return localURL
-            }
-            return nil
+            return library?.songsById[track.songId].flatMap { library?.localFileURL(for: $0) }
         }
-        return downloads?.fileURL(forSongId: track.songId)
+        return downloads?.readyURL(forSongId: track.songId)
     }
 
     // Warm only the following file. No extra player, playback, or network stream.
@@ -1200,6 +1548,11 @@ final class PlaybackController: ObservableObject {
         // Recheck the download before using the warmed asset. It may have been deleted.
         if let url = localAudioURL(for: track) {
             if let upcomingFile, upcomingFile.url == url { return upcomingFile }
+            return AVURLAsset(url: url)
+        }
+        if track.isLocal, track.songId.hasPrefix("portable:") {
+            let hash = String(track.songId.dropFirst("portable:".count))
+            guard hash.utf8.count == 64, hash.allSatisfy(\.isHexDigit), let url = handoffFile?(hash) else { return nil }
             return AVURLAsset(url: url)
         }
         guard !track.isLocal, !track.videoId.isEmpty else { return nil }
@@ -1323,6 +1676,7 @@ final class PlaybackController: ObservableObject {
         }
 
         guard let asset = makeAsset(for: track) else {
+            AudioEffects.shared.detach(activeDeck.currentItem)
             activeDeck.replaceCurrentItem(with: nil)
             fail(track, reason: track.isLocal ? .unavailable : .unknown)
             save(force: true)
@@ -1333,6 +1687,7 @@ final class PlaybackController: ObservableObject {
             // Resolve off the UI thread. A pause or new selection cancels the pending item.
             needsItem = true
             activeItemObservation = nil
+            AudioEffects.shared.detach(activeDeck.currentItem)
             activeDeck.replaceCurrentItem(with: nil)
             status = .loading
             audioSession.activate()
@@ -1371,7 +1726,7 @@ final class PlaybackController: ObservableObject {
         needsItem = false
         audioLog.info("Installing audio, local=\(asset.url.isFileURL), prepared=\(asset === self.upcomingFile)")
         let item = makeItem(asset: asset, track: track, buffer: waitingForVideo ? 4 : 30)
-        activeDeck.volume = 1.0
+        setGain(1.0, on: activeDeck)
         activeDeck.defaultRate = 1.0
 
         if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
@@ -1418,6 +1773,7 @@ final class PlaybackController: ObservableObject {
         }
 
         activeDeck.automaticallyWaitsToMinimizeStalling = true
+        AudioEffects.shared.detach(activeDeck.currentItem)
         activeDeck.replaceCurrentItem(with: item)
         if position > 0 {
             activeDeck.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -1444,7 +1800,7 @@ final class PlaybackController: ObservableObject {
             let timing = MixTransitionEvaluator.startTiming(plan: plan, position: end.isFinite ? end : position)
             if started == nil {
                 AudioEffects.shared.setBass(nil, on: standbyDeck.currentItem)
-                standbyDeck.volume = 1
+                setGain(1, on: standbyDeck)
                 standbyDeck.setRate(Float(plan.initialPlaybackRate),
                                     time: CMTime(seconds: plan.kind == .none ? plan.incomingStartSec : timing.offset,
                                                  preferredTimescale: 1_000_000),
@@ -1494,7 +1850,7 @@ final class PlaybackController: ObservableObject {
         let denial = online ? loader.accessFailure(for: track.videoId) : nil
         let notice = online ? recoveryDecision(for: track, wasPlaying: wasPlaying) : nil
         recoveryNotice = notice
-        DiagnosticsLog.warn("Playback", "Failed id=\(track.songId) online=\(online) "
+        DiagnosticsLog.warn("Playback", "Failed online=\(online) "
             + "kind=\(loader.failureKind(for: track.videoId)?.rawValue ?? "none") action=\(notice?.action.rawValue ?? "none")")
         status = .failed(notice?.message ?? Alerts.text("play", reason ?? failureReason(for: track, denial: denial, online: online)))
         refreshNowPlaying()
@@ -1632,7 +1988,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func transitionInput(_ songId: String) -> TransitionTrackInput {
-        guard let record = library?.song(id: songId) else { return .init() }
+        guard let record = library?.songsById[songId], record.metadata.utf8.count <= 65_536 else { return .init() }
         var input = (try? JSONDecoder().decode(TransitionTrackInput.self, from: Data(record.metadata.utf8)))
             ?? TransitionTrackInput()
         input.albumId = record.albumId ?? input.albumId
@@ -1640,7 +1996,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func monitorTransition() {
-        guard musicVideo?.isEnabled != true else { return }
+        guard !closed, pendingHandoff == nil, musicVideo?.isEnabled != true else { return }
         if let scheduledStart {
             if !canStartStandby(after: scheduledStart.host - Self.hostSeconds) { cancelPreloadOnly() }
             return
@@ -1729,7 +2085,7 @@ final class PlaybackController: ObservableObject {
 
         standbyDeck.pause()
         standbyDeck.automaticallyWaitsToMinimizeStalling = false
-        standbyDeck.volume = 0
+        setGain(0, on: standbyDeck)
         configureStandbyEffects(plan, item: item)
 
         standbyItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -1804,7 +2160,7 @@ final class PlaybackController: ObservableObject {
         if timing.duration == 0 { AudioEffects.shared.setBass(nil, on: standbyDeck.currentItem) }
         let trace = MixStallTrace.shared
         if timing.duration > 0 { trace.start(host: start) }
-        standbyDeck.volume = timing.duration == 0 ? 1 : 0
+        setGain(timing.duration == 0 ? 1 : 0, on: standbyDeck)
         trace.measure("schedule.setRate") {
             standbyDeck.setRate(Float(plan.initialPlaybackRate),
                                 time: CMTime(seconds: timing.offset, preferredTimescale: 1_000_000),
@@ -1842,8 +2198,8 @@ final class PlaybackController: ObservableObject {
         let outgoingDeck = activeDeck
         let incomingDeck = standbyDeck
         if effectiveDurationSec == 0 {
-            outgoingDeck.volume = 0
-            incomingDeck.volume = 1
+            setGain(0, on: outgoingDeck)
+            setGain(1, on: incomingDeck)
         }
         let finalPosition = trace.measure("begin.outTime") { outgoingDeck.currentTime().seconds }
         if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
@@ -1959,7 +2315,7 @@ final class PlaybackController: ObservableObject {
     /// Opens the current song at normal speed on the idle deck once the overlap has finished.
     /// If it cannot be aligned the song keeps its tempo: a small difference beats an audible gap.
     private func startTempoHandoffIfDue() {
-        guard let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
+        guard pendingHandoff == nil, let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
               scheduledStart == nil, status == .playing, activeDeck.timeControlStatus == .playing,
               Self.hostSeconds >= pending.dueHost, let track = audibleTrack else { return }
         guard activeDeck.rate != 1 else {
@@ -1972,7 +2328,7 @@ final class PlaybackController: ObservableObject {
         let item = makeItem(asset: asset, track: track, buffer: 20)
         new.pause()
         new.automaticallyWaitsToMinimizeStalling = false
-        new.volume = 0
+        setGain(0, on: new)
         new.defaultRate = 1
         new.replaceCurrentItem(with: item)
         tempoTask = Task { @MainActor [weak self] in
@@ -1997,7 +2353,7 @@ final class PlaybackController: ObservableObject {
             new.automaticallyWaitsToMinimizeStalling = true
             self.observeActiveItem(item, track: track)
             self.refreshNowPlaying()
-            await TempoHandoff.fade(from: old, to: new)
+            await TempoHandoff.fade(from: old, to: new) { [weak self] deck, gain in self?.setGain(gain, on: deck) }
             guard !Task.isCancelled else { return }
             self.isTempoFading = false
             self.tempoTask = nil
@@ -2012,7 +2368,7 @@ final class PlaybackController: ObservableObject {
         guard let tempoTask else { return }
         tempoTask.cancel()
         self.tempoTask = nil
-        if isTempoFading { activeDeck.volume = 1 }
+        if isTempoFading { setGain(1, on: activeDeck) }
         isTempoFading = false
     }
 
@@ -2037,8 +2393,8 @@ final class PlaybackController: ObservableObject {
             durationSec: transition.effectiveDurationSec,
             plan: transition.plan
         )
-        transition.outgoingDeck.volume = frame.outgoingVolume
-        transition.incomingDeck.volume = frame.incomingVolume
+        setGain(frame.outgoingVolume, on: transition.outgoingDeck)
+        setGain(frame.incomingVolume, on: transition.incomingDeck)
         if transition.plan.bassSwap, AudioEffects.shared.supportsBassSwap(transition.outgoingDeck.currentItem),
            AudioEffects.shared.supportsBassSwap(transition.incomingDeck.currentItem) {
             let gains = MixTransitionEvaluator.bassGains(progress: frame.progress)
@@ -2066,7 +2422,7 @@ final class PlaybackController: ObservableObject {
 
         if let transition = activeTransition {
             clearDeck(transition.outgoingDeck)
-            trace.measure("complete.volume") { transition.incomingDeck.volume = 1.0 }
+            trace.measure("complete.volume") { setGain(1.0, on: transition.incomingDeck) }
             trace.measure("complete.bass") {
                 AudioEffects.shared.setBass(nil, on: transition.incomingDeck.currentItem)
             }
@@ -2080,6 +2436,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelPreloadOnly() {
+        cancelHandoff()
         cancelTempoHandoff()
         preparationTask?.cancel()
         preparationTask = nil
@@ -2116,15 +2473,16 @@ final class PlaybackController: ObservableObject {
         let trace = MixStallTrace.shared
         trace.measure("clear.prerolls") { deck.cancelPendingPrerolls() }
         trace.measure("clear.pause") { deck.pause() }
+        AudioEffects.shared.detach(deck.currentItem)
         trace.measure("clear.replaceItem") { deck.replaceCurrentItem(with: nil) }
-        deck.volume = 1.0
+        setGain(1.0, on: deck)
         deck.defaultRate = 1.0
     }
 
     // MARK: - Observers
 
     private func apply(_ control: AVPlayer.TimeControlStatus, from deck: AVPlayer) {
-        guard deck === activeDeck, deck.timeControlStatus == control, current != nil, !status.isFailure, !needsItem else { return }
+        guard !closed, deck === activeDeck, deck.timeControlStatus == control, current != nil, !status.isFailure, !needsItem else { return }
         if control == .waitingToPlayAtSpecifiedRate && scheduledStart != nil {
             cancelPreloadOnly()
         }
@@ -2160,7 +2518,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func tick(_ time: CMTime, from deck: AVPlayer) {
-        guard deck === activeDeck, !needsItem, let item = deck.currentItem, let track = audibleTrack else { return }
+        guard !closed, deck === activeDeck, !needsItem, let item = deck.currentItem, let track = audibleTrack else { return }
         // A queued zero or a sample from a cancelled seek must not overwrite the
         // paused position mapped by switchRecording or selected by the user.
         if musicVideo?.clipID != nil, status == .paused { return }
@@ -2180,7 +2538,7 @@ final class PlaybackController: ObservableObject {
         trace.measure("tick.save") { save(force: false) }
     }
 
-    private func handle(_ event: AudioSessionCoordinator.Event) {
+    private func handle(_ event: AudioRouteEvent) {
         audioLog.info("Audio session event: \(String(describing: event), privacy: .public)")
         switch event {
         case .interruptionBegan:
@@ -2223,9 +2581,10 @@ final class PlaybackController: ObservableObject {
         var dirty = false
     }
 
-    private func resetListening(for track: Track) {
-        listeningClock = ListeningClock()
-        listeningClock.reset()
+    private func resetListening(for track: Track, carriedMs: Int64 = 0, carriedQualified: Bool = false) {
+        inheritedMs = carriedMs
+        inheritedQualified = carriedQualified
+        listeningClock.reset(carriedMs: carriedMs, carriedQualified: carriedQualified)
         pendingListening.removeAll()
         pendingCounted = false
         lastSampleMonotonicMs = 0
@@ -2238,7 +2597,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func makeSession(for track: Track, library: LibraryRepository) -> ActiveListeningSession {
-        let song = library.song(id: track.songId)
+        let song = library.songsById[track.songId]
         let initialDurationMs = Self.validDurationMs(from: track.duration)
             ?? song.flatMap { Self.validDurationMs($0.duration) }
         let entry = ListeningEntryCodec.trackEntry(for: track, song: song, durationOverrideMs: initialDurationMs)
@@ -2264,6 +2623,8 @@ final class PlaybackController: ObservableObject {
     private func sampleListening(forceFlush: Bool) {
         guard let library, let track = current else { return }
         if activeSession?.songId != track.songId {
+            inheritedMs = 0
+            inheritedQualified = false
             if activeSession != nil {
                 flushListening(at: Date(), monotonicMs: Self.monotonicMs())
             }
@@ -2391,6 +2752,7 @@ final class PlaybackController: ObservableObject {
 
     private static func validDurationMs(from seconds: Double?) -> Int64? {
         guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+        guard seconds <= 86_400 else { return nil }
         let ms = Int64((seconds * 1000.0).rounded())
         return validDurationMs(ms)
     }
@@ -2408,32 +2770,20 @@ final class PlaybackController: ObservableObject {
 
     /// Saves at most every 10 s while playing, immediately on structural changes.
     func save(force: Bool) {
+        guard restoreTask == nil || !queue.isEmpty else { return }
         let now = Date()
         guard force || now.timeIntervalSince(lastSaved) >= 10 else { return }
         lastSaved = now
-        store.enqueue(
-            queue.isEmpty
-                ? nil
-                : PlaybackSession(
-                    queue: queue,
-                    index: index,
-                    position: songPosition,
-                    shuffleMode: shuffleMode,
-                    queueEntryKeys: queueEntryKeys,
-                    originalOrder: originalOrder,
-                    repeatMode: repeatMode,
-                    queueContext: queueContext,
-                    manualKeys: manualKeys.isEmpty ? nil : Array(manualKeys),
-                    origin: origin,
-                    addedKeys: addedKeys.isEmpty ? nil : Array(addedKeys)
-                )
-        )
+        store.enqueue(queue.isEmpty ? nil : sessionSnapshot(at: songPosition))
     }
 
     private func refreshNowPlaying() {
         nowPlaying.updateModes(shuffle: shuffleMode, repeatMode: repeatMode)
         nowPlaying.update(track: current, position: position, duration: duration, playing: status == .playing,
                           hasNext: hasNext, hasPrevious: hasPrevious)
+        #if os(macOS)
+        nowPlaying.setPlaybackState(status)
+        #endif
     }
 }
 
@@ -2511,7 +2861,7 @@ enum ListeningEntryCodec {
             if let songDuration = song?.duration, (1...86_400_000).contains(songDuration) {
                 return songDuration
             }
-            if let trackDuration = track.duration, trackDuration.isFinite, trackDuration > 0 {
+            if let trackDuration = track.duration, trackDuration.isFinite, trackDuration > 0, trackDuration <= 86_400 {
                 let ms = Int64((trackDuration * 1000.0).rounded())
                 if (1...86_400_000).contains(ms) { return ms }
             }
@@ -2686,7 +3036,7 @@ enum ListeningEntryCodec {
     }
 
     private static func parseJsonObject(_ raw: String?) -> [String: Any]? {
-        guard let raw,
+        guard let raw, raw.utf8.count <= 65_536,
               let data = raw.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }

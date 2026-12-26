@@ -114,11 +114,13 @@ struct SpotifyImportView: View {
         .background(OpenfyScreenBackground())
         .navigationTitle("Importar desde Spotify")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
+        #if os(iOS)
         .toolbarBackground(
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
             for: .navigationBar
         )
+        #endif
         .task {
             await importer.restoreIfNeeded()
         }

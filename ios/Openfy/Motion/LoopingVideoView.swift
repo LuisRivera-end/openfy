@@ -69,38 +69,53 @@ struct MotionArtworkOverlay: View {
     }
 }
 
-private struct LoopingVideoView: UIViewRepresentable {
+private struct LoopingVideoView: PlatformViewRepresentable {
     let url: URL
     let playing: Bool
 
-    func makeUIView(context: Context) -> MotionLayerView {
+    func makePlatformView(context: Context) -> MotionLayerView {
         let view = MotionLayerView()
         view.prepare(url)
         return view
     }
 
-    func updateUIView(_ view: MotionLayerView, context: Context) {
+    func updatePlatformView(_ view: MotionLayerView, context: Context) {
         view.playing = playing
     }
 
-    static func dismantleUIView(_ view: MotionLayerView, coordinator: ()) {
+    static func dismantlePlatformView(_ view: MotionLayerView, coordinator: ()) {
         view.stop()
     }
 }
 
-private final class MotionLayerView: UIView {
+private final class MotionLayerView: PlatformView {
+    #if os(macOS)
+    private let video = AVPlayerLayer()
+    private var alpha: CGFloat {
+        get { alphaValue }
+        set { alphaValue = newValue }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncPlayback()
+    }
+    #else
     override class var layerClass: AnyClass { AVPlayerLayer.self }
-    private var video: AVPlayerLayer { layer as! AVPlayerLayer }
+    private var video: AVPlayerLayer { (layer as? AVPlayerLayer) ?? AVPlayerLayer() }
+    #endif
     private let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
     private var observation: NSKeyValueObservation?
     private var preparation: Task<Void, Never>?
     var playing = false { didSet { syncPlayback() } }
 
+    #if os(iOS)
     override func didMoveToWindow() {
         super.didMoveToWindow()
         syncPlayback()
     }
+    #endif
 
     private func syncPlayback() {
         if window != nil && playing && looper != nil { player.play() } else { player.pause() }
@@ -108,13 +123,20 @@ private final class MotionLayerView: UIView {
 
     func prepare(_ url: URL) {
         alpha = 0
+        #if os(macOS)
+        layer = video
+        wantsLayer = true
+        #else
         isOpaque = false
         isUserInteractionEnabled = false
+        #endif
         video.videoGravity = .resizeAspectFill
         player.isMuted = true
         player.volume = 0
         player.allowsExternalPlayback = false
+        #if os(iOS)
         player.audiovisualBackgroundPlaybackPolicy = .pauses
+        #endif
         preparation = Task { [weak self] in
             let asset = AVURLAsset(url: url)
             do {

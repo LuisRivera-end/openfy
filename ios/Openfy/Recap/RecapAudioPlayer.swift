@@ -475,11 +475,13 @@ final class RecapAudioPlayer {
     }
 
     private func activateAudioSession() {
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
-        } catch {
+        }
+        #endif catch {
             // Preview audio still attempts foreground playback even if session configuration fails.
         }
     }

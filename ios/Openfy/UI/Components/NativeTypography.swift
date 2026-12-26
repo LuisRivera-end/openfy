@@ -1,4 +1,25 @@
 import SwiftUI
+#if os(macOS)
+struct NavigationTitleFont: View {
+    var body: some View { EmptyView() }
+}
+
+struct FontAwareSegments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let values: [Value]
+    let title: (Value) -> String
+
+    var body: some View {
+        Picker("", selection: $selection) {
+            ForEach(values, id: \.self) { value in
+                Text(LocalizedStringKey(title(value))).tag(value)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+}
+#else
 import UIKit
 
 /// Keep the system navigation bar's large-to-inline transition. Apply fonts to
@@ -82,3 +103,4 @@ struct FontAwareSegments<Value: Hashable>: UIViewRepresentable {
         }
     }
 }
+#endif

@@ -1,7 +1,11 @@
 import Combine
 import Foundation
 import MediaPlayer
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 extension RepeatMode {
     var remoteType: MPRepeatType {
@@ -61,22 +65,27 @@ final class NowPlaying {
     }
 
     private var artworkTask: Task<Void, Never>?
-    private var upcoming: (source: String, task: Task<UIImage?, Never>)?
+    private var upcoming: (source: String, task: Task<PlatformImage?, Never>)?
     private var artworkSource: String?
     private var artwork: MPMediaItemArtwork?
     private var info: [String: Any] = [:]
     private weak var library: LibraryRepository?
     private var current: Track?
+    private var targets: [(MPRemoteCommand, Any)] = []
+    #if os(iOS)
     private var motion: NowPlayingMotion?
     private var settings: AnyCancellable?
+    #endif
     private var favorites: AnyCancellable?
 
     func configure(_ commands: Commands, library: LibraryRepository? = nil) {
+        removeTargets()
         self.library = library
         favorites = library?.$favoriteIds.sink { [weak self] ids in
             self?.updateFavorite(ids)
         }
-        if #available(iOS 26.0, *) {
+        #if os(iOS)
+        if #available(iOS 26.0, macOS 26, *) {
             let notifications = NotificationCenter.default
             settings = notifications.publisher(for: UserDefaults.didChangeNotification)
                 .merge(with: notifications.publisher(for: UIAccessibility.reduceMotionStatusDidChangeNotification))
@@ -88,9 +97,10 @@ final class NowPlaying {
             // Start monitoring before MediaPlayer can ask for its first frame.
             _ = MotionNetwork.shared
         }
+        #endif
         let center = MPRemoteCommandCenter.shared()
         center.likeCommand.localizedTitle = String(localized: "Favorita")
-        center.likeCommand.addTarget { [weak self] event in
+        register(center.likeCommand) { [weak self] event in
             guard let event = event as? MPFeedbackCommandEvent,
                   let library = self?.library, let track = self?.current else { return .commandFailed }
             do {
@@ -100,23 +110,23 @@ final class NowPlaying {
                 return .commandFailed
             }
         }
-        center.changeShuffleModeCommand.addTarget { event in
+        register(center.changeShuffleModeCommand) { event in
             guard let event = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
             commands.shuffle(event.shuffleType)
             return .success
         }
-        center.changeRepeatModeCommand.addTarget { event in
+        register(center.changeRepeatModeCommand) { event in
             guard let event = event as? MPChangeRepeatModeCommandEvent,
                   let mode = RepeatMode(remoteType: event.repeatType) else { return .commandFailed }
             commands.setRepeat(mode)
             return .success
         }
-        center.playCommand.addTarget { _ in commands.play(); return .success }
-        center.pauseCommand.addTarget { _ in commands.pause(); return .success }
-        center.togglePlayPauseCommand.addTarget { _ in commands.toggle(); return .success }
-        center.nextTrackCommand.addTarget { _ in commands.next(); return .success }
-        center.previousTrackCommand.addTarget { _ in commands.previous(); return .success }
-        center.changePlaybackPositionCommand.addTarget { event in
+        register(center.playCommand) { _ in commands.play(); return .success }
+        register(center.pauseCommand) { _ in commands.pause(); return .success }
+        register(center.togglePlayPauseCommand) { _ in commands.toggle(); return .success }
+        register(center.nextTrackCommand) { _ in commands.next(); return .success }
+        register(center.previousTrackCommand) { _ in commands.previous(); return .success }
+        register(center.changePlaybackPositionCommand) { event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             commands.seek(event.positionTime)
             return .success
@@ -142,13 +152,26 @@ final class NowPlaying {
         }
     }
 
+    #if os(macOS)
+    func setPlaybackState(_ status: PlaybackController.Status) {
+        let center = MPNowPlayingInfoCenter.default()
+        switch status {
+        case .idle, .failed: center.playbackState = .stopped
+        case .playing: center.playbackState = .playing
+        case .paused, .loading: center.playbackState = .paused
+        }
+    }
+    #endif
+
     func update(track: Track?, position: Double, duration: Double, playing: Bool, hasNext: Bool, hasPrevious: Bool) {
         let center = MPRemoteCommandCenter.shared()
         if center.nextTrackCommand.isEnabled != hasNext { center.nextTrackCommand.isEnabled = hasNext }
         if center.previousTrackCommand.isEnabled != (track != nil) { center.previousTrackCommand.isEnabled = track != nil }
         if current != track {
             current = track
-            if #available(iOS 26.0, *) { _ = updateMotion() }
+            #if os(iOS)
+            if #available(iOS 26.0, macOS 26, *) { _ = updateMotion() }
+            #endif
         }
         let canLike = track.map {
             library != nil && (library?.songsById[$0.songId] != nil || ($0.source == "youtube" && !$0.videoId.isEmpty))
@@ -184,7 +207,46 @@ final class NowPlaying {
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
     }
 
-    @available(iOS 26.0, *)
+    private func register(_ command: MPRemoteCommand,
+                          handler: @escaping @MainActor (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+        let token = command.addTarget { [weak self] event in
+            guard self != nil else { return .commandFailed }
+            Task { @MainActor [weak self] in
+                guard self != nil else { return }
+                _ = handler(event)
+            }
+            return .success
+        }
+        targets.append((command, token))
+    }
+
+    private func removeTargets() {
+        for (command, token) in targets { command.removeTarget(token) }
+        targets.removeAll()
+    }
+
+    func close() {
+        removeTargets()
+        favorites?.cancel()
+        artworkTask?.cancel()
+        upcoming?.task.cancel()
+        upcoming = nil
+        artworkTask = nil
+        current = nil
+        artworkSource = nil
+        artwork = nil
+        info = [:]
+        #if os(iOS)
+        settings?.cancel()
+        motion?.cancel()
+        motion = nil
+        #endif
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
+    #if os(iOS)
+    @available(iOS 26.0, macOS 26, *)
     private func updateMotion() -> Bool {
         let enabled = (UserDefaults.standard.object(forKey: "openfy.animatedArtwork") as? Bool ?? true)
             && !UIAccessibility.isReduceMotionEnabled
@@ -213,6 +275,8 @@ final class NowPlaying {
         }
         return true
     }
+
+    #endif
 
     func prefetchArtwork(_ source: String?) {
         guard source != upcoming?.source else { return }
@@ -268,20 +332,20 @@ struct PlaybackCover: Sendable {
             let url: URL?
             if source.hasPrefix("file://") { url = URL(string: source) }
             else if source.hasPrefix("/") { url = URL(fileURLWithPath: source) }
-            else { url = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source) }
+            else { url = PlatformArtwork.root.appendingPathComponent(source) }
             guard let url else { return nil }
             file = url
             key = "file:" + url.path
         }
     }
 
-    var cached: UIImage? {
+    var cached: PlatformImage? {
         if let image = ArtworkImageCache.shared.image(forKey: key) { return image }
         guard let file else { return nil }
         return ArtworkImageCache.shared.image(forKey: "thumbnail:1536:" + file.path)
     }
 
-    var thumbnail: UIImage? {
+    var thumbnail: PlatformImage? {
         for size in [1024, 512, 256, 128] {
             let candidate = file.map { "thumbnail:\(size):" + $0.path } ?? ArtworkUrls.sized(source, px: size)
             if let candidate, let image = ArtworkImageCache.shared.image(forKey: candidate) { return image }
@@ -289,7 +353,7 @@ struct PlaybackCover: Sendable {
         return nil
     }
 
-    func load() async -> UIImage? {
+    func load() async -> PlatformImage? {
         if let cached { return cached }
         if let file {
             guard !Task.isCancelled, let data = try? Data(contentsOf: file, options: .mappedIfSafe),
@@ -297,7 +361,7 @@ struct PlaybackCover: Sendable {
             ArtworkImageCache.shared.insert(image, forKey: "thumbnail:1536:" + file.path)
             return image
         }
-        if let data = OfflineArtwork.data(for: source), let image = ArtworkDecoder.image(data) {
+        if let data = OfflineArtwork.data(for: source), let image = ArtworkDecoder.image(data, maxPixelSize: 1536) {
             ArtworkImageCache.shared.insert(image, forKey: key)
             return image
         }
@@ -305,7 +369,7 @@ struct PlaybackCover: Sendable {
             guard !Task.isCancelled, let url = URL(string: candidate), ProviderHTTP.isAllowed(url) else { continue }
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
-                  let image = ArtworkDecoder.image(data) else { continue }
+                  let image = ArtworkDecoder.image(data, maxPixelSize: 1536) else { continue }
             ArtworkImageCache.shared.insert(image, forKey: key)
             return image
         }

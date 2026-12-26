@@ -1,6 +1,10 @@
 import MessageUI
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 /// Form that prepares an email to report a bug or suggest an improvement.
 struct ContactView: View {
@@ -132,7 +136,7 @@ struct ContactView: View {
         .tint(colors.accentText)
         .navigationTitle(Text(verbatim: t(bug ? "reportTitle" : "ideaTitle")))
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
         .sheet(item: $preview) { content in previewSheet(content.lines) }
         .sheet(item: $mail) { draft in
@@ -170,7 +174,7 @@ struct ContactView: View {
             .background(colors.bg)
             .foregroundStyle(colors.text)
             .navigationTitle(Text(verbatim: t("previewTitle")))
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { preview = nil } }
             }

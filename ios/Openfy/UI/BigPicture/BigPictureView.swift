@@ -1702,17 +1702,9 @@ struct BigPictureView: View {
 
     // MARK: - Track Action Helpers
 
-    static func localActionTarget(_ track: Track) -> SongActionTarget? {
-        guard track.isLocal else { return nil }
-        return .record(SongRecord(
-            id: track.songId, title: track.title, artist: track.artistLine, album: track.album,
-            artwork: track.artwork, source: track.source, path: track.localPath
-        ))
-    }
-
     private func actionTarget(_ track: Track) -> SongActionTarget {
         if let record = library.songsById[track.songId] { return .record(record) }
-        if let local = Self.localActionTarget(track) { return local }
+        if let local = SongActionTarget.localActionTarget(track) { return local }
         if let song = search.songs.first(where: { $0.videoId == track.videoId }) {
             return .youtube(song)
         }

@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 /// Live theme customization screen for selecting visual style, color palette, and appearance mode.
 struct PersonalizationView: View {
@@ -131,7 +135,7 @@ struct PersonalizationView: View {
         .background(OpenfyScreenBackground())
         .navigationTitle("Personalización")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.large)
+        .platformTitleMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onDisappear {
             themeStore.flushPendingPersistence()
@@ -496,6 +500,10 @@ struct PersonalizationView: View {
     }
 
     private static func hexString(from color: Color) -> String? {
+        #if os(macOS)
+        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+        let (r, g, b) = (rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
+        #else
         let uiColor = UIColor(color)
         var r: CGFloat = 0
         var g: CGFloat = 0
@@ -513,6 +521,7 @@ struct PersonalizationView: View {
             return nil
         }
 
+        #endif
         let ri = min(255, max(0, Int((r * 255.0).rounded())))
         let gi = min(255, max(0, Int((g * 255.0).rounded())))
         let bi = min(255, max(0, Int((b * 255.0).rounded())))

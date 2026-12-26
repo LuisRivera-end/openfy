@@ -66,6 +66,7 @@ actor MotionArtStore {
         }
     }
 
+    #if os(iOS)
     func ambient(lease: Lease, cover: CGImage, songs: [SongRecord]) async -> URL? {
         guard let key = lease.ambientKey, !Task.isCancelled else { return nil }
         nowPlaying = lease
@@ -108,6 +109,8 @@ actor MotionArtStore {
         lastReport = text
         if error == nil { DiagnosticsLog.info("Motion", text) } else { DiagnosticsLog.warn("Motion", text) }
     }
+
+    #endif
 
     func discard(_ url: URL) {
         guard url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,

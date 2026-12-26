@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct EqualizerView: View {
     @ObservedObject private var settings = EqualizerSettings.shared
@@ -101,7 +100,7 @@ struct EqualizerView: View {
         .foregroundStyle(colors.text)
         .navigationTitle("Ecualizador")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
         .sheet(item: $sheet, onDismiss: {
             showConfirmation = saved
@@ -114,7 +113,7 @@ struct EqualizerView: View {
                     case .name(let id): nameEditor(id)
                     }
                 }
-                .navigationBarTitleDisplayMode(.inline)
+                .platformTitleMode(.inline)
                 .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
