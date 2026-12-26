@@ -22,6 +22,27 @@ struct LinkSuggestion: Equatable, Sendable {
     let track: RemoteTrack
 }
 
+/// What the pairing screen shows. The driver renews it before it expires while the screen is open.
+struct LinkPairingOffer: Equatable, Sendable {
+    let code: String
+    let expiresAt: Date
+    let iphoneURI: String
+    let androidJSON: String
+    let serviceName: String
+}
+
+/// Each entry carries `entry`, the key that `jump`, `queueMove` and `queueRemove` expect: a queue can repeat a song.
+struct RemoteQueue: Equatable, Sendable {
+    var entries: [RemoteTrack] = []
+    var index = 0
+    var revision = 0
+}
+
+struct RemoteLyrics: Equatable, Sendable {
+    let trackId: String
+    let lines: [LinkLyric]
+}
+
 enum ImportPart: String, CaseIterable, Codable, Sendable {
     case favorites, playlists, albums, history, downloads, localFiles, theme, equalizer
 }
@@ -39,6 +60,9 @@ enum LinkDriverEvent: Sendable {
     case peers([LinkPeer])
     case pairing(PairingState)
     case state(peerId: String, state: RemoteState, offsetMs: Int64)
+    case queue(peerId: String, RemoteQueue)
+    case lyrics(peerId: String, RemoteLyrics)
+    case pairingOffer(LinkPairingOffer?)
     case localPlaying(Bool)
     case transfer(TransferProgress?)
     case failure(LinkFailure)
@@ -55,12 +79,29 @@ enum LinkDriverEvent: Sendable {
     func startImport(_ parts: Set<ImportPart>) async
     func cancelImport()
     func unlink(_ peer: LinkPeer) async
+    /// Keeps the server and the offer alive while the pairing screen is open. Calling it again renews the code.
+    func beginPairing()
+    /// The screen was closed. An attempt already waiting for an answer goes on until it ends or expires.
+    func endPairing()
+    func setPreferences(_ preferences: SyncPreferences, for peer: LinkPeer) async
+    func syncNow(_ peer: LinkPeer) async
+}
+
+/// Only for previews and tests. Both real drivers implement all of them.
+extension LinkDriver {
+    func beginPairing() {}
+    func endPairing() {}
+    func setPreferences(_ preferences: SyncPreferences, for peer: LinkPeer) async {}
+    func syncNow(_ peer: LinkPeer) async {}
 }
 
 @MainActor @Observable final class LinkModel {
     private(set) var peers: [LinkPeer] = []
     private(set) var pairing: PairingState = .idle
     private(set) var remote: RemoteState?
+    private(set) var remoteQueue: RemoteQueue?
+    private(set) var remoteLyrics: RemoteLyrics?
+    private(set) var pairingOffer: LinkPairingOffer?
     private(set) var target: LinkPeer?
     private(set) var suggestion: LinkSuggestion?
     private(set) var transfer: TransferProgress?
@@ -70,6 +111,8 @@ enum LinkDriverEvent: Sendable {
     @ObservationIgnored private let driver: any LinkDriver
     @ObservationIgnored private var states: [String: RemoteState] = [:]
     @ObservationIgnored private var offsets: [String: Int64] = [:]
+    @ObservationIgnored private var queues: [String: RemoteQueue] = [:]
+    @ObservationIgnored private var lyrics: [String: RemoteLyrics] = [:]
     @ObservationIgnored private var dismissed: [String: String] = [:]
     @ObservationIgnored private var running = false
     @ObservationIgnored private var generation: UInt64 = 0
@@ -97,6 +140,9 @@ enum LinkDriverEvent: Sendable {
         driver.stop()
         states.removeAll()
         offsets.removeAll()
+        queues.removeAll()
+        lyrics.removeAll()
+        pairingOffer = nil
         dismissed.removeAll()
         peers = []
         pairing = .idle
@@ -113,6 +159,8 @@ enum LinkDriverEvent: Sendable {
             peers = values.filter { ids.insert($0.id).inserted }
             states = states.filter { ids.contains($0.key) }
             offsets = offsets.filter { ids.contains($0.key) }
+            queues = queues.filter { ids.contains($0.key) }
+            lyrics = lyrics.filter { ids.contains($0.key) }
             dismissed = dismissed.filter { ids.contains($0.key) }
             if let selected = target {
                 let updated = peers.first { $0.id == selected.id }
@@ -120,8 +168,18 @@ enum LinkDriverEvent: Sendable {
                 target = updated
                 remote = updated.flatMap { states[$0.id] }
                 offsetMs = updated.flatMap { offsets[$0.id] } ?? 0
+                refreshDetails()
             }
         case .pairing(let state): pairing = state
+        case .pairingOffer(let value): pairingOffer = value
+        case .queue(let id, let value):
+            guard peers.contains(where: { $0.id == id }) else { return }
+            queues[id] = value
+            if target?.id == id { refreshDetails() }
+        case .lyrics(let id, let value):
+            guard peers.contains(where: { $0.id == id }) else { return }
+            lyrics[id] = value
+            if target?.id == id { refreshDetails() }
         case .transfer(let value): transfer = value
         case .failure(let error): failure = error
         case .localPlaying(let value): localPlaying = value
@@ -130,9 +188,17 @@ enum LinkDriverEvent: Sendable {
             if let track = state.track, state.status == .playing, dismissed[id] != track.id { dismissed[id] = nil }
             states[id] = state
             offsets[id] = offset
-            if target?.id == id { remote = state; offsetMs = offset }
+            if target?.id == id { remote = state; offsetMs = offset; refreshDetails() }
         }
         refreshSuggestion()
+    }
+
+    /// Lyrics of a song that is no longer playing are never shown.
+    private func refreshDetails() {
+        let queue = target.flatMap { queues[$0.id] }
+        if remoteQueue != queue { remoteQueue = queue }
+        let words = target.flatMap { lyrics[$0.id] }.flatMap { $0.trackId == remote?.track?.id ? $0 : nil }
+        if remoteLyrics != words { remoteLyrics = words }
     }
 
     private func refreshSuggestion() {
@@ -158,6 +224,7 @@ enum LinkDriverEvent: Sendable {
         selection &+= 1
         remote = target.flatMap { states[$0.id] }
         offsetMs = target.flatMap { offsets[$0.id] } ?? 0
+        refreshDetails()
         refreshSuggestion()
     }
 
@@ -210,6 +277,17 @@ enum LinkDriverEvent: Sendable {
         guard running, peers.contains(where: { $0.id == peer.id }) else { return }
         if target?.id == peer.id { select(nil) }
         await driver.unlink(peer)
+    }
+
+    func beginPairing() { if running { driver.beginPairing() } }
+    func endPairing() { if running { driver.endPairing() } }
+    func setPreferences(_ preferences: SyncPreferences, for peer: LinkPeer) async {
+        guard running, peers.contains(where: { $0.id == peer.id }) else { return }
+        await driver.setPreferences(preferences, for: peer)
+    }
+    func syncNow(_ peer: LinkPeer) async {
+        guard running, peers.contains(where: { $0.id == peer.id }) else { return }
+        await driver.syncNow(peer)
     }
 
     static var preview: LinkModel {

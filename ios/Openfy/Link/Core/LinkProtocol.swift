@@ -182,6 +182,8 @@ struct RemoteTrack: Codable, Equatable, Sendable, Identifiable {
     var album: String?
     var artwork: String?
     var hash: String?
+    /// Queue key, present only in `queue` messages.
+    var entry: String?
 }
 
 struct RemoteState: Codable, Equatable, Sendable {
@@ -206,7 +208,7 @@ struct RemoteState: Codable, Equatable, Sendable {
     }
 }
 
-struct LinkLyric: Codable, Sendable {
+struct LinkLyric: Codable, Equatable, Sendable {
     let startMs: Int64
     let text: String
 }

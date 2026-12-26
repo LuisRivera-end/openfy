@@ -9,14 +9,9 @@ enum DevicesQRPlatform: String, CaseIterable, Hashable, Sendable {
     case android = "Android"
 }
 
-/// Pairing offer rendered in the QR and local-network code cards once block C4 connects `MacLinkDriver`.
-struct DevicesPairingOffer: Equatable, Sendable {
-    let code: String
-    let expiresAt: Date
-    let iphoneURI: String
-    let androidJSON: String
-    let serviceName: String
+typealias DevicesPairingOffer = LinkPairingOffer
 
+extension LinkPairingOffer {
     func qrContent(for platform: DevicesQRPlatform) -> String {
         switch platform {
         case .iphone: return iphoneURI
@@ -99,8 +94,8 @@ enum DevicesQRRenderer {
 /// (optional outbound Windows PC link). Performs zero custom networking.
 struct DevicesPage: View {
     let link: LinkModel
-    let pairingOffer: DevicesPairingOffer?
-    let onRefreshPairingCode: (() -> Void)?
+    private let offerOverride: DevicesPairingOffer?
+    private var pairingOffer: DevicesPairingOffer? { offerOverride ?? link.pairingOffer }
 
     @EnvironmentObject private var sync: SyncCoordinator
     @Environment(\.openfyColors) private var colors
@@ -125,12 +120,10 @@ struct DevicesPage: View {
 
     init(
         link: LinkModel,
-        pairingOffer: DevicesPairingOffer? = nil,
-        onRefreshPairingCode: (() -> Void)? = nil
+        pairingOffer: DevicesPairingOffer? = nil
     ) {
         self.link = link
-        self.pairingOffer = pairingOffer
-        self.onRefreshPairingCode = onRefreshPairingCode
+        offerOverride = pairingOffer
     }
 
     private var needsPCHistoryChoice: Bool {
@@ -163,6 +156,7 @@ struct DevicesPage: View {
         .background(OpenfyScreenBackground())
         .accessibilityIdentifier(SettingsIdentifiers.devicesRoot)
         .onAppear {
+            link.beginPairing()
             updateQRImage()
             restartCountdown()
         }
@@ -174,6 +168,7 @@ struct DevicesPage: View {
             restartCountdown()
         }
         .onDisappear {
+            link.endPairing()
             qrTask?.cancel()
             qrTask = nil
             countdownTask?.cancel()
@@ -586,11 +581,9 @@ struct DevicesPage: View {
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if let onRefreshPairingCode {
-                        Button("Nuevo código", action: onRefreshPairingCode)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
+                    Button("Nuevo código") { link.beginPairing() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
             } else {
                 Text("Cuando el servidor de Openfy Link esté activo, aquí verás el código temporal de 8 caracteres para vincular tu iPhone o Android.")
