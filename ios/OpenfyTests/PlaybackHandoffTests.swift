@@ -1,4 +1,7 @@
 import AVFoundation
+#if os(macOS)
+import MediaPlayer
+#endif
 import XCTest
 @testable import Openfy
 
@@ -25,19 +28,20 @@ enum PlaybackTestTone {
 final class PlaybackHandoffTests: XCTestCase {
     private let fileHash = String(repeating: "a", count: 64)
 
-    private func controller() throws -> PlaybackController {
+    private func controller(video: MusicVideoPlayer? = nil) throws -> PlaybackController {
         let key = "openfy.handoff.tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
         let store = PlaybackSessionStore(defaults: defaults)
         let song = Track(videoId: "", title: "Fixture", artists: [], album: nil, artwork: "/private/image",
                          duration: 8, songId: "portable:" + fileHash, source: "local", localPath: "/private/song")
-        store.save(PlaybackSession(queue: [song], index: 0, position: 1, queueEntryKeys: ["first"]))
+        store.save(PlaybackSession(queue: [song], index: 0, position: 1, queueEntryKeys: ["first"],
+                                   origin: .album(id: "album", title: "Fixture", subtitle: "", artwork: "/private/album")))
         addTeardownBlock {
             _ = await store.restore()
             defaults.removePersistentDomain(forName: key)
         }
         return PlaybackController(loader: YouTubeResourceLoader(catalog: Catalog(runtime: ProviderRuntime())),
-                                  store: store, mixSettings: MixSettings(defaults: defaults))
+                                  store: store, mixSettings: MixSettings(defaults: defaults), musicVideo: video)
     }
 
     func testSnapshotKeepsEntryKeysAndNeverExportsPaths() throws {
@@ -58,6 +62,9 @@ final class PlaybackHandoffTests: XCTestCase {
         XCTAssertTrue(snapshot.sleepAtTrackEnd)
         XCTAssertNil(snapshot.sleepEndsAtMs)
         XCTAssertTrue(snapshot.isValid)
+        let entry = try XCTUnwrap(ListeningEntryCodec.trackEntry(for: song))
+        XCTAssertEqual(entry.trackKey, "portable:" + fileHash)
+        XCTAssertFalse(entry.entryJson.contains("private"))
         XCTAssertEqual(Set(snapshot.session.queueEntryKeys ?? []).count, 2)
         let payload = try JSONEncoder().encode(snapshot)
         XCTAssertFalse(String(decoding: payload, as: UTF8.self).contains("private"))
@@ -72,6 +79,10 @@ final class PlaybackHandoffTests: XCTestCase {
         XCTAssertFalse(offer.isValid)
         offer = player.handoffSnapshot()
         offer.session.position = .nan
+        XCTAssertFalse(offer.isValid)
+        offer = player.handoffSnapshot()
+        offer.session.queue[0] = Track(videoId: "", title: "Fixture", artists: [], album: nil,
+                                       artwork: nil, duration: 8, songId: "portable:invalid", source: "local")
         XCTAssertFalse(offer.isValid)
         offer = player.handoffSnapshot()
         offer.session.index = Int.max
@@ -106,6 +117,10 @@ final class PlaybackHandoffTests: XCTestCase {
         try await player.prepareHandoff(offer)
         try await player.commitHandoff(position: 2, playing: false)
         XCTAssertEqual(player.status, .paused)
+        #if os(macOS)
+        XCTAssertFalse(player.hasPlaybackActivity)
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().playbackState, .paused)
+        #endif
         XCTAssertEqual(player.position, 2, accuracy: 0.05)
         XCTAssertEqual(player.handoffSnapshot().carriedMs, 2_000)
         XCTAssertTrue(player.handoffSnapshot().carriedQualified)
@@ -113,13 +128,55 @@ final class PlaybackHandoffTests: XCTestCase {
         try await player.commitHandoff(position: 3, playing: true)
         XCTAssertEqual(player.activeDeck.timeControlStatus, .playing)
         XCTAssertTrue(player.sleepAtTrackEnd)
+        #if os(macOS)
+        XCTAssertTrue(player.hasPlaybackActivity)
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().playbackState, .playing)
+        #endif
         player.releaseForHandoff()
+        #if os(macOS)
+        XCTAssertFalse(player.hasPlaybackActivity)
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().playbackState, .paused)
+        #endif
         XCTAssertEqual(player.activeDeck.rate, 0)
         XCTAssertEqual(player.status, .paused)
         XCTAssertFalse(player.sleepAtTrackEnd)
         XCTAssertEqual(player.queue.count, 1)
         XCTAssertEqual(player.handoffSnapshot().carriedMs, 0)
     }
+
+    func testExpiredSleepTimerRestoresPaused() async throws {
+        let url = try await PlaybackTestTone.write()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let player = try controller()
+        defer { player.close() }
+        player.handoffFile = { _ in url }
+        var offer = player.handoffSnapshot()
+        offer.sleepEndsAtMs = offer.sampledAtMs - 1
+        try await player.prepareHandoff(offer)
+        try await player.commitHandoff(position: 2, playing: true)
+        XCTAssertEqual(player.status, .paused)
+        XCTAssertEqual(player.activeDeck.rate, 0)
+        XCTAssertNil(player.sleepTimerEnd)
+    }
+
+    #if os(macOS)
+    func testVideoFollowsMasterGainWithoutDuplicatingAudio() throws {
+        let video = MusicVideoPlayer(catalog: Catalog(runtime: ProviderRuntime()), network: .offline)
+        let player = try controller(video: video)
+        defer { player.close() }
+        let renderer = MusicVideoRenderer()
+        player.setVolume(0.35)
+        video.attach(renderer)
+        let picture = try XCTUnwrap(renderer.layer.player)
+        XCTAssertEqual(picture.volume, 0.35, accuracy: 0.001)
+        player.setMuted(true)
+        XCTAssertEqual(picture.volume, 0)
+        player.setVolume(0.7)
+        player.setMuted(false)
+        XCTAssertEqual(picture.volume, player.activeDeck.volume, accuracy: 0.001)
+        XCTAssertTrue(picture.isMuted)
+    }
+    #endif
 
     func testMasterFaderPreservesMuteAndRejectsNonFiniteValues() throws {
         let player = try controller()

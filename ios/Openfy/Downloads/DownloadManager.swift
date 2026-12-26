@@ -7,7 +7,7 @@ import Observation
 
 @MainActor
 @Observable
-private final class TransferProgress {
+private final class DownloadTransferProgress {
     var values: [String: Double] = [:]
 }
 
@@ -59,7 +59,7 @@ final class DownloadManager: ObservableObject {
         return URLSession(configuration: configuration)
     }()
 
-    private let live = TransferProgress()
+    private let live = DownloadTransferProgress()
     private(set) var progress: [String: Double] {
         get { live.values }
         set { live.values = newValue }

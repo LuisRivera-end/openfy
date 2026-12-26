@@ -95,6 +95,12 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
 /// Hosts the bundled `recap-player` web engine inside a locked-down `WKWebView`.
 struct RecapWebView: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = WKWebView
+    #else
+    typealias UIViewType = WKWebView
+    #endif
+
     let controller: RecapWebController
     let safeAreaInsets: RecapSafeAreaInsets
     let isPaused: Bool

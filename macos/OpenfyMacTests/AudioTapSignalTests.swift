@@ -46,7 +46,10 @@ final class AudioTapSignalTests: XCTestCase {
                 }
             }
             let rms = try XCTUnwrap(result, "STOP B1: no PCM from MTAudioProcessingTap on macOS")
-            XCTAssertGreaterThan(rms.output, 0, "STOP B1: silent processing tap")
+            guard rms.output.isFinite, rms.output > 0 else {
+                XCTFail("STOP B1: silent or invalid output from MTAudioProcessingTap")
+                return
+            }
             let db = 20 * log10(rms.output / rms.input)
             XCTAssertEqual(db, -6, accuracy: 0.4, name)
             report.append("\(name) RMS \(rms.input) -> \(rms.output), \(db) dB")

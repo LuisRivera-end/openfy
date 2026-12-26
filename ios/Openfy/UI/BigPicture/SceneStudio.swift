@@ -28,6 +28,12 @@ enum SceneStudioContract {
 
 /// Only the scene and editor live in WebKit. The audio session, library and transport stay native.
 struct SceneStudio: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = WKWebView
+    #else
+    typealias UIViewType = WKWebView
+    #endif
+
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced

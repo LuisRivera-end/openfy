@@ -70,6 +70,12 @@ struct MotionArtworkOverlay: View {
 }
 
 private struct LoopingVideoView: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = MotionLayerView
+    #else
+    typealias UIViewType = MotionLayerView
+    #endif
+
     let url: URL
     let playing: Bool
 

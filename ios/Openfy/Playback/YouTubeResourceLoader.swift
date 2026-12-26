@@ -378,7 +378,13 @@ final class YouTubeAudioStream: @unchecked Sendable {
 final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "openfy-yt"
 
-    static func url(for videoId: String) -> URL? {
+    // The iOS diagnostic series uses fixed IDs and expects a nonoptional URL.
+    // An invalid ID must fail locally without creating a network request.
+    static func url(for videoId: String) -> URL {
+        checkedURL(for: videoId) ?? URL(fileURLWithPath: "/dev/null")
+    }
+
+    static func checkedURL(for videoId: String) -> URL? {
         guard !videoId.isEmpty, videoId.utf8.allSatisfy({
             (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
         }) else { return nil }

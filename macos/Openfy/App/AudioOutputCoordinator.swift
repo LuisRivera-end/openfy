@@ -6,6 +6,12 @@ import CoreAudio
 @MainActor
 final class AudioOutputCoordinator: AudioRoute {
     var onEvent: ((AudioRouteEvent) -> Void)?
+    private let center: NotificationCenter
+
+    init(workspaceNotifications: NotificationCenter? = nil) {
+        center = workspaceNotifications ?? NSWorkspace.shared.notificationCenter
+    }
+
     private let system = AudioObjectID(kAudioObjectSystemObject)
     private var current: AudioDeviceID?
     private var systemListener: AudioObjectPropertyListenerBlock?
@@ -33,7 +39,6 @@ final class AudioOutputCoordinator: AudioRoute {
         guard sleepObserver == nil else { refresh(); return }
         generation &+= 1
         let token = generation
-        let center = NSWorkspace.shared.notificationCenter
         sleepObserver = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) {
             [weak self] _ in
             MainActor.assumeIsolated {
@@ -106,7 +111,6 @@ final class AudioOutputCoordinator: AudioRoute {
             AudioObjectRemovePropertyListenerBlock(system, &property, .main, systemListener)
         }
         systemListener = nil
-        let center = NSWorkspace.shared.notificationCenter
         if let sleepObserver { center.removeObserver(sleepObserver) }
         if let wakeObserver { center.removeObserver(wakeObserver) }
         sleepObserver = nil

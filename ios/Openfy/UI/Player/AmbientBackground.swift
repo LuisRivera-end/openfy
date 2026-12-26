@@ -109,6 +109,12 @@ final class AmbientCover: Sendable {
 }
 
 private struct AmbientSurface: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = AmbientCanvas
+    #else
+    typealias UIViewType = AmbientCanvas
+    #endif
+
     let cover: AmbientCover?
     let playing: Bool
     let active: Bool

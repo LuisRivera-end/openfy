@@ -242,12 +242,13 @@ final class ScreenshotFixtures {
 
     let defaults: UserDefaults
     let filesRoot: URL
-    var sessionStore: PlaybackSessionStore { PlaybackSessionStore(defaults: defaults) }
+    let sessionStore: PlaybackSessionStore
 
     init() {
         ScreenshotFixtureImages.registerIfNeeded()
         let suite = "app.openfy.screenshots.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
+        sessionStore = PlaybackSessionStore(defaults: defaults)
         filesRoot = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
         try? FileManager.default.createDirectory(at: filesRoot, withIntermediateDirectories: true)
         let args = ProcessInfo.processInfo.arguments

@@ -388,7 +388,7 @@ final class MusicVideoRenderer: ObservableObject {
 
     private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
         throws -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
-        guard let url = YouTubeResourceLoader.url(for: id) else { throw AudioStreamError.resolveFailed }
+        guard let url = YouTubeResourceLoader.checkedURL(for: id) else { throw AudioStreamError.resolveFailed }
         let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
         let loader = YouTubeResourceLoader { _ in
             YouTubeAudioStream(videoId: id, resolve: { _, expired in
@@ -429,6 +429,7 @@ final class MusicVideoRenderer: ObservableObject {
                 } else {
                     let remote = try remoteItem(id: id, catalog: catalog, cellular: cellular,
                                             low: cellular || attempt > 0, renew: attempt > 0)
+                    loader?.close()
                     loader = remote.loader
                     item = remote.item
                 }
@@ -489,6 +490,7 @@ final class MusicVideoRenderer: ObservableObject {
                             deck = player
                             applyVolume(playback.outputVolume)
                             layer.player = player
+                            loader?.close()
                             loader = low.loader
                             item = readyItem
                             usedFallback = true

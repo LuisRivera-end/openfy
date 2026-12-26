@@ -433,6 +433,12 @@ struct BigPictureScenesBackground: View {
 }
 
 private struct ScenesMetalSurface: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = ScenesMetalCanvas
+    #else
+    typealias UIViewType = ScenesMetalCanvas
+    #endif
+
     let scene: SceneName
     let vignette: SceneRgb
     let hasWords: Bool

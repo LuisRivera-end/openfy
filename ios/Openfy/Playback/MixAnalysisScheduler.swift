@@ -116,22 +116,25 @@ final class MixAnalysisScheduler {
         powerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 let low = await Self.batteryWarning()
-                guard !Task.isCancelled, let self, let requested = self.requested else { return }
-                if low != self.suspended {
-                    self.suspended = low
-                    if low {
-                        self.cancelJobs()
-                    } else {
-                        self.scheduleUpcoming(localTargets: requested.local, streamTargets: requested.stream)
-                    }
-                }
-                if !low && self.activeJob == nil {
-                    self.powerTask = nil
-                    return
-                }
+                guard !Task.isCancelled, self?.applyPowerState(low) == true else { return }
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+    }
+
+    private func applyPowerState(_ low: Bool) -> Bool {
+        guard let requested else { return false }
+        if low != suspended {
+            suspended = low
+            if low {
+                cancelJobs()
+            } else {
+                scheduleUpcoming(localTargets: requested.local, streamTargets: requested.stream)
+            }
+        }
+        if low || activeJob != nil { return true }
+        powerTask = nil
+        return false
     }
 
     private nonisolated static func batteryWarning() async -> Bool {
@@ -196,6 +199,9 @@ final class MixAnalysisScheduler {
     /// Cancels any in-flight or pending streaming analysis (e.g. when transitions are turned off,
     /// switched to manual Crossfade, or the network becomes cellular / Low Data Mode).
     func cancelStreamingAnalysis() {
+        #if os(macOS)
+        requested?.stream.removeAll()
+        #endif
         if pendingJob?.isStream == true {
             pendingJob = nil
         }

@@ -484,6 +484,7 @@ final class PlaybackController: ObservableObject {
 
     #if os(macOS)
     private var activity: NSObjectProtocol?
+    var hasPlaybackActivity: Bool { activity != nil }
 
     private func updateActivity() {
         if status == .playing {
@@ -755,6 +756,7 @@ final class PlaybackController: ObservableObject {
         lengthTasks.removeAll()
         analysisScheduler.close()
         handoffFile = nil
+        handoffStream = nil
         musicVideo?.close()
         indexedOrigin?.stop()
         indexedOrigin = nil
@@ -887,11 +889,12 @@ final class PlaybackController: ObservableObject {
         sampleCurrentTime()
         sampleListening(forceFlush: false)
         let stamp = Int64(Date().timeIntervalSince1970 * 1000)
-        var session = sessionSnapshot(at: position)
+        var session = sessionSnapshot(at: songPosition)
+        session.origin = session.origin?.handoffOrigin
         session.queue = queue.map { $0.handoffTrack(hash: $0.isLocal ? library?.songsById[$0.songId]?.hash : nil) }
         return PlaybackHandoff(id: UUID(), session: session, playing: isPlaying, sampledAtMs: stamp,
                                videoMode: musicVideo?.isEnabled == true,
-                               sleepEndsAtMs: sleepTimerEnd.map { Int64($0.timeIntervalSince1970 * 1000) },
+                               sleepEndsAtMs: sleepTimerEnd.flatMap { Int64(exactly: ($0.timeIntervalSince1970 * 1000).rounded()) },
                                sleepAtTrackEnd: sleepAtTrackEnd, carriedMs: inheritedMs + listeningClock.listenedMs,
                                carriedQualified: inheritedQualified || listeningClock.qualified)
     }
@@ -899,6 +902,13 @@ final class PlaybackController: ObservableObject {
     // The Link driver supplies local files that are still being transferred.
     // Only a locally resolved URL can be opened, never a path from the offer.
     var handoffFile: ((String) -> URL?)?
+    // The phone driver owns authentication and the range loader for remote files.
+    var handoffStream: ((String) -> AVURLAsset?)?
+
+    private static func handoffPosition(_ seconds: Double, song: Track, recording: Track) -> Double {
+        guard recording != song else { return song.playbackPosition(seconds) }
+        return MusicVideoSync.mapPosition(seconds, from: song.duration, to: recording.duration)
+    }
 
     func prepareHandoff(_ handoff: PlaybackHandoff) async throws {
         cancelHandoff()
@@ -944,7 +954,8 @@ final class PlaybackController: ObservableObject {
                 try await Task.sleep(for: .milliseconds(20))
             }
             guard !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
-            let cue = CMTime(seconds: recording.playbackPosition(offer.session.position), preferredTimescale: 600)
+            let start = Self.handoffPosition(offer.session.position, song: song, recording: recording)
+            let cue = CMTime(seconds: start, preferredTimescale: 600)
             guard await deck.seek(to: cue, toleranceBefore: .zero, toleranceAfter: .zero),
                   !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item,
                   deck.rate == 0, await deck.preroll(atRate: 1),
@@ -970,14 +981,15 @@ final class PlaybackController: ObservableObject {
             throw URLError(.cannotDecodeContentData)
         }
         pendingHandoff?.ready = false
-        let target = pending.recording.playbackPosition(seconds)
+        let song = offer.session.queue[offer.session.index]
+        let target = Self.handoffPosition(seconds, song: song, recording: pending.recording)
         let started = Self.hostSeconds
         let cue = CMTime(seconds: target, preferredTimescale: 600)
         guard await deck.seek(to: cue, toleranceBefore: .zero, toleranceAfter: .zero),
               !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
         let end = offer.sleepEndsAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
-        let expired = end.map { $0 <= Date() } ?? false
-        let shouldPlay = playing && !expired
+        var expired = end.map { $0 <= Date() } ?? false
+        var shouldPlay = playing && !expired
         if shouldPlay {
             audioSession.activate()
             // Correct only local preparation latency. Link already applied the clock offset.
@@ -985,15 +997,23 @@ final class PlaybackController: ObservableObject {
             let adjusted = pending.recording.playbackPosition(target + Self.hostSeconds - started)
             deck.setRate(1, time: CMTime(seconds: adjusted, preferredTimescale: 600),
                          atHostTime: CMClockGetTime(CMClockGetHostTimeClock()))
-            while deck.timeControlStatus != .playing {
+            // A scheduled rate alone does not establish that the destination clock started.
+            while true {
                 try Task.checkCancellation()
                 guard pendingHandoff?.token == token, deck.currentItem === item else { throw CancellationError() }
                 guard Self.hostSeconds - started < 4, item.status != .failed else { throw URLError(.timedOut) }
+                let current = deck.currentTime().seconds
+                if deck.timeControlStatus == .playing, current.isFinite, current > adjusted { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
         }
         guard !Task.isCancelled, pendingHandoff?.token == token, deck.currentItem === item,
               item.status == .readyToPlay else { throw CancellationError() }
+        if let end, end <= Date() {
+            expired = true
+            shouldPlay = false
+            deck.pause()
+        }
         pendingHandoff = nil
         offerToken = nil
         restoreTask?.cancel()
@@ -1016,7 +1036,6 @@ final class PlaybackController: ObservableObject {
         deck.automaticallyWaitsToMinimizeStalling = true
         queueRecovery.newQueue()
         restoreSession(offer.session)
-        let song = offer.session.queue[offer.session.index]
         musicVideo?.startQueue(videoMode: offer.videoMode)
         _ = musicVideo?.select(song)
         counterpart = pending.recording == song ? nil : pending.recording
@@ -1596,16 +1615,15 @@ final class PlaybackController: ObservableObject {
             if let upcomingFile, upcomingFile.url == url { return upcomingFile }
             return AVURLAsset(url: url)
         }
-        if track.isLocal, track.songId.hasPrefix("portable:") {
-            let hash = String(track.songId.dropFirst("portable:".count))
-            guard hash.utf8.count == 64, hash.allSatisfy(\.isHexDigit), let url = handoffFile?(hash), url.isFileURL else { return nil }
-            return AVURLAsset(url: url)
+        if let hash = track.portableHash {
+            if let url = handoffFile?(hash), url.isFileURL { return AVURLAsset(url: url) }
+            return handoffStream?(hash)
         }
         return streamAsset(for: track)
     }
 
     private func streamAsset(for track: Track) -> AVURLAsset? {
-        guard !track.isLocal, let url = YouTubeResourceLoader.url(for: track.videoId) else { return nil }
+        guard !track.isLocal, let url = YouTubeResourceLoader.checkedURL(for: track.videoId) else { return nil }
         loader.beginPlayback(for: track.videoId)
         let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
@@ -2032,14 +2050,14 @@ final class PlaybackController: ObservableObject {
         var streamTargets: [MixAnalysisScheduler.StreamTarget] = []
         if let localURL = localAudioURL(for: currentTrack) {
             localTargets.append((songId: currentTrack.songId, fileURL: localURL))
-        } else {
+        } else if !currentTrack.isLocal {
             streamTargets.append(streamTarget(currentTrack))
         }
 
         if let nextTrack {
             if let nextLocalURL = localAudioURL(for: nextTrack) {
                 localTargets.append((songId: nextTrack.songId, fileURL: nextLocalURL))
-            } else {
+            } else if !nextTrack.isLocal {
                 streamTargets.append(streamTarget(nextTrack))
             }
         }
@@ -2056,7 +2074,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func monitorTransition() {
-        guard !closed, pendingHandoff == nil, musicVideo?.isEnabled != true else { return }
+        guard !closed, offerToken == nil, musicVideo?.isEnabled != true else { return }
         if let scheduledStart {
             if !canStartStandby(after: scheduledStart.host - Self.hostSeconds) { cancelPreloadOnly() }
             return
@@ -2375,7 +2393,7 @@ final class PlaybackController: ObservableObject {
     /// Opens the current song at normal speed on the idle deck once the overlap has finished.
     /// If it cannot be aligned the song keeps its tempo: a small difference beats an audible gap.
     private func startTempoHandoffIfDue() {
-        guard pendingHandoff == nil, let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
+        guard offerToken == nil, let pending = tempoReset, tempoTask == nil, activeTransition == nil, preloadedKey == nil,
               scheduledStart == nil, status == .playing, activeDeck.timeControlStatus == .playing,
               Self.hostSeconds >= pending.dueHost, let track = audibleTrack else { return }
         guard activeDeck.rate != 1 else {
@@ -2615,6 +2633,8 @@ final class PlaybackController: ObservableObject {
             if shouldResume && resumeAfterInterruption { play() }
             resumeAfterInterruption = false
         case .outputLost:
+            guard isPlaying || offerToken != nil else { return }
+            cancelHandoff()
             pause()
         }
         refreshNowPlaying()
@@ -2917,7 +2937,7 @@ enum ListeningEntryCodec {
             return ("youtube:\(videoId)", json)
         }
 
-        guard let rawHash = song?.hash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+        guard let rawHash = song?.hash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? track.portableHash,
               !rawHash.isEmpty
         else { return nil }
 

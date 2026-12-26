@@ -1,4 +1,7 @@
 import AVFoundation
+#if os(macOS)
+import AppKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -130,6 +133,11 @@ final class DownloadManagerTests: XCTestCase {
         let repo = LibraryRepository(database: db, filesRoot: root)
         let ids = ["youtube:abcdefghijk", "youtube:01234567890"]
         let started = LockedBox<Set<String>>([])
+        #if os(macOS)
+        let window = MacTestHost.show(NSView())
+        let windowClosed = LockedBox(false)
+        defer { if !windowClosed.withValue({ $0 }) { MacTestHost.close(window) } }
+        #endif
         let manager = DownloadManager(resolve: { videoId, _ in
             _ = started.withValue { $0.insert(videoId) }
             for _ in 0..<200 {
@@ -137,10 +145,27 @@ final class DownloadManagerTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
             guard started.withValue({ $0.count }) == 2 else { throw URLError(.timedOut) }
+            #if os(macOS)
+            for _ in 0..<200 {
+                if windowClosed.withValue({ $0 }) { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard windowClosed.withValue({ $0 }) else { throw URLError(.timedOut) }
+            #endif
             return ResolvedAudio(url: "https://fixture.googlevideo.com/\(videoId)",
                                  mime: "audio/mp4", bytes: size, expires: 0, resource: videoId)
         }, library: repo, filesRoot: root, session: makeStubSession())
+        defer { manager.close() }
         manager.enqueue(songIds: ids)
+        #if os(macOS)
+        for _ in 0..<200 {
+            if started.withValue({ $0.count }) == 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(started.withValue({ $0.count }), 2)
+        MacTestHost.close(window)
+        windowClosed.withValue { $0 = true }
+        #endif
         for _ in 0..<500 {
             if ids.allSatisfy({ repo.downloadRow($0)?.downloadState == .ready }) { break }
             try await Task.sleep(for: .milliseconds(20))

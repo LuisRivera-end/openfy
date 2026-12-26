@@ -93,14 +93,20 @@ final class RecentContextStore: ObservableObject {
         }
         observationCancellable = observation.start(
             in: database.writer,
-            scheduling: .immediate,
+            scheduling: .async(onQueue: .main),
             onError: { _ in },
             onChange: { [weak self] items in
                 MainActor.assumeIsolated {
-                    self?.contexts = items
+                    guard let self, self.observationCancellable != nil else { return }
+                    self.contexts = items
                 }
             }
         )
+    }
+
+    func close() {
+        observationCancellable?.cancel()
+        observationCancellable = nil
     }
 
     /// Persists a recent listening context in `sync_meta` (`recent:<kind>:<id>`)
@@ -117,12 +123,9 @@ final class RecentContextStore: ObservableObject {
             artwork: context.artwork,
             lastPlayedAt: context.lastPlayedAt > 0 ? context.lastPlayedAt : nowMs
         )
-        guard let data = try? JSONEncoder().encode(stamped),
-              let json = String(data: data, encoding: .utf8) else {
-            return
-        }
-
-        try? database.writer.write { db in
+        // GRDB serializes writes, including trimming, and publishes the committed order.
+        database.writer.asyncWrite({ db in
+            let json = String(decoding: try JSONEncoder().encode(stamped), as: UTF8.self)
             try db.execute(
                 sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
                 arguments: [stamped.storageKey, json]
@@ -153,19 +156,7 @@ final class RecentContextStore: ObservableObject {
                     )
                 }
             }
-        }
-        reload()
-    }
-
-    /// Reads the current top 10 recent contexts ordered by `lastPlayedAt` descending.
-    func fetch() -> [RecentContext] {
-        (try? database.writer.read { db in
-            try Self.fetchContexts(db)
-        }) ?? []
-    }
-
-    func reload() {
-        contexts = fetch()
+        }, completion: { _, _ in })
     }
 
     nonisolated private static func fetchContexts(_ db: Database) throws -> [RecentContext] {
