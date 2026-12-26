@@ -16,6 +16,8 @@ enum MixScan {
     private static let gridSeconds = 45
     /// 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard.
     private static let audibleRatio: Double = pow(10.0, -15.0 / 20.0)
+    /// 30 dB under the song's normal level: silence.
+    private static let silentRatio: Double = pow(10.0, -30.0 / 20.0)
 
     private static let krumhanslMajor: [Double] = [
         6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88
@@ -75,6 +77,40 @@ enum MixScan {
             result.outroGridConfidence = nil
         }
         return result
+    }
+
+    /// Follows the ending from the last moment at full level. A dip that comes back is not a fade: the fade starts after
+    /// the music rises 6 dB for the last time to at least half its level. A quiet remainder after 3 s of silence is not
+    /// part of the ending. `from` is where to start looking and `fadeWin` the fade found so far (-1 when there is none).
+    private static func followEnding(
+        _ smooth: [Double], from: Int, fadeWin: Int, audibleWin: Int, bodyRms: Double
+    ) -> (fadeWin: Int, audibleWin: Int) {
+        var fade = fadeWin
+        var audible = audibleWin
+        var low = Double.infinity
+        var peak = Double.infinity
+        var silent = 0
+        var gapWin = -1
+        for w in stride(from: max(0, from), through: audibleWin, by: 1) {
+            let value = smooth[w]
+            if value >= low * 2.0 && value >= bodyRms * 0.5 {
+                fade = w
+                peak = value
+                low = value
+                gapWin = -1
+            } else if value >= peak * 0.72 {
+                fade = w
+                peak = max(peak, value)
+            }
+            low = min(low, value)
+            silent = value < bodyRms * silentRatio ? silent + 1 : 0
+            if silent == 60 && gapWin < 0 { gapWin = w - 60 }
+        }
+        if gapWin >= 0 {
+            audible = gapWin
+            while audible >= 0 && smooth[audible] < bodyRms * audibleRatio { audible -= 1 }
+        }
+        return (fade, audible)
     }
 
     /// Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early.
@@ -371,6 +407,11 @@ enum MixScan {
                 }
             }
         }
+        var audibleWin = lastActive
+        while audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
+        (outroFadeWin, audibleWin) = followEnding(
+            tailSmooth, from: outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin,
+            fadeWin: outroFadeWin, audibleWin: audibleWin, bodyRms: bodyRms)
         let rawOutroFadeMs: Int
         if outroFadeWin >= 0 {
             let relEndSample = min(tail.count, (outroFadeWin + 1) * winSamples)
@@ -381,9 +422,6 @@ enum MixScan {
             rawOutroFadeMs = outroEndMs
         }
         let outroFadeStartMs = clampInt(rawOutroFadeMs, 0, outroEndMs)
-
-        var audibleWin = lastActive
-        while audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
         let audibleSample = min(tail.count, (audibleWin + 1) * winSamples)
         let audibleMs = Int(mixJsRound(tailStartMs + (Double(audibleSample) / Double(sampleRate)) * 1000.0))
         let audibleEndMs = audibleEnd(rawMs: audibleMs, fadeStartMs: outroFadeStartMs, outroEndMs: outroEndMs, durationMs: durationMs)
@@ -631,6 +669,11 @@ enum MixScan {
                 }
             }
         }
+        var audibleWin = min(lastActive, numWindows - 1)
+        while audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
+        (outroFadeWin, audibleWin) = followEnding(
+            smoothRms, from: outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin,
+            fadeWin: outroFadeWin, audibleWin: audibleWin, bodyRms: bodyRms)
         let rawOutroFadeMs: Int
         if outroFadeWin >= 0 {
             rawOutroFadeMs = Int(mixJsRound((Double(min(sampleCount, (outroFadeWin + 1) * winSamples)) / Double(sampleRate)) * 1000.0))
@@ -641,8 +684,6 @@ enum MixScan {
         }
         let outroFadeStartMs = clampInt(rawOutroFadeMs, 0, outroEndMs)
 
-        var audibleWin = min(lastActive, numWindows - 1)
-        while audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * audibleRatio { audibleWin -= 1 }
         let audibleSample = min(sampleCount, (audibleWin + 1) * winSamples)
         let audibleMs = Int(mixJsRound((Double(audibleSample) / Double(sampleRate)) * 1000.0))
 

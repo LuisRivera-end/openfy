@@ -92,6 +92,20 @@ describe('audible end', () => {
     }
   })
 
+  it.each(fixture.endings)('$name', ({ gain, fadeStartSec, audibleEndSec }) => {
+    const { pcm } = synthesizeSong({ name: '', bpm: 126, first: 0.4, style: 'club', seed: 5, durationSec: 120 })
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / RATE, k = gain.findLastIndex(([at]) => at! <= t)
+      if (k < 0) continue
+      const [t0, g0] = gain[k]!, [t1, g1] = gain[k + 1] ?? [t0! + 1, g0]
+      pcm[i]! *= g0! + (g1! - g0!) * Math.min(1, (t - t0!) / (t1! - t0!))
+    }
+    for (const analysis of [analyzePcmForMix(pcm, RATE, 1)!, analyzeHeadAndTailForMix(pcm.slice(0, 45 * RATE), pcm.slice(75 * RATE), 75, 120, RATE, 1)!]) {
+      expect(Math.abs(analysis.outroFadeStartMs! - fadeStartSec * 1000)).toBeLessThan(700)
+      expect(Math.abs(analysis.audibleEndMs! - audibleEndSec * 1000)).toBeLessThan(700)
+    }
+  })
+
   it('is the end of the song when it stops at full level', () => {
     const { pcm } = synthesizeSong({ name: '', bpm: 126, first: 0.4, style: 'club', seed: 5, durationSec: 90 })
     expect(analyzePcmForMix(pcm, RATE, 1)!.audibleEndMs).toBeGreaterThan(89_700)

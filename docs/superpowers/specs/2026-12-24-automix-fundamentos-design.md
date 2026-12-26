@@ -89,7 +89,7 @@ Se aplican igual en `mix-analysis.ts`, `MixAnalysis.cs`, `MixAnalysis.kt` y `Mix
 5. **Tope de recorte.** Ajustar al compás adelanta la salida un compás como máximo respecto a la regla 2. La mezcla se alarga lo
    mismo que se adelanta, para llegar siempre al final audible, y la saliente mantiene su nivel solo durante lo añadido (la mitad si ya venía apagándose):
    sin eso se perdía la última palabra (comprobado con una canción real del dueño).
-6. **Si algo no llega,** fundido con cambio de graves, sin tocar el tempo.
+6. **Si algo no llega,** fundido con cambio de graves, sin tocar el tempo. Desde el 25 de diciembre de 2026 dura 4 s como máximo y termina en el final musical, sin aplicar la regla 2: con tempos distintos, un cruce de 19 s hacía chocar las baterías.
 7. Siguen igual los álbumes en orden, los empalmes sin hueco y los topes por canción corta.
 
 El mínimo de confianza se fija con un conjunto de canciones sintéticas y de uso libre, eligiendo el valor que no deje pasar ningún compás equivocado de ese conjunto.

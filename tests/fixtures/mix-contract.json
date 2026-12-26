@@ -22,7 +22,8 @@
     ],
     "fadeOutMinSeconds": 2,
     "unanalyzedPreloadSeconds": 35,
-    "endingSampleMs": 100
+    "endingSampleMs": 100,
+    "maxUnsyncedSeconds": 4
   },
   "camelotDistance": [
     {
@@ -408,8 +409,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -799,8 +800,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -849,8 +850,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -899,8 +900,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -946,8 +947,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -993,8 +994,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -1036,8 +1037,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6,
-        "outgoingStartSec": 194,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -1319,7 +1320,7 @@
       "expected": {
         "kind": "fade",
         "durationSec": 4,
-        "outgoingStartSec": 182,
+        "outgoingStartSec": 190,
         "incomingStartSec": 0,
         "bassSwap": false,
         "initialPlaybackRate": 1,
@@ -1635,13 +1636,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 16.235,
-        "outgoingStartSec": 195,
+        "durationSec": 4,
+        "outgoingStartSec": 211,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 22.235,
+        "preloadLeadSec": 15,
         "compatibilityScore": 0.7951250000000001,
         "outCurvePower": 1,
         "inCurvePower": 0.82,
@@ -1669,13 +1670,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6.961500000000001,
-        "outgoingStartSec": 193.0385,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 28.0385,
+        "preloadLeadSec": 31,
         "compatibilityScore": 0.5,
         "outCurvePower": 0.9763157894736842,
         "inCurvePower": 1.0372631578947369,
@@ -1717,7 +1718,7 @@
       "expected": {
         "kind": "fade",
         "durationSec": 2.7750000000000004,
-        "outgoingStartSec": 192,
+        "outgoingStartSec": 195.225,
         "incomingStartSec": 0,
         "bassSwap": false,
         "initialPlaybackRate": 1,
@@ -1764,13 +1765,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 9.1,
-        "outgoingStartSec": 186,
+        "durationSec": 4,
+        "outgoingStartSec": 192,
         "incomingStartSec": 2.5,
         "bassSwap": false,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 15.1,
+        "preloadLeadSec": 15,
         "compatibilityScore": 0.32653125,
         "outCurvePower": 1,
         "inCurvePower": 1.0010526315789474,
@@ -1810,8 +1811,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 5.4145,
-        "outgoingStartSec": 189.5855,
+        "durationSec": 4,
+        "outgoingStartSec": 191,
         "incomingStartSec": 3,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -2000,13 +2001,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 9.7325,
-        "outgoingStartSec": 205,
+        "durationSec": 4,
+        "outgoingStartSec": 212,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 15.7325,
+        "preloadLeadSec": 15,
         "compatibilityScore": 0.7250000000000001,
         "outCurvePower": 1,
         "inCurvePower": 0.82,
@@ -2903,8 +2904,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 7.522500000000001,
-        "outgoingStartSec": 185,
+        "durationSec": 4,
+        "outgoingStartSec": 193,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -2948,13 +2949,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 6.502499999999998,
-        "outgoingStartSec": 193.4975,
+        "durationSec": 4,
+        "outgoingStartSec": 196,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 28.497500000000002,
+        "preloadLeadSec": 31,
         "compatibilityScore": 0.5,
         "outCurvePower": 0.9763157894736842,
         "inCurvePower": 1.091578947368421,
@@ -2994,8 +2995,8 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 8.363999999999999,
-        "outgoingStartSec": 182,
+        "durationSec": 4,
+        "outgoingStartSec": 190,
         "incomingStartSec": 0,
         "bassSwap": true,
         "initialPlaybackRate": 1,
@@ -3051,13 +3052,13 @@
       },
       "expected": {
         "kind": "crossfade",
-        "durationSec": 9.3,
-        "outgoingStartSec": 182,
+        "durationSec": 4,
+        "outgoingStartSec": 190,
         "incomingStartSec": 0,
         "bassSwap": false,
         "initialPlaybackRate": 1,
         "targetPlaybackRate": 1,
-        "preloadLeadSec": 15.3,
+        "preloadLeadSec": 15,
         "compatibilityScore": 1,
         "outCurvePower": 1,
         "inCurvePower": 1.091578947368421,
@@ -3066,6 +3067,65 @@
         "outHold": 0.5,
         "watchEnding": false,
         "reason": "fixed"
+      }
+    },
+    {
+      "name": "tempo-100-into-92-after-a-dip",
+      "outgoing": {
+        "durationSec": 287,
+        "analysis": {
+          "bpm": 100,
+          "beatOffsetMs": 0,
+          "camelot": "12A",
+          "bpmConfidence": 0.9,
+          "keyConfidence": 0.9,
+          "analyzedAt": 1000,
+          "outroBpm": 100.93,
+          "outroDownbeatMs": 273720,
+          "outroGridConfidence": 0.77,
+          "outroFadeStartMs": 258378,
+          "outroStartMs": 283378,
+          "audibleEndMs": 282877
+        }
+      },
+      "incoming": {
+        "durationSec": 175.9,
+        "analysis": {
+          "bpm": 92,
+          "beatOffsetMs": 0,
+          "camelot": "8A",
+          "bpmConfidence": 0.9,
+          "keyConfidence": 0.9,
+          "analyzedAt": 1000,
+          "introBpm": 91.99,
+          "introDownbeatMs": 9297,
+          "introGridConfidence": 0,
+          "introPeakMs": 19959,
+          "introEndMs": 450
+        }
+      },
+      "options": {
+        "mode": "automix",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
+      },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 4,
+        "outgoingStartSec": 278.877,
+        "incomingStartSec": 0.45,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.486,
+        "outCurvePower": 1,
+        "inCurvePower": 0.82,
+        "rateHoldSec": 0,
+        "rateRecoverSec": 0,
+        "outHold": 0.5,
+        "watchEnding": false,
+        "reason": "confidence"
       }
     }
   ],
@@ -3577,12 +3637,30 @@
   "alignment": {
     "giveUpSeconds": 0.04,
     "rates": [
-      { "offsetSec": 0, "rate": 1 },
-      { "offsetSec": 0.015, "rate": 1 },
-      { "offsetSec": -0.015, "rate": 1 },
-      { "offsetSec": 0.03, "rate": 0.98 },
-      { "offsetSec": -0.03, "rate": 1.02 },
-      { "offsetSec": -5, "rate": 1.02 }
+      {
+        "offsetSec": 0,
+        "rate": 1
+      },
+      {
+        "offsetSec": 0.015,
+        "rate": 1
+      },
+      {
+        "offsetSec": -0.015,
+        "rate": 1
+      },
+      {
+        "offsetSec": 0.03,
+        "rate": 0.98
+      },
+      {
+        "offsetSec": -0.03,
+        "rate": 1.02
+      },
+      {
+        "offsetSec": -5,
+        "rate": 1.02
+      }
     ]
   }
 }

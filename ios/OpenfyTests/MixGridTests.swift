@@ -301,7 +301,15 @@ final class MixGridTests: XCTestCase {
             let waltzes: Int
         }
         let maxBeatErrorMs: Double
+        struct Ending: Decodable {
+            let name: String
+            let gain: [[Double]]
+            let fadeStartSec: Double
+            let audibleEndSec: Double
+        }
+
         let arrangements: Arrangements
+        let endings: [Ending]
         let songs: [Song]
     }
 
@@ -460,6 +468,25 @@ final class MixGridTests: XCTestCase {
                 let end = try XCTUnwrap(analysis.audibleEndMs)
                 XCTAssertEqual(Double(end), real, accuracy: 300)
                 XCTAssertLessThanOrEqual(try XCTUnwrap(analysis.outroFadeStartMs), end)
+            }
+        }
+    }
+
+    func testFollowsTheEndingsOfTheSharedContract() throws {
+        let (music, _) = Song.club(duration: 120).synthesize()
+        for ending in try fixture().endings {
+            var pcm = music
+            for i in pcm.indices {
+                let t = Double(i) / Double(rate)
+                guard let k = ending.gain.lastIndex(where: { $0[0] <= t }) else { continue }
+                let from = ending.gain[k]
+                let to = k + 1 < ending.gain.count ? ending.gain[k + 1] : [from[0] + 1, from[1]]
+                pcm[i] *= Float(from[1] + (to[1] - from[1]) * min(1, (t - from[0]) / (to[0] - from[0])))
+            }
+            for result in Self.bothWays(pcm, duration: 120) {
+                let analysis = try XCTUnwrap(result)
+                XCTAssertEqual(Double(try XCTUnwrap(analysis.outroFadeStartMs)), ending.fadeStartSec * 1000, accuracy: 700, ending.name)
+                XCTAssertEqual(Double(try XCTUnwrap(analysis.audibleEndMs)), ending.audibleEndSec * 1000, accuracy: 700, ending.name)
             }
         }
     }

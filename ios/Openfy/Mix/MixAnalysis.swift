@@ -71,6 +71,8 @@ enum MixConstants {
     static let beatmatchBars: [Int] = [2, 4, 8]
     /// A recording that fades for longer than this is mixed from the start of its fade.
     static let fadeOutMinSeconds: Double = 2.0
+    /// Longest overlap of two songs that do not share a beat, unless the listener chose the length of a plain crossfade.
+    static let maxUnsyncedSeconds: Double = 4.0
     /// Without cues the next song is ready this long before the end, so the ending watch can bring it in.
     static let unanalyzedPreloadSeconds: Double = 35.0
     /// Milliseconds between two levels given to `EndingWatch`.
@@ -631,10 +633,16 @@ enum MixAnalysis {
                 durationSec = smartDuration ? target * 0.85 : target
             } else {
                 kind = .fade
-                durationSec = smartDuration ? mixClamp(target * 0.5, 1.2, 4.5) : min(target, 4.0)
+                durationSec = smartDuration ? mixClamp(target * 0.5, 1.2, 4.5) : target
             }
             durationSec = mixClamp(durationSec, min(MixConstants.minSmartDurationSeconds, maxDur), maxDur)
-            outgoingStartSec = startFor(durationSec)
+            if mode == .crossfade && !smartDuration {
+                outgoingStartSec = startFor(durationSec)
+            } else {
+                // Without a shared beat the drums clash: overlap briefly, once the outgoing song is really ending.
+                durationSec = min(durationSec, MixConstants.maxUnsyncedSeconds)
+                outgoingStartSec = max(earliest, end - durationSec)
+            }
             durationSec = min(durationSec, end - outgoingStartSec)
         }
 

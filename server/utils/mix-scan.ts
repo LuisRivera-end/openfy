@@ -24,6 +24,8 @@ const FLUSH_EVERY = 25
 const GRID_SECONDS = 45
 /** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
 const AUDIBLE_RATIO = 10 ** (-15 / 20)
+/** 30 dB under the song's normal level: silence. */
+const SILENT_RATIO = 10 ** (-30 / 20)
 
 const MIN_BPM = 65
 const MAX_BPM = 185
@@ -377,18 +379,40 @@ function analyzeIntroOutro(samples: Float32Array, sampleRate: number) {
       streak = 0
     }
   }
+  let audibleWin = Math.min(lastActive, numWindows - 1)
+  while (audibleWin >= 0 && smoothRms[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  ;({ fadeWin: outroFadeWin, audibleWin } = followEnding(smoothRms, outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin, outroFadeWin, audibleWin, bodyRms))
   const rawOutroFadeMs = outroFadeWin >= 0
     ? Math.round((Math.min(samples.length, (outroFadeWin + 1) * winSamples) / sampleRate) * 1000)
     : (outroScanEndWin >= outroScanStartWin && smoothRms[outroScanStartWin]! < energyThreshold
         ? Math.round(outroMinMs)
         : outroEndMs)
   const outroFadeStartMs = Math.max(0, Math.min(outroEndMs, rawOutroFadeMs))
-
-  let audibleWin = Math.min(lastActive, numWindows - 1)
-  while (audibleWin >= 0 && smoothRms[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
   const audibleEndMs = audibleEnd(Math.round((Math.min(samples.length, (audibleWin + 1) * winSamples) / sampleRate) * 1000), outroFadeStartMs, outroEndMs, durationMs)
 
   return { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs, audibleEndMs, activeEndMs: outroEndMs }
+}
+
+/**
+ * Follows the ending from the last moment at full level. A dip that comes back is not a fade: the fade starts after
+ * the music rises 6 dB for the last time to at least half its level. A quiet remainder after 3 s of silence is not
+ * part of the ending. `from` is where to start looking and `fadeWin` the fade found so far (-1 when there is none).
+ */
+function followEnding(smooth: Float64Array, from: number, fadeWin: number, audibleWin: number, bodyRms: number) {
+  let low = Number.POSITIVE_INFINITY, peak = Number.POSITIVE_INFINITY, silent = 0, gapWin = -1
+  for (let w = Math.max(0, from); w <= audibleWin; w++) {
+    const value = smooth[w]!
+    if (value >= low * 2 && value >= bodyRms * 0.5) { fadeWin = w; peak = low = value; gapWin = -1 }
+    else if (value >= peak * 0.72) { fadeWin = w; peak = Math.max(peak, value) }
+    low = Math.min(low, value)
+    silent = value < bodyRms * SILENT_RATIO ? silent + 1 : 0
+    if (silent === 60 && gapWin < 0) gapWin = w - 60
+  }
+  if (gapWin >= 0) {
+    audibleWin = gapWin
+    while (audibleWin >= 0 && smooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  }
+  return { fadeWin, audibleWin }
 }
 
 /** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
@@ -1005,13 +1029,14 @@ export function analyzeHeadAndTailForMix(
     if (tailSmooth[w]! < energyThreshold) { streak = 0; continue }
     if (++streak >= 3) { outroFadeWin = w + 2; break }
   }
+  let audibleWin = lastActive
+  while (audibleWin >= 0 && tailSmooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  ;({ fadeWin: outroFadeWin, audibleWin } = followEnding(tailSmooth, outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin, outroFadeWin, audibleWin, bodyRms))
   const rawOutroFadeMs = outroFadeWin >= 0 ? tailEndMs(outroFadeWin)
     : outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin]! < energyThreshold ? Math.round(Math.max(tailStartMs, outroMinMs))
       : outroEndMs
 
   const outroFadeStartMs = clamp(rawOutroFadeMs, 0, outroEndMs)
-  let audibleWin = lastActive
-  while (audibleWin >= 0 && tailSmooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
   const audibleEndMs = audibleEnd(tailEndMs(audibleWin), outroFadeStartMs, outroEndMs, durationMs)
 
   // Tempo, beat offset and key from the head unless it is silent.

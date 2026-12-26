@@ -134,8 +134,9 @@ final class MixStore: @unchecked Sendable {
 
     // MARK: - SQLite persistence
 
-    /// Analyzer v4 of every platform. 5 only repeats the iPhone scans that lost the ending of downloaded songs.
-    static let analyzerVersion = 5
+    /// Analyzer v4 of every platform. 5 only repeats the iPhone scans that lost the ending of
+    /// downloaded songs, and 6 those that took a dip that comes back for the final fade.
+    static let analyzerVersion = 6
 
     /// Reads the `v4-mix` columns for a single song from `songs`.
     func load(songId: String) async throws -> StoredMixRecord? {
