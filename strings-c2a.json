@@ -1,0 +1,254 @@
+{
+  "Activar sonido": {
+    "es": "Activar sonido",
+    "en": "Unmute"
+  },
+  "Silenciar": {
+    "es": "Silenciar",
+    "en": "Mute"
+  },
+  "Silenciado": {
+    "es": "Silenciado",
+    "en": "Muted"
+  },
+  "Volumen": {
+    "es": "Volumen",
+    "en": "Volume"
+  },
+  "Reproducir en…": {
+    "es": "Reproducir en…",
+    "en": "Play on…"
+  },
+  "Esta Mac": {
+    "es": "Esta Mac",
+    "en": "This Mac"
+  },
+  "Cambiar aquí": {
+    "es": "Cambiar aquí",
+    "en": "Switch here"
+  },
+  "Cambiar aquí desde %@": {
+    "es": "Cambiar aquí desde %@",
+    "en": "Switch here from %@"
+  },
+  "Enviar": {
+    "es": "Enviar",
+    "en": "Send"
+  },
+  "Reproducir en %@": {
+    "es": "Reproducir en %@",
+    "en": "Play on %@"
+  },
+  "Controlando %@": {
+    "es": "Controlando %@",
+    "en": "Controlling %@"
+  },
+  "Reproducir en… · Controlando %@": {
+    "es": "Reproducir en… · Controlando %@",
+    "en": "Play on… · Controlling %@"
+  },
+  "Continuar en esta Mac": {
+    "es": "Continuar en esta Mac",
+    "en": "Continue on this Mac"
+  },
+  "Continuar en esta Mac desde %@": {
+    "es": "Continuar en esta Mac desde %@",
+    "en": "Continue on this Mac from %@"
+  },
+  "Sonando · %@": {
+    "es": "Sonando · %@",
+    "en": "Playing · %@"
+  },
+  "Conectado": {
+    "es": "Conectado",
+    "en": "Connected"
+  },
+  "Solo sincronización": {
+    "es": "Solo sincronización",
+    "en": "Sync only"
+  },
+  "Conectando…": {
+    "es": "Conectando…",
+    "en": "Connecting…"
+  },
+  "En pausa en segundo plano": {
+    "es": "En pausa en segundo plano",
+    "en": "Paused in background"
+  },
+  "Sin conexión": {
+    "es": "Sin conexión",
+    "en": "Offline"
+  },
+  "Vincula tu iPhone en Ajustes › Tus equipos para controlar o continuar la reproducción.": {
+    "es": "Vincula tu iPhone en Ajustes › Tus equipos para controlar o continuar la reproducción.",
+    "en": "Link your iPhone in Settings › Your Devices to control or continue playback."
+  },
+  "Abrir Tus equipos": {
+    "es": "Abrir Tus equipos",
+    "en": "Open Your Devices"
+  },
+  "Elegir salida de audio del sistema": {
+    "es": "Elegir salida de audio del sistema",
+    "en": "Choose system audio output"
+  },
+  "Abre Openfy en el otro equipo para continuar.": {
+    "es": "Abre Openfy en el otro equipo para continuar.",
+    "en": "Open Openfy on the other device to continue."
+  },
+  "No se pudo conectar con el otro equipo.": {
+    "es": "No se pudo conectar con el otro equipo.",
+    "en": "Could not connect to the other device."
+  },
+  "El otro equipo rechazó la solicitud.": {
+    "es": "El otro equipo rechazó la solicitud.",
+    "en": "The other device rejected the request."
+  },
+  "La cola cambió en el otro equipo. Inténtalo de nuevo.": {
+    "es": "La cola cambió en el otro equipo. Inténtalo de nuevo.",
+    "en": "The queue changed on the other device. Try again."
+  },
+  "Ese archivo local solo está en el otro equipo.": {
+    "es": "Ese archivo local solo está en el otro equipo.",
+    "en": "That local file is only on the other device."
+  },
+  "No se pudo completar el cambio de equipo.": {
+    "es": "No se pudo completar el cambio de equipo.",
+    "en": "Could not complete the device switch."
+  },
+  "No se pudo reproducir en %@.": {
+    "es": "No se pudo reproducir en %@.",
+    "en": "Could not play on %@."
+  },
+  "Se perdió la conexión con %@.": {
+    "es": "Se perdió la conexión con %@.",
+    "en": "Lost connection to %@."
+  },
+  "Cerrar aviso": {
+    "es": "Cerrar aviso",
+    "en": "Dismiss alert"
+  },
+  "Fin de canción": {
+    "es": "Fin de canción",
+    "en": "End of song"
+  },
+  "¿Permitir vídeo con conexiones de uso medido?": {
+    "es": "¿Permitir vídeo con conexiones de uso medido?",
+    "en": "Allow video on metered connections?"
+  },
+  "Subtítulos: sí": {
+    "es": "Subtítulos: sí",
+    "en": "Captions: On"
+  },
+  "Cerrar Big Picture en %@": {
+    "es": "Cerrar Big Picture en %@",
+    "en": "Close Big Picture on %@"
+  },
+  "Abrir Big Picture en %@": {
+    "es": "Abrir Big Picture en %@",
+    "en": "Open Big Picture on %@"
+  },
+  "Volver a controlar esta Mac": {
+    "es": "Volver a controlar esta Mac",
+    "en": "Switch control back to this Mac"
+  },
+  "Escenas, color y estilo": {
+    "es": "Escenas, color y estilo",
+    "en": "Scenes, Color & Style"
+  },
+  "Escenas, color y estilo…": {
+    "es": "Escenas, color y estilo…",
+    "en": "Scenes, Color & Style…"
+  },
+  "Transiciones y Mixup": {
+    "es": "Transiciones y Mixup",
+    "en": "Transitions & Mixup"
+  },
+  "Minirreproductor": {
+    "es": "Minirreproductor",
+    "en": "Mini Player"
+  },
+  "No se pudo abrir el estudio de escenas.": {
+    "es": "No se pudo abrir el estudio de escenas.",
+    "en": "Could not open the Scenes studio."
+  },
+  "1 canción pendiente": {
+    "es": "1 canción pendiente",
+    "en": "1 song up next"
+  },
+  "%lld canciones pendientes": {
+    "es": "%lld canciones pendientes",
+    "en": "%lld songs up next"
+  },
+  "Desde %@ · Arrastra o usa ⌥↑ ⌥↓": {
+    "es": "Desde %@ · Arrastra o usa ⌥↑ ⌥↓",
+    "en": "From %@ · Drag or use ⌥↑ ⌥↓"
+  },
+  "Arrastra o usa ⌥↑ ⌥↓": {
+    "es": "Arrastra o usa ⌥↑ ⌥↓",
+    "en": "Drag or use ⌥↑ ⌥↓"
+  },
+  "Siguiente en la cola": {
+    "es": "Siguiente en la cola",
+    "en": "Up next in queue"
+  },
+  "Ahora suena en %@": {
+    "es": "Ahora suena en %@",
+    "en": "Now playing on %@"
+  },
+  "Controlas la reproducción de %@. Pulsa «Continuar en esta Mac» para traer la cola aquí.": {
+    "es": "Controlas la reproducción de %@. Pulsa «Continuar en esta Mac» para traer la cola aquí.",
+    "en": "You are controlling playback on %@. Click \"Continue on this Mac\" to bring the queue here."
+  },
+  "Reproducir ahora": {
+    "es": "Reproducir ahora",
+    "en": "Play now"
+  },
+  "Quitar %@ de la cola": {
+    "es": "Quitar %@ de la cola",
+    "en": "Remove %@ from queue"
+  },
+  "Opciones de %@": {
+    "es": "Opciones de %@",
+    "en": "Options for %@"
+  },
+  "Las letras sincronizadas se muestran cuando la canción suena en esta Mac.": {
+    "es": "Las letras sincronizadas se muestran cuando la canción suena en esta Mac.",
+    "en": "Synced lyrics appear when the song is playing on this Mac."
+  },
+  "%@ · Haz clic en cualquier verso para saltar": {
+    "es": "%@ · Haz clic en cualquier verso para saltar",
+    "en": "%@ · Click any line to jump"
+  },
+  "Haz clic en cualquier verso para saltar": {
+    "es": "Haz clic en cualquier verso para saltar",
+    "en": "Click any line to jump"
+  },
+  "Haz clic para ir a este momento": {
+    "es": "Haz clic para ir a este momento",
+    "en": "Click to jump to this moment"
+  },
+  "Haz clic para reproducir ahora": {
+    "es": "Haz clic para reproducir ahora",
+    "en": "Click to play now"
+  },
+  "Cerrar reproductor (Esc)": {
+    "es": "Cerrar reproductor (Esc)",
+    "en": "Close player (Esc)"
+  },
+  "Vídeo musical": {
+    "es": "Vídeo musical",
+    "en": "Music video"
+  },
+  "Cambiar a canción en cualquier momento": {
+    "es": "Cambiar a canción en cualquier momento",
+    "en": "Switch to song at any time"
+  },
+  "Las acciones de reproducción se ejecutan en %@.": {
+    "es": "Las acciones de reproducción se ejecutan en %@.",
+    "en": "Playback actions run on %@."
+  },
+  "Salir de Big Picture (Esc)": {
+    "es": "Salir de Big Picture (Esc)",
+    "en": "Exit Big Picture (Esc)"
+  }
+}

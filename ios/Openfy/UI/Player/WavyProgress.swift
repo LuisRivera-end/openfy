@@ -14,6 +14,11 @@ struct WavyProgress: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.locale) private var locale
+    @State private var isHovering = false
+    @FocusState private var isFocused: Bool
+    #endif
 
     @State private var dragFraction: CGFloat?
     @State private var waveRunning = false
@@ -65,6 +70,16 @@ struct WavyProgress: View {
                         }
                     }
 
+                    #if os(macOS)
+                    if (isDragging || isHovering || isFocused) && duration > 0 {
+                        Circle()
+                            .fill(colors.overlay)
+                            .frame(width: isDragging ? 13 : 11, height: isDragging ? 13 : 11)
+                            .shadow(color: colors.scrim.opacity(0.35), radius: 3, y: 1)
+                            .position(x: min(max(6, markerX), width - 6), y: bounds.size.height / 2)
+                            .transition(reduceMotion ? .identity : .scale.combined(with: .opacity))
+                    }
+                    #else
                     if isDragging && duration > 0 {
                         Circle()
                             .fill(colors.overlay)
@@ -72,6 +87,7 @@ struct WavyProgress: View {
                             .position(x: min(max(6, markerX), width - 6), y: bounds.size.height / 2)
                             .transition(reduceMotion ? .identity : .scale.combined(with: .opacity))
                     }
+                    #endif
                 }
                 .overlay(alignment: .topLeading) {
                     if isDragging && duration > 0 && !reduceMotion {
@@ -111,6 +127,35 @@ struct WavyProgress: View {
                 )
             }
             .frame(height: 44)
+            #if os(macOS)
+            .overlay {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+                        .strokeBorder(colors.focus, lineWidth: 2)
+                        .padding(.vertical, 8)
+                }
+            }
+            .onHover { isHovering = $0 }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .onKeyPress(.leftArrow) {
+                seekBy(layoutDirection == .rightToLeft ? 10 : -10)
+            }
+            .onKeyPress(.rightArrow) {
+                seekBy(layoutDirection == .rightToLeft ? -10 : 10)
+            }
+            .onKeyPress(.home) {
+                guard duration > 0 else { return .ignored }
+                onSeek(0)
+                return .handled
+            }
+            .onKeyPress(.end) {
+                guard duration > 0 else { return .ignored }
+                onSeek(duration)
+                return .handled
+            }
+            #endif
             .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.84), value: isDragging)
 
             if showTimestamps {
@@ -150,7 +195,11 @@ struct WavyProgress: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Posición de reproducción")
+        #if os(macOS)
+        .accessibilityValue(Self.accessibleProgressValue(position: shownTime, duration: duration, locale: locale))
+        #else
         .accessibilityValue("\(Theme.TimeFormat.mmss(shownTime)) de \(Theme.TimeFormat.mmss(duration))")
+        #endif
         .accessibilityAdjustableAction { direction in
             guard duration > 0 else { return }
             let delta: Double = direction == .increment ? 10 : -10
@@ -158,6 +207,46 @@ struct WavyProgress: View {
             onSeek(target)
         }
     }
+
+    #if os(macOS)
+    private func seekBy(_ delta: Double) -> KeyPress.Result {
+        guard duration > 0 else { return .ignored }
+        let target = min(duration, max(0, shownTime + delta))
+        onSeek(target)
+        return .handled
+    }
+
+    static func accessibleDuration(_ seconds: Double, locale: Locale = Locale(identifier: "es")) -> String {
+        let total = seconds.isFinite && seconds > 0 ? Int(seconds.rounded(.down)) : 0
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        let english = locale.language.languageCode?.identifier == "en"
+        var parts: [String] = []
+        if hours > 0 {
+            parts.append(english ? (hours == 1 ? "1 hour" : "\(hours) hours")
+                                 : (hours == 1 ? "1 hora" : "\(hours) horas"))
+        }
+        if minutes > 0 || (hours > 0 && secs > 0) {
+            parts.append(english ? (minutes == 1 ? "1 minute" : "\(minutes) minutes")
+                                 : (minutes == 1 ? "1 minuto" : "\(minutes) minutos"))
+        }
+        if secs > 0 || parts.isEmpty {
+            parts.append(english ? (secs == 1 ? "1 second" : "\(secs) seconds")
+                                 : (secs == 1 ? "1 segundo" : "\(secs) segundos"))
+        }
+        if parts.count == 1 { return parts[0] }
+        if parts.count == 2 { return english ? "\(parts[0]) and \(parts[1])" : "\(parts[0]) y \(parts[1])" }
+        return english ? "\(parts[0]), \(parts[1]), and \(parts[2])" : "\(parts[0]), \(parts[1]) y \(parts[2])"
+    }
+
+    static func accessibleProgressValue(position: Double, duration: Double, locale: Locale = Locale(identifier: "es")) -> String {
+        let english = locale.language.languageCode?.identifier == "en"
+        let current = accessibleDuration(position, locale: locale)
+        let total = accessibleDuration(duration, locale: locale)
+        return english ? "\(current) of \(total)" : "\(current) de \(total)"
+    }
+    #endif
 
     private func drawTrack(
         in context: inout GraphicsContext,

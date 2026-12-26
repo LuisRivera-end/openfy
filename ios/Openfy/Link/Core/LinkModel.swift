@@ -257,6 +257,15 @@ enum LinkDriverEvent: Sendable {
 
     func perform(_ command: RemoteCommand) {
         if link.target == nil { localAction(command); return }
+        // A drag sends dozens of values: only the latest one matters while a request is in flight.
+        if let last = pending.last, last.0 == link.selection {
+            switch (last.1, command) {
+            case (.volume, .volume), (.seek, .seek):
+                pending[pending.count - 1].1 = command
+                return
+            default: break
+            }
+        }
         guard pending.count < 32 else { lastResult = .failed; return }
         pending.append((link.selection,command))
         guard task == nil else { return }

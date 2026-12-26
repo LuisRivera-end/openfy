@@ -129,7 +129,11 @@ private struct AmbientSurface: PlatformViewRepresentable {
     }
 
     static func dismantlePlatformView(_ view: AmbientCanvas, coordinator: ()) {
+        #if os(macOS)
+        view.stop()
+        #else
         view.isPaused = true
+        #endif
     }
 }
 
@@ -153,7 +157,9 @@ private final class AmbientCanvas: MTKView {
         enableSetNeedsDisplay = true
         preferredFramesPerSecond = 30
         autoResizeDrawable = false
-        #if os(iOS)
+        #if os(macOS)
+        wantsLayer = true
+        #else
         isUserInteractionEnabled = false
         isOpaque = false
         #endif
@@ -169,8 +175,20 @@ private final class AmbientCanvas: MTKView {
     required init(coder: NSCoder) { fatalError("AmbientCanvas is created programmatically") }
 
     #if os(macOS)
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func layout() { super.layout(); resizeCanvas() }
     private func setNeedsDisplay() { needsDisplay = true }
+
+    func stop() {
+        active = false
+        isPaused = true
+        enableSetNeedsDisplay = true
+        current = nil
+        previous = nil
+        cover = nil
+        lastFrame = nil
+        releaseDrawables()
+    }
     #else
     override func layoutSubviews() { super.layoutSubviews(); resizeCanvas() }
     #endif
@@ -212,6 +230,7 @@ private final class AmbientCanvas: MTKView {
             let rgb = next.fallbackRGB
             #if os(macOS)
             clearColor = MTLClearColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1)
+            layer?.backgroundColor = NSColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor
             #else
             backgroundColor = UIColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1)
             #endif
@@ -236,10 +255,20 @@ private final class AmbientCanvas: MTKView {
         descriptor.storageMode = .shared
         guard let texture = device?.makeTexture(descriptor: descriptor),
               let command = queue?.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { return nil }
+        #if os(macOS)
+        let copied = pixels.withUnsafeBytes { bytes -> Bool in
+            guard let base = bytes.baseAddress else { return false }
+            texture.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
+                            withBytes: base, bytesPerRow: size * 4)
+            return true
+        }
+        guard copied else { return nil }
+        #else
         pixels.withUnsafeBytes { bytes in
             texture.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
                             withBytes: bytes.baseAddress!, bytesPerRow: size * 4)
         }
+        #endif
         blit.generateMipmaps(for: texture)
         blit.endEncoding()
         command.commit()
