@@ -14,6 +14,7 @@ settings:
     SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/../ios/Native/include"
     OPENFY_VERSION: "1.0.0"
     OPENFY_BUILD: "1"
+    OPENFY_CHANNEL: beta
     MARKETING_VERSION: "$(OPENFY_VERSION)"
     CURRENT_PROJECT_VERSION: "$(OPENFY_BUILD)"
     CODE_SIGN_STYLE: Manual
@@ -150,6 +151,7 @@ targets:
         CFBundleName: Openfy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OpenfyChannel: $(OPENFY_CHANNEL)
         CFBundleDevelopmentRegion: es
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSPrincipalClass: NSApplication

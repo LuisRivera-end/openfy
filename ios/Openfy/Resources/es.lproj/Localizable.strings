@@ -766,3 +766,9 @@
 "alerts.operations.update" = "No se pudo actualizar Openfy";
 "alerts.success.imported_one" = "Se añadió 1 archivo a tu biblioteca";
 "alerts.success.imported_other" = "Se añadieron %lld archivos a tu biblioteca";
+"NSLocalNetworkUsageDescription" = "Openfy busca tu iPhone y tu PC en la red local para sincronizar y continuar tu música.";
+"errors.linkUnavailable" = "No se pudo conectar con tu equipo. Comprueba la conexión e inténtalo de nuevo.";
+"errors.linkRejected" = "El otro equipo rechazó la vinculación.";
+"errors.linkSuspended" = "Abre Openfy en tu iPhone.";
+"errors.handoffFailed" = "No se pudo continuar la reproducción en el otro equipo.";
+"errors.fileOnOtherDevice" = "El archivo está en tu otro equipo. Abre Openfy allí para reproducirlo.";

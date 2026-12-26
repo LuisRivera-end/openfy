@@ -31,6 +31,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MacServices.shared.close()
         let services = AppServices.shared
         services.playback.save(force: true)
         services.playback.flushListening()

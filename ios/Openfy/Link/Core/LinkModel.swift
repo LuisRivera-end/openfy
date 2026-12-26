@@ -224,6 +224,7 @@ enum LinkDriverEvent: Sendable {
 @MainActor @Observable final class PlaybackIntent {
     private let link: LinkModel
     private let localState: () -> RemoteState
+    private let localPosition: () -> Double
     private let localAction: (RemoteCommand) -> Void
     private let now: () -> Int64
     @ObservationIgnored private var pending: [(UInt64, RemoteCommand)] = []
@@ -231,14 +232,17 @@ enum LinkDriverEvent: Sendable {
     @ObservationIgnored private var generation: UInt64 = 0
     private(set) var lastResult: CommandResult?
 
-    init(link: LinkModel, localState: @escaping () -> RemoteState, localAction: @escaping (RemoteCommand) -> Void,
+    init(link: LinkModel, localState: @escaping () -> RemoteState, localPosition: (() -> Double)? = nil,
+         localAction: @escaping (RemoteCommand) -> Void,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.link = link
         self.localState = localState
+        self.localPosition = localPosition ?? { localState().position }
         self.localAction = localAction
         self.now = now
     }
 
+    /// Use `position` for the time. Reading it from here would redraw the view on every tick.
     var state: RemoteState {
         guard let peer = link.target else { return localState() }
         var current = link.remote ?? RemoteState(status: .loading)
@@ -247,8 +251,8 @@ enum LinkDriverEvent: Sendable {
     }
 
     var position: Double {
-        let value = state
-        return link.target == nil ? value.position : value.position(at: now(), offsetMs: link.offsetMs)
+        guard link.target != nil else { return localPosition() }
+        return state.position(at: now(), offsetMs: link.offsetMs)
     }
 
     func perform(_ command: RemoteCommand) {

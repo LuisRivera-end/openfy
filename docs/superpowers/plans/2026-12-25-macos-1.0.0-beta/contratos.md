@@ -249,7 +249,7 @@ Los avisos con reintento usan una sola firma, que añade el Orquestador y termin
 @MainActor protocol MacWindows: AnyObject {
     func showMain(); func toggleMiniPlayer()
     func openBigPicture(); func closeBigPicture()
-    func openRecap(_ period: RecapPeriod); func openSettings(_ page: SettingsPage?)
+    func openRecap(_ periodId: String); func openSettings(_ page: SettingsPage?)
 }
 ```
 
@@ -276,3 +276,19 @@ Los avisos con reintento usan una sola firma, que añade el Orquestador y termin
 | `update-channel-contract.json` | Nuevo | E | Windows, Android, iOS, Mac, sitio |
 
 Una plataforma que carga un contrato ampliado debe seguir pasando sus pruebas en el mismo commit.
+
+## Tipos ya escritos en la base
+
+El código manda si difiere de los ejemplos anteriores.
+
+| Archivo | Contenido |
+|---|---|
+| `ios/Openfy/App/AppServices.swift`, `ThemeHostView.swift` | Servicios y tema comunes a iPhone y Mac |
+| `ios/Openfy/Link/Core/LocalPlayback.swift` | Única traducción entre `PlaybackController` y `RemoteState`/`RemoteCommand`. C4 y C5 envían `sample()` y ejecutan con `perform(_:)` |
+| `macos/Openfy/App/MacServices.swift` | `navigation`, `link`, `local`, `intent` y `windows`. C4 sustituye `IdleLinkDriver` |
+| `macos/Openfy/Shell/MacNavigation.swift`, `MacWindows.swift` | Navegación, rutas, páginas de Ajustes y ventanas |
+| `ContinueBanner`, `DevicePickerButton`, `ShortcutRouter` | Vacíos, con su firma final |
+| `NoticeCenter.fail`, `failure`, `dismissFailure` | Datos del aviso; C5 lo dibuja en `noticeOverlay` |
+| `UpdateChannel.swift`, `update-channel.ts` y su contrato | Regla de betas. E la lleva a C#, Kotlin y a los buscadores de versiones |
+
+**Posición:** `PlaybackIntent.state` no trae el tiempo del reproductor local, para no redibujar en cada avance. El tiempo se lee de `PlaybackIntent.position`, solo donde se dibuja.

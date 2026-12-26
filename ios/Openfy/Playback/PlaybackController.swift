@@ -1126,7 +1126,7 @@ final class PlaybackController: ObservableObject {
         setRepeatMode(repeatMode.next)
     }
 
-    private func setRepeatMode(_ mode: RepeatMode) {
+    func setRepeatMode(_ mode: RepeatMode) {
         guard mode != repeatMode else { return }
         repeatMode = mode
         refreshQueue()

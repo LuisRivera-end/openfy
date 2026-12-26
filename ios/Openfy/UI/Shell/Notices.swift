@@ -65,6 +65,28 @@ final class NoticeCenter {
     @ObservationIgnored private var lastID = 0
     @ObservationIgnored private var dismissal: Task<Void, Never>?
 
+    /// An action that failed. It stays until it is retried, closed or replaced.
+    struct Failure: Identifiable {
+        let id: Int
+        let operation: String
+        let reason: AlertReason
+        let retry: (() -> Void)?
+        var message: String { Alerts.text(operation, reason) }
+    }
+
+    private(set) var failure: Failure?
+
+    /// `operation` is one of `Alerts.operations`. Retry only appears when the reason allows it.
+    func fail(_ operation: String, _ failure: AlertFailure, retry: (() -> Void)? = nil) {
+        lastID += 1
+        let reason = Alerts.classify(failure)
+        let item = Failure(id: lastID, operation: operation, reason: reason, retry: reason.action == .none ? nil : retry)
+        self.failure = item
+        PlatformFeedback.announce(item.message)
+    }
+
+    func dismissFailure() { failure = nil }
+
     func show(_ notice: OpenfyNotice) {
         lastID += 1
         current = Item(id: lastID, notice: notice)
