@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { generateSources, writeSources } from '../../site/scripts/build-altstore-source.mjs'
+import { describe, expect, it, vi } from 'vitest'
 import {
   BUNDLE_IDENTIFIER,
   SOURCE_IDENTIFIER,
@@ -207,5 +212,75 @@ describe('altstore-source', () => {
     expect(() => validateSourceEntry(makeEntry({ buildVersion: '1a' }))).toThrow()
     expect(() => validateSourceEntry(makeEntry({ date: '2026-02-31T00:00:00Z' }))).toThrow()
     expect(() => validateSourceEntry(makeEntry({ localizedDescription: '   ' }))).toThrow()
+  })
+})
+
+describe('AltStore release channels', () => {
+  it('writes the package channel separately from the numeric IPA version', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'openfy-ipa-'))
+    try {
+      const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+      const ipa = join(dir, 'Openfy-ios.ipa')
+      const plist = join(dir, 'Info.json')
+      const output = join(dir, 'entry.json')
+      await writeFile(ipa, 'fixture')
+      await writeFile(plist, JSON.stringify({ CFBundleIdentifier: BUNDLE_IDENTIFIER, OpenfyChannel: pkg.openfyChannel }))
+      execFileSync(process.execPath, ['ios/scripts/source-entry.mjs', ipa, plist, 'v' + pkg.version + '-build.201',
+        'LuisRivera-end/openfy', output])
+      const entry = JSON.parse(await readFile(output, 'utf8'))
+      expect(entry.channel).toBe(pkg.openfyChannel ?? 'stable')
+      expect(validateSourceEntry(entry).version).toBe(pkg.version)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('filters GitHub drafts and mismatched channels before rendering either source', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'openfy-github-'))
+    const releases = ['1', '2', '3', '4'].map(build => ({
+      tag_name: 'v1.0.0-build.' + build, draft: build === '4', prerelease: build === '2',
+      assets: [{ name: 'openfy-ios-source-entry.json', browser_download_url: 'https://example.test/' + build }],
+    }))
+    const fetch = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) return Response.json(releases)
+      const buildVersion = url.slice(-1)
+      return Response.json(makeEntry({ buildVersion, channel: buildVersion === '1' ? undefined : 'beta' }))
+    })
+    vi.stubGlobal('fetch', fetch)
+    try {
+      await generateSources(dir)
+      const builds = async (name: string) => JSON.parse(await readFile(join(dir, name), 'utf8'))
+        .apps[0].versions.map((entry: { buildVersion: string }) => entry.buildVersion)
+      expect(await builds('source.json')).toEqual(['1'])
+      expect(await builds('source-beta.json')).toEqual(['2', '1'])
+      expect(fetch).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.unstubAllGlobals()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the stable bytes, separates previews and offers the later final to beta users', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'openfy-sources-'))
+    const stable = join(dir, 'source.json')
+    const beta = join(dir, 'source-beta.json')
+    const previous = makeEntry({ version: '0.9.0' })
+    const preview = makeEntry({ channel: 'beta', buildVersion: '200' })
+    const final = makeEntry({ channel: 'stable', buildVersion: '300' })
+    try {
+      await writeSources(dir, [previous, preview], [preview])
+      expect(await readFile(stable, 'utf8')).toBe(JSON.stringify(buildAltStoreSource([previous]), null, 2) + '\n')
+      const source = JSON.parse(await readFile(beta, 'utf8'))
+      expect(source.identifier).toBe('app.openfy.source.beta')
+      expect(source.apps[0].versions[0].buildVersion).toBe('200')
+      await writeFile(stable, 'preserved')
+      await writeSources(dir, [previous], [preview], true)
+      expect(await readFile(stable, 'utf8')).toBe('preserved')
+      await writeSources(dir, [previous, final], [preview])
+      expect(JSON.parse(await readFile(stable, 'utf8'))).toEqual(buildAltStoreSource([previous, final]))
+      expect(JSON.parse(await readFile(beta, 'utf8')).apps[0].versions[0].buildVersion).toBe('300')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

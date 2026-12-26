@@ -1,10 +1,12 @@
 # Novedades
 
-> **Categoría:** General · Lanzamientos y Novedades | **Plataformas:** Windows, Web/PWA, Sitio público | **Tipo:** Guía de contrato y formato | **Estado:** Vigente | **Código:** `shared/release-notes.json`, `shared/utils/release-notes.ts`, `desktop/Openfy.Core/ReleaseNotes.cs`
+> **Categoría:** General · Lanzamientos y Novedades | **Plataformas:** Windows, Web/PWA, Linux, Android, iOS, sitio público | **Tipo:** Guía de contrato y formato | **Estado:** Vigente | **Código:** `shared/release-notes.json`, `shared/utils/release-notes.ts`, `desktop/Openfy.Core/ReleaseNotes.cs`
 
 Después de una actualización, Openfy muestra una sola vez el cuadro **Novedades**. Contiene una sección por cada versión instalada desde la última que vio ese dispositivo, de la más reciente a la más antigua. Si alguien pasa de la 1.1 a la 1.7, ve las secciones de la 1.7 a la 1.2. Las versiones anteriores a la que tenía no aparecen. **Ajustes → Novedades** abre el historial completo hasta la versión instalada.
 
-Windows y la PWA leen el mismo archivo, `shared/release-notes.json`. Va dentro de cada compilación, así que funciona sin conexión.
+Los cuatro clientes leen el mismo archivo, `shared/release-notes.json`. Va dentro de cada compilación, así que funciona sin conexión.
+
+En los [canales de actualización](../system/release-channels.md), solo la entrada de la versión instalada muestra el sufijo «beta» cuando corresponde. La final con igual versión y mayor compilación no vuelve a abrir el cuadro.
 
 ## Añadir una versión
 
@@ -30,7 +32,7 @@ Cada vez que cambie `version` en `package.json`, añade su entrada **al principi
 ## Comportamiento
 
 - Se compara solo `major.minor.patch`. Recompilar la misma versión no vuelve a mostrar el cuadro.
-- Si el dispositivo no tiene ninguna versión registrada (instalación nueva o primera vez con esta función), muestra solo la versión actual.
+- Si el dispositivo no tiene ninguna versión registrada (instalación nueva o primera vez con esta función), la selección incluye solo la versión actual. En un iPhone recién instalado se marca como vista sin abrir la hoja.
 - Si la versión registrada es igual o posterior a la instalada, no muestra nada.
 - La versión se registra al cerrar el cuadro. Si la aplicación se cierra antes, el cuadro vuelve a aparecer en el siguiente inicio.
 - PWA: la clave `openfy-release-seen` de `localStorage`. Windows: `release-notes.json` en el directorio de estado (`%LOCALAPPDATA%\Openfy\desktop` o `--state-dir`). El instalador conserva este archivo junto con el resto del estado.

@@ -103,7 +103,7 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 
 ### Server (`server/`, Nitro `node-server` preset)
 
-- `server/database/index.ts` opens SQLite (WAL) and applies hand-written, idempotent migrations keyed on `PRAGMA user_version` (currently 13). `schema.ts` is the Drizzle mapping only — it does not create tables. A schema bump must also update the migration test expectations and the `maxLibrarySchema`/`maxSchema` defaults in `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` and `desktop/Openfy.Setup/Transaction.cs`.
+- `server/database/index.ts` opens SQLite (WAL) and applies hand-written, idempotent migrations keyed on `PRAGMA user_version` (currently 14). `schema.ts` is the Drizzle mapping only — it does not create tables. A schema bump must also update the migration test expectations and the `maxLibrarySchema`/`maxSchema` defaults in `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` and `desktop/Openfy.Setup/Transaction.cs`.
 - `server/middleware/private.ts` is the only access control: requests must target loopback or the exact `OPENFY_ORIGIN` host, and mutating requests are origin-checked. There is no login; exposure is delegated to Tailscale Serve, and `scripts/serve.mjs` forces `NITRO_HOST=127.0.0.1`.
 - `server/plugins/library.ts` starts the background worker and the desktop bridge, and emits `libraryChanged` after mutating API calls.
 - `server/utils/workers.ts` is a single-flight queue: imports first, then FLAC→AAC conversions (FFmpeg), then genre scans, then the loudness scan (EBU R128 via FFmpeg `ebur128`, `server/utils/loudness-scan.ts`), then the Mixup BPM/key scan (`mix-scan.ts`). The last two never count as busy work for updates and back off after an unexpected failure. Conversions and both scans are killed and re-queued while any client reports active playback (`POST /api/activity`). Work is event-driven via `wakeWorkers()`, not polled.
@@ -185,6 +185,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | keyboard shortcuts | `shortcuts-contract` | `shortcuts.ts` | `Shortcuts.cs` | — | — |
 | font names | `font-name-contract` | `font-name.ts` | `FontNameReader.cs` | `ui/FontNameReader.kt` | — |
 | Spotify export | `spotify-export-contract` | `server/utils/spotify-export.ts` | — | `spotify/SpotifyExport.kt` | `Spotify/SpotifyExport.swift` (not pinned) |
+| update channels | `update-channel-contract` | `update-channel.ts` | `UpdateChannel.cs` | `updates/UpdateChannel.kt` | `Updates/UpdateChannel.swift` |
 | release notes selection | `release-notes-contract` | `release-notes.ts` | `ReleaseNotes.cs` | `ui/ReleaseNotes.kt` | `App/ReleaseNotes.swift` |
 
 - The ambient shaders are twins too: GLSL in `app/lib/ambient-gl.ts` and HLSL in `desktop/Openfy.Windows/Graphics/ReactiveSurface.cs`.
@@ -192,6 +193,8 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 - The desktop pipe protocol version is `DESKTOP_PROTOCOL` in `shared/types/desktop.ts` and `Contracts.Protocol`.
 
 ### Versioning and packaging
+
+Keep `package.json` version numeric. Only `openfyChannel: "beta"` enables previews, otherwise the channel is stable. Match the GitHub prerelease flag and increase the build for the final. Pages preserves the deployed stable Source on beta dispatches. See [release channels](docs/system/release-channels.md).
 
 `package.json` `version` is the single source: `nuxt.config.ts` exposes it with `OPENFY_BUILD`, and `Directory.Build.props` parses it for the .NET assemblies. `package-desktop.ps1` gives each build a unique number and temporary directories: native publish/staging under `%TEMP%\Openfy\builds`, web output on the workspace volume under `output/web-build-*`. It runs the published exe's startup check from another working directory, publishes the installer and manifest to the local feed (`%LOCALAPPDATA%\Openfy\updates\feed`), and normally updates the existing installation. After verification it retains the current installer and small reports in `output/desktop`, retires obsolete packages, and removes its temporary directories. `-FeedRoot` targets an isolated feed; pair it with `-NoInstall` for QA. See `docs/platforms/windows/performance-and-builds.md`. Do not delete another active build's outputs or identify the process that removed a shared `.output` without evidence.
 

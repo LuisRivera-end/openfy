@@ -4,6 +4,8 @@
 
 Documentación de la arquitectura compartida, el servidor central Node/Nitro, las bases de datos y los subsistemas funcionales transversales (arranque, diagnóstico, YouTube Music, descargas, letras, portadas animadas y telemetría).
 
+[Canales de actualización y compatibilidad desde 0.9.0](release-channels.md)
+
 ## Arquitectura del núcleo del sistema
 
 ### 1. Servidor central (`server/`)

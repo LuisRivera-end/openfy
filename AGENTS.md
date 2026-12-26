@@ -29,6 +29,10 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 - Actualiza [CLAUDE.md](CLAUDE.md) y este archivo si cambian los comandos, la arquitectura o los contratos.
 - En la entrega, indica qué documentos actualizaste o que no hacía falta ninguno.
 
+# Canales de actualización
+
+Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. Comprueba ambas Sources de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).
+
 # Escenas de Big Picture
 
 Web/PWA, Windows, iOS y Android comparten el estudio de nueve fondos. Consulta [Big Picture](docs/general/big-picture.md#estilo-escenas) y `tests/fixtures/scenes-studio-contract.json`. Si cambias el aspecto de los fondos o de los estilos predefinidos, regenera las imágenes de `public/scenes/` con `node scripts/render-scenes.mjs` usando el Node privado y Chromium de Playwright. Comprueba `tests/unit/scenes-palette.test.ts` y `tests/e2e/big-picture-scenes.spec.ts`. El contrato cinético compartido sigue en `kinetic-lyrics-contract.json`.

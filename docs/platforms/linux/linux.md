@@ -1,6 +1,8 @@
 # Openfy para Linux
 
-> **Categoría:** Plataforma · Linux | **Tipo:** Instalación, operación y publicación | **Estado:** Vigente | **Código:** `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml`
+> **Categoría:** Plataforma · Linux | **Plataformas:** Linux x64 y arm64 | **Tipo:** Instalación, operación y publicación | **Estado:** Vigente para 1.0.0 beta | **Código:** `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml`
+
+`scripts/package-linux.sh` incluye el canal en `VERSION` y genera junto al archivo comprimido `openfy-linux-<arquitectura>-update.json` con versión, compilación, canal, plataforma, nombre, tamaño y SHA-256. `release-linux.yml` comprueba versión, compilación, arquitectura y canal frente a GitHub antes de adjuntar los dos manifiestos y sus sumas. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Cada release incluye `Openfy-<versión>-<compilación>-linux-x64.tar.gz` y `…-linux-arm64.tar.gz`. Contienen el mismo servidor de Node que usa la aplicación de Windows: la biblioteca SQLite, la API y la PWA que abren el iPhone, Android y el navegador. La aplicación nativa de Windows (WinUI) no tiene versión para Linux.
 

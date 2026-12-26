@@ -1,5 +1,4 @@
 <script setup lang="ts">
-const releaseLabel = useReleaseLabel()
 import type { BigPictureStyle } from '../../shared/utils/kinetic'
 import type { MixArrangement } from '../../shared/utils/mix-scene'
 import type { TransparencyMode } from '../stores/appearance'
@@ -45,6 +44,7 @@ const props = withDefaults(defineProps<{ subpage?: string }>(), { subpage: '' })
 
 const route = useRoute()
 const router = useRouter()
+const releaseLabel = useReleaseLabel()
 const { t, tp, preference: localePreference, options: localeOptions, setLocale } = useI18n()
 const release = useRuntimeConfig().public.release
 const library = useLibraryStore()

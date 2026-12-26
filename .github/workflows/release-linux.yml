@@ -58,7 +58,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/openfy-linux-*-update.json
           if-no-files-found: error
 
   publish:
@@ -82,10 +84,17 @@ jobs:
           set -euo pipefail
           cd dist
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
-          for archive in *.tar.gz; do
+          channel=$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq 'if .isPrerelease then "beta" else "stable" end')
+          for arch in x64 arm64; do
+            jq -e --arg channel "$channel" --arg tag "$TAG" --arg arch "$arch" '
+              .channel == $channel and .platform == ("linux-" + $arch) and
+              ("v" + .version + "-build." + (.build | tostring)) == $tag
+            ' "openfy-linux-$arch-update.json"
+          done
+          for archive in *.tar.gz openfy-linux-*-update.json; do
             awk -v name="*$archive" '$2 != name' SHA256SUMS.txt > sums.tmp
             sha256sum -b "$archive" >> sums.tmp
             mv sums.tmp SHA256SUMS.txt
           done
           cat SHA256SUMS.txt
-          gh release upload "$TAG" -R "$REPO" --clobber *.tar.gz SHA256SUMS.txt
+          gh release upload "$TAG" -R "$REPO" --clobber *.tar.gz openfy-linux-*-update.json SHA256SUMS.txt

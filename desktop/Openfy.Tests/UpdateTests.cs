@@ -24,6 +24,16 @@ public class UpdateTests
         }
     }
 
+    [Fact]
+    public void LegacyUpdateRequestDoesNotNeedToForwardTheChannel()
+    {
+        var package = new ReleaseInfo("1.0.0", 201, "beta");
+        var request = JsonSerializer.Deserialize<ReleaseInfo>("""{"version":"1.0.0","build":201}""", Contracts.Json)!;
+        Assert.True(request.MatchesPackage(package));
+        Assert.False(request.MatchesPackage(package with { Build = 202 }));
+        Assert.False(request.MatchesPackage(package with { Version = "1.0.1" }));
+    }
+
     [Theory]
     [InlineData("stable", true, false)]
     [InlineData("beta", true, true)]
@@ -64,7 +74,7 @@ public class UpdateTests
         var manifest = new UpdateManifest("99.1.0", 7, "win-x64", "Openfy-Setup-99.1.0-7-x64.exe", bytes.Length, Hash(bytes), 1, 1, 4);
         var descriptor = JsonSerializer.SerializeToUtf8Bytes(manifest, Contracts.Json);
         bool invalid = false;
-        object Asset(string name, byte[] data) => new { name, size = data.Length, digest = "sha256:" + (invalid ? new string('0', 64) : Hash(data)), browser_download_url = "https://github.com/LuisRivera-end/openfy/releases/download/v99/" + name };
+        object Asset(string name, byte[] data) => new { name, size = data.Length, digest = "sha256:" + (invalid ? new string('0', 64) : Hash(data)), browser_download_url = "https://github.com/LuisRivera-end/openfy/releases/download/v99.1.0-build.7/" + name };
         using var client = new HttpClient(new Handler(uri => uri.Host == "api.github.com" ? JsonSerializer.SerializeToUtf8Bytes(new[] {
             new { tag_name = "v99.1.0-build.7", draft = true, prerelease = false, assets = Array.Empty<object>() },
             new { tag_name = "v99.1.0-build.7", draft = false, prerelease = true, assets = Array.Empty<object>() },

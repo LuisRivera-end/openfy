@@ -17,6 +17,9 @@ public record ReleaseInfo(string Version, long Build, string Channel = "stable")
         return new(parts[0], parts.Length == 2 && long.TryParse(parts[1], out var build) ? build : 0,
             channel == "beta" ? "beta" : "stable");
     }
+    // Older clients forward only the version and build in their update request.
+    public bool MatchesPackage(ReleaseInfo other) => Version == other.Version && Build == other.Build;
+
     public int CompareTo(ReleaseInfo other)
     {
         int comparison = System.Version.Parse(Version).CompareTo(System.Version.Parse(other.Version));

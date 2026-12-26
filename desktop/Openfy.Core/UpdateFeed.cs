@@ -42,7 +42,8 @@ public sealed class UpdateFeed(string root, HttpClient http, ReleaseInfo? instal
         if (invalid != null) throw invalid;
         return null;
     }
-    private static bool OfficialAsset(Uri uri) => uri.Scheme == "https" && uri.Host == "github.com" && uri.AbsolutePath.StartsWith("/" + Repo + "/releases/download/", StringComparison.OrdinalIgnoreCase);
+    private static bool OfficialAsset(Uri uri, string tag, string name) =>
+        uri.AbsoluteUri == $"https://github.com/{Repo}/releases/download/{tag}/{name}";
     private async Task<UpdatePackage?> RemoteAsync(CancellationToken token)
     {
         using var response = await http.GetAsync($"https://api.github.com/repos/{Repo}/releases?per_page=30", token);
@@ -56,17 +57,17 @@ public sealed class UpdateFeed(string root, HttpClient http, ReleaseInfo? instal
                     release.GetProperty("prerelease").GetBoolean()))) continue;
             var assets = release.GetProperty("assets").EnumerateArray().ToArray();
             var descriptor = assets.FirstOrDefault(item => item.GetProperty("name").GetString() == "openfy-update.json");
-            if (descriptor.ValueKind != JsonValueKind.Object || descriptor.GetProperty("size").GetInt64() > 32768) continue;
+            if (descriptor.ValueKind != JsonValueKind.Object || descriptor.GetProperty("size").GetInt64() is < 1 or > 32768) continue;
             var descriptorUrl = new Uri(descriptor.GetProperty("browser_download_url").GetString()!);
-            if (!OfficialAsset(descriptorUrl)) continue;
+            if (!OfficialAsset(descriptorUrl, tag, "openfy-update.json")) continue;
             var bytes = await http.GetByteArrayAsync(descriptorUrl, token);
-            if (!MatchesDigest(descriptor, Convert.ToHexString(SHA256.HashData(bytes)))) continue;
+            if (bytes.Length != descriptor.GetProperty("size").GetInt64() || !MatchesDigest(descriptor, Convert.ToHexString(SHA256.HashData(bytes)))) continue;
             var manifest = UpdateManifest.Parse(System.Text.Encoding.UTF8.GetString(bytes));
             if (tag != $"v{manifest.Version}-build.{manifest.Build}" || manifest.Release.CompareTo(current) <= 0) continue;
             var package = assets.FirstOrDefault(item => item.GetProperty("name").GetString() == manifest.File);
             if (package.ValueKind != JsonValueKind.Object || package.GetProperty("size").GetInt64() != manifest.Size || !MatchesDigest(package, manifest.Sha256)) continue;
             var uri = new Uri(package.GetProperty("browser_download_url").GetString()!);
-            if (OfficialAsset(uri)) choices.Add((manifest, uri));
+            if (OfficialAsset(uri, tag, manifest.File)) choices.Add((manifest, uri));
         }
         var choice = choices.OrderByDescending(item => System.Version.Parse(item.Manifest.Version)).ThenByDescending(item => item.Manifest.Build).FirstOrDefault();
         if (choice.Manifest == null) return null;

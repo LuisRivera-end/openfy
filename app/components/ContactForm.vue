@@ -1,5 +1,4 @@
 <script setup lang="ts">
-const releaseLabel = useReleaseLabel()
 import {
   CONTACT_ADDRESS, CONTACT_AREAS, CONTACT_FREQUENCIES, contactMailto, contactMessage, contactReport, contactSubject, recentErrors, redactReport, tailLog,
   type ContactArea, type ContactKind, type ContactLine,
@@ -8,6 +7,7 @@ import { browserLog } from '../lib/diagnostics-log'
 
 const props = defineProps<{ kind: ContactKind }>()
 
+const releaseLabel = useReleaseLabel()
 const { t, locale } = useI18n()
 const release = useRuntimeConfig().public.release
 const appearance = useAppearanceStore()
