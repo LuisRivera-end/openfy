@@ -1,20 +1,31 @@
 import SwiftUI
 
-/// Single routing switch for every `SidebarItem` and `MacRoute`.
-/// In C1 part 1, each case renders a `PageHeader` with the real title and an empty neutral slot
-/// so C1 part 2 can drop each concrete page straight into its case.
+/// Single routing host for every `SidebarItem` and `MacRoute`.
+/// Keeps the active section's root and all pushed `MacPageEntry` views mounted in a `ZStack`
+/// so going Back preserves scroll position, table selection, and loaded models without recreating views.
+/// Non-visible stack entries receive `macPageVisible = false` and `scenePhase = .inactive` to stop
+/// animations, video overlays, and polling, and are released immediately when popped from the stack.
 struct PageContent: View {
     let navigation: MacNavigation
 
     @EnvironmentObject private var library: LibraryRepository
-    @Environment(\.locale) private var locale
+    @EnvironmentObject private var musicVideo: MusicVideoPlayer
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        Group {
-            if let route = navigation.path.last {
-                routeView(for: route)
-            } else {
-                sectionView(for: navigation.section)
+        let entries = navigation.stackEntries
+        let rootVisible = entries.isEmpty
+
+        ZStack(alignment: .topLeading) {
+            sectionView(for: navigation.section)
+                .id(navigation.section)
+                .modifier(StackLayerVisibility(isVisible: rootVisible, parentScenePhase: scenePhase))
+
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                let isTop = index == entries.count - 1
+                routeView(for: entry.route)
+                    .id(entry.id)
+                    .modifier(StackLayerVisibility(isVisible: isTop, parentScenePhase: scenePhase))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -27,19 +38,19 @@ struct PageContent: View {
     private func sectionView(for item: SidebarItem) -> some View {
         switch item {
         case .home:
-            ShellPageSlot(title: AppearancePreferences.localized("Inicio", locale: locale))
+            HomePage(navigation: navigation)
         case .search:
-            ShellPageSlot(title: AppearancePreferences.localized("Buscar", locale: locale))
+            SearchPage(navigation: navigation)
         case .library:
-            ShellPageSlot(title: AppearancePreferences.localized("Tu biblioteca", locale: locale))
+            LibraryPage(navigation: navigation)
         case .downloads:
-            ShellPageSlot(title: AppearancePreferences.localized("Descargas", locale: locale))
+            DownloadsPage(navigation: navigation)
         case .favorites:
-            ShellPageSlot(title: AppearancePreferences.localized("Tus favoritas", locale: locale))
+            FavoritesPage()
         case .mostPlayed:
-            ShellPageSlot(title: AppearancePreferences.localized("Más reproducidas", locale: locale))
+            MostPlayedPage(navigation: navigation)
         case let .playlist(id):
-            ShellPageSlot(title: playlistTitle(id: id))
+            PlaylistPage(playlistId: id, navigation: navigation)
         }
     }
 
@@ -47,52 +58,61 @@ struct PageContent: View {
     private func routeView(for route: MacRoute) -> some View {
         switch route {
         case let .detail(target):
-            switch target {
-            case let .album(_, title):
-                ShellPageSlot(title: title)
-            case let .artist(_, name):
-                ShellPageSlot(title: name)
-            }
+            DetailPage(
+                model: DetailModel(
+                    target: target,
+                    catalog: musicVideo.streamCatalog,
+                    storedAlbum: { [library] albumId in
+                        library.savedAlbum(id: albumId)?.detail
+                    }
+                ),
+                navigation: navigation
+            )
+        case let .artistAllSongs(id, name):
+            ArtistAllSongsPage(
+                artistId: id,
+                artistName: name,
+                catalog: musicVideo.streamCatalog,
+                navigation: navigation
+            )
+        case let .artistDiscography(id, name):
+            ArtistDiscographyPage(
+                artistId: id,
+                artistName: name,
+                catalog: musicVideo.streamCatalog,
+                navigation: navigation
+            )
         case let .playlist(id):
-            ShellPageSlot(title: playlistTitle(id: id))
-        case let .localAlbum(_, title):
-            ShellPageSlot(title: title)
+            PlaylistPage(playlistId: id, navigation: navigation)
+        case let .localAlbum(artist, title):
+            LocalCollectionPage(
+                kind: .album,
+                title: title,
+                albumArtist: artist.isEmpty ? nil : artist
+            )
         case let .localArtist(name):
-            ShellPageSlot(title: name)
+            LocalCollectionPage(kind: .artist, title: name)
         case .mostPlayed:
-            ShellPageSlot(title: AppearancePreferences.localized("Más reproducidas", locale: locale))
+            MostPlayedPage(navigation: navigation)
         case .history:
-            ShellPageSlot(title: AppearancePreferences.localized("Historial", locale: locale))
+            HistoryPage(navigation: navigation)
         }
-    }
-
-    private func playlistTitle(id: String) -> String {
-        library.playlists.first(where: { $0.id == id })?.name
-            ?? AppearancePreferences.localized("Playlist", locale: locale)
     }
 }
 
-/// Neutral empty page host used until concrete page implementations replace each case in `PageContent`.
-private struct ShellPageSlot: View {
-    let title: String
+/// Keeps inactive stack layers mounted for instant Back restoration while silencing
+/// animations, motion artwork video, polling tasks, hit testing, and VoiceOver focus.
+private struct StackLayerVisibility: ViewModifier {
+    let isVisible: Bool
+    let parentScenePhase: ScenePhase
 
-    @Environment(\.openfyWindowWidth) private var windowWidth
-    @Environment(\.openfyShellBottomInset) private var bottomInset
-
-    private var isNarrow: Bool {
-        windowWidth < ShellMetrics.narrowBreakpoint
-    }
-
-    var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                PageHeader(title: title)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide)
-            .padding(.top, isNarrow ? ShellMetrics.pageTopPaddingCompact : ShellMetrics.pageTopPaddingWide)
-            .padding(.bottom, bottomInset)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    func body(content: Content) -> some View {
+        content
+            .opacity(isVisible ? 1 : 0)
+            .allowsHitTesting(isVisible)
+            .accessibilityHidden(!isVisible)
+            .environment(\.macPageVisible, isVisible)
+            .environment(\.scenePhase, isVisible ? parentScenePhase : .inactive)
+            .zIndex(isVisible ? 1 : 0)
     }
 }

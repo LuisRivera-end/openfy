@@ -132,28 +132,55 @@ enum SongActionTarget: Hashable, Identifiable {
     }
 
     var artistTarget: DetailModel.Target? {
+        artistTargets.first
+    }
+
+    var artistTargets: [DetailModel.Target] {
         switch self {
         case let .youtube(song):
-            guard let ref = song.artistRefs?.first(where: { ref in
-                guard let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-                return !id.isEmpty
-            }), let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-                return nil
+            var seen = Set<String>()
+            var result: [DetailModel.Target] = []
+            for ref in song.artistRefs ?? [] {
+                guard let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !id.isEmpty,
+                      seen.insert(id).inserted else {
+                    continue
+                }
+                let refName = ref.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let fallback = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let name = refName.isEmpty ? (fallback.isEmpty ? "Artista" : fallback) : refName
+                result.append(.artist(id: id, name: name))
             }
-            let refName = ref.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let fallback = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let name = refName.isEmpty ? (fallback.isEmpty ? "Artista" : fallback) : refName
-            return .artist(id: id, name: name)
+            return result
         case let .record(record):
-            guard record.source == "youtube",
-                  let id = record.artistId?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard record.source == "youtube" else { return [] }
+            struct MetadataArtistRefs: Decodable {
+                let artistRefs: [YouTubeArtistRef]?
+            }
+            if let data = record.metadata.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode(MetadataArtistRefs.self, from: data),
+               let refs = decoded.artistRefs {
+                var seen = Set<String>()
+                var result: [DetailModel.Target] = []
+                for ref in refs {
+                    guard let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !id.isEmpty,
+                          seen.insert(id).inserted else {
+                        continue
+                    }
+                    let name = ref.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    result.append(.artist(id: id, name: name.isEmpty ? "Artista" : name))
+                }
+                if !result.isEmpty { return result }
+            }
+            guard let id = record.artistId?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !id.isEmpty else {
-                return nil
+                return []
             }
             let primary = record.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let fallback = record.artist.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = primary.isEmpty ? (fallback.isEmpty ? "Artista" : fallback) : primary
-            return .artist(id: id, name: name)
+            return [.artist(id: id, name: name)]
         }
     }
 
@@ -234,6 +261,27 @@ struct SongActionsMenuContent: View {
             )
         } else {
             ForEach(items) { item in
+                #if os(macOS)
+                if item.id == "share", let url = shareURL {
+                    Button { PlatformActions.share([url]) } label: {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                } else if item.id == "artist", target.artistTargets.count > 1 {
+                    Menu {
+                        ForEach(target.artistTargets, id: \.self) { artistTarget in
+                            if case let .artist(_, artistName) = artistTarget {
+                                Button(artistName) { openDetail(artistTarget) }
+                            }
+                        }
+                    } label: {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                } else {
+                    Button(role: item.role == .destructive ? .destructive : nil, action: item.action) {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                }
+                #else
                 if item.id == "share", let url = shareURL {
                     ShareLink(item: url) { Label(item.title, systemImage: item.systemImage) }
                 } else if item.id == "album", let album = target.albumTarget {
@@ -245,6 +293,7 @@ struct SongActionsMenuContent: View {
                         Label(item.title, systemImage: item.systemImage)
                     }
                 }
+                #endif
             }
         }
     }
@@ -387,6 +436,40 @@ struct SongMoreButton: View {
     @State private var confirmDeleteLocal = false
 
     var body: some View {
+        #if os(macOS)
+        Menu {
+            SongActionsMenuContent(
+                target: target,
+                onAddToPlaylist: onAddToPlaylist,
+                onError: onError,
+                playlist: playlist,
+                onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
+            )
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body)
+                .foregroundStyle(colors.textMuted)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 28, height: 28)
+        .accessibilityLabel("Más opciones de \(target.title)")
+        .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Eliminar", role: .destructive) {
+                do {
+                    playback.removeLocalSong(id: target.songId)
+                    _ = try library.deleteLocalSong(id: target.songId)
+                } catch {
+                    onError(libraryErrorMessage(error))
+                }
+            }
+        } message: {
+            Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
+        }
+        #else
         Button { showActions = true } label: {
             Image(systemName: "ellipsis")
                 .font(.body)
@@ -406,18 +489,10 @@ struct SongMoreButton: View {
                 onShare: { sharedSong = SharedSong(url: $0) },
                 onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
             )
-            #if os(iOS)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
-            #endif
         }
-        #if os(macOS)
-        .onChange(of: sharedSong?.url) { _, url in
-            if let url { PlatformActions.share([url]); sharedSong = nil }
-        }
-        #else
         .sheet(item: $sharedSong) { song in SongShareView(url: song.url) }
-        #endif
         .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
             Button("Cancelar", role: .cancel) {}
             Button("Eliminar", role: .destructive) {
@@ -431,6 +506,7 @@ struct SongMoreButton: View {
         } message: {
             Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
         }
+        #endif
     }
 
     // Avoid pushing a destination or presenting a second sheet during the dismissal animation.
@@ -651,7 +727,11 @@ struct AddToPlaylistSheet: View {
                 Text(errorMessage ?? "")
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 360, minHeight: 400)
+        #else
         .preferredColorScheme(themeStore.preferredColorScheme)
+        #endif
         .tint(colors.accentText)
     }
 

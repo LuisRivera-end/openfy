@@ -1,0 +1,588 @@
+import SwiftUI
+
+/// macOS Library page with Songs (`SongTable`), Albums, Artists, and Playlists sections,
+/// `FilterPopover`, inline "Solo descargadas" toggle, and off-main-thread `LibraryQuery`.
+struct LibraryPage: View {
+    enum SectionKind: String, CaseIterable, Identifiable, Sendable {
+        case songs, albums, artists, playlists
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .songs: return "Canciones"
+            case .albums: return "Álbumes"
+            case .artists: return "Artistas"
+            case .playlists: return "Playlists"
+            }
+        }
+    }
+
+    private struct Query: Equatable, Sendable {
+        let section: SectionKind
+        let search: String
+        let filters: LibraryFilters
+        let sort: CollectionSortOrder
+        let songs: UInt64
+        let downloads: UInt64
+        let playlists: [PlaylistRecord]
+        let savedAlbums: UInt64
+        let listening: Int
+    }
+
+    let navigation: MacNavigation
+
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyWindowWidth) private var windowWidth
+    @Environment(\.openfyShellBottomInset) private var bottomInset
+    @Environment(\.macOpenImportFiles) private var openImportFiles
+    @Environment(\.macPageVisible) private var isPageVisible
+    @Environment(\.locale) private var locale
+
+    @State private var selectedSection: SectionKind = .songs
+    @State private var searchQuery = ""
+    @State private var filters: LibraryFilters = LibraryFilters.load()
+    @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
+    @State private var songRows: [SongTableRowItem] = []
+    @State private var filteredSongs: [SongRecord] = []
+    @State private var albumGroups: [LocalCollectionGroup] = []
+    @State private var artistGroups: [LocalCollectionGroup] = []
+    @State private var visiblePlaylists: [PlaylistRecord] = []
+    @State private var isFilterPopoverPresented = false
+    @State private var showNewPlaylistAlert = false
+    @State private var newPlaylistName = ""
+    @State private var errorMessage: String?
+
+    private var isNarrow: Bool {
+        windowWidth < ShellMetrics.narrowBreakpoint
+    }
+
+    private var horizontalPadding: CGFloat {
+        isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
+    }
+
+    private var hasSearchOrFilters: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
+    }
+
+    private var filterableSongs: [SongFilterOptions.Song] {
+        guard selectedSection == .playlists else {
+            return library.songs.map(SongFilterOptions.Song.init(record:))
+        }
+        let ids = Set(library.playlists.flatMap(\.entryIds))
+        return ids.compactMap { library.songsById[$0] }.map(SongFilterOptions.Song.init(record:))
+    }
+
+    private var activeQuery: Query? {
+        guard isPageVisible else { return nil }
+        return Query(
+            section: selectedSection,
+            search: searchQuery,
+            filters: filters,
+            sort: collectionSortOrder,
+            songs: library.songRevision,
+            downloads: library.downloadRevision,
+            playlists: selectedSection == .playlists ? library.playlists : [],
+            savedAlbums: selectedSection == .albums ? library.savedAlbumRevision : 0,
+            listening: library.listeningRevision
+        )
+    }
+
+    private var tableSort: SongTableSort {
+        let column: SongTableColumn? = {
+            switch filters.sortOrder {
+            case .original, .date: return nil
+            case .title: return .title
+            case .artist: return .artist
+            case .album: return .album
+            case .duration: return .duration
+            case .plays: return .plays
+            case .minutes: return .minutes
+            }
+        }()
+        return SongTableSort(column: column, descending: filters.descending)
+    }
+
+    private var countText: String {
+        switch selectedSection {
+        case .songs:
+            return hasSearchOrFilters
+                ? "\(filteredSongs.count) de \(songCountText(library.songs.count))"
+                : songCountText(filteredSongs.count)
+        case .albums:
+            return albumGroups.count == 1 ? "1 álbum" : "\(albumGroups.count) álbumes"
+        case .artists:
+            return artistGroups.count == 1 ? "1 artista" : "\(artistGroups.count) artistas"
+        case .playlists:
+            return visiblePlaylists.count == 1 ? "1 playlist" : "\(visiblePlaylists.count) playlists"
+        }
+    }
+
+    private var onlyDownloadedBinding: Binding<Bool> {
+        Binding(
+            get: { filters.onlyDownloaded },
+            set: { newValue in
+                filters.onlyDownloaded = newValue
+                filters.save()
+            }
+        )
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(
+                    eyebrow: AppearancePreferences.localized("Todo lo que te gusta, aquí", locale: locale),
+                    title: AppearancePreferences.localized("Tu biblioteca", locale: locale)
+                ) {
+                    headerActions
+                }
+
+                sectionTabsBar
+
+                MacCollectionFilterBar(
+                    searchText: $searchQuery,
+                    placeholder: "Buscar en tu biblioteca",
+                    onlyDownloaded: onlyDownloadedBinding,
+                    activeFilterCount: MacFilterBadgeCount.count(for: filters),
+                    countText: countText,
+                    isFilterPopoverPresented: $isFilterPopoverPresented
+                ) {
+                    LibraryFilterPopover(
+                        filters: $filters,
+                        collectionSort: selectedSection == .songs ? nil : $collectionSortOrder,
+                        songs: filterableSongs
+                    )
+                }
+
+                activeSectionContent
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, isNarrow ? ShellMetrics.pageTopPaddingCompact : ShellMetrics.pageTopPaddingWide)
+            .padding(.bottom, bottomInset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: activeQuery) {
+            guard let request = activeQuery else { return }
+            await refresh(request)
+        }
+        .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
+            TextField("Nombre", text: $newPlaylistName)
+            Button("Guardar") { createPlaylist() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Escribe un nombre para tu nueva playlist.")
+        }
+        .alert("No se pudo completar", isPresented: errorBinding) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: - Header & Section Tabs
+
+    private var headerActions: some View {
+        let playable = !filteredSongs.isEmpty
+        return HStack(spacing: 8) {
+            MacActionPill("Reproducir", systemImage: "play.fill", style: .primary) {
+                playAll(shuffled: false)
+            }
+            .disabled(!playable)
+
+            MacActionPill("Aleatorio", systemImage: "shuffle") {
+                playAll(shuffled: true)
+            }
+            .disabled(!playable)
+
+            MacActionPill("Crear playlist", systemImage: "plus") {
+                newPlaylistName = ""
+                showNewPlaylistAlert = true
+            }
+        }
+    }
+
+    private var sectionTabsBar: some View {
+        HStack(spacing: 6) {
+            ForEach(SectionKind.allCases) { section in
+                let selected = selectedSection == section
+                let radius: CGFloat = colors.style == .minimal ? 8 : 999
+                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                Button {
+                    selectedSection = section
+                } label: {
+                    Text(LocalizedStringKey(section.title))
+                        .appFont(.footnote.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
+                        .padding(.horizontal, 14)
+                        .frame(height: 30)
+                        .background {
+                            if selected {
+                                if colors.style == .clay {
+                                    Color.clear.openfySurface(.well, cornerRadius: radius)
+                                } else {
+                                    shape.fill(colors.accent)
+                                }
+                            } else {
+                                Color.clear.openfySurface(.control, cornerRadius: radius)
+                            }
+                        }
+                        .contentShape(shape)
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("openfy.library.sections")
+    }
+
+    // MARK: - Section Content
+
+    @ViewBuilder
+    private var activeSectionContent: some View {
+        switch selectedSection {
+        case .songs:
+            songsSection
+        case .albums:
+            collectionsGrid(groups: albumGroups)
+        case .artists:
+            collectionsGrid(groups: artistGroups)
+        case .playlists:
+            playlistsSection
+        }
+    }
+
+    @ViewBuilder
+    private var songsSection: some View {
+        if library.songs.isEmpty && !hasSearchOrFilters {
+            emptyLibraryView
+        } else if songRows.isEmpty {
+            noFilterMatchesView
+        } else {
+            SongTable(
+                rows: songRows,
+                mode: .standard,
+                sort: tableSort,
+                onSortChange: { column in handleColumnSort(column) },
+                onPlay: { row, ordered in playSongs(startingAt: row, ordered: ordered) },
+                onToggleFavorite: { items in toggleFavorites(items) },
+                onError: { errorMessage = $0 }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func collectionsGrid(groups: [LocalCollectionGroup]) -> some View {
+        if groups.isEmpty {
+            if hasSearchOrFilters { noFilterMatchesView } else { emptyLibraryView }
+        } else {
+            let columns = [GridItem(.adaptive(minimum: isNarrow ? 148 : 164, maximum: 210), spacing: 18, alignment: .top)]
+            LazyVGrid(columns: columns, spacing: 22) {
+                ForEach(groups) { group in
+                    OpenfyCard(
+                        artwork: .remote(group.artwork),
+                        title: group.name,
+                        subtitle: collectionSubtitle(for: group),
+                        isCircular: group.kind == .artist,
+                        width: nil
+                    ) {
+                        openGroup(group)
+                    }
+                    .accessibilityHint(group.kind == .album ? "Abre el álbum" : "Abre las canciones del artista")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var playlistsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                OpenfyTile(
+                    artwork: .favorites,
+                    title: "Tus favoritas",
+                    subtitle: songCountText(library.favorites.count)
+                ) {
+                    navigation.select(.favorites)
+                }
+
+                OpenfyTile(
+                    artwork: .symbol("headphones"),
+                    title: "Más reproducidas",
+                    subtitle: "Tu historial de escucha"
+                ) {
+                    navigation.select(.mostPlayed)
+                }
+            }
+
+            if visiblePlaylists.isEmpty && hasSearchOrFilters {
+                noFilterMatchesView
+            } else if library.playlists.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 32))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .accessibilityHidden(true)
+
+                    Text("Aún no tienes playlists")
+                        .openfyFont(.titleMedium)
+                        .foregroundStyle(colors.text)
+
+                    Text("Crea una playlist con el botón Crear playlist o desde el menú de cualquier canción.")
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .multilineTextAlignment(.center)
+
+                    MacActionPill("Crear playlist", systemImage: "plus", style: .primary) {
+                        newPlaylistName = ""
+                        showNewPlaylistAlert = true
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity)
+            } else {
+                let columns = [GridItem(.adaptive(minimum: isNarrow ? 148 : 164, maximum: 210), spacing: 18, alignment: .top)]
+                LazyVGrid(columns: columns, spacing: 22) {
+                    ForEach(visiblePlaylists) { playlist in
+                        OpenfyCard(
+                            artwork: playlistArtwork(playlist),
+                            title: playlist.name,
+                            subtitle: "Playlist · \(songCountText(playlist.entryIds.count))",
+                            isCircular: false,
+                            width: nil
+                        ) {
+                            navigation.select(.playlist(playlist.id))
+                        }
+                        .accessibilityIdentifier("openfy.library.playlist.\(playlist.id)")
+                    }
+                }
+            }
+        }
+    }
+
+    private var emptyLibraryView: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 32))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Tu biblioteca está vacía")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(colors.text)
+
+            Text("Guarda canciones o importa tus archivos.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
+
+            MacActionPill("Importar archivos", systemImage: "square.and.arrow.down", style: .primary) {
+                openImportFiles()
+            }
+            .padding(.top, 4)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var noFilterMatchesView: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 30))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Sin coincidencias")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(colors.text)
+
+            Text("Prueba con otro título, artista, álbum o ajusta tus filtros.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
+
+            MacActionPill("Limpiar filtros", style: .primary) {
+                searchQuery = ""
+                let reset = LibraryFilters.default
+                filters = reset
+                reset.save()
+            }
+            .padding(.top, 4)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Data Pipeline (Off-Main-Thread)
+
+    private func refresh(_ request: Query) async {
+        let songs = library.songs
+        let savedAlbums = request.section == .albums ? library.savedAlbums : []
+        let byID = library.songsById
+        let downloads = library.downloads
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let result = await Task.detached(priority: .userInitiated) { () -> ([SongRecord], [SongTableRowItem], [LocalCollectionGroup], [PlaylistRecord]) in
+            if request.section == .playlists {
+                let eligible: Set<String>? = request.filters.hasActiveFilters
+                    ? Set(LibraryQuery.filterAndSort(
+                        songs: Array(byID.values), filters: request.filters, downloads: downloads
+                    ).map(\.id))
+                    : nil
+                let lists = LibraryPlaylistQuery.select(
+                    request.playlists, search: request.search, eligibleSongIDs: eligible, sort: request.sort
+                )
+                return ([], [], [], lists)
+            }
+
+            let filtered = LibraryQuery.filterAndSort(
+                songs: songs,
+                searchQuery: request.search,
+                filters: request.filters,
+                downloads: downloads,
+                listeningStats: stats
+            )
+
+            if request.section == .albums {
+                let visibleSaved = savedAlbums.filter { album in
+                    !LibraryQuery.filterAndSort(
+                        songs: SavedAlbums.items(album, library: byID),
+                        searchQuery: request.search,
+                        filters: request.filters,
+                        downloads: downloads
+                    ).isEmpty
+                }
+                return (filtered, [], LibraryQuery.albumGroups(from: filtered, saved: visibleSaved, sort: request.sort), [])
+            }
+
+            if request.section == .artists {
+                return (filtered, [], LibraryQuery.artistGroups(from: filtered, sort: request.sort), [])
+            }
+
+            let rows = filtered.enumerated().map { index, record in
+                let genres = LibraryQuery.genres(for: record)
+                return SongTableRowItem(
+                    record: record,
+                    number: index + 1,
+                    downloads: downloads,
+                    stats: stats[record.id],
+                    genre: genres.first
+                )
+            }
+            return (filtered, rows, [], [])
+        }.value
+
+        guard !Task.isCancelled, request == activeQuery else { return }
+        filteredSongs = result.0
+        switch request.section {
+        case .songs: songRows = result.1
+        case .albums: albumGroups = result.2
+        case .artists: artistGroups = result.2
+        case .playlists: visiblePlaylists = result.3
+        }
+    }
+
+    // MARK: - Actions
+
+    private func handleColumnSort(_ column: SongTableColumn) {
+        let mappedOrder: LibrarySortOrder? = {
+            switch column {
+            case .number: return .original
+            case .title: return .title
+            case .artist: return .artist
+            case .album: return .album
+            case .duration: return .duration
+            case .plays: return .plays
+            case .minutes: return .minutes
+            case .genre, .favorite, .more: return nil
+            }
+        }()
+        guard let mappedOrder else { return }
+        if filters.sortOrder == mappedOrder {
+            filters.descending.toggle()
+        } else {
+            filters.sortOrder = mappedOrder
+            filters.descending = (mappedOrder == .plays || mappedOrder == .minutes)
+        }
+        filters.save()
+    }
+
+    private func openGroup(_ group: LocalCollectionGroup) {
+        if let albumId = group.albumId {
+            navigation.open(.detail(.album(id: albumId, title: group.name)))
+        } else if group.kind == .album {
+            navigation.open(.localAlbum(artist: group.artist ?? "", title: group.name))
+        } else {
+            navigation.open(.localArtist(group.name))
+        }
+    }
+
+    private func collectionSubtitle(for group: LocalCollectionGroup) -> String {
+        let prefix = group.kind == .album ? (group.artist ?? "Álbum") : "Artista"
+        return "\(prefix) · \(songCountText(group.count))"
+    }
+
+    private func playlistArtwork(_ playlist: PlaylistRecord) -> OpenfyArtworkKind {
+        var seen = Set<String>()
+        var covers: [String] = []
+        for entryId in playlist.entryIds {
+            if let art = library.songsById[entryId]?.artwork, !art.isEmpty, seen.insert(art).inserted {
+                covers.append(art)
+                if covers.count == 4 { break }
+            }
+        }
+        return covers.isEmpty ? .symbol("music.note.list") : .mosaic(covers)
+    }
+
+    private func playAll(shuffled: Bool) {
+        let tracks = filteredSongs.compactMap(\.track)
+        guard !tracks.isEmpty else { return }
+        if shuffled {
+            playback.playShuffled(tracks, context: "Tu biblioteca")
+        } else {
+            playback.play(tracks, startAt: 0, context: "Tu biblioteca")
+        }
+    }
+
+    private func playSongs(startingAt row: SongTableRowItem, ordered: [SongTableRowItem]) {
+        let tracks = ordered.compactMap(\.track)
+        guard let index = tracks.firstIndex(where: { $0.songId == row.songId }) else { return }
+        playback.play(tracks, startAt: index, context: "Tu biblioteca")
+    }
+
+    private func toggleFavorites(_ items: [SongTableRowItem]) {
+        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
+        do {
+            for item in items {
+                let isFav = library.favoriteIds.contains(item.songId)
+                if allFavorites == isFav {
+                    try library.toggleFavorite(id: item.songId)
+                }
+            }
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func createPlaylist() {
+        let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "Escribe un nombre para la playlist."
+            return
+        }
+        do {
+            let created = try library.createPlaylist(name: trimmed)
+            navigation.select(.playlist(created.id))
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+}

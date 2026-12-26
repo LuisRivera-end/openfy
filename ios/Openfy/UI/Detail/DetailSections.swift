@@ -348,7 +348,9 @@ struct DetailDescriptionSheet: View {
                 }
             }
         }
-        #if os(iOS)
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 420)
+        #else
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)

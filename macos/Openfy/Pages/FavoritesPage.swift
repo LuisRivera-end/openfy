@@ -1,0 +1,424 @@
+import SwiftUI
+
+/// macOS Favorites page ("Tus favoritas") with frame-wide dark tinting via `macDetailSurface`,
+/// desktop horizontal header, "Mantener descargadas", inline filter bar, and `SongTable`.
+struct FavoritesPage: View {
+    private struct ReloadKey: Equatable {
+        let favorites: [SongRecord]
+        let downloadRevision: UInt64
+        let listeningRevision: Int
+        let filterState: CollectionFilterState
+        let tableSort: SongTableSort
+        let visible: Bool
+    }
+
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var recents: RecentContextStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyWindowWidth) private var windowWidth
+    @Environment(\.openfyShellBottomInset) private var bottomInset
+    @Environment(\.macPageVisible) private var isPageVisible
+    @Environment(\.locale) private var locale
+
+    @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
+    @State private var tableSort = SongTableSort.original
+    @State private var rows: [SongTableRowItem] = []
+    @State private var isFilterPopoverPresented = false
+    @State private var showDownloadConfirmation = false
+    @State private var enableKeepOnConfirm = false
+    @State private var showKeepDownloadedDialog = false
+    @State private var errorMessage: String?
+
+    private var isNarrow: Bool {
+        windowWidth < ShellMetrics.narrowBreakpoint
+    }
+
+    private var horizontalPadding: CGFloat {
+        isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
+    }
+
+    private var activeColors: OpenfyColors {
+        colors.isDark ? colors.resolvedFavoritesTintedDark() : colors
+    }
+
+    private var downloadableFavorites: [SongRecord] {
+        CollectionRules.downloadableSongs(library.favorites, downloads: library.downloads)
+    }
+
+    private var downloadState: CollectionDownloadState {
+        CollectionDownloadProgress.state(
+            songIds: library.favorites.map(\.id),
+            downloads: library.downloads,
+            progress: downloads.progress,
+            songsById: library.songsById,
+            isKeptDownloaded: library.keepFavoritesDownloaded
+        )
+    }
+
+    private var headerMeta: String {
+        var parts = [songCountText(library.favorites.count)]
+        let totalSeconds = library.favorites
+            .map { Double(max(0, $0.duration)) / 1000.0 }
+            .reduce(0, +)
+        let duration = DetailModel.formatCollectionDuration(totalSeconds)
+        if !duration.isEmpty { parts.append(duration) }
+        if library.keepFavoritesDownloaded {
+            parts.append(AppearancePreferences.localized("Se mantienen descargadas en esta Mac", locale: locale))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var reloadKey: ReloadKey {
+        ReloadKey(
+            favorites: library.favorites,
+            downloadRevision: library.downloadRevision,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort,
+            visible: isPageVisible
+        )
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    var body: some View {
+        let active = activeColors
+        let songIdSet = Set(library.favorites.map(\.id))
+
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 18) {
+                favoritesHeader(colors: active, songIdSet: songIdSet)
+
+                if !library.favorites.isEmpty {
+                    MacCollectionFilterBar(
+                        searchText: $filterState.query,
+                        onlyDownloaded: $filterState.onlyDownloaded,
+                        activeFilterCount: MacFilterBadgeCount.count(for: filterState),
+                        countText: filterState.isFilteringOrSearching
+                            ? "\(rows.count) de \(songCountText(library.favorites.count))"
+                            : songCountText(rows.count),
+                        isFilterPopoverPresented: $isFilterPopoverPresented
+                    ) {
+                        CollectionFilterPopover(
+                            state: $filterState,
+                            songs: library.favorites.map(SongFilterOptions.Song.init(record:))
+                        )
+                    }
+                }
+
+                if library.favorites.isEmpty {
+                    emptyFavoritesView(colors: active)
+                } else if rows.isEmpty {
+                    DetailEmptyMatchesState {
+                        filterState.reset()
+                    }
+                } else {
+                    SongTable(
+                        rows: rows,
+                        mode: .standard,
+                        sort: tableSort,
+                        onSortChange: { column in tableSort.toggle(column) },
+                        onPlay: { row, ordered in playRows(startingAt: row, ordered: ordered) },
+                        onToggleFavorite: { items in toggleFavorites(items) },
+                        onError: { errorMessage = $0 }
+                    )
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, isNarrow ? ShellMetrics.pageTopPaddingCompact : ShellMetrics.pageTopPaddingWide)
+            .padding(.bottom, bottomInset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.openfyColors, active)
+        .macVisibleDetailSurface(
+            isVisible: isPageVisible,
+            kind: .favorites,
+            colors: active,
+            sidebarBleedColor: active.isDark ? active.raised : nil
+        )
+        .remembersFilters($filterState, stats: $filterStats, key: "favorites")
+        .onAppear { wireKeepDownloadedEnqueuer() }
+        .task(id: reloadKey) {
+            guard isPageVisible else { return }
+            await reloadRows()
+        }
+        .confirmationDialog(
+            "¿Descargar \(songCountText(downloadableFavorites.count))?",
+            isPresented: $showDownloadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Descargar") {
+                if enableKeepOnConfirm {
+                    enableKeepOnConfirm = false
+                    library.setKeepFavoritesDownloaded(true)
+                } else {
+                    downloads.enqueue(songIds: downloadableFavorites.map(\.id))
+                }
+            }
+            Button("Cancelar", role: .cancel) {
+                enableKeepOnConfirm = false
+            }
+        }
+        .confirmationDialog(
+            "Descarga de Favoritas",
+            isPresented: $showKeepDownloadedDialog,
+            titleVisibility: .visible
+        ) {
+            if library.keepFavoritesDownloaded {
+                Button("Dejar de mantener descargadas") {
+                    library.setKeepFavoritesDownloaded(false)
+                }
+            } else {
+                Button("Mantener descargadas") {
+                    requestToggleKeepDownloaded()
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text(
+                library.keepFavoritesDownloaded
+                    ? "Las canciones ya descargadas seguirán disponibles sin conexión en esta Mac."
+                    : "Descargará automáticamente las canciones nuevas que marques como favoritas en esta Mac."
+            )
+        }
+        .alert("No se pudo completar", isPresented: errorBinding) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: - Horizontal Desktop Header
+
+    private func favoritesHeader(colors active: OpenfyColors, songIdSet: Set<String>) -> some View {
+        let coverSize: CGFloat = isNarrow ? 116 : 144
+
+        return HStack(alignment: .bottom, spacing: 20) {
+            OpenfyArtwork(
+                kind: .favorites,
+                resolutionSize: coverSize,
+                cornerRadius: active.radii.card
+            )
+            .frame(width: coverSize, height: coverSize)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Hecha por ti")
+                    .appFont(.caption.weight(.semibold))
+                    .foregroundStyle(active.secondaryForeground)
+
+                Text("Tus favoritas")
+                    .appFont(Theme.Typography(size: isNarrow ? 26 : 32, relativeTo: .largeTitle, emphasis: .bold))
+                    .foregroundStyle(active.text)
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(headerMeta)
+                    .appFont(.footnote.monospacedDigit())
+                    .foregroundStyle(active.secondaryForeground)
+
+                favoritesActionButtons(songIdSet: songIdSet)
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func favoritesActionButtons(songIdSet: Set<String>) -> some View {
+        let canPlay = !rows.isEmpty
+        let downloadLabel = library.keepFavoritesDownloaded ? "Mantener descargadas" : "Descargar favoritas"
+
+        return HStack(spacing: 10) {
+            MacPlayingScope(songIds: songIdSet) { isPlaying in
+                MacActionPill(
+                    isPlaying ? "Pausar" : "Reproducir",
+                    systemImage: isPlaying ? "pause.fill" : "play.fill",
+                    style: .primary
+                ) {
+                    if isPlaying { playback.pause() } else { playAll(shuffled: false) }
+                }
+                .disabled(!canPlay)
+            }
+
+            MacActionPill("Aleatorio", systemImage: "shuffle") {
+                playAll(shuffled: true)
+            }
+            .disabled(!canPlay)
+
+            MacActionPill(
+                downloadLabel,
+                systemImage: library.keepFavoritesDownloaded ? "arrow.down.circle.fill" : "arrow.down.to.line"
+            ) {
+                handleDownloadButtonTap()
+            }
+            .disabled(library.favorites.isEmpty)
+
+            Menu {
+                Button {
+                    requestToggleKeepDownloaded()
+                } label: {
+                    Label(
+                        library.keepFavoritesDownloaded ? "Dejar de mantener descargadas" : "Mantener descargadas",
+                        systemImage: library.keepFavoritesDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                    )
+                }
+
+                let tracks = rows.compactMap(\.track)
+                if !tracks.isEmpty {
+                    Divider()
+                    Button {
+                        recents.record(.favorites)
+                        playback.userPlayNext(tracks)
+                    } label: {
+                        Label("Reproducir a continuación", systemImage: "text.insert")
+                    }
+
+                    Button {
+                        recents.record(.favorites)
+                        playback.userAddToQueue(tracks)
+                    } label: {
+                        Label("Añadir a la cola", systemImage: "text.append")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(activeColors.text)
+                    .frame(width: 34, height: 34)
+                    .openfySurface(.control, cornerRadius: 17)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 34, height: 34)
+            .accessibilityLabel("Opciones de la colección")
+        }
+    }
+
+    private func emptyFavoritesView(colors active: OpenfyColors) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "heart")
+                .font(.system(size: 32))
+                .foregroundStyle(active.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Aquí van las que más te gustan.")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(active.text)
+                .multilineTextAlignment(.center)
+
+            Text("Toca el corazón de cualquier canción para guardarla aquí.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(active.secondaryForeground)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(36)
+    }
+
+    // MARK: - Data & Actions
+
+    private func reloadRows() async {
+        let favorites = library.favorites
+        let downloadsMap = library.downloads
+        let currentFilter = filterState
+        let currentSort = tableSort
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let built = await Task.detached(priority: .userInitiated) { () -> [SongTableRowItem] in
+            let filtered = CollectionFilterEngine.apply(
+                records: favorites,
+                state: currentFilter,
+                downloads: downloadsMap,
+                stats: stats
+            )
+            let mapped = filtered.enumerated().map { index, record in
+                SongTableRowItem(
+                    record: record,
+                    number: index + 1,
+                    downloads: downloadsMap,
+                    stats: stats[record.id],
+                    genre: LibraryQuery.genres(for: record).first
+                )
+            }
+            return SongTableSort.sort(mapped, by: currentSort)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        rows = built
+    }
+
+    private func wireKeepDownloadedEnqueuer() {
+        guard library.keepDownloadedEnqueuer == nil else { return }
+        let manager = downloads
+        library.keepDownloadedEnqueuer = { [weak manager] songIds in
+            manager?.enqueue(songIds: songIds)
+        }
+    }
+
+    private func playAll(shuffled: Bool) {
+        let tracks = rows.compactMap(\.track)
+        guard !tracks.isEmpty else { return }
+        recents.record(.favorites)
+        if shuffled {
+            playback.playShuffled(tracks, context: "Tus favoritas", origin: .favorites)
+        } else {
+            playback.play(tracks, startAt: 0, context: "Tus favoritas", origin: .favorites)
+        }
+    }
+
+    private func playRows(startingAt row: SongTableRowItem, ordered: [SongTableRowItem]) {
+        let tracks = ordered.compactMap(\.track)
+        guard let idx = tracks.firstIndex(where: { $0.songId == row.songId }) else { return }
+        recents.record(.favorites)
+        playback.play(tracks, startAt: idx, context: "Tus favoritas", origin: .favorites)
+    }
+
+    private func toggleFavorites(_ items: [SongTableRowItem]) {
+        do {
+            for item in items {
+                try library.toggleFavorite(id: item.songId)
+            }
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func handleDownloadButtonTap() {
+        switch downloadState {
+        case .downloaded, .keptDownloaded, .queued, .downloading:
+            showKeepDownloadedDialog = true
+        case .idle:
+            let pending = downloadableFavorites
+            guard !pending.isEmpty else {
+                showKeepDownloadedDialog = true
+                return
+            }
+            if pending.count > 10 {
+                enableKeepOnConfirm = false
+                showDownloadConfirmation = true
+            } else {
+                downloads.enqueue(songIds: pending.map(\.id))
+            }
+        }
+    }
+
+    private func requestToggleKeepDownloaded() {
+        wireKeepDownloadedEnqueuer()
+        if library.keepFavoritesDownloaded {
+            library.setKeepFavoritesDownloaded(false)
+            return
+        }
+        if downloadableFavorites.count > 10 {
+            enableKeepOnConfirm = true
+            showDownloadConfirmation = true
+        } else {
+            library.setKeepFavoritesDownloaded(true)
+        }
+    }
+}
