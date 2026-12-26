@@ -29,6 +29,10 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 - Actualiza [CLAUDE.md](CLAUDE.md) y este archivo si cambian los comandos, la arquitectura o los contratos.
 - En la entrega, indica qué documentos actualizaste o que no hacía falta ninguno.
 
+# Escenas de Big Picture en Web/PWA
+
+El estudio de nueve fondos está en evaluación web. Consulta [Big Picture](docs/general/big-picture.md#estilo-escenas-webpwa) y `tests/fixtures/scenes-studio-contract.json`. Si cambias el aspecto de los fondos o de los estilos predefinidos, regenera las imágenes de `public/scenes/` con `node scripts/render-scenes.mjs` usando el Node privado y Chromium de Playwright. Comprueba `tests/unit/scenes-palette.test.ts` y `tests/e2e/big-picture-scenes.spec.ts`. El contrato cinético compartido sigue en `kinetic-lyrics-contract.json`.
+
 # Diagnóstico de Openfy
 
 Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/system/session-diagnostics.md](docs/system/session-diagnostics.md).

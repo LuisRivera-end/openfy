@@ -153,11 +153,11 @@ vec3 evalAuroraPlane(
   float fold = fbm2(vec2(uv.x * freq * 1.95 + warp * 1.15 - t * speed * 0.45, skyY * 0.25 + phaseSeed));
 
   // Ribbon base curves organically across the sky while rising into silky vertical rays.
-  float curtainBase = heightOffset + sway * 0.58 + (warp - 0.5) * 0.28;
+  float curtainBase = heightOffset + sway * 0.98 + (warp - 0.5) * 0.45;
   float relY = skyY - curtainBase;
   float lowerEdge = smoothstep(-0.045, 0.032, relY);
   float upperDecay = exp(-max(0.0, relY) * (2.15 - bass * 0.30));
-  float verticalSheet = lowerEdge * upperDecay;
+  float verticalSheet = lowerEdge * upperDecay * (1.0 - smoothstep(0.25, 0.93, relY));
 
   // Higher-contrast vertical drapery shafts sculpt recognizable silk aurora curtains.
   float rayA = 0.28 + 0.72 * (0.5 + 0.5 * sin(uv.x * 19.0 + warp * 6.4 + t * 0.42 + phaseSeed));
@@ -167,10 +167,11 @@ vec3 evalAuroraPlane(
   vec3 grad = mix(cLow, cMid, smoothstep(0.0, 0.26, relY));
   grad = mix(grad, cHigh, smoothstep(0.20, 0.62, relY));
 
-  float bright = verticalSheet * (0.14 + 1.32 * drape) * intensity;
+  float strands = vnoise(vec2(uv.x * 110.0 + skyY * 1.8 + warp * 4.0, t * 0.24 + phaseSeed));
+  float bright = verticalSheet * (0.065 + 2.7 * drape) * (0.57 + strands * 0.85) * intensity;
   bright *= (1.0 + bass * 0.16 + mid * 0.10 + beat * 0.22);
   // Defined luminous lower hem catches high-frequency shimmer along the curtain wave.
-  float rimD = (relY - 0.016) / 0.034;
+  float rimD = (relY - 0.014) / 0.013;
   float lowerRim = exp(-rimD * rimD) * (0.28 + 0.72 * drape) * (0.90 + high * 0.38);
   return grad * bright + mix(cLow, cHigh, 0.24) * lowerRim * intensity * 0.74;
 }
@@ -203,123 +204,55 @@ vec3 evalAuroraSky(vec2 uv, float skyY, float aspect, float t, float bass, float
 }
 
 vec3 sceneAurora(vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin) {
-  float horizon = 0.50;
-  float skyY = clamp((horizon - uv.y) / horizon, 0.0, 1.0);
-  float seaY = clamp((uv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
-
-  // Evaluate sky and soft blurred mirror reflection around a feathered horizon seam.
-  vec3 skyCol = evalAuroraSky(uv, skyY, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin, true);
-
-  float persp = seaY / max(seaY + 0.16, 0.01);
-  float waveA = sin((uv.x * aspect * 7.5 + sin(persp * 26.0 - t * 0.95) * 0.4) + t * 0.32);
-  float waveB = fbm2(vec2(uv.x * aspect * 4.5 + t * 0.08, persp * 14.0 - t * 0.42)) - 0.5;
-  float rippleOffset = (waveA * 0.008 + waveB * 0.022) * smoothstep(0.0, 0.22, seaY);
-  vec2 reflUv = vec2(clamp(uv.x + rippleOffset, 0.0, 1.0), uv.y);
-
-  // Vertically stretched sky reflection softened with distance into the foreground water.
-  float reflSkyY = clamp(seaY * 0.72 + waveB * 0.06, 0.0, 1.0);
-  vec3 reflRaw = evalAuroraSky(reflUv, reflSkyY, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin, false);
-  float fresnel = mix(0.62, 0.16, smoothstep(0.0, 0.85, seaY));
-  vec3 seaCol = dLin * 0.72 + reflRaw * fresnel * exp(-seaY * 1.45);
-
-  // Broad, silky specular water glints (low-frequency, zero contour noise/moiré).
-  float glintNoise = fbm2(vec2(uv.x * aspect * 5.2 + waveB * 1.8, (1.0 / max(seaY + 0.12, 0.05)) * 1.4 - t * 0.55));
-  float glintBase = smoothstep(0.54, 0.90, glintNoise);
-  float glint = glintBase * glintBase * exp(-seaY * 2.4) * smoothstep(0.02, 0.12, seaY);
-  float rightLight = smoothstep(0.18, 0.88, uv.x);
-  seaCol += mix(pLin, aLin, 0.52) * glint * (0.28 + 0.45 * rightLight) * (0.9 + high * 0.35 + beat * 0.25);
-
-  float waterBlend = smoothstep(horizon - 0.035, horizon + 0.045, uv.y);
-  vec3 col = mix(skyCol, seaCol, waterBlend);
-
-  // Continuous luminous horizon mist dissolves any transition seam between sky and mirror sea.
-  float mistD = (uv.y - horizon) / 0.075;
-  float mistBand = exp(-mistD * mistD);
-  vec3 mistCol = mix(pLin, sLin, 0.36 + 0.22 * uv.x) * (0.34 + 0.14 * beat + 0.08 * bass);
-  col += mistCol * mistBand * (0.68 + 0.32 * rightLight);
+  // Sample the curtains once per pixel. Perspective compresses the reflection towards the far shore.
+  float horizon = 0.655;
+  float sea = max(0.0, uv.y - horizon);
+  float ripples = fbm2(vec2(uv.x * aspect * 16.0, 22.0 * log(0.08 + sea) - t * 0.5));
+  float shore = smoothstep(0.0, 0.035, sea);
+  float h = abs(uv.y - horizon) / horizon + shore * ((ripples - 0.42) * 0.25 + sea * 0.52);
+  vec2 p = vec2(uv.x + (ripples - 0.5) * 0.045 * shore, uv.y);
+  vec3 sky = evalAuroraSky(p, h, aspect, t, bass, mid, high, beat, pLin, sLin, aLin, dLin, uv.y < horizon);
+  float coast = horizon - 0.092 * fbm4(vec2(uv.x * aspect * 8.0, 19.7)) * (0.55 + abs(uv.x - 0.69));
+  float land = smoothstep(coast - 0.002, coast + 0.002, uv.y) * (1.0 - smoothstep(horizon, horizon + 0.007, uv.y));
+  vec3 col = mix(sky, sky * (0.10 + 0.54 * ripples) * exp(-sea * 4.7), shore);
+  col += aLin * smoothstep(0.64, 0.88, ripples) * shore * (0.45 + beat * 0.25);
+  col = mix(col, dLin * 0.36, land * 0.93);
   return col;
 }
 
-// --- Scene 1: Relief — Layered perspective mountain & wave ridges emerging from velvety fog ---
-
-float reliefCrest(float x, float depth, float t, float bass, float seed) {
-  // Smooth organic mountain peaks rising gracefully toward center-right stage.
-  float n1 = fbm3(vec2(x * mix(1.45, 0.95, depth) + seed * 3.1 + t * mix(0.04, 0.09, depth), seed * 1.7 + depth * 2.1));
-  float n2 = fbm2(vec2(x * mix(2.7, 1.85, depth) - t * mix(0.02, 0.06, depth) + seed * 5.2, depth * 3.4));
-  float ridge = 1.0 - abs(n1 * 2.0 - 1.0);
-  ridge = ridge * ridge * 0.62 + n2 * 0.38;
-
-  // Gentle right-leaning asymmetric elevation leaves left lyric area calmer.
-  float stageSlope = mix(0.46, 1.16, smoothstep(0.06, 0.84, x));
-  float flankEnvelope = smoothstep(-0.08, 0.24, x) * (1.0 - 0.32 * smoothstep(0.84, 1.10, x));
-  float amplitude = mix(0.11, 0.20, sin(depth * PI) * 0.8 + 0.2) * (0.90 + bass * 0.22);
-  float baseY = mix(0.32, 0.96, pow(max(depth, 1e-5), 1.08));
-  return baseY - ridge * stageSlope * flankEnvelope * amplitude;
-}
+// --- Scene 1: Relief — layers of mountain silhouettes at twilight ---
 
 vec3 sceneRelief(vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin) {
-  vec3 col = mix(dLin * 0.88, dLin * 1.32, smoothstep(0.0, 0.55, uv.y));
+  vec2 q = (uv - vec2(0.714, 0.366)) * vec2(aspect, 1.0);
+  float pixel = 1.0 / uResolution.y;
+  float r = length(q);
+  vec3 ice = mix(vec3(1.0), aLin, 0.48);
+  float twilight = exp(-abs(q.y - 0.13) * 5.4 - abs(q.x) * 0.9);
+  vec3 col = dLin + sLin * (0.022 + 0.26 * smoothstep(0.0, 0.56, uv.y));
+  col += mix(pLin, aLin, 0.24) * twilight * (1.2 + 0.24 * bass);
+  col += ice * exp(-r * 8.0) * (0.68 + 0.22 * beat);
+  float moon = 1.0 - smoothstep(0.115 - pixel, 0.115 + pixel, r);
+  col = mix(col, ice * 2.4 + pLin * (0.32 - q.y * 2.0), moon);
+  float cloud = fbm3(q * vec2(2.2, 37.0) + vec2(t * 0.025, 22.0));
+  col = mix(col, mix(sLin, pLin, 0.64), smoothstep(0.48, 0.85, cloud) * 0.48 * twilight);
+  col += ice * starField(uv, aspect, 38.0, 0.88, t, high, 3.5) * (1.0 - smoothstep(0.06, 0.36, uv.y));
 
-  // Backlit atmospheric stage glow behind the mountain range.
-  vec2 glowCenter = vec2(0.70, 0.36);
-  vec2 gDiff = (uv - glowCenter) * vec2(aspect * 0.68, 1.0);
-  float backGlow = exp(-dot(gDiff, gDiff) * 2.2);
-  col += mix(sLin, pLin, 0.48) * backGlow * (0.44 + mid * 0.14 + beat * 0.20);
-
-  // Secondary warm/primary wash across upper-right skyline.
-  float uwd = (uv.y - 0.28) / 0.24;
-  float upperWash = exp(-uwd * uwd) * smoothstep(0.16, 0.92, uv.x);
-  col += pLin * upperWash * 0.22;
-
-  float pxY = 1.0 / max(uResolution.y, 1.0);
-  float xCoord = uv.x * clamp(aspect / 1.65, 0.82, 1.18);
-
-  // Edge fade masks dissolve the entire terrain organically into atmospheric darkness (zero box clipping).
-  float sideFade = smoothstep(-0.02, 0.20, uv.x) * smoothstep(1.02, 0.82, uv.x);
-  float topBotFade = smoothstep(0.04, 0.24, uv.y) * smoothstep(1.02, 0.86, uv.y);
-  float edgeFade = mix(0.28, 1.0, sideFade) * topBotFade;
-
-  const int LAYERS = 18;
-  for (int i = 0; i < LAYERS; i++) {
-    float depth = float(i) / float(LAYERS - 1);
-    float seed = float(i) * 1.37 + 2.4;
-    float crestY = reliefCrest(xCoord, depth, t, bass, seed);
-    float distBelow = uv.y - crestY;
-
-    // Anti-aliased ridge coverage fills below the crest occluding farther layers cleanly.
-    float fillMask = smoothstep(-pxY * 1.4, pxY * 1.4, distBelow);
-    if (fillMask > 0.001) {
-      // Aerial perspective: far layers glow misty secondary/primary; near layers sink into velvety obsidian.
-      float haze = pow(max(1.0 - depth, 1e-5), 1.35);
-      vec3 bodyColor = mix(dLin * 0.78, mix(sLin, pLin, depth * 0.55) * 0.42, haze * 0.72);
-      // Soft atmospheric gradient descending down the front slope of each ridge.
-      float slopeGlow = exp(-max(0.0, distBelow) * mix(16.0, 9.5, depth));
-      vec3 rimHue = mix(sLin, pLin, smoothstep(0.15, 0.85, depth));
-      float rightLight = mix(0.32, 1.0, smoothstep(0.10, 0.84, uv.x));
-      vec3 ridgeBody = bodyColor + rimHue * slopeGlow * mix(0.24, 0.52, depth) * rightLight * (0.9 + beat * 0.22);
-
-      // Subtle atmospheric valley fog lifts near the horizon between ridges.
-      float ridgeAlpha = fillMask * mix(0.76, 0.98, depth);
-      col = mix(col, ridgeBody, ridgeAlpha);
-    }
-
-    // Razor-crisp derivative-free glowing crest hairline (zero moiré, zero dots).
-    float crestDist = abs(distBelow);
-    float lineHalf = pxY * mix(1.05, 1.55, depth);
-    float crestLine = 1.0 - smoothstep(lineHalf * 0.30, lineHalf * 1.25, crestDist);
-    float crestHalo = exp(-crestDist / (pxY * mix(7.0, 12.0, depth)));
-
-    float peakShimmer = smoothstep(0.24, 0.86, uv.x) * (0.72 + 0.28 * sin(xCoord * 5.0 + depth * 6.0 - t * 0.9));
-    vec3 lineHue = mix(sLin, pLin, smoothstep(0.12, 0.78, depth));
-    lineHue = mix(lineHue, aLin, peakShimmer * (0.45 + 0.40 * depth));
-    float crestStrength = (crestLine * mix(0.55, 1.05, depth) + crestHalo * mix(0.10, 0.24, depth))
-                        * edgeFade * (0.84 + high * 0.26 + beat * 0.24);
-    col += lineHue * crestStrength * mix(0.45, 1.0, smoothstep(0.06, 0.72, uv.x));
+  // A fixed height profile per ridge moves with parallax. Light scatters in the valley below each summit.
+  for (int i = 0; i < 6; ++i) {
+    float z = float(i) / 5.0;
+    float x = q.x * (2.8 - z * 1.1) + t * (0.006 + z * 0.014);
+    vec2 seed = vec2(x, 19.7 * float(i) + 3.4);
+    float ridges = abs(fbm4(seed) - 0.48) + 0.105 * fbm3(seed * 8.5) + 0.028 * fbm2(seed * 41.0);
+    float slope = 0.046 * sin(x * 4.2 + float(i) * 1.5) - 0.115 * min(1.0, abs(q.x) * 1.6);
+    float crest = 0.527 + z * 0.356 - ridges * 0.45 + slope;
+    float distanceToCrest = uv.y - crest;
+    float haze = (1.0 - z) * (1.0 - z);
+    float fog = smoothstep(0.0, 0.14, distanceToCrest) * (0.74 + 0.26 * cloud);
+    vec3 ridge = mix(dLin * 0.66, sLin * 0.40 + pLin * 0.16, haze);
+    ridge += (pLin * 0.76 + ice * 0.22) * (fog * 0.70 + exp(-abs(q.x) * 5.0) * 0.48) * haze;
+    ridge += mix(aLin, pLin, z) * exp(-abs(distanceToCrest) * 380.0) * (0.08 + 0.18 * haze + 0.12 * mid);
+    col = mix(col, ridge, smoothstep(-pixel, pixel, distanceToCrest));
   }
-
-  // Soft foreground mist grounds the bottom edge seamlessly.
-  float floorMist = smoothstep(0.76, 1.02, uv.y);
-  col = mix(col, dLin * 0.58 + pLin * 0.04, floorMist * 0.52);
   return col;
 }
 
@@ -332,10 +265,11 @@ float silkContourField(vec2 p, float t, float bass) {
     fbm2(q * 0.62 + vec2(2.1, 5.4)),
     fbm2(q * 0.62 + vec2(8.7, 1.9))
   ) - 0.5;
-  vec2 w = p + warp * (0.68 + bass * 0.14);
+  vec2 w = p + warp * (0.86 + bass * 0.14);
+  w.y += 0.18 * sin(w.x * 4.5 + t * 0.2) * cos(w.y * 2.1 - t * 0.16);
 
   // Broad sweeping flow curves anchored toward lower-left rising diagonally right.
-  float radial = length((w - vec2(-0.35, 1.25)) * vec2(0.88, 1.02));
+  float radial = length((w - vec2(1.02, 0.42)) * vec2(0.78, 1.42));
   float waveA = sin(w.x * 2.15 + w.y * 1.15 + t * 0.36) * 0.12;
   float waveB = cos(w.x * 1.25 - w.y * 2.05 - t * 0.24) * 0.09;
   float ridge = fbm3(w * 0.78 + vec2(t * 0.05, -t * 0.04)) * 0.34;
@@ -346,7 +280,7 @@ vec3 sceneContours(vec2 uv, float aspect, float t, float bass, float mid, float 
   vec2 p = vec2((uv.x - 0.18) * aspect * 0.92, uv.y * 0.98);
   float eps = 1.0 / max(min(uResolution.x, uResolution.y), 1.0);
   float f = silkContourField(p, t, bass);
-  float fx = silkContourField(p + vec2(eps * aspect, 0.0), t, bass);
+  float fx = silkContourField(p + vec2(eps * 0.92, 0.0), t, bass);
   float fy = silkContourField(p + vec2(0.0, eps), t, bass);
   vec2 grad = vec2(fx - f, fy - f);
   float gradLen = length(grad);
@@ -385,7 +319,8 @@ vec3 sceneContours(vec2 uv, float aspect, float t, float bass, float mid, float 
 
   // Subtle ribbon-band depth relief between adjacent contours.
   float bandShade = 0.92 + 0.10 * sin(f * 2.0 * PI);
-  return satinBase * bandShade + ribbonCol * linePower;
+  float ridgeLight = pow(max(lightDot, 0.0), 5.0);
+  return satinBase * bandShade * 0.46 + ribbonCol * linePower * (0.65 + 1.65 * ridgeLight);
 }
 
 // --- Scene 3: Nebula — Volumetric concert fluid light clouds with internal scattering ---
@@ -402,6 +337,8 @@ vec3 sceneNebula(vec2 uv, float aspect, float t, float bass, float mid, float hi
   vec2 centered = vec2((uv.x - 0.64) * aspect * 1.18, (uv.y - 0.48) * 1.24);
   float r = length(centered);
 
+  float swirl = 1.25 * exp(-r * 2.0) + t * 0.032;
+  centered = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl)) * centered;
   // Multi-stage domain-warped fluid coordinate field.
   vec2 q = nebulaWarp(centered * 0.92, t);
   vec2 w = nebulaWarp(centered * 1.22 + (q - 0.5) * 1.85 + vec2(t * 0.03, -t * 0.02), t * 0.85);
@@ -436,6 +373,10 @@ vec3 sceneNebula(vec2 uv, float aspect, float t, float bass, float mid, float hi
   float s2 = starField(uv, aspect, 48.0, 0.93, t * 1.08, high, 14.7);
   col += mix(vec3(0.96, 0.97, 1.0), aLin, 0.30) * (s1 * 0.62 + s2 * 0.38) * starOcc;
 
+  float mist = fbm4(centered * 19.0 + w * 4.0);
+  float arc = exp(-abs(r - 0.34 - 0.32 * (cloudBase - 0.46)) * 9.5);
+  col = col * (0.36 + 0.78 * mist) + arc * (pLin + vec3(0.30)) * pow(mist, 2.6) * 4.0;
+  col += (aLin + vec3(0.8)) * starField(uv, aspect, 46.0, 0.78, t, high, 22.2) * (0.54 + arc);
   return col;
 }
 
@@ -505,7 +446,7 @@ vec3 scenePrism(vec2 uv, float aspect, float t, float bass, float mid, float hig
 
   // Soft, asymmetric optical lens caustics (offset centers + strong angular taper avoid radar rings).
   float px = 1.0 / max(min(uResolution.x, uResolution.y), 1.0);
-  float stageArcMask = smoothstep(0.18, 0.82, uv.x) * smoothstep(-0.04, 0.26, uv.y) * smoothstep(1.06, 0.78, uv.y);
+  float stageArcMask = smoothstep(0.18, 0.82, uv.x) * smoothstep(-0.04, 0.26, uv.y) * (1.0 - smoothstep(0.78, 1.06, uv.y));
 
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
@@ -531,13 +472,28 @@ vec3 scenePrism(vec2 uv, float aspect, float t, float bass, float mid, float hig
   float b2 = bokehLayer(uv, aspect, 15.5, t * 0.78, 8.1, 0.16);
   col += mix(aLin, sLin, 0.28) * (b1 * 0.38 + b2 * 0.26) * lightField * (0.80 + high * 0.48 + beat * 0.30);
 
+  // Refract a narrow fan of slanted lights through a moving bank of beveled glass.
+  vec2 glass = (uv - vec2(0.72, 0.45)) * vec2(aspect, 1.0);
+  float fan = glass.x + glass.y * 0.45 + 0.10 * sin(glass.y * 2.8 + t * 0.20);
+  float phase = fan * 8.0 + t * 0.077;
+  float edge = min(0.16, 13.0 / uResolution.y);
+  float facet = fract(phase);
+  facet += 0.5 * (1.0 - smoothstep(0.0, edge, facet) - smoothstep(1.0 - edge, 1.0, facet));
+  float beam = glass.y - glass.x * 0.56 + (facet - 0.5) * 0.14 + sin(t * 0.25) * 0.18;
+  float width = max(1.0 / uResolution.y, 0.002);
+  float glint = 1.0 - smoothstep(0.0, width * 16.0, abs(fract(phase + 0.5) - 0.5));
+  float caustic = exp(-abs(beam) * 10.0) * exp(-abs(fan) * 1.75);
+  vec3 spectrum = mix(sLin, pLin, smoothstep(-0.12, 0.06, beam));
+  col *= (0.27 + 0.55 * facet);
+  col += (spectrum * (0.82 + facet) + vec3(0.38) * glint) * caustic * beamBoost;
+  col += mix(aLin, vec3(1.0), 0.48) * exp(-abs(beam - 0.012) * 170.0) * (0.58 + glint) * caustic;
   return col;
 }
 
 // --- Scene 5: Horizon — Atmospheric solar eclipse, blazing corona & planetary horizon ---
 
 vec3 sceneHorizon(vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin) {
-  vec2 center = vec2(0.70, 0.44);
+  vec2 center = vec2(0.708, 0.406);
   vec2 d = vec2((uv.x - center.x) * aspect, uv.y - center.y);
   float dist = length(d);
   vec2 dir = d / max(dist, 1e-4);
@@ -577,6 +533,11 @@ vec3 sceneHorizon(vec2 uv, float aspect, float t, float bass, float mid, float h
   float flareGlow = exp(-flareD * 14.0) * (0.55 + 0.45 * sin(t * 1.4 + 0.6)) * (0.85 + beat * 0.40);
   coronaCol += mix(aLin, vec3(1.0, 0.97, 0.92), 0.32) * flareGlow * 0.72;
 
+  // Thin photosphere and a luminous point emerging from behind the shadow.
+  float flame = fbm2(dir * 23.0 + t * 0.25 + outD * 14.0);
+  coronaCol *= 0.66 + 0.56 * flame;
+  coronaCol += (aLin + vec3(0.72)) * exp(-outD * 175.0) * (0.48 + 1.6 * flame);
+  coronaCol += vec3(2.8) * exp(-flareD * 48.0) * beatPulse;
   col += coronaCol * outsideMask;
 
   // Velvety eclipsed planetary disc with faint dark atmospheric earthshine rim.
@@ -591,6 +552,16 @@ vec3 sceneHorizon(vec2 uv, float aspect, float t, float bass, float mid, float h
   float s2 = starField(uv, aspect, 49.0, 0.93, t * 1.12, high, 19.3);
   col += mix(vec3(0.96, 0.97, 1.0), aLin, 0.30) * (s1 * 0.64 + s2 * 0.40) * starMask;
 
+  // Water catches the eclipse in small, horizontal ribbons of backlight.
+  float waterY = uv.y - 0.685;
+  if (waterY > 0.0) {
+    float wave = fbm3(vec2(d.x * 14.0 + t * 0.16, log(0.12 + waterY) * 34.0 - t * 0.62));
+    float spread = 0.22 + waterY * 0.52;
+    float glimmer = exp(-abs(d.x + (wave - 0.5) * 0.19) / spread);
+    vec3 mirror = dLin + mix(sLin, pLin, glimmer) * exp(-waterY * 7.4) * (0.24 + wave * 1.32) * glimmer;
+    mirror += (aLin + vec3(0.28)) * smoothstep(0.54, 0.82, wave) * glimmer * beatPulse * 1.6;
+    col = mix(col, mirror, smoothstep(0.0, 0.006, waterY));
+  }
   return col;
 }
 
@@ -627,7 +598,7 @@ vec3 sceneCaustics(vec2 uv, float aspect, float t, float bass, float mid, float 
 
   // Luminous caustic field across the right two-thirds, fading calmly behind the left lyric stage.
   float rightStage = mix(0.18, 1.18, smoothstep(0.14, 0.70, uv.x));
-  float edgeFade = smoothstep(-0.04, 0.16, uv.y) * smoothstep(1.05, 0.80, uv.y);
+  float edgeFade = smoothstep(-0.04, 0.16, uv.y) * (1.0 - smoothstep(0.80, 1.05, uv.y));
   vec2 sunVec = (uv - vec2(0.74, 0.24)) * vec2(aspect * 0.58, 0.90);
   float sunBath = exp(-dot(sunVec, sunVec) * 1.55);
 
@@ -647,13 +618,20 @@ vec3 sceneCaustics(vec2 uv, float aspect, float t, float bass, float mid, float 
   col += sLin * netS * 0.54 * rightStage * edgeFade * pulse;
   col += mix(aLin, vec3(0.98, 0.99, 1.0), 0.28) * (crossNodes * 0.52 + peakSparkle * 0.46) * rightStage * edgeFade * (0.88 + high * 0.52 + beat * 0.34);
 
+  vec2 reef = vec2((uv.x - 0.77) * aspect, uv.y + 0.23);
+  float rayAngle = atan(reef.x, reef.y) * 12.0;
+  float shaft = fbm3(vec2(rayAngle + 0.4 * sin(t * 0.32), t * 0.15));
+  float sunlight = exp(-length(reef) * 3.5) * (0.3 + 3.2 * shaft * shaft);
+  col += (mix(aLin, vec3(1.0), 0.46) * 1.45 + pLin) * sunlight * (0.82 + mid * 0.32);
+  col += vec3(0.86) * starField(uv + vec2(0.0, t * 0.014), aspect, 25.0, 0.96, t, high, 6.0) * rightStage;
   return col;
 }
 
 // --- Scene 7: Orbit — Perspective-projected tilted celestial rings & gliding comet trails ---
 
 vec3 sceneOrbit(vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin) {
-  vec2 center = vec2(0.68, 0.50);
+  bool eclipse = uBlendScene == 7 && uBlendMode != 0 && uSceneTo == 5;
+  vec2 center = eclipse ? vec2(0.708, 0.406) : vec2(0.68, 0.47);
   vec2 o = vec2((uv.x - center.x) * aspect, uv.y - center.y);
   float coreDist = length(o);
 
@@ -730,7 +708,12 @@ vec3 sceneOrbit(vec2 uv, float aspect, float t, float bass, float mid, float hig
   col += ringsBack;
 
   // Serene glowing orbital planet/core occludes back rings and sits behind front rings.
-  float coreR = 0.128;
+  // The eclipse already supplies a silhouette. Draw only the near arcs over its face.
+  if (eclipse) {
+    float visible = smoothstep(0.209, 0.219, coreDist);
+    return (col * visible + ringsFront * 1.45) * (1.0 - smoothstep(0.64, 0.70, uv.y));
+  }
+  float coreR = 0.158;
   float coreMask = 1.0 - smoothstep(coreR - px * 1.5, coreR + px * 1.5, coreDist);
   vec2 coreDir = o / max(coreDist, 1e-4);
   float keyLight = clamp(dot(coreDir, normalize(vec2(0.65, -0.76))) * 0.5 + 0.5, 0.0, 1.0);
@@ -740,6 +723,11 @@ vec3 sceneOrbit(vec2 uv, float aspect, float t, float bass, float mid, float hig
                + aLin * pow(max(keyLight * rimGlow, 1e-5), 2.8) * (0.48 + beat * 0.24);
   // Soft atmospheric aura surrounding the core.
   col += mix(pLin, sLin, 0.42) * exp(-max(0.0, coreDist - coreR) * 9.5) * (0.34 + beat * 0.18);
+  vec2 sphereUv = o / coreR;
+  float z = sqrt(max(0.0, 1.0 - dot(sphereUv, sphereUv)));
+  float light = max(0.0, dot(vec3(sphereUv, z), normalize(vec3(0.62, -0.79, -0.24))));
+  float bands = fbm3(vec2(sphereUv.x * 1.5 + t * 0.13, (rp.y + 0.025 * z) * 85.0));
+  coreCol = coreCol * 0.30 + light * (mix(sLin, pLin, bands) * (0.36 + 0.94 * bands) + aLin * pow(1.0 - z, 3.0));
   col = mix(col, coreCol, coreMask);
 
   col += ringsFront;
@@ -754,7 +742,7 @@ float velvetHeight(vec2 p, float t, float bass, float mid) {
     fbm2(p * 0.44 + vec2(t * 0.045, -t * 0.032) + vec2(2.3, 4.1)),
     fbm2(p * 0.44 + vec2(-t * 0.036, t * 0.042) + vec2(7.9, 1.6))
   ) - 0.5;
-  float drapeCurve = sin(p.y * 0.78 - t * 0.15) * 1.18 + warp.x * 1.45;
+  float drapeCurve = sin(p.y * 1.25 - t * 0.15 + p.x * 0.74) * 1.54 + warp.x * 2.8;
   float phase = p.x * 3.55 + drapeCurve + t * 0.24;
 
   // Sculpted silk pleats: rounded luminous ridges separated by deep velvety shadow troughs.
@@ -802,7 +790,7 @@ vec3 sceneVelvet(vec2 uv, float aspect, float t, float bass, float mid, float hi
   float specKey = pow(max(dot(N, H1), 1e-5), 14.0);
 
   float stageBias = mix(0.20, 1.18, smoothstep(0.12, 0.70, uv.x * 0.86 + uv.y * 0.22));
-  float edgeFade = smoothstep(-0.04, 0.18, uv.y) * smoothstep(1.06, 0.82, uv.y);
+  float edgeFade = smoothstep(-0.04, 0.18, uv.y) * (1.0 - smoothstep(0.82, 1.06, uv.y));
   float pulse = 0.90 + mid * 0.14 + beat * 0.26;
 
   // Plush dark velvet valleys drop to rich uDeep shadows between brightly sculpted silk ridges.
@@ -814,7 +802,8 @@ vec3 sceneVelvet(vec2 uv, float aspect, float t, float bass, float mid, float hi
   // Delicate luminous accent grazing sheen kissing the sharpest silk fold crests.
   col += aLin * (pow(max(specKey * crestFocus, 1e-5), 1.2) * 0.52 + pow(max(aniso1 * velvetFuzz, 1e-5), 1.3) * 0.58) * stageBias * edgeFade * (0.86 + high * 0.34 + beat * 0.30);
 
-  return col;
+  float sheen = max(0.0, dot(N, H1));
+  return col * (0.30 + 0.75 * troughAO) + pow(sheen, 42.0) * (0.32 * aLin + vec3(0.14)) * stageBias;
 }
 
 vec3 renderScene(int idx, vec2 uv, float aspect, float t, float bass, float mid, float high, float beat, vec3 pLin, vec3 sLin, vec3 aLin, vec3 dLin, vec3 vLin) {
@@ -877,8 +866,8 @@ vec3 darkenBehindLyrics(vec3 col, vec2 uv, vec3 dSrgb) {
     mask = 1.0 - smoothstep(0.42, 1.24, length(rel));
   } else if (uScrimMode == 2) {
     // Lower-third cinema veil leaving the upper ~65% vista open and untouched.
-    float startY = clamp(centerY - 0.12, 0.56, 0.74);
-    mask = smoothstep(startY - 0.08, min(0.96, startY + 0.22), uv.y);
+    float startY = clamp(centerY - 0.21, 0.20, 0.58);
+    mask = smoothstep(startY - 0.15, startY + 0.19, uv.y) * (1.0 - smoothstep(0.21, 0.60, abs(uv.x - 0.5)));
   } else {
     // Broad asymmetric velvety curve prevents any visible oval edge over bright shaders.
     float rightEdge = max(0.22, uLyricScrim.y);
@@ -927,13 +916,12 @@ void main() {
   vec3 ovCol = vec3(0.0);
 
   // Single static renderScene call site keeps shader IR compact and fast to compile.
-  for (int pass = 0; pass < 3; pass++) {
-    if (pass >= passCount) break;
+  for (int pass = 0; pass < passCount; pass++) {
     bool isOverlay = blending && (pass == passCount - 1);
     int sceneIdx = isOverlay ? uBlendScene : (pass == 0 ? baseIdx : uSceneTo);
     float passTime = isOverlay ? (uTime * 0.94 + 2.7) : uTime;
-    vec3 passP = isOverlay ? mix(pLin, sLin, 0.35) : pLin;
-    vec3 passS = isOverlay ? mix(sLin, pLin, 0.35) : sLin;
+    vec3 passP = isOverlay ? mix(pLin, sLin, 0.66) : pLin;
+    vec3 passS = isOverlay ? mix(sLin, pLin, 0.66) : sLin;
     vec3 sampled = renderScene(sceneIdx, uv, aspect, passTime, rBass, rMid, rHigh, rBeat, passP, passS, aLin, dLin, vLin);
     if (isOverlay) {
       ovCol = sampled;
@@ -964,7 +952,7 @@ void main() {
 
   // Top (14%) and bottom (22% * uChromeFade) concert vignettes protecting header icons & floating HUD.
   float chrome = clamp(uChromeFade, 0.0, 1.0);
-  float topVig = smoothstep(0.14, 0.0, uv.y) * 0.26 * mix(0.65, 1.0, chrome);
+  float topVig = (1.0 - smoothstep(0.0, 0.14, uv.y)) * 0.26 * mix(0.65, 1.0, chrome);
   float botVig = smoothstep(0.78, 1.0, uv.y) * 0.44 * chrome;
   col = mix(col, uDeep * 0.42, clamp(topVig + botVig, 0.0, 0.58));
 
@@ -981,6 +969,8 @@ type LyricScrim = [center: number, right: number, ceiling: number]
 
 export interface ScenesBudget {
   maxFps?: number
+  signal?: AbortSignal
+  onFirstFrame?: () => void
   motion?: number
   /** Scale in CSS pixels. Omit to use devicePixelRatio subject to the buffer cap. */
   resolution?: number
@@ -1057,7 +1047,8 @@ function lerpRgb(a: SceneRgb, b: SceneRgb, t: number): SceneRgb {
   ]
 }
 
-function linkProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
+async function linkProgram(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<WebGLProgram | null> {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
   const program = gl.createProgram()
   if (!program) return null
   const shaders: WebGLShader[] = []
@@ -1069,10 +1060,17 @@ function linkProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
       shaders.push(shader)
       gl.shaderSource(shader, source)
       gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return null
       gl.attachShader(program, shader)
     }
     gl.linkProgram(program)
+    // Querying COMPILE_STATUS forces an early GPU synchronization. Keep the still visible while ANGLE links.
+    if (parallel) {
+      gl.flush()
+      while (!signal?.aborted && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+        await new Promise(resolve => setTimeout(resolve, 32))
+      }
+    }
+    if (signal?.aborted || gl.isContextLost()) return null
     linked = !!gl.getProgramParameter(program, gl.LINK_STATUS)
     return linked ? program : null
   } finally {
@@ -1102,7 +1100,7 @@ function isSoftwareRenderer(gl: WebGL2RenderingContext): boolean {
   return false
 }
 
-export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => void, budget: ScenesBudget = {}): ScenesRenderer | null {
+export async function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => void, budget: ScenesBudget = {}): Promise<ScenesRenderer | null> {
   const context = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -1114,7 +1112,7 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
   if (!context) return null
   const gl: WebGL2RenderingContext = context
   const softwareResolutionCap = isSoftwareRenderer(gl) ? 0.55 : Infinity
-  const program = linkProgram(gl)
+  const program = await linkProgram(gl, budget.signal)
   if (!program) return null
   const vao = gl.createVertexArray()
   if (!vao) {
@@ -1147,7 +1145,8 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
     reactivity: uniform('uReactivity'),
     scrimMode: uniform('uScrimMode'),
   }
-  const interval = 1000 / (budget.maxFps ?? 60)
+  let firstFrame = true
+  const interval = 1000 / Math.min(budget.maxFps ?? 60, Number.isFinite(softwareResolutionCap) ? 24 : 60)
   const fadeDuration = BIG_PICTURE_SCENES.sceneFadeMs
   let frame = 0, nextDraw = 0, lastDraw = 0
   let active = false, disposed = false, lost = false
@@ -1275,6 +1274,10 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
     gl.uniform1f(location.reactivity, reactivity)
     gl.uniform1i(location.scrimMode, scrimModeIdx)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (firstFrame) {
+      firstFrame = false
+      budget.onFirstFrame?.()
+    }
     if (active) schedule()
   }
 
@@ -1292,9 +1295,9 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
       const next = WEB_SCENES.indexOf(name)
       if (next < 0) return
       if (instant || !hasScene) {
+        if (!hasScene || to !== next) phase = STATIC_TIME[name]
         from = to = next
         fade = fadeDuration
-        phase = STATIC_TIME[name]
         hasScene = true
       } else if (to !== next) {
         // A switch during a fade starts from whichever scene dominates the current frame.

@@ -23,6 +23,7 @@ import {
   resolveScenesPalette,
   sampleScenesColors,
   SCENES_BOX_INK,
+  SCENES_STUDIO_PRESETS,
   type BigPictureSceneChoice,
   type BigPictureSceneMode,
   type SceneRgb,
@@ -43,6 +44,7 @@ const props = defineProps<{
   artwork: string | null
   palette: string[]
   playing: boolean
+  previewTime?: number
   sceneMode?: BigPictureSceneMode
   singleScene?: WebSceneName
   scenePool?: readonly WebSceneName[]
@@ -70,8 +72,9 @@ const prefersReduced = ref(false)
 const hidden = ref(false)
 const sceneTransitioning = ref(false)
 const reduced = computed(() => prefersReduced.value || !appearance.effects)
-const running = computed(() => props.playing && player.playing && !hidden.value)
-const animating = computed(() => running.value && !reduced.value)
+const preview = computed(() => props.previewTime !== undefined)
+const running = computed(() => !preview.value && props.playing && player.playing && !hidden.value)
+const animating = computed(() => (preview.value ? props.playing && !hidden.value : running.value) && !reduced.value)
 
 const resolvedBlendMode = computed<ScenesBlendMode>(() => normalizeScenesBlendMode(props.blendMode))
 const resolvedBlendScene = computed<WebSceneName>(() => normalizeWebScene(props.blendScene, 'orbit'))
@@ -87,7 +90,8 @@ const scrimMode = computed<'left' | 'center' | 'bottom'>(() =>
 )
 const colorMode = computed(() => props.colorGrade?.mode ?? 'album')
 
-const clock = ref(player.position)
+const clock = ref(props.previewTime ?? player.position)
+watch(() => props.previewTime, time => { if (typeof time === 'number') clock.value = time })
 const words = computed<KineticWord[]>(() => props.lines ? kineticWords(props.lines, props.trackId) : [])
 const wordsByLine = computed(() => {
   const map = new Map<number, KineticWord[]>()
@@ -116,6 +120,18 @@ const activeScene = computed<WebSceneName>(() => {
   return props.sceneOverride && props.sceneOverride !== 'auto'
     ? props.sceneOverride
     : section.value.scene
+})
+
+// Keep the still independent of text options. In particular the eclipse has a single shared silhouette.
+const gradedStill = computed(() => {
+  const grade = props.colorGrade
+  if (rendererType.value !== 'css' || grade?.mode !== 'preset') return
+  return SCENES_STUDIO_PRESETS.find(p =>
+    p.sceneMode === 'single' && p.singleScene === activeScene.value && p.blendMode === resolvedBlendMode.value &&
+    (p.blendMode === 'none' || (p.blendScene === resolvedBlendScene.value && p.blendBalance === resolvedBlendBalance.value)) &&
+    p.colorPreset === grade.preset && p.colorIntensity === grade.intensity && p.hueShift === grade.hueShift &&
+    p.atmosphere === grade.atmosphere,
+  )?.id
 })
 
 let sceneShiftTimer: ReturnType<typeof setTimeout> | undefined
@@ -181,6 +197,7 @@ const sceneStyle = computed(() => ({
 }))
 
 let renderer: ScenesRenderer | null = null
+let setup: AbortController | undefined
 let clockFrame = 0
 let observer: ResizeObserver | undefined
 let reducedQuery: MediaQueryList | undefined
@@ -197,7 +214,6 @@ function writeStackDynamics(progress: number, beatLevel: number) {
   const beatStr = beatLevel.toFixed(3)
   stack.value?.style.setProperty('--scenes-progress', progressStr)
   stack.value?.style.setProperty('--scenes-beat', beatStr)
-  surface.value?.style.setProperty('--scenes-beat', beatStr)
 }
 
 function resetStackDynamics() {
@@ -209,6 +225,7 @@ function resetStackDynamics() {
 
 // Use the media clock while playing. Only a real jump interrupts its frame-by-frame timing.
 watch(() => player.position, value => {
+  if (preview.value) return
   if (!clockFrame || Math.abs(value - clock.value) > .75) clock.value = value
 })
 watch(() => props.trackId, () => { clock.value = player.position }, { flush: 'sync' })
@@ -231,8 +248,6 @@ function tick(now: number) {
       : beat * Math.exp(-dt / .22)
     if (beat < .002) beat = 0
     writeStackDynamics(sung.value.progress, beat)
-  } else {
-    resetStackDynamics()
   }
   clockFrame = requestAnimationFrame(tick)
 }
@@ -240,7 +255,7 @@ function tick(now: number) {
 function restartClock() {
   cancelAnimationFrame(clockFrame)
   clockFrame = 0
-  clock.value = running.value ? player.livePosition() : player.position
+  clock.value = props.previewTime ?? (running.value ? player.livePosition() : player.position)
   if (!animating.value || !words.value.length) resetStackDynamics()
   if (running.value && words.value.length) clockFrame = requestAnimationFrame(tick)
 }
@@ -304,7 +319,8 @@ function fitWords() {
   const maxCurrentByHeight = availableHeight / (boxFactor + neighborRatio * 2)
   currentSize = Math.min(currentSize, maxCurrentByHeight)
 
-  let fittedCurrent = fitWord(word, currentSize, innerWidth)
+  // Leave room for transient scale and italic overhang even on very long tokens.
+  let fittedCurrent = fitWord(word, currentSize, innerWidth * (resolvedTypography.value === 'serif' ? .90 : .95))
   let neighborSize = Math.max(12, fittedCurrent * neighborRatio)
   area.style.setProperty('--scenes-neighbor-size', `${neighborSize}px`)
   let fittedPrev = fitWord(previous, neighborSize, innerWidth / 1.12)
@@ -329,6 +345,11 @@ function fitWords() {
     }
   }
 
+  // Keep the sung word in view when the full sentence is wider than its column.
+  const token = contextEl?.querySelector<HTMLElement>('.is-active-token')
+  if (contextEl && token) {
+    contextEl.scrollLeft = token.offsetLeft + token.offsetWidth / 2 - contextEl.clientWidth / 2
+  }
   const layoutMode = resolvedLayout.value
   const centerY = isCinema
     ? (area.offsetTop + area.offsetHeight * .68) / stage.clientHeight
@@ -391,7 +412,7 @@ function resize() {
 function syncRenderer(sceneChanged: boolean, instant: boolean, paletteInstant = instant) {
   if (!renderer) return
   renderer.setActive(animating.value)
-  if (sceneChanged) renderer.setScene(activeScene.value, instant || !animating.value)
+  if (sceneChanged || !animating.value) renderer.setScene(activeScene.value, instant || !animating.value)
   renderer.setBlend(
     resolvedBlendMode.value,
     resolvedBlendScene.value,
@@ -456,18 +477,6 @@ onMounted(() => {
   document.fonts.addEventListener('loadingerror', fitWords)
   measure = document.createElement('canvas').getContext('2d')
 
-  if (canvas.value) {
-    const touch = matchMedia('(pointer: coarse)').matches
-    renderer = createScenesRenderer(canvas.value, useFallback, {
-      ...(touch ? PHONE_AMBIENT : {}),
-      lyricScrim,
-      chromeFade: () => 1,
-    })
-    if (renderer) {
-      rendererType.value = 'webgl'
-      renderer.setPulse(audioBands)
-    }
-  }
   // Observe the available stack area as well as the stage; only resize/redraw WebGL2 when the stage itself changes.
   observer = new ResizeObserver((entries) => {
     if (hidden.value) return
@@ -481,8 +490,24 @@ onMounted(() => {
   if (stack.value) observer.observe(stack.value)
   mountedTrackId = props.trackId
   resize()
-  syncRenderer(true, true, true)
   restartClock()
+  if (!canvas.value) return
+  setup = new AbortController()
+  const { signal } = setup
+  const touch = matchMedia('(pointer: coarse)').matches
+  void createScenesRenderer(canvas.value, useFallback, {
+    ...(preview.value ? { resolution: 1, maxFps: 24 } : touch ? PHONE_AMBIENT : {}),
+    signal,
+    lyricScrim,
+    onFirstFrame: () => { rendererType.value = 'webgl' },
+  }).then(instance => {
+    if (!instance) return
+    if (signal.aborted) return instance.dispose()
+    renderer = instance
+    if (!preview.value) renderer.setPulse(audioBands)
+    renderer.resize()
+    syncRenderer(true, true, true)
+  }).catch(useFallback)
 })
 
 watch(stack, (element, previous) => {
@@ -492,6 +517,7 @@ watch(stack, (element, previous) => {
 }, { flush: 'post' })
 
 onBeforeUnmount(() => {
+  setup?.abort()
   clearTimeout(sceneShiftTimer)
   cancelAnimationFrame(clockFrame)
   observer?.disconnect()
@@ -510,6 +536,7 @@ onBeforeUnmount(() => {
     :class="{ 'is-scene-shifting': sceneTransitioning }"
     :data-scene="activeScene"
     :data-section="section.index"
+    :data-preview="preview || undefined"
     :data-renderer="rendererType"
     :data-reduced-motion="reduced"
     :data-blend-mode="resolvedBlendMode"
@@ -520,8 +547,15 @@ onBeforeUnmount(() => {
     :data-motion-speed="resolvedMotionSpeed"
     :data-color-mode="colorMode"
     :style="sceneStyle"
-    aria-hidden="false"
+    :aria-hidden="preview || undefined"
   >
+    <div v-if="rendererType === 'css'" class="scenes-still" aria-hidden="true">
+      <img v-if="gradedStill" class="is-graded" :src="'/scenes/' + gradedStill + '.webp'" alt="">
+      <template v-else>
+        <img :src="'/scenes/' + activeScene + '.webp'" alt="">
+        <img v-if="resolvedBlendMode !== 'none'" :src="'/scenes/' + resolvedBlendScene + '.webp'" alt="">
+      </template>
+    </div>
     <canvas ref="canvas" class="scenes-canvas" aria-hidden="true" />
     <div v-if="lines" ref="stack" class="scenes-stack" aria-hidden="true">
       <div v-if="showBreath" class="scenes-breath" aria-hidden="true"><span /><span /><span /></div>
@@ -544,7 +578,7 @@ onBeforeUnmount(() => {
           fill-rule="evenodd"
           :style="lyricIcons[word.icon].tilt ? { '--icon-tilt': `${lyricIcons[word.icon].tilt}deg` } : undefined"
           aria-hidden="true"
-        ><path v-for="d in lyricIcons[word.icon].paths" :key="d" :d="d" /></svg>{{ word.text }}
+        ><path v-for="d in lyricIcons[word.icon].paths" :key="d" :d="d" /></svg><span class="scenes-word-ink">{{ word.text }}</span>
       </span>
       <p v-if="showContext" :key="current?.line" class="scenes-context">
         <template v-for="(token, index) in currentLineWords" :key="`${token.line}:${token.word}`"><span

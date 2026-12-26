@@ -203,7 +203,7 @@ try {
           return code.replace(/(?<!const\s)__OPENFY_RELEASE__/g, JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)))
         },
       }],
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/anton-latin-400-normal*.woff2', 'scenes/*.webp'],
     },
     devOptions: { enabled: false },
   },

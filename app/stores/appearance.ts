@@ -475,7 +475,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     const preset = SCENES_STUDIO_PRESETS.find(item => item.id === id)
     if (!preset) return
     bigPictureSingleScene.value = normalizeWebScene(preset.singleScene, 'aurora')
-    bigPictureScenePool.value = normalizeScenePool([...preset.scenePool])
+    // Trying a single-scene look must keep the user's saved rotation intact.
+    if (preset.sceneMode === 'custom') bigPictureScenePool.value = normalizeScenePool([...preset.scenePool])
     bigPictureSceneMode.value = normalizeBigPictureSceneMode(preset.sceneMode)
     scenesBlendMode.value = normalizeScenesBlendMode(preset.blendMode)
     scenesBlendScene.value = normalizeWebScene(preset.blendScene, 'orbit')
@@ -498,6 +499,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
   function resetScenesStudio() {
     applyScenesStudioPreset('concert')
+    selectAllBigPictureScenes()
     scenesCustomPrimary.value = DEFAULT_SCENES_COLOR_GRADE.customPrimary
     scenesCustomSecondary.value = DEFAULT_SCENES_COLOR_GRADE.customSecondary
     scenesHudStyle.value = 'glass'

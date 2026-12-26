@@ -115,7 +115,6 @@ export interface ScenesStudioPreset {
   motionSpeed: ScenesMotionSpeed
   hudStyle: ScenesHudStyle
   contextLine: boolean
-  previewColors: [string, string, string]
 }
 
 export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
@@ -138,7 +137,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'normal',
     hudStyle: 'glass',
     contextLine: true,
-    previewColors: ['#22dca0', '#6562f6', '#091216'],
   },
   {
     id: 'cosmic-eclipse',
@@ -159,7 +157,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'normal',
     hudStyle: 'glass',
     contextLine: true,
-    previewColors: ['#f59e0b', '#e85d3f', '#140d07'],
   },
   {
     id: 'crystal-ocean',
@@ -180,7 +177,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'calm',
     hudStyle: 'glass',
     contextLine: true,
-    previewColors: ['#18d4f4', '#4d7cf6', '#07111a'],
   },
   {
     id: 'cinema-noir',
@@ -201,7 +197,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'calm',
     hudStyle: 'floating',
     contextLine: true,
-    previewColors: ['#e6396b', '#9d4edd', '#150810'],
   },
   {
     id: 'liquid-neon',
@@ -222,7 +217,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'energetic',
     hudStyle: 'glass',
     contextLine: true,
-    previewColors: ['#c040ff', '#14e8d4', '#0e0718'],
   },
   {
     id: 'silver-minimal',
@@ -243,7 +237,6 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     motionSpeed: 'calm',
     hudStyle: 'minimal',
     contextLine: false,
-    previewColors: ['#cfd5e2', '#8e98ad', '#0c0d11'],
   },
 ] as const
 

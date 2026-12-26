@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import contract from '../fixtures/scenes-studio-contract.json'
 import {
   BIG_PICTURE_SCENE_MODES,
   DEFAULT_SCENES_COLOR_GRADE,
@@ -97,18 +99,19 @@ const BOX_INK = parseHex(SCENES_BOX_INK)
 
 describe('scenes-palette', () => {
   it('exposes all nine web scenes, modes, and swatches', () => {
-    expect(WEB_SCENES).toEqual([
-      'aurora',
-      'relief',
-      'contours',
-      'nebula',
-      'prism',
-      'horizon',
-      'caustics',
-      'orbit',
-      'velvet',
-    ])
-    expect(BIG_PICTURE_SCENE_MODES).toEqual(['auto', 'single', 'custom'])
+    expect(WEB_SCENES).toEqual(contract.scenes)
+    expect(BIG_PICTURE_SCENE_MODES).toEqual(contract.modes)
+    expect(SCENES_BLEND_MODES).toEqual(contract.blendModes)
+    expect(SCENES_LAYOUTS).toEqual(contract.layouts)
+    expect(SCENES_TYPOGRAPHIES).toEqual(contract.typographies)
+    expect(SCENES_MOTION_STYLES).toEqual(contract.motionStyles)
+    expect(SCENES_MOTION_SPEEDS).toEqual(contract.speeds)
+    expect(SCENES_HUD_STYLES).toEqual(contract.hud)
+    for (const [normalize, limits] of [[normalizeScenesBlendBalance, contract.balance], [normalizeScenesHueShift, contract.hue]] as const) {
+      expect(normalize(-100)).toBe(limits.min)
+      expect(normalize(100)).toBe(limits.max)
+      expect(normalize(NaN)).toBe(limits.default)
+    }
     for (const scene of WEB_SCENES) {
       expect(SCENE_SWATCHES[scene]).toMatch(/^#[0-9a-f]{6}$/i)
     }
@@ -420,14 +423,14 @@ describe('scenes-palette', () => {
   })
 
   it('defines all six valid studio presets with distinct configurations', () => {
-    expect(SCENES_STUDIO_PRESETS.map(p => p.id)).toEqual([
-      'concert',
-      'cosmic-eclipse',
-      'crystal-ocean',
-      'cinema-noir',
-      'liquid-neon',
-      'silver-minimal',
-    ])
+    expect(SCENES_STUDIO_PRESETS.map(p => ({
+      id: p.id, mode: p.sceneMode, base: p.singleScene, blend: p.blendMode,
+      layer: p.blendMode === 'none' ? null : p.blendScene, layout: p.layout, type: p.typography,
+    }))).toEqual(contract.presets)
+    for (const id of [...contract.scenes, ...contract.presets.map(p => p.id)]) {
+      const data = readFileSync(new URL(`../../public/scenes/${id}.webp`, import.meta.url))
+      expect(data.toString('ascii', 8, 12), id).toBe('WEBP')
+    }
 
     for (const preset of SCENES_STUDIO_PRESETS) {
       expect(BIG_PICTURE_SCENE_MODES).toContain(preset.sceneMode)
@@ -447,8 +450,6 @@ describe('scenes-palette', () => {
       expect(SCENES_MOTION_STYLES).toContain(preset.motionStyle)
       expect(SCENES_MOTION_SPEEDS).toContain(preset.motionSpeed)
       expect(SCENES_HUD_STYLES).toContain(preset.hudStyle)
-      expect(preset.previewColors).toHaveLength(3)
-      for (const hex of preset.previewColors) expect(hex).toMatch(/^#[0-9a-f]{6}$/i)
 
       const resolved = resolveScenesPalette(preset.singleScene, null, null, {
         mode: preset.colorMode,

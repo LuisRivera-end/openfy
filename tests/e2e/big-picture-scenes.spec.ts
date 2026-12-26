@@ -106,7 +106,7 @@ async function clickHeaderButton(page: Page, name: string) {
 }
 async function openPicker(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
-  const menu = dialog.getByRole('menu', { name: 'Elegir escena' })
+  const menu = dialog.getByRole('dialog', { name: 'Elegir escena' })
   for (let attempt = 0; attempt < 3; attempt++) {
     await wake(page)
     try {
@@ -175,6 +175,22 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
   test.use({ serviceWorkers: 'block' })
   test.beforeEach(({}, info) => { test.skip(!isPhone(info), 'Installed phone PWA') })
 
+  test('keeps the preview in view while editing at phone width without overflowing', async ({ page }) => {
+    await installPhonePwa(page)
+    await page.goto('/settings/playback')
+    await page.getByTestId('big-picture-style').locator('[data-value="scenes"]').tap()
+    await page.getByTestId('studio-preset-cosmic-eclipse').tap()
+    const preview = page.getByTestId('scenes-studio-preview')
+    await expect(preview).toHaveAttribute('data-scene', 'horizon')
+    await page.getByTestId('studio-tab-style').tap()
+    await page.getByTestId('scene-motion-speed-calm').tap()
+    await expect(preview).toHaveAttribute('data-motion-speed', 'calm')
+    await expect(preview).toBeInViewport({ ratio: .95 })
+    const studio = page.locator('.scenes-studio')
+    expect(await studio.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-phone-settings.png' })
+  })
+
   for (const turned of [false, true]) {
     test(`sings the stack inside the stage ${turned ? 'turned in portrait' : 'in landscape'}`, async ({ page }) => {
       test.slow()
@@ -213,6 +229,24 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
       await expect(dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })).toHaveAttribute('aria-pressed', 'true')
       await page.waitForTimeout(350)
       await page.screenshot({ path: `output/big-picture-scenes/web-phone-${turned ? 'turned' : 'landscape'}.png` })
+      await dialog.getByRole('button', { name: 'Elegir escena' }).tap()
+      const editor = dialog.getByRole('dialog', { name: 'Elegir escena' })
+      await expect(editor).toBeVisible()
+      const bounds = (await editor.boundingBox())!
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.y).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width + 1)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height + 1)
+      await page.screenshot({ path: `output/big-picture-scenes/web-panel-${turned ? 'turned' : 'landscape'}.png` })
+      await editor.getByTestId('studio-tab-color').tap()
+      const hue = editor.getByTestId('popover-hue-shift')
+      await hue.scrollIntoViewIfNeeded()
+      const slider = (await hue.boundingBox())!
+      await page.touchscreen.tap(slider.x + slider.width * (turned ? .5 : .75), slider.y + slider.height * (turned ? .75 : .5))
+      await expect.poll(async () => Number(await hue.inputValue())).toBeGreaterThan(15)
+      await page.keyboard.press('Escape')
+      await expect(editor).toHaveCount(0)
+      await expect(dialog).toBeVisible()
     })
   }
 })
@@ -228,16 +262,16 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(page.getByTestId('big-picture-scene-mode')).toHaveCount(0)
     await expect(page.getByTestId('scenes-context-line')).toHaveCount(0)
     await group.locator('[data-value="scenes"]').click()
-    await expect(page.getByTestId('scene-mode-auto')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-mode-auto')).toHaveAttribute('aria-pressed', 'true')
     const contextToggle = page.getByTestId('scenes-context-line')
     await expect(contextToggle).toBeChecked()
     await page.getByTestId('scene-mode-single').click()
     await page.getByTestId('scene-tile-prism').click()
-    await page.locator('label.switch', { has: contextToggle }).click()
+    await page.locator('label.scene-toggle', { has: contextToggle }).click()
     await expect(contextToggle).not.toBeChecked()
     await page.reload()
     await expect(page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('scene-tile-prism')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scenes-context-line')).not.toBeChecked()
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-style'))).toBe('scenes')
@@ -254,7 +288,7 @@ test.describe('Big Picture «Escenas»', () => {
     await page.getByTestId('scene-tile-horizon').click()
     await expect(page.getByTestId('scene-tile-horizon')).toHaveAttribute('aria-checked', 'true')
     await page.reload()
-    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('scene-tile-horizon')).toHaveAttribute('aria-checked', 'true')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('single')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('horizon')
@@ -282,14 +316,18 @@ test.describe('Big Picture «Escenas»', () => {
     // Cannot uncheck the last remaining scene.
     await page.getByTestId('scene-tile-orbit').click()
     await expect(page.getByTestId('scene-tile-orbit')).toHaveAttribute('aria-checked', 'false')
-    await page.getByTestId('scene-tile-velvet').click()
+    await expect(page.getByTestId('scene-tile-velvet')).toBeDisabled()
+    await page.getByTestId('scene-tile-velvet').press('Space')
     await expect(page.getByTestId('scene-tile-velvet')).toHaveAttribute('aria-checked', 'true')
 
     // Re-enable orbit so custom pool has { orbit, velvet } and persists across reload.
     await page.getByTestId('scene-tile-orbit').click()
     await expect(page.getByTestId('scene-pool-all')).toBeEnabled()
+    await page.getByTestId('studio-preset-cosmic-eclipse').click()
+    await page.getByTestId('studio-preset-concert').click()
+    await page.getByTestId('scene-mode-custom').click()
     await page.reload()
-    await expect(page.getByTestId('scene-mode-custom')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-mode-custom')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('scene-tile-orbit')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scene-tile-velvet')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scene-tile-aurora')).toHaveAttribute('aria-checked', 'false')
@@ -465,14 +503,14 @@ test.describe('Big Picture «Escenas»', () => {
     await assertScenesClearance(dialog, { checkSeek: true })
 
     const menu = await openPicker(page)
-    const toggle = menu.getByRole('menuitemcheckbox', { name: 'Verso de contexto' })
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    const toggle = menu.getByRole('checkbox', { name: 'Verso de contexto' })
+    await expect(toggle).toBeChecked()
+    await menu.locator('label.scene-toggle', { has: page.getByTestId('scenes-context-line') }).click()
+    await expect(toggle).not.toBeChecked()
     await expect(context).toHaveCount(0)
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('off')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await menu.locator('label.scene-toggle', { has: page.getByTestId('scenes-context-line') }).click()
+    await expect(toggle).toBeChecked()
     await expect(context).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('on')
   })
@@ -495,7 +533,7 @@ test.describe('Big Picture «Escenas»', () => {
     await seek(page, 12.45)
     for (const choice of choices) {
       const menu = await openPicker(page)
-      await menu.getByRole('menuitemradio', { name: choice.label }).click()
+      await menu.getByRole('radio', { name: choice.label }).click()
       await expect(menu).toHaveCount(0)
       await expect(scenes).toHaveAttribute('data-scene', choice.id)
       expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('single')
@@ -512,7 +550,7 @@ test.describe('Big Picture «Escenas»', () => {
 
     // Choosing nebula also persists.
     const nebulaMenu = await openPicker(page)
-    await nebulaMenu.getByRole('menuitemradio', { name: 'Nebulosa' }).click()
+    await nebulaMenu.getByRole('radio', { name: 'Nebulosa' }).click()
     await expect(scenes).toHaveAttribute('data-scene', 'nebula')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('nebula')
 
@@ -525,7 +563,7 @@ test.describe('Big Picture «Escenas»', () => {
 
     // Switching back to Automático restores auto mode.
     const autoMenu = await openPicker(page)
-    await autoMenu.getByRole('menuitemradio', { name: 'Automático (todas)' }).click()
+    await autoMenu.getByRole('button', { name: 'Automático' }).click()
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('auto')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('auto')
   })
@@ -538,7 +576,7 @@ test.describe('Big Picture «Escenas»', () => {
     await seek(page, 12.45)
     await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
     const menu = await openPicker(page)
-    await menu.getByRole('menuitemradio', { name: 'Horizonte' }).click()
+    await menu.getByRole('radio', { name: 'Horizonte' }).click()
     await expect(scenes).toHaveAttribute('data-scene', 'horizon')
     await page.waitForTimeout(950)
     const primaryChannels = await scenes.evaluate(el => {
@@ -587,6 +625,42 @@ test.describe('Big Picture «Escenas»', () => {
     const box = (await current.boundingBox())!
     // The word dominates the stage like the reference (~20 % of the height).
     expect(box.height / 750).toBeGreaterThan(.15)
+  })
+
+  test('previews independently, supports keyboard editing and keeps a still after WebGL context loss', async ({ page }) => {
+    test.slow()
+    await page.goto('/settings/playback')
+    await page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]').click()
+    const preview = page.getByTestId('scenes-studio-preview')
+    await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
+    await expect(preview).toHaveAttribute('data-scene', 'aurora')
+    await page.getByRole('button', { name: 'Ver escena siguiente' }).click()
+    await expect(preview).toHaveAttribute('data-scene', 'relief')
+    await page.getByRole('button', { name: 'Reproducir vista previa' }).click()
+    await expect(preview.locator('.scenes-word.is-current')).not.toHaveText(/estrellas/i)
+    await page.getByRole('button', { name: 'Pausar vista previa' }).click()
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('audio')].every(a => a.paused))).toBe(true)
+    await page.getByTestId('studio-tab-scenes').press('ArrowRight')
+    await expect(page.getByTestId('studio-tab-blend')).toBeFocused()
+    await page.getByTestId('studio-tab-blend').press('Home')
+    await page.getByTestId('scene-tile-aurora').press('ArrowDown')
+    await expect(preview).toHaveAttribute('data-scene', 'nebula')
+    await preview.locator('canvas').evaluate(canvas => {
+      const gl = (canvas as HTMLCanvasElement).getContext('webgl2')
+      gl!.getExtension('WEBGL_lose_context')!.loseContext()
+    })
+    await expect(preview).toHaveAttribute('data-renderer', 'css')
+    await page.getByTestId('studio-preset-cosmic-eclipse').click()
+    const layers = preview.locator('.scenes-still img')
+    await expect(layers).toHaveCount(1)
+    await expect(layers).toHaveAttribute('src', '/scenes/cosmic-eclipse.webp')
+    await expect.poll(() => layers.evaluate(i => (i as HTMLImageElement).naturalWidth)).toBeGreaterThanOrEqual(960)
+    await page.getByTestId('studio-tab-color').click()
+    await page.getByTestId('scene-hue-shift').fill('30')
+    await expect(layers).toHaveCount(2)
+    await expect(layers.first()).toHaveAttribute('src', '/scenes/horizon.webp')
+    await expect(layers.last()).toHaveAttribute('src', '/scenes/orbit.webp')
+    await expect.poll(() => layers.evaluateAll(images => images.every(i => (i as HTMLImageElement).naturalWidth > 0))).toBe(true)
   })
 
   test('applies Studio Presets in settings with live preview and persists across reload', async ({ page }) => {
@@ -663,7 +737,7 @@ test.describe('Big Picture «Escenas»', () => {
 
     // Switch to Cinema + Serif + Duet (velvet + contours) + Crimson Velvet and verify zero overlaps.
     menu = await openPicker(page)
-    await menu.getByRole('menuitemradio', { name: 'Terciopelo' }).click()
+    await menu.getByRole('radio', { name: 'Terciopelo' }).click()
     await expect(menu).toHaveCount(0)
     menu = await openPicker(page)
     await menu.getByTestId('studio-tab-blend').click()
@@ -789,9 +863,9 @@ test.describe('Big Picture «Escenas»', () => {
     menu = await openPicker(page)
     await menu.getByTestId('studio-tab-style').click()
     const idleToggle = menu.getByTestId('popover-hud-idle')
-    await expect(idleToggle).toHaveAttribute('aria-checked', 'true')
-    await idleToggle.click()
-    await expect(idleToggle).toHaveAttribute('aria-checked', 'false')
+    await expect(idleToggle).toBeChecked()
+    await menu.locator('label.scene-toggle', { has: page.getByTestId('popover-hud-idle') }).click()
+    await expect(idleToggle).not.toBeChecked()
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-idle'))).toBe('off')
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
@@ -806,13 +880,15 @@ test.describe('Big Picture «Escenas»', () => {
 
     // Verify Settings UI reflects and persists HUD style + idle visibility across reload.
     await page.goto('/settings/playback')
+    await page.getByTestId('studio-tab-style').click()
     await expect(page.getByTestId('scene-hud-style-minimal')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scenes-hud-in-idle')).not.toBeChecked()
     await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'minimal')
 
     await page.getByTestId('scene-hud-style-floating').click()
-    await page.locator('label.switch', { has: page.getByTestId('scenes-hud-in-idle') }).click()
+    await page.locator('label.scene-toggle', { has: page.getByTestId('scenes-hud-in-idle') }).click()
     await page.reload()
+    await page.getByTestId('studio-tab-style').click()
     await expect(page.getByTestId('scene-hud-style-floating')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scenes-hud-in-idle')).toBeChecked()
     await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'floating')
