@@ -119,10 +119,9 @@ final class MacSettingsTests: XCTestCase {
     func testDevicesPageFormattingAndLinkModelPairingStates() async {
         XCTAssertEqual(DevicesPage.formatSixDigitCode("482917"), "482 917")
         XCTAssertEqual(DevicesPage.formatCodeInput("k7m4p9x2"), "K7M4-P9X2")
-        XCTAssertEqual(
-            DevicesPage.transferDetail(TransferProgress(part: .localFiles, completed: 3, total: 10, bytes: 1024, totalBytes: 4096)),
-            "3 de 10 · 1 KB de 4 KB"
-        )
+        let transfer = TransferProgress(part: .localFiles, completed: 3, total: 10, bytes: 1024, totalBytes: 4096)
+        XCTAssertEqual(DevicesPage.transferDetail(transfer, locale: Locale(identifier: "es")), "3 de 10 · 1 KB de 4 KB")
+        XCTAssertEqual(DevicesPage.transferDetail(transfer, locale: Locale(identifier: "en")), "3 of 10 · 1 KB of 4 KB")
         for failure in [LinkFailure.invalid, .limit, .unavailable, .rejected, .suspended, .staleQueue, .fileOnOtherDevice] {
             XCTAssertFalse(DevicesPage.linkFailureMessage(failure).isEmpty)
         }
