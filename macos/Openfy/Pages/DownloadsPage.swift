@@ -133,12 +133,18 @@ struct DownloadsPage: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se liberarán \(usedSpaceText) en esta Mac. Tus canciones seguirán en tu biblioteca y playlists.")
+            Text(verbatim: String(
+                format: AppearancePreferences.localized(
+                    "Se liberarán %@ en esta Mac. Tus canciones seguirán en tu biblioteca y playlists.",
+                    locale: locale
+                ),
+                usedSpaceText
+            ))
         }
         .alert("No se pudo actualizar la lista", isPresented: updateErrorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(updateError ?? "")
+            Text(verbatim: updateError ?? "")
         }
     }
 
@@ -196,8 +202,8 @@ struct DownloadsPage: View {
             VStack(spacing: 8) {
                 if library.keepFavoritesDownloaded {
                     maintainedRow(
-                        title: "Tus favoritas",
-                        detail: songCountText(library.favorites.count)
+                        title: AppearancePreferences.localized("Tus favoritas", locale: locale),
+                        detail: MacPageFormat.songCount(library.favorites.count, locale: locale)
                     ) {
                         library.setKeepFavoritesDownloaded(false)
                     }
@@ -206,7 +212,7 @@ struct DownloadsPage: View {
                 ForEach(maintainedPlaylists) { playlist in
                     maintainedRow(
                         title: playlist.name,
-                        detail: songCountText(playlist.entryIds.count)
+                        detail: MacPageFormat.songCount(playlist.entryIds.count, locale: locale)
                     ) {
                         do {
                             try library.setPlaylistKeepDownloaded(id: playlist.id, keepDownloaded: false)
@@ -219,7 +225,7 @@ struct DownloadsPage: View {
                 ForEach(maintainedAlbums) { album in
                     maintainedRow(
                         title: album.title,
-                        detail: songCountText(album.songIds.count)
+                        detail: MacPageFormat.songCount(album.songIds.count, locale: locale)
                     ) {
                         _ = keptAlbums.setKeepDownloaded(
                             albumId: album.albumId,
@@ -242,16 +248,21 @@ struct DownloadsPage: View {
     private func maintainedRow(title: String, detail: String, onStop: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
+                Text(verbatim: title)
                     .appFont(.footnote.weight(.semibold))
                     .foregroundStyle(colors.text)
-                Text(detail)
+                Text(verbatim: detail)
                     .appFont(.caption)
                     .foregroundStyle(colors.secondaryForeground)
             }
             Spacer(minLength: 8)
             MacActionPill("Dejar de actualizar", action: onStop)
-                .accessibilityLabel("Dejar de actualizar \(title)")
+                .accessibilityLabel(
+                    Text(verbatim: String(
+                        format: AppearancePreferences.localized("Dejar de actualizar %@", locale: locale),
+                        title
+                    ))
+                )
         }
     }
 
@@ -337,6 +348,7 @@ private struct MacDownloadEntryRow: View {
     @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.openfyColors) private var colors
     @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
+    @Environment(\.locale) private var locale
     @State private var isHovered = false
 
     private var record: DownloadRecord { entry.record }
@@ -355,34 +367,43 @@ private struct MacDownloadEntryRow: View {
     private var statusText: String {
         switch state {
         case .queued:
-            return "En cola"
+            return AppearancePreferences.localized("En cola", locale: locale)
         case .downloading:
             if let fraction = progressFraction {
-                return "Descargando \(Int((fraction * 100).rounded())) %"
+                return String(
+                    format: AppearancePreferences.localized("Descargando %lld %%", locale: locale),
+                    Int((fraction * 100).rounded())
+                )
             }
-            return "Descargando…"
+            return AppearancePreferences.localized("Descargando…", locale: locale)
         case .paused:
             if let fraction = progressFraction {
-                return "En pausa · \(Int((fraction * 100).rounded())) %"
+                return String(
+                    format: AppearancePreferences.localized("En pausa · %lld %%", locale: locale),
+                    Int((fraction * 100).rounded())
+                )
             }
-            return "En pausa"
+            return AppearancePreferences.localized("En pausa", locale: locale)
         case .verifying:
-            return "Verificando…"
+            return AppearancePreferences.localized("Verificando…", locale: locale)
         case .error:
             if let error = record.error, !error.isEmpty {
                 return error
             }
-            return "Error al descargar"
+            return AppearancePreferences.localized("Error al descargar", locale: locale)
         case .removing:
-            return "Eliminando descarga…"
+            return AppearancePreferences.localized("Eliminando descarga…", locale: locale)
         case .ready:
             let size = record.bytes > 0
                 ? ByteCountFormatter.string(fromByteCount: record.bytes, countStyle: .file)
                 : nil
             if let size {
-                return "Descargada · \(size) · Portada y letra sin conexión"
+                return String(
+                    format: AppearancePreferences.localized("Descargada · %@ · Portada y letra sin conexión", locale: locale),
+                    size
+                )
             }
-            return "Descargada · Portada y letra sin conexión"
+            return AppearancePreferences.localized("Descargada · Portada y letra sin conexión", locale: locale)
         case .removed:
             return ""
         }
@@ -407,7 +428,7 @@ private struct MacDownloadEntryRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(entry.song.title)
+                    Text(verbatim: entry.song.title)
                         .appFont(Theme.Typography(size: 13, relativeTo: .body, emphasis: .semibold))
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
@@ -415,14 +436,14 @@ private struct MacDownloadEntryRow: View {
                     if !entry.song.artist.isEmpty {
                         Text(verbatim: "·")
                             .foregroundStyle(colors.secondaryForeground)
-                        Text(entry.song.artist)
+                        Text(verbatim: entry.song.artist)
                             .appFont(.footnote)
                             .foregroundStyle(colors.secondaryForeground)
                             .lineLimit(1)
                     }
                 }
 
-                Text(statusText)
+                Text(verbatim: statusText)
                     .appFont(.caption.monospacedDigit())
                     .foregroundStyle(statusColor)
                     .lineLimit(1)
@@ -449,7 +470,7 @@ private struct MacDownloadEntryRow: View {
             )
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.song.title), \(entry.song.artist), \(statusText)")
+        .accessibilityLabel(Text(verbatim: "\(entry.song.title), \(entry.song.artist), \(statusText)"))
     }
 
     @ViewBuilder
@@ -488,7 +509,7 @@ private struct MacDownloadEntryRow: View {
             if state != .removing && state != .removed {
                 let isDestructive = state == .ready
                 MacActionPill(
-                    DownloadRemoval.title(for: state),
+                    LocalizedStringKey(DownloadRemoval.title(for: state)),
                     style: isDestructive ? .destructive : .secondary
                 ) {
                     requestDownloadRemoval(record.id)

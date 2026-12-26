@@ -286,7 +286,7 @@ struct CollectionFilterPopover: View {
                 Spacer()
                 Picker("Ordenar por", selection: $state.sort) {
                     ForEach(CollectionTrackSort.allCases) { option in
-                        Text(option.title(forPlaylist: forPlaylist)).tag(option)
+                        Text(LocalizedStringKey(option.title(forPlaylist: forPlaylist))).tag(option)
                     }
                 }
                 .labelsHidden()
@@ -381,6 +381,7 @@ private struct MacFilterDisclosureRow: View {
     let action: () -> Void
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Button(action: action) {
@@ -389,10 +390,18 @@ private struct MacFilterDisclosureRow: View {
                     .appFont(.footnote.weight(.medium))
                     .foregroundStyle(colors.text)
                 Spacer(minLength: 8)
-                Text(displayValue)
-                    .appFont(.footnote)
-                    .foregroundStyle(value.isEmpty ? colors.secondaryForeground : colors.accentText)
-                    .lineLimit(1)
+                Group {
+                    if value.isEmpty {
+                        Text(LocalizedStringKey(allTitle))
+                    } else if value == SongFilterOptions.noGenre {
+                        Text(LocalizedStringKey(SongFilterOptions.noGenre))
+                    } else {
+                        Text(verbatim: value)
+                    }
+                }
+                .appFont(.footnote)
+                .foregroundStyle(value.isEmpty ? colors.secondaryForeground : colors.accentText)
+                .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(colors.secondaryForeground)
@@ -404,11 +413,18 @@ private struct MacFilterDisclosureRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(displayValue)")
+        .accessibilityLabel(Text(verbatim: "\(localizedTitle): \(localizedDisplayValue)"))
     }
 
-    private var displayValue: String {
-        if value.isEmpty { return allTitle }
+    private var localizedTitle: String {
+        AppearancePreferences.localized(title, locale: locale)
+    }
+
+    private var localizedDisplayValue: String {
+        if value.isEmpty { return AppearancePreferences.localized(allTitle, locale: locale) }
+        if value == SongFilterOptions.noGenre {
+            return AppearancePreferences.localized(SongFilterOptions.noGenre, locale: locale)
+        }
         return value
     }
 }
@@ -495,10 +511,18 @@ private struct MacFilterValuePickerList: View {
             onBack()
         } label: {
             HStack(spacing: 8) {
-                Text(value.isEmpty ? allTitle : value)
-                    .appFont(.footnote.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? colors.accentText : colors.text)
-                    .lineLimit(1)
+                Group {
+                    if value.isEmpty {
+                        Text(LocalizedStringKey(allTitle))
+                    } else if value == SongFilterOptions.noGenre {
+                        Text(LocalizedStringKey(SongFilterOptions.noGenre))
+                    } else {
+                        Text(verbatim: value)
+                    }
+                }
+                .appFont(.footnote.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? colors.accentText : colors.text)
+                .lineLimit(1)
                 Spacer(minLength: 4)
                 if isSelected {
                     Image(systemName: "checkmark")

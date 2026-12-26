@@ -3,6 +3,16 @@ import SwiftUI
 /// macOS Search results page sharing the toolbar's single `SearchModel` instance.
 /// Does NOT create a duplicate search field: the persistent toolbar field drives `search.query`.
 struct SearchPage: View {
+    private struct SongRowsKey: Equatable {
+        let songs: [YouTubeSong]
+        let songRevision: UInt64
+        let downloadRevision: UInt64
+        let favoriteIds: Set<String>
+        let kind: SearchModel.Kind
+        let browsingVideos: Bool
+        let visible: Bool
+    }
+
     let navigation: MacNavigation
 
     @EnvironmentObject private var search: SearchModel
@@ -12,15 +22,29 @@ struct SearchPage: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.openfyWindowWidth) private var windowWidth
     @Environment(\.openfyShellBottomInset) private var bottomInset
+    @Environment(\.macPageVisible) private var isPageVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
 
     @State private var browsingVideos = false
+    @State private var songRows: [SongTableRowItem] = []
     @State private var isPlayingTopResult = false
     @State private var topResultPlayError: String?
     @State private var topResultTask: Task<Void, Never>?
     @State private var playlistTarget: SongActionTarget?
     @State private var actionErrorMessage: String?
+
+    private var songRowsKey: SongRowsKey {
+        SongRowsKey(
+            songs: search.songs,
+            songRevision: library.songRevision,
+            downloadRevision: library.downloadRevision,
+            favoriteIds: library.favoriteIds,
+            kind: search.kind,
+            browsingVideos: browsingVideos,
+            visible: isPageVisible
+        )
+    }
 
     private var isNarrow: Bool {
         windowWidth < ShellMetrics.narrowBreakpoint
@@ -52,6 +76,10 @@ struct SearchPage: View {
             topResultTask?.cancel()
             topResultTask = nil
         }
+        .task(id: songRowsKey) {
+            guard isPageVisible, !browsingVideos, search.kind == .songs else { return }
+            await rebuildSongRows()
+        }
         .sheet(item: $playlistTarget) { target in
             AddToPlaylistSheet(target: target)
                 .environment(\.openfyColors, colors)
@@ -59,7 +87,7 @@ struct SearchPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(actionErrorMessage ?? "")
+            Text(verbatim: actionErrorMessage ?? "")
         }
     }
 
@@ -69,7 +97,7 @@ struct SearchPage: View {
         HStack(spacing: 8) {
             ForEach(SearchModel.Kind.allCases) { kind in
                 categoryPill(
-                    title: AppearancePreferences.localized(kind.title, locale: locale),
+                    title: LocalizedStringKey(kind.title),
                     selected: !browsingVideos && search.kind == kind
                 ) {
                     browsingVideos = false
@@ -80,7 +108,7 @@ struct SearchPage: View {
             }
 
             categoryPill(
-                title: AppearancePreferences.localized("Vídeos", locale: locale),
+                title: "Vídeos",
                 selected: browsingVideos
             ) {
                 browsingVideos = true
@@ -110,7 +138,7 @@ struct SearchPage: View {
         .accessibilityIdentifier("openfy.search.categories")
     }
 
-    private func categoryPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func categoryPill(title: LocalizedStringKey, selected: Bool, action: @escaping () -> Void) -> some View {
         let radius: CGFloat = colors.style == .minimal ? 8 : 999
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return Button(action: action) {
@@ -147,7 +175,7 @@ struct SearchPage: View {
                     Button {
                         search.applyTerm(term)
                     } label: {
-                        Text(term)
+                        Text(verbatim: term)
                             .appFont(.caption.weight(.medium))
                             .foregroundStyle(colors.text)
                             .lineLimit(1)
@@ -164,7 +192,12 @@ struct SearchPage: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Eliminar \(term) de búsquedas recientes")
+                    .accessibilityLabel(
+                        Text(verbatim: String(
+                            format: AppearancePreferences.localized("Eliminar %@ de búsquedas recientes", locale: locale),
+                            term
+                        ))
+                    )
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 24)
@@ -257,7 +290,7 @@ struct SearchPage: View {
                                             .foregroundStyle(colors.secondaryForeground)
                                             .frame(width: 20)
                                             .accessibilityHidden(true)
-                                        Text(term)
+                                        Text(verbatim: term)
                                             .openfyFont(.bodyMedium)
                                             .foregroundStyle(colors.text)
                                             .lineLimit(1)
@@ -267,7 +300,12 @@ struct SearchPage: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Buscar \(term)")
+                                .accessibilityLabel(
+                                    Text(verbatim: String(
+                                        format: AppearancePreferences.localized("Buscar %@", locale: locale),
+                                        term
+                                    ))
+                                )
 
                                 Button {
                                     search.recentSearches.remove(term)
@@ -279,7 +317,12 @@ struct SearchPage: View {
                                         .contentShape(Circle())
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Eliminar \(term) de búsquedas recientes")
+                                .accessibilityLabel(
+                                    Text(verbatim: String(
+                                        format: AppearancePreferences.localized("Eliminar %@ de búsquedas recientes", locale: locale),
+                                        term
+                                    ))
+                                )
                             }
                             .padding(.horizontal, 12)
 
@@ -319,7 +362,7 @@ struct SearchPage: View {
                                 Image(systemName: "magnifyingglass")
                                     .font(.system(size: 12))
                                     .foregroundStyle(colors.secondaryForeground)
-                                Text(suggestion)
+                                Text(verbatim: suggestion)
                                     .openfyFont(.bodyMedium)
                                     .foregroundStyle(colors.text)
                                     .lineLimit(1)
@@ -340,7 +383,12 @@ struct SearchPage: View {
                                 .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Editar «\(suggestion)»")
+                        .accessibilityLabel(
+                            Text(verbatim: String(
+                                format: AppearancePreferences.localized("Editar «%@»", locale: locale),
+                                suggestion
+                            ))
+                        )
                     }
                     .padding(.horizontal, 12)
 
@@ -570,18 +618,8 @@ struct SearchPage: View {
         } else if search.isEmptyResult {
             noResultsView
         } else {
-            let rows = search.songs.enumerated().map { index, song in
-                SongTableRowItem(
-                    song: song,
-                    number: index + 1,
-                    library: library.songsById,
-                    downloads: library.downloads,
-                    favoriteIds: library.favoriteIds
-                )
-            }
-
             SongTable(
-                rows: rows,
+                rows: songRows,
                 mode: .standard,
                 onPlay: { row, _ in
                     if let idx = search.songs.firstIndex(where: { SongRecord.youtubeId($0.videoId) == row.songId }) {
@@ -650,14 +688,14 @@ struct SearchPage: View {
         OpenfyCard(
             artwork: .remote(artist.artwork),
             title: artist.name,
-            subtitle: showRole ? "Artista" : nil,
+            subtitle: showRole ? AppearancePreferences.localized("Artista", locale: locale) : nil,
             isCircular: true,
             width: width
         ) {
             search.recordCurrentSearchIfNeeded()
             navigation.open(.detail(.artist(id: artist.id, name: artist.name)))
         }
-        .accessibilityHint("Abre el perfil del artista")
+        .accessibilityHint(Text("Abre el perfil del artista"))
     }
 
     private func albumCard(_ album: YouTubeAlbum, width: CGFloat?) -> some View {
@@ -671,12 +709,12 @@ struct SearchPage: View {
             search.recordCurrentSearchIfNeeded()
             navigation.open(.detail(.album(id: album.id, title: album.title)))
         }
-        .accessibilityHint("Abre el álbum")
+        .accessibilityHint(Text("Abre el álbum"))
     }
 
     private func sectionErrorRow(message: String, retry: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Text(message)
+            Text(verbatim: message)
                 .openfyFont(.bodySmall)
                 .foregroundStyle(colors.danger)
             Spacer()
@@ -698,7 +736,7 @@ struct SearchPage: View {
                     .foregroundStyle(colors.text)
             }
 
-            Text(message)
+            Text(verbatim: message)
                 .openfyFont(.bodyMedium)
                 .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
@@ -743,7 +781,7 @@ struct SearchPage: View {
     }
 
     @ViewBuilder
-    private func paginationFooter(endMessage: String) -> some View {
+    private func paginationFooter(endMessage: LocalizedStringKey) -> some View {
         if search.isLoadingMore {
             HStack(spacing: 8) {
                 ProgressView()
@@ -757,7 +795,7 @@ struct SearchPage: View {
             .padding(.vertical, 12)
         } else if let error = search.paginationError {
             VStack(spacing: 8) {
-                Text(error)
+                Text(verbatim: error)
                     .openfyFont(.bodySmall)
                     .foregroundStyle(colors.danger)
                 MacActionPill("Reintentar", systemImage: "arrow.clockwise", style: .primary) {
@@ -785,6 +823,28 @@ struct SearchPage: View {
     }
 
     // MARK: - Playback & Top Result Actions
+
+    private func rebuildSongRows() async {
+        let songs = search.songs
+        let songsById = library.songsById
+        let downloadsMap = library.downloads
+        let favoriteIds = library.favoriteIds
+
+        let built = await Task.detached(priority: .userInitiated) {
+            songs.enumerated().map { index, song in
+                SongTableRowItem(
+                    song: song,
+                    number: index + 1,
+                    library: songsById,
+                    downloads: downloadsMap,
+                    favoriteIds: favoriteIds
+                )
+            }
+        }.value
+
+        guard !Task.isCancelled else { return }
+        songRows = built
+    }
 
     private func playSearchSong(at index: Int) {
         guard search.songs.indices.contains(index) else { return }
@@ -829,7 +889,10 @@ struct SearchPage: View {
                 let songs = try await search.loadTracksForTopResult(top)
                 guard !Task.isCancelled, search.topResult == top else { return }
                 guard !songs.isEmpty else {
-                    topResultPlayError = "No hay canciones disponibles para reproducir."
+                    topResultPlayError = AppearancePreferences.localized(
+                        "No hay canciones disponibles para reproducir.",
+                        locale: locale
+                    )
                     return
                 }
                 let tracks = songs.map(Track.init(song:))
@@ -909,10 +972,26 @@ private struct MacTopResultCard: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @State private var tintHex: String?
 
     private var active: OpenfyColors {
         colors.style == .minimal ? colors : colors.resolvedTintedDark(tintHex: tintHex ?? OpenfyArtworkTintCache.cachedHex(for: top.artwork))
+    }
+
+    private var localizedSubtitle: String {
+        switch top {
+        case .artist:
+            return AppearancePreferences.localized("Artista", locale: locale)
+        case let .song(song):
+            let kind = AppearancePreferences.localized("Canción", locale: locale)
+            let artists = song.artists.joined(separator: ", ")
+            return artists.isEmpty ? kind : "\(kind) · \(artists)"
+        case let .album(album):
+            let kind = AppearancePreferences.localized("Álbum", locale: locale)
+            let artists = album.artistLine
+            return artists.isEmpty ? kind : "\(kind) · \(artists)"
+        }
     }
 
     var body: some View {
@@ -930,13 +1009,13 @@ private struct MacTopResultCard: View {
                     .frame(width: 96, height: 96)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(top.title)
+                        Text(verbatim: top.title)
                             .openfyFont(.titleLarge)
                             .foregroundStyle(active.text)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
 
-                        Text(top.subtitle)
+                        Text(verbatim: localizedSubtitle)
                             .openfyFont(.bodySmall)
                             .foregroundStyle(active.secondaryForeground)
                             .lineLimit(1)
@@ -962,7 +1041,7 @@ private struct MacTopResultCard: View {
 
             if let errorMessage {
                 HStack(spacing: 8) {
-                    Text(errorMessage)
+                    Text(verbatim: errorMessage)
                         .openfyFont(.bodySmall)
                         .foregroundStyle(active.danger)
                     Spacer()
@@ -1044,7 +1123,7 @@ private struct MacCompactSongRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(song.title)
+                    Text(verbatim: song.title)
                         .appFont(Theme.Typography(size: 13, relativeTo: .body, emphasis: isCurrent ? .semibold : .medium))
                         .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                         .lineLimit(1)
@@ -1052,11 +1131,11 @@ private struct MacCompactSongRow: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(colors.accent)
-                            .accessibilityLabel("Descargada")
+                            .accessibilityLabel(Text("Descargada"))
                     }
                 }
                 if !subtitle.isEmpty {
-                    Text(subtitle)
+                    Text(verbatim: subtitle)
                         .appFont(.caption)
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
@@ -1080,7 +1159,7 @@ private struct MacCompactSongRow: View {
                     .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isFavorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
 
             SongMoreButton(
                 target: .youtube(song),

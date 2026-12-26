@@ -90,7 +90,7 @@ struct MacHorizontalRail<Item: Identifiable, HeaderTrailing: View, Card: View>: 
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Text(title)
+                    Text(verbatim: title)
                         .openfyFont(.titleLarge)
                         .foregroundStyle(colors.text)
                         .accessibilityAddTraits(.isHeader)
@@ -126,7 +126,7 @@ struct MacHorizontalRail<Item: Identifiable, HeaderTrailing: View, Card: View>: 
         HStack(spacing: 6) {
             MacRailArrowButton(
                 systemImage: "chevron.left",
-                label: AppearancePreferences.localized("Desplazar a la izquierda", locale: locale),
+                label: "Desplazar a la izquierda",
                 isEnabled: canScrollBackward
             ) {
                 let next = max(0, anchorIndex - stepCount)
@@ -135,7 +135,7 @@ struct MacHorizontalRail<Item: Identifiable, HeaderTrailing: View, Card: View>: 
 
             MacRailArrowButton(
                 systemImage: "chevron.right",
-                label: AppearancePreferences.localized("Desplazar a la derecha", locale: locale),
+                label: "Desplazar a la derecha",
                 isEnabled: canScrollForward
             ) {
                 let next = min(max(0, items.count - 1), anchorIndex + stepCount)
@@ -172,7 +172,7 @@ extension MacHorizontalRail where HeaderTrailing == EmptyView {
 
 private struct MacRailArrowButton: View {
     let systemImage: String
-    let label: String
+    let label: LocalizedStringKey
     let isEnabled: Bool
     let action: () -> Void
 
@@ -238,7 +238,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
                 .frame(minWidth: 180, maxWidth: 300)
 
             MacTogglePill(
-                title: AppearancePreferences.localized("Solo descargadas", locale: locale),
+                title: "Solo descargadas",
                 systemImage: "arrow.down.to.line",
                 isActive: $onlyDownloaded
             )
@@ -252,7 +252,10 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
                 .buttonStyle(OpenfyPressButtonStyle())
                 .accessibilityLabel(
                     activeFilterCount > 0
-                        ? Text("Filtros y orden, \(activeFilterCount) activos")
+                        ? Text(verbatim: String(
+                            format: AppearancePreferences.localized("Filtros y orden, %lld activos", locale: locale),
+                            activeFilterCount
+                        ))
                         : Text("Filtros y orden")
                 )
                 .popover(isPresented: $isFilterPopoverPresented, arrowEdge: .bottom) {
@@ -264,7 +267,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
             Spacer(minLength: 8)
 
             if !countText.isEmpty {
-                Text(countText)
+                Text(verbatim: countText)
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(1)
@@ -326,7 +329,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 12, weight: .semibold))
                 .accessibilityHidden(true)
-            Text(labelText)
+            Text(verbatim: labelText)
                 .appFont(.caption.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -352,7 +355,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
 
 /// Reusable desktop toggle pill (used for "Solo descargadas" and "Solo favoritas").
 struct MacTogglePill: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     @Binding var isActive: Bool
 
@@ -405,7 +408,7 @@ struct MacActionPill: View {
         case destructive
     }
 
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String?
     let style: Style
     let action: () -> Void
@@ -414,7 +417,7 @@ struct MacActionPill: View {
     @Environment(\.isEnabled) private var isEnabled
 
     init(
-        _ title: String,
+        _ title: LocalizedStringKey,
         systemImage: String? = nil,
         style: Style = .secondary,
         action: @escaping () -> Void
@@ -560,7 +563,7 @@ struct MacMusicVideoResults: View {
                 spacing: 16,
                 stepCount: 2
             ) {
-                Button(AppearancePreferences.localized("Ver todos", locale: locale), action: onSeeAll)
+                Button("Ver todos", action: onSeeAll)
                     .buttonStyle(.plain)
                     .openfyFont(.labelLarge)
                     .foregroundStyle(colors.accentText)
@@ -582,7 +585,7 @@ struct MacMusicVideoResults: View {
                         stepCount: 3
                     ) {
                         if cursor != nil && !loading {
-                            Button(AppearancePreferences.localized("Cargar más vídeos", locale: locale)) {
+                            Button("Cargar más vídeos") {
                                 request += 1
                             }
                             .buttonStyle(.plain)
@@ -616,15 +619,15 @@ struct MacMusicVideoResults: View {
             }
         } else if let error {
             HStack(spacing: 10) {
-                Text(error)
+                Text(verbatim: error)
                     .openfyFont(.bodySmall)
                     .foregroundStyle(colors.secondaryForeground)
-                MacActionPill(AppearancePreferences.localized("Reintentar", locale: locale)) {
+                MacActionPill("Reintentar") {
                     request += 1
                 }
             }
         } else if cursor != nil {
-            MacActionPill(AppearancePreferences.localized("Cargar más vídeos", locale: locale)) {
+            MacActionPill("Cargar más vídeos") {
                 request += 1
             }
         }
@@ -634,7 +637,11 @@ struct MacMusicVideoResults: View {
         let meta = VideoCardMetadata(song, artistShelf: artistShelf)
         let current = playback.isCurrent(songId: SongRecord.youtubeId(song.videoId))
         let radius: CGFloat = colors.style == .clay ? 14 : (colors.style == .minimal ? 6 : 11)
-        let label = ["Reproducir vídeo de \(song.title)", meta.subtitle, meta.duration ?? ""]
+        let playPrompt = String(
+            format: AppearancePreferences.localized("Reproducir vídeo de %@", locale: locale),
+            song.title
+        )
+        let label = [playPrompt, meta.subtitle, meta.duration ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
 
@@ -651,7 +658,7 @@ struct MacMusicVideoResults: View {
                 )
                 .overlay(alignment: .bottomTrailing) {
                     if let duration = meta.duration {
-                        Text(duration)
+                        Text(verbatim: duration)
                             .openfyFont(.labelSmall, monospacedDigits: true)
                             .fontWeight(.semibold)
                             .foregroundStyle(.white)
@@ -673,14 +680,14 @@ struct MacMusicVideoResults: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title)
+                    Text(verbatim: song.title)
                         .appFont(Theme.Typography(size: 13, relativeTo: .footnote, emphasis: .semibold))
                         .foregroundStyle(current ? colors.accentText : colors.text)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
 
                     if !meta.subtitle.isEmpty {
-                        Text(meta.subtitle)
+                        Text(verbatim: meta.subtitle)
                             .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
                             .foregroundStyle(colors.secondaryForeground)
                             .lineLimit(1)
@@ -692,8 +699,8 @@ struct MacMusicVideoResults: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(OpenfyPressButtonStyle())
-        .accessibilityLabel(label)
-        .accessibilityValue(current ? "Sonando ahora" : "")
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityValue(current ? Text("Sonando ahora") : Text(verbatim: ""))
         .disabled(video.access == .constrained)
     }
 
@@ -752,5 +759,37 @@ enum MacPageFormat {
         guard let path, !path.isEmpty else { return nil }
         let ext = URL(fileURLWithPath: path).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return ext.isEmpty ? nil : ext
+    }
+
+    static func songCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 {
+            return AppearancePreferences.localized("1 canción", locale: locale)
+        }
+        return String(format: AppearancePreferences.localized("%lld canciones", locale: locale), count)
+    }
+
+    static func albumCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 {
+            return AppearancePreferences.localized("1 álbum", locale: locale)
+        }
+        return String(format: AppearancePreferences.localized("%lld álbumes", locale: locale), count)
+    }
+
+    static func artistCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 {
+            return AppearancePreferences.localized("1 artista", locale: locale)
+        }
+        return String(format: AppearancePreferences.localized("%lld artistas", locale: locale), count)
+    }
+
+    static func playlistCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 {
+            return AppearancePreferences.localized("1 playlist", locale: locale)
+        }
+        return String(format: AppearancePreferences.localized("%lld playlists", locale: locale), count)
+    }
+
+    static func filteredCount(_ filtered: Int, of totalDescription: String, locale: Locale) -> String {
+        String(format: AppearancePreferences.localized("%lld de %@", locale: locale), filtered, totalDescription)
     }
 }

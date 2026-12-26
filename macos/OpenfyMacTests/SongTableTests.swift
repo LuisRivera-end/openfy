@@ -177,6 +177,112 @@ final class SongTableTests: XCTestCase {
         XCTAssertNil(PlaylistReorderLogic.destinationIndex(from: 0, onto: 0, count: 1))
     }
 
+    private func applySteps(_ steps: [PlaylistReorderStep], to count: Int) -> [Int] {
+        var order = Array(0..<count)
+        for step in steps {
+            let moved = order.remove(at: step.from)
+            order.insert(moved, at: step.to)
+        }
+        return order
+    }
+
+    func testPlaylistMultiSelectionReorderPreservesOrderInAllDirections() {
+        // Move non-contiguous selection downward: [1, 3] onto 5 -> [0, 2, 4, 5, 1, 3]
+        let downSteps = PlaylistReorderLogic.moveSteps(from: [1, 3], onto: 5, count: 6)
+        XCTAssertEqual(applySteps(downSteps, to: 6), [0, 2, 4, 5, 1, 3])
+        XCTAssertEqual(PlaylistReorderLogic.reorderedOrder(from: [1, 3], onto: 5, count: 6), [0, 2, 4, 5, 1, 3])
+
+        // Move non-contiguous selection upward: [3, 5] onto 1 -> [0, 3, 5, 1, 2, 4]
+        let upSteps = PlaylistReorderLogic.moveSteps(from: [3, 5], onto: 1, count: 6)
+        XCTAssertEqual(applySteps(upSteps, to: 6), [0, 3, 5, 1, 2, 4])
+
+        // Straddling selection: [0, 1, 5] onto 4 -> [2, 3, 0, 1, 5, 4]
+        let straddleA = PlaylistReorderLogic.moveSteps(from: [0, 1, 5], onto: 4, count: 6)
+        XCTAssertEqual(applySteps(straddleA, to: 6), [2, 3, 0, 1, 5, 4])
+
+        // Straddling selection: [0, 2, 5] onto 3 -> [1, 0, 2, 5, 3, 4]
+        let straddleB = PlaylistReorderLogic.moveSteps(from: [0, 2, 5], onto: 3, count: 6)
+        XCTAssertEqual(applySteps(straddleB, to: 6), [1, 0, 2, 5, 3, 4])
+
+        // Dropping contiguous selection onto itself is a no-op
+        XCTAssertTrue(PlaylistReorderLogic.moveSteps(from: [1, 2], onto: 1, count: 5).isEmpty)
+    }
+
+    func testDuplicateSongsInPlaylistDragUsesExactDraggedRowIndex() {
+        // Same songId appears at raw indices 0 and 3 in the same playlist.
+        let dupA = makeRow(index: 1, playlistRawIndex: 0)
+        let other1 = makeRow(index: 2, playlistRawIndex: 1)
+        let other2 = makeRow(index: 3, playlistRawIndex: 2)
+        let dupB = makeRow(index: 1, playlistRawIndex: 3)
+        let rows = [dupA, other1, other2, dupB]
+
+        let tracker = SongTableSelectionTracker()
+        tracker.syncRows(rows)
+
+        // Drag the SECOND occurrence (raw index 3) without selecting index 0.
+        let payload = tracker.beginDrag(for: dupB, rows: rows, playlistId: "pl-dup")
+        XCTAssertEqual(payload, MacDraggedSongs(songIds: [dupB.songId]))
+
+        let consumed = tracker.consumePlaylistDrag(matching: payload, playlistId: "pl-dup")
+        XCTAssertEqual(consumed, [3], "Dragging the second duplicate must carry raw index 3, not 0")
+
+        // Consuming twice returns nil (cleared after drop).
+        XCTAssertNil(tracker.consumePlaylistDrag(matching: payload, playlistId: "pl-dup"))
+
+        // Multi-selecting both occurrences carries both exact indices [0, 3].
+        tracker.click(id: dupA.id, command: false, shift: false)
+        tracker.click(id: dupB.id, command: true, shift: false)
+        let multiPayload = tracker.beginDrag(for: dupB, rows: rows, playlistId: "pl-dup")
+        let multiConsumed = tracker.consumePlaylistDrag(matching: multiPayload, playlistId: "pl-dup")
+        XCTAssertEqual(multiConsumed, [0, 3])
+    }
+
+    func testSelectionFollowsMovedRowAfterReload() {
+        let tracker = SongTableSelectionTracker()
+        let before = [makeRow(index: 1), makeRow(index: 2), makeRow(index: 3)]
+        tracker.syncRows(before)
+        tracker.click(id: before[0].id, command: false, shift: false)
+
+        let after = [before[1], makeRow(index: 9), before[2]]
+        tracker.selectAfterReload(id: after[1].id)
+        tracker.syncRows(before)
+        XCTAssertTrue(tracker[before[0].id], "Stale rows must not consume the pending selection")
+        tracker.syncRows(after)
+        XCTAssertEqual(tracker.selectedIds, [after[1].id])
+    }
+
+    func testPartialBatchRemovalKeepsFailedRowsSelected() {
+        let rows = [makeRow(index: 1), makeRow(index: 2), makeRow(index: 3)]
+        let tracker = SongTableSelectionTracker()
+        tracker.syncRows(rows)
+        tracker.selectAll()
+        XCTAssertEqual(tracker.selectionCount, 3)
+
+        // Simulate row 3 removed successfully, while rows 1 and 2 failed to delete.
+        tracker.deselect(ids: [rows[2].id])
+        XCTAssertEqual(tracker.selectionCount, 2)
+        XCTAssertTrue(tracker[rows[0].id])
+        XCTAssertTrue(tracker[rows[1].id])
+        XCTAssertFalse(tracker[rows[2].id])
+    }
+
+    func testIndexedKeyboardSelectionOnFiveThousandRows() {
+        let rows = (1...5000).map { makeRow(index: $0) }
+        let tracker = SongTableSelectionTracker()
+        tracker.syncRows(rows)
+
+        tracker.click(id: rows[2499].id, command: false, shift: false)
+        XCTAssertEqual(tracker.selectedRows(in: rows).map(\.id), [rows[2499].id])
+
+        let next = tracker.move(delta: 1, extend: false)
+        XCTAssertEqual(next, rows[2500].id)
+        XCTAssertEqual(tracker.selectedRows(in: rows).map(\.id), [rows[2500].id])
+
+        let extended = tracker.move(delta: 1, extend: true)
+        XCTAssertEqual(extended, rows[2501].id)
+        XCTAssertEqual(tracker.selectedRows(in: rows).map(\.id), [rows[2500].id, rows[2501].id])
+    }
+
     // MARK: - Column Sorting & 5000-Row Scale
 
     func testSortToggleAndFiveThousandSongPerformance() {

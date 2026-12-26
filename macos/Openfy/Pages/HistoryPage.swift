@@ -60,7 +60,7 @@ struct HistoryPage: View {
                 PageHeader(
                     eyebrow: AppearancePreferences.localized("Tu historial de escucha", locale: locale),
                     title: AppearancePreferences.localized("Historial", locale: locale),
-                    subtitle: rawSongs.isEmpty ? nil : songCountText(rawSongs.count)
+                    subtitle: rawSongs.isEmpty ? nil : MacPageFormat.songCount(rawSongs.count, locale: locale)
                 ) {
                     HStack(spacing: 8) {
                         MacActionPill("Reproducir", systemImage: "play.fill", style: .primary) {
@@ -81,8 +81,12 @@ struct HistoryPage: View {
                         onlyDownloaded: $filterState.onlyDownloaded,
                         activeFilterCount: MacFilterBadgeCount.count(for: filterState),
                         countText: filterState.isFilteringOrSearching
-                            ? "\(rows.count) de \(songCountText(rawSongs.count))"
-                            : songCountText(rows.count),
+                            ? MacPageFormat.filteredCount(
+                                rows.count,
+                                of: MacPageFormat.songCount(rawSongs.count, locale: locale),
+                                locale: locale
+                            )
+                            : MacPageFormat.songCount(rows.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(
@@ -125,7 +129,7 @@ struct HistoryPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 

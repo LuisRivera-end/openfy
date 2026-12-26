@@ -196,10 +196,7 @@ struct HomePage: View {
                     title: MacPageFormat.greeting(locale: locale),
                     subtitle: syncSubtitle
                 ) {
-                    MacActionPill(
-                        AppearancePreferences.localized("Crear playlist", locale: locale),
-                        systemImage: "plus"
-                    ) {
+                    MacActionPill("Crear playlist", systemImage: "plus") {
                         newPlaylistName = ""
                         showCreatePlaylist = true
                     }
@@ -254,7 +251,10 @@ struct HomePage: View {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                actionErrorMessage = "No se pudo consultar el historial para tu Recap."
+                actionErrorMessage = AppearancePreferences.localized(
+                    "No se pudo consultar el historial para tu Recap.",
+                    locale: locale
+                )
             }
         }
         .onChange(of: playback.current?.songId) { _, newValue in
@@ -275,7 +275,7 @@ struct HomePage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(actionErrorMessage ?? "")
+            Text(verbatim: actionErrorMessage ?? "")
         }
     }
 
@@ -303,7 +303,7 @@ struct HomePage: View {
             ) {
                 navigation.select(.mostPlayed)
             }
-            .accessibilityHint("Abre tus canciones más escuchadas")
+            .accessibilityHint(Text("Abre tus canciones más escuchadas"))
 
         case let .context(context):
             OpenfyTile(
@@ -313,7 +313,7 @@ struct HomePage: View {
             ) {
                 openContext(context)
             }
-            .accessibilityHint(contextAccessibilityHint(for: context))
+            .accessibilityHint(Text(contextAccessibilityHint(for: context)))
         }
     }
 
@@ -324,9 +324,17 @@ struct HomePage: View {
         let yearLabel = RecapStoryFormat.readySubject(for: summary.periodId)
         let covers = RecapStoryFormat.coverURLs(from: summary, max: 4)
         let topArtists = summary.top.artists.prefix(2).map(\.name).joined(separator: ", ")
-        let minutesText = "\(RecapStoryFormat.minutes(summary.totals.listenedMs)) min escuchados"
+        let minutesText = String(
+            format: AppearancePreferences.localized("%@ min escuchados", locale: locale),
+            RecapStoryFormat.minutes(summary.totals.listenedMs)
+        )
         let detailLine = topArtists.isEmpty ? minutesText : "\(minutesText) · \(topArtists)"
-        let ctaLabel = seen ? "Volver a ver" : "Ver resumen"
+        let ctaKey: LocalizedStringKey = seen ? "Volver a ver" : "Ver resumen"
+        let ctaLocalized = AppearancePreferences.localized(seen ? "Volver a ver" : "Ver resumen", locale: locale)
+        let titleLocalized = String(
+            format: AppearancePreferences.localized("Tu resumen %@", locale: locale),
+            yearLabel
+        )
         let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
 
         return Button {
@@ -342,24 +350,27 @@ struct HomePage: View {
                 .frame(width: 64, height: 64)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Mejores momentos · \(yearLabel)")
-                        .appFont(.caption.weight(.semibold))
-                        .foregroundStyle(Color(openfyHex: "#6CF5BA"))
-                        .lineLimit(1)
+                    Text(verbatim: String(
+                        format: AppearancePreferences.localized("Mejores momentos · %@", locale: locale),
+                        yearLabel
+                    ))
+                    .appFont(.caption.weight(.semibold))
+                    .foregroundStyle(Color(openfyHex: "#6CF5BA"))
+                    .lineLimit(1)
 
-                    Text("Tu resumen \(yearLabel)")
+                    Text(verbatim: titleLocalized)
                         .openfyFont(.titleMedium)
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
-                    Text(detailLine)
+                    Text(verbatim: detailLine)
                         .appFont(.footnote.monospacedDigit())
                         .foregroundStyle(Color(openfyHex: "#C5E6DC"))
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(LocalizedStringKey(ctaLabel))
+                Text(ctaKey)
                     .appFont(.footnote.weight(.bold))
                     .foregroundStyle(seen ? .white : Color(openfyHex: "#062216"))
                     .padding(.horizontal, 16)
@@ -392,8 +403,8 @@ struct HomePage: View {
         }
         .buttonStyle(HomeCardButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tu resumen \(yearLabel), \(detailLine), \(ctaLabel)")
-        .accessibilityHint("Abre la historia de tu resumen anual")
+        .accessibilityLabel(Text(verbatim: "\(titleLocalized), \(detailLine), \(ctaLocalized)"))
+        .accessibilityHint(Text("Abre la historia de tu resumen anual"))
         .accessibilityIdentifier("openfy.home.recapCard")
     }
 
@@ -428,14 +439,10 @@ struct HomePage: View {
                     Spacer()
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(errorMessage)
+                    Text(verbatim: errorMessage)
                         .openfyFont(.bodyMedium)
                         .foregroundStyle(colors.secondaryForeground)
-                    MacActionPill(
-                        AppearancePreferences.localized("Reintentar", locale: locale),
-                        systemImage: "arrow.clockwise",
-                        style: .primary
-                    ) {
+                    MacActionPill("Reintentar", systemImage: "arrow.clockwise", style: .primary) {
                         Task { await home.discover(force: true) }
                     }
                 }
@@ -488,7 +495,7 @@ struct HomePage: View {
             ) {
                 playSuggestions(startingAt: index)
             }
-            .accessibilityValue(isCurrent ? "Reproduciendo" : "")
+            .accessibilityValue(isCurrent ? Text("Reproduciendo") : Text(verbatim: ""))
 
             if isCurrent {
                 Image(systemName: "waveform")
@@ -602,7 +609,7 @@ struct HomePage: View {
         ) {
             openContext(context)
         }
-        .accessibilityHint(contextAccessibilityHint(for: context))
+        .accessibilityHint(Text(contextAccessibilityHint(for: context)))
     }
 
     // MARK: - Empty State (F002)
@@ -626,25 +633,15 @@ struct HomePage: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 10) {
-                MacActionPill(
-                    AppearancePreferences.localized("Buscar música", locale: locale),
-                    systemImage: "magnifyingglass",
-                    style: .primary
-                ) {
+                MacActionPill("Buscar música", systemImage: "magnifyingglass", style: .primary) {
                     navigation.focusSearch()
                 }
 
-                MacActionPill(
-                    AppearancePreferences.localized("Importar archivos", locale: locale),
-                    systemImage: "square.and.arrow.down"
-                ) {
+                MacActionPill("Importar archivos", systemImage: "square.and.arrow.down") {
                     openImportFiles()
                 }
 
-                MacActionPill(
-                    AppearancePreferences.localized("Traer desde el iPhone", locale: locale),
-                    systemImage: "iphone.and.arrow.forward.outward"
-                ) {
+                MacActionPill("Traer desde el iPhone", systemImage: "iphone.and.arrow.forward.outward") {
                     MacServices.shared.windows?.openSettings(.devices)
                 }
             }
@@ -688,19 +685,21 @@ struct HomePage: View {
     private func contextSubtitle(_ context: RecentContext) -> String {
         switch context.kind {
         case .playlist:
-            return context.subtitle.isEmpty ? "Playlist" : context.subtitle
+            return context.subtitle.isEmpty
+                ? AppearancePreferences.localized("Playlist", locale: locale)
+                : context.subtitle
         case .album:
-            return "Álbum"
+            return AppearancePreferences.localized("Álbum", locale: locale)
         case .artist:
-            return "Artista"
+            return AppearancePreferences.localized("Artista", locale: locale)
         case .favorites:
-            return songCountText(library.favorites.count)
+            return MacPageFormat.songCount(library.favorites.count, locale: locale)
         case .song:
             return context.subtitle
         }
     }
 
-    private func contextAccessibilityHint(for context: RecentContext) -> String {
+    private func contextAccessibilityHint(for context: RecentContext) -> LocalizedStringKey {
         switch context.kind {
         case .favorites: return "Abre tus canciones favoritas"
         case .playlist: return "Abre la lista"
@@ -771,7 +770,7 @@ struct HomePage: View {
     private func createPlaylist() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            actionErrorMessage = "Escribe un nombre para la playlist."
+            actionErrorMessage = AppearancePreferences.localized("Escribe un nombre para la playlist.", locale: locale)
             return
         }
         do {

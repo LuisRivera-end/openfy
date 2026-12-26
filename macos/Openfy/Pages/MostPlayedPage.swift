@@ -35,6 +35,14 @@ struct MostPlayedPage: View {
         let visible: Bool
     }
 
+    private struct FilterKey: Equatable {
+        let ranking: RecapRanking
+        let filterState: CollectionFilterState
+        let downloadRevision: UInt64
+        let visibleLimit: Int
+        let visible: Bool
+    }
+
     static let pageSize = 50
 
     let navigation: MacNavigation
@@ -57,6 +65,13 @@ struct MostPlayedPage: View {
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var filterOptions = SongFilterOptions()
+    @State private var filteredSongs: [MostPlayedSong] = []
+    @State private var hasFilteredData = false
+    @State private var visibleSongRows: [SongTableRowItem] = []
+    @State private var filteredArtists: [MostPlayedArtist] = []
+    @State private var artistRanks: [String: Int] = [:]
+    @State private var filteredAlbums: [MostPlayedAlbum] = []
+    @State private var albumRanks: [String: Int] = [:]
     @State private var showDownloadConfirmation = false
     @State private var errorMessage: String?
 
@@ -68,36 +83,14 @@ struct MostPlayedPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var filteredSongs: [MostPlayedSong] {
-        CollectionFilterEngine.apply(
-            items: ranking.songs,
-            state: filterState,
-            title: { $0.song.title },
-            artists: { $0.song.artists.isEmpty ? [$0.song.artist] : $0.song.artists },
-            album: { $0.song.album },
-            isDownloaded: { item in
-                item.song.isLocal
-                    || item.song.offlineReady
-                    || library.downloads[item.song.id]?.downloadState == .ready
-            },
-            addedAt: { $0.song.addedAt },
-            stableId: \.id,
-            record: { $0.song },
-            duration: { Double($0.song.duration) },
-            stats: filterStats
+    private var filterKey: FilterKey {
+        FilterKey(
+            ranking: ranking,
+            filterState: filterState,
+            downloadRevision: library.downloadRevision,
+            visibleLimit: visibleLimit,
+            visible: isPageVisible
         )
-    }
-
-    private var filteredArtists: [MostPlayedArtist] {
-        let query = filterState.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return ranking.artists }
-        return ranking.artists.filter { $0.name.containsFolded(query) }
-    }
-
-    private var filteredAlbums: [MostPlayedAlbum] {
-        let query = filterState.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return ranking.albums }
-        return ranking.albums.filter { $0.title.containsFolded(query) || $0.artist.containsFolded(query) }
     }
 
     private var downloadableSongs: [SongRecord] {
@@ -117,24 +110,18 @@ struct MostPlayedPage: View {
     }
 
     var body: some View {
-        let visibleSongs = filteredSongs
-        let visibleArtists = filteredArtists
-        let visibleAlbums = filteredAlbums
-
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
                 totalsAndRecapRow
-                filtersPanel(filteredCount: visibleSongs.count)
+                filtersPanel
 
                 if !hasAnyHistoryInPeriod {
                     emptyPeriodView
+                } else if !hasFilteredData {
+                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
                 } else {
-                    facetContent(
-                        songs: visibleSongs,
-                        artists: visibleArtists,
-                        albums: visibleAlbums
-                    )
+                    facetContent
                 }
             }
             .padding(.horizontal, horizontalPadding)
@@ -152,6 +139,10 @@ struct MostPlayedPage: View {
             guard isPageVisible else { return }
             await reloadRanking()
         }
+        .task(id: filterKey) {
+            guard isPageVisible else { return }
+            await rebuildFilteredData()
+        }
         .task(id: isPageVisible ? library.listeningRevision : -1) {
             guard isPageVisible else { return }
             do {
@@ -162,14 +153,20 @@ struct MostPlayedPage: View {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                errorMessage = "No se pudo consultar el historial para tu Recap."
+                errorMessage = AppearancePreferences.localized(
+                    "No se pudo consultar el historial para tu Recap.",
+                    locale: locale
+                )
             }
         }
         .onChange(of: selectedPeriod) { _, _ in visibleLimit = Self.pageSize }
         .onChange(of: selectedFacet) { _, _ in visibleLimit = Self.pageSize }
         .onChange(of: sortMetric) { _, _ in visibleLimit = Self.pageSize }
         .confirmationDialog(
-            "¿Descargar \(songCountText(downloadableSongs.count))?",
+            String(
+                format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
+                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+            ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -181,7 +178,7 @@ struct MostPlayedPage: View {
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(verbatim: errorMessage ?? "")
         }
     }
 
@@ -236,7 +233,7 @@ struct MostPlayedPage: View {
         }
     }
 
-    private func periodMenuTitle(_ period: ListeningPeriod) -> String {
+    private func periodMenuTitle(_ period: ListeningPeriod) -> LocalizedStringKey {
         switch period {
         case .sevenDays: return "Últimos 7 días"
         case .thirtyDays: return "Últimos 30 días"
@@ -261,7 +258,12 @@ struct MostPlayedPage: View {
                     .foregroundStyle(colors.secondaryForeground)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(minutesText) minutos escuchados")
+            .accessibilityLabel(
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("%@ minutos escuchados", locale: locale),
+                    minutesText
+                ))
+            )
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: playsText)
@@ -272,7 +274,12 @@ struct MostPlayedPage: View {
                     .foregroundStyle(colors.secondaryForeground)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(playsText) reproducciones")
+            .accessibilityLabel(
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("%@ reproducciones", locale: locale),
+                    playsText
+                ))
+            )
 
             Text("Una reproducción cuenta al escuchar el 90 % de la canción.")
                 .appFont(.caption)
@@ -301,12 +308,18 @@ struct MostPlayedPage: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Tu resumen \(subject)")
-                        .appFont(.footnote.weight(.bold))
-                        .foregroundStyle(colors.text)
-                    Text("\(RecapStoryFormat.minutes(summary.totals.listenedMs)) min escuchados")
-                        .appFont(.caption.monospacedDigit())
-                        .foregroundStyle(colors.secondaryForeground)
+                    Text(verbatim: String(
+                        format: AppearancePreferences.localized("Tu resumen %@", locale: locale),
+                        subject
+                    ))
+                    .appFont(.footnote.weight(.bold))
+                    .foregroundStyle(colors.text)
+                    Text(verbatim: String(
+                        format: AppearancePreferences.localized("%@ min escuchados", locale: locale),
+                        RecapStoryFormat.minutes(summary.totals.listenedMs)
+                    ))
+                    .appFont(.caption.monospacedDigit())
+                    .foregroundStyle(colors.secondaryForeground)
                 }
 
                 MacActionPill("Ver", style: .primary) {
@@ -325,11 +338,11 @@ struct MostPlayedPage: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(colors.accentText)
                         .accessibilityHidden(true)
-                    Text("Recap \(annual.year)")
+                    Text(verbatim: "Recap \(annual.year)")
                         .appFont(.caption.weight(.bold))
                         .foregroundStyle(colors.text)
                 }
-                Text(progressMessage)
+                Text(verbatim: progressMessage)
                     .appFont(.caption)
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(2)
@@ -343,23 +356,41 @@ struct MostPlayedPage: View {
 
     private func recapProgressMessage(annual: RecapAnnual) -> String {
         if annual.remainingMinutes > 0 {
-            let unit = annual.remainingMinutes == 1 ? "minuto" : "minutos"
-            return "Escucha \(annual.remainingMinutes) \(unit) más para tu Recap \(annual.year)."
+            let key = annual.remainingMinutes == 1
+                ? "Escucha 1 minuto más para tu Recap %lld."
+                : "Escucha %lld minutos más para tu Recap %lld."
+            if annual.remainingMinutes == 1 {
+                return String(format: AppearancePreferences.localized(key, locale: locale), annual.year)
+            }
+            return String(format: AppearancePreferences.localized(key, locale: locale), annual.remainingMinutes, annual.year)
         }
         if annual.remainingDays > 0 {
-            let unit = annual.remainingDays == 1 ? "día" : "días"
-            return "Escucha en \(annual.remainingDays) \(unit) más para tu Recap \(annual.year)."
+            let key = annual.remainingDays == 1
+                ? "Escucha en 1 día más para tu Recap %lld."
+                : "Escucha en %lld días más para tu Recap %lld."
+            if annual.remainingDays == 1 {
+                return String(format: AppearancePreferences.localized(key, locale: locale), annual.year)
+            }
+            return String(format: AppearancePreferences.localized(key, locale: locale), annual.remainingDays, annual.year)
         }
         if annual.remainingTracks > 0 {
-            let unit = annual.remainingTracks == 1 ? "canción distinta" : "canciones distintas"
-            return "Escucha \(annual.remainingTracks) \(unit) más para tu Recap \(annual.year)."
+            let key = annual.remainingTracks == 1
+                ? "Escucha 1 canción distinta más para tu Recap %lld."
+                : "Escucha %lld canciones distintas más para tu Recap %lld."
+            if annual.remainingTracks == 1 {
+                return String(format: AppearancePreferences.localized(key, locale: locale), annual.year)
+            }
+            return String(format: AppearancePreferences.localized(key, locale: locale), annual.remainingTracks, annual.year)
         }
-        return "Tu Recap \(annual.year) estará listo a partir del 1 de diciembre."
+        return String(
+            format: AppearancePreferences.localized("Tu Recap %lld estará listo a partir del 1 de diciembre.", locale: locale),
+            annual.year
+        )
     }
 
     // MARK: - Full Desktop Filter Row (Row 11)
 
-    private func filtersPanel(filteredCount: Int) -> some View {
+    private var filtersPanel: some View {
         let canPlay = !filteredSongs.isEmpty
         let dropdownColumns = Array(
             repeating: GridItem(.flexible(), spacing: 10),
@@ -389,7 +420,7 @@ struct MostPlayedPage: View {
                                 .foregroundStyle(colors.secondaryForeground)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Borrar búsqueda")
+                        .accessibilityLabel(Text("Borrar búsqueda"))
                     }
                 }
                 .padding(.horizontal, 12)
@@ -399,7 +430,7 @@ struct MostPlayedPage: View {
 
                 if selectedFacet == .songs {
                     MacTogglePill(
-                        title: AppearancePreferences.localized("Solo favoritas", locale: locale),
+                        title: "Solo favoritas",
                         systemImage: "heart.fill",
                         isActive: $filterState.onlyFavorites
                     )
@@ -502,7 +533,11 @@ struct MostPlayedPage: View {
                     Picker("Género", selection: $filterState.genre) {
                         Text("Todos los géneros").tag("")
                         ForEach(filterOptions.genres, id: \.self) { value in
-                            Text(verbatim: value).tag(value)
+                            if value == SongFilterOptions.noGenre {
+                                Text(LocalizedStringKey(SongFilterOptions.noGenre)).tag(value)
+                            } else {
+                                Text(verbatim: value).tag(value)
+                            }
                         }
                     }
                     .labelsHidden()
@@ -523,49 +558,33 @@ struct MostPlayedPage: View {
     // MARK: - Active Facet Content
 
     @ViewBuilder
-    private func facetContent(
-        songs: [MostPlayedSong],
-        artists: [MostPlayedArtist],
-        albums: [MostPlayedAlbum]
-    ) -> some View {
+    private var facetContent: some View {
         switch selectedFacet {
         case .songs:
-            if songs.isEmpty {
+            if filteredSongs.isEmpty {
                 DetailEmptyMatchesState { filterState.reset() }
             } else {
-                songsRankingView(allSongs: songs)
+                songsRankingView
             }
         case .artists:
-            if artists.isEmpty {
+            if filteredArtists.isEmpty {
                 DetailEmptyMatchesState { filterState.query = "" }
             } else {
-                artistsRankingView(allArtists: artists)
+                artistsRankingView
             }
         case .albums:
-            if albums.isEmpty {
+            if filteredAlbums.isEmpty {
                 DetailEmptyMatchesState { filterState.query = "" }
             } else {
-                albumsRankingView(allAlbums: albums)
+                albumsRankingView
             }
         }
     }
 
-    private func songsRankingView(allSongs: [MostPlayedSong]) -> some View {
-        let page = Array(allSongs.prefix(visibleLimit))
-        let rows = page.enumerated().map { index, item in
-            let rank = (ranking.songs.firstIndex(where: { $0.id == item.id }) ?? index) + 1
-            return SongTableRowItem(
-                record: item.song,
-                number: rank,
-                downloads: library.downloads,
-                stats: SongListeningStats(plays: item.plays, listenedMs: item.listenedMs),
-                genre: LibraryQuery.genres(for: item.song).first
-            )
-        }
-
-        return VStack(alignment: .leading, spacing: 14) {
+    private var songsRankingView: some View {
+        VStack(alignment: .leading, spacing: 14) {
             SongTable(
-                rows: rows,
+                rows: visibleSongRows,
                 mode: .standard,
                 sort: tableSort,
                 onSortChange: { column in
@@ -577,27 +596,28 @@ struct MostPlayedPage: View {
                 onError: { errorMessage = $0 }
             )
 
-            if allSongs.count > page.count {
-                loadMoreButton(remaining: allSongs.count - page.count)
+            if filteredSongs.count > visibleSongRows.count {
+                loadMoreButton(remaining: filteredSongs.count - visibleSongRows.count)
             }
         }
     }
 
-    private func artistsRankingView(allArtists: [MostPlayedArtist]) -> some View {
-        let page = Array(allArtists.prefix(visibleLimit))
+    private var artistsRankingView: some View {
+        let page = Array(filteredArtists.prefix(visibleLimit))
         let maxValue = max(Int64(1), ranking.artists.map { sortMetric == .minutes ? $0.listenedMs : Int64($0.plays) }.max() ?? 1)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: isNarrow ? 1 : 2)
+        let playsUnit = AppearancePreferences.localized("rep.", locale: locale)
 
         return VStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(Array(page.enumerated()), id: \.element.id) { index, artist in
-                    let rank = (ranking.artists.firstIndex(where: { $0.id == artist.id }) ?? index) + 1
+                    let rank = artistRanks[artist.id] ?? (index + 1)
                     let value = sortMetric == .minutes ? artist.listenedMs : Int64(artist.plays)
                     let fraction = max(0.04, min(1.0, Double(value) / Double(maxValue)))
                     let mins = Int(max(Int64(0), artist.listenedMs) / 60_000)
                     let metricText = sortMetric == .minutes
                         ? "\(RecapStoryFormat.integer(mins)) min"
-                        : "\(RecapStoryFormat.integer(artist.plays)) rep."
+                        : "\(RecapStoryFormat.integer(artist.plays)) \(playsUnit)"
 
                     Button {
                         if let artistId = artist.artistId, !artistId.isEmpty {
@@ -611,7 +631,9 @@ struct MostPlayedPage: View {
                             artwork: artist.artwork,
                             isCircular: true,
                             title: artist.name,
-                            subtitle: sortMetric == .minutes ? "\(artist.plays) rep." : "\(mins) min",
+                            subtitle: sortMetric == .minutes
+                                ? "\(RecapStoryFormat.integer(artist.plays)) \(playsUnit)"
+                                : "\(RecapStoryFormat.integer(mins)) min",
                             metric: metricText,
                             fraction: fraction
                         )
@@ -620,27 +642,28 @@ struct MostPlayedPage: View {
                 }
             }
 
-            if allArtists.count > page.count {
-                loadMoreButton(remaining: allArtists.count - page.count)
+            if filteredArtists.count > page.count {
+                loadMoreButton(remaining: filteredArtists.count - page.count)
             }
         }
     }
 
-    private func albumsRankingView(allAlbums: [MostPlayedAlbum]) -> some View {
-        let page = Array(allAlbums.prefix(visibleLimit))
+    private var albumsRankingView: some View {
+        let page = Array(filteredAlbums.prefix(visibleLimit))
         let maxValue = max(Int64(1), ranking.albums.map { sortMetric == .minutes ? $0.listenedMs : Int64($0.plays) }.max() ?? 1)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: isNarrow ? 1 : 2)
+        let playsUnit = AppearancePreferences.localized("rep.", locale: locale)
 
         return VStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(Array(page.enumerated()), id: \.element.id) { index, album in
-                    let rank = (ranking.albums.firstIndex(where: { $0.id == album.id }) ?? index) + 1
+                    let rank = albumRanks[album.id] ?? (index + 1)
                     let value = sortMetric == .minutes ? album.listenedMs : Int64(album.plays)
                     let fraction = max(0.04, min(1.0, Double(value) / Double(maxValue)))
                     let mins = Int(max(Int64(0), album.listenedMs) / 60_000)
                     let metricText = sortMetric == .minutes
                         ? "\(RecapStoryFormat.integer(mins)) min"
-                        : "\(RecapStoryFormat.integer(album.plays)) rep."
+                        : "\(RecapStoryFormat.integer(album.plays)) \(playsUnit)"
 
                     Button {
                         if let albumId = album.albumId, !albumId.isEmpty {
@@ -663,8 +686,8 @@ struct MostPlayedPage: View {
                 }
             }
 
-            if allAlbums.count > page.count {
-                loadMoreButton(remaining: allAlbums.count - page.count)
+            if filteredAlbums.count > page.count {
+                loadMoreButton(remaining: filteredAlbums.count - page.count)
             }
         }
     }
@@ -694,12 +717,12 @@ struct MostPlayedPage: View {
                 .frame(width: 44, height: 44)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(verbatim: title)
                         .appFont(.footnote.weight(.semibold))
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
                     if !subtitle.isEmpty {
-                        Text(subtitle)
+                        Text(verbatim: subtitle)
                             .appFont(.caption)
                             .foregroundStyle(colors.secondaryForeground)
                             .lineLimit(1)
@@ -735,7 +758,12 @@ struct MostPlayedPage: View {
                 visibleLimit += Self.pageSize
             }
             .accessibilityIdentifier("openfy.mostPlayed.loadMore")
-            .accessibilityHint("Muestra hasta 50 elementos más de los \(remaining) restantes")
+            .accessibilityHint(
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("Muestra hasta 50 elementos más de los %lld restantes", locale: locale),
+                    remaining
+                ))
+            )
             Spacer()
         }
     }
@@ -779,6 +807,84 @@ struct MostPlayedPage: View {
 
         ranking = result
         filterOptions = computedOptions
+    }
+
+    private func rebuildFilteredData() async {
+        let currentRanking = ranking
+        let currentFilter = filterState
+        let downloadsMap = library.downloads
+        let limit = visibleLimit
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+
+        let computed = await Task.detached(priority: .userInitiated) {
+            () -> ([MostPlayedSong], [SongTableRowItem], [MostPlayedArtist], [String: Int], [MostPlayedAlbum], [String: Int]) in
+            var songRankById: [String: Int] = [:]
+            songRankById.reserveCapacity(currentRanking.songs.count)
+            for (index, item) in currentRanking.songs.enumerated() {
+                songRankById[item.id] = index + 1
+            }
+
+            let songs = CollectionFilterEngine.apply(
+                items: currentRanking.songs,
+                state: currentFilter,
+                title: { $0.song.title },
+                artists: { $0.song.artists.isEmpty ? [$0.song.artist] : $0.song.artists },
+                album: { $0.song.album },
+                isDownloaded: { item in
+                    item.song.isLocal
+                        || item.song.offlineReady
+                        || downloadsMap[item.song.id]?.downloadState == .ready
+                },
+                addedAt: { $0.song.addedAt },
+                stableId: \.id,
+                record: { $0.song },
+                duration: { Double($0.song.duration) },
+                stats: stats
+            )
+
+            let rows = songs.prefix(limit).enumerated().map { index, item in
+                let rank = songRankById[item.id] ?? (index + 1)
+                return SongTableRowItem(
+                    record: item.song,
+                    number: rank,
+                    downloads: downloadsMap,
+                    stats: SongListeningStats(plays: item.plays, listenedMs: item.listenedMs),
+                    genre: LibraryQuery.genres(for: item.song).first
+                )
+            }
+
+            let trimmedQuery = currentFilter.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            var aRanks: [String: Int] = [:]
+            aRanks.reserveCapacity(currentRanking.artists.count)
+            for (index, artist) in currentRanking.artists.enumerated() {
+                aRanks[artist.id] = index + 1
+            }
+            let artists = trimmedQuery.isEmpty
+                ? currentRanking.artists
+                : currentRanking.artists.filter { $0.name.containsFolded(trimmedQuery) }
+
+            var alRanks: [String: Int] = [:]
+            alRanks.reserveCapacity(currentRanking.albums.count)
+            for (index, album) in currentRanking.albums.enumerated() {
+                alRanks[album.id] = index + 1
+            }
+            let albums = trimmedQuery.isEmpty
+                ? currentRanking.albums
+                : currentRanking.albums.filter { $0.title.containsFolded(trimmedQuery) || $0.artist.containsFolded(trimmedQuery) }
+
+            return (songs, rows, artists, aRanks, albums, alRanks)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        filterStats = stats
+        hasFilteredData = hasFilteredData || !currentRanking.songs.isEmpty || !currentRanking.artists.isEmpty || !currentRanking.albums.isEmpty
+        filteredSongs = computed.0
+        visibleSongRows = computed.1
+        filteredArtists = computed.2
+        artistRanks = computed.3
+        filteredAlbums = computed.4
+        albumRanks = computed.5
     }
 
     private func playAll(shuffled: Bool) {
