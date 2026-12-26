@@ -29,6 +29,62 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testAlbumHeaderCreditsAndBackGesture() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotArtist", "-openfyAlbumHeaderTest",
+                               "-openfyTheme", "clay", "-openfyMode", "light",
+                               "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        let release = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Último lanzamiento:")).firstMatch
+        XCTAssertTrue(release.waitForExistence(timeout: 15))
+        release.tap()
+        let title = app.staticTexts["openfy.album.loadedTitle"]
+        let compact = app.staticTexts["openfy.album.compactTitle"]
+        let options = app.buttons["openfy.album.options"]
+        let first = app.buttons["Artista: Caminantes"]
+        let second = app.buttons["Artista: Valeria del Mar"]
+        let long = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Artista: Los Internacionales")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        capture("71-album-creditos")
+        XCTAssertFalse(compact.exists)
+        XCTAssertTrue(first.isHittable && second.isHittable && long.isHittable)
+        XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 1)
+        XCTAssertLessThan(first.frame.maxX, second.frame.minX)
+        XCTAssertGreaterThanOrEqual(first.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(long.frame.minY, first.frame.maxY)
+        XCTAssertEqual(long.frame.midX, app.frame.midX, accuracy: 2)
+        first.tap()
+        let artist = app.staticTexts["openfy.artist.loadedTitle"]
+        XCTAssertTrue(artist.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        app.swipeUp()
+        XCTAssertTrue(compact.waitForExistence(timeout: 6))
+        capture("72-album-barra")
+        XCTAssertEqual(compact.label, "Horizontes del Norte")
+        XCTAssertLessThan(compact.frame.maxX, options.frame.minX)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 65, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.6)
+        XCTAssertTrue(compact.waitForExistence(timeout: 6))
+        XCTAssertTrue(options.isHittable)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.8, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        XCTAssertFalse(options.exists)
+        capture("73-album-regreso")
+    }
+
     func testArtistAndDownloadSpacing() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -178,7 +178,12 @@ final class ScreenshotFixtures {
                         artwork: wideBannerURL, duration: 214, videoType: "OMV"),
         ]
         let searchJSON = String(decoding: (try? JSONEncoder().encode(searchVideos)) ?? Data("[]".utf8), as: UTF8.self)
-        let credits = [
+        let testAlbumHeader = ProcessInfo.processInfo.arguments.contains("-openfyAlbumHeaderTest")
+        let credits = testAlbumHeader ? [
+            YouTubeArtistRef(id: wideArtistId, name: "Caminantes"),
+            YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
+            YouTubeArtistRef(id: "fixture-ensemble", name: wideArtistName),
+        ] : [
             YouTubeArtistRef(id: wideArtistId, name: wideArtistName),
             YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
             YouTubeArtistRef(id: "fixture-orchestra", name: "Orquesta de la Sierra Madre Occidental"),
@@ -186,7 +191,7 @@ final class ScreenshotFixtures {
         let album = YouTubeAlbumDetail(
             id: albumId, title: albumTitle, artists: credits,
             artwork: wideAlbumCoverURL, year: 2026,
-            songs: profile.topSongs.filter { $0.albumId == albumId },
+            songs: testAlbumHeader ? profile.topSongs : profile.topSongs.filter { $0.albumId == albumId },
             description: "Una grabación en vivo entre el mar y la sierra. Las canciones reúnen voces de la costa del Pacífico, arreglos de cuerdas y las historias de quienes vuelven a casa después de una larga temporada lejos del puerto."
         )
         let albumJSON = String(decoding: (try? JSONEncoder().encode(album)) ?? Data("{}".utf8), as: UTF8.self)
