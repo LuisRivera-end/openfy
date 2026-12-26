@@ -1,7 +1,7 @@
 namespace Openfy.Core;
 
 /// <summary>Canonical keyboard/mouse input, independent of the UI framework. Keys use the names of shared/utils/shortcuts.ts.</summary>
-public sealed record ShortcutInput(string Key, bool Ctrl = false, bool Shift = false, bool Alt = false, bool Meta = false, bool Editable = false);
+public sealed record ShortcutInput(string Key, bool Ctrl = false, bool Shift = false, bool Alt = false, bool Meta = false, bool Editable = false, bool Control = false);
 
 /// <summary>
 /// App-scoped shortcuts shared with the web (shared/utils/shortcuts.ts); tests/fixtures/shortcuts-contract.json pins both.
@@ -37,6 +37,68 @@ public static class Shortcuts
 
     /// <summary>Keys that still act while typing: they never produce text and a text field gives them no meaning.</summary>
     private static readonly HashSet<string> WhileTyping = ["F11", "BrowserBack", "BrowserForward", "MouseBack", "MouseForward"];
+
+    private static readonly (string Command, ShortcutInput Input)[] MacMap = [
+        ("toggle-playback", new("Space")),
+        ("toggle-playback", new("K")),
+        ("next", new("ArrowRight", Meta: true)),
+        ("previous", new("ArrowLeft", Meta: true)),
+        ("seek-forward", new("ArrowRight", Shift: true)),
+        ("seek-backward", new("ArrowLeft", Shift: true)),
+        ("volume-up", new("ArrowUp", Meta: true)),
+        ("volume-down", new("ArrowDown", Meta: true)),
+        ("mute", new("M")),
+        ("shuffle", new("A")),
+        ("repeat", new("R")),
+        ("favorite", new("F")),
+        ("big-picture", new("B")),
+        ("big-picture", new("F", Meta: true, Ctrl: true)),
+        ("queue", new("C")),
+        ("lyrics", new("L")),
+        ("search", new("K", Meta: true)),
+        ("search", new("F", Meta: true)),
+        ("back", new("[", Meta: true)),
+        ("back", new("BrowserBack")),
+        ("back", new("MouseBack")),
+        ("forward", new("]", Meta: true)),
+        ("forward", new("BrowserForward")),
+        ("forward", new("MouseForward")),
+        ("close", new("Escape")),
+        ("mini-player", new("M", Meta: true, Alt: true)),
+        ("new-playlist", new("N", Meta: true)),
+        ("import", new("O", Meta: true)),
+    ];
+
+    public static string? MacCommand(ShortcutInput input)
+    {
+        if (input.Editable && !WhileTyping.Contains(input.Key) || input.Control && input.Key == "Space") return null;
+        var key = input with { Editable = false, Control = false };
+        foreach (var binding in MacMap)
+            if (binding.Input == key) return binding.Command;
+        return null;
+    }
+
+    public static readonly (string Keys, string Label)[] MacGuide = [
+        ("Espacio · K", "Reproducir o pausar"),
+        ("⌘→ · ⌘←", "Siguiente o anterior canción"),
+        ("⇧→ · ⇧←", "Avanzar o retroceder 10 s"),
+        ("⌘↑ · ⌘↓", "Subir o bajar el volumen"),
+        ("M", "Silenciar o reactivar el sonido"),
+        ("A", "Activar o desactivar el aleatorio"),
+        ("R", "Cambiar la repetición"),
+        ("F", "Añadir o quitar de favoritos"),
+        ("C", "Mostrar u ocultar la cola"),
+        ("L", "Mostrar u ocultar la letra"),
+        ("⌘K · ⌘F", "Buscar"),
+        ("⌘[ · botón lateral trasero", "Volver a la página anterior"),
+        ("⌘] · botón lateral delantero", "Ir a la página siguiente"),
+        ("B · ⌃⌘F", "Abrir o cerrar Big Picture"),
+        ("⌥⌘M", "Abrir o cerrar el minirreproductor"),
+        ("⌘N", "Crear playlist"),
+        ("⌘O", "Importar archivos de audio"),
+        ("⌘,", "Abrir Ajustes"),
+        ("Esc", "Salir de Big Picture o cerrar el panel"),
+    ];
 
     public static string? Command(ShortcutInput input)
     {

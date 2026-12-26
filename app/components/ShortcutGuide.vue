@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { SHORTCUT_GUIDE, SHORTCUT_SEEK_SECONDS } from '../../shared/utils/shortcuts'
+import { MAC_SHORTCUT_GUIDE, isMacDesktop, SHORTCUT_GUIDE, SHORTCUT_SEEK_SECONDS } from '../../shared/utils/shortcuts'
 const { t } = useI18n()
-const items = computed(() => SHORTCUT_GUIDE.map((item, index) => ({
-  keys: t(`shortcuts.i${index}Keys`),
+const mac = ref(false)
+onMounted(() => { mac.value = isMacDesktop(navigator.platform, navigator.maxTouchPoints) })
+const items = computed(() => SHORTCUT_GUIDE.map((item, index) => {
+  const keys = t(`shortcuts.i${index}Keys`)
+  const binding = mac.value && MAC_SHORTCUT_GUIDE.find(entry => entry.label === item.label)
+  return {
+  keys: binding ? keys.includes(' · ') && binding.keys.includes('botón')
+    ? binding.keys.split(' · ')[0] + keys.slice(keys.indexOf(' · ')) : index === 0 ? keys : binding.keys : keys,
   label: t(`shortcuts.i${index}Label`, { seconds: SHORTCUT_SEEK_SECONDS }),
-})))
+  }
+}))
 </script>
 
 <template>

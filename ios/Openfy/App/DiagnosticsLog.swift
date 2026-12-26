@@ -31,9 +31,31 @@ enum DiagnosticsLog {
     static func info(_ tag: String, _ message: String) { record("I", tag, message) }
     static func warn(_ tag: String, _ message: String) { record("W", tag, message) }
 
+    #if os(macOS)
+    // Errors from the provider may contain a complete request or response. Persist only typed counters.
+    static func safeEvent(_ message: String) -> String {
+        let fields = message.prefix(2048).split(whereSeparator: \.isWhitespace).filter {
+            $0.wholeMatch(of: #/(?:online|attempt|elapsedMs|durationMs|status|code|bytes|count|ready|playing)=(?:true|false|[0-9]{1,16})/#) != nil
+        }
+        return fields.isEmpty ? "event" : fields.joined(separator: " ")
+    }
+    private static let slots = DispatchSemaphore(value: 128)
+    #endif
+
     private static func record(_ level: String, _ tag: String, _ message: String) {
+        #if os(macOS)
+        guard slots.wait(timeout: .now()) == .success else { return }
+        let category = ["Downloads", "Motion", "MixTrace", "Playback", "Mixup", "Catalog", "Contact"].contains(tag) ? tag : "App"
+        let input = String(message.prefix(2048))
+        let date = Date()
+        queue.async {
+            defer { slots.signal() }
+            if let file { append("\(date.formatted(.iso8601)) \(level)/\(category): \(safeEvent(input))\n", to: file) }
+        }
+        #else
         let line = "\(Date().formatted(.iso8601)) \(level)/\(tag): \(redact(message))\n"
         queue.async { if let file { append(line, to: file) } }
+        #endif
     }
 
     /// A logging failure never reaches playback.
@@ -92,7 +114,11 @@ enum DiagnosticsLog {
             queue.async {
                 continuation.resume(with: Result {
                     let events = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+                    #if os(macOS)
+                    let output = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-macos-logs-\(stamp).txt")
+                    #else
                     let output = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-ios-logs-\(stamp).txt")
+                    #endif
                     try Data((header + events).utf8).write(to: output, options: .atomic)
                     return output
                 })

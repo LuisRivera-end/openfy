@@ -56,7 +56,11 @@ private struct AudioFileImporter: ViewModifier {
             guard !urls.isEmpty else { return }
             Task { @MainActor in
                 isImporting = true
+                #if os(macOS)
+                let summary = await MacAudioImport.importFiles(urls, library: library)
+                #else
                 let summary = await library.importFiles(urls)
+                #endif
                 isImporting = false
                 if !summary.failed.isEmpty {
                     errorMessage = Self.message(for: summary)
@@ -72,6 +76,9 @@ private struct AudioFileImporter: ViewModifier {
     }
 
     private static func message(for summary: ImportSummary) -> String {
+        #if os(macOS)
+        return MacAudioImport.message(summary)
+        #else
         var parts: [String] = []
         if summary.imported == 1 {
             parts.append("Se importó 1 canción.")
@@ -94,6 +101,7 @@ private struct AudioFileImporter: ViewModifier {
         }
 
         return parts.joined(separator: " ")
+        #endif
     }
 }
 
