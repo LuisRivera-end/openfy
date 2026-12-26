@@ -56,7 +56,12 @@ public sealed class ListeningTests
         {
             var accumulator = new ListeningAccumulator(entry, fixture.GetProperty("deviceId").GetString()!, fixture.GetProperty("sessionId").GetString()!, at);
             accumulator.Reset(0, 0, at);
-            foreach (var sample in example.GetProperty("samples").EnumerateArray()) accumulator.Sample(sample[0].GetDouble(), 100, sample[1].GetDouble(), at + sample[1].GetInt64(), sample[2].GetBoolean());
+            foreach (var sample in example.GetProperty("samples").EnumerateArray())
+            {
+                long wallElapsed = sample.GetArrayLength() > 3 ? sample[3].GetInt64() : sample[1].GetInt64();
+                accumulator.Sample(sample[0].GetDouble(), 100, sample[1].GetDouble(), at + wallElapsed, sample[2].GetBoolean());
+            }
+            Assert.Equal(accumulator.Session.Days.Values.Sum(), accumulator.Session.ListenedMs);
             Assert.Equal(example.GetProperty("listenedMs").GetInt64(), accumulator.Session.ListenedMs);
             Assert.Equal(example.GetProperty("qualified").GetBoolean(), accumulator.Session.QualifiedAt != null);
         }

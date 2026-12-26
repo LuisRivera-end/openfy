@@ -7,7 +7,23 @@ final class OpenfyLinkTests: XCTestCase {
         struct Pair: Decodable { let nonceA, nonceB, commit: Data; let pin, deviceId, code: String }
         struct Clock: Decodable { let left, right, merged: SyncStamp; let order: SyncOrder }
         struct Offset: Decodable { let samples: [[Int64]]; let expected: Int64 }
-        struct Handoff: Decodable { let order: [LinkMessageType]; let readyMs, startedMs: Int64 }
+        struct Handoff: Decodable {
+            struct LateState: Decodable {
+                enum Interruption: String, Decodable { case timeout, disconnected }
+                let committed: Bool
+                let interruption: Interruption
+                let releases: Int
+            }
+            struct TargetCancel: Decodable {
+                enum Phase: String, Decodable { case preparing, ready, committing, started }
+                let phase: Phase
+                let stop: Bool
+            }
+            let order: [LinkMessageType]
+            let readyMs, startedMs: Int64
+            let lateState: [LateState]
+            let targetCancel: [TargetCancel]
+        }
         let clocks: [Clock]
         let offset: Offset
         let pair: Pair
@@ -156,6 +172,54 @@ final class OpenfyLinkTests: XCTestCase {
             else { XCTAssertEqual(source.handle(.received(cancel)), [.cancel(.preparation),.finish]) }
             XCTAssertTrue(source.handle(.received(cancel)).isEmpty)
             XCTAssertTrue(source.handle(.received(.init(type: .handoffStarted, body: .init(handoffId: id)))).isEmpty)
+        }
+    }
+
+    func testLateStateAfterTimeoutOrDisconnectReleasesOnlyACommittedSourceOnce() throws {
+        let spec = try fixture().handoff
+        for scenario in spec.lateState {
+            let id = UUID()
+            var source = HandoffMachine(role: .source, id: id)
+            _ = source.handle(.start)
+            if scenario.committed {
+                let ready = LinkEnvelope(type: .handoffReady, body: .init(handoffId: id))
+                XCTAssertEqual(source.handle(.received(ready)), [.send(.handoffCommit)])
+            }
+            let interruption: HandoffMachine.Event = scenario.interruption == .timeout
+                ? .tick(nowMs: scenario.committed ? spec.startedMs : spec.readyMs) : .disconnected
+            let cancelled = source.handle(interruption)
+            XCTAssertTrue(cancelled.contains(.cancel(scenario.interruption == .timeout ? .timeout : .disconnected)))
+            XCTAssertFalse(cancelled.contains(.release))
+            XCTAssertTrue(source.handle(.disconnected).isEmpty)
+            let wrong = LinkEnvelope(type: .state, body: .init(state: .init(activeHandoff: UUID())))
+            XCTAssertTrue(source.handle(.received(wrong)).isEmpty)
+            let started = LinkEnvelope(type: .handoffStarted, body: .init(handoffId: id))
+            XCTAssertTrue(source.handle(.received(started)).isEmpty)
+            let state = LinkEnvelope(type: .state, body: .init(state: .init(activeHandoff: id)))
+            let recovered = source.handle(.received(state))
+            XCTAssertEqual(recovered.filter { $0 == .release }.count, scenario.releases)
+            XCTAssertTrue(source.handle(.received(state)).isEmpty)
+        }
+    }
+
+    func testTargetCancelStopsPreparationOrPendingStart() throws {
+        for scenario in try fixture().handoff.targetCancel {
+            let id = UUID()
+            var target = HandoffMachine(role: .target, id: id)
+            let offer = LinkEnvelope(type: .handoffOffer, body: .init(handoffId: id))
+            XCTAssertEqual(target.handle(.received(offer)), [.prepare])
+            if scenario.phase != .preparing { XCTAssertEqual(target.handle(.prepared), [.send(.handoffReady)]) }
+            if scenario.phase == .committing || scenario.phase == .started {
+                let commit = LinkEnvelope(type: .handoffCommit, body: .init(handoffId: id, position: 0, sampledAtMs: 0, playing: true))
+                XCTAssertEqual(target.handle(.received(commit)), [.commit])
+            }
+            if scenario.phase == .started { XCTAssertEqual(target.handle(.startedPlaying), [.send(.handoffStarted),.finish]) }
+            let cancel = LinkEnvelope(type: .handoffCancel, body: .init(handoffId: id, reason: .timeout))
+            let expected: [HandoffMachine.Effect] = scenario.stop ? [.cancel(.timeout),.finish] : []
+            XCTAssertEqual(target.handle(.received(cancel)), expected)
+            XCTAssertTrue(target.handle(.received(cancel)).isEmpty)
+            XCTAssertTrue(target.handle(.prepared).isEmpty)
+            XCTAssertTrue(target.handle(.startedPlaying).isEmpty)
         }
     }
 

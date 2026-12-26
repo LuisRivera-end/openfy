@@ -156,6 +156,18 @@
     "readyMs": 8000,
     "startedMs": 4000,
     "recovery": "state",
+    "lateState": [
+      { "committed": true, "interruption": "timeout", "releases": 1 },
+      { "committed": true, "interruption": "disconnected", "releases": 1 },
+      { "committed": false, "interruption": "timeout", "releases": 0 },
+      { "committed": false, "interruption": "disconnected", "releases": 0 }
+    ],
+    "targetCancel": [
+      { "phase": "preparing", "stop": true },
+      { "phase": "ready", "stop": true },
+      { "phase": "committing", "stop": true },
+      { "phase": "started", "stop": false }
+    ],
     "positionToleranceMs": 500
   },
   "clocks": [
