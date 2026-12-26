@@ -300,10 +300,12 @@ final class ScreenshotTests: XCTestCase {
         checkDock("61-artista-discografia")
         tap(mini)
         tap(close)
-        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        // The page comes back still scrolled, with its title recycled by the list.
+        let artistPage = app.descendants(matching: .any).matching(identifier: "openfy.artist.content").firstMatch
+        XCTAssertTrue(artistPage.waitForExistence(timeout: 8))
         tap(app.navigationBars.buttons.firstMatch)
         XCTAssertTrue(app.searchFields["openfy.search.field"].waitForExistence(timeout: 8))
-        XCTAssertFalse(artist.exists)
+        XCTAssertFalse(artistPage.exists)
         XCTAssertTrue(search.isSelected)
 
         tap(mini)
