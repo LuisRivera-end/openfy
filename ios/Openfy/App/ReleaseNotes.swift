@@ -40,9 +40,13 @@ enum ReleaseNotes {
     }
 
     static func displayVersion(_ version: String, locale: Locale) -> String {
-        guard version == currentVersion, UpdateChannel.current.channel == .beta else { return version }
-        let beta = String(localized: "release.beta", defaultValue: "beta", locale: locale)
-        return version + " " + beta
+        guard version == currentVersion else { return version }
+        if UpdateChannel.current.channel == .beta {
+            return version + " " + String(localized: "release.beta", defaultValue: "beta", locale: locale)
+        }
+        guard Bundle.main.object(forInfoDictionaryKey: "OpenfyStage") as? String == "pre-release" else { return version }
+        let format = String(localized: "releaseNotes.preReleaseVersion", defaultValue: "%@ pre-release", locale: locale)
+        return String(format: format, locale: locale, version)
     }
 
     static func parse(_ value: String?) -> [Int]? {

@@ -822,3 +822,4 @@
 "%lld duplicadas omitidas." = "%lld duplicadas omitidas.";
 "1 archivo falló al importar." = "1 archivo falló al importar.";
 "%lld archivos fallaron al importar." = "%lld archivos fallaron al importar.";
+"releaseNotes.preReleaseVersion" = "%@ pre-release";

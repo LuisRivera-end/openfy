@@ -1,8 +1,8 @@
 # Plataforma · Web y PWA (iPhone / Navegador)
 
-> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 beta. Estudio de Escenas compartido con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
+> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 pre-release. Estudio de Escenas compartido con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
 
-Nuxt expone `runtimeConfig.public.release.channel` junto a la versión y compilación del servidor. La PWA sigue ese canal al actualizar su service worker. Consulta los [canales de actualización](../../system/release-channels.md).
+Nuxt expone `runtimeConfig.public.release.channel` y la etapa visual `runtimeConfig.public.release.stage` junto a la versión y compilación del servidor. La PWA sigue ese canal al actualizar su service worker. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (vía Tailscale Serve) y navegadores de escritorio. Consume la API HTTP del servidor Node/Nitro, almacena estado por dispositivo en `localStorage` e IndexedDB (Dexie v4 en `app/lib/local.ts`) y gestiona descargas offline verificadas mediante su Service Worker (`app/service-worker/sw.ts`).
 

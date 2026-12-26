@@ -14,7 +14,8 @@ $webWork = Join-Path $projectRoot ("output/web-build-" + $BuildNumber + "-" + [G
 $stage = Join-Path $work 'app'
 $metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
 $version = $metadata.version
-$channel = if ($metadata.openfyChannel -ceq 'beta') { 'beta' } else { 'stable' }
+$channel = if ($metadata.openfyChannel) { $metadata.openfyChannel } else { 'stable' }
+if ($channel -cne 'stable') { throw 'Este paquete requiere el canal estable.' }
 if ($BuildNumber -lt 1) { throw 'Número de compilación no válido.' }
 $releaseNotes = (Get-Content -LiteralPath (Join-Path $projectRoot 'shared/release-notes.json') -Raw -Encoding UTF8 | ConvertFrom-Json).releases
 if (-not ($releaseNotes | Where-Object { $_.version -eq $version -and @($_.items).Count -gt 0 })) { throw "Falta la entrada de Novedades de la versión $version en shared/release-notes.json." }

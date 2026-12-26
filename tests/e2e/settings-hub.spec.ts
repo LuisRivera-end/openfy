@@ -31,7 +31,7 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
     const shown = await page.locator('.contact-preview').innerText()
     expect(shown).toMatch(/^\[Openfy\] Error · Letras · Web /)
     const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
-    const label = pkg.version + (pkg.openfyChannel === 'beta' ? ' beta' : '')
+    const label = pkg.version + (pkg.openfyStage === 'pre-release' ? ' pre-release' : '')
     expect(shown).toContain('Web ' + label + ' (')
     expect(shown).toContain('Openfy: ' + label + ' (')
     expect(shown).toContain('Navegador: ')

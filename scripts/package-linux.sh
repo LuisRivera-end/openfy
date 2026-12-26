@@ -15,7 +15,8 @@ case "$(uname -m)" in
   *) echo "Arquitectura no compatible: $(uname -m)" >&2; exit 1 ;;
 esac
 version="$(node -p "require('./package.json').version")"
-channel="$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")"
+channel="$(node -p "require('./package.json').openfyChannel || 'stable'")"
+[[ "$channel" == stable ]] || { echo "Linux requiere el canal estable." >&2; exit 1; }
 [[ "$build" =~ ^[1-9][0-9]{0,14}$ ]] || { echo "Compilación no válida." >&2; exit 1; }
 name="Openfy-$version-$build-linux-$arch"
 stage="$(mktemp -d)/$name"

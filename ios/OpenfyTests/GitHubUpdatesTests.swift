@@ -81,10 +81,11 @@ final class GitHubUpdatesTests: XCTestCase {
 
     func testChannelSelection() async throws {
         let entry = sample(version: "1.0.0", build: "201")
-        for channel in [UpdateChannel.stable, .beta] {
+        for (channel, version) in [(UpdateChannel.stable, "0.9.0"), (.stable, "0.19.5"),
+                                   (.stable, "1.0.0"), (.beta, "1.0.0")] {
             for preview in [true, false] {
                 let index = try JSONSerialization.data(withJSONObject: [release(entry, preview: preview)])
-                let installed = UpdateChannel.Installed(version: channel == .beta ? "1.0.0" : "0.19.5",
+                let installed = UpdateChannel.Installed(version: version,
                                                        build: 200, channel: channel)
                 let result = try await GitHubUpdates.latest(installed: installed) { url, _ in
                     if url.host == "api.github.com" { return index }
