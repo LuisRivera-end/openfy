@@ -3,6 +3,8 @@ import AVFoundation
 import CoreAudio
 import MediaToolbox
 
+setbuf(stdout, nil)
+
 final class Meter {
     var prepared = ""
     var calls = 0
@@ -158,10 +160,11 @@ func makeItem(_ source: Data?, meter: Meter) async -> AVPlayerItem {
 }
 
 func report(_ name: String, _ meter: Meter, _ player: AVPlayer?, started: Date) {
-    let latency = meter.first.map { String(format: "%.0f ms", $0.timeIntervalSince(started) * 1000) } ?? "never"
-    print(String(format: "SONDA TAP %@ calls=%d frames=%d rms=%.4f first=%@ time=%.2f status=%d error=%@ format=[%@]",
-                 name, meter.calls, meter.frames, meter.rms, latency, player?.currentTime().seconds ?? -1,
-                 player?.currentItem?.status.rawValue ?? -1, String(describing: player?.currentItem?.error), meter.prepared))
+    let latency = meter.first.map { "\(Int($0.timeIntervalSince(started) * 1000)) ms" } ?? "never"
+    let time = player?.currentTime().seconds ?? -1
+    let status = player?.currentItem?.status.rawValue ?? -1
+    let error = player?.currentItem?.error.map { $0.localizedDescription } ?? "none"
+    print("SONDA TAP \(name) calls=\(meter.calls) frames=\(meter.frames) rms=\(Float(meter.rms)) first=\(latency) time=\(time) status=\(status) error=\(error) format=[\(meter.prepared)]")
 }
 
 @MainActor
@@ -223,5 +226,5 @@ while let sample = output.copyNextSampleBuffer(), let block = CMSampleBufferGetD
     }
 }
 report("assetreader-tap-half", offline, nil, started: readStart)
-print(String(format: "SONDA TAP assetreader output rms=%.4f (input rms above; half expected)", (energy / Double(max(total, 1))).squareRoot()))
+print("SONDA TAP assetreader output rms=\((energy / Double(max(total, 1))).squareRoot()) (input 0.354, half expected)")
 exit(0)

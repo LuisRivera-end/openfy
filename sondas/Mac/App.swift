@@ -91,15 +91,17 @@ struct WebGLView: NSViewRepresentable {
     if (!gl) { post('WebGL2 unavailable'); } else {
       const info = gl.getExtension('WEBGL_debug_renderer_info');
       const renderer = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-      const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); shaders.push(s); return s; };
+      const shaders = [];
       const p = gl.createProgram();
       gl.attachShader(p, shader(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){vec2 v=vec2((gl_VertexID&1)*4-1,(gl_VertexID&2)*2-1);gl_Position=vec4(v,0,1);}'));
       gl.attachShader(p, shader(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;uniform float t;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/200.;o=vec4(.5+.5*sin(u.x+t*3.),.5+.5*sin(u.y+t*2.),.5+.5*sin(u.x+u.y+t),1);}'));
       gl.linkProgram(p); gl.useProgram(p);
       const time = gl.getUniformLocation(p, 't');
-      let frames = 0; const start = performance.now();
+      let frames = 0, sent = false; const start = performance.now();
       const draw = now => { gl.uniform1f(time, now / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); frames++;
-        if (now - start > 3000) { post('WebGL2 ' + gl.getParameter(gl.VERSION) + ' renderer=' + renderer + ' rafFps=' + (frames * 1000 / (now - start)).toFixed(1)); frames = -1e12; }
+        if (!sent && now - start > 3000) { sent = true; const px = new Uint8Array(4); gl.readPixels(100, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          post('WebGL2 ' + gl.getParameter(gl.VERSION) + ' renderer=' + renderer + ' rafFps=' + (frames * 1000 / (now - start)).toFixed(1) + ' linked=' + gl.getProgramParameter(p, gl.LINK_STATUS) + ' glError=' + gl.getError() + ' pixel=' + px.join(',') + ' shaderLog=' + shaders.map(s => gl.getShaderInfoLog(s)).join('|')); }
         requestAnimationFrame(draw); };
       requestAnimationFrame(draw);
     }

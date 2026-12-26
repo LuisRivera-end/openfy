@@ -27,7 +27,7 @@ jobs:
         runner: [macos-26, macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +38,7 @@ jobs:
       - name: Xcode 26
         run: bash scripts/xcode.sh
       - name: Proyecto
-        timeout-minutes: 6
+        timeout-minutes: 20
         run: |
           mkdir -p build/out
           brew install xcodegen; xcodegen --version; xcodebuild -version
@@ -75,13 +75,23 @@ jobs:
           open build/dd/Build/Products/Debug/SondaMac.app; sleep 6
           build/recorder build/out/sck.mp4 10 sondas.openfy.mac; echo "SONDA SCK exit=$?"
           pkill SondaMac; true
+      - name: screencapture recortado mientras XCUITest conduce
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          screencapture -v -V 45 -x -R80,143,1440,900 build/out/conducido.mov &
+          recorder=$!
+          xcodebuild test-without-building -project Sondas.xcodeproj -scheme SondaUI -destination platform=macOS \
+            -derivedDataPath build/dd -resultBundlePath build/UI2.xcresult > build/out/uitest2.log 2>&1
+          echo "SONDA UI again exit=$?"; grep -E "SONDA UI" build/out/uitest2.log
+          wait $recorder; echo "SONDA SCREENCAPTURE region exit=$?"
       - name: Analizar los vídeos
         timeout-minutes: 6
         if: always()
         continue-on-error: true
         run: |
           swiftc -O scripts/videoinfo.swift -o build/videoinfo
-          [ -f build/out/screencapture.mov ] && avconvert --preset PresetPassthrough --source build/out/screencapture.mov --output build/out/screencapture.mp4
+          for name in screencapture conducido; do [ -f build/out/$name.mov ] && avconvert --preset PresetPassthrough --source build/out/$name.mov --output build/out/$name.mp4; done
           find build/out -name '*.mp4' -o -name '*.mov' | while read -r file; do build/videoinfo "$file"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -98,7 +108,7 @@ jobs:
         runner: [macos-26, macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,7 +133,7 @@ jobs:
             build/tap 2>&1 | tee build/out/tap-blackhole.log
           else echo "no hizo falta"; fi
       - name: Proyecto
-        timeout-minutes: 8
+        timeout-minutes: 22
         run: |
           brew install xcodegen
           python3 scripts/plan.py && xcodegen generate
@@ -147,26 +157,30 @@ jobs:
             kill $pid
           done
       - name: xctrace
-        timeout-minutes: 8
+        timeout-minutes: 12
         continue-on-error: true
         run: |
           xcrun xctrace list instruments 2>&1 | grep -iE "hang|leak|alloc|time profiler"
-          xcrun xctrace record --template 'Time Profiler' --time-limit 15s --output build/launch.trace \
-            --launch -- "$PWD/build/con.app/Contents/MacOS/SondaMac" -hang; echo "SONDA XCTRACE launch exit=$?"
-          xcrun xctrace export --input build/launch.trace --toc > build/out/toc.xml
+          limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          for variant in con sin; do
+            build/$variant.app/Contents/MacOS/SondaMac -hang > /dev/null 2>&1 &
+            pid=$!; sleep 4; start=$(date +%s)
+            limit 150 xcrun xctrace record --no-prompt --template 'Time Profiler' --time-limit 12s --output build/$variant.trace --attach $pid 2>&1 | tail -5
+            echo "SONDA XCTRACE attach $variant exit=${PIPESTATUS[0]} seconds=$(($(date +%s) - start))"
+            kill $pid
+          done
+          limit 60 xcrun xctrace export --input build/con.trace --toc > build/out/toc.xml
           grep -o 'schema="[^"]*"' build/out/toc.xml | sort -u | tr '\n' ' '; echo
           for schema in potential-hangs time-profile; do
-            xcrun xctrace export --input build/launch.trace --xpath "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"$schema\"]" > build/out/$schema.xml
+            limit 90 xcrun xctrace export --input build/con.trace --xpath "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"$schema\"]" > build/out/$schema.xml
             echo "SONDA XCTRACE $schema exit=$? rows=$(grep -o '<row>' build/out/$schema.xml | wc -l)"
           done
           head -c 2500 build/out/potential-hangs.xml; echo
-          for variant in con sin; do
-            build/$variant.app/Contents/MacOS/SondaMac -hang > /dev/null 2>&1 &
-            pid=$!; sleep 4
-            xcrun xctrace record --template 'Time Profiler' --time-limit 8s --output build/$variant.trace --attach $pid 2>&1 | tail -5
-            echo "SONDA XCTRACE attach $variant exit=${PIPESTATUS[0]}"
-            kill $pid
-          done
+          start=$(date +%s)
+          limit 150 xcrun xctrace record --no-prompt --template 'Time Profiler' --time-limit 12s --output build/launch.trace \
+            --launch -- "$PWD/build/con.app/Contents/MacOS/SondaMac" -hang 2>&1 | tail -5
+          echo "SONDA XCTRACE launch exit=${PIPESTATUS[0]} seconds=$(($(date +%s) - start))"
+          pkill SondaMac; true
       - name: Sanitizers
         timeout-minutes: 14
         continue-on-error: true
@@ -209,7 +223,8 @@ jobs:
           cp -R build/mnt/SondaMac.app build/quarantined.app
           xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" build/quarantined.app
           spctl -a -vv build/quarantined.app; echo "SONDA GATEKEEPER spctl=$?"
-          open -n build/quarantined.app; echo "SONDA GATEKEEPER open=$?"; sleep 8
+          open -n build/quarantined.app > build/out/quarantine-open.log 2>&1 & sleep 10
+          cat build/out/quarantine-open.log
           pgrep -fl quarantined.app || echo "SONDA GATEKEEPER not running"
           screencapture -x build/out/gatekeeper.png
           hdiutil detach build/mnt -force
@@ -232,7 +247,7 @@ jobs:
         runner: [macos-26, macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -248,7 +263,7 @@ jobs:
       - name: Xcode 26
         run: bash scripts/xcode.sh
       - name: Paquetes
-        timeout-minutes: 20
+        timeout-minutes: 35
         continue-on-error: true
         run: |
           cd paquetes; xcodebuild -version
@@ -268,7 +283,7 @@ jobs:
           build ios-simulator 'generic/platform=iOS Simulator' ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
           find ../build/dd-pkg/Build/Products -name 'Paquetes.o' -exec sh -c 'echo "$1: $(lipo -archs "$1") $(vtool -show-build "$1" | grep -E "minos|platform" | tr "\n" " ")"' _ {} \;
       - name: Servidor en la Mac
-        timeout-minutes: 14
+        timeout-minutes: 28
         continue-on-error: true
         run: |
           brew install xcodegen
@@ -279,14 +294,16 @@ jobs:
           xcodegen generate
           xcodebuild build -project Red.xcodeproj -scheme SondaRed -destination platform=macOS -derivedDataPath ../build/dd-red > ../build/out/red-build.log 2>&1
           echo "SONDA RED build=$?"; grep -E "error:" ../build/out/red-build.log | head -10
-          open -n ../build/dd-red/Build/Products/Debug/SondaRed.app; sleep 12
+          # Started from the shell the app is exempt from Local Network privacy (TN3179); `open` is checked later.
+          ../build/dd-red/Build/Products/Debug/SondaRed.app/Contents/MacOS/SondaRed > ../build/out/red-app.log 2>&1 &
+          sleep 12
           ip=$(ipconfig getifaddr en0); echo "IP=$ip" >> "$GITHUB_ENV"
           ifconfig | grep -E "^[a-z]|inet "
           lsof -nP -iTCP -sTCP:LISTEN | grep -i sonda
           echo "SONDA CLI lan tcp: $(nc -w 5 "$ip" 47001)"
           echo "SONDA CLI lan https: $(curl -sk -m 8 "https://$ip:47003/")"
           echo "SONDA CLI loopback https: $(curl -sk -m 8 https://127.0.0.1:47003/)"
-          dns-sd -B _openfy._tcp local > ../build/out/dnssd.txt & sleep 5; kill $!; cat ../build/out/dnssd.txt
+          python3 ../scripts/dnssd.py | tee ../build/out/dnssd.txt
           screencapture -x ../build/out/red-pantalla.png
           cat /tmp/sonda-red/server.log
       - name: Cliente en el simulador de iOS
@@ -310,6 +327,16 @@ jobs:
           echo "--- server"; cat /tmp/sonda-red/server.log
           screencapture -x ../build/out/red-pantalla-2.png
           cp /tmp/sonda-red/server.log ../build/out/
+      - name: La misma app abierta con open (privacidad de Red Local)
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          pkill SondaRed; sleep 3; mv /tmp/sonda-red/server.log /tmp/sonda-red/server-shell.log
+          open -n build/dd-red/Build/Products/Debug/SondaRed.app; sleep 15
+          python3 scripts/dnssd.py | tee build/out/dnssd-open.txt
+          echo "SONDA CLI open lan https: $(curl -sk -m 8 "https://$IP:47003/")"
+          screencapture -x build/out/red-open.png
+          cat /tmp/sonda-red/server.log; cp /tmp/sonda-red/server.log build/out/server-open.log
       - name: Registro de Red Local
         if: always()
         timeout-minutes: 4
