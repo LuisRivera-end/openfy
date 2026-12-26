@@ -25,3 +25,14 @@ Regla: **estructura y funciones de escritorio como en Windows; vistas, formas, m
 | 14 | Datos inventados («Artista verificado», «Portada animada» como etiqueta) | Solo datos que existen en el modelo |
 
 Las filas 3 a 14 también se programan en C1 y C2; no son solo un cambio de imagen.
+
+## Ajustes sobre la segunda ronda de mockups
+
+Los mockups de `output/macos-1.0/mockups/` quedan aprobados como referencia de C1 y C2, con `medidas.md` y `paridad-windows.md`. Al programar:
+
+| # | Dónde | Cambio |
+|---|---|---|
+| 15 | Panel de cola y letras | Empieza debajo de la barra de herramientas y no tapa «Importar música» ni Ajustes. Con ancho suficiente el contenido se estrecha; solo a 860 pt lo cubre |
+| 16 | Ajustes › Mac | Discord y «minirreproductor siempre visible» son dos interruptores separados, y ninguno muestra nombres internos como `SMAppService` |
+| 17 | Tablas | Orden de columnas como en Windows. La duración no separa el título del artista |
+| 18 | Estados | Los códigos `F0xx` de los mockups son notas internas y nunca aparecen en la app |
