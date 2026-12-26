@@ -1,0 +1,277 @@
+import Foundation
+import Observation
+
+struct LinkPeer: Identifiable, Hashable, Sendable {
+    enum System: String, Codable, Sendable { case mac, iphone, pc, android }
+    enum Status: String, Codable, Sendable { case online, offline, connecting, suspended }
+    let id: String
+    var name: String
+    var system: System
+    var status: Status
+    var capabilities: Set<String> = []
+    var preferences = SyncPreferences()
+    var canControl: Bool { status == .online && (system == .mac || system == .iphone) }
+}
+
+enum PairingState: Equatable, Sendable {
+    case idle, waiting, compare(code: String, name: String), done, failed(LinkFailure)
+}
+
+struct LinkSuggestion: Equatable, Sendable {
+    let peer: LinkPeer
+    let track: RemoteTrack
+}
+
+enum ImportPart: String, CaseIterable, Codable, Sendable {
+    case favorites, playlists, albums, history, downloads, localFiles, theme, equalizer
+}
+
+struct TransferProgress: Equatable, Sendable {
+    var part: ImportPart
+    var completed: Int = 0
+    var total: Int = 0
+    var bytes: Int64 = 0
+    var totalBytes: Int64 = 0
+    var paused = false
+}
+
+enum LinkDriverEvent: Sendable {
+    case peers([LinkPeer])
+    case pairing(PairingState)
+    case state(peerId: String, state: RemoteState, offsetMs: Int64)
+    case localPlaying(Bool)
+    case transfer(TransferProgress?)
+    case failure(LinkFailure)
+}
+
+@MainActor protocol LinkDriver: AnyObject {
+    var onEvent: ((LinkDriverEvent) -> Void)? { get set }
+    func start()
+    func stop()
+    func send(_ command: RemoteCommand, to peer: LinkPeer) async -> CommandResult
+    func handoff(from source: LinkPeer?, to target: LinkPeer?) async throws
+    func answerPairing(_ accepted: Bool)
+    func cancelPairing()
+    func startImport(_ parts: Set<ImportPart>) async
+    func cancelImport()
+    func unlink(_ peer: LinkPeer) async
+}
+
+@MainActor @Observable final class LinkModel {
+    private(set) var peers: [LinkPeer] = []
+    private(set) var pairing: PairingState = .idle
+    private(set) var remote: RemoteState?
+    private(set) var target: LinkPeer?
+    private(set) var suggestion: LinkSuggestion?
+    private(set) var transfer: TransferProgress?
+    private(set) var failure: LinkFailure?
+    private(set) var offsetMs: Int64 = 0
+    private(set) var localPlaying = false
+    @ObservationIgnored private let driver: any LinkDriver
+    @ObservationIgnored private var states: [String: RemoteState] = [:]
+    @ObservationIgnored private var offsets: [String: Int64] = [:]
+    @ObservationIgnored private var dismissed: [String: String] = [:]
+    @ObservationIgnored private var running = false
+    @ObservationIgnored private var generation: UInt64 = 0
+    @ObservationIgnored private(set) var selection: UInt64 = 0
+
+    init(driver: any LinkDriver) { self.driver = driver }
+
+    func start() {
+        guard !running else { return }
+        running = true
+        generation &+= 1
+        let current = generation
+        driver.onEvent = { [weak self] event in
+            guard let self, self.generation == current else { return }
+            self.receive(event)
+        }
+        driver.start()
+    }
+
+    func stop() {
+        guard running else { return }
+        generation &+= 1
+        running = false
+        driver.onEvent = nil
+        driver.stop()
+        states.removeAll()
+        offsets.removeAll()
+        dismissed.removeAll()
+        peers = []
+        pairing = .idle
+        transfer = nil
+        localPlaying = false
+        failure = nil
+        select(nil)
+    }
+
+    private func receive(_ event: LinkDriverEvent) {
+        switch event {
+        case .peers(let values):
+            var ids = Set<String>()
+            peers = values.filter { ids.insert($0.id).inserted }
+            states = states.filter { ids.contains($0.key) }
+            offsets = offsets.filter { ids.contains($0.key) }
+            dismissed = dismissed.filter { ids.contains($0.key) }
+            if let selected = target {
+                let updated = peers.first { $0.id == selected.id }
+                if updated == nil || updated?.status != selected.status { selection &+= 1 }
+                target = updated
+                remote = updated.flatMap { states[$0.id] }
+                offsetMs = updated.flatMap { offsets[$0.id] } ?? 0
+            }
+        case .pairing(let state): pairing = state
+        case .transfer(let value): transfer = value
+        case .failure(let error): failure = error
+        case .localPlaying(let value): localPlaying = value
+        case .state(let id, let state, let offset):
+            guard peers.contains(where: { $0.id == id }) else { return }
+            if let track = state.track, state.status == .playing, dismissed[id] != track.id { dismissed[id] = nil }
+            states[id] = state
+            offsets[id] = offset
+            if target?.id == id { remote = state; offsetMs = offset }
+        }
+        refreshSuggestion()
+    }
+
+    private func refreshSuggestion() {
+        if !localPlaying && target == nil {
+            for peer in peers where peer.canControl {
+                if let state = states[peer.id], state.status == .playing, let track = state.track, dismissed[peer.id] != track.id {
+                    suggestion = .init(peer: peer, track: track)
+                    return
+                }
+            }
+        }
+        suggestion = nil
+    }
+
+    func select(_ peer: LinkPeer?) {
+        if let peer {
+            guard let live = peers.first(where: { $0.id == peer.id }), live.canControl else {
+                failure = peer.status == .suspended ? .suspended : .unavailable
+                return
+            }
+            target = live
+        } else { target = nil }
+        selection &+= 1
+        remote = target.flatMap { states[$0.id] }
+        offsetMs = target.flatMap { offsets[$0.id] } ?? 0
+        refreshSuggestion()
+    }
+
+    func send(_ command: RemoteCommand) async -> CommandResult {
+        guard let peer = target, peer.canControl else { return target?.status == .suspended ? .suspended : .unavailable }
+        if case .volume = command, remote?.volume == nil { return .unsupported }
+        let current = selection
+        let result = await driver.send(command, to: peer)
+        guard current == selection, !Task.isCancelled else { return .unavailable }
+        if result == .staleQueue { failure = .staleQueue }
+        if result == .unavailable || result == .failed { failure = .unavailable }
+        if result == .suspended { failure = .suspended }
+        return result
+    }
+
+    private func handoff(_ peer: LinkPeer, here: Bool) async throws {
+        guard let live = peers.first(where: { $0.id == peer.id }), live.canControl else { throw LinkFailure.unavailable }
+        selection &+= 1
+        let current = selection
+        try await driver.handoff(from: here ? live : nil, to: here ? nil : live)
+        guard current == selection, running, !Task.isCancelled, peers.contains(where: { $0.id == live.id && $0.canControl })
+        else { throw CancellationError() }
+        localPlaying = here && states[live.id]?.status == .playing
+        select(here ? nil : live)
+    }
+
+    func continueHere(from peer: LinkPeer) async throws { try await handoff(peer, here: true) }
+    func play(on peer: LinkPeer) async throws { try await handoff(peer, here: false) }
+    func dismissSuggestion() {
+        if let suggestion { dismissed[suggestion.peer.id] = suggestion.track.id }
+        refreshSuggestion()
+    }
+    func acceptPairing() {
+        guard case .compare = pairing else { return }
+        pairing = .waiting
+        driver.answerPairing(true)
+    }
+    func rejectPairing() {
+        guard case .compare = pairing else { return }
+        driver.answerPairing(false)
+    }
+    func cancelPairing() { pairing = .idle; driver.cancelPairing() }
+    func startImport(_ parts: Set<ImportPart>) async {
+        guard running, !parts.isEmpty else { return }
+        await driver.startImport(parts)
+    }
+    func cancelImport() { transfer = nil; driver.cancelImport() }
+    func unlink(_ peer: LinkPeer) async {
+        guard running, peers.contains(where: { $0.id == peer.id }) else { return }
+        if target?.id == peer.id { select(nil) }
+        await driver.unlink(peer)
+    }
+
+    static var preview: LinkModel {
+        let model = LinkModel(driver: SimulatedLinkDriver())
+        model.start()
+        return model
+    }
+}
+
+@MainActor @Observable final class PlaybackIntent {
+    private let link: LinkModel
+    private let localState: () -> RemoteState
+    private let localAction: (RemoteCommand) -> Void
+    private let now: () -> Int64
+    @ObservationIgnored private var pending: [(UInt64, RemoteCommand)] = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var generation: UInt64 = 0
+    private(set) var lastResult: CommandResult?
+
+    init(link: LinkModel, localState: @escaping () -> RemoteState, localAction: @escaping (RemoteCommand) -> Void,
+         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.link = link
+        self.localState = localState
+        self.localAction = localAction
+        self.now = now
+    }
+
+    var state: RemoteState {
+        guard let peer = link.target else { return localState() }
+        var current = link.remote ?? RemoteState(status: .loading)
+        if !peer.canControl { current.status = .failed }
+        return current
+    }
+
+    var position: Double {
+        let value = state
+        return link.target == nil ? value.position : value.position(at: now(), offsetMs: link.offsetMs)
+    }
+
+    func perform(_ command: RemoteCommand) {
+        if link.target == nil { localAction(command); return }
+        guard pending.count < 32 else { lastResult = .failed; return }
+        pending.append((link.selection,command))
+        guard task == nil else { return }
+        let epoch = generation
+        task = Task { @MainActor [weak self, link] in
+            while !Task.isCancelled, let (selection, next) = self?.pop() {
+                guard selection == link.selection else { continue }
+                let result = await link.send(next)
+                if self?.generation == epoch && selection == link.selection { self?.lastResult = result }
+            }
+            if self?.generation == epoch { self?.task = nil }
+        }
+    }
+
+    private func pop() -> (UInt64,RemoteCommand)? { pending.isEmpty ? nil : pending.removeFirst() }
+
+    func stop() {
+        generation &+= 1
+        task?.cancel()
+        task = nil
+        pending.removeAll()
+    }
+
+    deinit { task?.cancel() }
+}

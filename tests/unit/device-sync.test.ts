@@ -244,6 +244,16 @@ describe('Android private synchronization', () => {
     expect(exchangeSync(deviceId, token, 0, []).changes.some(change => change.entityId === local.id)).toBe(false)
   })
 
+  it('recognizes a retried operation with reordered clock components after restart', () => {
+    const op: SyncOperation = { ...operation('playlist', randomUUID(), { name: 'Orden', trackIds: [], songs: [] }),
+      stamp: { clock: { phone: 1, mac: 2 }, by: 'phone', editedAt: 24 } }
+    const first = exchangeSync(deviceId, token, 0, [op])
+    closeDatabase()
+    const retry = { ...op, stamp: { clock: { mac: 2, phone: 1 }, by: 'phone', editedAt: 24 } }
+    expect(exchangeSync(deviceId, token, first.cursor, [retry]).acknowledgements).toEqual(first.acknowledgements)
+    expect(() => exchangeSync(deviceId, token, first.cursor, [{ ...op, stamp: { ...retry.stamp, editedAt: 25 } }])).toThrow(/diferentes/)
+  })
+
   it('uses server acceptance order for favorites and rejects revoked devices', () => {
     exchangeSync(deviceId, token, 0, [operation('favorite', 'youtube:abcdefghijk', { song: a, favorite: false })])
     expect(libraryConnection().prepare('SELECT favorite FROM youtube_songs WHERE video_id=?').get(a.videoId)).toEqual({ favorite: 0 })

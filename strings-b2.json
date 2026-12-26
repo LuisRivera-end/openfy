@@ -1,0 +1,22 @@
+{
+  "errors.linkUnavailable": {
+    "es": "No se pudo conectar con tu equipo. Comprueba la conexión e inténtalo de nuevo.",
+    "en": "Couldn’t connect to your device. Check the connection and try again."
+  },
+  "errors.linkRejected": {
+    "es": "El otro equipo rechazó la vinculación.",
+    "en": "The other device declined pairing."
+  },
+  "errors.linkSuspended": {
+    "es": "Abre Openfy en tu iPhone.",
+    "en": "Open Openfy on your iPhone."
+  },
+  "errors.handoffFailed": {
+    "es": "No se pudo continuar la reproducción en el otro equipo.",
+    "en": "Couldn’t continue playback on the other device."
+  },
+  "errors.fileOnOtherDevice": {
+    "es": "El archivo está en tu otro equipo. Abre Openfy allí para reproducirlo.",
+    "en": "The file is on your other device. Open Openfy there to play it."
+  }
+}

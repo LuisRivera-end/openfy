@@ -28,6 +28,44 @@ struct SyncPairResponse: Codable, Equatable, Sendable {
 
 enum SyncPeerKind: String, Codable, Sendable { case mac, pc }
 
+/// The existing v1 SyncLink has no stored peer kind. SQLite is authoritative, and
+/// this index exposes that immutable attribute on copies of the same pairing.
+private final class PeerKinds: @unchecked Sendable {
+    static let shared = PeerKinds()
+    private let lock = NSLock()
+    private var macs: Set<String> = []
+
+    subscript(key: String) -> SyncPeerKind {
+        get { lock.withLock { macs.contains(key) ? .mac : .pc } }
+        set {
+            lock.withLock {
+                if newValue == .mac { macs.insert(key) }
+                else { macs.remove(key) }
+            }
+        }
+    }
+}
+
+extension SyncLink {
+    var kind: SyncPeerKind {
+        get { PeerKinds.shared[serviceId + ":" + deviceId] }
+        set { PeerKinds.shared[serviceId + ":" + deviceId] = newValue }
+    }
+
+    init(serviceId: String, kind: SyncPeerKind, pin: String, host: String, port: Int, name: String,
+         deviceId: String, token: String, cursor: Int64 = 0, telemetryCursor: Int64 = 0, syncLibrary: Bool = true,
+         syncTelemetry: Bool = false, telemetryConfirmedAt: Int64 = 0, preferencesUpdatedAt: Int64 = 0) {
+        self.init(serviceId: serviceId, pin: pin, host: host, port: port, name: name, deviceId: deviceId, token: token,
+                  cursor: cursor, telemetryCursor: telemetryCursor, syncLibrary: syncLibrary, syncTelemetry: syncTelemetry,
+                  telemetryConfirmedAt: telemetryConfirmedAt, preferencesUpdatedAt: preferencesUpdatedAt)
+        self.kind = kind
+    }
+
+    static func forgetKind(serviceId: String, deviceId: String) {
+        PeerKinds.shared[serviceId + ":" + deviceId] = .pc
+    }
+}
+
 struct SyncFavoritePayload: Codable, Equatable, Hashable, Sendable {
     let song: YouTubeSong
     let favorite: Bool
@@ -471,7 +509,7 @@ struct ListeningSessionWire: Codable, Equatable, Hashable, Sendable {
     let listenedMs: Int64
     let days: [String: Int64]
     let qualifiedAt: Int64?
-    let context: ListeningContextWire?
+    var context: ListeningContextWire?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -579,6 +617,62 @@ struct SyncExchangeRequest: Codable, Equatable, Sendable {
         self.sessions = sessions
         self.savedAlbums = savedAlbums
         self.savedAlbumsCursor = savedAlbumsCursor
+    }
+    // Node acknowledges malformed individual rows by identity without losing the rest of the batch.
+    struct InvalidSession: Equatable, Sendable {
+        let index: Int
+        let deviceId: String?
+        let ack: SyncTelemetryAccepted?
+    }
+    struct InvalidAlbum: Equatable, Sendable {
+        let index: Int
+        let ack: SyncSavedAlbumsExchange.Accepted?
+    }
+    private(set) var invalidSessions: [InvalidSession] = []
+    private(set) var invalidAlbums: [InvalidAlbum] = []
+    var sessionCount: Int { (sessions?.count ?? 0) + invalidSessions.count }
+    var albumCount: Int { (savedAlbums?.count ?? 0) + invalidAlbums.count }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceId, cursor, operations, listeningDeviceId, preferences, telemetryCursor, sessions, savedAlbums, savedAlbumsCursor
+    }
+    private struct Item<Value: Decodable, Ack: Decodable>: Decodable {
+        let value: Value?
+        let ack: Ack?
+        let device: String?
+
+        init(from decoder: Decoder) throws {
+            value = try? Value(from: decoder)
+            ack = try? Ack(from: decoder)
+            device = try? decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .deviceId)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        deviceId = try box.decode(String.self, forKey: .deviceId)
+        cursor = try box.decodeIfPresent(Int64.self, forKey: .cursor) ?? 0
+        operations = try box.decodeIfPresent([SyncOperation].self, forKey: .operations) ?? []
+        listeningDeviceId = try box.decodeIfPresent(String.self, forKey: .listeningDeviceId)
+        preferences = try box.decodeIfPresent(SyncPreferences.self, forKey: .preferences)
+        telemetryCursor = try box.decodeIfPresent(Int64.self, forKey: .telemetryCursor) ?? 0
+        savedAlbumsCursor = try box.decodeIfPresent(Int64.self, forKey: .savedAlbumsCursor)
+        let history = try box.decodeIfPresent([Item<ListeningSessionWire,SyncTelemetryAccepted>].self, forKey: .sessions)
+        let albums = try box.decodeIfPresent([Item<SavedAlbumWire,SyncSavedAlbumsExchange.Accepted>].self, forKey: .savedAlbums)
+        sessions = history?.compactMap(\.value)
+        savedAlbums = albums?.compactMap(\.value)
+        var skipped = 0
+        for (index, item) in (history ?? []).enumerated() where item.value == nil {
+            let ack = item.ack.flatMap { UUID(uuidString: $0.id) != nil && (1...9_007_199_254_740_991).contains($0.sequence) ? $0 : nil }
+            invalidSessions.append(.init(index: index - skipped, deviceId: item.device, ack: ack))
+            if ack == nil { skipped += 1 }
+        }
+        skipped = 0
+        for (index, item) in (albums ?? []).enumerated() where item.value == nil {
+            let ack = item.ack.flatMap { (1...300).contains($0.id.utf16.count) && SyncValidation.timestamp.contains($0.updatedAt) ? $0 : nil }
+            invalidAlbums.append(.init(index: index - skipped, ack: ack))
+            if ack == nil { skipped += 1 }
+        }
     }
 }
 

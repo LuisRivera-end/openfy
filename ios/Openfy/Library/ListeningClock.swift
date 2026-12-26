@@ -4,12 +4,11 @@ import Foundation
 /// Splits accumulated milliseconds across local midnight in `America/Mexico_City` and marks a play
 /// counted at the 90 % threshold with a 250 ms position-advance grace window.
 struct ListeningClock: Sendable {
-    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600)!
+    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600) ?? .current
 
     private var hasAnchor = false
     private var position: Int64 = 0
     private var clock: Int64 = 0
-    private var wall: Int64 = 0
     private var audible = false
     private(set) var listenedMs: Int64 = 0
     private(set) var days: [String: Int64] = [:]
@@ -24,7 +23,6 @@ struct ListeningClock: Sendable {
         hasAnchor = false
         position = 0
         clock = 0
-        wall = 0
         audible = false
     }
 
@@ -51,7 +49,6 @@ struct ListeningClock: Sendable {
             hasAnchor = true
             position = positionMs
             clock = monotonicMs
-            wall = atMs
             audible = playing
             return false
         }
@@ -101,7 +98,6 @@ struct ListeningClock: Sendable {
 
         position = positionMs
         clock = monotonicMs
-        wall = atMs
         audible = playing
         return counted
     }

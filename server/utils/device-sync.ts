@@ -428,6 +428,17 @@ function saveSong(received: YouTubeSong) {
     ON CONFLICT(video_id) DO UPDATE SET song=excluded.song`).run(song.videoId, JSON.stringify(song), Date.now())
 }
 
+function clampedName(value: string, limit: number) {
+  const name = value.trim()
+  if (name.length <= limit) return name
+  let result = ''
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    if (result.length + segment.length > limit) break
+    result += segment
+  }
+  return result.trimEnd()
+}
+
 function preserveLocals(id: string) {
   const db = libraryConnection()
   const row = db.prepare('SELECT name,track_ids FROM playlists WHERE id=?').get(id) as { name: string; track_ids: string } | undefined
@@ -435,7 +446,7 @@ function preserveLocals(id: string) {
   const local = (JSON.parse(row.track_ids) as string[]).filter(key => !key.startsWith('youtube:'))
   if (!local.length) return
   const localId = randomUUID()
-  db.prepare('INSERT INTO playlists(id,name,track_ids,revision,updated_at) VALUES(?,?,?,1,?)').run(localId, `${row.name} (local)`, JSON.stringify(local), Date.now())
+  db.prepare('INSERT INTO playlists(id,name,track_ids,revision,updated_at) VALUES(?,?,?,1,?)').run(localId, `${clampedName(row.name, 92)} (local)`, JSON.stringify(local), Date.now())
   db.prepare('INSERT INTO sync_local_playlists(id) VALUES(?)').run(localId)
 }
 
@@ -448,8 +459,8 @@ function conflictUUID(id: string, a: SyncStamp, b: SyncStamp) {
 }
 
 function conflictTitle(name: string, label: string) {
-  const suffix = ` (conflicto ${label.trim().slice(0, 40) || 'Android'})`
-  const base = name.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+  const suffix = ` (conflicto ${clampedName(label, 40) || 'Android'})`
+  const base = clampedName(name, 100 - suffix.length)
   return base ? base + suffix : suffix.trimStart()
 }
 
@@ -502,7 +513,7 @@ function resolveOperation(deviceId: string, label: string, op: SyncOperation): P
     const keepIncoming = deleting || (!!concurrent && !prior.deleted && wins(incoming!, concurrent))
     const loser: SyncPlaylist = keepIncoming ? current : normalized!
     const author = concurrent ? (keepIncoming ? concurrent.by : incoming!.by) : label
-    const name = deleting && !concurrent ? loser.name.slice(0, 75) + ' (conflicto Windows)' : conflictTitle(loser.name, author)
+    const name = deleting && !concurrent ? clampedName(loser.name, 75) + ' (conflicto Windows)' : conflictTitle(loser.name, author)
     if (!entityFor('playlist', conflictId)) {
       const existing = keepIncoming && deleting ? db.prepare('SELECT track_ids FROM playlists WHERE id=?').get(id) as { track_ids: string } | undefined : undefined
       putPlaylist(conflictId, { ...loser, name }, deviceId, stamp, existing ? JSON.parse(existing.track_ids) : undefined)
@@ -519,7 +530,11 @@ function resolveOperation(deviceId: string, label: string, op: SyncOperation): P
 
 function applyOperation(deviceId: string, op: SyncOperation): SyncAcknowledgement {
   const db = libraryConnection()
-  const fingerprint = hash(JSON.stringify(op))
+  // The order of a Swift dictionary may change between attempts. Preserve v1 fingerprints exactly.
+  const canonical = op.stamp ? {
+    ...op, stamp: { clock: Object.fromEntries(Object.entries(op.stamp.clock).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)), editedAt: op.stamp.editedAt, by: op.stamp.by },
+  } : op
+  const fingerprint = hash(JSON.stringify(canonical))
   const prior = db.prepare('SELECT fingerprint,acknowledgement FROM sync_operations WHERE device_id=? AND operation_id=?').get(deviceId, op.operationId) as { fingerprint: string; acknowledgement: string } | undefined
   if (prior) {
     if (prior.fingerprint !== fingerprint) throw new SyncError('Una operación repetida contiene datos diferentes.', 409)
