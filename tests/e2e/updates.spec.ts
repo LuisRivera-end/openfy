@@ -12,6 +12,8 @@ test('a waiting service worker waits for the other tab to save its form and relo
   await page.goto('/settings')
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  // This tab must have restored its own session before another one is written, or it would read that one.
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('volume',.75)
   const other = await page.context().newPage()
   await other.goto('/library')
   // Different playback settings prove that each tab restores its own session.
