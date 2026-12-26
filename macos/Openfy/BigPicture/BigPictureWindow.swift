@@ -48,6 +48,7 @@ final class PictureSession {
     private(set) var editing = false
     private(set) var closed = false
     var studioFailed = false
+    @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored weak var studio: SceneStudio.Coordinator?
     @ObservationIgnored var escape: () -> Void = {}
     @ObservationIgnored private var state = PictureVisibility()
@@ -157,6 +158,7 @@ final class PictureSession {
     @discardableResult
     func expire(at time: ContinuousClock.Instant, buttonsDown: Bool) -> Bool {
         guard state.hidesControls, !closed, !editing, !pointer.keyboard else { return true }
+        if window?.attachedSheet != nil { lastActivity = time; return false }
         if pointer.held {
             if buttonsDown { lastActivity = time; return false }
             pointer.press(false)
@@ -185,6 +187,7 @@ final class PictureSession {
         idle = nil
         studio?.stop()
         studio = nil
+        window = nil
         setCursor(false)
         resting = false
         pointer = PicturePointer()
@@ -214,7 +217,7 @@ final class BigPictureWindow {
         case .bigPictureClose: close()
         case .bigPictureScene(let id):
             guard SceneSelection.apply(id, to: services.services.preferencesDefaults) else { return false }
-            open()
+            self.open()
         default: return false
         }
         return true
@@ -222,6 +225,7 @@ final class BigPictureWindow {
 
     func open() {
         guard let services, !host.bringForward() else { return }
+        VideoStageOwner.shared.prepareMove(toFullScreen: true)
         let session = PictureSession()
         let content = playbackContent(services.services) {
             PictureRoot(mac: services, session: session, onClose: { [weak self] in self?.close() })
@@ -236,9 +240,13 @@ final class BigPictureWindow {
         services?.local.isBigPictureOpen = true
         host.present(title: "Big Picture", fullScreen: true, content: content,
                      handle: { session.handle($0) }) { [weak services] in
+            if services?.navigation.expanded == true {
+                VideoStageOwner.shared.prepareMove(toFullScreen: false)
+            }
             session.close()
             services?.local.isBigPictureOpen = false
         }
+        session.window = host.window
     }
 
     func close() { host.close() }
@@ -257,7 +265,7 @@ private struct PictureRoot: View {
     @AppStorage("openfy.interfaceAnimations") private var animations = true
 
     private var showsVideo: Bool {
-        mac.link.target == nil && video.isEnabled && video.stage != .song && mac.services.playback.current?.source == "youtube"
+        mac.link.target == nil && video.stage != .song && mac.services.playback.current?.source == "youtube"
     }
 
     private var palette: OpenfyColors {
@@ -269,7 +277,8 @@ private struct PictureRoot: View {
         let state = mac.intent.state
         let visible = phase == .active && !session.closed
         let visibility = PictureVisibility(visible: visible, playing: state.status == .playing,
-                                           video: showsVideo, voiceOver: voiceOver || ScreenshotFixtures.active)
+                                           video: showsVideo,
+                                           voiceOver: voiceOver || ScreenshotFixtures.active || state.track == nil)
         ZStack(alignment: .bottom) {
             palette.scrim.ignoresSafeArea()
             if visible {
@@ -277,8 +286,8 @@ private struct PictureRoot: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if state.track != nil {
                     BigPictureDock(visible: !session.resting && !session.editing, onClose: onClose)
-                        .allowsHitTesting(!session.resting && !session.editing)
-                        .accessibilityHidden(session.resting || session.editing)
+                        .allowsHitTesting(!session.editing)
+                        .accessibilityHidden(session.editing)
                 }
             }
         }
@@ -286,6 +295,7 @@ private struct PictureRoot: View {
         .environment(\.bigPictureResting, session.resting)
         .animation(reduced || !animations ? nil : .easeInOut(duration: Double(ImmersiveLayout.BigPicture.compactMs) / 1000),
                    value: session.resting)
+        .onChange(of: video.presentationID) { _, _ in session.menu(false); session.activity() }
         .onChange(of: style) { _, _ in session.menu(false); session.activity() }
         .onChange(of: visibility, initial: true) { _, next in session.update(next) }
         .onContinuousHover { hover in
@@ -294,18 +304,11 @@ private struct PictureRoot: View {
             else { session.left() }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("openfy.bigPicture")
+        .accessibilityIdentifier("openfy.bigPicture.window")
     }
 
     @ViewBuilder private var stage: some View {
-        if mac.intent.state.track == nil {
-            VStack {
-                Text("No hay ninguna canción en reproducción")
-                Button("Salir de Big Picture", action: onClose)
-            }
-        } else if showsVideo {
-            VideoStage(fills: true)
-        } else if KineticLyrics.bigPictureStyle(style) == .scenes {
+        if mac.intent.state.track != nil && !showsVideo && KineticLyrics.bigPictureStyle(style) == .scenes {
             ScenesHost()
         } else {
             BigPictureClassic(onClose: onClose)

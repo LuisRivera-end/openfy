@@ -166,6 +166,9 @@ enum RecapMovieExport {
         while let sample = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
             let timestamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            #if os(macOS)
+            guard chapters.indices.contains(index) else { throw Failure.missingAudio }
+            #endif
             let chapter = chapters[index]
             guard timestamp > chapter.start.seconds + 0.05 else { continue }
             guard timestamp < chapter.end.seconds - 0.05 else { throw Failure.silentAudio }
@@ -174,7 +177,12 @@ enum RecapMovieExport {
             guard length > 0, length.isMultiple(of: 2) else { continue }
             var values = [Int16](repeating: 0, count: length / 2)
             let status = values.withUnsafeMutableBytes { bytes in
+                #if os(macOS)
+                guard let address = bytes.baseAddress else { return OSStatus(-1) }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: address)
+                #else
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: bytes.baseAddress!)
+                #endif
             }
             if status == kCMBlockBufferNoErr && values.contains(where: { $0.magnitude > 16 }) {
                 index += 1

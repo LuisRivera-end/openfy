@@ -1,10 +1,11 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import Openfy
 
 @MainActor
 final class BigPictureWindowTests: XCTestCase {
-    func testFiftyClosuresReleaseWindowSessionContentAndDisplayActivity() {
+    func testFiftyClosuresReleaseWindowSessionContentAndDisplayActivity() async throws {
         let host = PlaybackWindowHost(show: false)
         let picture = BigPictureWindow(host: host)
         for cycle in 1...50 {
@@ -31,10 +32,33 @@ final class BigPictureWindowTests: XCTestCase {
                 XCTAssertTrue(session.closed)
                 XCTAssertFalse(session.holdingDisplay)
             }
+            // AppKit may drain a pending event on the next main run-loop turn.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+            while panel != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
             XCTAssertNil(panel, "window \(cycle)")
             XCTAssertNil(root, "content \(cycle)")
             XCTAssertNil(running, "session \(cycle)")
         }
+    }
+
+    func testTerminationDuringEntryRestoresCursorAndReleasesDisplayImmediately() {
+        let host = PlaybackWindowHost(show: false)
+        let picture = BigPictureWindow(host: host)
+        var hidden: [Bool] = []
+        let session = PictureSession(cursor: { hidden.append($0) })
+        picture.present(session, content: NSView(frame: .zero))
+        session.update(PictureVisibility(visible: true, playing: true))
+        session.moved(to: NSPoint(x: 40, y: 20))
+        session.expire(at: .now.advanced(by: .seconds(5)), buttonsDown: false)
+        host.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+        host.terminate(Notification(name: NSApplication.willTerminateNotification))
+        XCTAssertTrue(host.terminating)
+        XCTAssertTrue(session.closed)
+        XCTAssertFalse(session.holdingDisplay)
+        XCTAssertEqual(hidden, [true, false])
+        XCTAssertNil(host.window)
     }
 
     func testCloseDuringSpaceTransitionReleasesContentBeforeAppKitSettles() {
@@ -52,6 +76,26 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertNil(host.window)
     }
 
+    func testReopeningDuringExitFinishesOnlyTheOldPresentation() {
+        let host = PlaybackWindowHost(show: false)
+        let picture = BigPictureWindow(host: host)
+        let old = PictureSession(cursor: { _ in })
+        let next = PictureSession(cursor: { _ in })
+        picture.present(old, content: NSView(frame: .zero))
+        host.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification))
+        picture.close()
+        XCTAssertTrue(old.closed)
+        let oldPanel = host.window
+        picture.present(next, content: NSView(frame: .zero))
+        XCTAssertFalse(oldPanel === host.window)
+        XCTAssertTrue(picture.isOpen)
+        XCTAssertFalse(next.closed)
+        XCTAssertNil(oldPanel?.delegate)
+        XCTAssertNil(oldPanel?.contentView)
+        picture.close()
+        XCTAssertTrue(next.closed)
+    }
+
     func testEscapeDuringEntranceExitsThenClosesAndDoesNotDoubleToggle() {
         var transition = PresentationTransition()
         transition.phase = .entering
@@ -62,6 +106,42 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertEqual(transition.escape(), .close)
         transition.phase = .full
         XCTAssertEqual(transition.escape(), .leaveFullScreen)
+    }
+
+    func testDisconnectOnlyRelocatesIfTheOriginalDisplayWentAway() {
+        let main = NSNumber(value: 1)
+        let external = NSNumber(value: 2)
+        XCTAssertTrue(PlaybackWindowHost.lostDisplay(external, available: [main]))
+        XCTAssertFalse(PlaybackWindowHost.lostDisplay(external, available: [main, external]))
+        XCTAssertFalse(PlaybackWindowHost.lostDisplay(nil, available: []))
+    }
+
+    func testProcessLossStopsWebKitAndRequiresAnExplicitRetry() {
+        let session = PictureSession(cursor: { _ in })
+        var failures = 0
+        weak var released: SceneStudio.Coordinator?
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        autoreleasepool {
+            let stage = SceneStudio(session: session, onFailure: {
+                failures += 1
+                session.studioFailed = true
+            })
+            let coordinator = stage.makeCoordinator()
+            released = coordinator
+            session.studio = coordinator
+            web.configuration.userContentController.add(WeakScriptHandler(coordinator), name: "scenes")
+            coordinator.start(web)
+            coordinator.webViewWebContentProcessDidTerminate(web)
+            coordinator.webViewWebContentProcessDidTerminate(web)
+            XCTAssertTrue(session.studioFailed)
+            XCTAssertEqual(failures, 1)
+            XCTAssertNil(web.navigationDelegate)
+            XCTAssertNil(coordinator.web)
+            session.close()
+        }
+        XCTAssertNil(released)
     }
 
     func testFrameFitsAnotherScreenWithNegativeOrigin() {
@@ -139,6 +219,29 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertFalse(queue.sending)
     }
 
+    func testRemoteVariantRestoresEachEditedLook() throws {
+        let suite = "looks-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = SceneStudioContract.preferences
+        func read() throws -> [String: String] {
+            let source = try XCTUnwrap(defaults.string(forKey: key))
+            return try JSONDecoder().decode([String: String].self, from: Data(source.utf8))
+        }
+        defaults.set("{\"openfy-scenes-layout\":\"cinema\",\"openfy-scenes-hue-shift\":\"23\"}", forKey: key)
+        XCTAssertTrue(SceneSelection.apply("cosmic-eclipse", to: defaults))
+        var look = try read()
+        XCTAssertEqual(look["openfy-scenes-layout"], "poster")
+        XCTAssertEqual(look["openfy-scenes-typography"], "condensed")
+        look["openfy-scenes-context-line"] = "off"
+        defaults.set(String(decoding: try JSONEncoder().encode(look), as: UTF8.self), forKey: key)
+        XCTAssertTrue(SceneSelection.apply("aurora", to: defaults))
+        XCTAssertEqual(try read()["openfy-scenes-layout"], "cinema")
+        XCTAssertEqual(try read()["openfy-scenes-hue-shift"], "23")
+        XCTAssertTrue(SceneSelection.apply("cosmic-eclipse", to: defaults))
+        XCTAssertEqual(try read()["openfy-scenes-context-line"], "off")
+    }
+
     func testAllRemoteSelectionsUseTheEditorStore() throws {
         let suite = "picture-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -149,6 +252,7 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertEqual(fixture["scenes"] as? [String], SceneSelection.backgrounds)
         let navigation = try XCTUnwrap(fixture["navigation"] as? [String: Any])
         let variants = try XCTUnwrap(navigation["variants"] as? [String: [String]])
+        let presets = try XCTUnwrap(fixture["presets"] as? [[String: Any]])
         XCTAssertEqual(SceneSelection.variants.count, 22)
         let style = "openfy.bigPictureStyle"
         let key = SceneStudioContract.preferences
@@ -161,6 +265,10 @@ final class BigPictureWindowTests: XCTestCase {
                 let stored = try JSONDecoder().decode([String: String].self, from: Data(json.utf8))
                 XCTAssertEqual(stored["openfy-scenes-3d"], "on")
                 XCTAssertEqual(stored["openfy-scenes-variant"], id)
+                let preset = try XCTUnwrap(presets.first { ($0["id"] as? String) == id })
+                XCTAssertEqual(stored["openfy-scenes-layout"], preset["layout"] as? String)
+                XCTAssertEqual(stored["openfy-scenes-typography"], preset["type"] as? String)
+                XCTAssertEqual(stored["openfy-scenes-hud-style"], preset["hud"] as? String)
                 XCTAssertEqual(stored["openfy-big-picture-single-scene"], background)
                 XCTAssertEqual(defaults.string(forKey: style), "scenes")
             }

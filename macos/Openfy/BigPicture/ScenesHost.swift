@@ -49,6 +49,82 @@ enum SceneSelection {
         "binary-suns": "orbit", "space-station": "orbit", "silk-rose": "velvet", "cinema-noir": "velvet"
     ]
 
+    // Remote selection can arrive before a WebView exists. Mirror captureLook
+    // and restoreLook in app/stores/appearance.ts, including the two typed keys.
+    private static let fields = [
+        "colorMode", "colorPreset", "colorIntensity", "hueShift", "atmosphere", "layout",
+        "typography", "motionStyle", "motionSpeed", "hudStyle", "contextLine", "customPrimary", "customSecondary"
+    ]
+    private static let storage = [
+        "color-mode", "color-preset", "color-intensity", "hue-shift", "atmosphere", "layout",
+        "typography", "motion-style", "motion-speed", "hud-style", "context-line", "custom-primary", "custom-secondary"
+    ]
+
+    // SCENES_STUDIO_PRESETS, in the field order above. The two custom colors
+    // default to the editor's own palette when they have not been set.
+    private static let looks: [String: [String]] = [
+        "original": ["album", "obsidian-gold", "balanced", "0", "balanced", "editorial", "display", "fluid", "normal", "glass", "on"],
+        "cosmic-eclipse": ["preset", "obsidian-gold", "vivid", "0", "radiant", "poster", "condensed", "elastic", "normal", "glass", "on"],
+        "crystal-ocean": ["preset", "arctic-cyan", "balanced", "0", "balanced", "editorial", "display", "fluid", "calm", "glass", "on"],
+        "cinema-noir": ["preset", "crimson-velvet", "balanced", "0", "velvet", "cinema", "serif", "focus", "calm", "floating", "on"],
+        "liquid-neon": ["preset", "electric-neon", "vivid", "0", "radiant", "center", "mono", "kinetic", "energetic", "glass", "on"],
+        "silver-minimal": ["preset", "silver-noir", "subtle", "0", "velvet", "editorial", "serif", "focus", "calm", "minimal", "off"],
+        "polar-crown": ["preset", "emerald-mist", "vivid", "0", "radiant", "cinema", "serif", "fluid", "calm", "glass", "on"],
+        "sky-lanterns": ["preset", "obsidian-gold", "balanced", "-8", "balanced", "editorial", "display", "focus", "normal", "floating", "on"],
+        "dune-sea": ["preset", "obsidian-gold", "balanced", "3", "balanced", "poster", "condensed", "fluid", "calm", "minimal", "on"],
+        "ink-valley": ["preset", "emerald-mist", "balanced", "17", "balanced", "cinema", "serif", "focus", "calm", "floating", "on"],
+        "pulse-tunnel": ["preset", "electric-neon", "vivid", "0", "radiant", "center", "mono", "kinetic", "energetic", "minimal", "on"],
+        "tidal-map": ["preset", "arctic-cyan", "balanced", "-25", "balanced", "editorial", "display", "fluid", "calm", "glass", "on"],
+        "spiral-galaxy": ["preset", "electric-neon", "balanced", "16", "balanced", "editorial", "serif", "fluid", "normal", "glass", "on"],
+        "pulsar": ["preset", "arctic-cyan", "vivid", "19", "radiant", "poster", "condensed", "elastic", "energetic", "floating", "on"],
+        "rose-window": ["preset", "crimson-velvet", "vivid", "29", "radiant", "cinema", "serif", "focus", "calm", "minimal", "on"],
+        "glass-city": ["preset", "arctic-cyan", "balanced", "4", "balanced", "poster", "mono", "kinetic", "energetic", "glass", "on"],
+        "solar-highway": ["preset", "crimson-velvet", "vivid", "-20", "radiant", "editorial", "condensed", "kinetic", "energetic", "floating", "on"],
+        "midnight-beacon": ["preset", "arctic-cyan", "balanced", "20", "balanced", "cinema", "serif", "fluid", "calm", "minimal", "on"],
+        "jellyfish": ["preset", "electric-neon", "vivid", "-24", "radiant", "editorial", "display", "fluid", "calm", "glass", "on"],
+        "lotus-pond": ["preset", "crimson-velvet", "balanced", "18", "balanced", "cinema", "serif", "focus", "calm", "floating", "on"],
+        "binary-suns": ["preset", "obsidian-gold", "vivid", "-12", "radiant", "poster", "condensed", "elastic", "normal", "glass", "on"],
+        "space-station": ["preset", "silver-noir", "balanced", "0", "balanced", "editorial", "mono", "focus", "normal", "minimal", "on"],
+        "silk-rose": ["preset", "crimson-velvet", "balanced", "17", "balanced", "cinema", "serif", "fluid", "calm", "glass", "on"],
+    ]
+
+    private static func selectLook(_ name: String, values: inout [String: String]) {
+        let key = "openfy-scenes-variant"
+        let old = values[key].flatMap { looks[$0] == nil ? nil : $0 } ?? "original"
+        values[key] = name
+        guard name != old, let fallback = looks[name] else { return }
+        let prefix = "openfy-scenes-"
+        var current: [String: Any] = [:]
+        for (field, suffix) in zip(fields, storage) {
+            guard let value = values[prefix + suffix] else { continue }
+            switch field {
+            case "hueShift": current[field] = Int(value)
+            case "contextLine": current[field] = value != "off"
+            default: current[field] = value
+            }
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: current) {
+            values[prefix + "look-" + old] = String(decoding: data, as: UTF8.self)
+        }
+        let saved = values[prefix + "look-" + name].flatMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        }
+        let preset = Dictionary(uniqueKeysWithValues: zip(fields, fallback))
+        for (field, suffix) in zip(fields, storage) {
+            let value: String?
+            if let saved {
+                switch field {
+                case "hueShift": value = (saved[field] as? Int).map { String($0) }
+                case "contextLine": value = (saved[field] as? Bool) == false ? "off" : "on"
+                default: value = saved[field] as? String
+                }
+            } else {
+                value = preset[field]
+            }
+            values[prefix + suffix] = value
+        }
+    }
+
     static func apply(_ id: String, to defaults: UserDefaults) -> Bool {
         let styleKey = "openfy.bigPictureStyle"
         if let style = BigPictureStyle(rawValue: id) {
@@ -68,7 +144,7 @@ enum SceneSelection {
         values["openfy-big-picture-scene-mode"] = automatic ? "auto" : "single"
         values["openfy-big-picture-scene"] = automatic ? "auto" : background
         if !automatic { values["openfy-big-picture-single-scene"] = background }
-        values["openfy-scenes-variant"] = variants[id] == nil ? "original" : id
+        selectLook(variants[id] == nil ? "original" : id, values: &values)
         guard let data = try? JSONEncoder().encode(values), data.count <= 65536 else { return false }
         defaults.set(String(decoding: data, as: UTF8.self), forKey: key)
         defaults.set(BigPictureStyle.scenes.rawValue, forKey: styleKey)
@@ -98,7 +174,6 @@ struct ScenesHost: View {
     @Environment(PictureSession.self) private var session
     @EnvironmentObject private var lyrics: LyricsModel
     @Environment(\.bigPictureResting) private var resting
-    @AppStorage("openfy.bigPictureStyle") private var style = BigPictureStyle.classic.rawValue
     private let mac = MacServices.shared
 
     private var lines: [LyricsLine]? {
@@ -127,22 +202,12 @@ struct ScenesHost: View {
                     SceneCover(track: track, mac: mac)
                 }
             }
-            if !resting && !session.editing {
-                HStack {
-                    Button {
-                        style = BigPictureStyle.classic.rawValue
-                    } label: {
-                        Image(systemName: "sparkles").frame(width: 28, height: 28)
-                    }
-                    .accessibilityLabel("Cambiar estilo de Big Picture")
-                    .accessibilityValue("Escenas")
-                    .accessibilityIdentifier("openfy.bigPicture.style")
-                    if session.studioFailed {
-                        Button("Reintentar") { session.studioFailed = false }
-                            .controlSize(.large)
-                    }
-                }
-                .padding(20)
+            if session.studioFailed && !resting && !session.editing {
+                Button("Reintentar") { session.studioFailed = false }
+                    .controlSize(.large)
+                    .accessibilityLabel("Reintentar el estudio de escenas")
+                    .padding(.leading, 24)
+                    .padding(.top, 76)
             }
         }
         .onDisappear { session.menu(false) }
@@ -242,7 +307,7 @@ private struct NativeScenes: View {
                         SceneInfo(track: track, mac: mac)
                         Spacer()
                     }
-                    .padding(.top, 18)
+                    .padding(.top, resting ? 18 : 76)
                 }
             }
             .onChange(of: position, initial: true) { _, value in runtime.syncAnchor(position: value, isPlaying: playing) }

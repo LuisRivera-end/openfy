@@ -82,6 +82,18 @@ struct SceneStudio: PlatformViewRepresentable {
         web.accessibilityIdentifier = settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics"
         #endif
         #if os(macOS)
+        if session != nil {
+            // The desktop dock already provides the scene chooser and style switch.
+            let source = """
+            const style = document.createElement('style');
+            style.textContent = '#app .native-stage:not(.editing-scenes) .native-picker {display:none} ' +
+              '#app .native-stage:not(.is-idle) .native-hud {top:72px}';
+            document.head.append(style);
+            """
+            web.configuration.userContentController.addUserScript(WKUserScript(
+                source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
+            ))
+        }
         session?.studio = context.coordinator
         #endif
         context.coordinator.start(web)
@@ -98,9 +110,13 @@ struct SceneStudio: PlatformViewRepresentable {
 
     static func dismantlePlatformView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
+        #if os(macOS)
+        web.configuration.userContentController.removeAllUserScripts()
+        #else
         web.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
         web.navigationDelegate = nil
         web.stopLoading()
+        #endif
     }
 
     @MainActor
@@ -136,12 +152,12 @@ struct SceneStudio: PlatformViewRepresentable {
         // The bundled store reads setup once per document. Recreate only the
         // other window's document, never the editor that is writing a slider.
         func preferencesChanged() {
-            guard loaded, !failed, let applied, applied != host.preferences else { return }
+            guard loaded, !failed, applied != nil, applied != host.preferences else { return }
             refresh?.cancel()
             refresh = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(180))
-                guard !Task.isCancelled, let self, let web, !failed,
-                      applied != host.preferences else { return }
+                guard !Task.isCancelled, let self, let web = self.web, !self.failed,
+                      self.applied != self.host.preferences else { return }
                 stop()
                 presented = false
                 menu = false
@@ -174,7 +190,13 @@ struct SceneStudio: PlatformViewRepresentable {
             web.navigationDelegate = self
             guard let index = SceneStudioContract.index(),
                   var address = URLComponents(url: index, resolvingAgainstBaseURL: false) else {
+                #if os(macOS)
+                timeout = Task { @MainActor [weak self] in
+                    if !Task.isCancelled { self?.fail() }
+                }
+                #else
                 Task { @MainActor [weak self] in self?.fail() }
+                #endif
                 return
             }
             address.fragment = (host.settings ? "settings" : "stage") + SceneStudioContract.suffix
@@ -189,17 +211,17 @@ struct SceneStudio: PlatformViewRepresentable {
 
         func stop() {
             #if os(macOS)
-            guard let view = web else { return }
+            let view = web
             revision &+= 1
             refresh?.cancel()
             refresh = nil
             outbox = SceneOutbox()
             analyze(false)
-            view.navigationDelegate = nil
-            view.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
-            view.stopLoading()
+            view?.navigationDelegate = nil
+            view?.configuration.userContentController.removeScriptMessageHandler(forName: "scenes")
+            view?.stopLoading()
             if loaded && !failed {
-                view.evaluateJavaScript("window.receiveScene?.({type:'dispose'})", completionHandler: nil)
+                view?.evaluateJavaScript("window.receiveScene?.({type:'dispose'})", completionHandler: nil)
             }
             #endif
             loaded = false
@@ -239,8 +261,20 @@ struct SceneStudio: PlatformViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            #if os(macOS)
+            // A preference reload can cancel the previous document's navigation.
+            guard (error as? URLError)?.code != .cancelled else { return }
+            #endif
+            fail()
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            #if os(macOS)
+            // A preference reload can cancel the previous document's navigation.
+            guard (error as? URLError)?.code != .cancelled else { return }
+            #endif
+            fail()
+        }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !failed, message.frameInfo.isMainFrame, message.webView === web,

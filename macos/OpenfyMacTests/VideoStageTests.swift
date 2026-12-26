@@ -47,9 +47,22 @@ final class VideoStageTests: XCTestCase {
             XCTAssertTrue(expanded.picture === first?.layer)
             XCTAssertNil(picture.picture)
         }
+        // Spaces can order out the old surface before exposing the new one.
+        for destination in [true, false] {
+            let sourceView = destination ? expanded : picture
+            let targetView = destination ? picture : expanded
+            owner.prepareMove(toFullScreen: destination)
+            owner.detach(sourceView)
+            XCTAssertNil(sourceView.picture)
+            XCTAssertNil(first?.layer.superlayer)
+            await Task.yield()
+            owner.attach(targetView, fills: destination, request: request, video: video, playback: playback)
+            XCTAssertTrue(first === owner.renderer)
+            XCTAssertTrue(targetView.picture === first?.layer)
+        }
         owner.detach(expanded)
         XCTAssertNil(expanded.picture)
-        for _ in 0..<20 where owner.renderer != nil { await Task.yield() }
+        await owner.waitForRetirement()
         XCTAssertNil(owner.renderer)
         XCTAssertNil(first)
     }

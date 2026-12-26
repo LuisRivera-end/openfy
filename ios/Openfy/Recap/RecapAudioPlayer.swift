@@ -164,6 +164,9 @@ final class RecapAudioPlayer {
     #if os(macOS)
     private var switchingTrack = false
 
+    // Do not restart the main transport while the app is shutting down.
+    func prepareForTermination() { mainPause = nil }
+
     func syncOutputVolume() {
         player?.volume = (muted || isHoldPaused) ? 0 : currentGain * (mainPlayback?.outputVolume ?? 1)
     }

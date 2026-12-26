@@ -66,11 +66,22 @@ final class RecapExporter: NSObject, NSSharingServicePickerDelegate, NSSharingSe
     private var panel: NSSavePanel?
     private var picker: NSSharingServicePicker?
     private var service: NSSharingService?
-    private var choice: NSAlert?
+    private var destination = RecapWindowLayout.Destination.save
 
     init(controller: RecapWebController, window: NSWindow) {
         self.controller = controller
         self.window = window
+    }
+
+    func select(_ next: RecapWindowLayout.Destination) {
+        guard window != nil else { return }
+        if next == .cancel {
+            destination = .save
+            discard()
+            controller.soundtrack.reset()
+        } else {
+            destination = next
+        }
     }
 
     func receive(_ id: String, name: String, offset: Int, last: Bool, encoded: String, legacy: Bool = false) {
@@ -99,30 +110,10 @@ final class RecapExporter: NSObject, NSSharingServicePickerDelegate, NSSharingSe
                     try await RecapMovieExport.addSoundtrack(to: file, clips: clips)
                 }
                 guard !Task.isCancelled, self?.transfer === writer else { return }
-                self?.choose(file)
+                if self?.destination == .share { self?.share(file) } else { self?.save(file) }
             } catch {
                 guard !Task.isCancelled, self?.transfer === writer else { return }
                 self?.finish(failure)
-            }
-        }
-    }
-
-    private func choose(_ file: URL) {
-        guard let window else { finish("cancelled"); return }
-        let alert = NSAlert()
-        choice = alert
-        alert.messageText = String(localized: "Tu Recap está listo")
-        alert.informativeText = file.lastPathComponent
-        alert.addButton(withTitle: String(localized: "Guardar como…"))
-        alert.addButton(withTitle: String(localized: "Compartir…"))
-        alert.addButton(withTitle: String(localized: "Cancelar"))
-        alert.beginSheetModal(for: window) { [weak self, weak alert] response in
-            guard let self, let alert, self.choice === alert else { return }
-            self.choice = nil
-            switch response {
-            case .alertFirstButtonReturn: self.save(file)
-            case .alertSecondButtonReturn: self.share(file)
-            default: self.finish("cancelled")
             }
         }
     }
@@ -188,7 +179,8 @@ final class RecapExporter: NSObject, NSSharingServicePickerDelegate, NSSharingSe
 
     private func discard() {
         request = nil
-        work?.cancel()
+        let pending = work
+        pending?.cancel()
         work = nil
         picker?.delegate = nil
         picker = nil
@@ -197,10 +189,14 @@ final class RecapExporter: NSObject, NSSharingServicePickerDelegate, NSSharingSe
         let save = panel
         panel = nil
         save?.cancel(nil)
-        let sheet = choice?.window
-        choice = nil
-        if let sheet, let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: .cancel) }
-        if let transfer { Task { await transfer.close() } }
+        // A mux may still be unwinding its AVFoundation exports. Wait for it
+        // before removing the directory so an abandoned job cannot recreate it.
+        if let transfer {
+            Task {
+                await pending?.value
+                await transfer.close()
+            }
+        }
         transfer = nil
     }
 

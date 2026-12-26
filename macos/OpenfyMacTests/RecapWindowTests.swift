@@ -1,10 +1,11 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import Openfy
 
 @MainActor
 final class RecapWindowTests: XCTestCase {
-    func testFiftyPresentationsReleaseTheBridgeContentAndWindow() {
+    func testFiftyPresentationsReleaseTheBridgeContentAndWindow() async throws {
         let host = PlaybackWindowHost(show: false)
         let recap = RecapWindow(host: host)
         for cycle in 1...50 {
@@ -28,11 +29,44 @@ final class RecapWindowTests: XCTestCase {
                 recap.close()
                 XCTAssertTrue(story.closed)
             }
+            let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+            while panel != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
             XCTAssertNil(panel, "window \(cycle)")
             XCTAssertNil(root, "content \(cycle)")
             XCTAssertNil(session, "session \(cycle)")
             XCTAssertNil(bridge, "controller \(cycle)")
         }
+    }
+
+    func testClosingDetachesRealWebKitHandlersAndCancelsStartup() {
+        let controller = RecapWebController()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: config)
+        weak var released: RecapWebView.Coordinator?
+        autoreleasepool {
+            let coordinator = RecapWebView.Coordinator(controller: controller, onMessage: { _ in
+                XCTFail("Unexpected message")
+            }, onFailure: { _ in XCTFail("Unexpected navigation") })
+            released = coordinator
+            let messages = web.configuration.userContentController
+            messages.add(WeakScriptHandler(coordinator), name: RecapBridgeConstants.messageHandlerName)
+            messages.add(WeakScriptHandler(coordinator), contentWorld: RecapWindowLayout.world,
+                         name: RecapWindowLayout.handler)
+            web.navigationDelegate = coordinator
+            controller.bind(coordinator, to: web)
+            let task = Task { @MainActor in try? await Task.sleep(for: .seconds(5)); return () }
+            coordinator.startup = task
+            controller.close()
+            controller.close()
+            XCTAssertTrue(task.isCancelled)
+            XCTAssertTrue(coordinator.stopped)
+            XCTAssertNil(coordinator.startup)
+            XCTAssertNil(web.navigationDelegate)
+        }
+        XCTAssertNil(released)
     }
 
     func testCommandsAndBackgroundPause() {

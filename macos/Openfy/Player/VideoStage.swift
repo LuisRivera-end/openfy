@@ -20,15 +20,31 @@ final class VideoStageOwner: NSObject {
     private var request: Request?
     private var run: Task<Void, Never>?
     private var retirement: Task<Void, Never>?
+    private var transfer: (fills: Bool, until: ContinuousClock.Instant)?
     private(set) var renderer: MusicVideoRenderer?
+
+    // AppKit can uncover the destination several run-loop turns after it
+    // removes the source. Allow only an explicit Space transfer this grace.
+    func prepareMove(toFullScreen fills: Bool) {
+        transfer = nil
+        guard renderer != nil, (fills ? full : expanded) == nil else { return }
+        transfer = (fills, .now.advanced(by: .seconds(2)))
+    }
 
     func attach(_ view: VideoSurfaceView, fills: Bool, request next: Request,
                 video: MusicVideoPlayer, playback: PlaybackController) {
         retirement?.cancel()
         retirement = nil
+        if transfer?.fills == fills || next != request { transfer = nil }
         if expanded === view { expanded = nil }
         if full === view { full = nil }
-        if fills { full = view } else { expanded = view }
+        if fills {
+            full?.unbind()
+            full = view
+        } else {
+            expanded?.unbind()
+            expanded = view
+        }
         if renderer == nil {
             NotificationCenter.default.addObserver(self, selector: #selector(terminate),
                                                    name: NSApplication.willTerminateNotification, object: nil)
@@ -49,11 +65,11 @@ final class VideoStageOwner: NSObject {
     private func mount(_ layer: AVPlayerLayer) {
         let destination = full ?? expanded
         if destination?.picture === layer, layer.superlayer === destination?.layer { return }
-        expanded?.picture = nil
-        full?.picture = nil
+        expanded?.unbind()
+        full?.unbind()
         layer.removeFromSuperlayer()
-        destination?.picture = layer
-        destination?.layer?.addSublayer(layer)
+        destination?.layer?.insertSublayer(layer, at: 0)
+        if let renderer { destination?.bind(renderer) }
         destination?.needsLayout = true
     }
 
@@ -61,18 +77,25 @@ final class VideoStageOwner: NSObject {
         guard expanded === view || full === view else { return }
         if expanded === view { expanded = nil }
         if full === view { full = nil }
-        view.picture = nil
+        view.unbind()
         guard let renderer else { return }
         mount(renderer.layer)
         guard full == nil, expanded == nil else { return }
         // SwiftUI may dismantle the old surface before installing its replacement
         // in the same transaction. The layer is already off screen.
+        let deadline = transfer?.until
         retirement = Task { @MainActor [weak self] in
-            await Task.yield()
+            if let deadline {
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            } else {
+                await Task.yield()
+            }
             guard !Task.isCancelled, let self, self.full == nil, self.expanded == nil else { return }
             self.stop()
         }
     }
+
+    func waitForRetirement() async { await retirement?.value }
 
     @objc private func terminate(_ notification: Notification) { stop() }
 
@@ -83,8 +106,9 @@ final class VideoStageOwner: NSObject {
         run?.cancel()
         run = nil
         request = nil
-        expanded?.picture = nil
-        full?.picture = nil
+        transfer = nil
+        expanded?.unbind()
+        full?.unbind()
         expanded = nil
         full = nil
         renderer?.layer.removeFromSuperlayer()
@@ -94,11 +118,37 @@ final class VideoStageOwner: NSObject {
 }
 
 final class VideoSurfaceView: NSView {
-    weak var picture: AVPlayerLayer?
+    private(set) weak var picture: AVPlayerLayer?
+    private var observation: AnyCancellable?
+    private let spinner = NSProgressIndicator(frame: .zero)
+
+    func bind(_ renderer: MusicVideoRenderer) {
+        unbind()
+        picture = renderer.layer
+        spinner.style = .spinning
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityLabel(String(localized: "Cargando vídeo"))
+        spinner.sizeToFit()
+        addSubview(spinner)
+        observation = renderer.$state.removeDuplicates().sink { [weak self] state in
+            guard let self else { return }
+            if state == .displaying { self.spinner.stopAnimation(nil) }
+            else { self.spinner.startAnimation(nil) }
+        }
+    }
+
+    func unbind() {
+        observation?.cancel()
+        observation = nil
+        spinner.stopAnimation(nil)
+        spinner.removeFromSuperview()
+        picture = nil
+    }
 
     override func layout() {
         super.layout()
         guard let picture, picture.superlayer === layer else { return }
+        spinner.setFrameOrigin(NSPoint(x: bounds.midX - spinner.frame.width / 2, y: bounds.midY - spinner.frame.height / 2))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.frame = bounds
@@ -127,109 +177,51 @@ private struct VideoSurface: NSViewRepresentable {
     }
 }
 
+/// C2a supplies notices, retry, captions and transport over this surface.
 struct VideoStage: View {
-    var fills = false
-    @Environment(PictureSession.self) private var presentation: PictureSession?
+    private let fills: Bool
     @EnvironmentObject private var video: MusicVideoPlayer
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var phase
-    @Environment(\.bigPictureResting) private var resting
     @Environment(\.openfyColors) private var colors
-    private let mac = MacServices.shared
+
+    init(fills: Bool = false) { self.fills = fills }
 
     static func draws(active: Bool, enabled: Bool, local: Bool) -> Bool { active && enabled && local }
 
     var body: some View {
         ZStack {
             colors.scrim
-            if Self.draws(active: phase == .active, enabled: video.isEnabled, local: mac.link.target == nil) {
-                switch video.access {
-                case .checking: loading
-                case .constrained: notice("Vídeo desactivado en el modo de datos reducidos.")
-                case .offline: notice("Se necesita conexión para ver el vídeo.")
-                case .consent:
-                    notice("¿Permitir el uso de datos móviles para los vídeos?", action: "Permitir") {
-                        video.authorizeCellular()
-                    }
-                case .stream(let cellular): stream(cellular: cellular)
+            if Self.draws(active: phase == .active, enabled: video.isEnabled, local: MacServices.shared.link.target == nil),
+               case .stream(let cellular) = video.access, video.stage != .failed {
+                if let id = video.clipID, playback.audibleTrack?.videoId == id {
+                    let request = VideoStageOwner.Request(id: id, cellular: cellular, presentation: video.presentationID)
+                    VideoSurface(request: request, fills: fills, video: video, playback: playback)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Vídeo de \(playback.current?.title ?? "")")
+                        .accessibilityIdentifier("openfy.video.playing")
+                    VideoSynchronization()
+                } else {
+                    ProgressView().tint(colors.overlay).accessibilityLabel("Cargando vídeo")
                 }
             }
         }
         .clipped()
     }
-
-    @ViewBuilder private func stream(cellular: Bool) -> some View {
-        if video.stage == .failed {
-            notice("No se pudo cargar el vídeo.", action: "Reintentar") { video.retry() }
-        } else if let id = video.clipID, playback.audibleTrack?.videoId == id {
-            let request = VideoStageOwner.Request(id: id, cellular: cellular, presentation: video.presentationID)
-            VideoSurface(request: request, fills: presentation != nil, video: video, playback: playback)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Vídeo de \(playback.current?.title ?? "")")
-                .accessibilityIdentifier("openfy.video.playing")
-            VideoOverlay(inset: fills ? (resting ? 24 : 134) : 12, captions: video.captionsEnabled)
-        } else {
-            loading
-        }
-    }
-
-    private var loading: some View {
-        ProgressView().tint(colors.overlay).accessibilityLabel("Cargando vídeo")
-    }
-
-    private func notice(_ message: LocalizedStringKey, action: LocalizedStringKey? = nil,
-                        perform: @escaping () -> Void = {}) -> some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Text(message).multilineTextAlignment(.center).foregroundStyle(colors.overlay)
-            if let action { Button(action, action: perform) }
-            Button("Volver a canción") { mac.intent.perform(.video(false)) }
-        }
-        .controlSize(.large)
-        .padding()
-    }
 }
 
-private struct VideoOverlay: View {
-    let inset: CGFloat
-    let captions: Bool
+private struct VideoSynchronization: View {
     @EnvironmentObject private var playback: PlaybackController
-    @EnvironmentObject private var lyrics: LyricsModel
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @State private var displaying = false
 
     var body: some View {
-        ZStack {
-            if !displaying {
-                ProgressView().tint(colors.overlay).accessibilityLabel("Cargando vídeo")
-            } else if captions, case .loaded(let result) = lyrics.state, result.status == .synced,
-                      let index = activeLyricsLine(lines: result.lines, time: playback.songPosition),
-                      result.lines.indices.contains(index), !result.lines[index].text.isEmpty {
-                Text(result.lines[index].text)
-                    .openfyFont(.titleSmall)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(colors.overlay)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(colors.scrim.opacity(opaque ? 1 : 0.78),
-                                in: RoundedRectangle(cornerRadius: colors.radii.control))
-                    .padding(.horizontal, 16).padding(.bottom, inset)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: playback.position) { old, next in
+                if playback.status == .paused || abs(next - old) > 1 {
+                    VideoStageOwner.shared.renderer?.synchronize(playback)
+                }
             }
-        }
-        .allowsHitTesting(false)
-        .task(id: playback.audibleTrack?.videoId) {
-            await Task.yield()
-            guard !Task.isCancelled, let renderer = VideoStageOwner.shared.renderer else { return }
-            for await state in renderer.$state.values {
-                guard !Task.isCancelled else { return }
-                displaying = state == .displaying
-            }
-        }
-        .onChange(of: playback.position) { old, next in
-            if playback.status == .paused || abs(next - old) > 1 {
-                VideoStageOwner.shared.renderer?.synchronize(playback)
-            }
-        }
-        .onChange(of: playback.status) { _, _ in VideoStageOwner.shared.renderer?.synchronize(playback) }
+            .onChange(of: playback.status) { _, _ in VideoStageOwner.shared.renderer?.synchronize(playback) }
     }
 }

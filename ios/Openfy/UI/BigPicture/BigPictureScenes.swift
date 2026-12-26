@@ -109,7 +109,11 @@ enum ScenesPaletteEngine {
             vignette = tint
         }
 
+        #if os(macOS)
+        var accent = (cover.map { oklchChroma($0) } ?? 0) >= 0.08 ? vignette : video.accent
+        #else
         var accent = (cover != nil && oklchChroma(cover!) >= 0.08) ? vignette : video.accent
+        #endif
         // Lift until bright enough to read over the scene and back dark box ink with > 13:1 contrast (>= 7:1 required).
         var guardCount = 0
         while (relativeLuminance(accent) + 0.05) / (boxInkLuminance + 0.05) < 13.0 && guardCount < 64 {

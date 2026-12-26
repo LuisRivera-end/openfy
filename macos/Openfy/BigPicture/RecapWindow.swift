@@ -33,11 +33,14 @@ final class RecapWindow {
                   let command = RecapPresentation.command(event.keyCode) else { return false }
             if command == .close && (host.inFullScreen || !session.ready) {
                 if !event.isARepeat { host.escape() }
+            } else if session.controller.handlesKeys(in: host.window) {
+                // The shared director handles the slider, dialog, Tab order and shortcuts.
+                return false
             } else if session.ready && !event.isARepeat {
                 session.controller.sendCommand(command)
             }
             return true
-        }, cleanup: { session.close() })
+        }, cleanup: { [weak host] in session.close(terminating: host?.terminating == true) })
         if let window = host.window { session.attach(window) }
     }
 
@@ -54,6 +57,7 @@ final class RecapPresentation {
     private(set) var slide = 0
     private(set) var total = 1
     @ObservationIgnored private var paused = false
+    @ObservationIgnored private var heldByWindow = false
     @ObservationIgnored private var exporter: RecapExporter?
     @ObservationIgnored private var audio: RecapAudioPlayer?
     @ObservationIgnored private var seenDefaults: UserDefaults?
@@ -75,7 +79,9 @@ final class RecapPresentation {
     }
 
     func attach(_ window: NSWindow) {
-        exporter = RecapExporter(controller: controller, window: window)
+        let exporter = RecapExporter(controller: controller, window: window)
+        self.exporter = exporter
+        controller.onDestination = { [weak exporter] in exporter?.select($0) }
     }
 
     private nonisolated static func history(_ database: LibraryDatabase) throws -> RecapRepository.History {
@@ -99,7 +105,7 @@ final class RecapPresentation {
             let result = try await Self.read(id, database: services.database)
             guard !Task.isCancelled, !closed else { return }
             guard let result else {
-                failure = String(localized: "Todavía no hay un resumen disponible para este período.")
+                failure = "Todavía no hay un resumen disponible para este período."
                 return
             }
             let defaults = services.preferencesDefaults
@@ -130,9 +136,13 @@ final class RecapPresentation {
     }
 
     private func portrait(id: String?, name: String, catalog: Catalog) async -> String? {
-        if let id, let photo = try? await catalog.artist(id).artwork { return photo }
-        guard !Task.isCancelled, let results = try? await catalog.searchArtists(name) else { return nil }
-        let match = results.artists.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        if let id {
+            let profile = try? await catalog.artist(id)
+            if let artwork = profile?.artwork { return artwork }
+        }
+        guard !Task.isCancelled else { return nil }
+        let results = try? await catalog.searchArtists(name)
+        let match = results?.artists.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame })
         return match?.artwork
     }
 
@@ -161,6 +171,11 @@ final class RecapPresentation {
 
     func mainPlaybackChanged(_ playing: Bool) { audio?.onMainPlayerStateChanged(playing) }
     func volumeChanged() { audio?.syncOutputVolume() }
+    func visibilityChanged(_ visible: Bool) {
+        heldByWindow = !visible
+        if !visible { hold() }
+    }
+
     func hold() { audio?.pause() }
 
     func receive(_ message: RecapPlayerToHostMessage, services: AppServices,
@@ -183,17 +198,17 @@ final class RecapPresentation {
         case let .slideChanged(index, count, id, key, dwell, announcement, cue, position):
             total = max(1, count)
             slide = min(total - 1, max(0, index))
-            if voiceOver && !announcement.isEmpty { PlatformFeedback.announce(announcement) }
+            if voiceOver && !heldByWindow && !announcement.isEmpty { PlatformFeedback.announce(announcement) }
             if id == "summary" || slide == total - 1 { markSeen() }
             let track = key.flatMap { allowed($0) ? $0 : nil }
             audio?.play(trackKey: track, song: track.flatMap { song($0, in: services.library) },
                         durationSeconds: dwell > 0 ? dwell / 1000 : nil, cue: cue, positionMs: position)
-            if held || paused { hold() }
+            if held || paused || heldByWindow { hold() }
         case .seen(let id):
             if id == summary.periodId { markSeen() }
         case .playbackPaused(let next):
             paused = next
-            if next || held { hold() } else { audio?.resume() }
+            if next || held || heldByWindow { hold() } else { audio?.resume() }
         case .toggleMute:
             let muted = !defaults.bool(forKey: RecapSeenStore.mutedStorageKey)
             defaults.set(muted, forKey: RecapSeenStore.mutedStorageKey)
@@ -223,7 +238,7 @@ final class RecapPresentation {
 
     func fail(_ message: String) {
         guard !closed, failure == nil else { return }
-        failure = NSLocalizedString(message, comment: "")
+        failure = message
         releasePlayer()
     }
 
@@ -236,8 +251,9 @@ final class RecapPresentation {
         audio = nil
     }
 
-    func close() {
+    func close(terminating: Bool = false) {
         guard !closed else { return }
+        if terminating { audio?.prepareForTermination() }
         if ready { markSeen() }
         closed = true
         dismiss = {}
@@ -264,7 +280,7 @@ private struct RecapRoot: View {
             colors.scrim.ignoresSafeArea()
             if let failure = session.failure {
                 VStack {
-                    Text(verbatim: failure)
+                    Text(LocalizedStringKey(failure))
                     Button("Cerrar", action: session.dismiss)
                 }.foregroundStyle(colors.overlay)
             } else if session.summary != nil {
@@ -278,6 +294,7 @@ private struct RecapRoot: View {
         }
         .task { await session.load(periodId, services: services) }
         .task(id: session.ready) { await session.enrich(catalog: services.musicVideo.catalog) }
+        .onChange(of: phase, initial: true) { _, next in session.visibilityChanged(next == .active) }
         .onChange(of: held) { _, paused in if paused { session.hold() } }
         .onChange(of: playback.isPlaying) { _, playing in session.mainPlaybackChanged(playing) }
         .onChange(of: playback.outputVolume) { _, _ in session.volumeChanged() }
@@ -292,6 +309,9 @@ private struct RecapRoot: View {
                      exportAudio: { key, cue, ms in
             try await session.clip(key: key, cue: cue, ms: ms, library: services.library)
         }, onMessage: { message in
+            if case .ready = message {
+                session.controller.configureWindow(locale: locale, radii: colors.radii)
+            }
             session.receive(message, services: services, held: held, reduced: reduced || !animations || ScreenshotFixtures.active,
                             locale: locale.language.languageCode?.identifier == "en" ? .enUS : .esMX, voiceOver: voiceOver)
         }, onFailure: { session.fail($0) })

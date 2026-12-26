@@ -42,6 +42,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     private var screenID: NSNumber?
     private var relocate = false
     private var closing = false
+    private(set) var terminating = false
     private var deadline: Task<Void, Never>?
     private var cleanup: (() -> Void)?
     private let show: Bool
@@ -64,6 +65,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     func present(title: String, fullScreen: Bool, content: NSView,
                  handle: @escaping (NSEvent) -> Bool, cleanup: @escaping () -> Void) {
         guard !bringForward() else { return }
+        terminating = false
         let target = NSApplication.shared.keyWindow?.screen ?? NSApplication.shared.mainWindow?.screen ?? NSScreen.main
         let frame = Self.frame(on: target?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1180, height: 760))
         let panel = PlaybackWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -80,7 +82,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         panel.handle = handle
         self.cleanup = cleanup
         window = panel
-        screenID = target.flatMap(Self.identifier)
+        screenID = target.flatMap { Self.identifier($0) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(terminate), name: NSApplication.willTerminateNotification, object: nil)
         center.addObserver(self, selector: #selector(screensChanged),
@@ -99,6 +101,11 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
                       width: size.width, height: size.height)
     }
 
+    static func lostDisplay(_ id: NSNumber?, available: [NSNumber]) -> Bool {
+        guard let id else { return false }
+        return !available.contains(id)
+    }
+
     private static func identifier(_ screen: NSScreen) -> NSNumber? {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
     }
@@ -111,7 +118,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     @objc private func screensChanged(_ notification: Notification) {
         guard !closing else { return }
         if relocate { moveIfNeeded(); return }
-        guard let screenID, !NSScreen.screens.contains(where: { Self.identifier($0) == screenID }) else { return }
+        guard Self.lostDisplay(screenID, available: NSScreen.screens.compactMap({ Self.identifier($0) })) else { return }
         relocate = true
         moveIfNeeded()
     }
@@ -184,6 +191,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         let stop = cleanup
         cleanup = nil
         stop?()
+        if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
         window?.contentView = nil
     }
 
@@ -202,7 +210,8 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func terminate(_ notification: Notification) {
+    @objc func terminate(_ notification: Notification) {
+        terminating = true
         releaseContent()
         finishClose()
     }

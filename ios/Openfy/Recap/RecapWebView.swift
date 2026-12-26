@@ -19,13 +19,29 @@ final class RecapWebController: ObservableObject {
 
     #if os(macOS)
     private weak var coordinator: RecapWebView.Coordinator?
-    fileprivate func bind(_ next: RecapWebView.Coordinator) { coordinator = next }
+    var onDestination: ((RecapWindowLayout.Destination) -> Void)?
+
+    func configureWindow(locale: Locale, radii: ThemeRadii) {
+        guard let webView else { return }
+        RecapWindowLayout.install(in: webView, locale: locale, radii: radii)
+    }
+
+    func handlesKeys(in window: NSWindow?) -> Bool {
+        guard let webView, let responder = window?.firstResponder as? NSView else { return false }
+        return responder === webView || responder.isDescendant(of: webView)
+    }
+
+    func bind(_ next: RecapWebView.Coordinator, to view: WKWebView) {
+        coordinator = next
+        attach(view)
+    }
 
     func close() {
         if let webView, let coordinator {
             RecapWebView.dismantlePlatformView(webView, coordinator: coordinator)
         }
         coordinator = nil
+        onDestination = nil
     }
     #endif
 
@@ -146,7 +162,7 @@ struct RecapWebView: PlatformViewRepresentable {
         let configuration = WKWebViewConfiguration()
         #if os(macOS)
         configuration.websiteDataStore = .nonPersistent()
-        controller.bind(coordinator)
+        userContentController.add(weakHandler, contentWorld: RecapWindowLayout.world, name: RecapWindowLayout.handler)
         #endif
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
@@ -183,7 +199,11 @@ struct RecapWebView: PlatformViewRepresentable {
         coordinator.lastSafeAreaInsets = safeAreaInsets
         coordinator.lastPaused = isPaused
         coordinator.lastCheckMode = checkMode
+        #if os(macOS)
+        controller.bind(coordinator, to: webView)
+        #else
         controller.attach(webView)
+        #endif
         coordinator.loadPlayer(in: webView)
         return webView
     }
@@ -224,11 +244,17 @@ struct RecapWebView: PlatformViewRepresentable {
         #if os(macOS)
         guard !coordinator.stopped else { return }
         coordinator.stopped = true
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: RecapWindowLayout.handler, contentWorld: RecapWindowLayout.world
+        )
         coordinator.onMessage = { _ in }
         coordinator.onFailure = { _ in }
         webView.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))", completionHandler: nil)
         #endif
         coordinator.startup?.cancel()
+        #if os(macOS)
+        coordinator.startup = nil
+        #endif
         coordinator.schemeHandler?.close()
         coordinator.schemeHandler = nil
         webView.stopLoading()
@@ -284,17 +310,42 @@ struct RecapWebView: PlatformViewRepresentable {
         ) {
             #if os(macOS)
             guard !stopped, message.frameInfo.isMainFrame, let web = message.webView,
-                  web.navigationDelegate === self, web.url == RecapBridgeConstants.entryURL,
-                  message.name == RecapBridgeConstants.messageHandlerName else { return }
-            // Do not reserialize the entire file chunk on the UI thread.
-            if let body = message.body as? [String: Any], body["type"] as? String == "shareChunk" {
-                guard body["protocol"] as? Int == 1, let id = body["requestId"] as? String,
-                      let name = body["filename"] as? String, let offset = body["offset"] as? Int, offset >= 0,
+                  web.navigationDelegate === self, web.url == RecapBridgeConstants.entryURL else { return }
+            if message.name == RecapWindowLayout.handler {
+                guard hasReceivedReady, let value = message.body as? String,
+                      let destination = RecapWindowLayout.Destination(rawValue: value) else { return }
+                controller.onDestination?(destination)
+                return
+            }
+            guard message.name == RecapBridgeConstants.messageHandlerName else { return }
+            // The local adapter posts dictionaries. Avoid reserializing binary payloads
+            // or accepting unbounded JSON strings on the main actor.
+            guard let fields = message.body as? [String: Any], fields.count <= 16 else { return }
+            if fields["type"] as? String == "sharePng" {
+                guard fields["protocol"] as? Int == RecapBridgeConstants.protocolVersion,
+                      let id = fields["requestId"] as? String, id.utf8.count <= 128,
+                      let slide = fields["slideId"] as? String, let name = fields["filename"] as? String,
+                      let title = fields["title"] as? String, fields["mime"] as? String == "image/png",
+                      let data = fields["base64"] as? String, data.utf8.count <= 16 * 1024 * 1024 else { return }
+                onMessage(.sharePng(requestId: id, slideId: slide, filename: name, title: title,
+                                    mime: "image/png", base64: data))
+                return
+            }
+            if fields["type"] as? String == "shareChunk" {
+                let body = fields
+                guard body["protocol"] as? Int == RecapBridgeConstants.protocolVersion, let id = body["requestId"] as? String,
+                      id.utf8.count <= 128, let name = body["filename"] as? String, name.utf8.count <= 100,
+                      let offset = body["offset"] as? Int, offset >= 0,
                       let last = body["last"] as? Bool, let data = body["base64"] as? String,
                       data.utf8.count <= RecapBridgeConstants.maxChunkBase64 else { return }
                 onMessage(.shareChunk(requestId: id, filename: name, offset: offset, last: last, base64: data))
                 return
             }
+            guard fields.allSatisfy({ field in
+                guard field.key.utf8.count < 64 else { return false }
+                if let text = field.value as? String { return text.utf8.count < 3500 }
+                return field.value is NSNumber || field.value is NSNull
+            }) else { return }
             #endif
             guard message.name == RecapBridgeConstants.messageHandlerName,
                   let parsed = RecapBridge.decodePlayerMessage(from: message.body) else {
