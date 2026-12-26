@@ -62,6 +62,9 @@ struct MixCrossSceneView: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(macOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     @State private var clock = MixVisualClock()
     @State private var outTint: String?
     @State private var inTint: String?
@@ -69,7 +72,12 @@ struct MixCrossSceneView: View {
     var body: some View {
         let description = MixScene.mixDescribe(snapshot.input)
         let layout = MixScene.arrange(arrangement, portrait, MixScene.Box(stage), stage.width)
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil)) { _ in
+        #if os(macOS)
+        let timelinePaused = frozen != nil || scenePhase != .active
+        #else
+        let timelinePaused = frozen != nil
+        #endif
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: timelinePaused)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
             ZStack(alignment: .topLeading) {
                 if reduceMotion {
@@ -175,11 +183,17 @@ struct MixCrossSceneView: View {
                 .frame(width: width, height: proxy.size.height)
             }
             .frame(height: compact ? 16 : 22)
+            #if os(macOS)
+            Text(figure(desc, seconds: snapshot.duration - elapsed))
+                .appFont(compact ? .title3.weight(.bold) : .title.weight(.bold)).monospacedDigit()
+            Text(note(desc)).appFont(.caption.weight(.medium)).opacity(0.9)
+            #else
             if desc.label != "automix" {
                 Text(figure(desc, seconds: snapshot.duration - elapsed))
                     .appFont(compact ? .title3.weight(.bold) : .title.weight(.bold)).monospacedDigit()
                 Text(note(desc)).appFont(.caption.weight(.medium)).opacity(0.9)
             }
+            #endif
         }
         .lineLimit(1)
         .minimumScaleFactor(0.65)
@@ -223,10 +237,18 @@ struct MixCrossBackground: View {
     let frozen: Double?
 
     @Environment(\.colorScheme) private var scheme
+    #if os(macOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     @State private var clock = MixVisualClock()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil)) { _ in
+        #if os(macOS)
+        let timelinePaused = frozen != nil || scenePhase != .active
+        #else
+        let timelinePaused = frozen != nil
+        #endif
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: timelinePaused)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
             beams(elapsed, MixScene.beamIntensity(elapsed, snapshot.duration))
         }
