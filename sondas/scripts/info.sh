@@ -11,3 +11,4 @@ echo "--- security"; csrutil status; spctl --status; automationmodetool
 echo "--- TCC (screen capture, accessibility)"
 sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access where service in ('kTCCServiceScreenCapture','kTCCServiceAccessibility','kTCCServicePostEvent')"
 echo "--- tools"; which xcodegen ffmpeg; xcodegen --version
+exit 0
