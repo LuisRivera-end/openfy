@@ -1,0 +1,102 @@
+# Estabilidad: fugas, tirones y cierres
+
+> **Responsable:** Opus 5.6. Bajo en cada diff, alto en la auditoría de [bloque-d.md](bloque-d.md) | **Mide:** Sonnet medio | **Alcance:** Mac y todo lo que cambie en iOS
+
+Es un requisito bloqueante. Una función completa que pierde memoria no está terminada.
+
+## Reglas de código
+
+### Memoria
+
+1. Todo `Task` guardado se cancela al cerrar su dueño. Los bucles comprueban `Task.isCancelled` y capturan `[weak self]`.
+2. Todo observador, `AnyCancellable`, `NSEvent` monitor, `Timer`, `CADisplayLink` y escucha de Core Audio tiene un cierre explícito, no solo `deinit`.
+3. `WKUserContentController` retiene a su manejador: se usa un intermediario débil y se retira al cerrar.
+4. `URLSession` con delegado se invalida. Nunca se crea en `deinit`: fue la causa del cierre de Recap.
+5. `NSWindow` y `NSPanel`: `isReleasedWhenClosed = false`, una referencia fuerte con dueño claro y `contentView = nil` al destruir.
+6. Un `AVPlayer` por función. Al soltarlo: `replaceCurrentItem(with: nil)`, observadores de tiempo y tap retirados.
+7. Toda caché tiene tope por coste. Portadas: 128 MB en Mac, reducidas al tamaño en pantalla. Se vacía ante presión de memoria.
+8. Colas de red, mensajes y registros con tope y regla de descarte.
+
+### Fluidez
+
+1. El hilo principal no hace disco, red, SQLite, decodificación, SHA-256 ni JSON de más de 64 KB.
+2. Nadie usa `DispatchQueue.main.sync` ni espera un semáforo en el hilo principal.
+3. Las vistas observan el campo que dibujan. La posición solo la leen la barra de progreso, la letra y la escena.
+4. Listas con identidad estable, sin filtrar ni ordenar dentro de `body`.
+5. Desenfoques y sombras grandes no se recalculan en cada fotograma.
+6. Una ventana que no se ve no dibuja.
+
+### Cierres
+
+1. Prohibido `try!`, `as!`, `!` e índices sin comprobar sobre datos de red, disco, JavaScript, usuario o base. Los existentes en el camino de Mac se revisan; `try! LibraryDatabase.inMemory()` queda como excepción registrada.
+2. `MainActor.assumeIsolated` solo si la llamada llega al hilo principal por contrato de Apple. Si no, `Task { @MainActor in }`.
+3. El código de audio en tiempo real no reserva memoria, bloquea, registra ni llama a Swift concurrente.
+4. Cada `await` puede volver a un mundo distinto: se comprueba generación o identidad antes de aplicar el resultado.
+5. Los punteros de C se liberan una vez y después de detener a quien los usa.
+
+## Pruebas
+
+### Repeticiones con `leaks`
+
+Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Se ejecuta en grupos paralelos.
+
+| Grupo | Repite |
+|---|---|
+| 1 | Abrir y cerrar cada página, Ajustes y cada subpágina |
+| 2 | Ampliado, cola, letras, minirreproductor y barra de menús |
+| 3 | Big Picture clásico y Escenas: las 9, en 2D y 3D |
+| 4 | Recap, exportar y cancelar |
+| 5 | Vídeo: activar, pantalla completa, cambiar de canción, solo audio |
+| 6 | Siguiente canción, mezcla completa y mezcla cancelada |
+| 7 | Conectar, traspasar, controlar y desconectar |
+| 8 | Descargar, cancelar, importar y eliminar |
+
+**Pasa si:** `leaks` no muestra objetos de Openfy; las referencias débiles a ventanas, modelos y reproductores son `nil`; la memoria final no supera en más del 5 % a la medida tras el calentamiento, y no sube en las últimas 25 vueltas.
+
+Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen también en un ejemplo mínimo.
+
+`leaks` no ve la memoria de WebKit. `MemorySampler` suma los procesos `com.apple.WebKit.WebContent` y `GPU` que pertenecen a la app. Mismo límite.
+
+### Bloqueos
+
+Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba abajo, filtrar, ordenar, buscar escribiendo rápido, redimensionar sin parar, cambiar de tema, mezclar con el ampliado abierto y sincronizar 5000 canciones a la vez.
+
+**Pasa si:** cero bloqueos de 250 ms o más. Los de 100 a 250 ms se explican uno a uno. Arranque hasta ventana utilizable por debajo de 2 s en el runner; si el runner no lo permite, se registra el valor y se compara entre commits.
+
+### Sesiones
+
+| Sesión | Contenido | Pasa si |
+|---|---|---|
+| Acelerada | 500 canciones de 3 s con mezclas, letras y escenas | Memoria sin tendencia y cero errores de audio |
+| Larga | 2 h a velocidad normal con navegación cada minuto | Pendiente de memoria menor que 1 MB por hora tras la primera media hora |
+| Reposo | 10 min en pausa con la ventana cerrada | Procesador por debajo del 1 % de media |
+
+### Sanitizers
+
+Address con Undefined Behavior, y Thread, sobre todas las pruebas unitarias y un recorrido corto. Cero avisos en código propio. Una exclusión necesita motivo y enlace.
+
+### Situaciones bruscas
+
+| Situación | Debe |
+|---|---|
+| Sin red al buscar, descargar, reproducir y traspasar | Mostrar la alerta correcta y recuperarse |
+| Desaparece la salida de audio | Pausar |
+| Reposo y despertar | Conservar cola y posición, no reanudar solo |
+| Disco lleno al descargar, importar o recibir | Avisar, limpiar el temporal y seguir |
+| Base dañada | Abrir en «Biblioteca temporal» sin borrar la original |
+| Cierre forzado durante descarga, migración, copia y traspaso | Reabrir sin perder datos ni duplicar |
+| Reloj del sistema cambia | La escucha y el traspaso siguen correctos |
+| Mensajes inválidos por el enlace | Cerrar esa conexión y nada más |
+| Proceso web terminado | Respaldo nativo |
+| Presión de memoria | Vaciar cachés sin cortar el audio |
+
+## Cierres inesperados
+
+- Tras cada trabajo se recogen `~/Library/Logs/DiagnosticReports/*.ips`, se resuelven los símbolos y se adjuntan. **Un `.ips` de Openfy hace fallar el trabajo**, aunque las pruebas pasaran.
+- Ninguno se cierra como «aleatorio». Se repite 20 veces la prueba afectada. Si no vuelve, queda abierto con su pila y se cuenta en la entrega.
+
+## Informe
+
+`output/macos-1.0/estabilidad/informe.md`: commit, runner, tabla de cada prueba con valor y límite, gráfica de memoria, bloqueos con pantalla y pila, cierres, y qué no se pudo medir.
+
+El runner es una máquina virtual sin la GPU de una Mac real. Los fotogramas por segundo se registran para comparar entre commits y no se presentan como la fluidez que tendrá una persona.
