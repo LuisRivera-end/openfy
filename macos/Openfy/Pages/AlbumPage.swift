@@ -1,0 +1,644 @@
+import SwiftUI
+
+/// macOS remote Album detail page with frame-wide artwork tinting via `macDetailSurface`,
+/// desktop horizontal header, motion artwork overlay, credited artist links, expandable description,
+/// "Guardar en tu biblioteca" + "Mantener descargado", inline filter bar, and album-mode `SongTable`.
+struct AlbumPage: View {
+    @ObservedObject var model: DetailModel
+    let navigation: MacNavigation
+
+    @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var recents: RecentContextStore
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var downloads: DownloadManager
+    @ObservedObject private var keptAlbums = AlbumKeepDownloadedStore.shared
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyWindowWidth) private var windowWidth
+    @Environment(\.openfyShellBottomInset) private var bottomInset
+    @Environment(\.macPageVisible) private var isPageVisible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+
+    @State private var dominantTintHex: String?
+    @State private var filterState = CollectionFilterState()
+    @State private var filterStats: [String: SongListeningStats] = [:]
+    @State private var tableSort = SongTableSort.original
+    @State private var isFilterPopoverPresented = false
+    @State private var showDescriptionSheet = false
+    @State private var showDownloadConfirmation = false
+    @State private var enableKeepDownloadedOnConfirm = false
+    @State private var showKeepDownloadedDialog = false
+    @State private var errorMessage: String?
+
+    private var albumId: String {
+        if case let .album(id, _) = model.target { return id }
+        return ""
+    }
+
+    private var isNarrow: Bool {
+        windowWidth < ShellMetrics.narrowBreakpoint
+    }
+
+    private var horizontalPadding: CGFloat {
+        isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
+    }
+
+    private var activeColors: OpenfyColors {
+        colors.resolvedAlbumTintedDark(dominantHex: dominantTintHex)
+    }
+
+    private var isKeepDownloaded: Bool {
+        keptAlbums.isKeptDownloaded(albumId: albumId)
+    }
+
+    private var isSaved: Bool {
+        library.savedAlbum(id: albumId) != nil
+    }
+
+    private var filteredSongs: [YouTubeSong] {
+        CollectionFilterEngine.apply(
+            songs: model.songs,
+            state: filterState,
+            downloads: library.downloads,
+            songsById: library.songsById,
+            stats: filterStats
+        )
+    }
+
+    private var filterableSongs: [SongFilterOptions.Song] {
+        model.songs.map { song in
+            SongFilterOptions.Song(song: song, record: library.songsById[SongRecord.youtubeId(song.videoId)])
+        }
+    }
+
+    private var downloadableAlbumSongs: [YouTubeSong] {
+        model.songs.filter { song in
+            let id = SongRecord.youtubeId(song.videoId)
+            let isReady = library.songsById[id]?.offlineReady == true
+                || library.downloads[id]?.downloadState == .ready
+            return !isReady
+        }
+    }
+
+    private var downloadState: CollectionDownloadState {
+        CollectionDownloadProgress.state(
+            songIds: model.songs.map { SongRecord.youtubeId($0.videoId) },
+            downloads: library.downloads,
+            progress: downloads.progress,
+            songsById: library.songsById,
+            isKeptDownloaded: isKeepDownloaded
+        )
+    }
+
+    private var motionArtistName: String {
+        (model.albumArtists.first?.name ?? model.songs.first?.artists.first ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isAlbumDownloadedForMotion: Bool {
+        isKeepDownloaded || downloadState == .downloaded
+    }
+
+    private var shareURL: URL? {
+        let trimmed = albumId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return nil
+        }
+        return URL(string: "https://music.youtube.com/browse/\(encoded)")
+    }
+
+    private var trackSummary: String {
+        var parts: [String] = []
+        if !model.songs.isEmpty {
+            parts.append(songCountText(model.songs.count))
+        }
+        let duration = model.formattedTotalDuration
+        if !duration.isEmpty { parts.append(duration) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var tableRows: [SongTableRowItem] {
+        var originalNumbers: [String: Int] = [:]
+        for (idx, song) in model.songs.enumerated() {
+            originalNumbers[song.videoId] = DetailModel.trackNumber(for: song, at: idx)
+        }
+        let mapped = filteredSongs.enumerated().map { idx, song -> SongTableRowItem in
+            let songId = SongRecord.youtubeId(song.videoId)
+            let number = originalNumbers[song.videoId] ?? (idx + 1)
+            return SongTableRowItem(
+                song: song,
+                number: number,
+                library: library.songsById,
+                downloads: library.downloads,
+                favoriteIds: library.favoriteIds,
+                stats: filterStats[songId]
+            )
+        }
+        return SongTableSort.sort(mapped, by: tableSort)
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+    }
+
+    var body: some View {
+        let active = activeColors
+        let songIds = Set(model.songs.map { SongRecord.youtubeId($0.videoId) })
+
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 18) {
+                albumHeader(colors: active, songIds: songIds)
+
+                if model.isLoading && !model.hasLoaded {
+                    DetailLoadingSkeleton(kind: .album)
+                } else if let error = model.errorMessage, !model.hasLoaded {
+                    DetailErrorState(message: error) {
+                        Task { await model.load() }
+                    }
+                } else {
+                    if !model.songs.isEmpty {
+                        MacCollectionFilterBar(
+                            searchText: $filterState.query,
+                            onlyDownloaded: $filterState.onlyDownloaded,
+                            activeFilterCount: MacFilterBadgeCount.count(for: filterState),
+                            countText: filterState.isFilteringOrSearching
+                                ? "\(filteredSongs.count) de \(trackSummary)"
+                                : trackSummary,
+                            isFilterPopoverPresented: $isFilterPopoverPresented
+                        ) {
+                            CollectionFilterPopover(state: $filterState, songs: filterableSongs)
+                        }
+                    }
+
+                    tracksContent(colors: active)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, isNarrow ? ShellMetrics.pageTopPaddingCompact : ShellMetrics.pageTopPaddingWide)
+            .padding(.bottom, bottomInset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.openfyColors, active)
+        .macVisibleDetailSurface(
+            isVisible: isPageVisible,
+            kind: .album,
+            colors: active,
+            sidebarBleedColor: active.raised
+        )
+        .remembersFilters($filterState, stats: $filterStats, key: "album:\(albumId)")
+        .task {
+            if !model.hasLoaded && !model.isLoading {
+                await model.load()
+            }
+            syncKeepDownloadedIfNeeded()
+        }
+        .task(id: isPageVisible ? library.listeningRevision : -1) {
+            guard isPageVisible else { return }
+            filterStats = await library.fetchListeningStatsBySong()
+        }
+        .onChange(of: model.songs) { _, _ in
+            syncKeepDownloadedIfNeeded()
+        }
+        .task(id: model.artwork ?? "none") {
+            if let cached = AlbumTint.cachedDominantHex(for: model.artwork) {
+                dominantTintHex = cached
+                return
+            }
+            let extracted = await AlbumTint.extractDominantHex(fromArtwork: model.artwork)
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
+                dominantTintHex = extracted
+            } else {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    dominantTintHex = extracted
+                }
+            }
+        }
+        .sheet(isPresented: $showDescriptionSheet) {
+            if let description = model.descriptionText {
+                DetailDescriptionSheet(
+                    heading: "Acerca de este álbum",
+                    subjectTitle: model.title,
+                    artwork: model.artwork,
+                    isCircularArtwork: false,
+                    text: description,
+                    attribution: "Texto de YouTube Music"
+                )
+                .environment(\.openfyColors, active)
+            }
+        }
+        .confirmationDialog(
+            "¿Descargar \(songCountText(downloadableAlbumSongs.count))?",
+            isPresented: $showDownloadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Descargar") {
+                if enableKeepDownloadedOnConfirm {
+                    enableKeepDownloadedOnConfirm = false
+                    applyKeepDownloaded(true)
+                } else {
+                    enqueueAlbumDownloads()
+                }
+            }
+            Button("Cancelar", role: .cancel) {
+                enableKeepDownloadedOnConfirm = false
+            }
+        }
+        .confirmationDialog(
+            "Descarga del álbum",
+            isPresented: $showKeepDownloadedDialog,
+            titleVisibility: .visible
+        ) {
+            if isKeepDownloaded {
+                Button("Dejar de mantener descargado") {
+                    applyKeepDownloaded(false)
+                }
+            } else {
+                Button("Mantener descargado") {
+                    requestToggleKeepDownloaded()
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text(
+                isKeepDownloaded
+                    ? "Las canciones ya descargadas seguirán disponibles en esta Mac."
+                    : "Mantendrá este álbum disponible sin conexión en esta Mac aunque cambien sus pistas."
+            )
+        }
+        .alert("No se pudo completar", isPresented: errorBinding) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: - Horizontal Desktop Album Header
+
+    private func albumHeader(colors active: OpenfyColors, songIds: Set<String>) -> some View {
+        let coverSize: CGFloat = isNarrow ? 148 : 196
+        let coverRadius: CGFloat = active.style == .minimal ? 8 : 16
+        let isPlaceholder = !model.hasLoaded && model.errorMessage == nil
+        let albumTitle = model.title.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return HStack(alignment: .bottom, spacing: 22) {
+            Group {
+                if isPlaceholder && model.artwork == nil {
+                    RoundedRectangle(cornerRadius: coverRadius, style: .continuous)
+                        .fill(active.raised)
+                        .frame(width: coverSize, height: coverSize)
+                } else {
+                    ArtworkView(
+                        source: model.artwork,
+                        resolution: .large,
+                        cornerRadius: coverRadius,
+                        isCircular: false
+                    )
+                    .overlay {
+                        if !motionArtistName.isEmpty && !albumTitle.isEmpty {
+                            MotionArtworkOverlay(
+                                artist: motionArtistName,
+                                album: albumTitle,
+                                isPlaying: true,
+                                isDownloaded: isAlbumDownloadedForMotion
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: coverRadius, style: .continuous))
+                        }
+                    }
+                    .frame(width: coverSize, height: coverSize)
+                }
+            }
+            .shadow(
+                color: active.style == .minimal ? .clear : active.scrim.opacity(0.32),
+                radius: active.style == .minimal ? 0 : 14,
+                x: 0,
+                y: active.style == .minimal ? 0 : 8
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.title)
+                    .appFont(Theme.Typography(size: isNarrow ? 24 : 32, relativeTo: .largeTitle, emphasis: .bold))
+                    .foregroundStyle(active.text)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+
+                artistsAndYearRow(colors: active, isPlaceholder: isPlaceholder)
+
+                if let description = model.descriptionText {
+                    HStack(alignment: .lastTextBaseline, spacing: 6) {
+                        Text(description)
+                            .openfyFont(.bodySmall)
+                            .foregroundStyle(active.secondaryForeground)
+                            .lineLimit(2)
+                            .frame(maxWidth: ShellMetrics.readableMaxWidth, alignment: .leading)
+
+                        Button("Más") {
+                            showDescriptionSheet = true
+                        }
+                        .buttonStyle(.plain)
+                        .appFont(.caption.weight(.semibold))
+                        .foregroundStyle(active.accentText)
+                        .accessibilityLabel("Más información sobre \(model.title)")
+                    }
+                }
+
+                albumActionsRow(colors: active, songIds: songIds, isPlaceholder: isPlaceholder)
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func artistsAndYearRow(colors active: OpenfyColors, isPlaceholder: Bool) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
+                if index > 0 {
+                    Text(verbatim: "·")
+                        .foregroundStyle(active.secondaryForeground)
+                }
+                if let artistId = artist.id, !artistId.isEmpty {
+                    Button {
+                        navigation.open(.detail(.artist(id: artistId, name: artist.name)))
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text(artist.name)
+                                .appFont(.footnote.weight(.semibold))
+                                .foregroundStyle(active.text)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(active.secondaryForeground)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Artista: \(artist.name)")
+                    .accessibilityHint("Abre el perfil del artista")
+                } else {
+                    Text(artist.name)
+                        .appFont(.footnote.weight(.semibold))
+                        .foregroundStyle(active.secondaryForeground)
+                }
+            }
+
+            if let year = model.albumYear {
+                if !model.albumArtists.isEmpty {
+                    Text(verbatim: "·")
+                        .foregroundStyle(active.secondaryForeground)
+                }
+                Text(String(year))
+                    .appFont(.footnote.monospacedDigit())
+                    .foregroundStyle(active.secondaryForeground)
+            } else if isPlaceholder {
+                Text("2026")
+                    .appFont(.footnote)
+                    .foregroundStyle(active.secondaryForeground)
+                    .redacted(reason: .placeholder)
+            }
+        }
+    }
+
+    private func albumActionsRow(colors active: OpenfyColors, songIds: Set<String>, isPlaceholder: Bool) -> some View {
+        let canPlay = !filteredSongs.isEmpty && !isPlaceholder
+        let downloadTitle: String = {
+            switch downloadState {
+            case .keptDownloaded: return "Mantener descargado"
+            case .downloaded: return "Descargado"
+            case .downloading, .queued: return "Descargando…"
+            case .idle: return "Descargar en esta Mac"
+            }
+        }()
+
+        return HStack(spacing: 8) {
+            MacPlayingScope(songIds: songIds) { isPlaying in
+                MacActionPill(
+                    isPlaying ? "Pausar" : "Reproducir",
+                    systemImage: isPlaying ? "pause.fill" : "play.fill",
+                    style: .primary
+                ) {
+                    if isPlaying { playback.pause() } else { playAll(shuffled: false) }
+                }
+                .disabled(!canPlay)
+            }
+
+            MacActionPill("Aleatorio", systemImage: "shuffle") {
+                playAll(shuffled: true)
+            }
+            .disabled(!canPlay)
+
+            MacActionPill(
+                downloadTitle,
+                systemImage: isKeepDownloaded || downloadState == .downloaded ? "checkmark.circle.fill" : "arrow.down.to.line"
+            ) {
+                handleDownloadButtonTap()
+            }
+            .disabled(model.songs.isEmpty || isPlaceholder)
+
+            MacActionPill(
+                isSaved ? "Guardado" : "Guardar en tu biblioteca",
+                systemImage: isSaved ? "bookmark.fill" : "bookmark"
+            ) {
+                toggleSaved()
+            }
+            .disabled(model.songs.isEmpty || isPlaceholder)
+
+            Menu {
+                if !model.songs.isEmpty {
+                    Button("Reproducir a continuación", systemImage: "text.insert") {
+                        recordRecentContext()
+                        playback.userPlayNext(filteredSongs.map(Track.init(song:)))
+                    }
+                    Button("Añadir a la cola", systemImage: "text.append") {
+                        recordRecentContext()
+                        playback.userAddToQueue(filteredSongs.map(Track.init(song:)))
+                    }
+                    Divider()
+                    Button(
+                        isKeepDownloaded ? "Dejar de mantener descargado" : "Mantener descargado",
+                        systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                    ) {
+                        requestToggleKeepDownloaded()
+                    }
+                    Button(
+                        isSaved ? "Quitar de tu biblioteca" : "Guardar en tu biblioteca",
+                        systemImage: isSaved ? "bookmark.fill" : "bookmark"
+                    ) {
+                        toggleSaved()
+                    }
+                }
+                if let url = shareURL {
+                    Divider()
+                    Button("Compartir", systemImage: "square.and.arrow.up") {
+                        PlatformActions.share([url])
+                    }
+                }
+                if model.descriptionText != nil {
+                    Button("Acerca de este álbum", systemImage: "info.circle") {
+                        showDescriptionSheet = true
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(active.text)
+                    .frame(width: 34, height: 34)
+                    .openfySurface(.control, cornerRadius: 17)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: 34, height: 34)
+            .disabled(isPlaceholder)
+            .accessibilityLabel("Opciones del álbum")
+        }
+    }
+
+    @ViewBuilder
+    private func tracksContent(colors active: OpenfyColors) -> some View {
+        if model.songs.isEmpty {
+            Text("Aún no hay canciones")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(active.secondaryForeground)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+        } else if tableRows.isEmpty {
+            DetailEmptyMatchesState { filterState.reset() }
+        } else {
+            SongTable(
+                rows: tableRows,
+                mode: .album,
+                sort: tableSort,
+                onSortChange: { column in tableSort.toggle(column) },
+                onPlay: { row, ordered in playRows(startingAt: row, ordered: ordered) },
+                onToggleFavorite: { items in toggleFavorites(items) },
+                onError: { errorMessage = $0 }
+            )
+        }
+    }
+
+    // MARK: - Actions
+
+    private var recentContext: RecentContext? {
+        guard case let .album(id, _) = model.target else { return nil }
+        return RecentContext(
+            kind: .album,
+            id: id,
+            title: model.title,
+            subtitle: model.subtitle,
+            artwork: model.artwork
+        )
+    }
+
+    private func recordRecentContext() {
+        if let recentContext { recents.record(recentContext) }
+    }
+
+    private func toggleSaved() {
+        do {
+            try library.toggleSavedAlbum(YouTubeAlbumDetail(
+                id: albumId,
+                title: model.title,
+                artists: model.albumArtists,
+                artwork: model.artwork,
+                year: model.albumYear,
+                songs: model.songs,
+                description: nil
+            ))
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func playAll(shuffled: Bool) {
+        let tracks = tableRows.compactMap(\.track)
+        guard !tracks.isEmpty else { return }
+        recordRecentContext()
+        if shuffled {
+            playback.playShuffled(tracks, context: model.title, origin: recentContext)
+        } else {
+            playback.play(tracks, startAt: 0, context: model.title, origin: recentContext)
+        }
+    }
+
+    private func playRows(startingAt row: SongTableRowItem, ordered: [SongTableRowItem]) {
+        let tracks = ordered.compactMap(\.track)
+        guard let idx = tracks.firstIndex(where: { $0.songId == row.songId }) else { return }
+        recordRecentContext()
+        playback.play(tracks, startAt: idx, context: model.title, origin: recentContext)
+    }
+
+    private func toggleFavorites(_ items: [SongTableRowItem]) {
+        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
+        do {
+            for item in items {
+                let isFav = library.favoriteIds.contains(item.songId)
+                if allFavorites == isFav {
+                    switch item.actionTarget {
+                    case let .youtube(song): try library.toggleFavorite(song)
+                    case let .record(record): try library.toggleFavorite(id: record.id)
+                    }
+                }
+            }
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func handleDownloadButtonTap() {
+        switch downloadState {
+        case .downloaded, .keptDownloaded, .queued, .downloading:
+            showKeepDownloadedDialog = true
+        case .idle:
+            let pending = downloadableAlbumSongs
+            guard !pending.isEmpty else {
+                showKeepDownloadedDialog = true
+                return
+            }
+            if pending.count > 10 {
+                enableKeepDownloadedOnConfirm = false
+                showDownloadConfirmation = true
+            } else {
+                enqueueAlbumDownloads()
+            }
+        }
+    }
+
+    private func enqueueAlbumDownloads() {
+        for song in downloadableAlbumSongs {
+            downloads.enqueue(song)
+        }
+    }
+
+    private func requestToggleKeepDownloaded() {
+        let next = !isKeepDownloaded
+        if next && downloadableAlbumSongs.count > 10 {
+            enableKeepDownloadedOnConfirm = true
+            showDownloadConfirmation = true
+            return
+        }
+        applyKeepDownloaded(next)
+    }
+
+    private func applyKeepDownloaded(_ enabled: Bool) {
+        _ = keptAlbums.setKeepDownloaded(
+            albumId: albumId,
+            title: model.title,
+            artwork: model.artwork,
+            songs: model.songs,
+            enabled: enabled,
+            library: library,
+            downloads: downloads
+        )
+    }
+
+    private func syncKeepDownloadedIfNeeded() {
+        guard model.hasLoaded, !model.songs.isEmpty else { return }
+        _ = keptAlbums.syncIfKept(
+            albumId: albumId,
+            title: model.title,
+            artwork: model.artwork,
+            songs: model.songs,
+            library: library,
+            downloads: downloads
+        )
+    }
+}

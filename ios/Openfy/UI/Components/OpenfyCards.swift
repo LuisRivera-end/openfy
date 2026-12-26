@@ -385,7 +385,11 @@ struct OpenfyCard: View {
     }
 
     private var usesFramedContainer: Bool {
-        colors.style == .clay || colors.style == .glass
+        #if os(macOS)
+        return false
+        #else
+        return colors.style == .clay || colors.style == .glass
+        #endif
     }
 
     private var innerPadding: CGFloat {
@@ -394,6 +398,13 @@ struct OpenfyCard: View {
 
     private var artworkRadius: CGFloat {
         if isCircular { return 0 }
+        #if os(macOS)
+        switch colors.style {
+        case .clay: return 14
+        case .minimal: return 6
+        case .classic, .glass: return 11
+        }
+        #else
         switch colors.style {
         case .clay:
             return colors.radii.art
@@ -402,6 +413,7 @@ struct OpenfyCard: View {
         case .classic, .minimal:
             return colors.radii.card
         }
+        #endif
     }
 
     private var resolvedSubtitle: String? {
