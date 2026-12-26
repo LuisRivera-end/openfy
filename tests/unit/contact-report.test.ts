@@ -12,6 +12,8 @@ describe('contact report contract', () => {
     expect(rules.CONTACT_ADDRESS).toBe(fixture.address)
     expect(rules.MAX_MAILTO).toBe(fixture.maxMailto)
     expect(rules.MAX_LOG_CHARS).toBe(fixture.maxLogChars)
+    expect(rules.CONTACT_PLATFORMS).toEqual(fixture.platforms)
+    expect(rules.CONTACT_PLATFORMS).toContain('macOS')
     expect(Object.keys(rules.CONTACT_AREAS)).toEqual(fixture.areas)
     expect(rules.CONTACT_FREQUENCIES).toEqual(fixture.frequencies)
   })

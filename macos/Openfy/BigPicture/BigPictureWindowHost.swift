@@ -1,0 +1,254 @@
+import AppKit
+import SwiftUI
+
+/// Keep event delivery scoped to this window, including when WebKit is first responder.
+final class PlaybackWindow: NSWindow {
+    var handle: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if attachedSheet == nil, handle?(event) == true { return }
+        super.sendEvent(event)
+    }
+}
+
+struct PresentationTransition {
+    enum Phase { case windowed, entering, full, exiting }
+    enum Action: Equatable { case wait, leaveFullScreen, close }
+    var phase: Phase = .windowed
+    var escapeRequested = false
+
+    mutating func escape() -> Action {
+        switch phase {
+        case .entering: escapeRequested = true; return .wait
+        case .exiting: return .wait
+        case .full: phase = .exiting; return .leaveFullScreen
+        case .windowed: return .close
+        }
+    }
+
+    mutating func settled(full: Bool) -> Action {
+        phase = full ? .full : .windowed
+        defer { escapeRequested = false }
+        return escapeRequested && full ? escape() : .wait
+    }
+}
+
+/// One owner for each presentation. The hosting tree is torn down immediately even
+/// if AppKit is still animating a Space and the native close must wait.
+@MainActor
+final class PlaybackWindowHost: NSObject, NSWindowDelegate {
+    private(set) var window: PlaybackWindow?
+    private var transition = PresentationTransition()
+    private var screenID: NSNumber?
+    private var relocate = false
+    private var closing = false
+    private(set) var terminating = false
+    private var deadline: Task<Void, Never>?
+    private var cleanup: (() -> Void)?
+    private let show: Bool
+
+    init(show: Bool = true) { self.show = show }
+
+    var isOpen: Bool { window != nil && !closing }
+    var inFullScreen: Bool { transition.phase != .windowed }
+
+    func bringForward() -> Bool {
+        if closing { finishClose() }
+        guard let window else { return false }
+        if show {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    func present(title: String, fullScreen: Bool, content: NSView,
+                 handle: @escaping (NSEvent) -> Bool, cleanup: @escaping () -> Void) {
+        guard !bringForward() else { return }
+        terminating = false
+        let target = NSApplication.shared.keyWindow?.screen ?? NSApplication.shared.mainWindow?.screen ?? NSScreen.main
+        let frame = Self.frame(on: target?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1180, height: 760))
+        let panel = PlaybackWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                   backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
+        panel.title = title
+        panel.collectionBehavior = [.fullScreenPrimary]
+        panel.minSize = NSSize(width: 860, height: 600)
+        panel.acceptsMouseMovedEvents = true
+        panel.contentView = content
+        panel.setFrame(frame, display: false)
+        panel.delegate = self
+        panel.handle = handle
+        self.cleanup = cleanup
+        window = panel
+        screenID = target.flatMap { Self.identifier($0) }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(terminate), name: NSApplication.willTerminateNotification, object: nil)
+        center.addObserver(self, selector: #selector(screensChanged),
+                           name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        guard show else { return }
+        panel.makeKeyAndOrderFront(nil)
+        if fullScreen, panel.screen != nil {
+            transition.phase = .entering
+            panel.toggleFullScreen(nil)
+        }
+    }
+
+    static func frame(on screen: NSRect) -> NSRect {
+        let size = NSSize(width: min(1180, screen.width), height: min(760, screen.height))
+        return NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
+    static func lostDisplay(_ id: NSNumber?, available: [NSNumber]) -> Bool {
+        guard let id else { return false }
+        return !available.contains(id)
+    }
+
+    private static func identifier(_ screen: NSScreen) -> NSNumber? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        screensChanged(notification)
+        if !relocate, let screen = window?.screen { screenID = Self.identifier(screen) }
+    }
+
+    @objc private func screensChanged(_ notification: Notification) {
+        guard !closing else { return }
+        if relocate { moveIfNeeded(); return }
+        guard Self.lostDisplay(screenID, available: NSScreen.screens.compactMap({ Self.identifier($0) })) else { return }
+        relocate = true
+        moveIfNeeded()
+    }
+
+    private func moveIfNeeded() {
+        guard relocate, let window else { return }
+        guard let main = NSScreen.screens.first else { return }
+        switch transition.phase {
+        case .entering, .exiting: return
+        case .full:
+            if window.screen != main {
+                transition.phase = .exiting
+                window.toggleFullScreen(nil)
+                return
+            }
+        case .windowed:
+            screenID = Self.identifier(main)
+            relocate = false
+            window.setFrame(Self.frame(on: main.visibleFrame), display: true)
+        }
+        screenID = Self.identifier(main)
+        relocate = false
+    }
+
+    func escape() {
+        guard isOpen else { return }
+        let action = transition.escape()
+        perform(action)
+    }
+
+    private func perform(_ action: PresentationTransition.Action) {
+        switch action {
+        case .close: close()
+        case .leaveFullScreen: window?.toggleFullScreen(nil)
+        case .wait: break
+        }
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) { transition.phase = .entering }
+    func windowWillExitFullScreen(_ notification: Notification) { transition.phase = .exiting }
+    func windowDidEnterFullScreen(_ notification: Notification) { settle(full: true) }
+    func windowDidExitFullScreen(_ notification: Notification) { settle(full: false) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { settle(full: false) }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        relocate = false
+        settle(full: window.styleMask.contains(.fullScreen))
+    }
+
+    private func settle(full: Bool) {
+        let action = transition.settled(full: full)
+        if closing { finishClose(); return }
+        perform(action)
+        moveIfNeeded()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        close()
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let panel = notification.object as? NSWindow, panel === window else { return }
+        releaseContent()
+        reset()
+    }
+
+    private func releaseContent() {
+        closing = true
+        window?.handle = nil
+        let stop = cleanup
+        cleanup = nil
+        stop?()
+        if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        window?.contentView = nil
+    }
+
+    func close() {
+        guard isOpen else { return }
+        releaseContent()
+        if transition.phase == .entering || transition.phase == .exiting {
+            // A display disconnection can interrupt a transition without a completion.
+            deadline = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                self?.finishClose()
+            }
+        } else {
+            finishClose()
+        }
+    }
+
+    @objc func terminate(_ notification: Notification) {
+        terminating = true
+        releaseContent()
+        finishClose()
+    }
+
+    private func finishClose() {
+        let panel = window
+        reset()
+        panel?.orderOut(nil)
+        panel?.close()
+    }
+
+    private func reset() {
+        deadline?.cancel()
+        deadline = nil
+        NotificationCenter.default.removeObserver(self)
+        window?.delegate = nil
+        window = nil
+        transition = PresentationTransition()
+        screenID = nil
+        relocate = false
+        closing = false
+    }
+}
+
+@MainActor
+func playbackContent<Content: View>(_ services: AppServices, @ViewBuilder content: () -> Content) -> NSView {
+    let body = content()
+    let root = ThemeHostView(themeStore: services.themeStore) {
+        body.environmentObject(services.playback)
+            .environmentObject(services.musicVideo)
+            .environmentObject(services.library)
+            .environmentObject(services.lyrics)
+            .environmentObject(services.downloads)
+            .environmentObject(services.search)
+            .environmentObject(services.mixSettings)
+    }
+    .defaultAppStorage(services.preferencesDefaults)
+    .windowPhase()
+    return NSHostingView(rootView: root)
+}

@@ -262,6 +262,31 @@ final class OpenfyLinkTests: XCTestCase {
     }
 
     @MainActor
+    func testRemoteQueueAndLyricsFollowTheControlledDevice() throws {
+        let driver = SimulatedLinkDriver()
+        let model = LinkModel(driver: driver)
+        model.start()
+        defer { model.stop() }
+        let peer = try XCTUnwrap(model.peers.first { $0.canControl })
+        let song = try XCTUnwrap(driver.state.track)
+        let queue = RemoteQueue(entries: [.init(id: song.id, title: song.title, artist: song.artist, entry: "a"),
+                                          .init(id: song.id, title: song.title, artist: song.artist, entry: "b")],
+                                index: 0, revision: 3)
+        driver.onEvent?(.queue(peerId: peer.id, queue))
+        driver.onEvent?(.lyrics(peerId: peer.id, .init(trackId: song.id, lines: [])))
+        driver.onEvent?(.queue(peerId: "unknown", queue))
+        XCTAssertNil(model.remoteQueue)
+        model.select(peer)
+        XCTAssertEqual(model.remoteQueue, queue)
+        XCTAssertEqual(model.remoteLyrics?.trackId, song.id)
+        driver.state.track = .init(id: "next", title: "Dos", artist: "Openfy")
+        driver.publish()
+        XCTAssertNil(model.remoteLyrics)
+        model.select(nil)
+        XCTAssertNil(model.remoteQueue)
+    }
+
+    @MainActor
     func testRoutingDismissalAndClosure() async throws {
         let driver = SimulatedLinkDriver()
         let model = LinkModel(driver: driver)

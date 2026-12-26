@@ -84,9 +84,9 @@ jobs:
           set -euo pipefail
           cd dist
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
-          channel=$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq 'if .isPrerelease then "beta" else "stable" end')
+          test "$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq '.isPrerelease')" = false
           for arch in x64 arm64; do
-            jq -e --arg channel "$channel" --arg tag "$TAG" --arg arch "$arch" '
+            jq -e --arg channel stable --arg tag "$TAG" --arg arch "$arch" '
               .channel == $channel and .platform == ("linux-" + $arch) and
               ("v" + .version + "-build." + (.build | tostring)) == $tag
             ' "openfy-linux-$arch-update.json"

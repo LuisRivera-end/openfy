@@ -9,6 +9,9 @@ const MAX_ERROR_CHARS = 160
 export type ContactKind = 'bug' | 'idea'
 export type ContactLine = readonly [label: string, value: string]
 
+export const CONTACT_PLATFORMS = ['Web', 'PWA', 'Windows', 'Android', 'iOS', 'macOS'] as const
+export type ContactPlatform = (typeof CONTACT_PLATFORMS)[number]
+
 /** The subject stays in Spanish in every language so the recipient can filter it. */
 export const CONTACT_AREAS = {
   playback: 'Reproducción', downloads: 'Descargas', lyrics: 'Letras', mixup: 'Mixup', sync: 'Sincronización',

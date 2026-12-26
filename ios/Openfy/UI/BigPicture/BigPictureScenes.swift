@@ -109,7 +109,11 @@ enum ScenesPaletteEngine {
             vignette = tint
         }
 
+        #if os(macOS)
+        var accent = (cover.map { oklchChroma($0) } ?? 0) >= 0.08 ? vignette : video.accent
+        #else
         var accent = (cover != nil && oklchChroma(cover!) >= 0.08) ? vignette : video.accent
+        #endif
         // Lift until bright enough to read over the scene and back dark box ink with > 13:1 contrast (>= 7:1 required).
         var guardCount = 0
         while (relativeLuminance(accent) + 0.05) / (boxInkLuminance + 0.05) < 13.0 && guardCount < 64 {
@@ -465,6 +469,9 @@ private struct ScenesMetalSurface: PlatformViewRepresentable {
 
     static func dismantlePlatformView(_ view: ScenesMetalCanvas, coordinator: ()) {
         view.isPaused = true
+        #if os(macOS)
+        view.stop()
+        #endif
     }
 }
 
@@ -881,7 +888,11 @@ private final class ScenesMetalCanvas: MTKView {
         super.init(frame: frameRect, device: device)
         isPaused = true
         enableSetNeedsDisplay = true
+        #if os(macOS)
+        preferredFramesPerSecond = SceneStudioContract.clockHz
+        #else
         preferredFramesPerSecond = 30
+        #endif
         autoResizeDrawable = false
         #if os(iOS)
         isUserInteractionEnabled = false
@@ -899,6 +910,13 @@ private final class ScenesMetalCanvas: MTKView {
     }
 
     #if os(macOS)
+    func stop() {
+        active = false
+        runtime?.invalidatePausedCanvas = nil
+        runtime = nil
+        releaseDrawables()
+    }
+
     override func layout() { super.layout(); resizeCanvas() }
     private func setNeedsDisplay() { needsDisplay = true }
     #else

@@ -35,11 +35,14 @@ public class UpdateTests
     }
 
     [Theory]
+    [InlineData("stable", false, true, "0.9.0")]
+    [InlineData("stable", false, true, "1.0.0")]
+    [InlineData("stable", true, false, "1.0.0")]
     [InlineData("stable", true, false)]
     [InlineData("beta", true, true)]
     [InlineData("beta", false, true)]
     [InlineData("stable", false, true)]
-    public async Task GitHubChannelDoesNotRestrictLocalFeed(string channel, bool prerelease, bool offered)
+    public async Task GitHubChannelDoesNotRestrictLocalFeed(string channel, bool prerelease, bool offered, string? version = null)
     {
         var root = Directory.CreateTempSubdirectory("openfy-feed-");
         byte[] bytes = [1, 2];
@@ -56,7 +59,7 @@ public class UpdateTests
                 assets = new[] { Asset("openfy-update.json", descriptor), Asset(manifest.File, bytes) } } })
             : uri.AbsolutePath.EndsWith(".json") ? descriptor : bytes));
         try {
-            var feed = new UpdateFeed(root.FullName, client, new(channel == "stable" ? "0.19.5" : "1.0.0", 200, channel));
+            var feed = new UpdateFeed(root.FullName, client, new(version ?? (channel == "stable" ? "0.19.5" : "1.0.0"), 200, channel));
             Assert.Equal(offered, await feed.FindAsync(true, default) != null);
             var local = root.CreateSubdirectory("feed");
             await File.WriteAllBytesAsync(Path.Combine(local.FullName, "latest.json"), descriptor);

@@ -16,7 +16,8 @@ if(-not $OutputRoot) { $OutputRoot=Join-Path $projectRoot 'output\android' }
 $OutputRoot=[IO.Path]::GetFullPath($OutputRoot)
 $metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
 $version = $metadata.version
-$channel = if ($metadata.openfyChannel -ceq 'beta') { 'beta' } else { 'stable' }
+$channel = if ($metadata.openfyChannel) { $metadata.openfyChannel } else { 'stable' }
+if ($channel -cne 'stable') { throw 'Este paquete requiere el canal estable.' }
 $variant=if($Debug) { 'debug' } else { 'release' }
 $run=Join-Path $OutputRoot "$version-$BuildNumber-$variant-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $work=Join-Path $run '.work'
@@ -56,7 +57,10 @@ try {
     $task=if($Debug) { ':app:assembleDebug' } else { ':app:assembleRelease' }
     $tasks=@(); if(-not $SkipTests) { $tasks+=@(':app:testDebugUnitTest',':app:lintDebug') }; $tasks+=$task
     $arguments=@('-p',(Join-Path $projectRoot 'android'))+$tasks+@("-PopenfyBuild=$BuildNumber","-PopenfyOutput=$work",'--console','plain')
-    & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ }
+    # Windows PowerShell 5.1 makes any redirected stderr line (Cargo progress) terminating under Stop; the exit code decides.
+    $previousPreference=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try { & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ } }
+    finally { $ErrorActionPreference=$previousPreference }
     if($LASTEXITCODE -ne 0) { throw 'Falló la compilación Android. Consulta build.log.' }
     $apk=Get-ChildItem -LiteralPath (Join-Path $work "app\outputs\apk\$variant") -Filter '*.apk' | Select-Object -First 1
     if(-not $apk) { throw 'No se generó un APK.' }

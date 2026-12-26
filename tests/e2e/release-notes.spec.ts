@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
-const metadata = read('../../package.json') as { version: string, openfyChannel?: string }
-const label = metadata.version + (metadata.openfyChannel === 'beta' ? ' beta' : '')
+const metadata = read('../../package.json') as { version: string, openfyStage?: string }
+const label = metadata.version + (metadata.openfyStage === 'pre-release' ? ' pre-release' : '')
 const notes = read('../../shared/release-notes.json') as { releases: { version: string, intro?: string, items: { text: string }[] }[] }
 
 const current = notes.releases.find(release => release.version === metadata.version)!

@@ -31,7 +31,7 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 
 # Canales de actualización
 
-Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. Comprueba ambas Sources de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).
+Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. La etapa `openfyStage` solo afecta al nombre. Publica 1.0.0 pre-release como estable y reserva la beta para macOS. Comprueba la Source estable de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).
 
 # Escenas de Big Picture
 

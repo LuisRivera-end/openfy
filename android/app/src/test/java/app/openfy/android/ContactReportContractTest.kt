@@ -18,6 +18,8 @@ class ContactReportContractTest {
     @Test fun matchesSharedContract() {
         assertEquals(fixture.text("address"), ContactReport.Address)
         assertEquals(fixture.getValue("maxLogChars").jsonPrimitive.int, ContactReport.MaxLogChars)
+        assertEquals(fixture.strings("platforms"), ContactReport.platforms)
+        assertEquals(true, "macOS" in ContactReport.platforms)
         assertEquals(fixture.strings("areas"), ContactReport.areas.keys.toList())
         assertEquals(fixture.strings("frequencies"), ContactReport.frequencies)
         for (row in rows("subject")) assertEquals(row.text("result"),

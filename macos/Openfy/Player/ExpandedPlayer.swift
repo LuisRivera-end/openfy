@@ -172,7 +172,9 @@ struct ExpandedPlayer: View {
             if let inherited = navigation.panel {
                 panel = inherited
             }
+            navigation.escapeExpanded = { handleEscape() }
         }
+        .onDisappear { navigation.escapeExpanded = nil }
         .onChange(of: musicVideo.isEnabled) { _, enabled in
             if enabled && panel == .lyrics {
                 panel = nil

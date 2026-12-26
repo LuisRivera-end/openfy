@@ -106,7 +106,7 @@ async function fetchSourceEntry(downloadUrl, releaseLabel) {
   }
 }
 
-export async function generateSources(outputDir, betaOnly = false) {
+export async function generateSources(outputDir) {
   if (!outputDir) {
     throw new Error('Uso: node scripts/build-altstore-source.mjs <directorio-salida>')
   }
@@ -117,10 +117,9 @@ export async function generateSources(outputDir, betaOnly = false) {
 
   const releases = await fetchAllReleases(repo, headers)
   const entries = []
-  const previews = []
 
   for (const release of releases) {
-    if (release.draft !== false || typeof release.prerelease !== 'boolean') continue
+    if (release.draft !== false || release.prerelease !== false) continue
     if (!Array.isArray(release.assets)) continue
 
     const asset = release.assets.find(
@@ -140,28 +139,20 @@ export async function generateSources(outputDir, betaOnly = false) {
     if (releaseLabel !== 'v' + entry.version + '-build.' + entry.buildVersion) {
       throw new Error('La etiqueta no coincide con la entrada de AltStore')
     }
-    const channel = release.prerelease ? 'beta' : 'stable'
-    if ((entry.channel ?? 'stable') !== channel) continue
-    if (release.prerelease) previews.push(entry)
-    else entries.push(entry)
+    if ((entry.channel ?? 'stable') === 'stable') entries.push(entry)
   }
 
-  await writeSources(outputDir, entries, previews, betaOnly)
-}
-
-export async function writeSources(outputDir, entries, previews, betaOnly = false) {
+  const source = buildAltStoreSource(entries)
   await mkdir(outputDir, { recursive: true })
-  const stable = entries.filter(entry => (entry.channel ?? 'stable') === 'stable')
-  const beta = buildAltStoreSource([...stable, ...previews.filter(entry => entry.channel === 'beta')])
-  beta.identifier += '.beta'
-  beta.name = 'Openfy beta'
-  const write = (name, source) => writeFile(join(outputDir, name), JSON.stringify(source, null, 2) + '\n')
-  if (!betaOnly) await write('source.json', buildAltStoreSource(stable))
-  await write('source-beta.json', beta)
+  const outputPath = join(outputDir, 'source.json')
+  await writeFile(outputPath, `${JSON.stringify(source, null, 2)}\n`, 'utf8')
+
+  const versionCount = source.apps[0]?.versions.length ?? 0
+  console.log(`Source de AltStore: ${versionCount} versiones → ${outputPath}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await generateSources(process.argv[2]?.trim(), process.env.SOURCE_CHANNEL === 'beta').catch(error => {
+  await generateSources(process.argv[2]?.trim()).catch(error => {
     console.error(error instanceof Error ? error.message : 'Error al generar las Sources de AltStore.')
     process.exitCode = 1
   })

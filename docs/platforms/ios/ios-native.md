@@ -1,8 +1,8 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 beta con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
-El flujo pasa `OPENFY_VERSION` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
+El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
 
@@ -138,7 +138,7 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 | `ios/Openfy/Recap/RecapWebView.swift` | Contenedor `WKWebView` (`UIViewRepresentable`) con bloqueo de navegación externa |
 | `ios/Openfy/Recap/RecapStoryView.swift` | Historias de «Tu resumen», `safeAreaInsets`, audio nativo y `UIActivityViewController` para PNG |
 | `ios/scripts/source-entry.mjs` | Genera `openfy-ios-source-entry.json` a partir del `.ipa` validado |
-| `site/scripts/build-altstore-source.mjs` | Construye `source.json` y `source-beta.json` para GitHub Pages a partir de los lanzamientos |
+| `site/scripts/build-altstore-source.mjs` | Construye `source.json` para GitHub Pages a partir de los lanzamientos |
 | `ios/OpenfyUITests/` | Arnés de capturas UI en simulador (`-openfyScreenshots YES`, `-openfyMixScene <modo>:<progreso>`, biblioteca en memoria) |
 | `.github/workflows/ios.yml` | Compilación, pruebas XCTest, job «Capturas iOS» (`macos-26`, Xcode 26.6) y publicación del `.ipa` |
 
@@ -175,11 +175,11 @@ https://luisrivera-end.github.io/openfy/source.json
 
 `site/scripts/build-altstore-source.mjs` genera `source.json` dentro de `.github/workflows/pages.yml` (la Source permanece vacía hasta que exista la primera release con un `.ipa` publicado). Cada entrada declara `entitlements: []` y extrae la sección `privacy` directamente del `Info.plist` del `.ipa`.
 
-Para probar una beta añade `https://luisrivera-end.github.io/openfy/source-beta.json`. Esta Source admite también la final posterior. La estable excluye todas las preliminares.
+Tanto 1.0.0 pre-release como la final se distribuyen por esta misma Source estable.
 
 ### Pasos de publicación de una versión
 
-1. Crear y publicar la release del proyecto con etiqueta `vM.m.p-build.N` y marca de preliminar únicamente para beta siguiendo el flujo habitual de versiones.
+1. Crear y publicar la release del proyecto con etiqueta `vM.m.p-build.N` como publicación normal siguiendo el flujo habitual de versiones.
 2. Lanzar el workflow de iOS en GitHub Actions para compilar, validar y adjuntar el `.ipa` a esa release:
 
 ```bash
@@ -192,7 +192,7 @@ Al ejecutarse con `workflow_dispatch`, `tag` y `publish=true`, el workflow:
 2. Valida el paquete: bundle id (`app.openfy.ios`), versiones (`MARKETING_VERSION` y `CURRENT_PROJECT_VERSION`), `UIBackgroundModes: audio`, arquitectura `arm64`, firma ad-hoc válida sin certificado, entitlements legibles y ausencia de perfil de aprovisionamiento.
 3. Crea `openfy-ios-source-entry.json` con `ios/scripts/source-entry.mjs`.
 4. Sube el `.ipa`, `openfy-ios-source-entry.json` y `SHA256SUMS.txt` a la release de GitHub indicada por `tag`.
-5. Relanza `pages.yml` en `main` con el canal verificado. Una preliminar actualiza solo `source-beta.json` y conserva la Source estable existente. Una final actualiza ambas.
+5. Relanza `pages.yml` en `main` para regenerar `source.json`.
 
 ## Instalación paso a paso
 

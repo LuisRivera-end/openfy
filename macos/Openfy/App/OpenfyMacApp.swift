@@ -4,11 +4,14 @@ import SwiftUI
 struct OpenfyMacApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
     private let services: AppServices
+    private let coordinator: MacWindowCoordinator
 
     init() {
         CrashDiagnostics.shared.start()
         NetworkReachability.shared.start()
         services = .shared
+        coordinator = MacWindowCoordinator(services: .shared)
+        MacServices.shared.windows = coordinator
         let runtime = services.runtime
         Task.detached(priority: .utility) { try? await runtime.warm() }
     }
@@ -16,8 +19,7 @@ struct OpenfyMacApp: App {
     var body: some Scene {
         Window("Openfy", id: "main") {
             ThemeHostView(themeStore: services.themeStore) {
-                Text(verbatim: "Openfy")
-                    .frame(minWidth: 860, minHeight: 600)
+                MainWindowRoot(coordinator: coordinator, themeStore: services.themeStore)
             }
             .defaultAppStorage(services.preferencesDefaults)
             .windowPhase()
@@ -30,6 +32,12 @@ struct OpenfyMacApp: App {
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     // Closing the window keeps the music playing. Only an explicit quit ends the process.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows else { return true }
+        MacServices.shared.windows?.showMain()
+        return false
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         MacServices.shared.close()

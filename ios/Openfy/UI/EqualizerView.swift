@@ -36,7 +36,11 @@ struct EqualizerView: View {
                 Text("Ajusta graves, medios y agudos con un preajuste o a tu gusto.")
                     .textCase(nil).appFont(.subheadline).foregroundStyle(colors.text)
             } footer: {
+                #if os(macOS)
+                Text("Se aplica a todo lo que suena en esta Mac.")
+                #else
                 Text("Se aplica a todo lo que suena en este dispositivo.")
+                #endif
             }
             .listRowBackground(colors.surface)
 
@@ -122,6 +126,9 @@ struct EqualizerView: View {
                 }
             }
             .tint(colors.accentText)
+            #if os(macOS)
+            .frame(minWidth: 380, minHeight: selection.id == "presets" ? 420 : 190)
+            #endif
         }
         .alert("Preajuste guardado.", isPresented: $showConfirmation) {
             Button("Aceptar", role: .cancel) {}

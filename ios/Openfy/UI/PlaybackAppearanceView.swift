@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct PlaybackAppearanceView: View {
+    var onOpenScenes: (() -> Void)? = nil
+
     @AppStorage("openfy.queuePlacement") private var queuePlacement = "end"
     @AppStorage("openfy.ambientMotion") private var ambientMotion = true
     @AppStorage("openfy.interfaceAnimations") private var interfaceAnimations = true
@@ -20,6 +22,105 @@ struct PlaybackAppearanceView: View {
     ]
 
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
+        iosBody
+        #endif
+    }
+
+    #if os(macOS)
+    private var macBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                VStack(spacing: 0) {
+                    HStack(spacing: Theme.Spacing.md) {
+                        toggleLabel("Añadir a la cola", detail: "Posición de las canciones nuevas al añadirlas")
+                        Spacer(minLength: Theme.Spacing.sm)
+                        Picker("Añadir a la cola", selection: $queuePlacement) {
+                            ForEach(Self.queueOptions, id: \.value) { option in
+                                Text(LocalizedStringKey(option.title)).tag(option.value)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 200)
+                        .accessibilityIdentifier("openfy.settings.queuePlacement")
+                    }
+                    .padding(Theme.Spacing.md)
+
+                    OpenfyDivider()
+
+                    HStack(spacing: Theme.Spacing.md) {
+                        toggleLabel("Estilo de Big Picture", detail: "Elige cómo se muestra el reproductor a pantalla completa")
+                        Spacer(minLength: Theme.Spacing.sm)
+                        Picker("Estilo de Big Picture", selection: $bigPictureStyle) {
+                            ForEach(Self.bigPictureOptions, id: \.value) { option in
+                                Text(LocalizedStringKey(option.title)).tag(option.value)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 200)
+                        .accessibilityIdentifier("openfy.settings.bigPictureStyle")
+                    }
+                    .padding(Theme.Spacing.md)
+
+                    if bigPictureStyle == "scenes" {
+                        OpenfyDivider()
+                        Button {
+                            if let onOpenScenes {
+                                onOpenScenes()
+                            } else {
+                                showStudio = true
+                            }
+                        } label: {
+                            row("Personalizar escenas", detail: "Fondos, color y estilo de la letra")
+                                .padding(Theme.Spacing.md)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("openfy.settings.editScenes")
+                    }
+                }
+                .openfySurface(.surface, cornerRadius: colors.radii.card)
+
+                VStack(spacing: 0) {
+                    Toggle(isOn: $ambientMotion) {
+                        toggleLabel("Movimiento ambiente", detail: "Anima el fondo durante la reproducción")
+                    }
+                    .padding(Theme.Spacing.md)
+                    .accessibilityIdentifier("openfy.settings.ambientMotion")
+
+                    OpenfyDivider()
+
+                    Toggle(isOn: $animatedArtwork) {
+                        toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                    }
+                    .padding(Theme.Spacing.md)
+                    .accessibilityIdentifier("openfy.settings.animatedArtwork")
+
+                    OpenfyDivider()
+
+                    Toggle(isOn: $interfaceAnimations) {
+                        toggleLabel("Animaciones de interfaz", detail: "Anima las transiciones de la aplicación")
+                    }
+                    .padding(Theme.Spacing.md)
+                    .accessibilityIdentifier("openfy.settings.interfaceAnimations")
+                }
+                .openfySurface(.surface, cornerRadius: colors.radii.card)
+            }
+            .tint(colors.accent)
+            .padding(Theme.Spacing.md)
+        }
+        .background(OpenfyScreenBackground())
+        .sheet(isPresented: $showStudio) {
+            SceneStudioSettings()
+                .frame(minWidth: 720, minHeight: 540)
+        }
+    }
+    #endif
+
+    private var iosBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 Button {
