@@ -535,6 +535,74 @@
         "silver-minimal": {
           "name": "Plata Minimal",
           "desc": "Montañas en tonos de plata"
+        },
+        "polar-crown": {
+          "name": "Corona boreal",
+          "desc": "Cortinas de luz que convergen en el cielo"
+        },
+        "sky-lanterns": {
+          "name": "Noche de faroles",
+          "desc": "Faroles de papel bajo luces polares"
+        },
+        "dune-sea": {
+          "name": "Mar de dunas",
+          "desc": "Crestas de arena bajo el sol del desierto"
+        },
+        "ink-valley": {
+          "name": "Valle de tinta",
+          "desc": "Picos de jade, bruma y aves en vuelo"
+        },
+        "pulse-tunnel": {
+          "name": "Túnel de pulso",
+          "desc": "Arcos de neón en fuga"
+        },
+        "tidal-map": {
+          "name": "Archipiélago",
+          "desc": "Islas de líneas talladas por la marea"
+        },
+        "spiral-galaxy": {
+          "name": "Galaxia espiral",
+          "desc": "Brazos de polvo y un núcleo de estrellas"
+        },
+        "pulsar": {
+          "name": "Púlsar",
+          "desc": "Un corazón eléctrico y dos chorros de luz"
+        },
+        "rose-window": {
+          "name": "Rosetón",
+          "desc": "Un vitral de pétalos giratorios"
+        },
+        "glass-city": {
+          "name": "Ciudad de cristal",
+          "desc": "Una ciudad de vidrio al ritmo de la música"
+        },
+        "solar-highway": {
+          "name": "Autopista solar",
+          "desc": "Carretera de neón bajo un sol rayado"
+        },
+        "midnight-beacon": {
+          "name": "Faro de medianoche",
+          "desc": "Un haz de luz recorre la costa"
+        },
+        "jellyfish": {
+          "name": "Medusas",
+          "desc": "Campanas de luz y filamentos marinos"
+        },
+        "lotus-pond": {
+          "name": "Laguna de loto",
+          "desc": "Flores flotantes y ondas de lluvia"
+        },
+        "binary-suns": {
+          "name": "Soles gemelos",
+          "desc": "Dos estrellas unidas por arcos de plasma"
+        },
+        "space-station": {
+          "name": "Estación orbital",
+          "desc": "Un observatorio con alas solares sobre el planeta"
+        },
+        "silk-rose": {
+          "name": "Rosa de seda",
+          "desc": "Pétalos de satén que se abren en espiral"
         }
       }
     },

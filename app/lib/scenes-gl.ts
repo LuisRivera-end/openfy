@@ -8,6 +8,7 @@ import {
   normalizeScenesBlendMode,
   resolveScenesPalette,
   type SceneRgb,
+  type StudioArtwork,
   type ScenesBlendMode,
   type ScenesPalette,
   type WebSceneName,
@@ -865,6 +866,7 @@ export interface ScenesBudget {
 }
 
 export interface ScenesStyleOptions {
+  artwork?: StudioArtwork | null
   spatial3D?: boolean
   atmosphere?: number
   speedScale?: number
@@ -995,23 +997,31 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
   }
   // Specialize the original shader for the visible layers. Asking the driver to link
   // all nine functions before a comparison can stall the first frame for many seconds.
-  const originals = new Map<number, ReturnType<typeof locations>>()
+  type OriginalKey = number | StudioArtwork
+  let artwork: StudioArtwork | null = null
+  const originals = new Map<OriginalKey, ReturnType<typeof locations>>()
   let pending: AbortController | undefined
-  let pendingMask = 0
-  function maskForFrame() {
+  let pendingMask: OriginalKey = 0
+  function maskForFrame(): OriginalKey {
+    if (artwork) return artwork
     return (1 << to) | (fade < fadeDuration ? 1 << from : 0) | (blendModeIdx ? 1 << blendSceneIdx : 0)
   }
-  function findOriginal(mask: number) {
-    for (const [compiled, value] of originals) if ((compiled & mask) === mask) return value
+  function findOriginal(mask: OriginalKey) {
+    if (typeof mask === 'string') return originals.get(mask)
+    for (const [compiled, value] of originals) if (typeof compiled === 'number' && (compiled & mask) === mask) return value
   }
-  async function prepareOriginal(mask: number) {
-    if (pendingMask === mask) return
+  async function prepareOriginal(key: OriginalKey) {
+    if (pendingMask === key) return
     pending?.abort()
     pending = new AbortController()
-    pendingMask = mask
+    pendingMask = key
+    let mask = key
     const { signal } = pending
-    let next = await linkSceneProgram(gl, SCENES_VERTEX, sceneFragment(mask), signal).catch(() => null)
-    if (!next && !signal.aborted && !lost) {
+    const fragment = typeof key === 'number' ? sceneFragment(key)
+      : await import('./scenes-studio/artwork').then(m => m.flatArtwork(key)).catch(() => null)
+    if (signal.aborted || lost || disposed) return
+    let next = fragment ? await linkSceneProgram(gl, SCENES_VERTEX, fragment, signal).catch(() => null) : null
+    if (!next && typeof mask === 'number' && !signal.aborted && !lost) {
       next = await linkSceneProgram(gl, SCENES_VERTEX, SCENES_FRAGMENT, signal).catch(() => null)
       mask = ALL_SCENES
     }
@@ -1021,7 +1031,7 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
     }
     pendingMask = 0
     if (!next) {
-      if (!requestedKey || spatialFailed) onLost()
+      if ((!requestedKey || spatialFailed) && maskForFrame() === key) onLost()
       return
     }
     originals.set(mask, locations(next))
@@ -1105,7 +1115,7 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
 
   // Keep the last good frame while the next program links. Only the latest request may display.
   async function selectSpatial(enabled: boolean) {
-    const key = enabled ? to + ':' + targetBlendModeIdx + ':' + (targetBlendModeIdx ? blendSceneIdx : 0) : ''
+    const key = enabled ? artwork ?? (to + ':' + targetBlendModeIdx + ':' + (targetBlendModeIdx ? blendSceneIdx : 0)) : ''
     if (key === requestedKey || disposed || lost) return
     requestedKey = key
     spatialFailed = false
@@ -1122,7 +1132,7 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
       const { createStage } = await import('./scenes-3d/stage')
       if (ticket !== version) return
       stage ??= createStage(gl)
-      const ready = await stage.select(WEB_SCENES[to]!, WEB_SCENES[blendSceneIdx]!, targetBlendModeIdx, active && !instantChange)
+      const ready = await stage.select(artwork ?? WEB_SCENES[to]!, WEB_SCENES[blendSceneIdx]!, targetBlendModeIdx, active && !instantChange)
       if (ticket !== version) return
       if (ready) {
         firstSpatialFrame = true
@@ -1336,6 +1346,7 @@ export function createScenesRenderer(canvas: HTMLCanvasElement, onLost: () => vo
       blendElapsed = 0
     },
     setStyle(options) {
+      if (options.artwork !== undefined) artwork = options.artwork
       if (options.spatial3D !== undefined) void selectSpatial(options.spatial3D)
       if (typeof options.atmosphere === 'number' && Number.isFinite(options.atmosphere)) {
         atmosphere = Math.min(1.6, Math.max(0.5, options.atmosphere))

@@ -128,7 +128,12 @@ try {
       renderer.setScene(scene, true)
       renderer.setPalette(scenes.resolveScenesPalette(scene, null, null, grade), true)
       renderer.setBlend(look?.blendMode ?? 'none', look?.blendScene ?? 'orbit', look?.blendBalance ?? .45, true)
-      renderer.setStyle({ spatial3D: use3D, atmosphere: scenes.atmosphereGain(look?.atmosphere ?? 'balanced') })
+      const motion = scenes.motionSpeedParams(look?.motionSpeed ?? 'normal')
+      renderer.setStyle({
+        spatial3D: use3D, artwork: look?.artwork ?? null, atmosphere: scenes.atmosphereGain(look?.atmosphere ?? 'balanced'),
+        scrimMode: look?.layout === 'cinema' ? 'bottom' : look?.layout === 'center' ? 'center' : 'left',
+        speedScale: motion.timeScale, reactivity: motion.reactivity,
+      })
       renderer.renderOnce()
       await tick()
       while ((!ready || state === 'loading') && performance.now() - start < 60000) await tick()

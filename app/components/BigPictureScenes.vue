@@ -423,6 +423,7 @@ function syncRenderer(sceneChanged: boolean, instant: boolean, paletteInstant = 
     reactivity: speedParams.value.reactivity,
     scrimMode: scrimMode.value,
     spatial3D: spatial3D.value,
+    artwork: variant.value?.artwork ?? null,
   })
   renderer.setPalette(colors.value, paletteInstant || !animating.value)
   if (!hidden.value) renderer.renderOnce()
@@ -437,6 +438,7 @@ watch(
     colors,
     hidden,
     () => words.value.length > 0,
+    variant,
     resolvedBlendMode,
     resolvedBlendScene,
     resolvedBlendBalance,

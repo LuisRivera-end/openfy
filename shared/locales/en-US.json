@@ -535,6 +535,74 @@
         "silver-minimal": {
           "name": "Silver Minimal",
           "desc": "Mountains in shades of silver"
+        },
+        "polar-crown": {
+          "name": "Polar Crown",
+          "desc": "Ribbons of light meet overhead"
+        },
+        "sky-lanterns": {
+          "name": "Sky Lanterns",
+          "desc": "Paper lanterns under the northern lights"
+        },
+        "dune-sea": {
+          "name": "Dune Sea",
+          "desc": "Windblown sand under a desert sun"
+        },
+        "ink-valley": {
+          "name": "Ink Valley",
+          "desc": "Jade peaks, mist and birds in flight"
+        },
+        "pulse-tunnel": {
+          "name": "Pulse Tunnel",
+          "desc": "Neon arches racing into the distance"
+        },
+        "tidal-map": {
+          "name": "Archipelago",
+          "desc": "Islands traced by the tide"
+        },
+        "spiral-galaxy": {
+          "name": "Spiral Galaxy",
+          "desc": "Dust lanes around a starry core"
+        },
+        "pulsar": {
+          "name": "Pulsar",
+          "desc": "An electric heart and twin jets of light"
+        },
+        "rose-window": {
+          "name": "Rose Window",
+          "desc": "Rotating stained glass petals"
+        },
+        "glass-city": {
+          "name": "Glass City",
+          "desc": "Glass towers rise with the beat"
+        },
+        "solar-highway": {
+          "name": "Solar Highway",
+          "desc": "A neon road under a striped sun"
+        },
+        "midnight-beacon": {
+          "name": "Midnight Beacon",
+          "desc": "A beam sweeps the coast"
+        },
+        "jellyfish": {
+          "name": "Jellyfish",
+          "desc": "Luminous bells and trailing tendrils"
+        },
+        "lotus-pond": {
+          "name": "Lotus Pond",
+          "desc": "Floating flowers and rain ripples"
+        },
+        "binary-suns": {
+          "name": "Binary Suns",
+          "desc": "Two stars linked by arcs of plasma"
+        },
+        "space-station": {
+          "name": "Space Station",
+          "desc": "An observatory with solar wings above a planet"
+        },
+        "silk-rose": {
+          "name": "Silk Rose",
+          "desc": "Satin petals spiral open"
         }
       }
     },

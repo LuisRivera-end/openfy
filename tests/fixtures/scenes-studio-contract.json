@@ -7,11 +7,15 @@
     "default": "original",
     "automatic": "concert",
     "variants": {
-      "relief": ["silver-minimal"],
-      "prism": ["liquid-neon"],
-      "horizon": ["cosmic-eclipse"],
-      "caustics": ["crystal-ocean"],
-      "velvet": ["cinema-noir"]
+      "aurora": ["polar-crown", "sky-lanterns"],
+      "relief": ["silver-minimal", "dune-sea", "ink-valley"],
+      "contours": ["pulse-tunnel", "tidal-map"],
+      "nebula": ["spiral-galaxy", "pulsar"],
+      "prism": ["liquid-neon", "rose-window", "glass-city"],
+      "horizon": ["cosmic-eclipse", "solar-highway", "midnight-beacon"],
+      "caustics": ["crystal-ocean", "jellyfish", "lotus-pond"],
+      "orbit": ["binary-suns", "space-station"],
+      "velvet": ["cinema-noir", "silk-rose"]
     }
   },
   "blendModes": ["none", "screen", "veil", "duet"],
@@ -29,11 +33,28 @@
     "fallback": "original", "stillPrefix": "3d-"
   },
   "presets": [
-    { "id": "concert", "mode": "auto", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display" },
-    { "id": "cosmic-eclipse", "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "layout": "poster", "type": "condensed" },
-    { "id": "crystal-ocean", "mode": "single", "base": "caustics", "blend": "veil", "layer": "aurora", "layout": "editorial", "type": "display" },
-    { "id": "cinema-noir", "mode": "single", "base": "velvet", "blend": "duet", "layer": "contours", "layout": "cinema", "type": "serif" },
-    { "id": "liquid-neon", "mode": "single", "base": "prism", "blend": "screen", "layer": "nebula", "layout": "center", "type": "mono" },
-    { "id": "silver-minimal", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "editorial", "type": "serif" }
+    { "id": "concert", "mode": "auto", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass" },
+    { "id": "cosmic-eclipse", "mode": "single", "base": "horizon", "blend": "screen", "layer": "orbit", "layout": "poster", "type": "condensed", "hud": "glass" },
+    { "id": "crystal-ocean", "mode": "single", "base": "caustics", "blend": "veil", "layer": "aurora", "layout": "editorial", "type": "display", "hud": "glass" },
+    { "id": "cinema-noir", "mode": "single", "base": "velvet", "blend": "duet", "layer": "contours", "layout": "cinema", "type": "serif", "hud": "floating" },
+    { "id": "liquid-neon", "mode": "single", "base": "prism", "blend": "screen", "layer": "nebula", "layout": "center", "type": "mono", "hud": "glass" },
+    { "id": "silver-minimal", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "editorial", "type": "serif", "hud": "minimal" },
+    { "id": "polar-crown", "mode": "single", "base": "aurora", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "glass", "artwork": true },
+    { "id": "sky-lanterns", "mode": "single", "base": "aurora", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "floating", "artwork": true },
+    { "id": "dune-sea", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "minimal", "artwork": true },
+    { "id": "ink-valley", "mode": "single", "base": "relief", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "floating", "artwork": true },
+    { "id": "pulse-tunnel", "mode": "single", "base": "contours", "blend": "none", "layer": null, "layout": "center", "type": "mono", "hud": "minimal", "artwork": true },
+    { "id": "tidal-map", "mode": "single", "base": "contours", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass", "artwork": true },
+    { "id": "spiral-galaxy", "mode": "single", "base": "nebula", "blend": "none", "layer": null, "layout": "editorial", "type": "serif", "hud": "glass", "artwork": true },
+    { "id": "pulsar", "mode": "single", "base": "nebula", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "floating", "artwork": true },
+    { "id": "rose-window", "mode": "single", "base": "prism", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "minimal", "artwork": true },
+    { "id": "glass-city", "mode": "single", "base": "prism", "blend": "none", "layer": null, "layout": "poster", "type": "mono", "hud": "glass", "artwork": true },
+    { "id": "solar-highway", "mode": "single", "base": "horizon", "blend": "none", "layer": null, "layout": "editorial", "type": "condensed", "hud": "floating", "artwork": true },
+    { "id": "midnight-beacon", "mode": "single", "base": "horizon", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "minimal", "artwork": true },
+    { "id": "jellyfish", "mode": "single", "base": "caustics", "blend": "none", "layer": null, "layout": "editorial", "type": "display", "hud": "glass", "artwork": true },
+    { "id": "lotus-pond", "mode": "single", "base": "caustics", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "floating", "artwork": true },
+    { "id": "binary-suns", "mode": "single", "base": "orbit", "blend": "none", "layer": null, "layout": "poster", "type": "condensed", "hud": "glass", "artwork": true },
+    { "id": "space-station", "mode": "single", "base": "orbit", "blend": "none", "layer": null, "layout": "editorial", "type": "mono", "hud": "minimal", "artwork": true },
+    { "id": "silk-rose", "mode": "single", "base": "velvet", "blend": "none", "layer": null, "layout": "cinema", "type": "serif", "hud": "glass", "artwork": true }
   ]
 }

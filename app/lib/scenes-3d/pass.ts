@@ -1,17 +1,28 @@
 import { Matrix4, PerspectiveCamera } from 'three'
 import { gsap } from 'gsap'
 import { SCENE_LIGHTING, SCENES_VERTEX, linkSceneProgram } from '../scenes-shader'
-import type { ScenesPalette, WebSceneName } from '../scenes-palette'
+import { isStudioArtwork, type StudioArtwork, type ScenesPalette, type WebSceneName } from '../scenes-palette'
 
 export interface ScenePass {
+  needsDepth?: boolean
   draw: (phase: number, palette: ScenesPalette, scrim: [number, number, number], mode: number, atmosphere: number,
     balance: number, bass: number, mid: number, high: number, beat: number) => void
   dispose: () => void
 }
 
-export type Subject = WebSceneName | 'eclipse'
+export type Subject = WebSceneName | 'eclipse' | StudioArtwork
 type Landscape = Exclude<Subject, 'horizon' | 'orbit' | 'eclipse'>
+export type MeshPart = {
+  columns: number
+  rows: number
+  count: number
+  vertex: string
+  fragment: string
+  additive?: boolean
+}
+
 type Shot = {
+  meshes?: MeshPart[]
   sky: string
   shoal?: [string, string]
   surface?: string
@@ -21,6 +32,10 @@ type Shot = {
 }
 
 async function source(name: Landscape): Promise<Shot> {
+  if (isStudioArtwork(name)) {
+    const { composition } = await import('../scenes-studio/spatial')
+    return composition(name)
+  }
   switch (name) {
     case 'aurora': return { sky: (await import('./sky')).aurora }
     case 'nebula': {
@@ -78,6 +93,43 @@ void main(){
   vec4 world=inverseVP*vec4(uv*2.-1.,.5,1.);
   vec3 ray=normalize(world.xyz/world.w-eye);
   fragColor=finishColor(shade(ray,uv),uv);
+}
+`
+
+// Parametric surfaces share one vertex grid. Each instance is a row in a
+// different object. Smooth normals follow the same deformations as the shape.
+const MODEL_VERTEX = `
+out vec3 world, normal;
+out vec2 st;
+flat out float objectId;
+void main(){
+  int rows=int(resolutionGrid.y);
+  objectId=float(gl_InstanceID/rows);
+  st=vec2(float(gl_VertexID/2),float(gl_InstanceID%rows+(gl_VertexID&1)))/resolutionGrid;
+  world=form(st,objectId)*clamp(res.x/res.y,.62,1.);
+  vec3 dx=form(st+vec2(.0008,0.),objectId)-form(st-vec2(.0008,0.),objectId);
+  vec3 dy=form(st+vec2(0.,.0008),objectId)-form(st-vec2(0.,.0008),objectId);
+  normal=normalize(cross(dx,dy)+1.e-12);
+  gl_Position=vp*vec4(world,1.);
+}
+`
+const MODEL_FRAGMENT = `
+in vec3 world, normal;
+in vec2 st;
+flat in float objectId;
+void main(){
+  vec3 view=normalize(eye-world);
+  vec3 n=normalize(normal);
+  if(dot(n,view)<0.) n=-n;
+  vec3 c=finishModel(world,n,view,st,objectId);
+  #ifdef RADIANCE
+  // Additive light must reach exact black at the edge, even under the lyric scrim.
+  vec2 uv=gl_FragCoord.xy/res;
+  vec3 glow=1.-exp(-max(c,vec3(0.))*exposure);
+  fragColor=vec4(darkenBehindLyrics(glow,vec2(uv.x,1.-uv.y),vec3(0.)),0.);
+#else
+  fragColor=finishColor(c,gl_FragCoord.xy/res);
+#endif
 }
 `
 
@@ -173,6 +225,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
   const shot = await source(name)
   if (signal.aborted) return null
   const stages: [string, string][] = [[SCENES_VERTEX, FRAGMENT + shot.sky + SKY_MAIN]]
+  for (const part of shot.meshes ?? []) stages.push([COMMON + part.vertex + MODEL_VERTEX, FRAGMENT + part.fragment + MODEL_FRAGMENT])
   if (shot.surface && shot.material) stages.push([COMMON + shot.surface + STRIP_MAIN, FRAGMENT + shot.material + MATERIAL_MAIN])
   if (shot.shoal) stages.push(shot.shoal)
   if (shot.particles) {
@@ -198,6 +251,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
       music: loc('music'), scrim: loc('uLyricScrim'), mode: loc('uScrimMode'), exposure: loc('exposure'), grid: loc('resolutionGrid'),
     }
   })
+  const studio = isStudioArtwork(name)
   const terrain = name === 'relief' || name === 'contours'
   const pointDensity = shot.particles ? { stars: 1, glints: .19, bubbles: .064 }[shot.particles] : 0
   const camera = new PerspectiveCamera(terrain ? 46 : 45, 1, .08, 80)
@@ -209,12 +263,13 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
     .to(pose, { x: .18, lift: -.095, dolly: .28, roll: -.027, duration: duration * 1.23 })
     .to(pose, { x: -.43, lift: .05, dolly: 0, roll: -.014, duration: duration * 1.14 })
   return {
+    needsDepth: shot.meshes?.some(part => !part.additive),
     draw(phase, colors, scrim, mode, exposure, _balance, bass, mid, high, beat) {
       track.render(phase % track.duration(), true)
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight
       const focus = mode === 2 ? .50 : mode === 1 ? .72 : .685
       const lowerThird = mode === 2
-      const focalY = name === 'prism' ? (lowerThird ? .65 : .54) : lowerThird ? .66 : .57
+      const focalY = studio ? (lowerThird ? .57 : .53) : name === 'prism' ? (lowerThird ? .65 : .54) : lowerThird ? .66 : .57
       const z = 5 + pose.dolly
       let shiftX = 0, shiftY = 0, roll = pose.roll
       switch (name) {
@@ -244,8 +299,12 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
           roll *= .27
           break
         default:
-          camera.position.set(pose.x, pose.lift, z)
+          camera.position.set(pose.x * (studio ? 1.7 : 1), pose.lift, z)
           camera.lookAt(0, 0, 0)
+          if (studio) {
+            shiftX = .5 - focus
+            shiftY = focalY - .5
+          }
       }
       camera.rotateZ(roll)
       camera.setViewOffset(w, h, shiftX * w, shiftY * h, w, h)
@@ -264,7 +323,7 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
         gl.uniformMatrix4fv(u.inverse, false, inverse.elements)
         gl.uniform3f(u.eye, camera.position.x, camera.position.y, camera.position.z)
         gl.uniform2f(u.res, w, h)
-        gl.uniform2f(u.focus, focus, name === 'prism' || name === 'nebula' ? focalY : .60)
+        gl.uniform2f(u.focus, focus, studio || name === 'prism' || name === 'nebula' ? focalY : .60)
         gl.uniform3fv(u.primary, colors.primary)
         gl.uniform3fv(u.secondary, colors.secondary)
         gl.uniform3fv(u.deep, colors.deep)
@@ -274,7 +333,20 @@ export async function createPass(gl: WebGL2RenderingContext, name: Subject, sign
         gl.uniform1f(u.exposure, exposure)
         gl.uniform1f(u.time, phase)
         if (index === 0) gl.drawArrays(gl.TRIANGLES, 0, 3)
-        else if (shot.shoal && index === 1) {
+        else if (shot.meshes) {
+          const part = shot.meshes[index - 1]!
+          gl.uniform2f(u.grid, part.columns, part.rows)
+          if (part.additive) {
+            gl.enable(gl.BLEND)
+            gl.blendFunc(gl.ONE, gl.ONE)
+          } else {
+            if (index === 1) gl.clear(gl.DEPTH_BUFFER_BIT)
+            gl.enable(gl.DEPTH_TEST)
+          }
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (part.columns+1)*2, part.count*part.rows)
+          gl.disable(gl.DEPTH_TEST)
+          gl.disable(gl.BLEND)
+        } else if (shot.shoal && index === 1) {
           gl.enable(gl.BLEND)
           gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 24, 108)

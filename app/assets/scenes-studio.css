@@ -462,6 +462,34 @@
   .scene-tile { aspect-ratio: 2.3; }
   .scene-variants-list .scene-variant { aspect-ratio: 4.8; }
 }
+/* Keep the whole choice visible alongside the preview, including a fourth look. */
+@container studio (min-width: 521px) {
+  .scene-variants-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .scene-variants-list .scene-variant {
+    aspect-ratio: 1.58;
+    min-height: 134px;
+    align-items: flex-end;
+    padding: clamp(12px, 1.2cqw, 18px);
+  }
+  .scene-variant img { width: 100%; mask-image: none; object-position: 58% 41%; }
+  .scene-variant::before {
+    background: linear-gradient(transparent 19%, #0507143d 46%, #050611dc 94%);
+  }
+  .scene-variant > span { max-width: 100%; font-size: clamp(15px, 1.3cqw, 19px); }
+  .scene-variant small { font-size: clamp(11px, .94cqw, 13px); }
+  .scene-variants-list:has(> :nth-child(3):last-child) > :first-child {
+    grid-column: 1 / -1;
+    aspect-ratio: 4.8;
+    min-height: 85px;
+    align-items: center;
+  }
+  .scene-variants-list:has(> :nth-child(3):last-child) > :first-child::before {
+    background: linear-gradient(90deg, #070914ef, #07091482 43%, transparent 85%);
+  }
+}
 @container studio (max-width: 520px) {
   .scenes-studio { font-size: 12px; --thumb-gap: 8px; }
   .scenes-studio-preview { aspect-ratio: 16 / 9; border-radius: 14px; }

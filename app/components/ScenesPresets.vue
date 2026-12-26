@@ -10,9 +10,12 @@ const choices = computed(() => [null, ...sceneVariants(props.scene)])
 const selected = computed(() => appearance.activeSceneVariant?.id ?? null)
 function move(event: KeyboardEvent, index: number) {
   const count = choices.value.length
+  const grid = group.value && getComputedStyle(group.value).gridTemplateColumns.split(' ').length === 2
+  // The original spans the first row when a scene has just two variants.
+  const vertical = grid && count === 4 ? 2 : 1
   const next = ({
-    ArrowLeft: (index + count - 1) % count, ArrowUp: (index + count - 1) % count,
-    ArrowRight: (index + 1) % count, ArrowDown: (index + 1) % count,
+    ArrowLeft: (index + count - 1) % count, ArrowUp: (index + count - vertical) % count,
+    ArrowRight: (index + 1) % count, ArrowDown: (index + vertical) % count,
     Home: 0, End: count - 1,
   } as Record<string, number>)[event.key]
   if (next == null) return

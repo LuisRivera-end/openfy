@@ -93,7 +93,34 @@ export const DEFAULT_SCENES_COLOR_GRADE: ScenesColorGrade = {
   atmosphere: 'balanced',
 }
 
+export const STUDIO_ARTWORK = {
+  'polar-crown': 'aurora',
+  'sky-lanterns': 'aurora',
+  'dune-sea': 'relief',
+  'ink-valley': 'relief',
+  'pulse-tunnel': 'contours',
+  'tidal-map': 'contours',
+  'spiral-galaxy': 'nebula',
+  'pulsar': 'nebula',
+  'rose-window': 'prism',
+  'glass-city': 'prism',
+  'solar-highway': 'horizon',
+  'midnight-beacon': 'horizon',
+  'jellyfish': 'caustics',
+  'lotus-pond': 'caustics',
+  'binary-suns': 'orbit',
+  'space-station': 'orbit',
+  'silk-rose': 'velvet',
+} as const satisfies Record<string, WebSceneName>
+
+export type StudioArtwork = keyof typeof STUDIO_ARTWORK
+
+export function isStudioArtwork(id: string): id is StudioArtwork {
+  return Object.hasOwn(STUDIO_ARTWORK, id)
+}
+
 export type ScenesStudioPresetId =
+  | StudioArtwork
   | 'concert'
   | 'cosmic-eclipse'
   | 'crystal-ocean'
@@ -103,6 +130,7 @@ export type ScenesStudioPresetId =
 
 export interface ScenesStudioPreset {
   id: ScenesStudioPresetId
+  artwork?: StudioArtwork
   sceneMode: BigPictureSceneMode
   singleScene: WebSceneName
   scenePool: readonly WebSceneName[]
@@ -134,10 +162,25 @@ export function savedSceneVariant(mode: BigPictureSceneMode, scene: WebSceneName
   const variants = sceneVariants(scene)
   if (saved !== null) return variants.find(p => p.id === saved) ?? null
   return variants.find(p => {
+    // New artworks never existed in the legacy layer editor.
+    if (p.artwork) return false
     if (p.blendMode !== 'none') return legacy.blend === p.blendMode && legacy.layer === p.blendScene
     return (!legacy.blend || legacy.blend === 'none') && legacy.color === p.colorMode &&
       legacy.preset === p.colorPreset && legacy.typography === p.typography
   }) ?? null
+}
+
+function artwork(id: StudioArtwork, colorPreset: ScenesColorPresetId, hueShift: number, atmosphere: ScenesAtmosphere,
+  layout: ScenesLayout, typography: ScenesTypography, motionStyle: ScenesMotionStyle,
+  motionSpeed: ScenesMotionSpeed, hudStyle: ScenesHudStyle): ScenesStudioPreset {
+  const singleScene = STUDIO_ARTWORK[id]
+  return {
+    id, artwork: id, sceneMode: 'single', singleScene, scenePool: [singleScene],
+    blendMode: 'none', blendScene: 'orbit', blendBalance: .45,
+    colorMode: 'preset', colorPreset, hueShift, atmosphere,
+    colorIntensity: atmosphere === 'radiant' ? 'vivid' : 'balanced',
+    layout, typography, motionStyle, motionSpeed, hudStyle, contextLine: true,
+  }
 }
 
 export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
@@ -261,6 +304,23 @@ export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
     hudStyle: 'minimal',
     contextLine: false,
   },
+  artwork('polar-crown', 'emerald-mist', 0, 'radiant', 'cinema', 'serif', 'fluid', 'calm', 'glass'),
+  artwork('sky-lanterns', 'obsidian-gold', -8, 'balanced', 'editorial', 'display', 'focus', 'normal', 'floating'),
+  artwork('dune-sea', 'obsidian-gold', 3, 'balanced', 'poster', 'condensed', 'fluid', 'calm', 'minimal'),
+  artwork('ink-valley', 'emerald-mist', 17, 'balanced', 'cinema', 'serif', 'focus', 'calm', 'floating'),
+  artwork('pulse-tunnel', 'electric-neon', 0, 'radiant', 'center', 'mono', 'kinetic', 'energetic', 'minimal'),
+  artwork('tidal-map', 'arctic-cyan', -25, 'balanced', 'editorial', 'display', 'fluid', 'calm', 'glass'),
+  artwork('spiral-galaxy', 'electric-neon', 16, 'balanced', 'editorial', 'serif', 'fluid', 'normal', 'glass'),
+  artwork('pulsar', 'arctic-cyan', 19, 'radiant', 'poster', 'condensed', 'elastic', 'energetic', 'floating'),
+  artwork('rose-window', 'crimson-velvet', 29, 'radiant', 'cinema', 'serif', 'focus', 'calm', 'minimal'),
+  artwork('glass-city', 'arctic-cyan', 4, 'balanced', 'poster', 'mono', 'kinetic', 'energetic', 'glass'),
+  artwork('solar-highway', 'crimson-velvet', -20, 'radiant', 'editorial', 'condensed', 'kinetic', 'energetic', 'floating'),
+  artwork('midnight-beacon', 'arctic-cyan', 20, 'balanced', 'cinema', 'serif', 'fluid', 'calm', 'minimal'),
+  artwork('jellyfish', 'electric-neon', -24, 'radiant', 'editorial', 'display', 'fluid', 'calm', 'glass'),
+  artwork('lotus-pond', 'crimson-velvet', 18, 'balanced', 'cinema', 'serif', 'focus', 'calm', 'floating'),
+  artwork('binary-suns', 'obsidian-gold', -12, 'radiant', 'poster', 'condensed', 'elastic', 'normal', 'glass'),
+  artwork('space-station', 'silver-noir', 0, 'balanced', 'editorial', 'mono', 'focus', 'normal', 'minimal'),
+  artwork('silk-rose', 'crimson-velvet', 17, 'balanced', 'cinema', 'serif', 'fluid', 'calm', 'glass'),
 ] as const
 
 /** Normalized sRGB triple with channels in [0, 1]. */

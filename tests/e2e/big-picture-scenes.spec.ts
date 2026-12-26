@@ -194,9 +194,13 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
     await page.getByTestId('big-picture-style').locator('[data-value="scenes"]').tap()
     await page.getByTestId('scene-tile-horizon').tap()
     await page.getByTestId('studio-preset-cosmic-eclipse').tap()
+    await expect(page.getByTestId('studio-preset-cosmic-eclipse')).toBeChecked()
+    await page.getByTestId('studio-preset-midnight-beacon').tap()
+    await expect(page.getByTestId('studio-preset-midnight-beacon')).toBeChecked()
     await page.screenshot({ path: 'output/big-picture-scenes/web-phone-variants.png' })
     const preview = page.getByTestId('scenes-studio-preview')
     await expect(preview).toHaveAttribute('data-scene', 'horizon')
+    await expect(preview).toHaveAttribute('data-variant', 'midnight-beacon')
     const toggle = page.getByTestId('scene-spatial-3d')
     await page.locator('label.scene-toggle', { has: toggle }).tap()
     await expect(toggle).toBeChecked()
@@ -620,10 +624,12 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(scenes).toHaveAttribute('data-scene', 'nebula')
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('nebula')
 
-    // Escape closes the scene menu without closing Big Picture.
-    const escapeMenu = await openPicker(page)
+    // All nine scenes have variants. Escape backs out before closing the menu.
+    await expect(nebulaMenu.getByTestId('popover-preset-original')).toBeChecked()
     await page.keyboard.press('Escape')
-    await expect(escapeMenu).toHaveCount(0)
+    await expect(nebulaMenu.getByTestId('scene-tile-nebula')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(nebulaMenu).toHaveCount(0)
     await expect(dialog).toBeVisible()
     await expect(scenes).toBeVisible()
 
@@ -749,9 +755,11 @@ test.describe('Big Picture «Escenas»', () => {
     const original = studio.getByTestId('studio-preset-original')
     const eclipse = studio.getByTestId('studio-preset-cosmic-eclipse')
     await expect(original).toBeFocused()
-    await expect(studio.getByTestId('scene-variants').getByRole('radio')).toHaveCount(2)
+    await expect(studio.getByTestId('scene-variants').getByRole('radio')).toHaveCount(1 + contract.navigation.variants.horizon.length)
     await expect(preview).toHaveAttribute('data-variant', 'original')
     await original.press('ArrowDown')
+    await expect(studio.getByTestId('studio-preset-solar-highway')).toBeChecked()
+    await page.keyboard.press('ArrowLeft')
     await expect(eclipse).toBeChecked()
     await expect(page.locator('.scene-preview-controls')).toContainText('Eclipse Cósmico')
     await expect(page.locator('.scene-preview-controls')).not.toContainText('Órbita')
@@ -773,7 +781,7 @@ test.describe('Big Picture «Escenas»', () => {
     await page.getByTestId('scene-tile-horizon').click()
     await back.click()
     await page.getByTestId('scene-tile-aurora').click()
-    await expect(studio.getByTestId('scene-variants')).toHaveCount(0)
+    await expect(studio.getByTestId('scene-variants').getByRole('radio')).toHaveCount(1 + contract.navigation.variants.aurora.length)
     await expect(preview).toHaveAttribute('data-variant', 'original')
     await expect(preview).toHaveAttribute('data-blend-mode', 'none')
     await expect(preview).toHaveAttribute('data-typography', 'mono')
@@ -917,6 +925,126 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(page.getByTestId('scene-tile-prism').locator('img')).toHaveAttribute('src', '/scenes/prism.webp')
   })
 
+  test('restores the saved original when a retired studio style was active', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('openfy-big-picture-style', 'scenes')
+      localStorage.setItem('openfy-big-picture-scene', 'velvet')
+      localStorage.setItem('openfy-scenes-variant', 'opera')
+      localStorage.setItem('openfy-scenes-look-opera', '{}')
+      localStorage.setItem('openfy-scenes-look-original', JSON.stringify({ typography: 'mono' }))
+    })
+    await page.goto('/settings/playback')
+    const preview = page.getByTestId('scenes-studio-preview')
+    await expect(preview).toHaveAttribute('data-scene', 'velvet')
+    await expect(preview).toHaveAttribute('data-variant', 'original')
+    await expect(preview).toHaveAttribute('data-typography', 'mono')
+    await page.getByTestId('scene-tile-velvet').click()
+    await expect(page.getByTestId('studio-preset-opera')).toHaveCount(0)
+    expect(await page.evaluate(() => [
+      localStorage.getItem('openfy-scenes-variant'), localStorage.getItem('openfy-scenes-look-opera'),
+    ])).toEqual(['original', null])
+  })
+
+  test('renders the dedicated posters per scene and keeps their identity through 3D, reload and playback', async ({ page }) => {
+    test.slow()
+    await page.goto('/settings/playback')
+    await page.getByTestId('big-picture-style').locator('[data-value="scenes"]').click()
+    const preview = page.getByTestId('scenes-studio-preview')
+    const canvas = preview.locator('canvas')
+    const toggle = page.locator('label.scene-toggle', { has: page.getByTestId('scene-spatial-3d') })
+    for (const [base, ids] of Object.entries(contract.navigation.variants)) {
+      await page.getByTestId('scene-tile-' + base).click()
+      const group = page.getByTestId('scene-variants')
+      await expect(group.getByRole('radio')).toHaveCount(ids.length + 1)
+      const frames = new Set<string>()
+      const artwork = ids.filter(id => contract.presets.find(p => p.id === id)?.artwork)
+      for (const id of artwork) {
+        const tile = group.getByTestId('studio-preset-' + id)
+        await expect(tile.locator('img')).toHaveAttribute('src', '/scenes/' + id + '.webp')
+        await tile.click()
+        await expect(tile).toBeChecked()
+        await expect(preview).toHaveAttribute('data-variant', id)
+        await expect(preview).toHaveAttribute('data-blend-mode', 'none')
+        await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
+        const frame = await canvas.evaluate(el => {
+          const gl = (el as HTMLCanvasElement).getContext('webgl2')!
+          const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram
+          return { time: !!gl.getUniformLocation(program, 'uTime'), error: gl.getError(),
+            pixels: (el as HTMLCanvasElement).toDataURL().slice(5000, 5600) }
+        })
+        expect(frame.time, id).toBe(true)
+        expect(frame.error, id).toBe(0)
+        expect(frame.pixels.length, id).toBe(600)
+        frames.add(frame.pixels)
+      }
+      expect(frames.size, base).toBe(artwork.length)
+      await page.getByTestId('scene-variants-back').click()
+    }
+    await page.getByTestId('scene-tile-nebula').click()
+    await page.getByTestId('studio-preset-pulsar').click()
+    await toggle.click()
+    await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+    await expect(preview).toHaveAttribute('data-variant', 'pulsar')
+    await page.getByTestId('studio-tab-style').click()
+    await page.getByTestId('scene-typography-serif').click()
+    await page.reload()
+    await expect(preview).toHaveAttribute('data-variant', 'pulsar')
+    await expect(preview).toHaveAttribute('data-typography', 'serif')
+    await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+    const dialog = await open(page, 'scenes')
+    const live = dialog.locator('.scenes')
+    await expect(live).toHaveAttribute('data-variant', 'pulsar')
+    const menu = await openPicker(page)
+    await menu.getByTestId('scene-tile-nebula').click()
+    await expect(menu.getByTestId('popover-preset-pulsar')).toBeChecked()
+    await menu.getByTestId('popover-preset-spiral-galaxy').click()
+    await expect(live).toHaveAttribute('data-variant', 'spiral-galaxy')
+    await expect(live).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await page.screenshot({ path: 'output/big-picture-scenes/web-studio-spiral.png' })
+  })
+
+  test('renders every dedicated 3D style with a different composition from 2D', async ({ page }) => {
+    test.slow()
+    await page.addInitScript(() => {
+      localStorage.setItem('openfy-big-picture-style', 'scenes')
+      localStorage.setItem('openfy-big-picture-scene-mode', 'single')
+    })
+    await page.goto('/settings/playback')
+    const preview = page.getByTestId('scenes-studio-preview')
+    const toggle = page.locator('label.scene-toggle', { has: page.getByTestId('scene-spatial-3d') })
+    const pixels = () => preview.locator('canvas').evaluate(el => {
+      const canvas = el as HTMLCanvasElement
+      const small = document.createElement('canvas')
+      small.width = 36
+      small.height = 20
+      const ctx = small.getContext('2d')!
+      ctx.drawImage(canvas, 0, 0, 36, 20)
+      const rgb = Array.from(ctx.getImageData(0, 0, 36, 20).data).filter((_, i) => i % 4 !== 3)
+      return { rgb, error: canvas.getContext('webgl2')!.getError() }
+    })
+    for (const base of contract.scenes) {
+      await page.getByTestId('scene-tile-' + base).click()
+      for (const { id } of contract.presets.filter(p => p.base === base && p.artwork)) {
+        await page.getByTestId('studio-preset-' + id).click()
+        await expect(preview).toHaveAttribute('data-variant', id)
+        await expect(preview).toHaveAttribute('data-renderer', 'webgl', { timeout: 30000 })
+        const flat = await pixels()
+        await toggle.click()
+        await expect(preview).toHaveAttribute('data-spatial', '3d', { timeout: 30000 })
+        const spatial = await pixels()
+        expect([flat.error, spatial.error], id).toEqual([0, 0])
+        const difference = flat.rgb.reduce((sum, n, i) => sum + Math.abs(n - spatial.rgb[i]!), 0) / flat.rgb.length
+        expect(difference, id).toBeGreaterThan(10)
+        await toggle.click()
+        await expect(preview).not.toHaveAttribute('data-spatial', '3d')
+      }
+      await page.getByTestId('scene-variants-back').click()
+    }
+  })
+
   test('renders distinct 3D compositions that move and then hold on pause', async ({ page }) => {
     test.slow()
     await page.addInitScript(() => {
@@ -999,6 +1127,7 @@ test.describe('Big Picture «Escenas»', () => {
     }), { timeout: 30000 }).toBe(true)
     await expect(preview).toHaveAttribute('data-renderer', 'webgl')
     await expect(page.getByTestId('scene-spatial-3d')).toBeChecked()
+    await page.getByTestId('scene-variants-back').click()
     await page.getByTestId('scene-tile-prism').click()
     await expect(preview).toHaveAttribute('data-spatial', '3d')
     await canvas.evaluate(el => (el as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext())

@@ -124,6 +124,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const systemReducedMotionQuery = import.meta.client ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const systemReducedMotion = ref(systemReducedMotionQuery?.matches ?? false)
 
+  let retiredVariant = false
   if (import.meta.client) {
     try { const saved = localStorage.getItem('openfy-transparency') as TransparencyMode | null; if (saved && transparencyModes.includes(saved)) transparency.value = saved } catch {}
     try { motionArt.value = localStorage.getItem('openfy-motion-art') !== 'off' } catch {}
@@ -146,6 +147,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { scenesContextLine.value = localStorage.getItem('openfy-scenes-context-line') !== 'off' } catch {}
     try {
       const saved = localStorage.getItem('openfy-scenes-variant')
+      retiredVariant = saved === 'opera'
+      localStorage.removeItem('openfy-scenes-look-opera')
       sceneVariant.value = savedSceneVariant(bigPictureSceneMode.value, bigPictureSingleScene.value, saved, {
         blend: localStorage.getItem('openfy-scenes-blend-mode'),
         layer: localStorage.getItem('openfy-scenes-blend-scene'),
@@ -478,6 +481,14 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenesHudStyle.value = normalizeScenesHudStyle(look.hudStyle)
     scenesContextLine.value = look.contextLine !== false
   }
+  function savedLook(key: string) {
+    try {
+      const look = savedLooks.get(key) ?? JSON.parse(localStorage.getItem(key) ?? 'null')
+      if (look && typeof look === 'object') return look as Partial<Look>
+    } catch {}
+  }
+  // Restore the original after installing the per-option persistence watchers.
+  if (retiredVariant) restoreLook(savedLook('openfy-scenes-look-original') ?? defaults)
   function selectSceneVariant(id: ScenesStudioPresetId | null) {
     if (id === sceneVariant.value) return
     const preset = sceneVariants(bigPictureSingleScene.value).find(item => item.id === id)
@@ -486,13 +497,9 @@ export const useAppearanceStore = defineStore('appearance', () => {
     const key = 'openfy-scenes-look-' + (id ?? 'original')
     const previous = captureLook()
     savedLooks.set(oldKey, previous)
-    let look = savedLooks.get(key)
-    try {
-      localStorage.setItem(oldKey, JSON.stringify(previous))
-      if (!look) look = JSON.parse(localStorage.getItem(key) ?? 'null')
-    } catch {}
+    try { localStorage.setItem(oldKey, JSON.stringify(previous)) } catch {}
     sceneVariant.value = id
-    restoreLook(look && typeof look === 'object' ? look : preset ?? defaults)
+    restoreLook(savedLook(key) ?? preset ?? defaults)
     try { localStorage.setItem('openfy-scenes-variant', id ?? 'original') } catch {}
   }
   function applyScenesHarmony(harmony: ScenesHarmony) {

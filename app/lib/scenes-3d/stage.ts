@@ -43,6 +43,8 @@ type Setup = { base: ScenePass; layer?: ScenePass; mode: number }
 function createMixer(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const framebuffer = gl.createFramebuffer()
   const buffers: Slot[] = []
+  let depth: WebGLRenderbuffer | null = null
+  let depthWidth = 0, depthHeight = 0
   const loc = (name: string) => gl.getUniformLocation(program, name)
   const size = loc('size'), weight = loc('weight'), progress = loc('progress'), mode = loc('mode')
   const base = loc('base'), layer = loc('layer'), previous = loc('previous')
@@ -75,10 +77,23 @@ function createMixer(gl: WebGL2RenderingContext, program: WebGLProgram) {
       bind(2)
       gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
     },
-    target(index: number) {
+    target(index: number, needsDepth = false) {
       if (!framebuffer) throw Error('Cannot allocate scene framebuffer')
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bind(index), 0)
+      // Allocate one shared depth attachment only for solid studio models.
+      if (needsDepth) {
+        depth ??= gl.createRenderbuffer()
+        if (!depth) throw Error('Cannot allocate scene depth')
+        if (depthWidth !== gl.drawingBufferWidth || depthHeight !== gl.drawingBufferHeight) {
+          depthWidth = gl.drawingBufferWidth
+          depthHeight = gl.drawingBufferHeight
+          gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, depthWidth, depthHeight)
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+        }
+      }
+      if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, needsDepth ? depth : null)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete scene framebuffer')
     },
     combine(blend: number, balance: number, fade: number) {
@@ -98,6 +113,7 @@ function createMixer(gl: WebGL2RenderingContext, program: WebGLProgram) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.activeTexture(gl.TEXTURE0)
       gl.deleteFramebuffer(framebuffer)
+      gl.deleteRenderbuffer(depth)
       for (const slot of buffers) if (slot) gl.deleteTexture(slot.texture)
       gl.deleteProgram(program)
     },
@@ -124,18 +140,19 @@ export function createStage(gl: WebGL2RenderingContext) {
   }
   return {
     get ready() { return !!active },
-    async select(base: WebSceneName, overlay: WebSceneName, blend: number, transition: boolean) {
+    async select(base: Subject, overlay: WebSceneName, blend: number, transition: boolean) {
       const ticket = ++generation
       const eclipse = base === 'horizon' && overlay === 'orbit' && blend === 1
       const separate = blend > 0 && !eclipse
       const blendFrames = !!active && transition
-      const [primary, layer, mix] = await Promise.all([
+      const [primary, layer, composition] = await Promise.all([
         load(eclipse ? 'eclipse' : base),
         separate ? load(overlay) : undefined,
         separate || blendFrames ? composite() : undefined,
       ])
+      const mix = composition ?? (primary?.needsDepth ? await composite() : undefined)
       if (ticket !== generation || controller.signal.aborted) return false
-      if (!primary || (separate && !layer) || ((separate || blendFrames) && !mix)) return false
+      if (!primary || (separate && !layer) || ((separate || blendFrames || primary.needsDepth) && !mix)) return false
       // Keep the current pair and two recently used programs for quick comparisons.
       while (cache.size > 4) {
         const key = cache.keys().next().value!
@@ -154,8 +171,8 @@ export function createStage(gl: WebGL2RenderingContext) {
       if (capture && animate) mixer!.capture()
       capture = false
       fade = animate ? Math.min(1, fade + dt / BIG_PICTURE_SCENES.sceneFadeMs) : 1
-      const mix = active.layer || fade < 1
-      if (mix) mixer!.target(0)
+      const mix = active.layer || fade < 1 || active.base.needsDepth
+      if (mix) mixer!.target(0, active.base.needsDepth)
       active.base.draw(phase, colors, scrim, layout, exposure, balance, bass, mid, high, beat)
       if (active.layer) {
         mixer!.target(1)

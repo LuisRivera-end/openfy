@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con variantes propias y fondos 3D renovados en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con 22 variantes en 2D y 3D en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 
@@ -112,25 +112,42 @@ Ajustes y el panel **Elegir escena** del reproductor comparten `ScenesStudio.vue
 
 ### Variantes por escena
 
-Las miniaturas con flecha abren un submenú en lugar de la galería. La vista previa sigue visible. Elige **Original** o una variante de esa escena. **Volver** conserva la elección y devuelve el foco a la miniatura. Las flechas recorren las opciones. En la galería, Intro o Espacio abren el submenú. En el reproductor, el primer `Escape` vuelve a la galería y el siguiente cierra el panel. Los fondos sin variantes se eligen directamente.
+Las nueve miniaturas abren un submenú en **Una escena**. Elige **Original** o una de las variantes del fondo. La vista previa sigue visible. En Ajustes, si el contenedor supera los 520 px, las tarjetas se organizan en dos columnas. Cuando hay tres opciones, Original ocupa la fila superior. **Volver** conserva la elección y devuelve el foco a la miniatura. Las flechas recorren las opciones. En la galería, Intro o Espacio abren el submenú. En el reproductor, el primer `Escape` vuelve a la galería y el siguiente cierra el panel.
 
-| Escena | Variante |
-| --- | --- |
-| Horizonte | Eclipse Cósmico |
-| Cáusticas | Océano Cristal |
-| Terciopelo | Cine Noir |
-| Prisma | Neón Líquido |
-| Relieve | Plata Minimal |
+Hay 22 variantes fijas. Las 17 composiciones nuevas comparten la misma identidad al alternar entre dibujo y cámara. Las cinco variantes anteriores conservan sus ajustes y sus capas.
+
+| Escena | Composiciones nuevas | Variante anterior |
+| --- | --- | --- |
+| Aurora | Corona boreal · Noche de faroles | — |
+| Relieve | Mar de dunas · Valle de tinta | Plata Minimal |
+| Contornos | Túnel de pulso · Archipiélago | — |
+| Nebulosa | Galaxia espiral · Púlsar | — |
+| Prisma | Rosetón · Ciudad de cristal | Neón Líquido |
+| Horizonte | Autopista solar · Faro de medianoche | Eclipse Cósmico |
+| Cáusticas | Medusas · Laguna de loto | Océano Cristal |
+| Órbita | Soles gemelos · Estación orbital | — |
+| Terciopelo | Rosa de seda | Cine Noir |
 
 La vista previa y la cabecera del reproductor indican el nombre elegido. El catálogo `SCENES_STUDIO_PRESETS` agrupa las variantes fijas por `singleScene`. Concierto es la configuración predeterminada de **Automático**. Al cambiar de fondo o pasar a una rotación se recuperan los ajustes de Original, compartidos por los fondos base. El color, la letra, el movimiento y el acabado del reproductor se recuerdan por separado para cada variante. La selección de fondos para rotar se conserva. **Restablecer** recupera los valores originales, todas las escenas y el modo automático, y borra las personalizaciones guardadas de las variantes.
 
-El navegador guarda la elección en `openfy-scenes-variant`. Al salir de un diseño conserva sus preferencias en `openfy-scenes-look-<id>`. Al actualizar desde el antiguo editor se reconocen las combinaciones de una escena fija que corresponden al catálogo, conservando sus ajustes visuales. Las combinaciones libres vuelven al fondo base. Se retiran las claves `openfy-scenes-blend-*`. El motor solo compone las capas previstas para cada variante. El ajuste independiente **Diseño de la mezcla** sigue controlando las portadas de AutoMix y Crossfade.
+El navegador guarda la elección en `openfy-scenes-variant`. Al salir de un diseño conserva sus preferencias en `openfy-scenes-look-<id>`. Al actualizar desde el antiguo editor se reconocen las combinaciones de una escena fija que corresponden al catálogo, conservando sus ajustes visuales. Las combinaciones libres vuelven al fondo base. Una coincidencia de paleta y letra nunca selecciona por sí sola una de las 17 composiciones nuevas. Al retirar Noche de ópera, quien la tenía activa vuelve a Terciopelo Original con sus preferencias de Original. Se retiran las claves `openfy-scenes-blend-*`. El motor solo compone las capas previstas para cada variante. El ajuste independiente **Diseño de la mezcla** sigue controlando las portadas de AutoMix y Crossfade.
 
 ### Reproductor y vista previa
 
 En **Estilo › Reproductor superior**, **Liquid Glass** toma los colores de la escena y deja ver el fondo difuminado bajo un borde con reflejos. Un destello sigue la posición de la canción en la barra de progreso. Si «Efectos de transparencia» está desactivado o sigue a un sistema que pide reducirla, el cristal conserva los colores y reflejos sobre una base sólida. Para forzar la transparencia se puede elegir **Activados** en ese ajuste. **Flotante** deja el título y el artista en dos líneas directamente sobre la escena. **Mínimo** conserva esa superficie sin fondo ni borde, reduce la portada y reúne título y artista en una línea. La vista previa usa los mismos acabados. Sin letra sincronizada, el acabado se aplica a la información bajo la portada central.
 
-`BigPictureScenes.vue` utiliza el mismo motor WebGL2 en la vista previa y el reproductor. Mientras enlaza el programa, cuando falta WebGL2 o si se pierde su contexto, se muestra una única imagen del fondo o de su variante. CSS aproxima los colores personalizados. Esta alternativa conserva la letra y los controles, pero los fondos son estáticos. El service worker precarga las 30 imágenes (nueve escenas y seis estilos por versión) y la fuente de cartel. La vista previa y el renderizado por software limitan el dibujo a 24 fps.
+`BigPictureScenes.vue` utiliza el mismo motor WebGL2 en la vista previa y el reproductor. Mientras enlaza el programa, cuando falta WebGL2 o si se pierde su contexto, se muestra una única imagen del fondo o de su variante. CSS aproxima los colores personalizados. Esta alternativa conserva la letra y los controles, pero los fondos son estáticos. El service worker precarga las 64 imágenes (nueve originales, 22 variantes y Concierto por versión) y la fuente de cartel. La vista previa y el renderizado por software limitan el dibujo a 24 fps.
+
+### Composiciones de estudio
+
+`STUDIO_ARTWORK` asocia cada composición con su escena. El identificador también distingue los programas en las cachés de 2D y 3D, incluso al pasar de un estilo a otro de la misma escena. En ambos modos se carga bajo demanda `app/lib/scenes-studio/artwork.ts` y se compila solo el diseño seleccionado. El dibujo 2D usa coordenadas de pantalla sin cargar Three.js. En 3D, las intersecciones se calculan a partir de los rayos de la cámara y la posición de cada superficie. Los dos modos reciben el color, la velocidad y las bandas musicales del reproductor.
+
+- `vistas.ts` reúne Aurora, Relieve y Horizonte. Por ejemplo, Autopista solar cambia la carretera recta del cartel por una ruta curva con postes que pasan a ambos lados de la cámara.
+- `space.ts` reúne Contornos, Nebulosa y Órbita. Galaxia espiral pasa de una vista cenital con brazos dibujados a un disco inclinado con capas de polvo. En Estación orbital los anillos planos dan paso a un observatorio con módulos, antenas y alas solares sobre un planeta con atmósfera.
+- `objects.ts` reúne Prisma, Cáusticas y Terciopelo. Ciudad de cristal extiende el espectro de barras en cuatro filas de torres de vidrio con reflejos. Cada torre tiene una base fija y su altura sigue la música.
+- En 3D, `spatial.ts` elige el fondo de `skies.ts` o la versión espacial del dibujo y añade las mallas de `models.ts` cuando corresponda. `pass.ts` evalúa una cuadrícula de vértices por instancias y calcula las normales tras la deformación. La pagoda, el faro, las alas solares, las gemas, los pétalos y el papel de los faroles se ocultan entre sí según su profundidad. Las medusas superponen la luz de sus campanas y filamentos. El halo de cada farol se extingue antes del borde de su superficie. En 2D también se limita el halo para que no aparezcan cortes rectangulares.
+
+Las miniaturas y la medición respetan el encuadre de la distribución de letra de cada estilo. El perfil de velocidad del estilo también modula la animación y la respuesta a la música durante la prueba.
 
 ### Escenas en 3D
 
@@ -147,17 +164,17 @@ El módulo `app/lib/scenes-3d/stage.ts` se carga al activar el 3D y usa el conte
 
 La referencia visual de Aurora son las [cortinas polares de la NASA](https://science.nasa.gov/earth/earth-observatory/cruising-past-the-aurora-borealis-147984/). Para Nebulosa se tomó como referencia el [recorrido por nubes de polvo de Carina](https://science.nasa.gov/missions/webb/new-visualization-from-nasas-webb-telescope-explores-cosmic-cliffs/). Prisma usa una aproximación de [dispersión y reflexión interna](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). El motor genera las imágenes localmente sin descargar texturas ni vídeos.
 
-El fondo individual se dibuja directamente. Las variantes que usan dos capas las componen en la GPU. En una transición de 1,2 segundos se reutiliza una captura del último fotograma para evitar animar dos composiciones simultáneas. El motor conserva hasta cuatro escenas recientes y descarta las selecciones que terminan de cargar fuera de orden. Si falla la carga del 3D se intenta el motor original, que compila las capas visibles y conserva hasta cuatro programas. Si falta WebGL2 o se pierde su contexto, se muestra la alternativa estática. Las miniaturas con prefijo `3d-` corresponden a los fondos y estilos en 3D.
+El fondo individual se dibuja directamente salvo cuando incluye sólidos. En ese caso el compositor reserva y reutiliza un único búfer de profundidad de 24 bits, ajustado a la resolución del fondo. Las variantes que usan dos capas las componen en la GPU. En una transición de 1,2 segundos se reutiliza una captura del último fotograma para evitar animar dos composiciones simultáneas. El motor conserva hasta cuatro escenas recientes y descarta las selecciones que terminan de cargar fuera de orden. Si falla la carga del 3D se intenta el motor original, que compila las capas visibles y conserva hasta cuatro programas. Si falta WebGL2 o se pierde su contexto, se muestra la alternativa estática. Las miniaturas con prefijo `3d-` corresponden a los fondos y estilos en 3D.
 
 El límite de dibujo es de 60 fps para escritorio, 30 para la web táctil y 24 para la vista previa o el renderizado por software. En 3D, si más del 20 % de los intervalos de una ventana de 1,5 segundos supera 1,42 veces el intervalo objetivo, se reduce la escala del fondo por pasos de 12,5 puntos porcentuales hasta el 62,5 % de la escala inicial. Tras cuatro ventanas estables con menos del 4 % de intervalos tardíos recupera un paso.
 
 #### Medición de los fondos
 
-Con el Node privado, `node scripts/bench-eclipse.mjs --all` compara las dos versiones en Chromium a 1920 × 1080. Mide cada fondo y los cinco estilos fijos durante cuatro segundos por versión tras 1,5 segundos de calentamiento. Concierto rota entre los nueve fondos. Los resultados y capturas están en `output/eclipse/tour/gpu/`. Sin `--all` se alternan tres muestras de ocho segundos por versión de Eclipse Cósmico con dos segundos de calentamiento en `output/eclipse/gpu/`. Añade `--software` para medir SwiftShader en el directorio paralelo `software/`.
+Con el Node privado, `node scripts/bench-eclipse.mjs --all` compara las dos versiones en Chromium a 1920 × 1080. Mide los nueve fondos y las 22 variantes fijas durante cuatro segundos por versión tras 1,5 segundos de calentamiento. Concierto rota entre los nueve fondos. Los resultados y capturas están en `output/eclipse/tour/gpu/`. Sin `--all` se alternan tres muestras de ocho segundos por versión de Eclipse Cósmico con dos segundos de calentamiento en `output/eclipse/gpu/`. Añade `--software` para medir SwiftShader en el directorio paralelo `software/`.
 
 El informe `result.json` registra el adaptador, los tamaños reales del búfer, los intervalos de dibujo y, si el navegador lo permite, el tiempo de GPU de uno de cada cinco dibujos. Se usan bandas de audio sintéticas. El inicio se mide con el JavaScript ya cargado. Las cifras corresponden a dibujos enviados por el motor. La presentación del navegador, el reproductor completo y los teléfonos físicos requieren mediciones aparte.
 
-El 25 de diciembre de 2026 se midieron las 14 configuraciones en Chromium 158 con una NVIDIA GeForce RTX 4060 Ti y ANGLE D3D11. Los búferes se mantuvieron en 1920 × 1080 al repetir el recorrido antes y después del rediseño. La referencia anterior en 3D corresponde al commit `258d438e`. Las columnas de GPU indican la mediana de milisegundos por dibujo. Son muestras breves en una GPU dedicada. Falta medir en gráficos integrados y teléfonos físicos.
+Antes de ampliar el catálogo, el 25 de diciembre de 2026 se midieron las 14 configuraciones iniciales en Chromium 158 con una NVIDIA GeForce RTX 4060 Ti y ANGLE D3D11. Los búferes se mantuvieron en 1920 × 1080 al repetir el recorrido antes y después del rediseño. La referencia anterior en 3D corresponde al commit `258d438e`. Las columnas de GPU indican la mediana de milisegundos por dibujo. Son muestras breves en una GPU dedicada. Falta medir en gráficos integrados y teléfonos físicos.
 
 | Fondo o variante | fps 2D | fps 3D anterior | fps 3D nuevo | GPU 2D (ms) | GPU 3D anterior (ms) | GPU 3D nuevo (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -176,9 +193,33 @@ El 25 de diciembre de 2026 se midieron las 14 configuraciones en Chromium 158 co
 | Neón Líquido | 59,74 | 59,76 | 59,76 | 1,18 | 0,98 | 1,18 |
 | Plata Minimal | 59,75 | 59,75 | 59,74 | 1,30 | 0,35 | 0,73 |
 
+#### Medición de los estilos nuevos
+
+El 26 de diciembre de 2026 se midieron las 17 composiciones en la misma RTX 4060 Ti con ANGLE D3D11. Todos los búferes se mantuvieron en 1920 × 1080. Se repitieron Noche de faroles, Faro de medianoche, Medusas y Rosa de seda después de ajustar el brillo bajo la letra y el modelado de los pétalos. La tabla recoge la última medición de cada estilo. Las columnas de GPU muestran la mediana y el percentil 95 de tiempo por dibujo en milisegundos.
+
+| Estilo | fps 2D | fps 3D | GPU 2D (ms) | GPU 3D (ms) | GPU 3D p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Corona boreal | 59,25 | 59,51 | 0,41 | 0,95 | 1,29 |
+| Noche de faroles | 59,77 | 59,75 | 0,47 | 0,80 | 0,81 |
+| Mar de dunas | 59,73 | 59,76 | 0,14 | 0,93 | 0,93 |
+| Valle de tinta | 59,75 | 59,74 | 1,36 | 4,54 | 4,77 |
+| Túnel de pulso | 59,76 | 59,73 | 0,06 | 0,67 | 0,67 |
+| Archipiélago | 59,75 | 59,74 | 0,13 | 1,47 | 1,88 |
+| Galaxia espiral | 60,00 | 59,75 | 0,25 | 0,76 | 0,77 |
+| Púlsar | 59,75 | 60,00 | 0,18 | 0,57 | 0,84 |
+| Rosetón | 59,76 | 59,73 | 0,08 | 0,12 | 0,13 |
+| Ciudad de cristal | 60,00 | 59,75 | 0,13 | 0,21 | 0,22 |
+| Autopista solar | 59,74 | 59,98 | 0,34 | 0,67 | 0,67 |
+| Faro de medianoche | 59,76 | 60,00 | 0,33 | 1,54 | 1,84 |
+| Medusas | 59,74 | 60,00 | 0,69 | 0,43 | 0,43 |
+| Laguna de loto | 60,00 | 59,75 | 0,40 | 0,49 | 0,74 |
+| Soles gemelos | 59,75 | 60,00 | 0,25 | 0,69 | 0,92 |
+| Estación orbital | 59,73 | 59,75 | 0,20 | 0,74 | 0,93 |
+| Rosa de seda | 59,73 | 59,75 | 0,05 | 0,19 | 0,20 |
+
 ### Verificación del estudio
 
-Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen comparación de color entre las imágenes 2D y 3D de Aurora, Nebulosa, Prisma y Cáusticas, avance y pausa de sus fondos, submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
+Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas comparan el color reducido de las 17 composiciones entre 2D y 3D y verifican la recuperación de Original al retirar una variante, la persistencia entre Ajustes y el reproductor y la selección con el teclado. Incluyen comparación de color entre las imágenes 2D y 3D de Aurora, Nebulosa, Prisma y Cáusticas, avance y pausa de sus fondos, submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
 
 El estudio de nueve fondos está en evaluación web por decisión de producto. Windows, Android e iOS mantienen el contrato de tres escenas de `tests/fixtures/kinetic-lyrics-contract.json`. El seguimiento está en [Paridad entre plataformas](platform-parity.md#diferencias-pendientes).
 

@@ -22,6 +22,7 @@ import {
   SCENES_MOTION_SPEEDS,
   SCENES_MOTION_STYLES,
   SCENES_STUDIO_PRESETS,
+  STUDIO_ARTWORK,
   SCENES_TYPOGRAPHIES,
   SCENE_SWATCHES,
   WEB_SCENES,
@@ -485,9 +486,10 @@ describe('scenes-palette', () => {
     expect(rgbToOklch(radiantFloor.deep).L).toBeGreaterThan(rgbToOklch(velvetFloor.deep).L)
   })
 
-  it('defines all six valid studio presets with distinct configurations', () => {
+  it('defines all studio presets with distinct configurations', () => {
     expect(SCENES_STUDIO_PRESETS.map(p => ({
       id: p.id, mode: p.sceneMode, base: p.singleScene, blend: p.blendMode,
+      hud: p.hudStyle, ...(p.artwork && { artwork: true }),
       layer: p.blendMode === 'none' ? null : p.blendScene, layout: p.layout, type: p.typography,
     }))).toEqual(contract.presets)
     for (const id of [...contract.scenes, ...contract.presets.map(p => p.id)]) {
@@ -525,13 +527,24 @@ describe('scenes-palette', () => {
       expect(contrast(resolved.accent, BOX_INK), `${preset.id} vs box`).toBeGreaterThanOrEqual(7.5)
     }
 
-    expect(Object.fromEntries(SCENES_STUDIO_PRESETS.map(p => [p.id, p.hudStyle]))).toEqual({
-      concert: 'glass',
-      'cosmic-eclipse': 'glass',
-      'crystal-ocean': 'glass',
-      'cinema-noir': 'floating',
-      'liquid-neon': 'glass',
-      'silver-minimal': 'minimal',
-    })
+    expect(new Set(SCENES_STUDIO_PRESETS.map(p => p.id)).size).toBe(contract.presets.length)
+  })
+
+  it('assigns dedicated artwork only by explicit selection, even with matching legacy colors', () => {
+    for (const scene of WEB_SCENES) {
+      const works = sceneVariants(scene).filter(p => p.artwork)
+      const expected = contract.presets.filter(p => p.artwork && p.base === scene).map(p => p.id)
+      expect(works.map(p => p.id), scene).toEqual(expected)
+      expect(works.length, scene).toBeGreaterThan(0)
+      for (const card of works) {
+        expect(card.artwork).toBe(card.id)
+        expect(STUDIO_ARTWORK[card.artwork!]).toBe(scene)
+        const legacy = {
+          blend: 'none', layer: null, color: card.colorMode, preset: card.colorPreset, typography: card.typography,
+        }
+        expect(savedSceneVariant('single', scene, card.id, legacy)).toBe(card)
+        expect(savedSceneVariant('single', scene, null, legacy)).toBeNull()
+      }
+    }
   })
 })
