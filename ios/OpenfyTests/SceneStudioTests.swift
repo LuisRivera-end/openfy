@@ -149,6 +149,11 @@ final class SceneStudioTests: XCTestCase {
         menuCapture.name = "Escenas-iOS-menu"
         menuCapture.lifetime = .keepAlways
         add(menuCapture)
+        for id in ["studio-tab-style", "popover-layout-center", "popover-layout-cinema"] {
+            _ = try await live.evaluateJavaScript("document.querySelector('[data-testid=\(id)]').click()")
+            let width = try await live.evaluateJavaScript("document.querySelector('.scenes-stack').clientWidth")
+            XCTAssertGreaterThan(width as? Int ?? 0, 100)
+        }
         _ = try await live.evaluateJavaScript("document.querySelector('.mobile-close').click()")
         await fulfillment(of: [dismissed], timeout: 5)
     }

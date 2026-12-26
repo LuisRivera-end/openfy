@@ -37,7 +37,6 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
   .native-stage.mobile-picture .scenes-menu { inset: auto 12px max(12px, var(--picture-bottom)) auto; }
   .native-stage.mobile-picture .scenes-studio.is-live { max-height: 65dvh; }
   .mobile-close { top: max(12px, var(--picture-top)); right: 14px; }
-  .native-stage.mobile-picture.editing-scenes .scenes-stack { inset: 6% 5% 70%; }
 }
 
 #app .mobile-editor {
@@ -75,7 +74,16 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
   #app .mobile-picture .native-hud .scenes-header-track { max-width: min(260px, 34vw); }
 }
 @media (orientation: portrait) {
-  #app .mobile-picture:not(.is-idle) .scenes-stack { top: max(18cqh, calc(122px + var(--picture-top))); }
+  #app .mobile-picture:not(.is-idle):not(.editing-scenes) .scenes-stack { top: max(18cqh, calc(122px + var(--picture-top))); }
+  /* In portrait the inspector is below the lyrics. Override the side-panel
+     reservation for every layout, including centered and cinematic text. */
+  #app .native-stage.mobile-picture.editing-scenes .scenes-stack {
+    inset: calc(var(--picture-top) + 10px) 15% calc(65% + max(12px, var(--picture-bottom)) + 10px) 6%;
+    font-size: min(16cqw, 8cqh);
+    row-gap: 3px;
+    padding-block: 0;
+  }
+  #app .mobile-picture.editing-scenes .scenes-context { font-size: 13px; }
 }
 
 /* The mobile preview and its cards share one WebKit surface. Fade via
