@@ -30,3 +30,7 @@ Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (v�
 
 - **Diseño, movimiento y temas web:** [design.md](../../general/design.md), [motion-ui.md](../../general/motion-ui.md), [themes.md](../../general/themes.md), [appearance.md](../../general/appearance.md), [home-design.md](../../general/home-design.md), [search-design.md](../../general/search-design.md), [collection-design.md](../../general/collection-design.md), [big-picture.md](../../general/big-picture.md), [icons.md](../../general/icons.md)
 - **Funcionamiento de servidor y cliente web:** [startup.md](../../system/startup.md), [downloads.md](../../system/downloads.md), [youtube-validation.md](../../system/youtube-validation.md), [lyrics-validation.md](../../system/lyrics-validation.md), [motion-art.md](../../system/motion-art.md), [telemetry.md](../../system/telemetry.md), [release-notes.md](../../general/release-notes.md)
+
+## Atajos de teclado en Mac
+
+En un navegador de Mac, la web usa los mismos atajos que la app nativa: ⌘ en lugar de Ctrl y Alt (⌘← y ⌘→ cambian de canción, ⌘K busca, ⌘[ y ⌘] navegan). La guía de Ajustes muestra los que corresponden al equipo. El minirreproductor (⌥⌘M) y Ajustes (⌘,) solo existen en la app nativa, y el navegador puede reservarse combinaciones como ⌘N. En iPhone, iPad, Windows y Linux no cambia nada. Las dos tablas están fijadas en `tests/fixtures/shortcuts-contract.json`.

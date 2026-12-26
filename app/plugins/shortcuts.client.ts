@@ -1,4 +1,4 @@
-import { SHORTCUT_SEEK_SECONDS, SHORTCUT_VOLUME_STEP, shortcutCommand, shortcutKey, shortcutMouseKey, type ShortcutCommand } from '../../shared/utils/shortcuts'
+import { macShortcutCommand, isMacDesktop, SHORTCUT_SEEK_SECONDS, SHORTCUT_VOLUME_STEP, shortcutCommand, shortcutKey, shortcutMouseKey, type ShortcutCommand } from '../../shared/utils/shortcuts'
 
 /** Text entry keeps every key it can type or edit with; range, checkbox and button inputs do not. */
 const TEXT_INPUT = /^(?:text|search|url|email|password|number|tel|date|datetime-local|month|time|week)$/
@@ -25,6 +25,7 @@ export default defineNuxtPlugin(() => {
   const player = usePlayerStore(), library = useLibraryStore(), lyrics = useLyricsStore(), startup = useStartupStore()
   const { t } = useI18n()
   const { showToast } = useMotionToast()
+  const mac = isMacDesktop(navigator.platform, navigator.maxTouchPoints)
   let unmuted = 1
 
   function run(command: ShortcutCommand, key: string): boolean {
@@ -75,12 +76,18 @@ export default defineNuxtPlugin(() => {
 
   window.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || startup.blocked || otherModalOpen()) return
-    const key = shortcutKey(event)
+    const key = mac && event.code === 'BracketLeft' ? '[' : mac && event.code === 'BracketRight' ? ']' : shortcutKey(event)
+    if (mac && event.repeat && !event.shiftKey && !['ArrowUp', 'ArrowDown'].includes(key)) return
     // Holding a key repeats seek and volume only; a repeated toggle would flicker.
     if (event.repeat && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return
     if (key === 'Space' && activatesWithSpace(event.target) && !editable(event.target)) return
-    const command = shortcutCommand({ key, ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey, meta: event.metaKey, editable: editable(event.target) })
-    if (!command) return
+    const command = (mac ? macShortcutCommand : shortcutCommand)({ key, ctrl: event.ctrlKey, shift: event.shiftKey, alt: event.altKey, meta: event.metaKey, editable: editable(event.target) })
+    if (!command || command === 'mini-player') return
+    if (command === 'import' || command === 'new-playlist') {
+      const button = document.querySelector<HTMLElement>(command === 'import' ? '[data-testid="file-input"]' : '.sidebar-library > header button:enabled')
+      if (button && library.connected && (command !== 'import' || !library.importing)) { event.preventDefault(); button.click() }
+      return
+    }
     // Every other surface already closes itself with Escape; the docked lyrics panel did not.
     if (command === 'close') { if (lyrics.panelOpen && !player.expanded) { lyrics.panelOpen = false; event.preventDefault() } return }
     if (run(command, key)) { event.preventDefault(); announce(command) }

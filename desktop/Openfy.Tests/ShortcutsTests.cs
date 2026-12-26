@@ -29,6 +29,21 @@ public sealed class ShortcutsTests
         Assert.Equal(guide, Shortcuts.Guide);
     }
 
+    [Fact]
+    public void MatchesMacContract()
+    {
+        var mac = Fixture().GetProperty("mac");
+        foreach (var example in mac.GetProperty("cases").EnumerateArray())
+        {
+            var input = example.GetProperty("input");
+            var key = new ShortcutInput(input.GetProperty("key").GetString()!, Flag(input, "ctrl"), Flag(input, "shift"),
+                Flag(input, "alt"), Flag(input, "meta"), Flag(input, "editable"), Flag(input, "control"));
+            Assert.Equal(example.GetProperty("command").GetString(), Shortcuts.MacCommand(key));
+        }
+        Assert.Equal(mac.GetProperty("guide").EnumerateArray().Select(item =>
+            (item.GetProperty("keys").GetString()!, item.GetProperty("label").GetString()!)).ToArray(), Shortcuts.MacGuide);
+    }
+
     [Theory]
     [InlineData("back and forward", "visit home|visit library|visit album:1|back library|back home|back -|forward library|forward album:1|forward -")]
     [InlineData("a new visit drops the forward entries", "visit home|visit library|back home|visit settings|forward -|back home")]

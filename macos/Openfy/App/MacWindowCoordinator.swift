@@ -14,12 +14,13 @@ final class SettingsSelection {
 final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
     /// Opens the SwiftUI main window again after it was closed.
     var openMain: () -> Void = {}
-    /// Connected by the desktop block.
-    var toggleMini: () -> Void = {}
+    /// Set when macOS opened the app at login: the main window closes as soon as it can be reopened.
+    var launchesSilently = false
 
     private let services: MacServices
     private let bigPicture: BigPictureWindow
     private let recap: RecapWindow
+    private let mini: MiniPlayerPanel
     private let selection = SettingsSelection()
     private var settings: NSWindow?
 
@@ -27,12 +28,13 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         self.services = services
         bigPicture = BigPictureWindow(services: services)
         recap = RecapWindow(services: services)
+        mini = MiniPlayerPanel(services: services)
         super.init()
     }
 
     func showMain() {
         NSApplication.shared.activate(ignoringOtherApps: true)
-        if let window = NSApplication.shared.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }),
+        if let window = mainWindow,
            window.isVisible || window.isMiniaturized {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
@@ -41,7 +43,19 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         }
     }
 
-    func toggleMiniPlayer() { toggleMini() }
+    private var mainWindow: NSWindow? {
+        NSApplication.shared.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
+    /// `openMain` exists from the first appearance, so the window can be closed without losing the way back.
+    func mainAppeared(open: @escaping () -> Void) {
+        openMain = open
+        guard launchesSilently else { return }
+        launchesSilently = false
+        DispatchQueue.main.async { [weak self] in self?.mainWindow?.close() }
+    }
+
+    func toggleMiniPlayer() { mini.toggle() }
     func openBigPicture() { bigPicture.open() }
     func closeBigPicture() { bigPicture.close() }
     func openRecap(_ periodId: String) { recap.open(periodId) }
@@ -85,6 +99,7 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
     func close() {
         bigPicture.close()
         recap.close()
+        mini.close()
         settings?.close()
     }
 }
@@ -119,7 +134,7 @@ struct MainWindowRoot: View {
             case .lyrics: LyricsPanel()
             }
         }
-        .onAppear { coordinator.openMain = { openWindow(id: "main") } }
+        .onAppear { coordinator.mainAppeared { openWindow(id: "main") } }
         .onChange(of: Icon(logo: logo, path: customLogoPath, style: colors.style, seed: colors.seed,
                            dark: colors.isDark), initial: true) { _, _ in
             AppearancePreferences.applyMacAppIcon(logo: logo, customPath: customLogoPath, colors: colors,

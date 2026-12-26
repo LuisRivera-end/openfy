@@ -48,7 +48,7 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | `song-length-contract.json` | `utils/song-length.ts` | — | — |
 | `queue-recovery-contract.json` | `utils/queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` |
 | `recent-searches-contract.json` | `utils/recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` |
-| `shortcuts-contract.json` | `utils/shortcuts.ts` | `Shortcuts.cs` | — |
+| `shortcuts-contract.json` (en Mac, además `macos/Openfy/Desktop/ShortcutRouter.swift`) | `utils/shortcuts.ts` | `Shortcuts.cs` | — |
 | `music-video-contract.json` | `utils/music-video.ts`, `utils/queue-drawer.ts` | `MusicVideo.cs` | `playback/MusicVideoSync.kt` |
 | `video-scroll-contract.json` | `utils/video-scroll.ts` | `VideoScroll.cs` | `playback/VideoScroll.kt` |
 | `appearance-session.json` | `app/stores/player.ts` (sesión v1) | `Contracts.cs` | — |

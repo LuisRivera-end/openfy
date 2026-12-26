@@ -1,10 +1,31 @@
 <script setup lang="ts">
-import { SHORTCUT_GUIDE, SHORTCUT_SEEK_SECONDS } from '../../shared/utils/shortcuts'
+import { MAC_SHORTCUT_GUIDE, isMacDesktop, SHORTCUT_GUIDE, SHORTCUT_SEEK_SECONDS } from '../../shared/utils/shortcuts'
 const { t } = useI18n()
-const items = computed(() => SHORTCUT_GUIDE.map((item, index) => ({
-  keys: t(`shortcuts.i${index}Keys`),
-  label: t(`shortcuts.i${index}Label`, { seconds: SHORTCUT_SEEK_SECONDS }),
-})))
+const mac = ref(false)
+onMounted(() => { mac.value = isMacDesktop(navigator.platform, navigator.maxTouchPoints) })
+const items = computed(() => {
+  function localized(index: number) {
+    return {
+      keys: t(`shortcuts.i${index}Keys`),
+      label: t(`shortcuts.i${index}Label`, { seconds: SHORTCUT_SEEK_SECONDS }),
+    }
+  }
+  if (!mac.value) return SHORTCUT_GUIDE.map((_, index) => localized(index))
+  return MAC_SHORTCUT_GUIDE.flatMap(({ keys, label }) => {
+    if (keys === '⌘N') return [{ keys, label: t('collection.createPlaylist') }]
+    if (keys === '⌘O') return [{ keys, label: t('home.importMusic') }]
+    const index = SHORTCUT_GUIDE.findIndex(item => item.label === label)
+    // AppKit's floating panel and the system Settings shortcut are native-only.
+    if (index < 0) return []
+    const row = localized(index)
+    if (index === 0) return [row]
+    const separator = row.keys.indexOf(' · ')
+    const display = keys.includes('botón') && separator >= 0
+      ? keys.split(' · ')[0] + row.keys.slice(separator)
+      : keys
+    return [{ keys: display, label: row.label }]
+  })
+})
 </script>
 
 <template>

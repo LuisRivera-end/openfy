@@ -25,11 +25,34 @@ struct OpenfyMacApp: App {
             .windowPhase()
         }
         .defaultSize(width: 1180, height: 760)
+        .commands { MacCommands() }
+
+        MacMenuBarExtra()
     }
 }
 
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    private var coordinator: MacWindowCoordinator? { MacServices.shared.windows as? MacWindowCoordinator }
+
+    // The login event is only readable before launch finishes.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        coordinator?.launchesSilently = LoginItem.silentLaunch(defaults: AppServices.shared.preferencesDefaults)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DiscordPresence.shared.start(services: .shared)
+        MacUpdates.shared.start(services: .shared)
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { DockMenu.shared.menu() }
+
+    // Audio dropped on the Dock icon or opened from Finder.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        coordinator?.launchesSilently = false
+        MacAudioImport.open(urls.filter(\.isFileURL))
+    }
+
     // Closing the window keeps the music playing. Only an explicit quit ends the process.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
@@ -40,6 +63,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DiscordPresence.shared.stop()
+        MacUpdates.shared.stop()
+        coordinator?.close()
         MacServices.shared.close()
         let services = AppServices.shared
         services.playback.save(force: true)

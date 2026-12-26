@@ -2,8 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private let supportedAudioExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
-
 /// Root window shell of Openfy for macOS: sidebar, integrated toolbar with global search,
 /// per-section navigation content (`PageContent`), right-side panel slot (`SidePanel`),
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
@@ -119,10 +117,6 @@ struct MainWindow<SideContent: View>: View {
                     onForward: {
                         guard mac.navigation.canGoForward else { return false }
                         mac.navigation.forward()
-                        return true
-                    },
-                    onFocusSearch: {
-                        mac.navigation.focusSearch()
                         return true
                     },
                     onEscape: {
@@ -423,7 +417,7 @@ struct MainWindow<SideContent: View>: View {
             guard url.isFileURL else { return false }
             let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             guard !isDirectory else { return false }
-            return supportedAudioExtensions.contains(url.pathExtension.lowercased())
+            return MacAudioImport.extensions.contains(url.pathExtension.lowercased())
         }
         guard !validURLs.isEmpty, !isImporting else { return false }
 
@@ -432,49 +426,16 @@ struct MainWindow<SideContent: View>: View {
         let library = mac.services.library
         Task { @MainActor in
             defer { isImporting = false }
-            let summary = await library.importFiles(validURLs)
+            let summary = await MacAudioImport.importFiles(validURLs, library: library)
             if !summary.failed.isEmpty {
-                dropErrorMessage = Self.importSummaryMessage(summary, locale: locale)
+                dropErrorMessage = MacAudioImport.message(summary)
             } else if summary.imported > 0 {
                 NoticeCenter.shared.show(.imported(summary.imported))
             } else {
-                dropSummaryMessage = Self.importSummaryMessage(summary, locale: locale)
+                dropSummaryMessage = MacAudioImport.message(summary)
             }
         }
         return true
-    }
-
-    private static func importSummaryMessage(_ summary: ImportSummary, locale: Locale) -> String {
-        var parts: [String] = []
-        if summary.imported == 1 {
-            parts.append(AppearancePreferences.localized("Se importó 1 canción.", locale: locale))
-        } else if summary.imported > 1 {
-            parts.append(String(
-                format: AppearancePreferences.localized("Se importaron %lld canciones.", locale: locale),
-                summary.imported
-            ))
-        } else {
-            parts.append(AppearancePreferences.localized("No se importaron canciones nuevas.", locale: locale))
-        }
-
-        if summary.duplicates == 1 {
-            parts.append(AppearancePreferences.localized("1 duplicada omitida.", locale: locale))
-        } else if summary.duplicates > 1 {
-            parts.append(String(
-                format: AppearancePreferences.localized("%lld duplicadas omitidas.", locale: locale),
-                summary.duplicates
-            ))
-        }
-
-        if summary.failed.count == 1 {
-            parts.append(AppearancePreferences.localized("1 archivo falló al importar.", locale: locale))
-        } else if summary.failed.count > 1 {
-            parts.append(String(
-                format: AppearancePreferences.localized("%lld archivos fallaron al importar.", locale: locale),
-                summary.failed.count
-            ))
-        }
-        return parts.joined(separator: " ")
     }
 
     // MARK: - Escape & Startup Notices
@@ -600,7 +561,6 @@ private struct ShellFailureBanner: View {
 private struct ShellInputMonitor: NSViewRepresentable {
     let onBack: () -> Bool
     let onForward: () -> Bool
-    let onFocusSearch: () -> Bool
     let onEscape: () -> Bool
 
     func makeNSView(context: Context) -> Probe {
@@ -610,7 +570,6 @@ private struct ShellInputMonitor: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.onBack = onBack
         view.onForward = onForward
-        view.onFocusSearch = onFocusSearch
         view.onEscape = onEscape
     }
 
@@ -622,7 +581,6 @@ private struct ShellInputMonitor: NSViewRepresentable {
     final class Probe: NSView {
         var onBack: () -> Bool = { false }
         var onForward: () -> Bool = { false }
-        var onFocusSearch: () -> Bool = { false }
         var onEscape: () -> Bool = { false }
 
         private var eventMonitor: Any?
@@ -732,19 +690,6 @@ private struct ShellInputMonitor: NSViewRepresentable {
                 return onEscape() ? nil : event
             }
 
-            // Command-only fallback shortcuts (ShortcutRouter runs first when C3 implements it).
-            if modifiers == .command, let chars = event.charactersIgnoringModifiers?.lowercased() {
-                switch chars {
-                case "k", "f":
-                    return onFocusSearch() ? nil : event
-                case "[":
-                    return onBack() ? nil : event
-                case "]":
-                    return onForward() ? nil : event
-                default:
-                    break
-                }
-            }
             return event
         }
 
@@ -824,7 +769,6 @@ private struct ShellInputMonitor: NSViewRepresentable {
             removeMonitors()
             onBack = { false }
             onForward = { false }
-            onFocusSearch = { false }
             onEscape = { false }
         }
     }

@@ -158,6 +158,11 @@ targets:
         ATSApplicationFontsPath: "."
         NSLocalNetworkUsageDescription: Openfy busca tu iPhone y tu PC en la red local para sincronizar y continuar tu música.
         NSBonjourServices: [_openfy._tcp]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.mp3, public.mpeg-4-audio, public.aac-audio, org.xiph.flac]
         CFBundleURLTypes:
           - CFBundleURLName: app.openfy.macos
             CFBundleURLSchemes: [openfy]

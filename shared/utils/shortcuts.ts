@@ -15,10 +15,11 @@ export interface ShortcutInput {
   ctrl?: boolean
   shift?: boolean
   alt?: boolean
-  /** Command on macOS, the Windows key elsewhere: never claimed. */
+  /** Command on macOS, the Windows key elsewhere. */
   meta?: boolean
   /** Focus is in a text field, a select or a contenteditable element. */
   editable?: boolean
+  control?: boolean
 }
 
 interface Binding { key: string, ctrl?: boolean, shift?: boolean, alt?: boolean }
@@ -89,5 +90,71 @@ export const SHORTCUT_GUIDE: { keys: string, label: string }[] = [
   { keys: 'Ctrl + K', label: 'Buscar' },
   { keys: 'Alt + ← · botón lateral trasero', label: 'Volver a la página anterior' },
   { keys: 'Alt + → · botón lateral delantero', label: 'Ir a la página siguiente' },
+  { keys: 'Esc', label: 'Salir de Big Picture o cerrar el panel' },
+]
+
+export type MacShortcutCommand = ShortcutCommand | 'mini-player' | 'new-playlist' | 'import'
+
+export function isMacDesktop(platform: string, touchPoints: number) {
+  return /^Mac/.test(platform) && touchPoints < 2
+}
+
+const MAC_BINDINGS: [MacShortcutCommand, ShortcutInput][] = [
+  ['toggle-playback', { key: 'Space' }],
+  ['toggle-playback', { key: 'K' }],
+  ['next', { key: 'ArrowRight', meta: true }],
+  ['previous', { key: 'ArrowLeft', meta: true }],
+  ['seek-forward', { key: 'ArrowRight', shift: true }],
+  ['seek-backward', { key: 'ArrowLeft', shift: true }],
+  ['volume-up', { key: 'ArrowUp', meta: true }],
+  ['volume-down', { key: 'ArrowDown', meta: true }],
+  ['mute', { key: 'M' }],
+  ['shuffle', { key: 'A' }],
+  ['repeat', { key: 'R' }],
+  ['favorite', { key: 'F' }],
+  ['big-picture', { key: 'B' }],
+  ['big-picture', { key: 'F', meta: true, ctrl: true }],
+  ['queue', { key: 'C' }],
+  ['lyrics', { key: 'L' }],
+  ['search', { key: 'K', meta: true }],
+  ['search', { key: 'F', meta: true }],
+  ['back', { key: '[', meta: true }],
+  ['back', { key: 'BrowserBack' }],
+  ['back', { key: 'MouseBack' }],
+  ['forward', { key: ']', meta: true }],
+  ['forward', { key: 'BrowserForward' }],
+  ['forward', { key: 'MouseForward' }],
+  ['close', { key: 'Escape' }],
+  ['mini-player', { key: 'M', meta: true, alt: true }],
+  ['new-playlist', { key: 'N', meta: true }],
+  ['import', { key: 'O', meta: true }],
+]
+
+export function macShortcutCommand(input: ShortcutInput): MacShortcutCommand | null {
+  if (input.editable && !WHILE_TYPING.has(input.key)) return null
+  if (input.control && input.key === 'Space') return null
+  return MAC_BINDINGS.find(([, b]) => b.key === input.key && !!b.ctrl === !!input.ctrl
+    && !!b.shift === !!input.shift && !!b.alt === !!input.alt && !!b.meta === !!input.meta)?.[0] ?? null
+}
+
+export const MAC_SHORTCUT_GUIDE = [
+  { keys: 'Espacio · K', label: 'Reproducir o pausar' },
+  { keys: '⌘→ · ⌘←', label: 'Siguiente o anterior canción' },
+  { keys: '⇧→ · ⇧←', label: 'Avanzar o retroceder 10 s' },
+  { keys: '⌘↑ · ⌘↓', label: 'Subir o bajar el volumen' },
+  { keys: 'M', label: 'Silenciar o reactivar el sonido' },
+  { keys: 'A', label: 'Activar o desactivar el aleatorio' },
+  { keys: 'R', label: 'Cambiar la repetición' },
+  { keys: 'F', label: 'Añadir o quitar de favoritos' },
+  { keys: 'C', label: 'Mostrar u ocultar la cola' },
+  { keys: 'L', label: 'Mostrar u ocultar la letra' },
+  { keys: '⌘K · ⌘F', label: 'Buscar' },
+  { keys: '⌘[ · botón lateral trasero', label: 'Volver a la página anterior' },
+  { keys: '⌘] · botón lateral delantero', label: 'Ir a la página siguiente' },
+  { keys: 'B · ⌃⌘F', label: 'Abrir o cerrar Big Picture' },
+  { keys: '⌥⌘M', label: 'Abrir o cerrar el minirreproductor' },
+  { keys: '⌘N', label: 'Crear playlist' },
+  { keys: '⌘O', label: 'Importar archivos de audio' },
+  { keys: '⌘,', label: 'Abrir Ajustes' },
   { keys: 'Esc', label: 'Salir de Big Picture o cerrar el panel' },
 ]
