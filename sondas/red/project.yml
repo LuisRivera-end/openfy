@@ -1,0 +1,74 @@
+name: Red
+options:
+  bundleIdPrefix: sondas.openfy
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+packages:
+  swift-nio: { url: "https://github.com/apple/swift-nio", exactVersion: 2.106.1 }
+  swift-nio-transport-services: { url: "https://github.com/apple/swift-nio-transport-services", exactVersion: 1.28.1 }
+  swift-nio-ssl: { url: "https://github.com/apple/swift-nio-ssl", exactVersion: 2.39.1 }
+  swift-certificates: { url: "https://github.com/apple/swift-certificates", exactVersion: 1.23.1 }
+  swift-asn1: { url: "https://github.com/apple/swift-asn1", exactVersion: 1.8.1 }
+targets:
+  SondaRed:
+    type: application
+    platform: macOS
+    sources: [Mac]
+    dependencies:
+      - { package: swift-nio, product: NIOCore }
+      - { package: swift-nio, product: NIOHTTP1 }
+      - { package: swift-nio-transport-services, product: NIOTransportServices }
+      - { package: swift-nio-ssl, product: NIOSSL }
+      - { package: swift-certificates, product: X509 }
+      - { package: swift-asn1, product: SwiftASN1 }
+    info:
+      path: build/Mac-Info.plist
+      properties:
+        NSLocalNetworkUsageDescription: Network probe.
+        NSBonjourServices: [_openfy._tcp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.red
+  SondaCliente:
+    type: application
+    platform: iOS
+    sources: [Cliente]
+    info:
+      path: build/Cliente-Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Network probe.
+        NSBonjourServices: [_openfy._tcp]
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.cliente
+  SondaClienteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [ClienteTests]
+    dependencies:
+      - target: SondaCliente
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.cliente.tests
+schemes:
+  SondaRed:
+    build:
+      targets:
+        SondaRed: all
+  SondaCliente:
+    build:
+      targets:
+        SondaCliente: all
+        SondaClienteTests: [test]
+    test:
+      targets: [SondaClienteTests]

@@ -1,0 +1,59 @@
+# Throwaway probes for the macOS app. Generated with XcodeGen on the runner.
+name: Sondas
+options:
+  bundleIdPrefix: sondas.openfy
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  SondaMac:
+    type: application
+    platform: macOS
+    sources: [Mac]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.mac
+  SondaMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [MacUITests]
+    dependencies:
+      - target: SondaMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.mac.uitests
+        TEST_TARGET_NAME: SondaMac
+  SondaMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [MacTests]
+    dependencies:
+      - target: SondaMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sondas.openfy.mac.tests
+        SWIFT_OBJC_BRIDGING_HEADER: MacTests/Bad.h
+schemes:
+  SondaUI:
+    build:
+      targets:
+        SondaMac: all
+        SondaMacUITests: [test]
+    test:
+      testPlans:
+        - path: Sondas.xctestplan
+          defaultPlan: true
+  SondaUnit:
+    build:
+      targets:
+        SondaMac: all
+        SondaMacTests: [test]
+    test:
+      targets: [SondaMacTests]
