@@ -8,6 +8,13 @@ enum RemoteCommand: Codable, Equatable, Sendable {
     case volume(Float), mute(Bool), video(Bool)
     case bigPictureOpen, bigPictureClose, bigPictureScene(String)
 
+    var needsVolumeControl: Bool {
+        switch self {
+        case .volume, .mute: return true
+        default: return false
+        }
+    }
+
     var valid: Bool {
         switch self {
         case .volume(let v): return (0...1).contains(v)
@@ -106,7 +113,7 @@ struct CommandHistory {
         let result: CommandResult
         if !command.valid { result = .invalid }
         else if body.expectedRevision != revision { result = .staleQueue }
-        else if case .volume = command, !volumeAvailable { result = .unsupported }
+        else if command.needsVolumeControl, !volumeAvailable { result = .unsupported }
         else { result = execute(command) }
         if order.count >= 512 { results.removeValue(forKey: order.removeFirst()) }
         results[id] = result

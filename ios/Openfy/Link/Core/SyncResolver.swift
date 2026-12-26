@@ -4,7 +4,7 @@ import GRDB
 extension SyncJournal {
     /// Both incoming client operations and changes pulled from another hub use the same resolver.
     static func resolve(_ db: Database, op: SyncOperation, origin: String, author: String, label: String,
-                        root: URL, now: Int64, pulled: Bool = false) throws -> SyncAcknowledgement {
+                        root: URL, now: Int64, pulled: Bool = false, adoptingClock: Bool = false) throws -> SyncAcknowledgement {
         let id = op.entityId
         let old = try Row.fetchOne(db, sql: "SELECT * FROM sync_entities WHERE entityId=?", arguments: [id]).map(change)
         let revision = old?.revision ?? 0
@@ -16,7 +16,7 @@ extension SyncJournal {
         var stamp = op.stamp
         var concurrent = false
         var incomingWins = true
-        if let incoming = stamp, let stored = old?.stamp {
+        if !adoptingClock, let incoming = stamp, let stored = old?.stamp {
             switch incoming.compare(stored) {
             case .older, .equal: return ack(revision)
             case .newer: break
@@ -126,10 +126,14 @@ extension SyncJournal {
 
     static func apply(_ db: Database, changes: [SyncChange], service: String, root: URL) throws {
         for item in changes {
-            let known = try Int64.fetchOne(db, sql: "SELECT revision FROM sync_revisions WHERE serviceId=? AND entityId=?",
-                                           arguments: [service,item.entityId]) ?? 0
-            guard item.revision >= known else { continue }
-            if item.stamp == nil {
+            let known = try Row.fetchOne(db, sql: "SELECT revision,needsClock FROM sync_revisions WHERE serviceId=? AND entityId=?",
+                                         arguments: [service,item.entityId])
+            let revision: Int64 = known?["revision"] ?? 0
+            guard item.revision >= revision else { continue }
+            // A v8 revision has no causal relationship to the PC's independently backfilled v14 stamp.
+            // Adopt its first authoritative clock only after the last local legacy edit has been acknowledged.
+            let adopting: Bool = known?["needsClock"] ?? false
+            if item.stamp == nil || adopting {
                 let pending = try Int.fetchOne(db, sql: """
                     SELECT 1 FROM sync_entities e JOIN sync_journal j ON j.cursor=e.cursor
                     JOIN sync_links l ON l.serviceId=? LEFT JOIN sync_sent s ON s.cursor=e.cursor AND s.serviceId=l.serviceId
@@ -139,8 +143,8 @@ extension SyncJournal {
             }
             let op = try operation(item, id: UUID().uuidString.lowercased(), sequence: item.cursor, base: item.revision)
             _ = try resolve(db, op: op, origin: "link:" + service, author: service, label: "Windows",
-                            root: root, now: Int64(Date().timeIntervalSince1970 * 1000), pulled: true)
-            try remember(db, service: service, id: item.entityId, revision: item.revision)
+                            root: root, now: Int64(Date().timeIntervalSince1970 * 1000), pulled: true, adoptingClock: adopting)
+            try remember(db, service: service, id: item.entityId, revision: item.revision, needsClock: item.stamp == nil)
         }
     }
 }

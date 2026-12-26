@@ -19,7 +19,8 @@ struct LinkSnapshot: Codable, Equatable, Sendable {
     var valid: Bool {
         let items = session.queue
         guard items.indices.contains(session.index), items.allSatisfy(\.linkSafe),
-              session.position.isFinite, session.position >= 0, carriedMs >= 0,
+              session.position.isFinite, session.position >= 0, SyncValidation.safe.contains(carriedMs),
+              SyncHistory.sanitizeContext(session.origin, localOnlyPlaylistIds: []) == session.origin,
               SyncValidation.timestamp.contains(sampledAtMs), SyncValidation.timestamp.contains(sleepEndsAtMs ?? 0)
         else { return false }
         if let keys = session.queueEntryKeys {

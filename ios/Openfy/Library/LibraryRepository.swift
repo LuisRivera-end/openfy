@@ -708,7 +708,7 @@ final class LibraryRepository: ObservableObject {
                 if !locals.isEmpty {
                     let preserved = PlaylistRecord(
                         id: UUID().uuidString.lowercased(),
-                        name: "\(existing.name) (local)",
+                        name: Self.clampedName(existing.name, maxUTF16: 92) + " (local)",
                         entries: CollectionRules.encode(locals),
                         revision: 1,
                         syncRevision: 0,
@@ -1319,8 +1319,9 @@ final class LibraryRepository: ObservableObject {
     nonisolated func pendingOperations(limit: Int = SyncProtocol.maxOperationsPerExchange) throws -> [SyncOperation] {
         try database.writer.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT j.*,COALESCE(p.syncRevision,0) AS base FROM sync_journal j
+                SELECT j.*,COALESCE(r.revision,p.syncRevision,0) AS base FROM sync_journal j
                 JOIN sync_entities e ON e.cursor=j.cursor LEFT JOIN playlists p ON p.id=j.entityId
+                LEFT JOIN sync_revisions r ON r.serviceId='@local' AND r.entityId=j.entityId
                 WHERE j.origin IS NULL AND j.cursor>COALESCE((SELECT value+0 FROM sync_meta WHERE key='ack:'||j.entityId),0)
                 ORDER BY j.cursor LIMIT ?
                 """, arguments: [max(1, limit)]).map { row in
@@ -1336,6 +1337,7 @@ final class LibraryRepository: ObservableObject {
                 else { continue }
                 try db.execute(sql: "INSERT OR REPLACE INTO sync_meta VALUES(?,?)",
                                arguments: ["ack:" + op.entityId, String(op.sequence)])
+                try SyncJournal.remember(db, service: "@local", id: op.entityId, revision: ack.revision)
                 try db.execute(sql: "UPDATE playlists SET syncRevision=MAX(syncRevision,?) WHERE id=?",
                                arguments: [ack.revision,op.entityId])
             }

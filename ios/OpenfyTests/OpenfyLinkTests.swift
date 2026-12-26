@@ -56,6 +56,30 @@ final class OpenfyLinkTests: XCTestCase {
         XCTAssertThrowsError(try LinkEnvelope(type: .fileRequest, body: .init(hash: "../file", offset: 0)).encoded())
     }
 
+    func testPairingCommitmentTwoApprovalsReplayExpiryAndBackoff() throws {
+        let pair = try fixture().pair
+        let request = LinkPairingGate.Start(deviceId: pair.deviceId, name: "Phone", commit: pair.commit)
+        var gate = LinkPairingGate()
+        let first = try gate.start(request, nonceB: pair.nonceB, nowMs: 0)
+        XCTAssertThrowsError(try gate.start(request, nonceB: pair.nonceB, nowMs: 1))
+        XCTAssertThrowsError(try gate.answer(requestId: first.requestId, local: true, accepted: true, nowMs: 2))
+        let reveal = LinkPairingGate.Reveal(requestId: first.requestId, nonceA: pair.nonceA)
+        XCTAssertEqual(try gate.reveal(reveal, pin: pair.pin, nowMs: 3), pair.code)
+        XCTAssertNil(try gate.answer(requestId: first.requestId, local: false, accepted: true, nowMs: 4))
+        XCTAssertEqual(try gate.answer(requestId: first.requestId, local: true, accepted: true, nowMs: 5)?.deviceId, pair.deviceId)
+        XCTAssertThrowsError(try gate.answer(requestId: first.requestId, local: true, accepted: true, nowMs: 6))
+        let expired = try gate.start(request, nonceB: pair.nonceB, nowMs: 10)
+        XCTAssertThrowsError(try gate.reveal(.init(requestId: expired.requestId, nonceA: pair.nonceA), pin: pair.pin, nowMs: 60010))
+        for step in 0..<3 {
+            let now = 70000 + Int64(step)
+            let challenge = try gate.start(request, nonceB: pair.nonceB, nowMs: now)
+            let wrong = LinkPairingGate.Reveal(requestId: challenge.requestId, nonceA: pair.nonceB)
+            XCTAssertThrowsError(try gate.reveal(wrong, pin: pair.pin, nowMs: now))
+        }
+        XCTAssertThrowsError(try gate.start(request, nonceB: pair.nonceB, nowMs: 370001))
+        XCTAssertNoThrow(try gate.start(request, nonceB: pair.nonceB, nowMs: 370002))
+    }
+
     func testCommandRoundTripAndDeduplication() throws {
         let track = Track(song: YouTubeSong(videoId: "abcdefghijk", title: "Uno", artists: []))
         let commands: [RemoteCommand] = [.play,.pause,.toggle,.next,.previous,.seek(2),.shuffle(.smart),.repeatMode(.one),
@@ -110,8 +134,28 @@ final class OpenfyLinkTests: XCTestCase {
             }
             for packet in packets.reversed() {
                 XCTAssertFalse(source.handle(.received(packet)).contains(.release))
-                XCTAssertFalse(target.handle(.received(packet)).contains(.commit))
+                let late = target.handle(.received(packet))
+                XCTAssertFalse(late.contains(.commit))
+                XCTAssertFalse(late.contains(.prepare))
             }
+        }
+    }
+
+    func testCancelDropReplayAndPreparationFailureNeverReleaseSource() {
+        let id = UUID()
+        let offer = LinkEnvelope(type: .handoffOffer, body: .init(handoffId: id))
+        let cancel = LinkEnvelope(type: .handoffCancel, body: .init(handoffId: id, reason: .preparation))
+        var target = HandoffMachine(role: .target, id: id)
+        XCTAssertEqual(target.handle(.received(offer)), [.prepare])
+        XCTAssertEqual(target.handle(.prepareFailed), [.send(.handoffCancel),.cancel(.preparation),.finish])
+        XCTAssertTrue(target.handle(.received(offer)).isEmpty)
+        for drop in [true,false] {
+            var source = HandoffMachine(role: .source, id: id)
+            _ = source.handle(.start)
+            if drop { XCTAssertTrue(source.handle(.tick(nowMs: 8000)).contains(.cancel(.timeout))) }
+            else { XCTAssertEqual(source.handle(.received(cancel)), [.cancel(.preparation),.finish]) }
+            XCTAssertTrue(source.handle(.received(cancel)).isEmpty)
+            XCTAssertTrue(source.handle(.received(.init(type: .handoffStarted, body: .init(handoffId: id)))).isEmpty)
         }
     }
 

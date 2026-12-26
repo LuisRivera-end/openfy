@@ -163,7 +163,7 @@ enum LinkDriverEvent: Sendable {
 
     func send(_ command: RemoteCommand) async -> CommandResult {
         guard let peer = target, peer.canControl else { return target?.status == .suspended ? .suspended : .unavailable }
-        if case .volume = command, remote?.volume == nil { return .unsupported }
+        if command.needsVolumeControl && (peer.system != .mac || remote?.volume == nil) { return .unsupported }
         let current = selection
         let result = await driver.send(command, to: peer)
         guard current == selection, !Task.isCancelled else { return .unavailable }
@@ -177,10 +177,11 @@ enum LinkDriverEvent: Sendable {
         guard let live = peers.first(where: { $0.id == peer.id }), live.canControl else { throw LinkFailure.unavailable }
         selection &+= 1
         let current = selection
+        let wasPlaying = states[live.id]?.status == .playing
         try await driver.handoff(from: here ? live : nil, to: here ? nil : live)
         guard current == selection, running, !Task.isCancelled, peers.contains(where: { $0.id == live.id && $0.canControl })
         else { throw CancellationError() }
-        localPlaying = here && states[live.id]?.status == .playing
+        localPlaying = here && wasPlaying
         select(here ? nil : live)
     }
 
@@ -212,7 +213,9 @@ enum LinkDriverEvent: Sendable {
     }
 
     static var preview: LinkModel {
-        let model = LinkModel(driver: SimulatedLinkDriver())
+        let driver = SimulatedLinkDriver()
+        driver.state.sampledAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let model = LinkModel(driver: driver)
         model.start()
         return model
     }

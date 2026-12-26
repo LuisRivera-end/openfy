@@ -6,6 +6,8 @@ actor SQLiteSyncStore: LinkedSyncStore {
     private let database: LibraryDatabase
     private let library: LibraryRepository
     private let tokens: SyncTokens
+    private var checkedLegacyAccount = false
+    private var failedBatches: Set<String> = []
 
     init(database: LibraryDatabase, library: LibraryRepository, tokenStore: (any SyncTokenStore)? = nil,
          tokenFactory: (@Sendable (String) -> any SyncTokenStore)? = nil) {
@@ -34,27 +36,31 @@ actor SQLiteSyncStore: LinkedSyncStore {
             for row in rows {
                 let id: String = row["serviceId"]
                 let account = tokens.account(id)
-                let legacy: Bool = row["legacyToken"]
+                let legacy: Int = row["legacyToken"]
                 var token = try? account.load()
-                if token == nil, legacy, let old = try tokens.oldAccount?.load() {
+                if legacy == 1, let old = try tokens.oldAccount?.load() {
                     try account.save(old)
                     token = try account.load()
                     guard token == old else { throw KeychainTokenStoreError.invalidData }
                 }
                 guard let token, !token.isEmpty else { continue }
-                if legacy {
-                    try db.execute(sql: "UPDATE sync_links SET legacyToken=0 WHERE serviceId=?", arguments: [id])
+                if legacy == 1 {
+                    try db.execute(sql: "UPDATE sync_links SET legacyToken=2 WHERE serviceId=?", arguments: [id])
                 }
                 values.append(Self.readLink(row, token: token))
             }
             return values
         }
-        if result != nil {
-            try? await database.writer.read { db in
-                if try Int.fetchOne(db, sql: "SELECT 1 FROM sync_links WHERE legacyToken=1 LIMIT 1") == nil {
-                    try tokens.oldAccount?.delete()
-                }
+        if result != nil && !checkedLegacyAccount {
+            // Reinstall can leave an orphaned v1 key. Only clean it after the SQL commit and
+            // once every legacy binding has been copied and verified, including on a scoped read.
+            let cleaned = try? await database.writer.write { db -> Bool in
+                guard try Int.fetchOne(db, sql: "SELECT 1 FROM sync_links WHERE legacyToken=1 LIMIT 1") == nil else { return false }
+                try tokens.oldAccount?.delete()
+                try db.execute(sql: "UPDATE sync_links SET legacyToken=0 WHERE legacyToken=2")
+                return true
             }
+            checkedLegacyAccount = cleaned == true
         }
         return result ?? []
     }
@@ -99,6 +105,7 @@ actor SQLiteSyncStore: LinkedSyncStore {
     }
 
     func removeLink(_ serviceId: String) async {
+        failedBatches.remove(serviceId)
         let tokens = self.tokens
         try? await database.writer.write { db in
             let legacy = try Bool.fetchOne(db, sql: "SELECT legacyToken FROM sync_links WHERE serviceId=?", arguments: [serviceId])
@@ -134,7 +141,8 @@ actor SQLiteSyncStore: LinkedSyncStore {
 
     func commitExchangeLink(expectedDeviceId: String, cursor: Int64, telemetryCursor: Int64,
                             incomingPreferences: SyncPreferences?, for serviceId: String) async -> SyncLink? {
-        await modify(serviceId, expected: expectedDeviceId) { current in
+        guard failedBatches.remove(serviceId) == nil else { return nil }
+        return await modify(serviceId, expected: expectedDeviceId) { current in
             let prefs = incomingPreferences.map { SyncPreferences.merge(stored: current.preferences, incoming: $0) } ?? current.preferences
             if prefs.syncLibrary { current.cursor = current.syncLibrary ? max(cursor,current.cursor) : 0 }
             let stale = current.telemetryCursor == 0 && (incomingPreferences?.preferencesUpdatedAt ?? Int64.max) < current.preferencesUpdatedAt
@@ -187,10 +195,12 @@ actor SQLiteSyncStore: LinkedSyncStore {
 
     func apply(_ changes: [SyncChange], from serviceId: String) async {
         let root = library.filesRoot
-        try? await database.writer.write { db in
-            guard try Bool.fetchOne(db, sql: "SELECT syncLibrary FROM sync_links WHERE serviceId=?", arguments: [serviceId]) == true else { return }
-            try SyncJournal.apply(db, changes: changes, service: serviceId, root: root)
-        }
+        do {
+            try await database.writer.write { db in
+                guard try Bool.fetchOne(db, sql: "SELECT syncLibrary FROM sync_links WHERE serviceId=?", arguments: [serviceId]) == true else { return }
+                try SyncJournal.apply(db, changes: changes, service: serviceId, root: root)
+            }
+        } catch { failedBatches.insert(serviceId) }
     }
 
     func clearPendingOperations(for serviceId: String) async {
@@ -270,10 +280,12 @@ actor SQLiteSyncStore: LinkedSyncStore {
     }
 
     func applyRemoteSessions(_ sessions: [ListeningSessionWire], for serviceId: String) async {
-        try? await database.writer.write { db in
-            guard try Bool.fetchOne(db, sql: "SELECT syncTelemetry FROM sync_links WHERE serviceId=?", arguments: [serviceId]) == true else { return }
-            try SyncHistory.ingest(db, sessions: sessions, origin: "link:" + serviceId, now: Self.now)
-        }
+        do {
+            try await database.writer.write { db in
+                guard try Bool.fetchOne(db, sql: "SELECT syncTelemetry FROM sync_links WHERE serviceId=?", arguments: [serviceId]) == true else { return }
+                try SyncHistory.ingest(db, sessions: sessions, origin: "link:" + serviceId, now: Self.now)
+            }
+        } catch { failedBatches.insert(serviceId) }
     }
 
     func purgeRemoteSessions(for serviceId: String) async {

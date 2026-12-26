@@ -133,4 +133,92 @@ final class SyncHubStoreTests: XCTestCase {
         XCTAssertEqual(count, 1)
         await store.removeLink("mac")
     }
+
+    @MainActor
+    func testFailedApplyCannotAdvanceTheCursor() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: FileManager.default.temporaryDirectory)
+        let store = SQLiteSyncStore(database: db, library: repo, tokenStore: LinkTestTokens())
+        let link = SyncLink(serviceId: "pc", pin: "pin", host: "host", port: 1, name: "PC", deviceId: "p", token: "test")
+        await store.saveLink(link)
+        let bad = SyncChange(cursor: 1, kind: .playlist, entityId: UUID().uuidString, revision: 1, deleted: false,
+                             payload: .playlist(.init(name: "X", trackIds: ["youtube:abcdefghijk"], songs: [])))
+        await store.apply([bad], from: "pc")
+        let committed = await store.commitExchangeLink(expectedDeviceId: "p", cursor: 1, telemetryCursor: 0,
+                                                       incomingPreferences: nil, for: "pc")
+        XCTAssertNil(committed)
+        let current = await store.link("pc")
+        XCTAssertEqual(current?.cursor, 0)
+    }
+
+    func testThreeSQLiteReplicasWithReorderingLossAndRetriesOver1000Seeds() throws {
+        let root = FileManager.default.temporaryDirectory
+        for replica in 0..<3 {
+            let database = try LibraryDatabase.inMemory()
+            try database.writer.write { db in
+                for seed in 1...1000 {
+                    var random = UInt32(seed + 1000 * replica)
+                    func pick(_ n: Int) -> Int {
+                        random = random &* 1664525 &+ 1013904223
+                        return Int(random >> 8) % n
+                    }
+                    let id = String(format: "00000000-0000-4000-8000-%012d", seed)
+                    let stamps = [
+                        SyncStamp(clock: ["p":1], editedAt: 1, by: "p"),
+                        SyncStamp(clock: ["p":2], editedAt: 2, by: "p"),
+                        SyncStamp(clock: ["p":1,"m":1], editedAt: 3, by: "m")
+                    ]
+                    let copy = try stamps[1].conflictID(entity: id, other: stamps[2])
+                    var packets = [0,1,2,1,2,0]
+                    for i in packets.indices.reversed() { packets.swapAt(i, pick(i + 1)) }
+                    packets.removeLast(pick(6))
+                    // The last two versions eventually arrive, then the stale ancestor is replayed.
+                    for index in packets + [1,2,0] {
+                        let stamp = stamps[index]
+                        let op = SyncOperation(operationId: UUID().uuidString, sequence: Int64(index + 1),
+                                               kind: .playlist, entityId: id, baseRevision: 0,
+                                               payload: .playlist(.init(name: String(index), trackIds: [], songs: [])), stamp: stamp)
+                        _ = try SyncJournal.resolve(db, op: op, origin: "link:" + stamp.by, author: stamp.by,
+                                                    label: stamp.by, root: root, now: 4)
+                    }
+                    let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT * FROM sync_entities WHERE entityId=?", arguments: [id]))
+                    XCTAssertEqual(try SyncJournal.change(row).stamp, stamps[1].merged(stamps[2]), "Seed \(seed)")
+                    XCTAssertEqual(try PlaylistRecord.fetchOne(db, key: id)?.name, "2")
+                    XCTAssertEqual(try PlaylistRecord.fetchOne(db, key: copy)?.name, "1 (conflicto p)")
+                }
+                XCTAssertEqual(try PlaylistRecord.fetchCount(db), 2000)
+            }
+        }
+    }
+
+    @MainActor
+    func testAlbumsPageTombstoneStaleRetryAndInvalidRows() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: FileManager.default.temporaryDirectory)
+        let hub = SQLiteSyncHubStore(database: db, library: repo)
+        let id = UUID().uuidString
+        try await hub.pair(deviceId: id, name: "Phone", tokenHash: Data(repeating: 1, count: 32), now: 1)
+        let song = YouTubeSong(videoId: "abcdefghijk", title: "A", artists: ["A"])
+        let albums = (1...21).map { number in
+            SavedAlbumWire(SavedAlbumRecord(id: "a\(number)", title: "Test", artists: [], artwork: nil, year: nil,
+                                             songs: [song], savedAt: 1, updatedAt: 1))
+        }
+        var invalid = albums[0]
+        invalid.title = ""
+        invalid.updatedAt = 3
+        let request = SyncExchangeRequest(deviceId: id, cursor: 0, operations: [], savedAlbums: albums + [invalid], savedAlbumsCursor: 0)
+        let first = try await hub.exchange(request, from: id, now: 2)
+        XCTAssertEqual(first.savedAlbums?.accepted.count, 22)
+        XCTAssertEqual(first.savedAlbums?.changes, Array(albums.prefix(20)))
+        XCTAssertEqual(first.savedAlbums?.hasMore, true)
+        var deleted = albums[0]
+        deleted.updatedAt = 2
+        deleted.deleted = true
+        let retry = SyncExchangeRequest(deviceId: id, cursor: 0, operations: [], savedAlbums: [deleted,albums[0]], savedAlbumsCursor: 20)
+        let second = try await hub.exchange(retry, from: id, now: 3)
+        deleted.songs = []
+        XCTAssertEqual(second.savedAlbums?.changes, [albums[20],deleted])
+        XCTAssertEqual(second.savedAlbums?.hasMore, false)
+        XCTAssertEqual(second.savedAlbums?.cursor, 22)
+    }
 }

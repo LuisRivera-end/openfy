@@ -42,6 +42,52 @@ final class SyncLinksMigrationTests: XCTestCase {
         }
     }
 
+    func testFirstPairingAdoptsUnlinkedOperationsAndStillSendsSeed() throws {
+        let queue = try v8(linked: false)
+        let id = UUID().uuidString
+        try queue.write { db in
+            try PlaylistRecord(id: UUID().uuidString, name: "Seed").save(db)
+            try OutboxRecord(operationId: id, sequence: 31, kind: "playlist", entityId: UUID().uuidString,
+                             baseRevision: 0, payload: #"{"name":"Edit","trackIds":[],"songs":[]}"#).save(db)
+        }
+        try LibraryDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            let link = SyncLink(serviceId: "new", pin: "pin", host: "host", port: 1, name: "PC", deviceId: "p", token: "test")
+            try SyncJournal.save(db, link, kind: .pc)
+            let batch = try SyncJournal.pending(db, service: "new", limit: 100)
+            let op = try XCTUnwrap(batch.first)
+            XCTAssertEqual(op.sequence, 31)
+            XCTAssertEqual(op.operationId, id)
+            try SyncJournal.acknowledge(db, service: "new", acks: [.init(operationId: id, entityId: op.entityId, revision: 1)], sent: batch)
+            XCTAssertEqual(try SyncJournal.pending(db, service: "new", limit: 100).first?.sequence, 32)
+        }
+    }
+
+    func testFirstPostUpgradeEditUsesKnownRevisionUntilThePCSuppliesAClock() throws {
+        let queue = try v8(linked: true)
+        let id = UUID().uuidString
+        try queue.write { db in
+            try PlaylistRecord(id: id, name: "First", syncRevision: 4).save(db)
+        }
+        try LibraryDatabase.migrator.migrate(queue)
+        try queue.write { db in
+            let payload = SyncPlaylistPayload(name: "Edited", trackIds: [], songs: [])
+            try SyncJournal.append(db, kind: .playlist, id: id, payload: SyncJournal.encode(payload), now: 3)
+            let ops = try SyncJournal.pending(db, service: "pc", limit: 100)
+            let first = try XCTUnwrap(ops.first)
+            XCTAssertNil(first.stamp)
+            XCTAssertEqual(first.baseRevision, 4)
+            try SyncJournal.acknowledge(db, service: "pc", acks: [.init(operationId: first.operationId, entityId: id, revision: 5)], sent: ops)
+            let change = SyncChange(cursor: 73, kind: .playlist, entityId: id, revision: 5, deleted: false,
+                                    payload: .playlist(payload), stamp: .init(clock: ["server":5], editedAt: 4, by: "server"))
+            try SyncJournal.apply(db, changes: [change], service: "pc", root: FileManager.default.temporaryDirectory)
+            try SyncJournal.append(db, kind: .playlist, id: id, payload: SyncJournal.encode(payload), now: 5)
+            let next = try SyncJournal.pending(db, service: "pc", limit: 100)
+            XCTAssertEqual(next.first?.stamp?.clock["server"], 5)
+            XCTAssertEqual(try PlaylistRecord.fetchCount(db), 1)
+        }
+    }
+
     func testFullOutboxKeepsIdentitiesOrderingAndRetries() throws {
         let queue = try v8(linked: true)
         let ids = (1...205).map { _ in UUID().uuidString }

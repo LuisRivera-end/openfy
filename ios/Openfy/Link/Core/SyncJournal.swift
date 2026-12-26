@@ -37,7 +37,7 @@ enum SyncJournal {
               baseRevision INTEGER NOT NULL, legacy INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY(serviceId,cursor), UNIQUE(serviceId,operationId), UNIQUE(serviceId,sequence));
             CREATE TABLE sync_revisions(serviceId TEXT NOT NULL, entityId TEXT NOT NULL,
-              revision INTEGER NOT NULL, PRIMARY KEY(serviceId,entityId));
+              revision INTEGER NOT NULL, needsClock INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(serviceId,entityId));
             CREATE TABLE sync_operations(deviceId TEXT NOT NULL, operationId TEXT NOT NULL, sequence INTEGER NOT NULL,
               fingerprint BLOB NOT NULL, acknowledgement TEXT NOT NULL,
               PRIMARY KEY(deviceId,operationId), UNIQUE(deviceId,sequence));
@@ -83,9 +83,9 @@ enum SyncJournal {
             try db.execute(sql: "UPDATE sync_links SET legacyToken=1,savedAlbumsCursor=?,lastSequence=?",
                            arguments: [try meta("savedAlbumsCursor").flatMap(Int64.init) ?? 0, try meta("sequence").flatMap(Int64.init) ?? 0])
             try db.execute(sql: """
-                INSERT INTO sync_revisions SELECT ?,substr(key,10),CAST(value AS INTEGER)
+                INSERT INTO sync_revisions SELECT ?,substr(key,10),CAST(value AS INTEGER),1
                   FROM sync_meta WHERE key LIKE 'revision:%';
-                INSERT OR IGNORE INTO sync_revisions SELECT ?,id,syncRevision FROM playlists WHERE syncRevision>0;
+                INSERT OR IGNORE INTO sync_revisions SELECT ?,id,syncRevision,1 FROM playlists WHERE syncRevision>0;
                 INSERT INTO listening_sent SELECT ?,id,syncedSequence FROM listening_sessions WHERE remote=0 AND syncedSequence>0;
                 INSERT INTO listening_sources SELECT id,? FROM listening_sessions WHERE remote=1;
                 INSERT INTO album_sent SELECT ?,id,updatedAt FROM saved_albums WHERE dirty=0;
@@ -93,6 +93,17 @@ enum SyncJournal {
         }
         // Already synchronized rows seed the hub, but do not re-enter the old PC's outbox.
         let pending = try OutboxRecord.fetchAll(db, sql: "SELECT * FROM outbox ORDER BY sequence")
+        func migratePending() throws {
+            for op in pending {
+                guard let kind = SyncOperationKind(rawValue: op.kind) else { throw SyncHubError.invalidRequest }
+                let cursor = try append(db, kind: kind, id: op.entityId, payload: op.payload, now: 0, operationId: op.operationId)
+                try db.execute(sql: "INSERT INTO sync_sent VALUES(?,?,?,?,?,1)",
+                               arguments: [link?.serviceId ?? "@unpaired", cursor, op.operationId, op.sequence, op.baseRevision])
+                try db.execute(sql: "UPDATE sync_links SET lastSequence=MAX(lastSequence,?)", arguments: [op.sequence])
+            }
+        }
+        // Without a previous server the first new pairing must also send the seeded rows.
+        if link == nil { try migratePending() }
         let ids = Set(pending.map(\.entityId))
         for song in try SongRecord.fetchAll(db, sql: "SELECT * FROM songs WHERE favorite=1 AND source='youtube' ORDER BY id")
         where !ids.contains(song.id) {
@@ -105,13 +116,7 @@ enum SyncJournal {
             try append(db, kind: .playlist, id: list.id, payload: encode(LibraryRepository.playlistPayload(db: db, playlist: list)), now: 0)
         }
         try db.execute(sql: "UPDATE sync_links SET sentCursor=COALESCE((SELECT MAX(cursor) FROM sync_journal),0)")
-        for op in pending {
-            guard let kind = SyncOperationKind(rawValue: op.kind) else { throw SyncHubError.invalidRequest }
-            let cursor = try append(db, kind: kind, id: op.entityId, payload: op.payload, now: 0, operationId: op.operationId)
-            try db.execute(sql: "INSERT INTO sync_sent VALUES(?,?,?,?,?,1)",
-                           arguments: [link?.serviceId ?? "@unpaired", cursor, op.operationId, op.sequence, op.baseRevision])
-            try db.execute(sql: "UPDATE sync_links SET lastSequence=MAX(lastSequence,?)", arguments: [op.sequence])
-        }
+        if link != nil { try migratePending() }
         try db.execute(sql: """
             DELETE FROM sync_meta WHERE key IN ('sync:link','sequence','cursor','savedAlbumsCursor') OR key LIKE 'revision:%';
             DROP TABLE outbox;
@@ -129,6 +134,13 @@ enum SyncJournal {
             """, arguments: [link.serviceId, kind.rawValue, link.deviceId, link.pin, link.host, link.port, link.name,
                               link.cursor, link.telemetryCursor, link.syncLibrary, link.syncTelemetry,
                               link.telemetryConfirmedAt, link.preferencesUpdatedAt])
+        try db.execute(sql: "UPDATE sync_sent SET serviceId=? WHERE serviceId='@unpaired'", arguments: [link.serviceId])
+        if db.changesCount > 0 {
+            try db.execute(sql: """
+                UPDATE sync_links SET lastSequence=MAX(lastSequence,(SELECT MAX(sequence) FROM sync_sent WHERE serviceId=?))
+                WHERE serviceId=?
+                """, arguments: [link.serviceId,link.serviceId])
+        }
     }
 
     static func revoked(_ db: Database) throws -> Set<String> {
@@ -203,7 +215,7 @@ enum SyncJournal {
         // Freeze the base revision and identity before the first send. Finish this batch before assigning another.
         if try Int.fetchOne(db, sql: "SELECT 1 FROM sync_sent WHERE serviceId=? LIMIT 1", arguments: [service]) == nil {
             let rows = try Row.fetchAll(db, sql: """
-                SELECT j.cursor,COALESCE(r.revision,0) AS base FROM sync_entities e
+                SELECT j.cursor,COALESCE(r.revision,0) AS base,COALESCE(r.needsClock,0) AS legacy FROM sync_entities e
                 JOIN sync_journal j ON j.cursor=e.cursor
                 LEFT JOIN sync_revisions r ON r.serviceId=? AND r.entityId=j.entityId
                 WHERE j.cursor>? AND j.origin IS NOT ? ORDER BY j.cursor LIMIT ?
@@ -212,8 +224,8 @@ enum SyncJournal {
             for row in rows {
                 guard sequence < 9_007_199_254_740_991 else { throw SyncHubError.conflict }
                 sequence += 1
-                try db.execute(sql: "INSERT INTO sync_sent VALUES(?,?,?,?,?,0)",
-                               arguments: [service,row["cursor"] as Int64,UUID().uuidString.lowercased(),sequence,row["base"] as Int64])
+                try db.execute(sql: "INSERT INTO sync_sent VALUES(?,?,?,?,?,?)",
+                               arguments: [service,row["cursor"] as Int64,UUID().uuidString.lowercased(),sequence,row["base"] as Int64,row["legacy"] as Bool])
             }
             if let last = rows.last {
                 try db.execute(sql: "UPDATE sync_links SET lastSequence=?,sentCursor=? WHERE serviceId=?",
@@ -228,11 +240,11 @@ enum SyncJournal {
             }
     }
 
-    static func remember(_ db: Database, service: String, id: String, revision: Int64) throws {
+    static func remember(_ db: Database, service: String, id: String, revision: Int64, needsClock: Bool = false) throws {
         try db.execute(sql: """
-            INSERT INTO sync_revisions VALUES(?,?,?) ON CONFLICT(serviceId,entityId)
-            DO UPDATE SET revision=MAX(revision,excluded.revision)
-            """, arguments: [service,id,revision])
+            INSERT INTO sync_revisions VALUES(?,?,?,?) ON CONFLICT(serviceId,entityId)
+            DO UPDATE SET revision=excluded.revision,needsClock=excluded.needsClock WHERE excluded.revision>=revision
+            """, arguments: [service,id,revision,needsClock])
     }
 
     static func acknowledge(_ db: Database, service: String, acks: [SyncAcknowledgement], sent: [SyncOperation]) throws {
@@ -243,7 +255,7 @@ enum SyncJournal {
                     """, arguments: [service,op.operationId,op.sequence]) else { continue }
             try db.execute(sql: "DELETE FROM sync_sent WHERE serviceId=? AND cursor=?", arguments: [service,cursor])
             try db.execute(sql: "UPDATE sync_links SET sentCursor=MAX(sentCursor,?) WHERE serviceId=?", arguments: [cursor,service])
-            try remember(db, service: service, id: op.entityId, revision: ack.revision)
+            try remember(db, service: service, id: op.entityId, revision: ack.revision, needsClock: op.stamp == nil)
         }
     }
 

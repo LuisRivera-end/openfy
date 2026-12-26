@@ -54,6 +54,93 @@ enum LinkPairing {
     }
 }
 
+/// The server owns a single gate. All times are monotonic milliseconds provided by the driver.
+struct LinkPairingGate: Sendable {
+    struct Start: Codable, Sendable {
+        let deviceId: String
+        let name: String
+        let commit: Data
+    }
+    struct Challenge: Codable, Sendable {
+        let requestId: UUID
+        let nonceB: Data
+    }
+    struct Reveal: Codable, Sendable {
+        let requestId: UUID
+        let nonceA: Data
+    }
+    private struct Attempt: Sendable {
+        let request: Start
+        let challenge: Challenge
+        let startedAt: Int64
+        var revealed = false
+        var acceptedHere = false
+        var acceptedThere = false
+    }
+    private var active: Attempt?
+    private var rejections = 0
+    private var blockedAt: Int64?
+
+    mutating func expire(nowMs: Int64) {
+        if let active, nowMs >= active.startedAt, nowMs - active.startedAt >= LinkPairing.lifetimeMs {
+            self.active = nil
+        }
+        if let blockedAt, nowMs >= blockedAt, nowMs - blockedAt >= LinkPairing.blockMs {
+            self.blockedAt = nil
+        }
+    }
+
+    mutating func start(_ request: Start, nonceB: Data, nowMs: Int64) throws -> Challenge {
+        expire(nowMs: nowMs)
+        guard active == nil, blockedAt == nil else { throw LinkFailure.limit }
+        guard nowMs >= 0, request.commit.count == 32, nonceB.count == 32,
+              UUID(uuidString: request.deviceId) != nil, SyncValidation.text(request.name, max: 100)
+        else { throw LinkFailure.invalid }
+        let challenge = Challenge(requestId: UUID(), nonceB: nonceB)
+        active = Attempt(request: request, challenge: challenge, startedAt: nowMs)
+        return challenge
+    }
+
+    private mutating func reject(nowMs: Int64) {
+        active = nil
+        rejections += 1
+        if rejections == 3 { blockedAt = nowMs; rejections = 0 }
+    }
+
+    mutating func reveal(_ reveal: Reveal, pin: String, nowMs: Int64) throws -> String {
+        expire(nowMs: nowMs)
+        guard let attempt = active, attempt.challenge.requestId == reveal.requestId,
+              nowMs >= attempt.startedAt, !attempt.revealed else { throw LinkFailure.invalid }
+        guard reveal.nonceA.count == 32,
+              LinkPairing.equal(attempt.request.commit, LinkPairing.commitment(reveal.nonceA)) else {
+            reject(nowMs: nowMs)
+            throw LinkFailure.rejected
+        }
+        let code = try LinkPairing.code(nonceA: reveal.nonceA, nonceB: attempt.challenge.nonceB,
+                                        pin: pin, deviceId: attempt.request.deviceId)
+        active?.revealed = true
+        return code
+    }
+
+    /// A single successful return authorizes the driver to issue one token.
+    mutating func answer(requestId: UUID, local: Bool, accepted: Bool, nowMs: Int64) throws -> Start? {
+        expire(nowMs: nowMs)
+        guard var attempt = active, attempt.challenge.requestId == requestId, nowMs >= attempt.startedAt
+        else { throw LinkFailure.invalid }
+        guard accepted else { reject(nowMs: nowMs); throw LinkFailure.rejected }
+        guard attempt.revealed else { throw LinkFailure.invalid }
+        if local { attempt.acceptedHere = true } else { attempt.acceptedThere = true }
+        guard attempt.acceptedHere && attempt.acceptedThere else { active = attempt; return nil }
+        active = nil
+        rejections = 0
+        return attempt.request
+    }
+
+    mutating func cancel(requestId: UUID) {
+        if active?.challenge.requestId == requestId { active = nil }
+    }
+}
+
 struct LinkClock: Sendable {
     private var samples: [Int64] = []
     var offsetMs: Int64 {
@@ -217,7 +304,8 @@ struct LinkEnvelope: Codable, Sendable {
         guard v == 1, [b.sentAtMs,b.remoteAtMs,b.sampledAtMs].compactMap({ $0 }).allSatisfy(SyncValidation.timestamp.contains),
               b.snapshot?.valid != false, b.command?.valid != false else { throw LinkFailure.invalid }
         func safe(_ track: RemoteTrack) -> Bool {
-            SyncValidation.artwork(track.artwork) && (track.hash.map(LinkLimits.hash) ?? true)
+            !track.id.isEmpty && !track.id.contains("/") && !track.id.contains("\\") && !track.id.hasPrefix("file:")
+                && SyncValidation.artwork(track.artwork) && (track.hash.map(LinkLimits.hash) ?? true)
         }
         let valid: Bool
         switch type {
@@ -246,7 +334,7 @@ struct LinkEnvelope: Codable, Sendable {
         case .handoffCommit:
             valid = b.handoffId != nil && (b.position ?? -1) >= 0 && b.sampledAtMs != nil && b.playing != nil
         case .handoffCancel: valid = b.handoffId != nil && b.reason != nil
-        case .fileRequest: valid = LinkLimits.hash(b.hash ?? "") && (b.offset ?? -1) >= 0
+        case .fileRequest: valid = LinkLimits.hash(b.hash ?? "") && SyncValidation.safe.contains(b.offset ?? -1)
         case .fileCancel: valid = LinkLimits.hash(b.hash ?? "")
         case .libraryChanged: valid = true
         case .settingsSnapshot: valid = b.theme != nil || b.equalizer != nil
