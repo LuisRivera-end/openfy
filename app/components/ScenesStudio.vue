@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
 import {
-  BIG_PICTURE_SCENE_MODES, SCENES_ATMOSPHERES, SCENES_BLEND_MODES, SCENES_COLOR_INTENSITIES,
+  BIG_PICTURE_SCENE_MODES, SCENES_ATMOSPHERES, SCENES_COLOR_INTENSITIES,
   SCENES_COLOR_MODES, SCENES_COLOR_PRESETS, SCENES_COLOR_PRESET_SWATCHES, SCENES_HARMONIES,
   SCENES_HUD_STYLES, SCENES_LAYOUTS, SCENES_MOTION_SPEEDS, SCENES_MOTION_STYLES,
   SCENES_TYPOGRAPHIES, type BigPictureSceneMode,
@@ -12,7 +12,8 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const appearance = useAppearanceStore()
 const prefix = props.live ? 'popover' : 'scene'
-const tabs = ['scenes', 'blend', 'color', 'style'] as const
+const gallery = ref<{ back: () => boolean }>()
+const tabs = ['scenes', 'color', 'style'] as const
 const tab = ref<typeof tabs[number]>('scenes')
 const id = useId()
 const panel = ref<HTMLElement>()
@@ -34,12 +35,14 @@ const tabList = ref<HTMLElement>()
 const studio = (key: string) => t('player.scenesStudio.' + key)
 const playback = (key: string) => t('settings.playbackAndAppearance.' + key)
 const modeLabels = { auto: 'sceneModeAuto', single: 'sceneModeSingle', custom: 'sceneModeCustom' }
-const balance = computed({
-  get: () => Math.round(appearance.scenesBlendBalance * 100),
-  set: (value: number) => { appearance.scenesBlendBalance = value / 100 },
-})
+function backFromVariants(event: KeyboardEvent) {
+  if (!gallery.value?.back()) return
+  event.preventDefault()
+  event.stopPropagation()
+}
 const colors = ['primary', 'secondary', 'deep'] as const
 function selectMode(mode: BigPictureSceneMode) {
+  if (mode === 'single') gallery.value?.back()
   appearance.setBigPictureSceneMode(mode)
   if (props.live && mode === 'auto') emit('close')
 }
@@ -61,7 +64,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="scenes-studio" :class="{ 'is-live': live }">
+  <div class="scenes-studio" :class="{ 'is-live': live }" @keydown.esc="backFromVariants">
     <div v-if="!live" class="scenes-monitor">
       <ScenesPreview />
     </div>
@@ -86,23 +89,8 @@ onMounted(() => {
               @click="selectMode(mode)"
             >{{ playback(modeLabels[mode]) }}</button>
           </div>
-          <ScenesGallery :live="!!live" @picked="live && emit('close')" />
+          <ScenesGallery ref="gallery" :live="!!live" @picked="live && emit('close')" />
           <p v-if="!live && appearance.bigPictureSceneMode === 'auto'" class="scene-hint">{{ playback('bigPictureSceneAutoHint') }}</p>
-        </template>
-
-        <template v-else-if="tab === 'blend'">
-          <ScenesChoice v-model="appearance.scenesBlendMode" :items="SCENES_BLEND_MODES" :label="studio('blendMode')" :prefix="prefix + '-blend'" labels="blendModes" />
-          <p v-if="appearance.scenesBlendMode === 'none'" class="scene-hint">{{ studio('blendModeDesc') }}</p>
-          <template v-else>
-            <div class="scene-field">
-              <span>{{ studio('blendScene') }}</span>
-              <ScenesGallery :live="!!live" layer />
-            </div>
-            <label class="scene-field">
-              <span>{{ studio('blendBalance') }} <output>{{ balance }}%</output></span>
-              <input v-model.number="balance" type="range" :data-testid="prefix + '-blend-balance'" :aria-label="studio('blendBalance')" min="15" max="85">
-            </label>
-          </template>
         </template>
 
         <template v-else-if="tab === 'color'">
@@ -153,11 +141,7 @@ onMounted(() => {
           <ScenesChoice v-model="appearance.scenesMotionSpeed" :items="SCENES_MOTION_SPEEDS" :label="studio('motionSpeed')" :prefix="prefix + '-motion-speed'" labels="motionSpeeds" />
           <ScenesChoice v-model="appearance.scenesHudStyle" :items="SCENES_HUD_STYLES" :label="studio('hudStyle')" :prefix="prefix + '-hud-style'" labels="hudStyles" />
         </template>
-        <label v-if="tab === 'scenes'" class="scene-toggle" :title="studio('scenes3DDesc')">
-          {{ studio('scenes3D') }}
-          <span class="switch"><input v-model="appearance.scenes3D" type="checkbox" switch :data-testid="prefix + '-spatial-3d'" :aria-label="studio('scenes3D')"><span /></span>
-        </label>
-        <label v-if="tab === 'scenes' || tab === 'style'" class="scene-toggle">
+        <label v-if="tab === 'style'" class="scene-toggle">
           {{ t('player.scenesContextLine') }}
           <span class="switch"><input v-model="appearance.scenesContextLine" type="checkbox" switch data-testid="scenes-context-line" :aria-label="t('player.scenesContextLine')"><span /></span>
         </label>
@@ -165,11 +149,17 @@ onMounted(() => {
           {{ studio('hudInIdle') }}
           <span class="switch"><input v-model="appearance.scenesHudInIdle" type="checkbox" switch :data-testid="live ? 'popover-hud-idle' : 'scenes-hud-in-idle'" :aria-label="studio('hudInIdle')"><span /></span>
         </label>
-        <ScenesPresets v-if="live && tab === 'scenes'" live />
-        <button v-if="live && tab === 'style'" type="button" class="scene-reset" data-testid="popover-studio-reset" @click="appearance.resetScenesStudio()">{{ studio('reset') }}</button>
       </div>
     </div>
-    <ScenesPresets v-if="!live" />
+    <div v-if="!live || tab === 'scenes'" class="scene-tools">
+      <label class="scene-toggle" :title="studio('scenes3DDesc')">
+        <span class="switch"><input v-model="appearance.scenes3D" type="checkbox" switch :data-testid="prefix + '-spatial-3d'" :aria-label="studio('scenes3D')"><span /></span>
+        {{ studio('scenes3D') }}
+      </label>
+      <button type="button" class="scene-reset" :data-testid="live ? 'popover-studio-reset' : 'scenes-studio-reset'" @click="appearance.resetScenesStudio()">
+        <OIcon name="refresh" :size="14" />{{ studio('reset') }}
+      </button>
+    </div>
   </div>
 </template>
 

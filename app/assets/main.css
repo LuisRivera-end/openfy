@@ -1951,10 +1951,6 @@ h1, h2 { text-wrap: balance; }
   inset: 0;
   background: linear-gradient(180deg, #07081630, transparent 25%, transparent 60%, #03040d78);
 }
-.scenes-still img + img { opacity: var(--scenes-blend-balance); }
-.scenes[data-blend-mode="screen"] .scenes-still img + img { mix-blend-mode: screen; filter: grayscale(1); }
-.scenes[data-blend-mode="veil"] .scenes-still img + img { mask-image: linear-gradient(120deg, transparent, black 78%); }
-.scenes[data-blend-mode="duet"] .scenes-still img + img { mask-image: linear-gradient(transparent 32%, black 65%); opacity: calc(.44 + var(--scenes-blend-balance) * .65); }
 
 .scenes-stack {
   --scenes-neighbor-size: 0.28em;
@@ -3120,17 +3116,6 @@ h1, h2 { text-wrap: balance; }
   flex: 0 0 8px;
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.26), 0 0 10px rgb(255 255 255 / 0.2);
-}
-
-.scenes-swatch-pair {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-}
-
-.scenes-swatch-blend {
-  margin-left: -3px;
-  box-shadow: 0 0 0 1.5px rgb(14 14 22 / 0.9), 0 0 8px rgb(255 255 255 / 0.24);
 }
 
 .scenes-swatch.is-pulsing {

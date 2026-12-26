@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Estudio de Escenas y modo 3D para los nueve fondos en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con variantes propias y 3D opcional en evaluación solo en Web/PWA | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 
@@ -104,28 +104,45 @@ En **Ajustes › Reproducción y apariencia › Estilo de Big Picture**, elige *
 
 En Ajustes, la vista previa abre en pausa. Usa la portada de la canción actual si existe, una letra de muestra y un reloj independiente. Puedes ver el movimiento, recorrer los fondos y comparar cambios sin reproducir audio ni mover la posición de la canción. En pantallas estrechas con altura suficiente la vista previa permanece visible al desplazarte por los controles. Se suspende al salir de la vista o abrir el reproductor.
 
-Ajustes y el panel **Elegir escena** comparten `ScenesStudio.vue` y las mismas cuatro pestañas. El panel reserva espacio junto a la letra y mantiene activos los controles mientras está abierto. Las flechas recorren las pestañas, los grupos de opciones y la galería. `Escape` cierra primero el panel. En la PWA girada, los deslizadores siguen el eje del escenario.
+Ajustes y el panel **Elegir escena** del reproductor comparten `ScenesStudio.vue` y tres pestañas. El panel reserva espacio junto a la letra y mantiene activos los controles mientras está abierto. En la PWA girada, los deslizadores siguen el eje del escenario.
 
-- **Escenas** ofrece Aurora, Relieve, Contornos, Nebulosa, Prisma, Horizonte, Cáusticas, Órbita y Terciopelo. Automático rota de forma determinista por canción y sección. Una escena fija el fondo. Mi selección rota entre uno y nueve fondos. Los seis estilos de estudio combinan fondo, tipografía, movimiento y color sin borrar la rotación personal. Restablecer vuelve a Concierto y recupera la selección completa.
-- **Mezcla** añade una segunda capa con Luminosa, Velo o Dúo y un equilibrio del 15 al 85 %. Eclipse Cósmico une el disco de Horizonte y los anillos de Órbita en el mismo centro.
+- **Escenas** ofrece Aurora, Relieve, Contornos, Nebulosa, Prisma, Horizonte, Cáusticas, Órbita y Terciopelo. **Automático** rota por canción y sección. Al pulsar una miniatura se fija el fondo en **Una escena**. **Mi selección** permite marcar entre uno y nueve fondos para rotar. En este modo las miniaturas son casillas de selección.
 - **Color** toma como referencia la portada, una de seis paletas o dos colores propios. Admite armonías en OKLCH, matiz de −60° a +60°, intensidad y atmósfera. Las pruebas de contraste comparan el color de acento con el fondo oscuro de la paleta y el de las etiquetas. El contraste sobre cada píxel de una escena animada depende de la composición.
 - **Estilo** permite combinar cuatro distribuciones, cuatro familias tipográficas, cuatro animaciones y tres velocidades. El reproductor superior muestra la portada, el título, el artista, el botón de favorita y una barra que permite cambiar de posición. Se puede ocultar en reposo. Con letra sincronizada, el tamaño de la palabra se ajusta al espacio disponible y el verso opcional sigue la palabra activa. Sin tiempos, la portada y los datos se centran sobre el fondo. Con movimiento reducido o efectos desactivados, el fondo queda quieto y las palabras cambian por opacidad.
 
+### Variantes por escena
+
+Las miniaturas con flecha abren un submenú en lugar de la galería. La vista previa sigue visible. Elige **Original** o una variante de esa escena. **Volver** conserva la elección y devuelve el foco a la miniatura. Las flechas recorren las opciones. En la galería, Intro o Espacio abren el submenú. En el reproductor, el primer `Escape` vuelve a la galería y el siguiente cierra el panel. Los fondos sin variantes se eligen directamente.
+
+| Escena | Variante |
+| --- | --- |
+| Horizonte | Eclipse Cósmico |
+| Cáusticas | Océano Cristal |
+| Terciopelo | Cine Noir |
+| Prisma | Neón Líquido |
+| Relieve | Plata Minimal |
+
+La vista previa y la cabecera del reproductor indican el nombre elegido. El catálogo `SCENES_STUDIO_PRESETS` agrupa las variantes fijas por `singleScene`. Concierto es la configuración predeterminada de **Automático**. Al cambiar de fondo o pasar a una rotación se recuperan los ajustes de Original, compartidos por los fondos base. El color, la letra, el movimiento y el acabado del reproductor se recuerdan por separado para cada variante. La selección de fondos para rotar se conserva. **Restablecer** recupera los valores originales, todas las escenas y el modo automático, y borra las personalizaciones guardadas de las variantes.
+
+El navegador guarda la elección en `openfy-scenes-variant`. Al salir de un diseño conserva sus preferencias en `openfy-scenes-look-<id>`. Al actualizar desde el antiguo editor se reconocen las combinaciones de una escena fija que corresponden al catálogo, conservando sus ajustes visuales. Las combinaciones libres vuelven al fondo base. Se retiran las claves `openfy-scenes-blend-*`. El motor solo compone las capas previstas para cada variante. El ajuste independiente **Diseño de la mezcla** sigue controlando las portadas de AutoMix y Crossfade.
+
+### Reproductor y vista previa
+
 En **Estilo › Reproductor superior**, **Liquid Glass** toma los colores de la escena y deja ver el fondo difuminado bajo un borde con reflejos. Un destello sigue la posición de la canción en la barra de progreso. Si «Efectos de transparencia» está desactivado o sigue a un sistema que pide reducirla, el cristal conserva los colores y reflejos sobre una base sólida. Para forzar la transparencia se puede elegir **Activados** en ese ajuste. **Flotante** deja el título y el artista en dos líneas directamente sobre la escena. **Mínimo** conserva esa superficie sin fondo ni borde, reduce la portada y reúne título y artista en una línea. La vista previa usa los mismos acabados. Sin letra sincronizada, el acabado se aplica a la información bajo la portada central.
 
-`BigPictureScenes.vue` utiliza el mismo motor WebGL2 en la vista previa y el reproductor. Mientras enlaza el programa, cuando falta WebGL2 o si se pierde su contexto, se muestran imágenes del propio motor con color y mezcla aproximados mediante CSS. Esta alternativa conserva la letra y los controles, pero los fondos son estáticos. El service worker precarga las 30 imágenes (nueve escenas y seis estilos por versión) y la fuente de cartel. La vista previa y el renderizado por software limitan el dibujo a 24 fps.
+`BigPictureScenes.vue` utiliza el mismo motor WebGL2 en la vista previa y el reproductor. Mientras enlaza el programa, cuando falta WebGL2 o si se pierde su contexto, se muestra una única imagen del fondo o de su variante. CSS aproxima los colores personalizados. Esta alternativa conserva la letra y los controles, pero los fondos son estáticos. El service worker precarga las 30 imágenes (nueve escenas y seis estilos por versión) y la fuente de cartel. La vista previa y el renderizado por software limitan el dibujo a 24 fps.
 
 ### Escenas en 3D
 
-Activa **Escenas en 3D** en la pestaña **Escenas** de Ajustes o de **Elegir escena**. El mismo interruptor se aplica a Automático, Una escena, Mi selección y los seis estilos de estudio. Para recorrer cada fondo por separado, selecciona **Mezcla › Sin mezcla**. Al cambiar de versión se conservan la selección, el equilibrio, el color, la tipografía y el reproductor superior. La preferencia local `openfy-scenes-3d` tiene prioridad sobre la del piloto `openfy-scenes-eclipse-3d`. Si no hay preferencia o se restablece el estudio, el 3D queda desactivado.
+Activa **Escenas en 3D** bajo la vista previa en Ajustes o en la pestaña **Escenas** de **Elegir escena**. El interruptor se aplica a todos los fondos, variantes y modos de rotación. Al cambiar de versión se conservan el fondo, la variante, el color, la tipografía y el reproductor superior. La preferencia local `openfy-scenes-3d` tiene prioridad sobre la del piloto `openfy-scenes-eclipse-3d`. Si no hay preferencia o se restablece el estudio, el 3D queda desactivado.
 
 El módulo `app/lib/scenes-3d/stage.ts` se carga al activar el 3D y usa el contexto WebGL2 y el reloj de `scenes-gl.ts`. El service worker puede precargar los archivos de JavaScript. Three.js calcula las cámaras de perspectiva y las matrices. Las líneas de tiempo pausadas de GSAP se evalúan con el reloj de la escena. El analizador Web Audio existente aporta graves, medios y agudos. La cámara y el fondo dejan de avanzar en pausa, con la pestaña oculta o con movimiento reducido. La letra y los controles conservan su resolución.
 
 - Aurora, Nebulosa y Cáusticas usan los materiales GLSL de `sky.ts`. Nebulosa avanza por nueve capas de gas y estrellas instanciadas. Una textura RG de 512 × 512 comparte el ruido entre capas y fotogramas. Cáusticas añade burbujas.
 - Relieve, Contornos y Terciopelo usan superficies de malla con desplazamiento e iluminación en `surfaces.ts`. Prisma calcula las intersecciones del cristal y la dispersión de color en `crystal.ts`.
-- Horizonte y Órbita comparten `scenes-eclipse.ts`. Cuando se combinan en Luminosa, Eclipse Cósmico dibuja los anillos, el planeta y el mar con una cámara común.
+- Horizonte y Órbita comparten `scenes-eclipse.ts`. La variante Eclipse Cósmico de Horizonte dibuja los anillos, el planeta y el mar con una cámara común.
 
-El fondo individual se dibuja directamente. Las mezclas componen ambas capas en la GPU. En una transición de 1,2 segundos se reutiliza una captura del último fotograma para evitar animar dos composiciones simultáneas. El motor conserva hasta cuatro escenas recientes y descarta las selecciones que terminan de cargar fuera de orden. Si falla la carga del 3D se intenta el motor original, que compila las capas visibles y conserva hasta cuatro programas. Si falta WebGL2 o se pierde su contexto, se muestra la alternativa estática. Las miniaturas con prefijo `3d-` corresponden a los fondos y estilos en 3D.
+El fondo individual se dibuja directamente. Las variantes que usan dos capas las componen en la GPU. En una transición de 1,2 segundos se reutiliza una captura del último fotograma para evitar animar dos composiciones simultáneas. El motor conserva hasta cuatro escenas recientes y descarta las selecciones que terminan de cargar fuera de orden. Si falla la carga del 3D se intenta el motor original, que compila las capas visibles y conserva hasta cuatro programas. Si falta WebGL2 o se pierde su contexto, se muestra la alternativa estática. Las miniaturas con prefijo `3d-` corresponden a los fondos y estilos en 3D.
 
 El límite de dibujo es de 60 fps para escritorio, 30 para la web táctil y 24 para la vista previa o el renderizado por software. En 3D, si más del 20 % de los intervalos de una ventana de 1,5 segundos supera 1,42 veces el intervalo objetivo, se reduce la escala del fondo por pasos de 12,5 puntos porcentuales hasta el 62,5 % de la escala inicial. Tras cuatro ventanas estables con menos del 4 % de intervalos tardíos recupera un paso.
 
@@ -156,7 +173,7 @@ El 25 de diciembre de 2026 se midieron las 14 configuraciones en Chromium 158 co
 
 ### Verificación del estudio
 
-Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen selección, persistencia, migración desde Eclipse, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
+Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato web `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas incluyen submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.
 
 El estudio de nueve fondos está en evaluación web por decisión de producto. Windows, Android e iOS mantienen el contrato de tres escenas de `tests/fixtures/kinetic-lyrics-contract.json`. El seguimiento está en [Paridad entre plataformas](platform-parity.md#diferencias-pendientes).
 

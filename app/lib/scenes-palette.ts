@@ -122,6 +122,24 @@ export interface ScenesStudioPreset {
   contextLine: boolean
 }
 
+export function sceneVariants(scene: WebSceneName) {
+  return SCENES_STUDIO_PRESETS.filter(p => p.sceneMode === 'single' && p.singleScene === scene)
+}
+
+// The legacy editor saved a global layer, even when it did not belong to a named look.
+// Recover only known compositions and never carry a layer into a different background.
+export function savedSceneVariant(mode: BigPictureSceneMode, scene: WebSceneName, saved: string | null,
+  legacy: { blend: string | null; layer: string | null; color: string | null; preset: string | null; typography: string | null }) {
+  if (mode !== 'single') return null
+  const variants = sceneVariants(scene)
+  if (saved !== null) return variants.find(p => p.id === saved) ?? null
+  return variants.find(p => {
+    if (p.blendMode !== 'none') return legacy.blend === p.blendMode && legacy.layer === p.blendScene
+    return (!legacy.blend || legacy.blend === 'none') && legacy.color === p.colorMode &&
+      legacy.preset === p.colorPreset && legacy.typography === p.typography
+  }) ?? null
+}
+
 export const SCENES_STUDIO_PRESETS: readonly ScenesStudioPreset[] = [
   {
     id: 'concert',

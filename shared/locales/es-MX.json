@@ -428,51 +428,12 @@
     "scenesStudio": {
       "tabs": {
         "scenes": "Escenas",
-        "blend": "Mezcla",
         "color": "Color",
         "style": "Estilo"
       },
       "reset": "Restablecer",
       "scenes3D": "Escenas en 3D",
-      "scenes3DDesc": "Activa la profundidad y los movimientos de cámara en las nueve escenas y sus mezclas.",
-      "presetsTitle": "Estilos de estudio",
-      "presetsDesc": "Aplica una dirección visual completa con un toque o úsala como punto de partida.",
-      "presets": {
-        "concert": {
-          "name": "Concierto",
-          "desc": "9 escenas automáticas y color del álbum"
-        },
-        "cosmic-eclipse": {
-          "name": "Eclipse Cósmico",
-          "desc": "Horizonte + Órbita en oro obsidiana"
-        },
-        "crystal-ocean": {
-          "name": "Océano Cristal",
-          "desc": "Cáusticas + Aurora en cian ártico"
-        },
-        "cinema-noir": {
-          "name": "Cine Noir",
-          "desc": "Terciopelo + Contornos en serif y cine"
-        },
-        "liquid-neon": {
-          "name": "Neón Líquido",
-          "desc": "Prisma + Nebulosa en mono rítmico"
-        },
-        "silver-minimal": {
-          "name": "Plata Minimal",
-          "desc": "Relieve en plata noir y enfoque sereno"
-        }
-      },
-      "blendMode": "Combinación de escenas",
-      "blendModeDesc": "Superpone una segunda escena sobre el escenario principal en tiempo real.",
-      "blendModes": {
-        "none": "Sin mezcla",
-        "screen": "Luminosa",
-        "veil": "Velo",
-        "duet": "Dúo"
-      },
-      "blendScene": "Escena secundaria",
-      "blendBalance": "Equilibrio de mezcla",
+      "scenes3DDesc": "Activa la profundidad y los movimientos de cámara en las nueve escenas.",
       "colorMode": "Origen del color",
       "colorModeTitle": "Color y atmósfera",
       "colorModeDesc": "Sigue los colores de la portada, aplica una paleta de estudio o crea tu propia combinación.",
@@ -546,7 +507,36 @@
       },
       "hudInIdle": "Mantener reproductor en reposo",
       "hudInIdleDesc": "Mantiene visibles los datos de la canción y la barra de progreso cuando se ocultan los demás controles.",
-      "hudInIdleShort": "Visible en reposo"
+      "hudInIdleShort": "Visible en reposo",
+      "original": "Original",
+      "back": "Volver a todas las escenas",
+      "openVariants": "Abre las variantes de esta escena.",
+      "presets": {
+        "concert": {
+          "name": "Concierto",
+          "desc": "9 escenas automáticas y color del álbum"
+        },
+        "cosmic-eclipse": {
+          "name": "Eclipse Cósmico",
+          "desc": "Anillos de luz y reflejos dorados"
+        },
+        "crystal-ocean": {
+          "name": "Océano Cristal",
+          "desc": "Luz polar bajo el agua"
+        },
+        "cinema-noir": {
+          "name": "Cine Noir",
+          "desc": "Seda y líneas de luz carmesí"
+        },
+        "liquid-neon": {
+          "name": "Neón Líquido",
+          "desc": "Cristales en una nube violeta"
+        },
+        "silver-minimal": {
+          "name": "Plata Minimal",
+          "desc": "Montañas en tonos de plata"
+        }
+      }
     },
     "expandedSongOptions": "Opciones de la canción en reproductor ampliado",
     "playbackMode": "Modo de reproducción",

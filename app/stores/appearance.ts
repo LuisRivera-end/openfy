@@ -25,8 +25,8 @@ import {
   computeHarmonicSecondaryHex,
   normalizeScenePool,
   normalizeScenesAtmosphere,
-  normalizeScenesBlendBalance,
-  normalizeScenesBlendMode,
+  savedSceneVariant,
+  sceneVariants,
   normalizeScenesColorIntensity,
   normalizeScenesColorMode,
   normalizeScenesColorPreset,
@@ -41,7 +41,6 @@ import {
   type BigPictureSceneChoice,
   type BigPictureSceneMode,
   type ScenesAtmosphere,
-  type ScenesBlendMode,
   type ScenesColorGrade,
   type ScenesColorIntensity,
   type ScenesColorMode,
@@ -87,10 +86,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const bigPictureScenePool = ref<WebSceneName[]>([...WEB_SCENES])
   /** Big Picture «Escenas» context line whisper beneath the kinetic word stack. */
   const scenesContextLine = ref(true)
-  /** Big Picture «Escenas» Creative Studio blending, color grading, layout, typography, and motion settings. */
-  const scenesBlendMode = ref<ScenesBlendMode>('none')
-  const scenesBlendScene = ref<WebSceneName>('orbit')
-  const scenesBlendBalance = ref(0.45)
+  // A variant owns its composition. Color and text edits must not change its identity.
+  const sceneVariant = ref<ScenesStudioPresetId | null>(null)
+  const activeSceneVariant = computed(() => bigPictureSceneMode.value === 'single'
+    ? sceneVariants(bigPictureSingleScene.value).find(item => item.id === sceneVariant.value) ?? null
+    : null)
   const scenesColorMode = ref<ScenesColorMode>(DEFAULT_SCENES_COLOR_GRADE.mode)
   const scenesColorPreset = ref<ScenesColorPresetId>(DEFAULT_SCENES_COLOR_GRADE.preset)
   const scenesCustomPrimary = ref(DEFAULT_SCENES_COLOR_GRADE.customPrimary)
@@ -144,11 +144,20 @@ export const useAppearanceStore = defineStore('appearance', () => {
     } catch {}
     try { bigPictureScenePool.value = normalizeScenePool(localStorage.getItem('openfy-big-picture-scene-pool')) } catch {}
     try { scenesContextLine.value = localStorage.getItem('openfy-scenes-context-line') !== 'off' } catch {}
-    try { scenesBlendMode.value = normalizeScenesBlendMode(localStorage.getItem('openfy-scenes-blend-mode')) } catch {}
-    try { scenesBlendScene.value = normalizeWebScene(localStorage.getItem('openfy-scenes-blend-scene'), 'orbit') } catch {}
     try {
-      const raw = localStorage.getItem('openfy-scenes-blend-balance')
-      if (raw !== null) scenesBlendBalance.value = normalizeScenesBlendBalance(Number(raw))
+      const saved = localStorage.getItem('openfy-scenes-variant')
+      sceneVariant.value = savedSceneVariant(bigPictureSceneMode.value, bigPictureSingleScene.value, saved, {
+        blend: localStorage.getItem('openfy-scenes-blend-mode'),
+        layer: localStorage.getItem('openfy-scenes-blend-scene'),
+        color: localStorage.getItem('openfy-scenes-color-mode'),
+        preset: localStorage.getItem('openfy-scenes-color-preset'),
+        typography: localStorage.getItem('openfy-scenes-typography'),
+      })?.id ?? null
+      const resolved = sceneVariant.value ?? 'original'
+      if (saved !== resolved) localStorage.setItem('openfy-scenes-variant', resolved)
+      if (saved === null) {
+        for (const key of ['mode', 'scene', 'balance']) localStorage.removeItem('openfy-scenes-blend-' + key)
+      }
     } catch {}
     try { scenesColorMode.value = normalizeScenesColorMode(localStorage.getItem('openfy-scenes-color-mode')) } catch {}
     try { scenesColorPreset.value = normalizeScenesColorPreset(localStorage.getItem('openfy-scenes-color-preset')) } catch {}
@@ -326,6 +335,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     const normalizedSingle = normalizeWebScene(single, 'aurora')
     if (normalizedMode !== mode) { bigPictureSceneMode.value = normalizedMode; return }
     if (normalizedSingle !== single) { bigPictureSingleScene.value = normalizedSingle; return }
+    if (sceneVariant.value && !activeSceneVariant.value) selectSceneVariant(null)
     if (!syncingBigPictureScene) {
       syncingBigPictureScene = true
       try {
@@ -366,21 +376,6 @@ export const useAppearanceStore = defineStore('appearance', () => {
     bigPictureScenePool.value = [...WEB_SCENES]
   }
   watch(scenesContextLine, value => { try { localStorage.setItem('openfy-scenes-context-line', value ? 'on' : 'off') } catch {} }, { flush: 'sync' })
-  watch(scenesBlendMode, value => {
-    const normalized = normalizeScenesBlendMode(value)
-    if (normalized !== value) { scenesBlendMode.value = normalized; return }
-    try { localStorage.setItem('openfy-scenes-blend-mode', normalized) } catch {}
-  }, { flush: 'sync' })
-  watch(scenesBlendScene, value => {
-    const normalized = normalizeWebScene(value, 'orbit')
-    if (normalized !== value) { scenesBlendScene.value = normalized; return }
-    try { localStorage.setItem('openfy-scenes-blend-scene', normalized) } catch {}
-  }, { flush: 'sync' })
-  watch(scenesBlendBalance, value => {
-    const normalized = normalizeScenesBlendBalance(value)
-    if (normalized !== value) { scenesBlendBalance.value = normalized; return }
-    try { localStorage.setItem('openfy-scenes-blend-balance', String(normalized)) } catch {}
-  }, { flush: 'sync' })
   watch(scenesColorMode, value => {
     const normalized = normalizeScenesColorMode(value)
     if (normalized !== value) { scenesColorMode.value = normalized; return }
@@ -453,63 +448,68 @@ export const useAppearanceStore = defineStore('appearance', () => {
     hueShift: scenesHueShift.value,
     atmosphere: scenesAtmosphere.value,
   }))
-  const activeScenesStudioPreset = computed<ScenesStudioPresetId | null>(() => {
-    for (const preset of SCENES_STUDIO_PRESETS) {
-      if (bigPictureSceneMode.value !== preset.sceneMode) continue
-      if (preset.sceneMode === 'single' && bigPictureSingleScene.value !== preset.singleScene) continue
-      if (preset.sceneMode === 'custom') {
-        if (bigPictureScenePool.value.length !== preset.scenePool.length) continue
-        if (preset.scenePool.some((item, index) => bigPictureScenePool.value[index] !== item)) continue
-      }
-      if (scenesBlendMode.value !== preset.blendMode) continue
-      if (preset.blendMode !== 'none' && (scenesBlendScene.value !== preset.blendScene || Math.abs(scenesBlendBalance.value - preset.blendBalance) >= 0.015)) continue
-      if (scenesColorMode.value !== preset.colorMode) continue
-      if (preset.colorMode === 'preset' && scenesColorPreset.value !== preset.colorPreset) continue
-      if (scenesColorIntensity.value !== preset.colorIntensity) continue
-      if (scenesHueShift.value !== preset.hueShift) continue
-      if (scenesAtmosphere.value !== preset.atmosphere) continue
-      if (scenesLayout.value !== preset.layout) continue
-      if (scenesTypography.value !== preset.typography) continue
-      if (scenesMotionStyle.value !== preset.motionStyle) continue
-      if (scenesMotionSpeed.value !== preset.motionSpeed) continue
-      if (scenesHudStyle.value !== preset.hudStyle) continue
-      if (scenesContextLine.value !== preset.contextLine) continue
-      return preset.id
+  // The existing per-option keys always contain the live values. Snapshot a look
+  // only when leaving it, so trying a variant never replaces the user's original.
+  function captureLook() {
+    return {
+      colorMode: scenesColorMode.value, colorPreset: scenesColorPreset.value,
+      customPrimary: scenesCustomPrimary.value, customSecondary: scenesCustomSecondary.value,
+      colorIntensity: scenesColorIntensity.value, hueShift: scenesHueShift.value,
+      atmosphere: scenesAtmosphere.value, layout: scenesLayout.value, typography: scenesTypography.value,
+      motionStyle: scenesMotionStyle.value, motionSpeed: scenesMotionSpeed.value,
+      hudStyle: scenesHudStyle.value, contextLine: scenesContextLine.value,
     }
-    return null
-  })
-  function applyScenesStudioPreset(id: ScenesStudioPresetId) {
-    const preset = SCENES_STUDIO_PRESETS.find(item => item.id === id)
-    if (!preset) return
-    bigPictureSingleScene.value = normalizeWebScene(preset.singleScene, 'aurora')
-    // Trying a single-scene look must keep the user's saved rotation intact.
-    if (preset.sceneMode === 'custom') bigPictureScenePool.value = normalizeScenePool([...preset.scenePool])
-    bigPictureSceneMode.value = normalizeBigPictureSceneMode(preset.sceneMode)
-    scenesBlendMode.value = normalizeScenesBlendMode(preset.blendMode)
-    scenesBlendScene.value = normalizeWebScene(preset.blendScene, 'orbit')
-    scenesBlendBalance.value = normalizeScenesBlendBalance(preset.blendBalance)
-    scenesColorMode.value = normalizeScenesColorMode(preset.colorMode)
-    scenesColorPreset.value = normalizeScenesColorPreset(preset.colorPreset)
-    scenesColorIntensity.value = normalizeScenesColorIntensity(preset.colorIntensity)
-    scenesHueShift.value = normalizeScenesHueShift(preset.hueShift)
-    scenesAtmosphere.value = normalizeScenesAtmosphere(preset.atmosphere)
-    scenesLayout.value = normalizeScenesLayout(preset.layout)
-    scenesTypography.value = normalizeScenesTypography(preset.typography)
-    scenesMotionStyle.value = normalizeScenesMotionStyle(preset.motionStyle)
-    scenesMotionSpeed.value = normalizeScenesMotionSpeed(preset.motionSpeed)
-    scenesHudStyle.value = normalizeScenesHudStyle(preset.hudStyle)
-    scenesContextLine.value = preset.contextLine
+  }
+  type Look = ReturnType<typeof captureLook>
+  const savedLooks = new Map<string, Look>()
+  const defaults = SCENES_STUDIO_PRESETS.find(p => p.id === 'concert')!
+  function restoreLook(look: Partial<Look>) {
+    scenesColorMode.value = normalizeScenesColorMode(look.colorMode)
+    scenesColorPreset.value = normalizeScenesColorPreset(look.colorPreset)
+    scenesCustomPrimary.value = normalizeScenesHex(look.customPrimary, DEFAULT_SCENES_COLOR_GRADE.customPrimary)
+    scenesCustomSecondary.value = normalizeScenesHex(look.customSecondary, DEFAULT_SCENES_COLOR_GRADE.customSecondary)
+    scenesColorIntensity.value = normalizeScenesColorIntensity(look.colorIntensity)
+    scenesHueShift.value = normalizeScenesHueShift(look.hueShift)
+    scenesAtmosphere.value = normalizeScenesAtmosphere(look.atmosphere)
+    scenesLayout.value = normalizeScenesLayout(look.layout)
+    scenesTypography.value = normalizeScenesTypography(look.typography)
+    scenesMotionStyle.value = normalizeScenesMotionStyle(look.motionStyle)
+    scenesMotionSpeed.value = normalizeScenesMotionSpeed(look.motionSpeed)
+    scenesHudStyle.value = normalizeScenesHudStyle(look.hudStyle)
+    scenesContextLine.value = look.contextLine !== false
+  }
+  function selectSceneVariant(id: ScenesStudioPresetId | null) {
+    if (id === sceneVariant.value) return
+    const preset = sceneVariants(bigPictureSingleScene.value).find(item => item.id === id)
+    if (id && (!preset || bigPictureSceneMode.value !== 'single')) return
+    const oldKey = 'openfy-scenes-look-' + (sceneVariant.value ?? 'original')
+    const key = 'openfy-scenes-look-' + (id ?? 'original')
+    const previous = captureLook()
+    savedLooks.set(oldKey, previous)
+    let look = savedLooks.get(key)
+    try {
+      localStorage.setItem(oldKey, JSON.stringify(previous))
+      if (!look) look = JSON.parse(localStorage.getItem(key) ?? 'null')
+    } catch {}
+    sceneVariant.value = id
+    restoreLook(look && typeof look === 'object' ? look : preset ?? defaults)
+    try { localStorage.setItem('openfy-scenes-variant', id ?? 'original') } catch {}
   }
   function applyScenesHarmony(harmony: ScenesHarmony) {
     scenesCustomSecondary.value = computeHarmonicSecondaryHex(scenesCustomPrimary.value, harmony)
     scenesColorMode.value = 'custom'
   }
   function resetScenesStudio() {
-    applyScenesStudioPreset('concert')
+    sceneVariant.value = null
+    savedLooks.clear()
+    try {
+      localStorage.setItem('openfy-scenes-variant', 'original')
+      for (const key of ['original', ...SCENES_STUDIO_PRESETS.map(p => p.id)]) localStorage.removeItem('openfy-scenes-look-' + key)
+    } catch {}
+    bigPictureSceneMode.value = 'auto'
+    bigPictureSingleScene.value = defaults.singleScene
     selectAllBigPictureScenes()
-    scenesCustomPrimary.value = DEFAULT_SCENES_COLOR_GRADE.customPrimary
-    scenesCustomSecondary.value = DEFAULT_SCENES_COLOR_GRADE.customSecondary
-    scenesHudStyle.value = 'glass'
+    restoreLook(defaults)
     scenesHudInIdle.value = true
     scenes3D.value = DEFAULT_SCENES_3D
   }
@@ -589,9 +589,6 @@ export const useAppearanceStore = defineStore('appearance', () => {
     toggleBigPictureSceneInPool,
     selectAllBigPictureScenes,
     scenesContextLine,
-    scenesBlendMode,
-    scenesBlendScene,
-    scenesBlendBalance,
     scenesColorMode,
     scenesColorPreset,
     scenesCustomPrimary,
@@ -607,8 +604,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenesHudInIdle,
     scenes3D,
     scenesColorGrade,
-    activeScenesStudioPreset,
-    applyScenesStudioPreset,
+    activeSceneVariant,
+    selectSceneVariant,
     applyScenesHarmony,
     resetScenesStudio,
     mixLayout,

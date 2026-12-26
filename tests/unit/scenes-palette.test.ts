@@ -7,6 +7,8 @@ import {
   DEFAULT_SCENES_COLOR_GRADE,
   DEFAULT_SCENES_3D,
   sceneStill,
+  sceneVariants,
+  savedSceneVariant,
   SCENES_ATMOSPHERES,
   SCENES_BLEND_MODES,
   SCENES_BOX_INK,
@@ -118,6 +120,29 @@ describe('scenes-palette', () => {
     for (const scene of WEB_SCENES) {
       expect(SCENE_SWATCHES[scene]).toMatch(/^#[0-9a-f]{6}$/i)
     }
+  })
+
+  it('groups fixed looks under their own scene and keeps automatic rotation separate', () => {
+    const { variants, automatic } = contract.navigation
+    const catalog = Object.fromEntries(WEB_SCENES.filter(id => sceneVariants(id).length)
+      .map(id => [id, sceneVariants(id).map(p => p.id)]))
+    expect(catalog).toEqual(variants)
+    expect(SCENES_STUDIO_PRESETS.filter(p => p.sceneMode === 'auto').map(p => p.id)).toEqual([automatic])
+  })
+
+  it('only restores a saved look on its own fixed scene and drops arbitrary layers', () => {
+    const legacy = { blend: 'screen', layer: 'orbit', color: 'custom', preset: null, typography: 'serif' }
+    expect(savedSceneVariant('single', 'horizon', null, legacy)?.id).toBe('cosmic-eclipse')
+    expect(savedSceneVariant('single', 'horizon', 'original', legacy)).toBeNull()
+    expect(savedSceneVariant('single', 'horizon', 'unknown', legacy)).toBeNull()
+    expect(savedSceneVariant('single', 'horizon', null, { ...legacy, layer: 'velvet' })).toBeNull()
+    expect(savedSceneVariant('single', 'prism', 'cosmic-eclipse', legacy)).toBeNull()
+    for (const mode of ['auto', 'custom'] as const) {
+      expect(savedSceneVariant(mode, 'horizon', 'cosmic-eclipse', legacy)).toBeNull()
+    }
+    expect(savedSceneVariant('single', 'relief', null, {
+      ...legacy, blend: 'none', color: 'preset', preset: 'silver-noir',
+    })?.id).toBe('silver-minimal')
   })
 
   it('keeps 3D optional in every mode, with dedicated stills and a shared eclipse', () => {

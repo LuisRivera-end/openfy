@@ -428,51 +428,12 @@
     "scenesStudio": {
       "tabs": {
         "scenes": "Scenes",
-        "blend": "Blend",
         "color": "Color",
         "style": "Style"
       },
       "reset": "Reset",
       "scenes3D": "3D scenes",
-      "scenes3DDesc": "Use depth and camera motion in all nine scenes and their blends.",
-      "presetsTitle": "Studio looks",
-      "presetsDesc": "Apply a complete visual direction in one tap or use it as a starting point.",
-      "presets": {
-        "concert": {
-          "name": "Concert",
-          "desc": "All 9 auto scenes with album color"
-        },
-        "cosmic-eclipse": {
-          "name": "Cosmic Eclipse",
-          "desc": "Horizon + Orbit in obsidian gold"
-        },
-        "crystal-ocean": {
-          "name": "Crystal Ocean",
-          "desc": "Caustics + Aurora in arctic cyan"
-        },
-        "cinema-noir": {
-          "name": "Cinema Noir",
-          "desc": "Velvet + Contours in serif cinema"
-        },
-        "liquid-neon": {
-          "name": "Liquid Neon",
-          "desc": "Prism + Nebula in kinetic mono"
-        },
-        "silver-minimal": {
-          "name": "Silver Minimal",
-          "desc": "Relief in silver noir with calm focus"
-        }
-      },
-      "blendMode": "Scene blend",
-      "blendModeDesc": "Layer a second live scene over the main stage in real time.",
-      "blendModes": {
-        "none": "Off",
-        "screen": "Screen",
-        "veil": "Veil",
-        "duet": "Duet"
-      },
-      "blendScene": "Secondary scene",
-      "blendBalance": "Blend balance",
+      "scenes3DDesc": "Use depth and camera motion in all nine scenes.",
       "colorMode": "Color source",
       "colorModeTitle": "Color & atmosphere",
       "colorModeDesc": "Follow the album artwork, apply a studio palette, or build your own combination.",
@@ -546,7 +507,36 @@
       },
       "hudInIdle": "Keep now-playing bar while idle",
       "hudInIdleDesc": "Keeps the track details and progress bar visible when the other controls fade out.",
-      "hudInIdleShort": "Visible when idle"
+      "hudInIdleShort": "Visible when idle",
+      "original": "Original",
+      "back": "Back to all scenes",
+      "openVariants": "Opens variations of this scene.",
+      "presets": {
+        "concert": {
+          "name": "Concert",
+          "desc": "All 9 auto scenes with album color"
+        },
+        "cosmic-eclipse": {
+          "name": "Cosmic Eclipse",
+          "desc": "Luminous rings and golden reflections"
+        },
+        "crystal-ocean": {
+          "name": "Crystal Ocean",
+          "desc": "Polar light beneath the waves"
+        },
+        "cinema-noir": {
+          "name": "Cinema Noir",
+          "desc": "Silk and lines of crimson light"
+        },
+        "liquid-neon": {
+          "name": "Liquid Neon",
+          "desc": "Crystals in a violet cloud"
+        },
+        "silver-minimal": {
+          "name": "Silver Minimal",
+          "desc": "Mountains in shades of silver"
+        }
+      }
     },
     "expandedSongOptions": "Song options in expanded player",
     "playbackMode": "Playback mode",

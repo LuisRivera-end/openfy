@@ -12,23 +12,18 @@ import {
   fallbackScenesColors,
   motionSpeedParams,
   normalizeScenesAtmosphere,
-  normalizeScenesBlendBalance,
-  normalizeScenesBlendMode,
   normalizeScenesLayout,
   normalizeScenesMotionSpeed,
   normalizeScenesMotionStyle,
   normalizeScenesTypography,
-  normalizeWebScene,
   pickWebScene,
   resolveScenesPalette,
   sampleScenesColors,
   sceneStill,
   SCENES_BOX_INK,
-  SCENES_STUDIO_PRESETS,
   type BigPictureSceneChoice,
   type BigPictureSceneMode,
   type SceneRgb,
-  type ScenesBlendMode,
   type ScenesColorGrade,
   type ScenesLayout,
   type ScenesMotionSpeed,
@@ -51,9 +46,6 @@ const props = defineProps<{
   scenePool?: readonly WebSceneName[]
   sceneOverride?: BigPictureSceneChoice
   showContextLine?: boolean
-  blendMode?: ScenesBlendMode
-  blendScene?: WebSceneName
-  blendBalance?: number
   colorGrade?: Partial<ScenesColorGrade>
   layout?: ScenesLayout
   typography?: ScenesTypography
@@ -79,9 +71,6 @@ const preview = computed(() => props.previewTime !== undefined)
 const running = computed(() => !preview.value && props.playing && player.playing && !hidden.value)
 const animating = computed(() => (preview.value ? props.playing && !hidden.value : running.value) && !reduced.value)
 
-const resolvedBlendMode = computed<ScenesBlendMode>(() => normalizeScenesBlendMode(props.blendMode))
-const resolvedBlendScene = computed<WebSceneName>(() => normalizeWebScene(props.blendScene, 'orbit'))
-const resolvedBlendBalance = computed<number>(() => normalizeScenesBlendBalance(props.blendBalance))
 const resolvedLayout = computed<ScenesLayout>(() => normalizeScenesLayout(props.layout))
 const resolvedTypography = computed<ScenesTypography>(() => normalizeScenesTypography(props.typography))
 const resolvedMotionStyle = computed<ScenesMotionStyle>(() => normalizeScenesMotionStyle(props.motionStyle))
@@ -125,16 +114,19 @@ const activeScene = computed<WebSceneName>(() => {
     : section.value.scene
 })
 
-// Keep the still independent of text options. In particular the eclipse has a single shared silhouette.
+// Only a selected variant can supply an extra layer, including in the studio preview.
+const variant = computed(() => {
+  const current = appearance.activeSceneVariant
+  return current?.singleScene === activeScene.value ? current : null
+})
+const resolvedBlendMode = computed(() => variant.value?.blendMode ?? 'none')
+const resolvedBlendScene = computed(() => variant.value?.blendScene ?? 'orbit')
+const resolvedBlendBalance = computed(() => variant.value?.blendBalance ?? .45)
 const gradedStill = computed(() => {
-  const grade = props.colorGrade
-  if (rendererType.value !== 'css' || grade?.mode !== 'preset') return
-  return SCENES_STUDIO_PRESETS.find(p =>
-    p.sceneMode === 'single' && p.singleScene === activeScene.value && p.blendMode === resolvedBlendMode.value &&
-    (p.blendMode === 'none' || (p.blendScene === resolvedBlendScene.value && p.blendBalance === resolvedBlendBalance.value)) &&
-    p.colorPreset === grade.preset && p.colorIntensity === grade.intensity && p.hueShift === grade.hueShift &&
-    p.atmosphere === grade.atmosphere,
-  )?.id
+  const grade = props.colorGrade, look = variant.value
+  if (rendererType.value !== 'css' || grade?.mode !== 'preset' || !look) return
+  if (look.colorPreset === grade.preset && look.colorIntensity === grade.intensity &&
+      look.hueShift === grade.hueShift && look.atmosphere === grade.atmosphere) return look.id
 })
 
 let sceneShiftTimer: ReturnType<typeof setTimeout> | undefined
@@ -201,7 +193,6 @@ const sceneStyle = computed(() => ({
   '--scenes-box-ink': SCENES_BOX_INK,
   '--scenes-word-in': `${Math.round(BIG_PICTURE_SCENES.wordInMs * speedParams.value.wordInScale)}ms`,
   '--scenes-word-scale': speedParams.value.wordInScale.toFixed(3),
-  '--scenes-blend-balance': resolvedBlendBalance.value.toFixed(3),
 }))
 
 let renderer: ScenesRenderer | null = null
@@ -545,6 +536,7 @@ onBeforeUnmount(() => {
     :data-renderer="rendererType"
     :data-spatial="spatial3D ? spatialState : undefined"
     :data-reduced-motion="reduced"
+    :data-variant="variant?.id ?? 'original'"
     :data-blend-mode="resolvedBlendMode"
     :data-blend-scene="resolvedBlendMode !== 'none' ? resolvedBlendScene : undefined"
     :data-layout="resolvedLayout"
@@ -556,11 +548,7 @@ onBeforeUnmount(() => {
     :aria-hidden="preview || undefined"
   >
     <div v-if="rendererType === 'css'" class="scenes-still" aria-hidden="true">
-      <img v-if="gradedStill" class="is-graded" :src="sceneStill(gradedStill, spatial3D)" alt="">
-      <template v-else>
-        <img :src="sceneStill(activeScene, spatial3D)" alt="">
-        <img v-if="resolvedBlendMode !== 'none'" :src="sceneStill(resolvedBlendScene, spatial3D)" alt="">
-      </template>
+      <img :class="{ 'is-graded': gradedStill }" :src="sceneStill(variant?.id ?? activeScene, spatial3D)" alt="">
     </div>
     <canvas ref="canvas" class="scenes-canvas" aria-hidden="true" />
     <div v-if="lines" ref="stack" class="scenes-stack" aria-hidden="true">

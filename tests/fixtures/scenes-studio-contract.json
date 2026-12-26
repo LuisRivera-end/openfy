@@ -1,6 +1,19 @@
 {
   "scenes": ["aurora", "relief", "contours", "nebula", "prism", "horizon", "caustics", "orbit", "velvet"],
   "modes": ["auto", "single", "custom"],
+  "navigation": {
+    "tabs": ["scenes", "color", "style"],
+    "storage": "openfy-scenes-variant",
+    "default": "original",
+    "automatic": "concert",
+    "variants": {
+      "relief": ["silver-minimal"],
+      "prism": ["liquid-neon"],
+      "horizon": ["cosmic-eclipse"],
+      "caustics": ["crystal-ocean"],
+      "velvet": ["cinema-noir"]
+    }
+  },
   "blendModes": ["none", "screen", "veil", "duet"],
   "balance": { "min": 0.15, "max": 0.85, "default": 0.45 },
   "hue": { "min": -60, "max": 60, "default": 0 },

@@ -28,7 +28,9 @@ const active = computed(() => playing.value && visible.value && !player.expanded
 const title = computed(() => player.current?.title || sample('trackTitle'))
 const artist = computed(() => player.current?.artist || sample('trackArtist'))
 const artwork = computed(() => player.current?.artwork || null)
-const layer = computed(() => appearance.scenesBlendMode === 'none' ? '' : ' + ' + t('player.scenes.' + appearance.scenesBlendScene))
+const sceneTitle = computed(() => appearance.activeSceneVariant
+  ? t('player.scenesStudio.presets.' + appearance.activeSceneVariant.id + '.name')
+  : t('player.scenes.' + scene.value))
 let observer: IntersectionObserver | undefined
 
 function step(by: number) {
@@ -55,14 +57,13 @@ onBeforeUnmount(() => observer?.disconnect())
     <BigPictureScenes
       ref="sceneView" track-id="studio" data-testid="scenes-studio-preview" :preview-time="frame + .4"
       :lines="lyrics" :artwork="artwork" :palette="palette" :playing="active"
-      :scene-override="scene" :blend-mode="appearance.scenesBlendMode" :blend-scene="appearance.scenesBlendScene"
-      :blend-balance="appearance.scenesBlendBalance" :color-grade="appearance.scenesColorGrade"
+      :scene-override="scene" :color-grade="appearance.scenesColorGrade"
       :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
       :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed"
       :show-context-line="appearance.scenesContextLine"
     />
     <div class="scenes-studio-preview-hud" :style="sceneView?.paletteStyle" :data-hud-style="appearance.scenesHudStyle" aria-hidden="true">
-      <img :src="artwork || sceneStill(scene, appearance.scenes3D)" alt="">
+      <img :src="artwork || sceneStill(appearance.activeSceneVariant?.id ?? scene, appearance.scenes3D)" alt="">
       <div><strong>{{ title }}</strong><span>{{ artist }}</span></div>
       <OIcon name="heart" :size="13" />
     </div>
@@ -70,7 +71,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <button v-if="appearance.effects && !reduced" type="button" :aria-label="sample(playing ? 'pause' : 'play')" @click="playing = !playing">
         <OIcon :name="playing ? 'pause' : 'play'" :size="17" />
       </button>
-      <span>{{ t('player.scenes.' + scene) }}{{ layer }}<template v-if="sceneView?.spatialState === '3d'"> · 3D</template></span>
+      <span>{{ sceneTitle }}<template v-if="sceneView?.spatialState === '3d'"> · 3D</template></span>
       <template v-if="pool.length > 1">
         <button type="button" :aria-label="sample('previous')" @click="step(-1)"><OIcon name="back" :size="16" /></button>
         <button type="button" :aria-label="sample('nextScene')" @click="step(1)"><OIcon name="forward" :size="16" /></button>
