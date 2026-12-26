@@ -104,7 +104,7 @@ struct HandoffMachine {
     enum Effect: Equatable {
         case send(LinkMessageType), prepare, commit, release, cancel(HandoffFailure), finish
     }
-    private enum Phase { case idle, offered, preparing, ready, committing, committed, finished, cancelled }
+    private enum Phase { case idle, offered, preparing, ready, committing, committed, finished, cancelled, cancelledAfterCommit }
     private var phase: Phase = .idle
     private var now: Int64
     private var entered: Int64
@@ -119,7 +119,7 @@ struct HandoffMachine {
     }
 
     private mutating func cancel(_ reason: HandoffFailure, notify: Bool = true) -> [Effect] {
-        phase = .cancelled
+        phase = role == .source && phase == .committed ? .cancelledAfterCommit : .cancelled
         var effects: [Effect] = notify ? [.send(.handoffCancel)] : []
         effects.append(contentsOf: [.cancel(reason), .finish])
         return effects
@@ -127,6 +127,13 @@ struct HandoffMachine {
 
     /// The driver supplies monotonic ticks before events, including at the deadline.
     mutating func handle(_ event: Event) -> [Effect] {
+        if phase == .cancelledAfterCommit {
+            // The driver already finished the attempt. Only a matching state can confirm a lost start.
+            guard case .received(let message) = event, message.v == 1, message.type == .state,
+                  message.body.state?.activeHandoff == id else { return [] }
+            phase = .finished
+            return [.release]
+        }
         if phase == .cancelled { return [] }
         if phase == .finished {
             if role == .target, case .received(let message) = event,

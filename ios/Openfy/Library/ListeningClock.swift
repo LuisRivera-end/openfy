@@ -9,6 +9,7 @@ struct ListeningClock: Sendable {
     private var hasAnchor = false
     private var position: Int64 = 0
     private var clock: Int64 = 0
+    private var wall: Int64 = 0
     private var audible = false
     private(set) var listenedMs: Int64 = 0
     private(set) var days: [String: Int64] = [:]
@@ -23,6 +24,7 @@ struct ListeningClock: Sendable {
         hasAnchor = false
         position = 0
         clock = 0
+        wall = 0
         audible = false
     }
 
@@ -49,6 +51,7 @@ struct ListeningClock: Sendable {
             hasAnchor = true
             position = positionMs
             clock = monotonicMs
+            wall = atMs
             audible = playing
             return false
         }
@@ -65,7 +68,7 @@ struct ListeningClock: Sendable {
         if amount > 0 {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = Self.timeZone
-            var start = atMs - amount
+            var start = max(wall, atMs - amount)
             while start < atMs {
                 let startDate = Date(timeIntervalSince1970: Double(start) / 1000.0)
                 let components = calendar.dateComponents([.year, .month, .day], from: startDate)
@@ -83,12 +86,12 @@ struct ListeningClock: Sendable {
                 let slice = end - start
                 if slice > 0 {
                     days[dayKey, default: 0] += slice
-                    listenedMs += slice
                     start = end
                 } else {
                     break
                 }
             }
+            listenedMs = days.values.reduce(0, +)
         }
 
         let counted = !qualified && durationMs > 0 && Double(listenedMs) + Double(carriedMs) >= Double(durationMs) * 0.9
@@ -98,6 +101,7 @@ struct ListeningClock: Sendable {
 
         position = positionMs
         clock = monotonicMs
+        wall = atMs
         audible = playing
         return counted
     }

@@ -53,7 +53,8 @@ describe('shared listening contract', () => {
   for (const example of fixture.cases) it(example.name, () => {
     const accumulator = new ListeningAccumulator(entry, fixture.deviceId, fixture.sessionId, at)
     accumulator.reset(0, 0, at, false)
-    for (const sample of example.samples) accumulator.sample(Number(sample[0]), 100, Number(sample[1]), at + Number(sample[1]), Boolean(sample[2]))
+    for (const sample of example.samples) accumulator.sample(Number(sample[0]), 100, Number(sample[1]), at + Number(sample[3] ?? sample[1]), Boolean(sample[2]))
+    expect(Object.values(accumulator.session.days).reduce((sum, ms) => sum + ms, 0)).toBe(example.listenedMs)
     expect(accumulator.session.listenedMs).toBe(example.listenedMs)
     expect(accumulator.session.qualifiedAt !== null).toBe(example.qualified)
     expect(listeningSessionSchema.safeParse(accumulator.checkpoint()).success).toBe(true)

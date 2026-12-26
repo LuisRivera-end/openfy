@@ -26,7 +26,10 @@ extension SyncJournal {
                 stamp = try incoming.merged(stored, revoked: revoked(db))
             }
         }
-        func record(_ key: String, _ payload: SyncChangePayload?, from source: String? = nil) throws -> Int64 {
+        // A concurrent pull produces new local versions, including any conflict copy.
+        // The sender still needs the merged clock. Its equal replay stops above.
+        let journalOrigin: String? = pulled && concurrent ? nil : origin
+        func record(_ key: String, _ payload: SyncChangePayload?) throws -> Int64 {
             let prior = key == id ? old : try Row.fetchOne(db, sql: "SELECT * FROM sync_entities WHERE entityId=?", arguments: [key]).map(change)
             if let prior, prior.payload == payload, stamp == nil || prior.stamp == stamp { return prior.revision }
             let kind: SyncOperationKind
@@ -36,7 +39,7 @@ extension SyncJournal {
             case .playlist(let value): kind = .playlist; json = try encode(value)
             case nil: kind = .deletePlaylist; json = "{}"
             }
-            try append(db, kind: kind, id: key, payload: json, now: now, origin: source ?? origin, stamp: stamp, author: author)
+            try append(db, kind: kind, id: key, payload: json, now: now, origin: journalOrigin, stamp: stamp, author: author)
             return (prior?.revision ?? 0) + 1
         }
         func saveSong(_ song: YouTubeSong, favorite: Bool? = nil) throws -> SongRecord {

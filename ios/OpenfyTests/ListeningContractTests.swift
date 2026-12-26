@@ -15,12 +15,15 @@ final class ListeningContractTests: XCTestCase {
             let positionSeconds: Double
             let elapsedMs: Int64
             let playing: Bool
+            let wallElapsedMs: Int64
 
             init(from decoder: Decoder) throws {
                 var container = try decoder.unkeyedContainer()
                 positionSeconds = try container.decode(Double.self)
                 elapsedMs = try container.decode(Int64.self)
                 playing = try container.decode(Bool.self)
+                if container.isAtEnd { wallElapsedMs = elapsedMs }
+                else { wallElapsedMs = try container.decode(Int64.self) }
             }
         }
 
@@ -58,7 +61,7 @@ final class ListeningContractTests: XCTestCase {
 
             for sample in item.samples {
                 let positionMs = Int64((sample.positionSeconds * 1000.0).rounded())
-                let at = Date(timeIntervalSince1970: Double(fixture.startedAt + sample.elapsedMs) / 1000.0)
+                let at = Date(timeIntervalSince1970: Double(fixture.startedAt + sample.wallElapsedMs) / 1000.0)
                 if clock.sample(
                     positionMs: positionMs,
                     durationMs: durationMs,

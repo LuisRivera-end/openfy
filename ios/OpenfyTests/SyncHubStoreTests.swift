@@ -135,6 +135,54 @@ final class SyncHubStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testEditWhilePullIsInFlightReturnsMergedPlaylistAndCopyToServerWithoutEcho() async throws {
+        let phoneDB = try LibraryDatabase.inMemory()
+        let pcDB = try LibraryDatabase.inMemory()
+        let root = FileManager.default.temporaryDirectory
+        let phone = LibraryRepository(database: phoneDB, filesRoot: root)
+        let pc = LibraryRepository(database: pcDB, filesRoot: root)
+        let store = SQLiteSyncStore(database: phoneDB, library: phone, tokenStore: LinkTestTokens())
+        let hub = SQLiteSyncHubStore(database: pcDB, library: pc)
+        let device = UUID().uuidString
+        try await hub.pair(deviceId: device, name: "Phone", tokenHash: Data(repeating: 1, count: 32), now: 1)
+        await store.saveLink(SyncLink(serviceId: "pc", pin: "pin", host: "host", port: 1,
+                                      name: "PC", deviceId: device, token: "test"))
+        let id = try pc.createPlaylist(name: "Base").id
+        let base = try await hub.exchange(.init(deviceId: device, cursor: 0, operations: []), from: device, now: 2)
+        await store.apply(base.changes, from: "pc")
+        try pc.renamePlaylist(id: id, name: "A")
+        let sent = await store.pendingOperations(for: "pc", limit: 100)
+        XCTAssertTrue(sent.isEmpty)
+        let pull = try await hub.exchange(.init(deviceId: device, cursor: base.cursor, operations: sent), from: device, now: 3)
+        try phone.renamePlaylist(id: id, name: "B")
+        await store.apply(pull.changes, from: "pc")
+
+        let merged = await store.pendingOperations(for: "pc", limit: 100)
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(Set(merged.map(\.entityId)).count, 2)
+        XCTAssertTrue(merged.contains { $0.entityId == id })
+        let remoteClock = try XCTUnwrap(pull.changes.first?.stamp)
+        for op in merged {
+            XCTAssertEqual(op.stamp?.compare(remoteClock), .newer)
+            XCTAssertEqual(op.stamp, merged.first?.stamp)
+        }
+        let reply = try await hub.exchange(.init(deviceId: device, cursor: pull.cursor, operations: merged), from: device, now: 4)
+        XCTAssertEqual(reply.changes.count, 2)
+        XCTAssertTrue(reply.acknowledgements.allSatisfy { $0.conflictId == nil })
+        await store.acknowledge(reply.acknowledgements, sent: merged, for: "pc")
+        await store.apply(reply.changes + reply.changes, from: "pc")
+        let echo = await store.pendingOperations(for: "pc", limit: 100)
+        XCTAssertTrue(echo.isEmpty)
+        let phoneRows = try await phoneDB.writer.read { try PlaylistRecord.fetchAll($0, sql: "SELECT * FROM playlists ORDER BY id") }
+        let pcRows = try await pcDB.writer.read { try PlaylistRecord.fetchAll($0, sql: "SELECT * FROM playlists ORDER BY id") }
+        XCTAssertEqual(phoneRows.count, 2)
+        XCTAssertEqual(phoneRows.map(\.id), pcRows.map(\.id))
+        XCTAssertEqual(phoneRows.map(\.name), pcRows.map(\.name))
+        let count = try await phoneDB.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_journal") }
+        XCTAssertEqual(count, 4) // Base, B, conflict copy and merged original.
+    }
+
+    @MainActor
     func testFailedApplyCannotAdvanceTheCursor() async throws {
         let db = try LibraryDatabase.inMemory()
         let repo = LibraryRepository(database: db, filesRoot: FileManager.default.temporaryDirectory)
@@ -156,6 +204,9 @@ final class SyncHubStoreTests: XCTestCase {
         for replica in 0..<3 {
             let database = try LibraryDatabase.inMemory()
             try database.writer.write { db in
+                let link = SyncLink(serviceId: "peer", pin: "pin", host: "host", port: 1,
+                                    name: "Peer", deviceId: "device", token: "test")
+                try SyncJournal.save(db, link, kind: .pc)
                 for seed in 1...1000 {
                     var random = UInt32(seed + 1000 * replica)
                     func pick(_ n: Int) -> Int {
@@ -172,14 +223,40 @@ final class SyncHubStoreTests: XCTestCase {
                     var packets = [0,1,2,1,2,0]
                     for i in packets.indices.reversed() { packets.swapAt(i, pick(i + 1)) }
                     packets.removeLast(pick(6))
-                    // The last two versions eventually arrive, then the stale ancestor is replayed.
-                    for index in packets + [1,2,0] {
-                        let stamp = stamps[index]
-                        let op = SyncOperation(operationId: UUID().uuidString, sequence: Int64(index + 1),
-                                               kind: .playlist, entityId: id, baseRevision: 0,
-                                               payload: .playlist(.init(name: String(index), trackIds: [], songs: [])), stamp: stamp)
-                        _ = try SyncJournal.resolve(db, op: op, origin: "link:" + stamp.by, author: stamp.by,
-                                                    label: stamp.by, root: root, now: 4)
+                    // Two replicas edit opposite branches during an empty exchange. The third
+                    // observes both edits through the original disordered delivery schedule.
+                    if replica < 2 {
+                        let local = replica + 1, remote = 3 - local
+                        func change(_ index: Int) -> SyncChange {
+                            let revision: Int64 = index == 0 ? 1 : 2
+                            return SyncChange(cursor: revision, kind: .playlist, entityId: id, revision: revision, deleted: false,
+                                              payload: .playlist(.init(name: String(index), trackIds: [], songs: [])), stamp: stamps[index])
+                        }
+                        try SyncJournal.apply(db, changes: [change(0)], service: link.serviceId, root: root)
+                        XCTAssertTrue(try SyncJournal.pending(db, service: link.serviceId, limit: 100).isEmpty)
+                        var list = try XCTUnwrap(PlaylistRecord.fetchOne(db, key: id))
+                        list.name = String(local)
+                        try list.save(db)
+                        let payload = try LibraryRepository.playlistPayload(db: db, playlist: list)
+                        try SyncJournal.append(db, kind: .playlist, id: id, payload: SyncJournal.encode(payload),
+                                               now: stamps[local].editedAt, author: stamps[local].by)
+                        let deliveries = packets.filter { $0 != local } + [remote,0]
+                        try SyncJournal.apply(db, changes: deliveries.map(change), service: link.serviceId, root: root)
+                        let outgoing = try SyncJournal.pending(db, service: link.serviceId, limit: 100)
+                        XCTAssertEqual(Set(outgoing.map(\.entityId)), Set([id,copy]), "Seed \(seed)")
+                        XCTAssertEqual(try SyncJournal.pending(db, service: link.serviceId, limit: 100), outgoing)
+                        let acks = outgoing.map { SyncAcknowledgement(operationId: $0.operationId, entityId: $0.entityId,
+                                                                      revision: $0.baseRevision + 1) }
+                        try SyncJournal.acknowledge(db, service: link.serviceId, acks: acks, sent: outgoing)
+                    } else {
+                        for index in packets + [1,2,0] {
+                            let stamp = stamps[index]
+                            let op = SyncOperation(operationId: UUID().uuidString, sequence: Int64(index + 1),
+                                                   kind: .playlist, entityId: id, baseRevision: 0,
+                                                   payload: .playlist(.init(name: String(index), trackIds: [], songs: [])), stamp: stamp)
+                            _ = try SyncJournal.resolve(db, op: op, origin: "link:" + stamp.by, author: stamp.by,
+                                                        label: stamp.by, root: root, now: 4)
+                        }
                     }
                     let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT * FROM sync_entities WHERE entityId=?", arguments: [id]))
                     XCTAssertEqual(try SyncJournal.change(row).stamp, stamps[1].merged(stamps[2]), "Seed \(seed)")
