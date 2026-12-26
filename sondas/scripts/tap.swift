@@ -135,6 +135,7 @@ final class Loader: NSObject, AVAssetResourceLoaderDelegate {
 
 var keep: [Any] = []
 func makeItem(_ source: Data?, meter: Meter) async -> AVPlayerItem {
+    keep.append(meter) // the tap holds an unretained pointer until the item is gone
     let asset: AVURLAsset
     if let source {
         asset = AVURLAsset(url: URL(string: "sonda-yt://track/\(UUID().uuidString)")!)

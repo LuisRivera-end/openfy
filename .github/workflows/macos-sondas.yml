@@ -353,3 +353,25 @@ jobs:
           name: red-${{ matrix.runner }}
           path: sondas/build/out
           retention-days: 7
+
+  tap:
+    name: Tap de audio, tres pasadas (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Xcode 26
+        run: bash scripts/xcode.sh
+      - name: MTAudioProcessingTap
+        timeout-minutes: 14
+        run: |
+          swiftc -O scripts/tap.swift -o build-tap || exit 1
+          for pass in 1 2 3; do ./build-tap 2>&1 | grep -v tracks=; echo "SONDA TAP pass=$pass exit=${PIPESTATUS[0]}"; done
+
