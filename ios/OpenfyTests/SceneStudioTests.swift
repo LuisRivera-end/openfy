@@ -52,7 +52,34 @@ final class SceneStudioTests: XCTestCase {
     }
 
     @MainActor
+    private func visibleThumbnails(in web: WKWebView) async throws -> Int {
+        try await withCheckedThrowingContinuation { continuation in
+            web.callAsyncJavaScript("""
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                const deadline = performance.now() + 6000;
+                while (!document.querySelector('.scene-tile img') && performance.now() < deadline) await frame();
+                const tiles = [...document.querySelectorAll('.scene-tile img')];
+                await Promise.all(tiles.map(image => image.decode()));
+                await document.fonts.ready;
+                await frame();
+                const transitions = document.getAnimations().filter(animation =>
+                    animation.playState === 'running' && animation.effect?.getComputedTiming().endTime < 1500);
+                await Promise.allSettled(transitions.map(animation => animation.finished));
+                await frame();
+                await frame();
+                return tiles.filter(img => img.complete && img.naturalWidth > 0).length;
+                """, arguments: [:], in: nil, in: .page) { result in
+                    continuation.resume(with: result.map { $0 as? Int ?? -1 })
+                }
+        }
+    }
+
+    @MainActor
     func testLocalStudioOpensAndPersistsAnEdit() async throws {
+        // The simulator can take more than 15 seconds just to spawn WebContent.
+        // Give XCTest a cold-start budget without changing the app's fallback time.
+        executionTimeAllowance = 120
+        let startup: Duration = .seconds(75)
         let defaults = UserDefaults.standard
         let key = SceneStudioContract.preferences
         let old = defaults.string(forKey: key)
@@ -61,7 +88,13 @@ final class SceneStudioTests: XCTestCase {
         let ready = expectation(description: "Local scene studio")
         let loader = YouTubeResourceLoader(catalog: Catalog(runtime: ProviderRuntime()))
         let player = PlaybackController(loader: loader)
-        let view = SceneStudio(settings: true, onReady: { ready.fulfill() }, onFailure: { XCTFail("Studio failed") })
+        var editorLoaded = false
+        let view = SceneStudio(settings: true, startupTimeout: startup,
+                               onReady: { editorLoaded = true; ready.fulfill() },
+                               onFailure: {
+                                   XCTFail("Studio failed")
+                                   if !editorLoaded { ready.fulfill() }
+                               })
             .environmentObject(player)
         let host = UIHostingController(rootView: view)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -75,7 +108,8 @@ final class SceneStudioTests: XCTestCase {
             previous?.makeKey()
         }
         host.view.layoutIfNeeded()
-        await fulfillment(of: [ready], timeout: 20)
+        await fulfillment(of: [ready], timeout: 80)
+        guard editorLoaded else { return }
         func find(_ view: UIView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             for child in view.subviews {
@@ -87,13 +121,8 @@ final class SceneStudioTests: XCTestCase {
         for id in ["scene-tile-nebula", "studio-preset-spiral-galaxy", "scene-spatial-3d"] {
             _ = try await web.evaluateJavaScript("document.querySelector('[data-testid=\(id)]').click()")
         }
-        _ = try await web.callAsyncJavaScript("""
-            await Promise.all([...document.images].map(image => image.decode()))
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-            """, arguments: [:], in: nil, in: .page)
-        try await Task.sleep(for: .milliseconds(900))
-        let images = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('.scene-variant img')).filter(img => img.complete && img.naturalWidth > 0).length")
-        XCTAssertEqual(images as? Int, 3)
+        let images = try await visibleThumbnails(in: web)
+        XCTAssertEqual(images, 3)
         let selection = try await web.evaluateJavaScript("document.querySelector('.scenes').dataset.variant")
         XCTAssertEqual(selection as? String, "spiral-galaxy")
         XCTAssertTrue(defaults.string(forKey: key)?.contains("spiral-galaxy") == true)
@@ -130,16 +159,23 @@ final class SceneStudioTests: XCTestCase {
         // Recreate WebKit just as the application does when opening Big Picture.
         let stageReady = expectation(description: "Local scene stage")
         let dismissed = expectation(description: "Native menu dismissed")
+        var stageLoaded = false
         let stage = SceneStudio(lines: [LyricsLine(time: 0, text: "La noche se ilumina")], editing: true,
-                                onMenu: { if !$0 { dismissed.fulfill() } },
-                                onReady: { stageReady.fulfill() }, onFailure: { XCTFail("Stage failed") })
+                                startupTimeout: startup, onMenu: { if !$0 { dismissed.fulfill() } },
+                                onReady: { stageLoaded = true; stageReady.fulfill() },
+                                onFailure: {
+                                    XCTFail("Stage failed")
+                                    if !stageLoaded { stageReady.fulfill() }
+                                })
             .environmentObject(player)
         let stageHost = UIHostingController(rootView: stage)
         window.rootViewController = stageHost
         stageHost.view.layoutIfNeeded()
-        await fulfillment(of: [stageReady], timeout: 20)
+        await fulfillment(of: [stageReady], timeout: 80)
+        guard stageLoaded else { return }
         let live = try XCTUnwrap(find(stageHost.view))
-        try await Task.sleep(for: .milliseconds(1000))
+        let thumbnails = try await visibleThumbnails(in: live)
+        XCTAssertEqual(thumbnails, 9)
         let restored = try await live.evaluateJavaScript("document.querySelector('.native-stage .scenes').dataset.variant")
         XCTAssertEqual(restored as? String, "spiral-galaxy")
         let height = try await live.evaluateJavaScript("document.querySelector('.scenes-menu').clientHeight")

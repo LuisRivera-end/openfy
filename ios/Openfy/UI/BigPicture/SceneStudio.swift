@@ -36,6 +36,7 @@ struct SceneStudio: UIViewRepresentable {
     var idle = false
     var editing = false
     var insets = EdgeInsets()
+    var startupTimeout: Duration = .seconds(15)
     var onMenu: (Bool) -> Void = { _ in }
     var onActivity: () -> Void = {}
     var onTap: () -> Void = {}
@@ -107,8 +108,9 @@ struct SceneStudio: UIViewRepresentable {
             }
             address.fragment = host.settings ? "settings" : "stage"
             web.loadFileURL(address.url!, allowingReadAccessTo: index.deletingLastPathComponent())
+            let deadline = host.startupTimeout
             timeout = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: deadline)
                 if !Task.isCancelled { self?.fail() }
             }
         }
