@@ -10,6 +10,8 @@ struct DiscoveredPC: Identifiable, Hashable, Sendable {
     let name: String
     let host: String
     let port: Int
+    var kind: SyncPeerKind = .pc
+    var supportsLink = false
 }
 
 /// Discovers Openfy instances advertising `_openfy._tcp` in `local.` using `NWBrowser`.
@@ -25,6 +27,8 @@ final class LanDiscovery: ObservableObject {
     /// Invoked whenever a Bonjour service resolves to a valid IPv4 host and port.
     var onServiceResolved: ((DiscoveredPC) -> Void)?
 
+    var excludedServiceId: String?
+    private var generation = UUID()
     private let controller = BrowserController()
     private var resolvedByServiceName: [String: DiscoveredPC] = [:]
 
@@ -36,19 +40,24 @@ final class LanDiscovery: ObservableObject {
         localNetworkDenied = false
         permissionMessage = nil
         isSearching = true
+        let epoch = UUID()
+        generation = epoch
         controller.start(
             onResolved: { [weak self] pc in
                 Task { @MainActor [weak self] in
+                    guard self?.generation == epoch else { return }
                     self?.handleResolved(pc)
                 }
             },
             onRemoved: { [weak self] serviceName in
                 Task { @MainActor [weak self] in
+                    guard self?.generation == epoch else { return }
                     self?.handleRemoved(serviceName)
                 }
             },
             onStateChange: { [weak self] state in
                 Task { @MainActor [weak self] in
+                    guard self?.generation == epoch else { return }
                     self?.handleBrowserState(state)
                 }
             }
@@ -56,6 +65,7 @@ final class LanDiscovery: ObservableObject {
     }
 
     func stop() {
+        generation = UUID()
         controller.stop()
         isSearching = false
         resolvedByServiceName.removeAll()
@@ -63,6 +73,11 @@ final class LanDiscovery: ObservableObject {
     }
 
     private func handleResolved(_ pc: DiscoveredPC) {
+        guard pc.serviceId.lowercased() != excludedServiceId?.lowercased(),
+              resolvedByServiceName.count < 128 || resolvedByServiceName[pc.serviceName] != nil else { return }
+        #if os(macOS)
+        guard pc.kind == .pc else { return }
+        #endif
         resolvedByServiceName[pc.serviceName] = pc
         publishServices()
         onServiceResolved?(pc)
@@ -116,6 +131,8 @@ private struct ParsedTxtMetadata: Sendable {
     let serviceName: String
     let serviceId: String
     let displayName: String
+    let kind: SyncPeerKind
+    let supportsLink: Bool
 }
 
 /// Owns the `NWBrowser` and resolution `NWConnection`s on a dedicated serial queue so
@@ -161,8 +178,8 @@ private final class BrowserController: @unchecked Sendable {
             }
         }
 
-        newBrowser.browseResultsChangedHandler = { [weak self] results, changes in
-            guard let self else { return }
+        newBrowser.browseResultsChangedHandler = { [weak self, weak newBrowser] results, changes in
+            guard let self, let newBrowser, self.lock.withLock({ self.browser === newBrowser }) else { return }
             for change in changes {
                 switch change {
                 case .removed(let oldResult):
@@ -171,9 +188,9 @@ private final class BrowserController: @unchecked Sendable {
                         onRemoved(name)
                     }
                 case .added(let result):
-                    self.resolveIfValid(result, onResolved: onResolved)
+                    self.resolveIfValid(result, browser: newBrowser, onResolved: onResolved)
                 case .changed(old: _, new: let newResult, flags: _):
-                    self.resolveIfValid(newResult, onResolved: onResolved)
+                    self.resolveIfValid(newResult, browser: newBrowser, onResolved: onResolved)
                 case .identical:
                     break
                 @unknown default:
@@ -182,7 +199,7 @@ private final class BrowserController: @unchecked Sendable {
             }
             if changes.isEmpty {
                 for result in results {
-                    self.resolveIfValid(result, onResolved: onResolved)
+                    self.resolveIfValid(result, browser: newBrowser, onResolved: onResolved)
                 }
             }
         }
@@ -208,7 +225,7 @@ private final class BrowserController: @unchecked Sendable {
     }
 
     private func resolveIfValid(
-        _ result: NWBrowser.Result,
+        _ result: NWBrowser.Result, browser: NWBrowser,
         onResolved: @escaping @Sendable (DiscoveredPC) -> Void
     ) {
         guard let metadata = Self.parseTxtMetadata(from: result) else { return }
@@ -221,11 +238,14 @@ private final class BrowserController: @unchecked Sendable {
         }
 
         let connection = NWConnection(to: result.endpoint, using: params)
-        lock.withLock {
+        guard lock.withLock({
+            guard self.browser === browser, activeResolutions.count < 32 else { return false }
             activeResolutions[metadata.serviceName] = connection
-        }
+            return true
+        }) else { return }
 
-        connection.stateUpdateHandler = { [weak self] state in
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let connection, self?.lock.withLock({ self?.activeResolutions[metadata.serviceName] === connection }) == true else { return }
             switch state {
             case .ready:
                 if let resolved = Self.extractIPv4Endpoint(from: connection.currentPath?.remoteEndpoint) {
@@ -234,7 +254,7 @@ private final class BrowserController: @unchecked Sendable {
                         serviceId: metadata.serviceId,
                         name: metadata.displayName,
                         host: resolved.host,
-                        port: resolved.port
+                        port: resolved.port, kind: metadata.kind, supportsLink: metadata.supportsLink
                     )
                     onResolved(pc)
                 }
@@ -247,6 +267,9 @@ private final class BrowserController: @unchecked Sendable {
         }
 
         connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 15) { [weak self, weak connection] in
+            if let connection { self?.finishResolution(serviceName: metadata.serviceName, connection: connection) }
+        }
     }
 
     private func cancelResolution(serviceName: String) {
@@ -301,7 +324,9 @@ private final class BrowserController: @unchecked Sendable {
         return ParsedTxtMetadata(
             serviceName: serviceName,
             serviceId: serviceId,
-            displayName: displayName
+            displayName: displayName,
+            kind: txtValue(txtRecord, key: "os") == "mac" ? .mac : .pc,
+            supportsLink: txtValue(txtRecord, key: "link") == "1"
         )
     }
 
