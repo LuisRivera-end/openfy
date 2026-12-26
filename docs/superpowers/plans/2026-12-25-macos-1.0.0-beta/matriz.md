@@ -178,6 +178,135 @@ Las pruebas `V01` a `V16` son los recorridos de [videos.md](videos.md). Los cont
 | F113 | Una sola escucha por traspaso | `Library/ListeningClock.swift` | Tiempo heredado | B2 | ListeningContractTests | Pendiente |
 | F114 | Reconexión, suspensión y cortes | `Sync/SyncCoordinator.swift` | Mensajes claros | C4 · C5 | V16 | Pendiente |
 
+## Controles que cada fila debe incluir
+
+Lectura archivo por archivo de la base unida. Una fila no está hecha si falta uno de sus controles. Los gestos táctiles se sustituyen por su equivalente de puntero, teclado o menú; los avisos de datos móviles, por conexiones de uso medido.
+
+| Fila | Control o estado | Texto | Origen |
+|---|---|---|---|
+| F001 | Sección de lanzamientos del año en Inicio | Lanzamientos de | `Home/HomeView.swift:385` |
+| F003 | Botón actualizar sugerencias de la cabecera de sección | Actualizar sugerencias | `Home/HomeView.swift:332` |
+| F003 | Error de descubrimiento sin contenido con botón reintentar | Reintentar | `Home/HomeView.swift:374` |
+| F005 | Banner de acceso al resumen anual desde Más reproducidas | Tu resumen / Ver | `UI/MostPlayedView.swift:511` |
+| F005 | Progreso para desbloquear el resumen anual | Escucha N minutos más para tu Recap | `UI/MostPlayedView.swift:629` |
+| F006 | Botón compacto mostrar pestañas al reducirse la barra | Mostrar pestañas | `UI/Shell/OpenfyTabBar.swift:138` |
+| F006 | Gesto deslizar sobre la barra para cambiar de pestaña | Inicio / Buscar / Biblioteca / Descargas | `UI/Shell/OpenfyTabBar.swift:178` |
+| F007 | Reselección de la pestaña activa que vuelve a la raíz | Inicio / Buscar / Biblioteca / Descargas | `UI/Shell/OpenfyTabBar.swift:197` |
+| F011 | Botón cancelar del campo de búsqueda | Cancelar | `UI/SearchView.swift:1233` |
+| F013 | Botón editar sugerencia rellenando el campo sin buscar | Editar «» | `UI/SearchView.swift:337` |
+| F015 | Acción ver todas las canciones de la vista previa | Ver todas | `UI/SearchView.swift:496` |
+| F015 | Acción ver todos los artistas de la vista previa | Ver todos | `UI/SearchView.swift:542` |
+| F015 | Acción ver todos los álbumes de la vista previa | Ver todos | `UI/SearchView.swift:577` |
+| F019 | Campo buscar en la lista de valores de filtro con más de 12 | Buscar | `UI/Detail/FilterOptions.swift:224` |
+| F019 | Filas de filtro por artista, álbum y género | Todos los artistas / Todos los álbumes / Todos los géneros | `UI/LibraryFilterSheet.swift:35` |
+| F022 | Alerta de error de importación de archivos | No se pudo completar | `UI/AudioFileImporter.swift:46` |
+| F022 | Alerta de resumen de importación de archivos | Importación completada | `UI/AudioFileImporter.swift:41` |
+| F022 | Aviso de importación de archivos en curso | Importando archivos… | `UI/LibraryView.swift:104` |
+| F022 | Aviso de éxito al importar | Se añadió 1 archivo a tu biblioteca | `UI/Shell/Notices.swift:36` |
+| F023 | Campo buscar en tu biblioteca | Buscar en tu biblioteca | `UI/LibraryView.swift:77` |
+| F023 | Estado vacío de la sección Playlists | Aún no tienes playlists | `UI/LibraryView.swift:416` |
+| F024 | Estado vacío de colección local sin canciones | No hay canciones en esta colección. | `UI/LocalCollectionView.swift:118` |
+| F024 | Opción añadir a la cola con la colección local filtrada | Añadir a la cola | `UI/LocalCollectionView.swift:234` |
+| F024 | Opción descargar de la colección local | Descargar | `UI/LocalCollectionView.swift:244` |
+| F024 | Opción reproducir a continuación con la colección local filtrada | Reproducir a continuación | `UI/LocalCollectionView.swift:226` |
+| F026 | Botón cargar más elementos del ranking | Cargar 50 más | `UI/MostPlayedView.swift:1244` |
+| F026 | Campo de búsqueda dentro de Más reproducidas | Buscar en esta colección | `UI/MostPlayedView.swift:355` |
+| F026 | Control ordenar por reproducciones o minutos | Ordenar por | `UI/MostPlayedView.swift:747` |
+| F026 | Estado vacío sin escuchas en el periodo con botón ver todo | Sin escuchas en este período | `UI/MostPlayedView.swift:1262` |
+| F026 | Fila de acceso directo a más reproducidas en Biblioteca | Más reproducidas | `UI/LibraryView.swift:548` |
+| F026 | Opción añadir a la cola con el ranking filtrado | Añadir a la cola | `UI/MostPlayedView.swift:382` |
+| F026 | Opción descargar del ranking | Descargar | `UI/MostPlayedView.swift:402` |
+| F026 | Opción reproducir a continuación con el ranking filtrado | Reproducir a continuación | `UI/MostPlayedView.swift:374` |
+| F029 | Botón ir al artista en el bloque de escenas | Ir al artista | `UI/BigPicture/BigPictureScenes.swift:1385` |
+| F029 | Botón ir al artista en los metadatos del reproductor | Ir al artista | `UI/PlayerView.swift:691` |
+| F029 | Botón ir al artista en metadatos compactos | Ir al artista | `UI/BigPicture/BigPictureView.swift:1050` |
+| F029 | Submenú para elegir entre varios artistas de la canción | Ir al artista | `UI/PlayerView.swift:959` |
+| F030 | Aviso de éxito quitada de esta playlist | Quitada de esta playlist | `UI/Shell/Notices.swift:32` |
+| F033 | Aviso de éxito añadida a una playlist | Añadida a | `UI/Shell/Notices.swift:34` |
+| F034 | Estado vacío de favoritas sin canciones | Aquí van las que más te gustan. | `UI/FavoritesView.swift:94` |
+| F034 | Fila de acceso directo a favoritas en Biblioteca | Tus favoritas | `UI/LibraryView.swift:496` |
+| F034 | Opción añadir a la cola con todas las favoritas filtradas | Añadir a la cola | `UI/FavoritesView.swift:249` |
+| F034 | Opción reproducir a continuación con todas las favoritas filtradas | Reproducir a continuación | `UI/FavoritesView.swift:240` |
+| F035 | Opción añadir a la cola con la playlist filtrada | Añadir a la cola | `UI/PlaylistDetailView.swift:406` |
+| F035 | Opción reproducir a continuación con la playlist filtrada | Reproducir a continuación | `UI/PlaylistDetailView.swift:397` |
+| F036 | Bloque de error de detalle con reintentar | Reintentar | `UI/Detail/DetailSections.swift:232` |
+| F036 | Diálogo de mantener descargado el álbum | Descarga del álbum | `UI/Detail/AlbumPage.swift:251` |
+| F036 | Estado vacío de álbum sin canciones | Aún no hay canciones | `UI/Detail/AlbumPage.swift:531` |
+| F036 | Opción añadir a la cola con todo el álbum filtrado | Añadir a la cola | `UI/Detail/AlbumPage.swift:579` |
+| F036 | Opción compartir el álbum | Compartir | `UI/Detail/AlbumPage.swift:609` |
+| F036 | Opción reproducir a continuación con todo el álbum filtrado | Reproducir a continuación | `UI/Detail/AlbumPage.swift:570` |
+| F037 | Botón Acerca de en la cabecera del artista | Acerca de | `UI/Detail/ArtistPage.swift:368` |
+| F037 | Botón cargar más canciones populares | Ver más canciones | `UI/Detail/ArtistPage.swift:589` |
+| F037 | Estado vacío de artista sin canciones | Aún no hay canciones | `UI/Detail/ArtistPage.swift:651` |
+| F037 | Opción añadir a la cola con las populares | Añadir a la cola | `UI/Detail/ArtistPage.swift:461` |
+| F037 | Opción compartir el artista | Compartir | `UI/Detail/ArtistPage.swift:472` |
+| F037 | Opción descargar populares del artista | Descargar populares | `UI/Detail/ArtistPage.swift:442` |
+| F037 | Opción reproducir a continuación con las populares | Reproducir a continuación | `UI/Detail/ArtistPage.swift:452` |
+| F041 | Botón reproducir todas las descargas listas | Reproducir | `UI/DownloadsView.swift:330` |
+| F041 | Estado vacío de descargas con botón buscar música | Aún no hay descargas | `UI/DownloadsView.swift:150` |
+| F041 | Gesto de deslizar al inicio para pausar, reanudar o reintentar | Pausar / Reanudar / Reintentar | `UI/DownloadsView.swift:226` |
+| F042 | Alerta al no poder actualizar la lista al dejar de mantener | No se pudo actualizar la lista | `UI/DownloadsView.swift:121` |
+| F043 | Eliminar o cancelar desde la fila | Eliminar descarga / Cancelar descarga | `UI/DownloadsView.swift:214` |
+| F048 | Estado vacío de cola sin más canciones | No hay más canciones en la cola | `UI/QueueView.swift:64` |
+| F048 | Texto de origen de la cola | Desde | `UI/QueueView.swift:49` |
+| F056 | Gesto deslizar arriba el mini reproductor para abrir el ampliado | — | `UI/Player/PlayerGestures.swift:192` |
+| F057 | Gesto arrastrar abajo para cerrar el reproductor ampliado | — | `UI/Player/PlayerGestures.swift:122` |
+| F057 | Gesto deslizar la portada para siguiente o anterior | — | `UI/PlayerView.swift:586` |
+| F060 | Crédito de la fuente de la letra | Fuente: LRCLIB / YouTube Music / Letra incrustada | `UI/LyricsView.swift:314` |
+| F060 | Estado buscando letra | Buscando letra… | `UI/LyricsView.swift:98` |
+| F060 | Estado instrumental de letras | Instrumental | `UI/LyricsView.swift:133` |
+| F060 | Estado sin canción en reproducción para letras | Reproduce una canción para ver su letra. | `UI/LyricsView.swift:89` |
+| F060 | Estado sin letras encontradas con reintentar | No encontramos letras para esta canción. | `UI/LyricsView.swift:125` |
+| F060 | Gesto de selección de texto en la letra plana | — | `UI/LyricsView.swift:229` |
+| F064 | Acción de accesibilidad restablecer la duración manual | Restablecer a 6 segundos | `UI/TransitionsSettingsView.swift:175` |
+| F064 | Botón Mixup de la cola que abre los ajustes de transiciones | Mixup | `UI/QueueView.swift:273` |
+| F066 | Etiqueta de mezcla en curso en la cabecera | Mezclando con | `UI/PlayerView.swift:426` |
+| F068 | Aviso de consentimiento para datos móviles con botón permitir | ¿Permitir el uso de datos móviles para los vídeos? | `UI/Player/MusicVideoStage.swift:126` |
+| F068 | Aviso de vídeo desactivado por datos reducidos | Vídeo desactivado en el modo de datos reducidos. | `UI/Player/MusicVideoStage.swift:122` |
+| F068 | Aviso de vídeo sin conexión | Se necesita conexión para ver el vídeo. | `UI/Player/MusicVideoStage.swift:124` |
+| F068 | Botón cargar más vídeos | Cargar más vídeos | `UI/Player/MusicVideoStage.swift:319` |
+| F068 | Botón volver a canción en los avisos de vídeo | Volver a canción | `UI/Player/MusicVideoStage.swift:197` |
+| F068 | Error al cargar el vídeo con reintentar | No se pudo cargar el vídeo. | `UI/Player/MusicVideoStage.swift:131` |
+| F068 | Estado vacío de resultados de vídeo en búsqueda | No se encontraron vídeos. | `UI/Player/MusicVideoStage.swift:281` |
+| F068 | Gesto desplazar para revelar la cola bajo el escenario de vídeo | A continuación | `UI/Player/MusicVideoQueue.swift:24` |
+| F069 | Botón restablecer todo el ecualizador | Restablecer | `UI/EqualizerView.swift:87` |
+| F069 | Gesto doble toque para restablecer una banda a 0 dB | — | `UI/EqualizerCurve.swift:102` |
+| F071 | Estado vacío sin canción en reproducción | No hay ninguna canción en reproducción | `UI/BigPicture/BigPictureView.swift:525` |
+| F071 | Gesto arrastrar hacia abajo para salir de Big Picture | — | `UI/BigPicture/BigPictureView.swift:1222` |
+| F071 | Gesto deslizar la portada para siguiente o anterior | — | `UI/BigPicture/BigPictureView.swift:1007` |
+| F071 | Gesto tocar para mostrar u ocultar controles en reposo | — | `UI/BigPicture/BigPictureView.swift:967` |
+| F071 | Textos de cuenta atrás de la tarjeta A continuación | Preparando reproducción… / Empieza en N s | `UI/BigPicture/BigPictureView.swift:1782` |
+| F074 | Botón reintentar del estado de fallo del estudio en Ajustes | Reintentar | `UI/BigPicture/SceneStudio.swift:292` |
+| F077 | Botón de accesibilidad siguiente tarjeta | Siguiente tarjeta | `Recap/RecapStoryView.swift:261` |
+| F077 | Botón de accesibilidad tarjeta anterior | Tarjeta anterior | `Recap/RecapStoryView.swift:248` |
+| F077 | Estado de carga del resumen con botón cerrar | Preparando tu resumen… | `Recap/RecapStoryView.swift:144` |
+| F077 | Vista de error del resumen con botón cerrar | Cerrar | `Recap/RecapStoryView.swift:269` |
+| F078 | Mensaje de error por permiso de Fotos denegado | Permite a Openfy añadir contenido a Fotos… | `Recap/RecapStoryView.swift:545` |
+| F083 | Botón cambiar estilo en la barra superior | Cambiar estilo de Big Picture | `UI/BigPicture/BigPictureView.swift:717` |
+| F084 | Aviso comprobando importación anterior al entrar | Comprobando importación anterior… | `UI/SpotifyImportView.swift:239` |
+| F084 | Botón abrir privacidad de Spotify en el navegador | Abrir privacidad de Spotify | `UI/SpotifyImportView.swift:180` |
+| F084 | Botón importar de la tarjeta de vista previa del archivo | Importar | `UI/SpotifyImportView.swift:303` |
+| F084 | Diálogo cancelar, descartar o borrar resultado de la importación | Cancelar importación / Descartar / Borrar resultado | `UI/SpotifyImportView.swift:140` |
+| F084 | Estado esperando para reintentar durante la importación | Esperando para reintentar | `UI/SpotifyImportView.swift:335` |
+| F084 | Pestañas de resultado de la importación de Spotify | Importadas / Por revisar / No encontradas | `UI/SpotifyImportView.swift:478` |
+| F086 | Copiar la dirección de contacto | Copiar dirección | `UI/ContactView.swift:112` |
+| F086 | Hoja con el informe seleccionable | Qué se envía | `UI/ContactView.swift:172` |
+| F086 | Vista previa del reporte antes de enviar | Ver qué se envía | `UI/ContactView.swift:109` |
+| F088 | Aviso de éxito añadida a la cola | Añadida a la cola | `UI/Shell/Notices.swift:30` |
+| F088 | Aviso de éxito sonará a continuación | Sonará a continuación | `UI/Shell/Notices.swift:28` |
+| F090 | Ajuste de la prueba de YouTube | Invertir el orden | `UI/AccessSeriesView.swift:50` |
+| F090 | Botón compartir informe de la prueba | Compartir informe | `UI/AccessSeriesView.swift:56` |
+| F092 | Botones de instalador externo de la actualización | AltStore Classic / SideStore | `UI/GitHubUpdatesView.swift:173` |
+| F092 | Error de servicio limitado al consultar GitHub | GitHub ha limitado las consultas… | `UI/GitHubUpdatesView.swift:62` |
+| F103 | Aviso de código QR no válido durante el escaneo | Ese código QR no es de Openfy. | `UI/QRScannerView.swift:76` |
+| F103 | Botón abrir Ajustes cuando la red local está denegada | Abrir Ajustes | `UI/PairingView.swift:147` |
+| F103 | Estado acceso a la cámara desactivado con botón abrir Ajustes | Acceso a la cámara desactivado | `UI/QRScannerView.swift:137` |
+| F103 | Estado buscando o no encontrado ningún PC en la red local | Buscando tu PC en la red local… | `UI/PairingView.swift:167` |
+| F103 | Estado cámara no disponible con botón volver a vinculación | Cámara no disponible | `UI/QRScannerView.swift:168` |
+| F103 | Estado solicitando permiso de cámara | Solicitando permiso de cámara… | `UI/QRScannerView.swift:123` |
+| F104 | Botón sincronizar ahora manual | Sincronizar ahora | `UI/SyncSettingsView.swift:244` |
+| F104 | Hoja obligatoria de elección de historial tras vincular | ¿Cómo quieres tu historial? | `UI/SyncSettingsView.swift:31` |
+
 ## Archivos de `ios/Openfy`
 
 - **Compartido:** compila igual en Mac.
