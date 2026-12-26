@@ -409,6 +409,143 @@
     "exitBigPicture": "Exit Big Picture",
     "enterBigPicture": "Open Big Picture",
     "toggleBigPictureStyle": "Change Big Picture style",
+    "chooseScene": "Choose scene",
+    "sceneAuto": "Automatic",
+    "sceneCustom": "Custom selection",
+    "sceneCustomShort": "Custom ({count})",
+    "scenesContextLine": "Context line",
+    "scenes": {
+      "aurora": "Aurora",
+      "relief": "Relief",
+      "contours": "Contours",
+      "nebula": "Nebula",
+      "prism": "Prism",
+      "horizon": "Horizon",
+      "caustics": "Caustics",
+      "orbit": "Orbit",
+      "velvet": "Velvet"
+    },
+    "scenesStudio": {
+      "tabs": {
+        "scenes": "Scenes",
+        "blend": "Blend",
+        "color": "Color",
+        "style": "Style"
+      },
+      "reset": "Reset",
+      "presetsTitle": "Studio presets",
+      "presetsDesc": "Apply a complete visual direction in one tap or use it as a starting point.",
+      "presets": {
+        "concert": {
+          "name": "Concert",
+          "desc": "All 9 auto scenes with album color"
+        },
+        "cosmic-eclipse": {
+          "name": "Cosmic Eclipse",
+          "desc": "Horizon + Orbit in obsidian gold"
+        },
+        "crystal-ocean": {
+          "name": "Crystal Ocean",
+          "desc": "Caustics + Aurora in arctic cyan"
+        },
+        "cinema-noir": {
+          "name": "Cinema Noir",
+          "desc": "Velvet + Contours in serif cinema"
+        },
+        "liquid-neon": {
+          "name": "Liquid Neon",
+          "desc": "Prism + Nebula in kinetic mono"
+        },
+        "silver-minimal": {
+          "name": "Silver Minimal",
+          "desc": "Relief in silver noir with calm focus"
+        }
+      },
+      "blendMode": "Scene blend",
+      "blendModeDesc": "Layer a second live scene over the main stage in real time.",
+      "blendModes": {
+        "none": "Off",
+        "screen": "Screen",
+        "veil": "Veil",
+        "duet": "Duet"
+      },
+      "blendScene": "Secondary scene",
+      "blendBalance": "Blend balance",
+      "colorMode": "Color source",
+      "colorModeTitle": "Color & atmosphere",
+      "colorModeDesc": "Follow the album artwork, apply a studio palette, or build your own combination.",
+      "colorModes": {
+        "album": "Album",
+        "preset": "Palette",
+        "custom": "Custom"
+      },
+      "colorPresets": {
+        "obsidian-gold": "Obsidian Gold",
+        "arctic-cyan": "Arctic Cyan",
+        "crimson-velvet": "Crimson Velvet",
+        "electric-neon": "Electric Neon",
+        "emerald-mist": "Emerald Mist",
+        "silver-noir": "Silver Noir"
+      },
+      "customPrimary": "Primary",
+      "customSecondary": "Secondary",
+      "harmonies": {
+        "analogous": "Analogous",
+        "complementary": "Complementary",
+        "triadic": "Triadic"
+      },
+      "hueShift": "Hue shift",
+      "intensity": "Intensity",
+      "intensities": {
+        "subtle": "Subtle",
+        "balanced": "Balanced",
+        "vivid": "Vivid"
+      },
+      "atmosphere": "Atmosphere",
+      "atmospheres": {
+        "velvet": "Velvet",
+        "balanced": "Balanced",
+        "radiant": "Radiant"
+      },
+      "styleTitle": "Layout & animations",
+      "styleDesc": "Customize lyrics framing, typography character, and kinetic motion pace.",
+      "layout": "Layout",
+      "layouts": {
+        "editorial": "Editorial",
+        "center": "Monumental",
+        "cinema": "Cinema",
+        "poster": "Poster"
+      },
+      "typography": "Typography",
+      "typographies": {
+        "display": "Modern",
+        "serif": "Serif",
+        "mono": "Mono",
+        "condensed": "Poster"
+      },
+      "motionStyle": "Animation",
+      "motionStyles": {
+        "fluid": "Fluid",
+        "elastic": "Elastic",
+        "focus": "Focus",
+        "kinetic": "Kinetic"
+      },
+      "motionSpeed": "Speed",
+      "motionSpeeds": {
+        "calm": "Calm",
+        "normal": "Normal",
+        "energetic": "Energetic"
+      },
+      "hudStyle": "Top now-playing bar",
+      "hudStyles": {
+        "glass": "Liquid Glass",
+        "floating": "Floating",
+        "minimal": "Minimal"
+      },
+      "hudInIdle": "Keep now-playing bar while idle",
+      "hudInIdleDesc": "Keeps the top track capsule and progress bar visible when controls fade out.",
+      "hudInIdleShort": "Visible when idle"
+    },
     "expandedSongOptions": "Song options in expanded player",
     "playbackMode": "Playback mode",
     "modeSong": "Song",
@@ -729,6 +866,40 @@
       "bigPictureStyleDesc": "Classic shows the artwork and lyrics. Scenes shows the lyrics word by word over animated scenes that change with the song.",
       "bigPictureStyleClassic": "Classic",
       "bigPictureStyleScenes": "Scenes",
+      "bigPictureScene": "Default scene",
+      "bigPictureSceneDesc": "Automatic changes the scene with each section of the song. You can also lock a single scene.",
+      "bigPictureSceneAuto": "Automatic",
+      "bigPictureSceneMode": "Scene mode",
+      "bigPictureSceneModeDesc": "Choose whether all scenes rotate automatically, lock a single scene, or pick your favorites.",
+      "sceneModeAuto": "Automatic (all)",
+      "sceneModeSingle": "Single scene",
+      "sceneModeCustom": "Pick scenes",
+      "bigPictureSceneAutoHint": "All 9 scenes rotate automatically with each section of the song.",
+      "bigPictureSceneSingleLabel": "Choose a single scene",
+      "bigPictureSceneCustomLabel": "Choose active scenes",
+      "bigPictureSceneCount": "{count} of {total} scenes active",
+      "bigPictureSceneSelectAll": "Select all",
+      "sceneDesc": {
+        "aurora": "Polar curtains & sea",
+        "relief": "Luminous ridges",
+        "contours": "Topographic curves",
+        "nebula": "Volumetric clouds",
+        "prism": "Stage light beams",
+        "horizon": "Eclipse & solar corona",
+        "caustics": "Liquid reflections",
+        "orbit": "Celestial rings",
+        "velvet": "Sculpted silk folds"
+      },
+      "studioPreview": {
+        "prev": "under the",
+        "current": "STARS",
+        "next": "of tonight",
+        "context": "under the stars of tonight",
+        "trackTitle": "Midnight Light",
+        "trackArtist": "Openfy Sessions"
+      },
+      "scenesContextLine": "Context line",
+      "scenesContextLineDesc": "Shows the full line beneath the highlighted words in Big Picture Scenes.",
       "mixLayout": "Mix layout",
       "mixLayoutDesc": "How the two covers and the crossfader are arranged while AutoMix or Crossfade blends songs.",
       "mixLayoutPair": "Side by side",

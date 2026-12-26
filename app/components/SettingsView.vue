@@ -5,6 +5,27 @@ import type { TransparencyMode } from '../stores/appearance'
 import type { LocalePreference } from '../../shared/types/locale'
 import { BUG_REPORT_ADDRESS, bugReportUrl } from '../../shared/utils/bug-report'
 import { MANUAL_PRESET_ID } from '../../shared/utils/equalizer'
+import {
+  SCENES_ATMOSPHERES,
+  SCENES_BLEND_MODES,
+  SCENES_BOX_INK,
+  SCENES_COLOR_INTENSITIES,
+  SCENES_COLOR_MODES,
+  SCENES_COLOR_PRESETS,
+  SCENES_COLOR_PRESET_SWATCHES,
+  SCENES_HARMONIES,
+  SCENES_HUD_STYLES,
+  SCENES_LAYOUTS,
+  SCENES_MOTION_SPEEDS,
+  SCENES_MOTION_STYLES,
+  SCENES_STUDIO_PRESETS,
+  SCENES_TYPOGRAPHIES,
+  SCENE_SWATCHES,
+  WEB_SCENES,
+  resolveScenesPalette,
+  type SceneRgb,
+  type WebSceneName,
+} from '../lib/scenes-palette'
 
 type SettingsSubpage =
   | ''
@@ -88,6 +109,32 @@ watch(
 const motion = computed({
   get: () => appearance.effects,
   set: (value: boolean) => { appearance.effects = value },
+})
+
+const previewScene = computed<WebSceneName>(() => {
+  if (appearance.bigPictureSceneMode === 'single') return appearance.bigPictureSingleScene
+  if (appearance.bigPictureSceneMode === 'custom') return appearance.bigPictureScenePool[0] ?? 'aurora'
+  return 'aurora'
+})
+const sceneCssRgb = (rgb: SceneRgb) => `rgb(${rgb.map(channel => Math.round(channel * 255)).join(' ')})`
+const previewPaletteStyle = computed(() => {
+  const palette = resolveScenesPalette(previewScene.value, null, null, appearance.scenesColorGrade)
+  return {
+    '--scenes-primary': sceneCssRgb(palette.primary),
+    '--scenes-secondary': sceneCssRgb(palette.secondary),
+    '--scenes-accent': sceneCssRgb(palette.accent),
+    '--scenes-deep': sceneCssRgb(palette.deep),
+    '--scenes-vignette': sceneCssRgb(palette.vignette),
+    '--scenes-box-ink': SCENES_BOX_INK,
+    '--scenes-blend-balance': String(appearance.scenesBlendBalance),
+  }
+})
+const previewBadgeText = computed(() => {
+  const sceneName = t(`player.scenes.${previewScene.value}`)
+  const combo = appearance.scenesBlendMode !== 'none'
+    ? `${sceneName} + ${t(`player.scenes.${appearance.scenesBlendScene}`)}`
+    : sceneName
+  return `${combo} · ${t(`player.scenesStudio.layouts.${appearance.scenesLayout}`)}`
 })
 
 const preparing = computed(() => library.tracks.filter(track => track.conversion !== 'ready'))
@@ -535,6 +582,505 @@ function moveTab(event: KeyboardEvent) {
             @update:model-value="appearance.bigPictureStyle = $event as BigPictureStyle"
           />
         </div>
+        <template v-if="appearance.bigPictureStyle === 'scenes'">
+          <div class="scenes-settings-block">
+            <div
+              class="scenes-studio-preview"
+              data-testid="scenes-studio-preview"
+              :data-scene="previewScene"
+              :data-blend-mode="appearance.scenesBlendMode"
+              :data-blend-scene="appearance.scenesBlendMode !== 'none' ? appearance.scenesBlendScene : undefined"
+              :data-layout="appearance.scenesLayout"
+              :data-typography="appearance.scenesTypography"
+              :data-motion-style="appearance.scenesMotionStyle"
+              :style="previewPaletteStyle"
+            >
+              <div class="scenes-studio-preview-bg" aria-hidden="true" />
+              <div v-if="appearance.scenesBlendMode !== 'none'" class="scenes-studio-preview-blend" aria-hidden="true" />
+              <div class="scenes-studio-preview-scrim" aria-hidden="true" />
+              <div
+                class="scenes-studio-preview-hud"
+                :class="`is-hud-${appearance.scenesHudStyle}`"
+                :data-hud-style="appearance.scenesHudStyle"
+                aria-hidden="true"
+              >
+                <span class="preview-hud-cover" />
+                <span class="preview-hud-copy">
+                  <strong>{{ t('settings.playbackAndAppearance.studioPreview.trackTitle') }}</strong>
+                  <span>{{ t('settings.playbackAndAppearance.studioPreview.trackArtist') }}</span>
+                </span>
+                <span class="preview-hud-heart"><OIcon name="heart" :size="12" /></span>
+                <span class="preview-hud-bar"><span /></span>
+              </div>
+              <span class="scenes-studio-preview-badge">{{ previewBadgeText }}</span>
+              <div class="scenes-studio-preview-stage" aria-hidden="true">
+                <span class="preview-prev">{{ t('settings.playbackAndAppearance.studioPreview.prev') }}</span>
+                <span class="preview-current">{{ t('settings.playbackAndAppearance.studioPreview.current') }}</span>
+                <span class="preview-next">{{ t('settings.playbackAndAppearance.studioPreview.next') }}</span>
+                <span v-if="appearance.scenesContextLine" class="preview-context">{{ t('settings.playbackAndAppearance.studioPreview.context') }}</span>
+              </div>
+            </div>
+
+            <div class="scenes-studio-section">
+              <div class="scenes-studio-section-head">
+                <div>
+                  <h3>{{ t('player.scenesStudio.presetsTitle') }}</h3>
+                  <p class="muted">{{ t('player.scenesStudio.presetsDesc') }}</p>
+                </div>
+                <button type="button" class="scenes-reset-btn" data-testid="scenes-studio-reset" @click="appearance.resetScenesStudio()">
+                  {{ t('player.scenesStudio.reset') }}
+                </button>
+              </div>
+              <div class="scenes-presets-grid">
+                <button
+                  v-for="preset in SCENES_STUDIO_PRESETS"
+                  :key="preset.id"
+                  type="button"
+                  class="scenes-preset-card"
+                  :class="{ 'is-selected': appearance.activeScenesStudioPreset === preset.id }"
+                  :aria-pressed="appearance.activeScenesStudioPreset === preset.id"
+                  :data-testid="`studio-preset-${preset.id}`"
+                  @click="appearance.applyScenesStudioPreset(preset.id)"
+                >
+                  <span
+                    class="scenes-preset-orb"
+                    :style="{ '--preset-a': preset.previewColors[0], '--preset-b': preset.previewColors[1], '--preset-deep': preset.previewColors[2] }"
+                    aria-hidden="true"
+                  />
+                  <span class="scenes-preset-copy">
+                    <strong>{{ t(`player.scenesStudio.presets.${preset.id}.name`) }}</strong>
+                    <span>{{ t(`player.scenesStudio.presets.${preset.id}.desc`) }}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="scenes-studio-section">
+              <div class="scenes-settings-heading">
+                <h3>{{ t('settings.playbackAndAppearance.bigPictureSceneMode') }}</h3>
+                <p class="muted">{{ t('settings.playbackAndAppearance.bigPictureSceneModeDesc') }}</p>
+              </div>
+              <div
+                class="scenes-mode-segment"
+                role="radiogroup"
+                data-testid="big-picture-scene-mode"
+                :aria-label="t('settings.playbackAndAppearance.bigPictureSceneMode')"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  data-testid="scene-mode-auto"
+                  :class="{ 'is-active': appearance.bigPictureSceneMode === 'auto' }"
+                  :aria-checked="appearance.bigPictureSceneMode === 'auto'"
+                  @click="appearance.setBigPictureSceneMode('auto')"
+                >
+                  {{ t('settings.playbackAndAppearance.sceneModeAuto') }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  data-testid="scene-mode-single"
+                  :class="{ 'is-active': appearance.bigPictureSceneMode === 'single' }"
+                  :aria-checked="appearance.bigPictureSceneMode === 'single'"
+                  @click="appearance.setBigPictureSceneMode('single')"
+                >
+                  {{ t('settings.playbackAndAppearance.sceneModeSingle') }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  data-testid="scene-mode-custom"
+                  :class="{ 'is-active': appearance.bigPictureSceneMode === 'custom' }"
+                  :aria-checked="appearance.bigPictureSceneMode === 'custom'"
+                  @click="appearance.setBigPictureSceneMode('custom')"
+                >
+                  {{ t('settings.playbackAndAppearance.sceneModeCustom') }}
+                </button>
+              </div>
+              <template v-if="appearance.bigPictureSceneMode === 'auto'">
+                <p class="muted">{{ t('settings.playbackAndAppearance.bigPictureSceneAutoHint') }}</p>
+                <div class="scenes-auto-preview">
+                  <span v-for="id in WEB_SCENES" :key="id" class="scenes-auto-chip">
+                    <span class="scenes-swatch" :style="{ background: SCENE_SWATCHES[id] }" aria-hidden="true" />
+                    {{ t(`player.scenes.${id}`) }}
+                  </span>
+                </div>
+              </template>
+              <div
+                v-else-if="appearance.bigPictureSceneMode === 'single'"
+                class="scenes-gallery"
+                role="radiogroup"
+                :aria-label="t('settings.playbackAndAppearance.bigPictureSceneSingleLabel')"
+              >
+                <button
+                  v-for="id in WEB_SCENES"
+                  :key="id"
+                  type="button"
+                  class="scene-tile"
+                  :class="{ 'is-selected': appearance.bigPictureSingleScene === id }"
+                  role="radio"
+                  :aria-checked="appearance.bigPictureSingleScene === id"
+                  :data-testid="`scene-tile-${id}`"
+                  @click="appearance.selectSingleBigPictureScene(id)"
+                >
+                  <span class="scene-tile-preview" :data-scene="id" aria-hidden="true">
+                    <span class="scene-tile-check">
+                      <OIcon v-if="appearance.bigPictureSingleScene === id" name="check" :size="13" />
+                    </span>
+                  </span>
+                  <span class="scene-tile-meta">
+                    <strong>{{ t(`player.scenes.${id}`) }}</strong>
+                    <span>{{ t(`settings.playbackAndAppearance.sceneDesc.${id}`) }}</span>
+                  </span>
+                </button>
+              </div>
+              <template v-else>
+                <div class="scenes-gallery-header">
+                  <span>{{ t('settings.playbackAndAppearance.bigPictureSceneCount', { count: appearance.bigPictureScenePool.length, total: WEB_SCENES.length }) }}</span>
+                  <button
+                    type="button"
+                    class="scenes-gallery-action"
+                    data-testid="scene-pool-all"
+                    :disabled="appearance.bigPictureScenePool.length === WEB_SCENES.length"
+                    @click="appearance.selectAllBigPictureScenes()"
+                  >
+                    {{ t('settings.playbackAndAppearance.bigPictureSceneSelectAll') }}
+                  </button>
+                </div>
+                <div
+                  class="scenes-gallery"
+                  role="group"
+                  :aria-label="t('settings.playbackAndAppearance.bigPictureSceneCustomLabel')"
+                >
+                  <button
+                    v-for="id in WEB_SCENES"
+                    :key="id"
+                    type="button"
+                    class="scene-tile is-custom"
+                    :class="{ 'is-selected': appearance.bigPictureScenePool.includes(id) }"
+                    role="checkbox"
+                    :aria-checked="appearance.bigPictureScenePool.includes(id)"
+                    :data-testid="`scene-tile-${id}`"
+                    @click="appearance.toggleBigPictureSceneInPool(id)"
+                  >
+                    <span class="scene-tile-preview" :data-scene="id" aria-hidden="true">
+                      <span class="scene-tile-check">
+                        <OIcon v-if="appearance.bigPictureScenePool.includes(id)" name="check" :size="13" />
+                      </span>
+                    </span>
+                    <span class="scene-tile-meta">
+                      <strong>{{ t(`player.scenes.${id}`) }}</strong>
+                      <span>{{ t(`settings.playbackAndAppearance.sceneDesc.${id}`) }}</span>
+                    </span>
+                  </button>
+                </div>
+              </template>
+            </div>
+
+            <div class="scenes-studio-section">
+              <div class="scenes-studio-section-head">
+                <div>
+                  <h3>{{ t('player.scenesStudio.blendMode') }}</h3>
+                  <p class="muted">{{ t('player.scenesStudio.blendModeDesc') }}</p>
+                </div>
+              </div>
+              <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.blendMode')">
+                <button
+                  v-for="mode in SCENES_BLEND_MODES"
+                  :key="mode"
+                  type="button"
+                  role="radio"
+                  :class="{ 'is-active': appearance.scenesBlendMode === mode }"
+                  :aria-checked="appearance.scenesBlendMode === mode"
+                  :data-testid="`scene-blend-${mode}`"
+                  @click="appearance.scenesBlendMode = mode"
+                >
+                  {{ t(`player.scenesStudio.blendModes.${mode}`) }}
+                </button>
+              </div>
+              <template v-if="appearance.scenesBlendMode !== 'none'">
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.blendScene') }}</span>
+                  <div class="scenes-mini-chips" role="radiogroup" :aria-label="t('player.scenesStudio.blendScene')">
+                    <button
+                      v-for="id in WEB_SCENES"
+                      :key="id"
+                      type="button"
+                      role="radio"
+                      class="scenes-mini-chip"
+                      :class="{ 'is-selected': appearance.scenesBlendScene === id }"
+                      :aria-checked="appearance.scenesBlendScene === id"
+                      :data-testid="`scene-blend-target-${id}`"
+                      @click="appearance.scenesBlendScene = id"
+                    >
+                      <span class="scenes-swatch" :style="{ background: SCENE_SWATCHES[id] }" aria-hidden="true" />
+                      <span>{{ t(`player.scenes.${id}`) }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <div class="scenes-slider-row">
+                    <span class="scenes-control-label">{{ t('player.scenesStudio.blendBalance') }}</span>
+                    <span class="scenes-slider-value">{{ Math.round(appearance.scenesBlendBalance * 100) }}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    class="scenes-range"
+                    data-testid="scene-blend-balance"
+                    :aria-label="t('player.scenesStudio.blendBalance')"
+                    min="15"
+                    max="85"
+                    step="1"
+                    :value="Math.round(appearance.scenesBlendBalance * 100)"
+                    @input="appearance.scenesBlendBalance = Number(($event.target as HTMLInputElement).value) / 100"
+                  >
+                </div>
+              </template>
+            </div>
+
+            <div class="scenes-studio-section">
+              <div class="scenes-studio-section-head">
+                <div>
+                  <h3>{{ t('player.scenesStudio.colorModeTitle') }}</h3>
+                  <p class="muted">{{ t('player.scenesStudio.colorModeDesc') }}</p>
+                </div>
+              </div>
+              <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.colorMode')">
+                <button
+                  v-for="mode in SCENES_COLOR_MODES"
+                  :key="mode"
+                  type="button"
+                  role="radio"
+                  :class="{ 'is-active': appearance.scenesColorMode === mode }"
+                  :aria-checked="appearance.scenesColorMode === mode"
+                  :data-testid="`scene-color-mode-${mode}`"
+                  @click="appearance.scenesColorMode = mode"
+                >
+                  {{ t(`player.scenesStudio.colorModes.${mode}`) }}
+                </button>
+              </div>
+              <div v-if="appearance.scenesColorMode === 'preset'" class="scenes-color-presets" role="radiogroup" :aria-label="t('player.scenesStudio.colorModes.preset')">
+                <button
+                  v-for="id in SCENES_COLOR_PRESETS"
+                  :key="id"
+                  type="button"
+                  role="radio"
+                  class="scenes-color-card"
+                  :class="{ 'is-selected': appearance.scenesColorPreset === id }"
+                  :aria-checked="appearance.scenesColorPreset === id"
+                  :data-testid="`scene-color-preset-${id}`"
+                  @click="appearance.scenesColorPreset = id"
+                >
+                  <span class="scenes-color-swatches" aria-hidden="true">
+                    <span :style="{ background: SCENES_COLOR_PRESET_SWATCHES[id].primary }" />
+                    <span :style="{ background: SCENES_COLOR_PRESET_SWATCHES[id].secondary }" />
+                    <span :style="{ background: SCENES_COLOR_PRESET_SWATCHES[id].deep }" />
+                  </span>
+                  <span>{{ t(`player.scenesStudio.colorPresets.${id}`) }}</span>
+                </button>
+              </div>
+              <div v-else-if="appearance.scenesColorMode === 'custom'" class="scenes-custom-colors">
+                <label class="scenes-color-field">
+                  <span>{{ t('player.scenesStudio.customPrimary') }}</span>
+                  <input
+                    type="color"
+                    data-testid="scene-custom-primary"
+                    :aria-label="t('player.scenesStudio.customPrimary')"
+                    :value="appearance.scenesCustomPrimary"
+                    @input="appearance.scenesCustomPrimary = ($event.target as HTMLInputElement).value"
+                  >
+                  <code>{{ appearance.scenesCustomPrimary.toUpperCase() }}</code>
+                </label>
+                <label class="scenes-color-field">
+                  <span>{{ t('player.scenesStudio.customSecondary') }}</span>
+                  <input
+                    type="color"
+                    data-testid="scene-custom-secondary"
+                    :aria-label="t('player.scenesStudio.customSecondary')"
+                    :value="appearance.scenesCustomSecondary"
+                    @input="appearance.scenesCustomSecondary = ($event.target as HTMLInputElement).value"
+                  >
+                  <code>{{ appearance.scenesCustomSecondary.toUpperCase() }}</code>
+                </label>
+                <div class="scenes-harmony-row">
+                  <button
+                    v-for="harmony in SCENES_HARMONIES"
+                    :key="harmony"
+                    type="button"
+                    class="scenes-harmony-btn"
+                    :data-testid="`scene-harmony-${harmony}`"
+                    @click="appearance.applyScenesHarmony(harmony)"
+                  >
+                    {{ t(`player.scenesStudio.harmonies.${harmony}`) }}
+                  </button>
+                </div>
+              </div>
+              <div class="scenes-control-group">
+                <div class="scenes-slider-row">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.hueShift') }}</span>
+                  <span class="scenes-slider-value">{{ appearance.scenesHueShift > 0 ? `+${appearance.scenesHueShift}` : appearance.scenesHueShift }}°</span>
+                </div>
+                <input
+                  type="range"
+                  class="scenes-range"
+                  data-testid="scene-hue-shift"
+                  :aria-label="t('player.scenesStudio.hueShift')"
+                  min="-60"
+                  max="60"
+                  step="1"
+                  :value="appearance.scenesHueShift"
+                  @input="appearance.scenesHueShift = Number(($event.target as HTMLInputElement).value)"
+                >
+              </div>
+              <div class="scenes-control-grid">
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.intensity') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.intensity')">
+                    <button
+                      v-for="level in SCENES_COLOR_INTENSITIES"
+                      :key="level"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesColorIntensity === level }"
+                      :aria-checked="appearance.scenesColorIntensity === level"
+                      :data-testid="`scene-intensity-${level}`"
+                      @click="appearance.scenesColorIntensity = level"
+                    >
+                      {{ t(`player.scenesStudio.intensities.${level}`) }}
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.atmosphere') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.atmosphere')">
+                    <button
+                      v-for="atm in SCENES_ATMOSPHERES"
+                      :key="atm"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesAtmosphere === atm }"
+                      :aria-checked="appearance.scenesAtmosphere === atm"
+                      :data-testid="`scene-atmosphere-${atm}`"
+                      @click="appearance.scenesAtmosphere = atm"
+                    >
+                      {{ t(`player.scenesStudio.atmospheres.${atm}`) }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="scenes-studio-section">
+              <div class="scenes-studio-section-head">
+                <div>
+                  <h3>{{ t('player.scenesStudio.styleTitle') }}</h3>
+                  <p class="muted">{{ t('player.scenesStudio.styleDesc') }}</p>
+                </div>
+              </div>
+              <div class="scenes-control-grid">
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.layout') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.layout')">
+                    <button
+                      v-for="item in SCENES_LAYOUTS"
+                      :key="item"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesLayout === item }"
+                      :aria-checked="appearance.scenesLayout === item"
+                      :data-testid="`scene-layout-${item}`"
+                      @click="appearance.scenesLayout = item"
+                    >
+                      {{ t(`player.scenesStudio.layouts.${item}`) }}
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.typography') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.typography')">
+                    <button
+                      v-for="item in SCENES_TYPOGRAPHIES"
+                      :key="item"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesTypography === item }"
+                      :aria-checked="appearance.scenesTypography === item"
+                      :data-testid="`scene-typography-${item}`"
+                      @click="appearance.scenesTypography = item"
+                    >
+                      {{ t(`player.scenesStudio.typographies.${item}`) }}
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.motionStyle') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.motionStyle')">
+                    <button
+                      v-for="item in SCENES_MOTION_STYLES"
+                      :key="item"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesMotionStyle === item }"
+                      :aria-checked="appearance.scenesMotionStyle === item"
+                      :data-testid="`scene-motion-style-${item}`"
+                      @click="appearance.scenesMotionStyle = item"
+                    >
+                      {{ t(`player.scenesStudio.motionStyles.${item}`) }}
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.motionSpeed') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.motionSpeed')">
+                    <button
+                      v-for="item in SCENES_MOTION_SPEEDS"
+                      :key="item"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesMotionSpeed === item }"
+                      :aria-checked="appearance.scenesMotionSpeed === item"
+                      :data-testid="`scene-motion-speed-${item}`"
+                      @click="appearance.scenesMotionSpeed = item"
+                    >
+                      {{ t(`player.scenesStudio.motionSpeeds.${item}`) }}
+                    </button>
+                  </div>
+                </div>
+                <div class="scenes-control-group">
+                  <span class="scenes-control-label">{{ t('player.scenesStudio.hudStyle') }}</span>
+                  <div class="scenes-segment" role="radiogroup" :aria-label="t('player.scenesStudio.hudStyle')">
+                    <button
+                      v-for="item in SCENES_HUD_STYLES"
+                      :key="item"
+                      type="button"
+                      role="radio"
+                      :class="{ 'is-active': appearance.scenesHudStyle === item }"
+                      :aria-checked="appearance.scenesHudStyle === item"
+                      :data-testid="`scene-hud-style-${item}`"
+                      @click="appearance.scenesHudStyle = item"
+                    >
+                      {{ t(`player.scenesStudio.hudStyles.${item}`) }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <h3>{{ t('player.scenesStudio.hudInIdle') }}</h3>
+              <p>{{ t('player.scenesStudio.hudInIdleDesc') }}</p>
+            </div>
+            <label class="switch"><input v-model="appearance.scenesHudInIdle" type="checkbox" switch data-testid="scenes-hud-in-idle" :aria-label="t('player.scenesStudio.hudInIdle')"><span></span></label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <h3>{{ t('settings.playbackAndAppearance.scenesContextLine') }}</h3>
+              <p>{{ t('settings.playbackAndAppearance.scenesContextLineDesc') }}</p>
+            </div>
+            <label class="switch"><input v-model="appearance.scenesContextLine" type="checkbox" switch data-testid="scenes-context-line" :aria-label="t('settings.playbackAndAppearance.scenesContextLine')"><span></span></label>
+          </div>
+        </template>
         <div class="setting-row setting-row-choice">
           <div class="setting-choice-copy">
             <h3 id="playback-mix-layout">{{ t('settings.playbackAndAppearance.mixLayout') }}</h3>

@@ -15,7 +15,14 @@ test.beforeAll(async ({ request }) => {
   tracks = []
   for (const [i, name] of ['Escenas primera', 'Escenas siguiente'].entries()) {
     const artwork = join(directory, `cover-${i}.jpg`)
-    await sharp({ create: { width: 600, height: 600, channels: 3, background: i ? '#944e69' : '#3b7481' } }).jpeg().toFile(artwork)
+    if (i === 0) {
+      await sharp({ create: { width: 600, height: 600, channels: 3, background: '#3b7481' } }).jpeg().toFile(artwork)
+    } else {
+      const warmCover = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d9482b"/><stop offset="55%" stop-color="#e03e52"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="430" cy="180" r="170" fill="#fbbf24" fill-opacity="0.72"/></svg>',
+      )
+      await sharp(warmCover).jpeg({ quality: 92 }).toFile(artwork)
+    }
     const filename = `${name}.m4a`, path = join(directory, filename)
     // One line per second ("Verso N", with semantic icon words on lines 12-13): sections change every 8 lines (BIG_PICTURE_SCENES.sectionLines).
     const lyrics = Array.from({ length: 30 }, (_, line) => {
@@ -35,19 +42,19 @@ test.afterAll(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-async function open(page: Page, style: 'classic' | 'scenes' | null) {
+async function open(page: Page, style: 'classic' | 'scenes' | null, trackIndex = 0) {
   if (style) await page.addInitScript(value => localStorage.setItem('openfy-big-picture-style', value), style)
   await page.goto('/library')
   await expect(importButton(page)).toBeEnabled()
-  await page.evaluate(async tracks => {
+  await page.evaluate(async ({ tracks, trackIndex }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('openfy'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
     })
     const queue = tracks.map((track, i) => ({ source: 'local', trackId: track.id, queueId: `scenes-${i}` }))
     const tx = db.transaction('snapshots', 'readwrite')
-    tx.objectStore('snapshots').put({ key: 'playback', value: { version: 3, queue, originalOrder: queue.map(e => e.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false } })
+    tx.objectStore('snapshots').put({ key: 'playback', value: { version: 3, queue, originalOrder: queue.map(e => e.queueId), index: trackIndex, position: 0, volume: 0, repeat: 'off', shuffle: false } })
     await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }); db.close()
-  }, tracks)
+  }, { tracks, trackIndex })
   await page.reload()
   await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
   return page.getByRole('dialog', { name: 'Reproductor ampliado' })
@@ -63,13 +70,91 @@ async function lyricsAs(page: Page, status: LyricsResult['status']) {
 // The dock goes compact (and the seek bar inert) after 4 s of inactivity; real movement brings it back.
 let pointer = 0
 async function wake(page: Page) {
-  pointer = (pointer + 1) % 2
-  await page.mouse.move(200 + pointer * 40, 200)
-  await expect(page.getByRole('dialog', { name: 'Reproductor ampliado' })).toHaveAttribute('data-controls', 'full')
+  const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  await expect.poll(async () => {
+    pointer = (pointer + 1) % 8
+    await page.mouse.move(160 + pointer * 45, 180 + (pointer % 3) * 35)
+    return dialog.getAttribute('data-controls')
+  }, { timeout: 15000 }).toBe('full')
 }
 async function seek(page: Page, seconds: number) {
-  await wake(page)
-  await page.getByRole('slider', { name: 'Posición en reproductor ampliado' }).fill(String(seconds))
+  const slider = page.getByRole('slider', { name: 'Posición en reproductor ampliado' })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await wake(page)
+    try {
+      await expect(slider).toBeEnabled({ timeout: 3000 })
+      await slider.fill(String(seconds), { timeout: 3000 })
+      return
+    } catch (error) {
+      if (attempt === 2) throw error
+    }
+  }
+}
+async function clickHeaderButton(page: Page, name: string) {
+  const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  const button = dialog.getByRole('button', { name })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await wake(page)
+    try {
+      await button.click({ timeout: 4000 })
+      return button
+    } catch (error) {
+      if (attempt === 2) throw error
+    }
+  }
+  return button
+}
+async function openPicker(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  const menu = dialog.getByRole('menu', { name: 'Elegir escena' })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await wake(page)
+    try {
+      await dialog.getByRole('button', { name: 'Elegir escena' }).click({ timeout: 4000 })
+      await expect(menu).toBeVisible({ timeout: 4000 })
+      return menu
+    } catch (error) {
+      if (attempt === 2) throw error
+    }
+  }
+  return menu
+}
+
+async function assertScenesClearance(dialog: ReturnType<Page['getByRole']>, options: { checkSeek?: boolean; turned?: boolean } = {}) {
+  const { checkSeek = true, turned = false } = options
+  await expect(dialog.locator('.immersive-info-slot')).toHaveCount(0)
+  await expect(dialog.locator('.scenes-eq')).toHaveCount(0)
+  const track = dialog.locator('.scenes-header-track')
+  await expect(track).toBeVisible()
+  const trackBox = (await track.boundingBox())!
+  const obstacleRects = await dialog.locator('.scenes-word, .scenes-context').evaluateAll(elements =>
+    elements.filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
+      .map(el => el.getBoundingClientRect())
+      .filter(rect => rect.width > 0 && rect.height > 0)
+      .map(rect => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom })))
+  expect(obstacleRects.length).toBeGreaterThan(0)
+  if (turned) {
+    // The turned stage rotates +90deg clockwise: stage "+y" points along viewport "-x" (header right, seek left), "+x" points along "+y".
+    const wordsRight = Math.max(...obstacleRects.map(rect => rect.right))
+    const wordsLeft = Math.min(...obstacleRects.map(rect => rect.left))
+    expect(trackBox.x).toBeGreaterThanOrEqual(wordsRight - 1)
+    if (checkSeek) {
+      const toolsBox = (await dialog.locator('.immersive-header-tools').boundingBox())!
+      expect(trackBox.y + trackBox.height).toBeLessThanOrEqual(toolsBox.y + 1)
+      const seekBox = (await dialog.locator('.immersive-seek').boundingBox())!
+      expect(seekBox.x + seekBox.width).toBeLessThanOrEqual(wordsLeft + 1)
+    }
+  } else {
+    const wordsTop = Math.min(...obstacleRects.map(rect => rect.top))
+    const wordsBottom = Math.max(...obstacleRects.map(rect => rect.bottom))
+    expect(wordsTop).toBeGreaterThanOrEqual(trackBox.y + trackBox.height - 1)
+    if (checkSeek) {
+      const toolsBox = (await dialog.locator('.immersive-header-tools').boundingBox())!
+      expect(trackBox.x + trackBox.width).toBeLessThanOrEqual(toolsBox.x + 1)
+      const seekBox = (await dialog.locator('.immersive-seek').boundingBox())!
+      expect(seekBox.y).toBeGreaterThanOrEqual(wordsBottom - 1)
+    }
+  }
 }
 
 /** Installed iPhone PWA (display-mode standalone, no fullscreen, orientation lock refused), as in big-picture.spec.ts. */
@@ -92,6 +177,7 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
 
   for (const turned of [false, true]) {
     test(`sings the stack inside the stage ${turned ? 'turned in portrait' : 'in landscape'}`, async ({ page }) => {
+      test.slow()
       await installPhonePwa(page)
       const dialog = await open(page, 'scenes')
       if (turned) {
@@ -106,13 +192,26 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
       const current = dialog.locator('.scenes-word.is-current')
       await expect(current).toHaveAttribute('data-line', '0')
       await expect(current).toContainText('Verso')
+      await page.mouse.move(180, 140)
+      if ((await dialog.getAttribute('data-controls')) !== 'full') await page.touchscreen.tap(180, 140)
+      await expect(dialog).toHaveAttribute('data-controls', 'full')
       const viewport = page.viewportSize()!, box = (await current.boundingBox())!
       expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + .5); expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + .5)
       // The stage's short side is the viewport height in landscape and its width when turned (the stage rotates 90°).
       const stageShort = Math.min(viewport.width, viewport.height), wordShort = turned ? box.width : box.height
       expect(wordShort / stageShort).toBeGreaterThan(.15)
+      await assertScenesClearance(dialog, { checkSeek: true, turned })
+      const track = dialog.locator('.scenes-header-track')
+      const miniBox = (await track.locator('.scenes-mini-cover').boundingBox())!
+      expect(Math.abs(miniBox.width - miniBox.height)).toBeLessThanOrEqual(1)
+      await expect(track.locator('h1')).toHaveText(tracks[0]!.title)
+      await expect(track.locator('.scenes-header-progress')).toBeVisible()
+      await page.mouse.move(215, 165)
+      if ((await dialog.getAttribute('data-controls')) !== 'full') await page.touchscreen.tap(180, 140)
+      await expect(dialog).toHaveAttribute('data-controls', 'full')
       await expect(dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })).toHaveAttribute('aria-pressed', 'true')
+      await page.waitForTimeout(350)
       await page.screenshot({ path: `output/big-picture-scenes/web-phone-${turned ? 'turned' : 'landscape'}.png` })
     })
   }
@@ -126,10 +225,92 @@ test.describe('Big Picture «Escenas»', () => {
     await page.goto('/settings/playback')
     const group = page.getByRole('radiogroup', { name: 'Estilo de Big Picture' })
     await expect(group.locator('[data-value="classic"]')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('big-picture-scene-mode')).toHaveCount(0)
+    await expect(page.getByTestId('scenes-context-line')).toHaveCount(0)
     await group.locator('[data-value="scenes"]').click()
+    await expect(page.getByTestId('scene-mode-auto')).toHaveAttribute('aria-checked', 'true')
+    const contextToggle = page.getByTestId('scenes-context-line')
+    await expect(contextToggle).toBeChecked()
+    await page.getByTestId('scene-mode-single').click()
+    await page.getByTestId('scene-tile-prism').click()
+    await page.locator('label.switch', { has: contextToggle }).click()
+    await expect(contextToggle).not.toBeChecked()
     await page.reload()
     await expect(page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-prism')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scenes-context-line')).not.toBeChecked()
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-style'))).toBe('scenes')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('single')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('prism')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('off')
+  })
+
+  test('supports single-scene lock and custom multi-scene selection in settings', async ({ page }) => {
+    test.slow()
+    await page.goto('/settings/playback')
+    await page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]').click()
+    await page.getByTestId('scene-mode-single').click()
+    await page.getByTestId('scene-tile-horizon').click()
+    await expect(page.getByTestId('scene-tile-horizon')).toHaveAttribute('aria-checked', 'true')
+    await page.reload()
+    await expect(page.getByTestId('scene-mode-single')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-horizon')).toHaveAttribute('aria-checked', 'true')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('single')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('horizon')
+
+    // Single scene stays locked across sections in Big Picture.
+    const dialog = await open(page, null)
+    const scenes = dialog.locator('.scenes')
+    await seek(page, 2.5)
+    await expect(scenes).toHaveAttribute('data-section', '0')
+    await expect(scenes).toHaveAttribute('data-scene', 'horizon')
+    await seek(page, 9.5)
+    await expect(scenes).toHaveAttribute('data-section', '1')
+    await expect(scenes).toHaveAttribute('data-scene', 'horizon')
+
+    // Switch to custom multi-scene selection and keep only orbit + velvet.
+    await page.goto('/settings/playback')
+    await page.getByTestId('scene-mode-custom').click()
+    await expect(page.getByTestId('scene-pool-all')).toBeDisabled()
+    for (const id of ['aurora', 'relief', 'contours', 'nebula', 'prism', 'horizon', 'caustics']) {
+      await page.getByTestId(`scene-tile-${id}`).click()
+    }
+    await expect(page.getByTestId('scene-tile-orbit')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-velvet')).toHaveAttribute('aria-checked', 'true')
+
+    // Cannot uncheck the last remaining scene.
+    await page.getByTestId('scene-tile-orbit').click()
+    await expect(page.getByTestId('scene-tile-orbit')).toHaveAttribute('aria-checked', 'false')
+    await page.getByTestId('scene-tile-velvet').click()
+    await expect(page.getByTestId('scene-tile-velvet')).toHaveAttribute('aria-checked', 'true')
+
+    // Re-enable orbit so custom pool has { orbit, velvet } and persists across reload.
+    await page.getByTestId('scene-tile-orbit').click()
+    await expect(page.getByTestId('scene-pool-all')).toBeEnabled()
+    await page.reload()
+    await expect(page.getByTestId('scene-mode-custom')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-orbit')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-velvet')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scene-tile-aurora')).toHaveAttribute('aria-checked', 'false')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('openfy-big-picture-scene-pool') || '[]'))).toEqual(['orbit', 'velvet'])
+
+    await page.locator('.scenes-gallery').scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-settings-scenes.png' })
+
+    // Big Picture rotates strictly within { orbit, velvet } across sections.
+    const customDialog = await open(page, null)
+    const customScenes = customDialog.locator('.scenes')
+    await seek(page, 2.5)
+    await expect(customScenes).toHaveAttribute('data-section', '0')
+    const sectionZero = await customScenes.getAttribute('data-scene')
+    expect(['orbit', 'velvet']).toContain(sectionZero)
+    await seek(page, 9.5)
+    await expect(customScenes).toHaveAttribute('data-section', '1')
+    const sectionOne = await customScenes.getAttribute('data-scene')
+    expect(['orbit', 'velvet']).toContain(sectionOne)
+    expect(sectionOne).not.toBe(sectionZero)
   })
 
   test('keeps the classic layout by default and for unknown stored values', async ({ page }) => {
@@ -148,18 +329,16 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(dialog.locator('.immersive-content')).toHaveClass(/is-scenes-lyrics/)
     await expect(dialog.locator('.immersive-artwork')).toBeHidden()
     await expect(dialog.getByRole('region', { name: 'Letras' })).toHaveCount(0)
-    // The song stays as a compact line with its favourite over the dock (Puerta 2), clear of the stack.
-    await expect(dialog.locator('.immersive-info h1')).toHaveText(tracks[0]!.title)
-    await expect(dialog.getByRole('button', { name: 'Añadir a favoritas' }).or(dialog.getByRole('button', { name: 'Quitar de favoritas' }))).toBeVisible()
-    // Measured with the full dock (idle lowers the stack's limit, so a slow run that went idle measured another state),
-    // against the words actually drawn rather than the stack's container box.
+    // The song stays in the centered header capsule with its favourite, clear of the kinetic stack and dock.
+    await expect(dialog.locator('.immersive-info-slot')).toHaveCount(0)
+    await expect(dialog.locator('.scenes-eq')).toHaveCount(0)
+    await expect(dialog.locator('.scenes-header-track h1')).toHaveText(tracks[0]!.title)
+    await expect(dialog.locator('.scenes-header-track').getByRole('button', { name: 'Añadir a favoritas' }).or(dialog.locator('.scenes-header-track').getByRole('button', { name: 'Quitar de favoritas' }))).toBeVisible()
+    // Measured with the full dock against the words actually drawn rather than the stack's container box.
     await wake(page)
     await seek(page, 10.05)
     await expect(dialog.locator('.scenes-word.is-current')).toHaveAttribute('data-line', '10')
-    const line = (await dialog.locator('.immersive-info-slot').boundingBox())!
-    const wordsBottom = Math.max(...(await dialog.locator('.scenes-word').evaluateAll(words =>
-      words.map(word => word.getBoundingClientRect().bottom))))
-    expect(line.y).toBeGreaterThanOrEqual(wordsBottom - 1)
+    await assertScenesClearance(dialog, { checkSeek: true })
     // The dock stays.
     await wake(page)
     await expect(dialog.getByRole('slider', { name: 'Posición en reproductor ampliado' })).toBeVisible()
@@ -221,11 +400,11 @@ test.describe('Big Picture «Escenas»', () => {
     await wake(page)
     const toggle = dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-    await toggle.click()
+    await clickHeaderButton(page, 'Cambiar estilo de Big Picture')
     await expect(dialog.locator('.scenes')).toHaveCount(0)
     await expect(dialog.getByRole('region', { name: 'Letras' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-style'))).toBe('classic')
-    await toggle.click()
+    await clickHeaderButton(page, 'Cambiar estilo de Big Picture')
     await expect(dialog.locator('.scenes')).toBeVisible()
     await expect(dialog.locator('.immersive-artwork')).toBeHidden()
   })
@@ -235,12 +414,158 @@ test.describe('Big Picture «Escenas»', () => {
     const dialog = await open(page, 'scenes')
     await expect(dialog.locator('.scenes')).toBeVisible()
     await expect(dialog.locator('.scenes-word')).toHaveCount(0)
+    await expect(dialog.locator('.scenes-header-track')).toHaveCount(0)
+    await expect(dialog.locator('.scenes-mini-cover')).toHaveCount(0)
     const content = dialog.locator('.immersive-content')
     await expect(content).toHaveAttribute('data-layout', 'cover')
     await expect(content).toHaveClass(/is-docked/)
+    await expect(content).toHaveClass(/is-scenes-stage/)
     await expect(content).not.toHaveClass(/is-scenes-lyrics/)
     await expect(dialog.locator('.immersive-artwork')).toBeVisible()
     await expect(dialog.locator('.immersive-info h1')).toHaveText(tracks[0]!.title)
+    await wake(page)
+    await page.waitForTimeout(600)
+    const stagePill = await dialog.locator('.is-scenes-stage').evaluate(content => ({
+      infoBg: getComputedStyle(content.querySelector('.immersive-info')!).backgroundColor,
+      slotBg: getComputedStyle(content.querySelector('.immersive-info-slot')!).backgroundColor,
+    }))
+    expect(stagePill.infoBg).not.toBe('rgba(0, 0, 0, 0)')
+    expect(stagePill.infoBg).not.toBe('transparent')
+    expect(stagePill.slotBg).toBe('rgba(0, 0, 0, 0)')
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-no-lyrics.png' })
+  })
+
+  test('shows the floating HUD mini cover and toggles the context line', async ({ page }) => {
+    const dialog = await open(page, 'scenes')
+    await wake(page)
+    await seek(page, 12.45)
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+    await expect(dialog.locator('.immersive-artwork')).toBeHidden()
+    await expect(dialog.locator('.immersive-info-slot')).toHaveCount(0)
+    await expect(dialog.locator('.scenes-eq')).toHaveCount(0)
+    const headerTrack = dialog.locator('.scenes-header-track')
+    await expect(headerTrack).toBeVisible()
+    const headerBox = (await dialog.locator('.immersive-content > header').boundingBox())!
+    const trackBox = (await headerTrack.boundingBox())!
+    expect(Math.abs((trackBox.x + trackBox.width / 2) - (headerBox.x + headerBox.width / 2))).toBeLessThanOrEqual(8)
+    const miniCover = headerTrack.locator('.scenes-mini-cover')
+    await expect(miniCover).toBeVisible()
+    const miniBox = (await miniCover.boundingBox())!
+    expect(Math.abs(miniBox.width - miniBox.height)).toBeLessThanOrEqual(1)
+    expect(miniBox.width).toBeGreaterThanOrEqual(32)
+    expect(miniBox.width).toBeLessThanOrEqual(48)
+    await expect(headerTrack.locator('h1')).toHaveText(tracks[0]!.title)
+    await expect(headerTrack.locator('.scenes-header-heart')).toBeVisible()
+    await expect(headerTrack.locator('.scenes-header-progress')).toBeVisible()
+    const context = dialog.locator('.scenes-context')
+    await expect(context).toBeVisible()
+    await expect(context).toContainText('missing my stars and corazón')
+    await expect(context.locator('.is-active-token')).toHaveText('stars')
+
+    await assertScenesClearance(dialog, { checkSeek: true })
+
+    const menu = await openPicker(page)
+    const toggle = menu.getByRole('menuitemcheckbox', { name: 'Verso de contexto' })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await expect(context).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('off')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await expect(context).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('on')
+  })
+
+  test('picks scenes from the header popover, persists selection, and closes on Escape', async ({ page }) => {
+    test.slow()
+    const dialog = await open(page, 'scenes')
+    const scenes = dialog.locator('.scenes')
+    const choices: Array<{ id: 'aurora' | 'relief' | 'contours' | 'nebula' | 'prism' | 'horizon' | 'caustics' | 'orbit' | 'velvet'; label: string }> = [
+      { id: 'aurora', label: 'Aurora' },
+      { id: 'relief', label: 'Relieve' },
+      { id: 'contours', label: 'Contornos' },
+      { id: 'nebula', label: 'Nebulosa' },
+      { id: 'prism', label: 'Prisma' },
+      { id: 'horizon', label: 'Horizonte' },
+      { id: 'caustics', label: 'Cáusticas' },
+      { id: 'orbit', label: 'Órbita' },
+      { id: 'velvet', label: 'Terciopelo' },
+    ]
+    await seek(page, 12.45)
+    for (const choice of choices) {
+      const menu = await openPicker(page)
+      await menu.getByRole('menuitemradio', { name: choice.label }).click()
+      await expect(menu).toHaveCount(0)
+      await expect(scenes).toHaveAttribute('data-scene', choice.id)
+      expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('single')
+      expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe(choice.id)
+      await page.waitForTimeout(950)
+      await page.screenshot({ path: `output/big-picture-scenes/web-scenes-${choice.id}.png` })
+    }
+
+    // Reloading keeps the last chosen scene (velvet).
+    await page.reload()
+    await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
+    await expect(dialog).toBeVisible()
+    await expect(scenes).toHaveAttribute('data-scene', 'velvet')
+
+    // Choosing nebula also persists.
+    const nebulaMenu = await openPicker(page)
+    await nebulaMenu.getByRole('menuitemradio', { name: 'Nebulosa' }).click()
+    await expect(scenes).toHaveAttribute('data-scene', 'nebula')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('nebula')
+
+    // Escape closes the scene menu without closing Big Picture.
+    const escapeMenu = await openPicker(page)
+    await page.keyboard.press('Escape')
+    await expect(escapeMenu).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(scenes).toBeVisible()
+
+    // Switching back to Automático restores auto mode.
+    const autoMenu = await openPicker(page)
+    await autoMenu.getByRole('menuitemradio', { name: 'Automático (todas)' }).click()
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene-mode'))).toBe('auto')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-big-picture-scene'))).toBe('auto')
+  })
+
+  test('adapts scene lighting vividly to a warm vibrant album cover', async ({ page }) => {
+    test.slow()
+    const dialog = await open(page, 'scenes', 1)
+    const scenes = dialog.locator('.scenes')
+    await expect(scenes).toBeVisible()
+    await seek(page, 12.45)
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+    const menu = await openPicker(page)
+    await menu.getByRole('menuitemradio', { name: 'Horizonte' }).click()
+    await expect(scenes).toHaveAttribute('data-scene', 'horizon')
+    await page.waitForTimeout(950)
+    const primaryChannels = await scenes.evaluate(el => {
+      const value = getComputedStyle(el).getPropertyValue('--scenes-primary').trim()
+      return (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number)
+    })
+    expect(primaryChannels.length).toBe(3)
+    expect(primaryChannels[0]!).toBeGreaterThan(primaryChannels[2]! + 40)
+    await wake(page)
+    await assertScenesClearance(dialog, { checkSeek: true })
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-vibrant-cover.png' })
+  })
+
+  test('renders the compact idle HUD clear of the kinetic stack', async ({ page }) => {
+    const dialog = await open(page, 'scenes')
+    await seek(page, 12.45)
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+    await expect(dialog).toHaveAttribute('data-controls', 'compact', { timeout: 8000 })
+    await page.waitForTimeout(400)
+    await expect(dialog.locator('.immersive-info-slot')).toHaveCount(0)
+    const headerTrack = dialog.locator('.scenes-header-track')
+    await expect(headerTrack).toBeVisible()
+    await expect(headerTrack.locator('.scenes-mini-cover')).toBeVisible()
+    const idleOpacity = await headerTrack.evaluate(el => Number(getComputedStyle(el).opacity))
+    expect(idleOpacity).toBeGreaterThan(0.95)
+    await assertScenesClearance(dialog, { checkSeek: false })
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-idle.png' })
   })
 
   test('swaps words without movement under reduced motion', async ({ page }) => {
@@ -262,6 +587,237 @@ test.describe('Big Picture «Escenas»', () => {
     const box = (await current.boundingBox())!
     // The word dominates the stage like the reference (~20 % of the height).
     expect(box.height / 750).toBeGreaterThan(.15)
+  })
+
+  test('applies Studio Presets in settings with live preview and persists across reload', async ({ page }) => {
+    test.slow()
+    await page.goto('/settings/playback')
+    await page.getByRole('radiogroup', { name: 'Estilo de Big Picture' }).locator('[data-value="scenes"]').click()
+    const preview = page.getByTestId('scenes-studio-preview')
+    await expect(preview).toBeVisible()
+
+    await page.getByTestId('studio-preset-cosmic-eclipse').click()
+    await expect(preview).toHaveAttribute('data-scene', 'horizon')
+    await expect(preview).toHaveAttribute('data-blend-mode', 'screen')
+    await expect(preview).toHaveAttribute('data-blend-scene', 'orbit')
+    await expect(preview).toHaveAttribute('data-layout', 'poster')
+    await expect(preview).toHaveAttribute('data-typography', 'condensed')
+    await expect(preview).toHaveAttribute('data-motion-style', 'elastic')
+
+    await preview.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-settings-scenes-studio.png' })
+
+    const dialog = await open(page, null)
+    const scenes = dialog.locator('.scenes')
+    await seek(page, 12.45)
+    await expect(scenes).toHaveAttribute('data-scene', 'horizon')
+    await expect(scenes).toHaveAttribute('data-blend-mode', 'screen')
+    await expect(scenes).toHaveAttribute('data-blend-scene', 'orbit')
+    await expect(scenes).toHaveAttribute('data-layout', 'poster')
+    await expect(scenes).toHaveAttribute('data-typography', 'condensed')
+    await expect(scenes).toHaveAttribute('data-motion-style', 'elastic')
+    await expect(scenes).toHaveAttribute('data-color-mode', 'preset')
+    await page.waitForTimeout(950)
+    await wake(page)
+    await assertScenesClearance(dialog, { checkSeek: true })
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-combo-eclipse.png' })
+
+    // Reloading persists the full Studio Preset state cleanly.
+    await page.reload()
+    await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
+    await expect(dialog).toBeVisible()
+    await expect(scenes).toHaveAttribute('data-scene', 'horizon')
+    await expect(scenes).toHaveAttribute('data-blend-mode', 'screen')
+    await expect(scenes).toHaveAttribute('data-blend-scene', 'orbit')
+    await expect(scenes).toHaveAttribute('data-layout', 'poster')
+    await expect(scenes).toHaveAttribute('data-typography', 'condensed')
+    await expect(scenes).toHaveAttribute('data-motion-style', 'elastic')
+  })
+
+  test('controls blend, color, layout, typography, and custom harmony from the live Director popover', async ({ page }) => {
+    test.slow()
+    const dialog = await open(page, 'scenes')
+    const scenes = dialog.locator('.scenes')
+    await seek(page, 12.45)
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+
+    // Apply Liquid Neon preset live from the Director popover and capture Color tab.
+    let menu = await openPicker(page)
+    await menu.getByTestId('popover-preset-liquid-neon').click()
+    await expect(scenes).toHaveAttribute('data-scene', 'prism')
+    await expect(scenes).toHaveAttribute('data-blend-mode', 'screen')
+    await expect(scenes).toHaveAttribute('data-blend-scene', 'nebula')
+    await expect(scenes).toHaveAttribute('data-layout', 'center')
+    await expect(scenes).toHaveAttribute('data-typography', 'mono')
+    await expect(scenes).toHaveAttribute('data-motion-style', 'kinetic')
+    await menu.getByTestId('studio-tab-color').click()
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-studio-popover.png' })
+
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-combo-neon.png' })
+
+    // Switch to Cinema + Serif + Duet (velvet + contours) + Crimson Velvet and verify zero overlaps.
+    menu = await openPicker(page)
+    await menu.getByRole('menuitemradio', { name: 'Terciopelo' }).click()
+    await expect(menu).toHaveCount(0)
+    menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-blend').click()
+    await menu.getByTestId('popover-blend-duet').click()
+    await menu.getByTestId('popover-blend-target-contours').click()
+    await menu.getByTestId('studio-tab-color').click()
+    await menu.getByTestId('popover-color-mode-preset').click()
+    await menu.getByTestId('popover-color-preset-crimson-velvet').click()
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-layout-cinema').click()
+    await menu.getByTestId('popover-typography-serif').click()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    await expect(scenes).toHaveAttribute('data-scene', 'velvet')
+    await expect(scenes).toHaveAttribute('data-blend-mode', 'duet')
+    await expect(scenes).toHaveAttribute('data-blend-scene', 'contours')
+    await expect(scenes).toHaveAttribute('data-layout', 'cinema')
+    await expect(scenes).toHaveAttribute('data-typography', 'serif')
+    await page.waitForTimeout(950)
+    await wake(page)
+    await assertScenesClearance(dialog, { checkSeek: true })
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-layout-cinema-serif.png' })
+
+    // Switch to custom color + triadic harmony + hue shift + poster layout and verify WCAG contrast >= 7.0.
+    menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-color').click()
+    await menu.getByTestId('popover-color-mode-custom').click()
+    await menu.getByTestId('popover-custom-primary').fill('#ff2e93')
+    await menu.getByTestId('popover-harmony-triadic').click()
+    await menu.getByTestId('popover-hue-shift').fill('24')
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-layout-poster').click()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    await expect(scenes).toHaveAttribute('data-color-mode', 'custom')
+    await expect(scenes).toHaveAttribute('data-layout', 'poster')
+    await page.waitForTimeout(950)
+    const contrast = await scenes.evaluate(el => {
+      const parse = (prop: string) => (getComputedStyle(el).getPropertyValue(prop).match(/[\d.]+/g) || []).slice(0, 3).map(v => Number(v) / 255)
+      const lum = (rgb: number[]) => {
+        const lin = rgb.map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!
+      }
+      const l1 = lum(parse('--scenes-accent')), l2 = lum(parse('--scenes-deep'))
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+    })
+    expect(contrast).toBeGreaterThanOrEqual(7.0)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-custom-color.png' })
+  })
+
+  test('keeps words strictly opacity-only under reduced motion even with elastic or kinetic motion styles', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => localStorage.setItem('openfy-scenes-motion-style', 'kinetic'))
+    const dialog = await open(page, 'scenes')
+    const scenes = dialog.locator('.scenes')
+    await expect(scenes).toHaveAttribute('data-reduced-motion', 'true')
+    await expect(scenes).toHaveAttribute('data-motion-style', 'kinetic')
+    await seek(page, 4.05)
+    await expect(dialog.locator('.scenes-word.is-current')).toHaveAttribute('data-line', '4')
+    const kineticMoving = await dialog.locator('.scenes-word').evaluateAll(words => words.some(word =>
+      word.getAnimations().some(animation => JSON.stringify((animation.effect as KeyframeEffect | null)?.getKeyframes() ?? []).match(/transform|translate|scale|filter/))))
+    expect(kineticMoving).toBe(false)
+
+    const menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-motion-style-elastic').click()
+    await page.keyboard.press('Escape')
+    await expect(scenes).toHaveAttribute('data-motion-style', 'elastic')
+    await seek(page, 6.05)
+    await expect(dialog.locator('.scenes-word.is-current')).toHaveAttribute('data-line', '6')
+    const elasticMoving = await dialog.locator('.scenes-word').evaluateAll(words => words.some(word =>
+      word.getAnimations().some(animation => JSON.stringify((animation.effect as KeyframeEffect | null)?.getKeyframes() ?? []).match(/transform|translate|scale|filter/))))
+    expect(elasticMoving).toBe(false)
+  })
+
+  test('configures header now-playing styles, scrubs via top progress bar, and toggles idle visibility', async ({ page }) => {
+    test.slow()
+    const dialog = await open(page, 'scenes')
+    const track = dialog.locator('.scenes-header-track')
+    const content = dialog.locator('.immersive-content')
+    await seek(page, 12.45)
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+    await expect(track).toHaveAttribute('data-hud-style', 'glass')
+    await expect(content).toHaveAttribute('data-hud-style', 'glass')
+
+    // Scrub directly via the integrated top progress bar.
+    await wake(page)
+    await track.locator('.scenes-header-progress-input').fill('13.45')
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('fuego')
+    await track.locator('.scenes-header-progress-input').fill('12.45')
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
+
+    // Switch to Floating (containerless) style from the Director popover.
+    let menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-hud-style-floating').click()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(track).toHaveAttribute('data-hud-style', 'floating')
+    expect(await track.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    await wake(page)
+    await assertScenesClearance(dialog, { checkSeek: true })
+    await page.waitForTimeout(350)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-hud-floating.png' })
+
+    // Switch to Minimal (compact single-line pill) style.
+    menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-hud-style-minimal').click()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(track).toHaveAttribute('data-hud-style', 'minimal')
+    const minimalBox = (await track.boundingBox())!
+    expect(minimalBox.height).toBeLessThanOrEqual(52)
+    await wake(page)
+    await assertScenesClearance(dialog, { checkSeek: true })
+    await page.waitForTimeout(350)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-hud-minimal.png' })
+
+    // Toggle "Visible en reposo" OFF and confirm the top capsule hides when idle.
+    menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-style').click()
+    const idleToggle = menu.getByTestId('popover-hud-idle')
+    await expect(idleToggle).toHaveAttribute('aria-checked', 'true')
+    await idleToggle.click()
+    await expect(idleToggle).toHaveAttribute('aria-checked', 'false')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-idle'))).toBe('off')
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await wake(page)
+    await expect(dialog).toHaveAttribute('data-controls', 'compact', { timeout: 8000 })
+    await page.waitForTimeout(450)
+    const hiddenInIdle = await track.evaluate(el => {
+      const style = getComputedStyle(el)
+      return style.visibility === 'hidden' || Number(style.opacity) < 0.05
+    })
+    expect(hiddenInIdle).toBe(true)
+
+    // Verify Settings UI reflects and persists HUD style + idle visibility across reload.
+    await page.goto('/settings/playback')
+    await expect(page.getByTestId('scene-hud-style-minimal')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scenes-hud-in-idle')).not.toBeChecked()
+    await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'minimal')
+
+    await page.getByTestId('scene-hud-style-floating').click()
+    await page.locator('label.switch', { has: page.getByTestId('scenes-hud-in-idle') }).click()
+    await page.reload()
+    await expect(page.getByTestId('scene-hud-style-floating')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('scenes-hud-in-idle')).toBeChecked()
+    await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'floating')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-style'))).toBe('floating')
+    expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-idle'))).toBe('on')
   })
 })
 
