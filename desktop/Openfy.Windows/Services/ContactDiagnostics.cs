@@ -16,7 +16,7 @@ internal static class ContactDiagnostics
     public static List<(string, string)> Technical(bool bug, string displaySize)
     {
         var release = ReleaseInfo.Current;
-        var lines = new List<(string, string)> { (Tech("app"), $"{release.Version} ({release.Build})"), (Tech("platform"), "Windows") };
+        var lines = new List<(string, string)> { (Tech("app"), $"{I18n.ReleaseLabel(release.Version)} ({release.Build})"), (Tech("platform"), "Windows") };
         if (!bug) return lines;
         void Add(string key, Func<string?> read)
         {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const releaseLabel = useReleaseLabel()
 import {
   CONTACT_ADDRESS, CONTACT_AREAS, CONTACT_FREQUENCIES, contactMailto, contactMessage, contactReport, contactSubject, recentErrors, redactReport, tailLog,
   type ContactArea, type ContactKind, type ContactLine,
@@ -37,13 +38,13 @@ const fileName = `openfy-reporte-${stamp}.txt`
 /** One object feeds the preview, the file and the email, so what is shown is what is sent. */
 const prepared = computed(() => {
   const platform = standalone.value ? 'PWA' : 'Web'
-  const subject = contactSubject(props.kind, area.value, platform, release.version, String(release.build))
+  const subject = contactSubject(props.kind, area.value, platform, releaseLabel(), String(release.build))
   const message = contactMessage(bug.value
     ? [[t('settings.contact.what'), main.value], [t('settings.contact.steps'), detail.value],
         [t('settings.contact.frequency'), frequency.value && t(`settings.contact.frequencies.${frequency.value}`)]]
     : [[t('settings.contact.idea'), main.value], [t('settings.contact.purpose'), detail.value]])
   const tech = (key: string, value: string): ContactLine => [t(`settings.contact.tech.${key}`), value]
-  const technical = [tech('app', `${release.version} (${release.build})`), tech('platform', platform)]
+  const technical = [tech('app', `${releaseLabel()} (${release.build})`), tech('platform', platform)]
   if (bug.value) technical.push(
     tech('browser', navigator.userAgent),
     tech('screen', `${innerWidth} × ${innerHeight} @${devicePixelRatio}`),

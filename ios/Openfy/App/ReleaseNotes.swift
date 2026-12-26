@@ -39,6 +39,12 @@ enum ReleaseNotes {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    static func displayVersion(_ version: String, locale: Locale) -> String {
+        guard version == currentVersion, UpdateChannel.current.channel == .beta else { return version }
+        let beta = String(localized: "release.beta", defaultValue: "beta", locale: locale)
+        return version + " " + beta
+    }
+
     static func parse(_ value: String?) -> [Int]? {
         guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines),
               text.range(of: #"^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$"#, options: .regularExpression) != nil else { return nil }
@@ -85,6 +91,7 @@ enum ReleaseNotes {
 /// Release entries as cards, shared by the update sheet and Ajustes → Novedades.
 struct ReleaseNotesList: View {
     let releases: [ReleaseNote]
+    @Environment(\.locale) private var locale
     @Environment(\.openfyColors) private var colors
 
     var body: some View {
@@ -92,7 +99,7 @@ struct ReleaseNotesList: View {
             ForEach(releases) { release in
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(verbatim: "Openfy \(release.version)")
+                        Text(verbatim: "Openfy \(ReleaseNotes.displayVersion(release.version, locale: locale))")
                             .openfyFont(.titleMedium)
                             .foregroundStyle(colors.text)
                             .accessibilityAddTraits(.isHeader)

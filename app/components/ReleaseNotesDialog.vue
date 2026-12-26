@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const releaseLabel = useReleaseLabel()
 const { t, locale } = useI18n()
 const notes = useReleaseNotesStore()
 const format = computed(() => new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))
@@ -13,7 +14,7 @@ function date(value: string) {
     <p v-if="notes.since" class="muted">{{ t('releaseNotes.sinceVersion', { version: notes.since }) }}</p>
     <div class="release-notes-body">
       <section v-for="release in notes.shown" :key="release.version" class="release-notes-section">
-        <h3>{{ t('releaseNotes.versionHeading', { version: release.version }) }} <span>· {{ date(release.date) }}</span></h3>
+        <h3>{{ t('releaseNotes.versionHeading', { version: releaseLabel(release.version) }) }} <span>· {{ date(release.date) }}</span></h3>
         <p v-if="release.summary">{{ release.summary }}</p>
         <ul>
           <li v-for="(item, index) in release.items" :key="index"><span class="release-tag" :data-type="item.type">{{ t(`releaseNotes.labels.${item.type}`) }}</span><span>{{ item.text }}</span></li>

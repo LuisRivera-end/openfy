@@ -59,8 +59,9 @@ class GitHubUpdates(private val app: OpenfyApplication) {
             val certificate=installedCertificate()
             val releases=Json.parseToJsonElement(bytes("https://api.github.com/repos/${AndroidRelease.REPOSITORY}/releases?per_page=30",2*1024*1024).decodeToString()).jsonArray
             val options=mutableListOf<Pair<AndroidRelease,String>>()
+            val installed = UpdateChannel.Installed(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.OPENFY_CHANNEL)
             for(release in releases.map { it.jsonObject }) {
-                if(release["draft"]?.jsonPrimitive?.boolean!=false || release["prerelease"]?.jsonPrimitive?.boolean!=false) continue
+                val tag = UpdateChannel.offeredTag(installed, release) ?: continue
                 val assets=release["assets"]?.jsonArray?.map { it.jsonObject } ?: continue
                 val descriptor=assets.find { it["name"]?.jsonPrimitive?.content==AndroidRelease.DESCRIPTOR } ?: continue
                 val descriptorUrl=descriptor["browser_download_url"]?.jsonPrimitive?.content ?: continue
@@ -71,13 +72,17 @@ class GitHubUpdates(private val app: OpenfyApplication) {
                     if(!matchesDigest(descriptor,AndroidRelease.hex(MessageDigest.getInstance("SHA-256").digest(raw)))) continue
                     json.decodeFromString<AndroidRelease>(raw.decodeToString().removePrefix("\uFEFF")).also { it.validate() }
                 } catch(error: CancellationException) { throw error } catch(_: Exception) { continue }
+                if (tag != "v${candidate.version}-build.${candidate.build}") continue
                 if(!candidate.compatible(BuildConfig.VERSION_CODE.toLong(),Build.VERSION.SDK_INT,Build.SUPPORTED_ABIS.toList(),certificate)) continue
                 val apk=assets.find { it["name"]?.jsonPrimitive?.content==candidate.file } ?: continue
                 val url=apk["browser_download_url"]?.jsonPrimitive?.content ?: continue
                 if(apk["size"]?.jsonPrimitive?.long!=candidate.bytes || !matchesDigest(apk,candidate.sha256) || !AndroidRelease.officialAsset(url,candidate.file)) continue
                 options+=candidate to url
             }
-            val latest=options.maxByOrNull { it.first.build }
+            val latest=options.maxWithOrNull { a, b ->
+                val order = UpdateChannel.compare(a.first.version, b.first.version)
+                if (order != 0) order else a.first.build.compareTo(b.first.build)
+            }
             prefs.edit().putLong("checkedAt",System.currentTimeMillis()).apply()
             assetUrl=latest?.second
             if(latest==null) state.value=UpdateState(message="Openfy está actualizado.")

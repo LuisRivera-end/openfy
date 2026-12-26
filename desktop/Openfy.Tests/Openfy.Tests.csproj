@@ -34,4 +34,5 @@
   <ItemGroup><None Include="../../tests/fixtures/contact-report-contract.json" Link="contact-report-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/saved-albums-contract.json" Link="saved-albums-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/library-backup.json" Link="library-backup.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/update-channel-contract.json" Link="update-channel-contract.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

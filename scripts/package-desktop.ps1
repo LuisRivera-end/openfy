@@ -12,7 +12,9 @@ $workRoot = Join-Path $env:TEMP 'Openfy\builds'
 $work = Join-Path $workRoot ("build-" + $BuildNumber + "-" + [Guid]::NewGuid().ToString("N"))
 $webWork = Join-Path $projectRoot ("output/web-build-" + $BuildNumber + "-" + [Guid]::NewGuid().ToString("N"))
 $stage = Join-Path $work 'app'
-$version = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+$metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
+$version = $metadata.version
+$channel = if ($metadata.openfyChannel -ceq 'beta') { 'beta' } else { 'stable' }
 if ($BuildNumber -lt 1) { throw 'Número de compilación no válido.' }
 $releaseNotes = (Get-Content -LiteralPath (Join-Path $projectRoot 'shared/release-notes.json') -Raw -Encoding UTF8 | ConvertFrom-Json).releases
 if (-not ($releaseNotes | Where-Object { $_.version -eq $version -and @($_.items).Count -gt 0 })) { throw "Falta la entrada de Novedades de la versión $version en shared/release-notes.json." }
@@ -84,7 +86,7 @@ try {
   if (Test-Path -LiteralPath $installer) { throw 'La compilación ya existe. Usa un número nuevo.' }
   Copy-Item -LiteralPath (Join-Path $setup 'Openfy.Setup.exe') -Destination $installer -ErrorAction Stop
   $manifest = [ordered]@{
-    version=$version; build=$BuildNumber; platform='win-x64'; file=$file; size=(Get-Item -LiteralPath $installer).Length
+    version=$version; channel=$channel; build=$BuildNumber; platform='win-x64'; file=$file; size=(Get-Item -LiteralPath $installer).Length
     sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
     protocol=1; minLibrarySchema=1; maxLibrarySchema=14
   }

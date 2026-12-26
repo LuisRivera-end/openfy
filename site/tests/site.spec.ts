@@ -48,6 +48,14 @@ test('download buttons resolve the latest release assets', async ({ page }) => {
   await expect(download).toContainText('9.8.7')
 })
 
+test('the main downloads never point to a preview', async ({ page }) => {
+  await page.route(API, route => route.fulfill({ json: { ...release, prerelease: true } }))
+  await page.goto('/')
+  const download = page.locator('#download')
+  await expect(download.locator('a[href^="https://example.test/"]')).toHaveCount(0)
+  await expect(download.locator('a[href="https://github.com/LuisRivera-end/openfy/releases/latest"]')).toHaveCount(3)
+})
+
 test('download buttons fall back to the releases page when GitHub is unreachable', async ({ page }) => {
   await page.route(API, route => route.abort())
   await page.goto('/')

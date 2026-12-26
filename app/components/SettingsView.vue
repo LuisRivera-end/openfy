@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const releaseLabel = useReleaseLabel()
 import type { BigPictureStyle } from '../../shared/utils/kinetic'
 import type { MixArrangement } from '../../shared/utils/mix-scene'
 import type { TransparencyMode } from '../stores/appearance'
@@ -334,7 +335,7 @@ function moveTab(event: KeyboardEvent) {
       <div>
         <p class="greeting">{{ t('settings.greeting') }}</p>
         <h1>{{ t('settings.title') }}</h1>
-        <p class="settings-version">Openfy {{ release.version }} · {{ release.build }}</p>
+        <p class="settings-version">Openfy {{ releaseLabel() }} · {{ release.build }}</p>
       </div>
     </div>
 
@@ -342,7 +343,7 @@ function moveTab(event: KeyboardEvent) {
       <h2>{{ t('settings.updates.title') }}</h2>
       <div class="setting-row">
         <div>
-          <h3>Openfy {{ release.version }} · {{ release.build }}</h3>
+          <h3>Openfy {{ releaseLabel() }} · {{ release.build }}</h3>
           <p role="status">{{ updates.status }}</p>
         </div>
         <div class="setting-actions">
@@ -624,7 +625,7 @@ function moveTab(event: KeyboardEvent) {
       <p>{{ t('settings.diagnostics.p1') }}</p>
       <p>{{ t('settings.diagnostics.p2') }}</p>
       <button type="button" class="button subtle" @click="player.exportDiagnostics"><OIcon name="download" :size="18" />{{ t('settings.diagnostics.export') }}</button>
-      <p class="small muted">{{ t('settings.diagnostics.footer', { version: release.version, offlineState: downloads.available ? t('settings.diagnostics.offlineReady') : t('settings.diagnostics.offlineProdOnly') }) }}</p>
+      <p class="small muted">{{ t('settings.diagnostics.footer', { version: releaseLabel(), offlineState: downloads.available ? t('settings.diagnostics.offlineReady') : t('settings.diagnostics.offlineProdOnly') }) }}</p>
     </section>
   </template>
 </template>

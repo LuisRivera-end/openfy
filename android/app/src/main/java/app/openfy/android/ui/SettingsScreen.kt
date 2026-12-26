@@ -443,7 +443,7 @@ private fun SettingsHubPage(
     SettingsLazyPage(title = strings.t("settings.title"), onBack = onDismiss) {
         item(key = "version") {
             Text(
-                "Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
+                "Openfy ${strings.releaseLabel()} · ${BuildConfig.VERSION_CODE}",
                 color = colors.textMuted,
                 style = typography.bodyMedium,
             )

@@ -140,12 +140,12 @@ public sealed partial class MainWindow
     {
         catalog.Children.Add(CatalogPageHeading(I18n.T("settings.greeting"), I18n.T("settings.title")));
         var version = ReleaseInfo.Current;
-        var versionLabel = Ui.Muted($"Openfy v{version.Version} · #{version.Build}", 13);
+        var versionLabel = Ui.Muted($"Openfy v{I18n.ReleaseLabel(version.Version)} · #{version.Build}", 13);
         versionLabel.Margin = new(0, -14, 0, 16);
         catalog.Children.Add(versionLabel);
 
         var updatesSection = SettingsSection(I18n.T("settings.updates.title"));
-        var updateStatus = Ui.Muted(model.Updates?.Status ?? $"Openfy v{version.Version} · #{version.Build}", 13);
+        var updateStatus = Ui.Muted(model.Updates?.Status ?? $"Openfy v{I18n.ReleaseLabel(version.Version)} · #{version.Build}", 13);
         updateStatus.Margin = new(0, 0, 0, 12);
         if (model.Updates is { } activeUpdates)
         {
