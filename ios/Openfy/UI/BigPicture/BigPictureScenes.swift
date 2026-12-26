@@ -465,6 +465,9 @@ private struct ScenesMetalSurface: PlatformViewRepresentable {
 
     static func dismantlePlatformView(_ view: ScenesMetalCanvas, coordinator: ()) {
         view.isPaused = true
+        #if os(macOS)
+        view.stop()
+        #endif
     }
 }
 
@@ -881,7 +884,11 @@ private final class ScenesMetalCanvas: MTKView {
         super.init(frame: frameRect, device: device)
         isPaused = true
         enableSetNeedsDisplay = true
+        #if os(macOS)
+        preferredFramesPerSecond = SceneStudioContract.clockHz
+        #else
         preferredFramesPerSecond = 30
+        #endif
         autoResizeDrawable = false
         #if os(iOS)
         isUserInteractionEnabled = false
@@ -899,6 +906,13 @@ private final class ScenesMetalCanvas: MTKView {
     }
 
     #if os(macOS)
+    func stop() {
+        active = false
+        runtime?.invalidatePausedCanvas = nil
+        runtime = nil
+        releaseDrawables()
+    }
+
     override func layout() { super.layout(); resizeCanvas() }
     private func setNeedsDisplay() { needsDisplay = true }
     #else

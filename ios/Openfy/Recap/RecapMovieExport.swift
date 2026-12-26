@@ -129,7 +129,15 @@ enum RecapMovieExport {
         } else {
             session.outputURL = url
             session.outputFileType = type
+            #if os(macOS)
+            await withTaskCancellationHandler {
+                await session.export()
+            } onCancel: {
+                session.cancelExport()
+            }
+            #else
             await session.export()
+            #endif
             guard session.status == .completed else { throw session.error ?? Failure.exportFailed }
         }
         try Task.checkCancellation()

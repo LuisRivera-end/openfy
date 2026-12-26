@@ -140,6 +140,9 @@ final class RecapAudioPlayer {
         snippetRemaining = trackKey != nil ? max(Self.defaultSnippetDuration, lastRequestedDuration) : 0
 
         if wasPlaying {
+            #if os(macOS)
+            switchingTrack = true
+            #endif
             fade(to: 0, duration: Self.fadeOutDuration) { [weak self] in
                 guard let self, self.playToken == token else { return }
                 self.clearSource()
@@ -158,8 +161,25 @@ final class RecapAudioPlayer {
         }
     }
 
+    #if os(macOS)
+    private var switchingTrack = false
+
+    func syncOutputVolume() {
+        player?.volume = (muted || isHoldPaused) ? 0 : currentGain * (mainPlayback?.outputVolume ?? 1)
+    }
+    #endif
+
     func pause() {
         guard !disabled else { return }
+        #if os(macOS)
+        // Interrupting a fade must not resume the previous slide's item.
+        if switchingTrack {
+            clearSource()
+            status = .idle
+            isHoldPaused = currentTrackKey != nil
+            return
+        }
+        #endif
         guard !isHoldPaused, currentTrackKey != nil, status != .idle else { return }
         isHoldPaused = true
         if snippetTimerTask != nil {
@@ -186,7 +206,11 @@ final class RecapAudioPlayer {
             return
         }
         guard (status == .pending || status == .playing), snippetRemaining > 0 else { return }
+        #if os(macOS)
+        syncOutputVolume()
+        #else
         player?.volume = currentGain
+        #endif
         player?.play()
     }
 
@@ -498,7 +522,11 @@ final class RecapAudioPlayer {
         cancelFade()
         let clamped = min(1, max(0, gain))
         currentGain = clamped
+        #if os(macOS)
+        syncOutputVolume()
+        #else
         player?.volume = muted ? 0 : clamped
+        #endif
     }
 
     private func fade(to target: Float, duration: TimeInterval, onDone: (() -> Void)? = nil) {
@@ -518,13 +546,21 @@ final class RecapAudioPlayer {
                 let progress = Float(min(1, max(0, elapsed / duration)))
                 let next = from + (clamped - from) * progress
                 self.currentGain = next
+                #if os(macOS)
+                self.syncOutputVolume()
+                #else
                 self.player?.volume = self.muted ? 0 : next
+                #endif
                 if progress >= 1 { break }
                 try? await Task.sleep(nanoseconds: Self.fadeStepNanoseconds)
             }
             guard !Task.isCancelled else { return }
             self.currentGain = clamped
+            #if os(macOS)
+            self.syncOutputVolume()
+            #else
             self.player?.volume = self.muted ? 0 : clamped
+            #endif
             onDone?()
         }
     }
@@ -570,6 +606,9 @@ final class RecapAudioPlayer {
     }
 
     private func clearSource() {
+        #if os(macOS)
+        switchingTrack = false
+        #endif
         clearSnippetTimer()
         cancelFade()
         clearItemObservers()

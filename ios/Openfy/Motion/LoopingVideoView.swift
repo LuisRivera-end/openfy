@@ -6,6 +6,36 @@ import SwiftUI
 final class MotionNetwork: ObservableObject {
     static let shared = MotionNetwork()
     @Published private(set) var allowed = false
+    #if os(macOS)
+    private var monitor: NWPathMonitor?
+    private var clients = Set<UUID>()
+    private init() {}
+
+    func observe(_ id: UUID, active: Bool) {
+        if !active {
+            clients.remove(id)
+            if clients.isEmpty {
+                monitor?.cancel()
+                monitor = nil
+                if allowed { allowed = false }
+            }
+            return
+        }
+        clients.insert(id)
+        guard monitor == nil else { return }
+        let pathMonitor = NWPathMonitor()
+        monitor = pathMonitor
+        pathMonitor.pathUpdateHandler = { [weak self, weak pathMonitor] path in
+            let unmetered = path.status == .satisfied && path.usesInterfaceType(.wifi)
+                && !path.isConstrained && !path.isExpensive
+            Task { @MainActor [weak self, weak pathMonitor] in
+                guard let self, let pathMonitor, self.monitor === pathMonitor else { return }
+                self.allowed = unmetered
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "app.openfy.motion-network", qos: .utility))
+    }
+    #else
     private let monitor = NWPathMonitor()
 
     private init() {
@@ -16,6 +46,7 @@ final class MotionNetwork: ObservableObject {
         }
         monitor.start(queue: DispatchQueue(label: "app.openfy.motion-network", qos: .utility))
     }
+    #endif
 }
 
 /// The parent owns the static image and clipping. This layer stays transparent until the first frame.
@@ -32,6 +63,9 @@ struct MotionArtworkOverlay: View {
     @AppStorage("openfy.animatedArtwork") private var enabled = true
     @ObservedObject private var network = MotionNetwork.shared
     @State private var loaded: (request: MotionRequest, url: URL)?
+    #if os(macOS)
+    @State private var client = UUID()
+    #endif
     @State private var visible = false
 
     private struct Load: Equatable {
@@ -52,8 +86,14 @@ struct MotionArtworkOverlay: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            #if os(macOS)
+            .onChange(of: load.active, initial: true) { _, active in network.observe(client, active: active) }
+            #endif
             .onAppear { visible = true }
             .onDisappear {
+                #if os(macOS)
+                network.observe(client, active: false)
+                #endif
                 visible = false
                 loaded = nil
             }
@@ -130,6 +170,7 @@ private final class MotionLayerView: PlatformView {
     func prepare(_ url: URL) {
         alpha = 0
         #if os(macOS)
+        player.preventsDisplaySleepDuringVideoPlayback = false
         layer = video
         wantsLayer = true
         #else
@@ -170,6 +211,10 @@ private final class MotionLayerView: PlatformView {
     func stop() {
         preparation?.cancel()
         observation?.invalidate()
+        #if os(macOS)
+        preparation = nil
+        observation = nil
+        #endif
         looper?.disableLooping()
         looper = nil
         player.pause()

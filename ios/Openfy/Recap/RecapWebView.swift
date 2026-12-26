@@ -17,6 +17,18 @@ final class RecapWebController: ObservableObject {
 
     private var delivery: Task<Void, Never>?
 
+    #if os(macOS)
+    private weak var coordinator: RecapWebView.Coordinator?
+    fileprivate func bind(_ next: RecapWebView.Coordinator) { coordinator = next }
+
+    func close() {
+        if let webView, let coordinator {
+            RecapWebView.dismantlePlatformView(webView, coordinator: coordinator)
+        }
+        coordinator = nil
+    }
+    #endif
+
     fileprivate func attach(_ webView: WKWebView) {
         if let previous = self.webView, previous !== webView { detach(previous) }
         self.webView = webView
@@ -101,6 +113,9 @@ struct RecapWebView: PlatformViewRepresentable {
     typealias UIViewType = WKWebView
     #endif
 
+    #if os(macOS)
+    @Environment(\.scenePhase) private var phase
+    #endif
     let controller: RecapWebController
     let safeAreaInsets: RecapSafeAreaInsets
     let isPaused: Bool
@@ -129,6 +144,10 @@ struct RecapWebView: PlatformViewRepresentable {
         schemeHandler.exportAudio = exportAudio
         schemeHandler.soundtrack = controller.soundtrack
         let configuration = WKWebViewConfiguration()
+        #if os(macOS)
+        configuration.websiteDataStore = .nonPersistent()
+        controller.bind(coordinator)
+        #endif
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
         #if os(iOS)
@@ -171,6 +190,10 @@ struct RecapWebView: PlatformViewRepresentable {
 
     func updatePlatformView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
+        #if os(macOS)
+        guard !coordinator.stopped else { return }
+        webView.isHidden = phase != .active
+        #endif
         coordinator.onMessage = onMessage
         coordinator.onFailure = onFailure
 
@@ -198,6 +221,13 @@ struct RecapWebView: PlatformViewRepresentable {
     }
 
     static func dismantlePlatformView(_ webView: WKWebView, coordinator: Coordinator) {
+        #if os(macOS)
+        guard !coordinator.stopped else { return }
+        coordinator.stopped = true
+        coordinator.onMessage = { _ in }
+        coordinator.onFailure = { _ in }
+        webView.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))", completionHandler: nil)
+        #endif
         coordinator.startup?.cancel()
         coordinator.schemeHandler?.close()
         coordinator.schemeHandler = nil
@@ -211,6 +241,9 @@ struct RecapWebView: PlatformViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        #if os(macOS)
+        var stopped = false
+        #endif
         let controller: RecapWebController
         var onMessage: (RecapPlayerToHostMessage) -> Void
         var onFailure: (String) -> Void
@@ -249,6 +282,20 @@ struct RecapWebView: PlatformViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            #if os(macOS)
+            guard !stopped, message.frameInfo.isMainFrame, let web = message.webView,
+                  web.navigationDelegate === self, web.url == RecapBridgeConstants.entryURL,
+                  message.name == RecapBridgeConstants.messageHandlerName else { return }
+            // Do not reserialize the entire file chunk on the UI thread.
+            if let body = message.body as? [String: Any], body["type"] as? String == "shareChunk" {
+                guard body["protocol"] as? Int == 1, let id = body["requestId"] as? String,
+                      let name = body["filename"] as? String, let offset = body["offset"] as? Int, offset >= 0,
+                      let last = body["last"] as? Bool, let data = body["base64"] as? String,
+                      data.utf8.count <= RecapBridgeConstants.maxChunkBase64 else { return }
+                onMessage(.shareChunk(requestId: id, filename: name, offset: offset, last: last, base64: data))
+                return
+            }
+            #endif
             guard message.name == RecapBridgeConstants.messageHandlerName,
                   let parsed = RecapBridge.decodePlayerMessage(from: message.body) else {
                 return
@@ -269,6 +316,13 @@ struct RecapWebView: PlatformViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            #if os(macOS)
+            guard !stopped, navigationAction.targetFrame?.isMainFrame == true,
+                  navigationAction.request.url == RecapBridgeConstants.entryURL else {
+                decisionHandler(.cancel)
+                return
+            }
+            #endif
             guard let url = navigationAction.request.url,
                   url.scheme?.lowercased() == RecapBridgeConstants.scheme,
                   url.host?.lowercased() == RecapBridgeConstants.host else {
