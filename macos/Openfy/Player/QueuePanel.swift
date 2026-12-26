@@ -135,9 +135,12 @@ struct QueuePanel: View {
             }
         }
         .foregroundStyle(colors.text)
+        .environmentObject(downloads)
         .confirmsDownloadRemoval($downloadRemoval)
         .sheet(item: $playlistTarget) { target in
             AddToPlaylistSheet(target: target)
+                .environmentObject(library)
+                .environmentObject(MacServices.shared.services.themeStore)
                 .environment(\.openfyColors, colors)
                 .frame(minWidth: 380, minHeight: 420)
         }

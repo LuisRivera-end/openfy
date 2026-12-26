@@ -351,9 +351,13 @@ struct PlayerSleepTimerControl: View {
     @ViewBuilder
     private var timerText: some View {
         if let end = playback.sleepTimerEnd {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = max(0, end.timeIntervalSince(context.date))
-                Text(scenePhase == .active ? Theme.TimeFormat.mmss(remaining) : "Temporizador")
+            if scenePhase == .active {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = max(0, end.timeIntervalSince(context.date))
+                    Text(Theme.TimeFormat.mmss(remaining))
+                }
+            } else {
+                Text(Theme.TimeFormat.mmss(max(0, end.timeIntervalSinceNow)))
             }
         } else if playback.sleepAtTrackEnd {
             Text("Fin de canción")
@@ -743,7 +747,6 @@ struct PlayerOptionsMenu: View {
 
     var body: some View {
         let state = intent.state
-        let isRemote = link.target != nil
 
         Menu {
             if let peer = link.target {
@@ -855,7 +858,7 @@ struct PlayerOptionsMenu: View {
         let refs = PlayerTrackHelper.artistRefs(for: target)
         if refs.count > 1 {
             Menu {
-                ForEach(refs, id: \.name) { ref in
+                ForEach(Array(refs.enumerated()), id: \.offset) { _, ref in
                     if let id = ref.id, !id.isEmpty {
                         Button(ref.name) {
                             PlayerTrackHelper.openDetail(.artist(id: id, name: ref.name), onDismissPlayer: onDismissPlayer)
@@ -1001,11 +1004,17 @@ struct PlayerOptionsMenu: View {
 
 /// Modal editor exposing the shared Scenes, Color, and Style tabs directly from the player.
 struct PlayerScenesSheet: View {
+    private let playback: PlaybackController
+
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
 
     @State private var failed = false
     @State private var ready = false
+
+    init(playback: PlaybackController = MacServices.shared.services.playback) {
+        self.playback = playback
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1040,6 +1049,7 @@ struct PlayerScenesSheet: View {
                     }
                 } else {
                     SceneStudio(settings: true, onReady: { ready = true }, onFailure: { failed = true })
+                        .environmentObject(playback)
                     if !ready {
                         ProgressView()
                             .tint(colors.overlay)
