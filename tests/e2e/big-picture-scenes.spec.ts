@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -120,6 +120,18 @@ async function openPicker(page: Page) {
   return menu
 }
 
+async function expectBareHud(hud: Locator) {
+  await expect(hud).toBeVisible()
+  await expect.poll(() => hud.evaluate(el => {
+    const css = getComputedStyle(el)
+    return {
+      color: css.backgroundColor, image: css.backgroundImage, border: css.borderTopWidth,
+      shadow: css.boxShadow, filter: css.backdropFilter || css.getPropertyValue('-webkit-backdrop-filter'),
+      rim: getComputedStyle(el, '::before').content,
+    }
+  })).toEqual({ color: 'rgba(0, 0, 0, 0)', image: 'none', border: '0px', shadow: 'none', filter: 'none', rim: 'none' })
+}
+
 async function assertScenesClearance(dialog: ReturnType<Page['getByRole']>, options: { checkSeek?: boolean; turned?: boolean } = {}) {
   const { checkSeek = true, turned = false } = options
   await expect(dialog.locator('.immersive-info-slot')).toHaveCount(0)
@@ -185,6 +197,8 @@ test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
     await page.getByTestId('studio-tab-style').tap()
     await page.getByTestId('scene-motion-speed-calm').tap()
     await expect(preview).toHaveAttribute('data-motion-speed', 'calm')
+    await page.getByTestId('scene-hud-style-minimal').tap()
+    await expectBareHud(page.locator('.scenes-studio-preview-hud'))
     await expect(preview).toBeInViewport({ ratio: .95 })
     const studio = page.locator('.scenes-studio')
     expect(await studio.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -448,6 +462,7 @@ test.describe('Big Picture «Escenas»', () => {
   })
 
   test('keeps the centred song over the scene without synced lyrics', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('openfy-transparency', 'off'))
     await lyricsAs(page, 'plain')
     const dialog = await open(page, 'scenes')
     await expect(dialog.locator('.scenes')).toBeVisible()
@@ -470,10 +485,22 @@ test.describe('Big Picture «Escenas»', () => {
     expect(stagePill.infoBg).not.toBe('rgba(0, 0, 0, 0)')
     expect(stagePill.infoBg).not.toBe('transparent')
     expect(stagePill.slotBg).toBe('rgba(0, 0, 0, 0)')
+    const info = dialog.locator('.immersive-info')
+    await expect(info).toHaveCSS('backdrop-filter', 'none')
+    await expect(info).toHaveCSS('background-image', /radial-gradient/)
+    await expect(info).toHaveCSS('--scenes-primary', /rgb\(/)
     await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-no-lyrics.png' })
+    const menu = await openPicker(page)
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-hud-style-minimal').click()
+    await page.keyboard.press('Escape')
+    await expectBareHud(info)
+    await expect(info.locator('h1')).toHaveText(tracks[0]!.title)
+    await expect(info.locator('div').first()).toHaveCSS('display', 'flex')
   })
 
-  test('shows the floating HUD mini cover and toggles the context line', async ({ page }) => {
+  test('keeps the scene tint with transparency off and toggles the context line', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('openfy-transparency', 'off'))
     const dialog = await open(page, 'scenes')
     await wake(page)
     await seek(page, 12.45)
@@ -483,6 +510,10 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(dialog.locator('.scenes-eq')).toHaveCount(0)
     const headerTrack = dialog.locator('.scenes-header-track')
     await expect(headerTrack).toBeVisible()
+    await expect(headerTrack).toHaveCSS('backdrop-filter', 'none')
+    await expect(headerTrack).toHaveCSS('background-image', /radial-gradient/)
+    const surface = () => headerTrack.evaluate(el => getComputedStyle(el).backgroundColor)
+    const initialTint = await surface()
     const headerBox = (await dialog.locator('.immersive-content > header').boundingBox())!
     const trackBox = (await headerTrack.boundingBox())!
     expect(Math.abs((trackBox.x + trackBox.width / 2) - (headerBox.x + headerBox.width / 2))).toBeLessThanOrEqual(8)
@@ -513,6 +544,14 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(toggle).toBeChecked()
     await expect(context).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-context-line'))).toBe('on')
+
+    await menu.getByTestId('popover-preset-cosmic-eclipse').click()
+    await expect.poll(surface).not.toBe(initialTint)
+    await expect(headerTrack).toHaveCSS('backdrop-filter', 'none')
+    await menu.getByTestId('studio-tab-style').click()
+    await menu.getByTestId('popover-hud-style-minimal').click()
+    await page.keyboard.press('Escape')
+    await expectBareHud(headerTrack)
   })
 
   test('picks scenes from the header popover, persists selection, and closes on Escape', async ({ page }) => {
@@ -817,6 +856,7 @@ test.describe('Big Picture «Escenas»', () => {
 
   test('configures header now-playing styles, scrubs via top progress bar, and toggles idle visibility', async ({ page }) => {
     test.slow()
+    await page.addInitScript(() => localStorage.setItem('openfy-transparency', 'on'))
     const dialog = await open(page, 'scenes')
     const track = dialog.locator('.scenes-header-track')
     const content = dialog.locator('.immersive-content')
@@ -824,6 +864,12 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(dialog.locator('.scenes-word.is-current')).toContainText('stars')
     await expect(track).toHaveAttribute('data-hud-style', 'glass')
     await expect(content).toHaveAttribute('data-hud-style', 'glass')
+    await expect(track).toHaveCSS('backdrop-filter', /blur\(/)
+    await expect(track).toHaveCSS('background-image', /radial-gradient/)
+    const primary = await dialog.locator('.scenes').evaluate(el => getComputedStyle(el).getPropertyValue('--scenes-primary'))
+    expect(primary).toMatch(/rgb\(/)
+    await expect(track).toHaveCSS('--scenes-primary', primary)
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-hud-glass.png' })
 
     // Scrub directly via the integrated top progress bar.
     await wake(page)
@@ -839,19 +885,25 @@ test.describe('Big Picture «Escenas»', () => {
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(track).toHaveAttribute('data-hud-style', 'floating')
-    expect(await track.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    await expectBareHud(track)
     await wake(page)
     await assertScenesClearance(dialog, { checkSeek: true })
     await page.waitForTimeout(350)
     await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-hud-floating.png' })
 
-    // Switch to Minimal (compact single-line pill) style.
+    // Minimal keeps the same bare surface with the title and artist on one line.
     menu = await openPicker(page)
     await menu.getByTestId('studio-tab-style').click()
     await menu.getByTestId('popover-hud-style-minimal').click()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(track).toHaveAttribute('data-hud-style', 'minimal')
+    await expectBareHud(track)
+    await expect(track.locator('.scenes-mini-cover')).toHaveCSS('width', '26px')
+    await expect(track.locator('.scenes-header-track-copy')).toHaveCSS('display', 'flex')
+    await expect(track.locator('.scenes-header-heart')).toBeVisible()
+    await track.locator('.scenes-header-progress-input').fill('13.45')
+    await expect(dialog.locator('.scenes-word.is-current')).toContainText('fuego')
     const minimalBox = (await track.boundingBox())!
     expect(minimalBox.height).toBeLessThanOrEqual(52)
     await wake(page)
@@ -859,7 +911,7 @@ test.describe('Big Picture «Escenas»', () => {
     await page.waitForTimeout(350)
     await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-hud-minimal.png' })
 
-    // Toggle "Visible en reposo" OFF and confirm the top capsule hides when idle.
+    // Toggle "Visible en reposo" OFF and confirm the top controls hide when idle.
     menu = await openPicker(page)
     await menu.getByTestId('studio-tab-style').click()
     const idleToggle = menu.getByTestId('popover-hud-idle')
@@ -883,7 +935,12 @@ test.describe('Big Picture «Escenas»', () => {
     await page.getByTestId('studio-tab-style').click()
     await expect(page.getByTestId('scene-hud-style-minimal')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scenes-hud-in-idle')).not.toBeChecked()
-    await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'minimal')
+    const hud = page.locator('.scenes-studio-preview-hud')
+    await expect(hud).toHaveAttribute('data-hud-style', 'minimal')
+    await expectBareHud(hud)
+    await page.getByTestId('scene-hud-style-glass').click()
+    await expect(hud).toHaveCSS('backdrop-filter', /blur\(/)
+    await expect(hud).toHaveCSS('--scenes-primary', /rgb\(/)
 
     await page.getByTestId('scene-hud-style-floating').click()
     await page.locator('label.scene-toggle', { has: page.getByTestId('scenes-hud-in-idle') }).click()
@@ -892,6 +949,7 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(page.getByTestId('scene-hud-style-floating')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('scenes-hud-in-idle')).toBeChecked()
     await expect(page.locator('.scenes-studio-preview-hud')).toHaveAttribute('data-hud-style', 'floating')
+    await expectBareHud(hud)
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-style'))).toBe('floating')
     expect(await page.evaluate(() => localStorage.getItem('openfy-scenes-hud-idle'))).toBe('on')
   })

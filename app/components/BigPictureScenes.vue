@@ -184,12 +184,17 @@ const colors = computed(() =>
 )
 const cssRgb = (rgb: SceneRgb) =>
   `rgb(${rgb.map(channel => Math.round(Math.max(0, Math.min(1, channel)) * 255)).join(' ')})`
-const sceneStyle = computed(() => ({
+const paletteStyle = computed(() => ({
   '--scenes-primary': cssRgb(colors.value.primary),
   '--scenes-secondary': cssRgb(colors.value.secondary),
   '--scenes-accent': cssRgb(colors.value.accent),
   '--scenes-deep': cssRgb(colors.value.deep),
   '--scenes-vignette': cssRgb(colors.value.vignette),
+}))
+// The HUD is a sibling of the scene and shares its resolved artwork colors.
+defineExpose({ paletteStyle })
+const sceneStyle = computed(() => ({
+  ...paletteStyle.value,
   '--scenes-box-ink': SCENES_BOX_INK,
   '--scenes-word-in': `${Math.round(BIG_PICTURE_SCENES.wordInMs * speedParams.value.wordInScale)}ms`,
   '--scenes-word-scale': speedParams.value.wordInScale.toFixed(3),

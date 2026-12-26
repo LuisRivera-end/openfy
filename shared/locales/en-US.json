@@ -543,7 +543,7 @@
         "minimal": "Minimal"
       },
       "hudInIdle": "Keep now-playing bar while idle",
-      "hudInIdleDesc": "Keeps the top track capsule and progress bar visible when controls fade out.",
+      "hudInIdleDesc": "Keeps the track details and progress bar visible when the other controls fade out.",
       "hudInIdleShort": "Visible when idle"
     },
     "expandedSongOptions": "Song options in expanded player",

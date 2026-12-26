@@ -2515,7 +2515,7 @@ h1, h2 { text-wrap: balance; }
   transform: none;
 }
 
-/* Centered header Now-Playing capsule (Liquid Glass / Floating / Minimal). */
+/* Centered now-playing controls (Liquid Glass / Floating / Minimal). */
 .big-picture .immersive-content.is-scenes-lyrics > header {
   display: grid;
   grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
@@ -2573,8 +2573,6 @@ h1, h2 { text-wrap: balance; }
   box-sizing: border-box;
   color: #ffffff;
   transition:
-    background 240ms ease,
-    box-shadow 240ms ease,
     padding 220ms ease,
     opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -2700,71 +2698,97 @@ h1, h2 { text-wrap: balance; }
   outline-offset: 2px;
 }
 
-/* Style 1: Liquid Glass — luminous optical refraction matching Openfy glass chrome. */
-.scenes-header-track.is-hud-glass {
-  padding: 9px 13px 5px;
-  border-radius: 19px;
+/* The same lens surrounds the live track, artwork metadata and studio preview. */
+:is(.scenes-header-track, .scenes-studio-preview-hud)[data-hud-style="glass"],
+.is-scenes-stage[data-hud-style="glass"] .immersive-info {
+  --lens-light: color-mix(in srgb, var(--scenes-primary, #9acaff) 56%, white);
+  --lens-reflection: color-mix(in srgb, var(--scenes-secondary, #eba4ff) 64%, white);
+  --lens-filter: saturate(1.65) blur(10px) brightness(.84);
   background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0.07) 48%, rgb(255 255 255 / 0.03) 100%),
-    color-mix(in srgb, var(--scenes-primary, #ffffff) 8%, rgb(18 20 28 / 0.16));
-  -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
-  backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
+    radial-gradient(ellipse 46% 92% at 10% -28%, #ffffff52, transparent 96%),
+    radial-gradient(ellipse 52% 110% at 98% 132%, color-mix(in srgb, var(--lens-reflection) 42%, transparent), transparent 94%),
+    linear-gradient(118deg, color-mix(in srgb, var(--lens-light) 16%, transparent), transparent 45%),
+    linear-gradient(to bottom, #ffffff1c, #ffffff04 62%, #ffffff10),
+    rgb(9 11 23 / .2);
+  -webkit-backdrop-filter: var(--lens-filter);
+  backdrop-filter: var(--lens-filter);
   box-shadow:
-    0 16px 42px rgb(0 0 0 / 0.28),
-    inset 0 1px 0 rgb(255 255 255 / 0.44),
-    inset 0 -1px 0 rgb(255 255 255 / 0.12),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--scenes-primary, #ffffff) 26%, rgb(255 255 255 / 0.32));
+    0 7px 20px -6px #0005, 0 2px 5px #0002,
+    inset 0 1px 3px #ffffff45, inset 0 -2px 4px #ffffff18,
+    inset 1px 0 1px #ffffff3d, inset -1px 0 1px #ffffff30;
 }
 
-/* Style 2: Floating — pure containerless elements with crisp legibility shadows. */
+/* A narrow, directional highlight follows the rim without covering the controls. */
+:is(.scenes-header-track, .scenes-studio-preview-hud)[data-hud-style="glass"]::before,
+.is-scenes-stage[data-hud-style="glass"] .immersive-info::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(155deg, #fffd 1%, #ffffff24 31%, #ffffff12 58%, #fff9 91%, var(--lens-reflection));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+/* Keep the scene tint and reflections when the OS or app requests a solid surface. */
+:root.transparency-off :is(.scenes-header-track, .scenes-studio-preview-hud)[data-hud-style="glass"],
+:root.transparency-off .is-scenes-stage[data-hud-style="glass"] .immersive-info {
+  --lens-filter: none;
+  background-color: color-mix(in srgb, var(--scenes-primary, #9acaff) 26%, var(--scenes-deep, #0d1120));
+}
+
+.scenes-header-track.is-hud-glass {
+  position: relative;
+  padding: 9px 15px 5px;
+  border-radius: 23px;
+}
+
+/* Catch the light at the playhead using the existing seek position. */
+.scenes-header-track.is-hud-glass .scenes-header-progress::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: -4px 0 -5px;
+  background:
+    radial-gradient(ellipse 18px 6px at calc(var(--progress) * 100%) 47%, #ffffff55, transparent),
+    radial-gradient(ellipse 58px 11px at calc(var(--progress) * 100%) 108%, color-mix(in srgb, var(--lens-light) 50%, transparent), transparent);
+}
+
+/* Floating and Minimal share the bare surface and individual legibility shadows. */
 .scenes-header-track.is-hud-floating {
   padding: 4px 6px 2px;
-  border-radius: 0;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
-.scenes-header-track.is-hud-floating .scenes-mini-cover {
+.scenes-header-track:is(.is-hud-floating, .is-hud-minimal) .scenes-mini-cover {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.18);
 }
 
-.scenes-header-track.is-hud-floating .scenes-header-track-copy h1 {
+.scenes-header-track:is(.is-hud-floating, .is-hud-minimal) .scenes-header-track-copy h1 {
   text-shadow: 0 2px 14px rgb(0 0 0 / 0.72), 0 1px 3px rgb(0 0 0 / 0.65);
 }
 
-.scenes-header-track.is-hud-floating .scenes-header-track-copy p {
+.scenes-header-track:is(.is-hud-floating, .is-hud-minimal) .scenes-header-track-copy p {
   color: rgb(255 255 255 / 0.84);
   text-shadow: 0 1px 10px rgb(0 0 0 / 0.72);
 }
 
-.scenes-header-track.is-hud-floating .scenes-header-heart {
+.scenes-header-track:is(.is-hud-floating, .is-hud-minimal) .scenes-header-heart {
   filter: drop-shadow(0 2px 8px rgb(0 0 0 / 0.65));
 }
 
-.scenes-header-track.is-hud-floating .scenes-header-progress-track {
+.scenes-header-track:is(.is-hud-floating, .is-hud-minimal) .scenes-header-progress-track {
   background: rgb(255 255 255 / 0.26);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.52);
 }
 
-/* Style 3: Minimal — ultra-compact single-line Liquid Glass whisper. */
+/* Minimal keeps the controls in a single compact row above the seek bar. */
 .scenes-header-track.is-hud-minimal {
   width: clamp(240px, 28vw, 360px);
   padding: 6px 13px 4px;
-  border-radius: 999px;
-  gap: 4px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0.07) 48%, rgb(255 255 255 / 0.03) 100%),
-    color-mix(in srgb, var(--scenes-primary, #ffffff) 8%, rgb(18 20 28 / 0.16));
-  -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
-  backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
-  box-shadow:
-    0 14px 36px rgb(0 0 0 / 0.24),
-    inset 0 1px 0 rgb(255 255 255 / 0.44),
-    inset 0 -1px 0 rgb(255 255 255 / 0.12),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--scenes-primary, #ffffff) 24%, rgb(255 255 255 / 0.3));
 }
 
 .scenes-header-track.is-hud-minimal .scenes-header-track-main {
@@ -2797,7 +2821,8 @@ h1, h2 { text-wrap: balance; }
   font-size: 12px;
 }
 
-.scenes-header-track.is-hud-minimal .scenes-header-track-copy p::before {
+.scenes-header-track.is-hud-minimal .scenes-header-track-copy p::before,
+.is-scenes-stage[data-hud-style="minimal"] .immersive-info p::before {
   content: "·";
   margin: 0 6px;
   opacity: 0.6;
@@ -2816,14 +2841,6 @@ h1, h2 { text-wrap: balance; }
 
 .scenes-header-track.is-hud-minimal .scenes-header-progress-track {
   height: 2.5px;
-}
-
-:root.transparency-off .scenes-header-track.is-hud-glass,
-:root.transparency-off .scenes-header-track.is-hud-minimal {
-  background: linear-gradient(150deg, #282934, #14151e), #14151e;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: 0 12px 30px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.16);
 }
 
 /* No-lyrics stage polish: soft concert glow behind artwork and Liquid Glass / Floating / Minimal metadata. */
@@ -2851,43 +2868,16 @@ h1, h2 { text-wrap: balance; }
   width: 100%;
   box-sizing: border-box;
   padding: 10px 16px;
-  border-radius: 20px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0.07) 48%, rgb(255 255 255 / 0.03) 100%),
-    color-mix(in srgb, var(--scenes-primary, #ffffff) 8%, rgb(18 20 28 / 0.16));
-  -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
-  backdrop-filter: blur(28px) saturate(1.9) brightness(1.06);
-  box-shadow:
-    0 16px 42px rgb(0 0 0 / 0.28),
-    inset 0 1px 0 rgb(255 255 255 / 0.44),
-    inset 0 -1px 0 rgb(255 255 255 / 0.12),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--scenes-primary, #ffffff) 26%, rgb(255 255 255 / 0.32));
+  border-radius: 22px;
 }
 
-.big-picture .immersive-content.is-scenes-stage[data-hud-style="floating"] .immersive-info {
+.big-picture .immersive-content.is-scenes-stage:is([data-hud-style="floating"], [data-hud-style="minimal"]) .immersive-info {
   padding: 4px 2px;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
-.big-picture .immersive-content.is-scenes-stage[data-hud-style="floating"] .immersive-info h1,
-.big-picture .immersive-content.is-scenes-stage[data-hud-style="floating"] .immersive-info p {
-  text-shadow: 0 2px 14px rgb(0 0 0 / 0.74);
-}
-
-.big-picture .immersive-content.is-scenes-stage[data-hud-style="minimal"] .immersive-info {
-  padding: 8px 18px;
-  border-radius: 999px;
-}
-
-:root.transparency-off .big-picture .immersive-content.is-scenes-stage:not([data-hud-style="floating"]) .immersive-info {
-  background: linear-gradient(150deg, #282934, #14151e), #14151e;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: 0 12px 30px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.16);
+.big-picture .immersive-content.is-scenes-stage:is([data-hud-style="floating"], [data-hud-style="minimal"]) .immersive-info :is(h1, p) {
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.74), 0 1px 3px rgb(0 0 0 / 0.6);
 }
 
 .big-picture .immersive-content.is-scenes-stage .immersive-info h1 {
@@ -2901,6 +2891,25 @@ h1, h2 { text-wrap: balance; }
   font-size: 13px;
   color: rgb(255 255 255 / 0.78);
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.38);
+}
+
+.big-picture .immersive-content.is-scenes-stage[data-hud-style="minimal"] .immersive-info > div:first-child {
+  display: flex;
+  align-items: baseline;
+  overflow: hidden;
+}
+
+.big-picture .immersive-content.is-scenes-stage[data-hud-style="minimal"] .immersive-info h1 {
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.big-picture .immersive-content.is-scenes-stage[data-hud-style="minimal"] .immersive-info p {
+  flex-shrink: 3;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .big-picture .immersive-content.is-scenes-stage .immersive-info > .icon-button {
@@ -3055,7 +3064,7 @@ h1, h2 { text-wrap: balance; }
   border-radius: 14px;
 }
 
-:root .big-picture.mobile-picture .immersive-content.is-scenes-stage[data-hud-style="floating"] .immersive-info {
+:root .big-picture.mobile-picture .immersive-content.is-scenes-stage:is([data-hud-style="floating"], [data-hud-style="minimal"]) .immersive-info {
   padding: 2px 0;
   border-radius: 0;
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BigPictureScenes from './BigPictureScenes.vue'
 import type { LibraryItem } from '../../shared/types/music'
 import { formatTime } from '../../shared/utils/media'
 import { AMBIENT } from '../../shared/utils/ambient'
@@ -79,6 +80,7 @@ const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && 
 const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cover') : immersiveLayout(viewport.value.width, viewport.value.height, showLyrics.value))
 const docked = computed(() => bigPicture.value && wide.value && layout.value === 'cover')
 const menu = ref<LibraryItem | null>(null)
+const sceneView = ref<InstanceType<typeof BigPictureScenes>>()
 const sceneMenuOpen = ref(false)
 const activeSceneName = ref<WebSceneName>('aurora')
 const sceneSwatchPulsing = ref(false)
@@ -357,9 +359,9 @@ onBeforeUnmount(() => {
   <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage, 'has-queue-drawer': queueDrawerOpen, 'is-mix-scene': mixVis.active, 'is-mix-cover-hidden': mixVis.hideCover, 'is-mix-info-hidden': mixVis.hideInfo, 'is-mix-lyrics-hidden': mixVis.hideLyrics, 'is-mix-landed': mixVis.landed }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
   <div ref="stage" class="picture-stage" :class="{ 'editing-scenes': sceneMenuOpen }" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
-    <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" :scene-mode="appearance.bigPictureSceneMode" :single-scene="appearance.bigPictureSingleScene" :scene-pool="appearance.bigPictureScenePool" :blend-mode="appearance.scenesBlendMode" :blend-scene="appearance.scenesBlendScene" :blend-balance="appearance.scenesBlendBalance" :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography" :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed" :show-context-line="appearance.scenesContextLine" @scene-change="activeSceneName = $event" />
+    <BigPictureScenes v-if="scenes" ref="sceneView" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" :scene-mode="appearance.bigPictureSceneMode" :single-scene="appearance.bigPictureSingleScene" :scene-pool="appearance.bigPictureScenePool" :blend-mode="appearance.scenesBlendMode" :blend-scene="appearance.scenesBlendScene" :blend-balance="appearance.scenesBlendBalance" :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography" :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed" :show-context-line="appearance.scenesContextLine" @scene-change="activeSceneName = $event" />
     <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :restricted="musicVideo.restricted.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
-    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines, 'is-scenes-stage': scenes && !scenesLines }]" :data-layout="layout" :data-hud-style="scenes ? appearance.scenesHudStyle : undefined">
+    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines, 'is-scenes-stage': scenes && !scenesLines }]" :data-layout="layout" :data-hud-style="scenes ? appearance.scenesHudStyle : undefined" :style="scenes ? sceneView?.paletteStyle : undefined">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle && !scenesLines">
         <button v-if="!mobile" class="icon-button" :inert="bigPicture && idle" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :inert="bigPicture && idle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>

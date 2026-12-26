@@ -543,7 +543,7 @@
         "minimal": "Mínimo"
       },
       "hudInIdle": "Mantener reproductor en reposo",
-      "hudInIdleDesc": "Conserva la cápsula superior con la canción y la barra de progreso visible cuando se ocultan los controles.",
+      "hudInIdleDesc": "Mantiene visibles los datos de la canción y la barra de progreso cuando se ocultan los demás controles.",
       "hudInIdleShort": "Visible en reposo"
     },
     "expandedSongOptions": "Opciones de la canción en reproductor ampliado",

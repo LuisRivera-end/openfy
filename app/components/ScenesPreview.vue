@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import BigPictureScenes from './BigPictureScenes.vue'
 import { WEB_SCENES } from '../lib/scenes-palette'
 
 const { t } = useI18n()
 const appearance = useAppearanceStore()
 const player = usePlayerStore()
 const monitor = ref<HTMLElement>()
+const sceneView = ref<InstanceType<typeof BigPictureScenes>>()
+const palette = computed(() => player.current?.palette ?? [])
 const visible = ref(false)
 const playing = ref(false)
 const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -50,15 +53,15 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <div ref="monitor" class="scenes-studio-preview">
     <BigPictureScenes
-      track-id="studio" data-testid="scenes-studio-preview" :preview-time="frame + .4"
-      :lines="lyrics" :artwork="artwork" :palette="player.current?.palette ?? []" :playing="active"
+      ref="sceneView" track-id="studio" data-testid="scenes-studio-preview" :preview-time="frame + .4"
+      :lines="lyrics" :artwork="artwork" :palette="palette" :playing="active"
       :scene-override="scene" :blend-mode="appearance.scenesBlendMode" :blend-scene="appearance.scenesBlendScene"
       :blend-balance="appearance.scenesBlendBalance" :color-grade="appearance.scenesColorGrade"
       :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
       :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed"
       :show-context-line="appearance.scenesContextLine"
     />
-    <div class="scenes-studio-preview-hud" :data-hud-style="appearance.scenesHudStyle" aria-hidden="true">
+    <div class="scenes-studio-preview-hud" :style="sceneView?.paletteStyle" :data-hud-style="appearance.scenesHudStyle" aria-hidden="true">
       <img :src="artwork || '/scenes/' + scene + '.webp'" alt="">
       <div><strong>{{ title }}</strong><span>{{ artist }}</span></div>
       <OIcon name="heart" :size="13" />

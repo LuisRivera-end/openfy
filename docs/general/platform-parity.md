@@ -32,7 +32,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 
 | Función | Diferencia |
 |---|---|
-| [Estudio de Escenas de Big Picture](big-picture.md#estilo-escenas-webpwa) | En evaluación solo en Web/PWA por decisión de producto. Nueve fondos, mezcla, color, estilos de letra, cápsula y vista previa se validan con `scenes-studio-contract.json`. Windows, Android e iOS mantienen las tres escenas de `kinetic-lyrics-contract.json` hasta aprobar el diseño web. |
+| [Estudio de Escenas de Big Picture](big-picture.md#estilo-escenas-webpwa) | En evaluación solo en Web/PWA por decisión de producto. Nueve fondos, mezcla, color, estilos de letra, reproductor superior y vista previa se validan con `scenes-studio-contract.json`. Windows, Android e iOS mantienen las tres escenas de `kinetic-lyrics-contract.json` hasta aprobar el diseño web. |
 | Presentación animada de Novedades | iOS muestra las notas como lista. No tiene la animación de las demás |
 | Sugerencias de búsqueda | La web no las muestra. Sí tiene búsquedas recientes |
 | Botón «Vídeo» antes de dar permiso | iOS lo ofrece siempre con datos móviles. Las demás, solo si ya encontraron un videoclip |
