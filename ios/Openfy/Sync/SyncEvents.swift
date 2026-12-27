@@ -70,21 +70,19 @@ final class SyncEvents: Sendable {
 
     /// Opens a persistent SSE stream for the linked PC. Stops on cancellation, HTTP 401, or pin mismatch.
     func stream(host: String, port: Int, pin: String, token: String) -> AsyncStream<SyncEvent> {
-        AsyncStream(bufferingPolicy: .bufferingNewest(8)) { continuation in
-            let task = Task {
-                await self.runLoop(
-                    host: host,
-                    port: port,
-                    pin: pin,
-                    token: token,
-                    continuation: continuation
-                )
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
+        subscription(host: host, port: port, pin: pin, token: token).stream
+    }
+
+    /// The coordinator can explicitly stop the producer even if the consumer exits between two events.
+    func subscription(host: String, port: Int, pin: String, token: String)
+        -> (stream: AsyncStream<SyncEvent>, producer: Task<Void, Never>) {
+        let (stream, continuation) = AsyncStream<SyncEvent>.makeStream(bufferingPolicy: .bufferingNewest(8))
+        let task = Task {
+            defer { continuation.finish() }
+            await self.runLoop(host: host, port: port, pin: pin, token: token, continuation: continuation)
         }
+        continuation.onTermination = { _ in task.cancel() }
+        return (stream, task)
     }
 
     private func runLoop(

@@ -31,6 +31,8 @@ final class PhoneLinkDriver: LinkDriver {
     private var attempt: PhonePairing?
     private var pairing: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    private(set) var requestedParts: Set<ImportPart>?
+    private var copyDeadline: Task<Void, Never>?
     private var copyPeer: String?
     private var copyTask: Task<Void, Never>?
     private var copy: PhoneImport?
@@ -64,6 +66,22 @@ final class PhoneLinkDriver: LinkDriver {
         reconcile()
     }
 
+    deinit {
+        pairing?.cancel()
+        expiry?.cancel()
+        recoveryTask?.cancel()
+        copyTask?.cancel()
+        copyDeadline?.cancel()
+        let connections = Array(peers.values)
+        let restoreBattery = watching && !batteryWasEnabled
+        if !connections.isEmpty || restoreBattery {
+            DispatchQueue.main.async {
+                for peer in connections { peer.close() }
+                if restoreBattery { UIDevice.current.isBatteryMonitoringEnabled = false }
+            }
+        }
+    }
+
     func stop() {
         guard running else { return }
         running = false
@@ -72,6 +90,7 @@ final class PhoneLinkDriver: LinkDriver {
         sync.onOneTap = nil
         sync.onMacPaired = nil
         sync.onLocalEdit = nil
+        sync.stopDiscovery()
         cancelPairing()
         cancelImport()
         handoffs.close()
@@ -92,8 +111,10 @@ final class PhoneLinkDriver: LinkDriver {
             handoffs.disconnect(id)
             peer.close()
             peers[id] = nil
-            routes = routes.filter { $0.value != id }
-            if copyPeer == id && !macs.contains(where: { $0.serviceId == id }) { cancelImport(); copyPeer = nil }
+            if !macs.contains(where: { $0.serviceId == id && $0.deviceId == peer.link.deviceId }) {
+                routes = routes.filter { $0.value != id }
+                if copyPeer == id { cancelImport(); copyPeer = nil }
+            } else if copyPeer == id { pauseCopy() }
         }
         for link in macs where peers[link.serviceId] == nil {
             let peer = PhonePeer(link, database: services.database, root: services.filesRoot)
@@ -106,7 +127,7 @@ final class PhoneLinkDriver: LinkDriver {
                 guard let self, let peer, self.peers[link.serviceId] === peer else { return }
                 peer.cancelFile(hash)
                 self.onEvent?(.failure(.fileOnOtherDevice))
-                if self.copy?.current?.hash == hash { self.pauseCopy() }
+                if self.copyPeer == link.serviceId, self.copy?.current?.hash == hash { self.pauseCopy() }
             }
         }
         if macs.isEmpty { stopWatching() }
@@ -172,7 +193,7 @@ final class PhoneLinkDriver: LinkDriver {
         withObservationTracking {
             _ = local.state
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
+            DispatchQueue.main.async { [weak self] in
                 guard let self, self.watching, self.observation == epoch else { return }
                 self.observe()
                 self.changed()
@@ -186,7 +207,7 @@ final class PhoneLinkDriver: LinkDriver {
         recoverIfNeeded()
         lastPlaying = player.isPlaying
         maintain()
-        let hash = player.current.flatMap { library.songsById[$0.songId]?.hash?.lowercased() ?? $0.portableHash }
+        let hash = player.isPlaying ? player.current.flatMap { library.songsById[$0.songId]?.hash?.lowercased() ?? $0.portableHash } : nil
         for peer in peers.values {
             peer.uploader.prioritize(hash)
             publish(peer)
@@ -218,6 +239,8 @@ final class PhoneLinkDriver: LinkDriver {
             do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
             guard let self, self.player.queueRevision == revision, self.player.pauseRevision == paused,
                   case .failed = self.player.status else { return }
+            guard !self.player.sleepAtTrackEnd else { return }
+            self.recovery.changedItem()
             self.player.jump(toEntry: entry)
         }
     }
@@ -257,10 +280,12 @@ final class PhoneLinkDriver: LinkDriver {
                         try await self.receive(message, peer: peer, socket: socket, assembly: assembly)
                     }
                 } catch {}
+                await assembly.reset()
                 await socket.close()
                 guard !Task.isCancelled, peer.channel === socket else { break }
                 if peer.online { failures = 0 }
-                self?.disconnect(peer)
+                self?.disconnect(peer, checkRevocation: true)
+                if failures == 1 || failures == 4 { self?.sync.refreshEndpoint() }
                 let delay = LinkChannelClient.retry(failures)
                 failures = min(4, failures + 1)
                 do { try await Task.sleep(for: .seconds(delay)) } catch { break }
@@ -268,12 +293,12 @@ final class PhoneLinkDriver: LinkDriver {
         }
     }
 
-    private func disconnect(_ peer: PhonePeer) {
+    private func disconnect(_ peer: PhonePeer, checkRevocation: Bool = false) {
         let id = peer.link.serviceId
         handoffs.disconnect(id)
         peer.disconnect()
         if copyPeer == id { pauseCopy() }
-        sync.channel(id, connected: false)
+        sync.channel(id, connected: false, checkRevocation: checkRevocation && foreground)
     }
 
     private func heartbeat(_ peer: PhonePeer, _ socket: LinkChannelClient) {
@@ -350,15 +375,15 @@ final class PhoneLinkDriver: LinkDriver {
         guard peer.online || [.hello, .ping, .pong].contains(message.type) else { throw LinkFailure.invalid }
         switch message.type {
         case .hello:
-            guard body.os == "mac", (body.capabilities?.count ?? 0) <= 64 else { throw LinkFailure.invalid }
+            guard !peer.online, body.os == "mac", (body.capabilities?.count ?? 0) <= 64 else { throw LinkFailure.invalid }
             peer.capabilities = Set(body.capabilities ?? [])
-            if !peer.online {
-                peer.online = true
-                peer.uploader.resume(peer.link)
-                sync.channel(id, connected: true)
-                publish(peer)
-                if copyPeer == id { resumeCopy() }
-            }
+            peer.online = true
+            let hash = player.current.flatMap { library.songsById[$0.songId]?.hash?.lowercased() ?? $0.portableHash }
+            peer.uploader.prioritize(player.isPlaying ? hash : nil)
+            peer.uploader.resume(peer.link)
+            sync.channel(id, connected: true)
+            publish(peer)
+            if copyPeer == id { resumeCopy() }
         case .ping:
             try await socket.send(.init(type: .pong, body: .init(sentAtMs: body.sentAtMs, remoteAtMs: PhoneTime.now)))
         case .pong:
@@ -369,6 +394,8 @@ final class PhoneLinkDriver: LinkDriver {
         case .state:
             guard let state = body.state, state.position <= 86_400, state.duration <= 86_400 else { throw LinkFailure.invalid }
             peer.revision = state.queueRevision
+            let playing = state.status == .playing || state.status == .loading
+            peer.uploader.playingRemotely(playing ? state.track?.hash : nil)
             onEvent?(.state(peerId: id, state: state, offsetMs: peer.clock.offsetMs))
             await handoffs.receive(message, from: id, transport: socket, offsetMs: peer.clock.offsetMs)
         case .queue:
@@ -397,13 +424,31 @@ final class PhoneLinkDriver: LinkDriver {
         case .result:
             if let key = body.commandId, let result = body.result { peer.complete(key, result) }
         case .fileRequest:
-            if let hash = body.hash, let offset = body.offset { peer.uploader.request(hash, offset: offset) }
+            if let hash = body.hash, let offset = body.offset {
+                if copyPeer == id && copy?.current?.hash == hash { copyDeadline?.cancel(); copyDeadline = nil }
+                peer.uploader.request(hash, offset: offset)
+            }
         case .fileCancel:
             if let hash = body.hash {
                 peer.uploader.cancel(hash)
                 if id == copyPeer && copy?.current?.hash == hash { pauseCopy() }
             }
-        case .libraryChanged: sync.remoteChanged(id)
+        case .libraryChanged:
+            if let requested = body.capabilities {
+                guard requested.count <= ImportPart.allCases.count else { throw LinkFailure.invalid }
+                let parts = Set(requested.compactMap(ImportPart.init(rawValue:)))
+                guard parts.count == requested.count else { throw LinkFailure.invalid }
+                if parts.isEmpty {
+                    if id == copyPeer { cancelImport() }
+                } else if copyPeer == id, copy?.parts == parts {
+                    resumeCopy()
+                } else if copy == nil, copyTask == nil, foreground {
+                    // A remote request opens the same local choice; only the phone grants consent.
+                    copyPeer = id
+                    requestedParts = parts
+                    onEvent?(.pairing(.done))
+                }
+            } else { sync.remoteChanged(id) }
         case .settingsSnapshot: break
         case .handoffPart, .handoffOffer, .handoffReady, .handoffCancel, .handoffCommit, .handoffStarted:
             var snapshot: LinkSnapshot?
@@ -432,9 +477,9 @@ final class PhoneLinkDriver: LinkDriver {
         if case .favorite(let wanted) = command {
             guard let track = player.current else { return .unavailable }
             do {
-                if try await PhonePlayback.favorite(wanted, track: track, database: services.database, root: services.filesRoot) {
-                    library.localChanges.send(())
-                }
+                let changed = try await PhonePlayback.favorite(wanted, track: track, database: services.database,
+                                                               root: services.filesRoot)
+                if changed { library.localChanges.send() }
                 return .accepted
             } catch { return .failed }
         }
@@ -456,6 +501,9 @@ final class PhoneLinkDriver: LinkDriver {
         do {
             let safe = try await PhonePlayback.outgoing(command, records: library.songsById)
             guard peers[peer.id] === connection else { return .unavailable }
+            if case .playTracks(let tracks, let index) = safe, tracks.indices.contains(index) {
+                connection.uploader.playingRemotely(tracks[index].portableHash)
+            }
             return await connection.command(safe)
         } catch { return .invalid }
     }
@@ -529,7 +577,8 @@ final class PhoneLinkDriver: LinkDriver {
                     success = await sync.finishPairing(response, deviceId: ticket.deviceId, service: ticket.service, pin: ticket.pin)
                 } else if let qr, accepted, qr.expiresAt > Date() {
                     self?.expiry?.cancel()
-                    let kind = sync.discoveredPCs.first { $0.serviceId.lowercased() == qr.payload.id.lowercased() }?.kind ?? qr.kind
+                    let kind: SyncPeerKind = qr.kind == .mac ? .mac :
+                        sync.discoveredPCs.first { $0.serviceId.lowercased() == qr.payload.id.lowercased() }?.kind ?? .pc
                     success = await sync.pair(payload: qr.payload, kind: kind)
                 }
             } catch {}
@@ -556,17 +605,24 @@ extension PhoneLinkDriver {
     func estimateImport(_ parts: Set<ImportPart>) async throws -> (songs: Int, bytes: Int64) {
         let files = try await PhoneFile.catalog(database: services.database, root: services.filesRoot, parts: parts)
         let plan = try PhoneImport(parts: parts, files: files)
-        return (files.count, plan.totalBytes)
+        let count = try await plan.songCount(database: services.database)
+        return (count, plan.totalBytes)
     }
 
     func startImport(_ parts: Set<ImportPart>) async {
         guard running, !parts.isEmpty, copyTask == nil else { return }
-        if let copy, copy.parts == parts { resumeCopy(); return }
+        if let plan = copy, plan.parts == parts, let id = copyPeer {
+            if sync.errors[id] != nil { await sync.syncNow(for: id) }
+            guard sync.errors[id] == nil else { onEvent?(.failure(.unavailable)); return }
+            resumeCopy()
+            return
+        }
         guard let id = copyPeer ?? (peers.count == 1 ? peers.keys.first : nil), let peer = peers[id] else {
             onEvent?(.failure(.unavailable))
             return
         }
         cancelImport()
+        requestedParts = nil
         copyPeer = id
         let epoch = batch
         let link = peer.link
@@ -587,7 +643,10 @@ extension PhoneLinkDriver {
                 guard let self, self.batch == epoch, !Task.isCancelled else { return }
                 self.copyTask = nil
                 self.copy = plan
-                self.resumeCopy()
+                if sync.errors[id] != nil {
+                    self.pauseCopy()
+                    self.onEvent?(.failure(.unavailable))
+                } else { self.resumeCopy() }
             } catch {
                 guard let self, self.batch == epoch else { return }
                 self.copyTask = nil
@@ -598,7 +657,19 @@ extension PhoneLinkDriver {
         await copyTask?.value
     }
 
+    private func waitForFile(_ hash: String) {
+        copyDeadline?.cancel()
+        copyDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard self?.copy?.current?.hash == hash else { return }
+            self?.pauseCopy()
+            self?.onEvent?(.failure(.suspended))
+        }
+    }
+
     private func pauseCopy() {
+        copyDeadline?.cancel()
+        copyDeadline = nil
         guard let copy else { return }
         copyTask?.cancel()
         copyTask = nil
@@ -608,6 +679,11 @@ extension PhoneLinkDriver {
     private func resumeCopy() {
         guard let copy, let id = copyPeer, copyTask == nil else { return }
         guard let peer = peers[id], peer.online, let socket = peer.channel else { pauseCopy(); return }
+        guard copy.current == nil || peer.capabilities.contains("localTracks") else {
+            pauseCopy()
+            onEvent?(.failure(.fileOnOtherDevice))
+            return
+        }
         let epoch = batch
         let theme = services.themeStore
         let settings = LinkBody(theme: copy.parts.contains(.theme) ? [
@@ -625,13 +701,16 @@ extension PhoneLinkDriver {
                     let entry = RemoteTrack(id: current.track.songId, title: current.track.title,
                         artist: current.track.artistLine, album: current.track.album, artwork: current.track.artwork,
                         hash: current.hash)
+                    self?.waitForFile(current.hash)
                     try await socket.send(.init(type: .libraryChanged, body: .init(entries: [entry],
                         index: copy.index, total: copy.files.count, hash: current.hash, offset: current.size)))
+                } else {
+                    try await socket.send(.init(type: .libraryChanged, body: .init(total: 0)))
                 }
                 guard let self, self.batch == epoch, !Task.isCancelled else { return }
                 self.copyTask = nil
                 if self.copy?.index != copy.index { self.resumeCopy(); return }
-                self.onEvent?(.transfer(copy.progress(paused: false)))
+                if let current = self.copy { self.onEvent?(.transfer(current.progress(paused: false))) }
                 if copy.current == nil { self.copy = nil }
             } catch {
                 guard !Task.isCancelled, self?.batch == epoch else { return }
@@ -658,6 +737,9 @@ extension PhoneLinkDriver {
 
     func cancelImport() {
         batch = UUID()
+        copyDeadline?.cancel()
+        copyDeadline = nil
+        requestedParts = nil
         copyTask?.cancel()
         copyTask = nil
         if let id = copyPeer, let peer = peers[id], let hash = copy?.current?.hash {

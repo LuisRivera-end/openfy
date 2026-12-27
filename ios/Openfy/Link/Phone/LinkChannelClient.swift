@@ -7,6 +7,43 @@ enum PhoneTime {
     static var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 }
 
+/// Core v1 reads the entry key from command.id. Include the explicit entry field for peers
+/// that distinguish it on the wire. Never accept contradictory identifiers.
+enum PhoneWire {
+    static func encode(_ message: LinkEnvelope) throws -> Data {
+        let data = try message.encoded()
+        guard case .command = message.type, let command = message.body.command else { return data }
+        switch command {
+        case .jump, .queueMove, .queueRemove: return try entries(data, outgoing: true)
+        default: return data
+        }
+    }
+
+    static func incoming(_ data: Data) throws -> Data {
+        guard data.count <= LinkLimits.message else { throw LinkFailure.limit }
+        guard data.range(of: Data("\"entry\"".utf8)) != nil else { return data }
+        return try entries(data, outgoing: false)
+    }
+
+    private static func entries(_ data: Data, outgoing: Bool) throws -> Data {
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["type"] as? String == "command", var body = root["body"] as? [String: Any],
+              var command = body["command"] as? [String: Any], let kind = command["kind"] as? String,
+              ["jump", "queue.move", "queue.remove"].contains(kind) else { return data }
+        if outgoing { command["entry"] = command["id"] }
+        else {
+            guard let key = command["entry"] as? String, !key.isEmpty,
+                  command["id"] == nil || command["id"] as? String == key else { throw LinkFailure.invalid }
+            command["id"] = key
+        }
+        body["command"] = command
+        root["body"] = body
+        let result = try JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
+        guard result.count <= LinkLimits.message else { throw LinkFailure.limit }
+        return result
+    }
+}
+
 /// One WebSocket per attempt. A serial queue owns the socket, gate, pending writes and watchdog.
 final class LinkChannelClient: LinkTransport, @unchecked Sendable {
     static func retry(_ failures: Int) -> Int { [1, 2, 5, 15, 30][min(4, max(0, failures))] }
@@ -19,6 +56,8 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
     private var gate = LinkGate()
     private var watchdog: DispatchSourceTimer?
     private var lastBeat = PhoneTime.uptime
+    private var helloDue: Int64?
+    private var writeStarted: Int64?
     private var ready = false
     private var closed = false
     private var scheduled = false
@@ -34,7 +73,9 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
 
     init(_ link: SyncLink) {
         self.link = link
-        (incoming, input) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
+        let pipe = AsyncStream<LinkEnvelope>.makeStream(bufferingPolicy: .bufferingOldest(32))
+        incoming = pipe.stream
+        input = pipe.continuation
         input.onTermination = { [weak self] _ in self?.cancel() }
     }
 
@@ -69,6 +110,7 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
             switch state {
             case .ready:
                 self.lastBeat = PhoneTime.uptime
+                self.helloDue = self.lastBeat + 15_000
                 self.ready = true
                 self.receive()
                 self.drain()
@@ -81,7 +123,10 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            if PhoneTime.uptime - self.lastBeat >= (self.ready ? 25_000 : 5_000) { self.finish() }
+            let now = PhoneTime.uptime
+            if now - self.lastBeat >= (self.ready ? 25_000 : 5_000)
+                || now >= (self.helloDue ?? Int64.max)
+                || now - (self.writeStarted ?? now) >= 15_000 { self.finish() }
         }
         watchdog = timer
         timer.resume()
@@ -99,7 +144,8 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
             case .text, .binary:
                 guard let data else { self.finish(); return }
                 do {
-                    if let message = try self.gate.receive(data, nowMs: PhoneTime.uptime) {
+                    if let message = try self.gate.receive(PhoneWire.incoming(data), nowMs: PhoneTime.uptime) {
+                        if message.type == .hello { self.helloDue = nil }
                         if message.type == .ping || message.type == .pong { self.lastBeat = PhoneTime.uptime }
                         guard case .enqueued = self.input.yield(message) else { self.finish(); return }
                     }
@@ -112,7 +158,7 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
 
     func send(_ envelope: LinkEnvelope) async throws {
         try Task.checkCancellation()
-        let data = try envelope.encoded()
+        let data = try PhoneWire.encode(envelope)
         try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
                 guard !closed else { reply.resume(throwing: LinkFailure.unavailable); return }
@@ -146,10 +192,12 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
         sent.append(now)
         let write = writes.removeFirst()
         active = write
+        writeStarted = now
         let context = NWConnection.ContentContext(identifier: "link", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
         socket.send(content: write.data, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self] error in
             guard let self, let current = self.active else { return }
             self.active = nil
+            self.writeStarted = nil
             if error != nil {
                 current.completion.resume(throwing: LinkFailure.unavailable)
                 self.finish()

@@ -8,11 +8,7 @@ struct PairURL: Equatable, Sendable {
     let expiresAt: Date
 
     static func isPrivate(_ ip: String) -> Bool {
-        guard LanSyncValidation.isValidIPv4(ip) else { return false }
-        let parts = ip.split(separator: ".")
-        guard let second = Int(parts[1]) else { return false }
-        return parts[0] == "10" || (parts[0] == "172" && (16...31).contains(second))
-            || (parts[0] == "192" && second == 168)
+        DiscoveredPC.privateIPv4(ip)
     }
 
     static func parse(_ url: URL, now: Date = Date()) -> Self? {
@@ -48,12 +44,14 @@ struct PairURL: Equatable, Sendable {
     private static func decode(_ data: Data, kind: SyncPeerKind, now: Date) -> Self? {
         guard let header = try? JSONDecoder().decode(Header.self, from: data), header.v == 1,
               LanSyncValidation.isValidPort(header.port),
-              let text = String(data: data, encoding: .utf8), let payload = PairingPayload.parse(text),
-              payload.name.utf16.count <= 100, payload.ips.allSatisfy(isPrivate) else { return nil }
+              let text = String(data: data, encoding: .utf8), let payload = SyncClient.validatedPayload(text),
+              SyncValidation.text(payload.name, max: 100), payload.name.utf16.count <= 100,
+              payload.ips.allSatisfy(isPrivate),
+              header.expiresAt == nil || header.expiresAtMs == nil || header.expiresAt == header.expiresAtMs else { return nil }
         // Legacy v1 JSON has no expiry. Its one-use code is also checked by the server.
         let end = (header.expiresAtMs ?? header.expiresAt).map { Date(timeIntervalSince1970: Double($0) / 1000) }
             ?? now.addingTimeInterval(300)
-        guard end > now else { return nil }
+        guard end > now, end.timeIntervalSince(now) <= 300 else { return nil }
         return Self(payload: payload, kind: header.os == "mac" ? .mac : kind,
                     expiresAt: min(end, now.addingTimeInterval(300)))
     }

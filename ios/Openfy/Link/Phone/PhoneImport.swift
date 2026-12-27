@@ -14,6 +14,7 @@ struct PhoneImport: Sendable {
     var current: PhoneFile? { files.indices.contains(index) ? files[index] : nil }
 
     init(parts: Set<ImportPart>, files: [PhoneFile]) throws {
+        guard files.count <= 1_000_000 else { throw LinkFailure.limit }
         self.parts = parts
         self.files = files
         var size: Int64 = 0
@@ -28,6 +29,31 @@ struct PhoneImport: Sendable {
         let part = current?.part ?? files.last?.part ?? ImportPart.allCases.first(where: parts.contains) ?? .favorites
         return .init(part: part, completed: files.isEmpty ? 1 : index, total: max(1, files.count),
                      bytes: bytes + min(current?.size ?? 0, max(0, offset)), totalBytes: totalBytes, paused: paused)
+    }
+
+    func songCount(database: LibraryDatabase) async throws -> Int {
+        try await database.writer.read { db in
+            var ids = Set(files.map { $0.track.songId })
+            if parts.contains(.favorites) {
+                ids.formUnion(try String.fetchAll(db, sql: "SELECT id FROM songs WHERE favorite=1 AND source='youtube'"))
+            }
+            if parts.contains(.playlists) {
+                for list in try PlaylistRecord.fetchAll(db, sql: "SELECT * FROM playlists WHERE localOnly=0") {
+                    try Task.checkCancellation()
+                    ids.formUnion(CollectionRules.portable(list.entryIds))
+                }
+            }
+            if parts.contains(.albums) {
+                for album in try SavedAlbumRecord.fetchAll(db, sql: "SELECT * FROM saved_albums WHERE deleted=0") {
+                    try Task.checkCancellation()
+                    ids.formUnion(album.songs.map { SongRecord.youtubeId($0.videoId) })
+                }
+            }
+            if parts.contains(.history) {
+                ids.formUnion(try String.fetchAll(db, sql: "SELECT DISTINCT trackKey FROM listening_sessions WHERE remote=0"))
+            }
+            return ids.count
+        }
     }
 
     static func select(_ parts: Set<ImportPart>, link: SyncLink, database: LibraryDatabase) async throws {

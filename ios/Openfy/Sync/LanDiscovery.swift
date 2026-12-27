@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import Network
 
-/// A Windows Openfy instance discovered on the local network via Bonjour (`_openfy._tcp`).
+/// An Openfy host discovered on the local network via Bonjour (`_openfy._tcp`).
 struct DiscoveredPC: Identifiable, Hashable, Sendable {
     var id: String { serviceId }
     let serviceName: String
@@ -12,6 +12,14 @@ struct DiscoveredPC: Identifiable, Hashable, Sendable {
     let port: Int
     var kind: SyncPeerKind = .pc
     var supportsLink = false
+
+    static func privateIPv4(_ ip: String) -> Bool {
+        guard LanSyncValidation.isValidIPv4(ip) else { return false }
+        let parts = ip.split(separator: ".")
+        guard parts.count == 4, let second = Int(parts[1]) else { return false }
+        return parts[0] == "10" || (parts[0] == "172" && (16...31).contains(second))
+            || (parts[0] == "192" && second == 168)
+    }
 }
 
 /// Discovers Openfy instances advertising `_openfy._tcp` in `local.` using `NWBrowser`.
@@ -44,19 +52,19 @@ final class LanDiscovery: ObservableObject {
         generation = epoch
         controller.start(
             onResolved: { [weak self] pc in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard self?.generation == epoch else { return }
                     self?.handleResolved(pc)
                 }
             },
             onRemoved: { [weak self] serviceName in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard self?.generation == epoch else { return }
                     self?.handleRemoved(serviceName)
                 }
             },
             onStateChange: { [weak self] state in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard self?.generation == epoch else { return }
                     self?.handleBrowserState(state)
                 }
@@ -73,7 +81,8 @@ final class LanDiscovery: ObservableObject {
     }
 
     private func handleResolved(_ pc: DiscoveredPC) {
-        guard pc.serviceId.lowercased() != excludedServiceId?.lowercased(),
+        guard pc.kind != .mac || DiscoveredPC.privateIPv4(pc.host),
+              pc.serviceId.lowercased() != excludedServiceId?.lowercased(),
               resolvedByServiceName.count < 128 || resolvedByServiceName[pc.serviceName] != nil else { return }
         #if os(macOS)
         guard pc.kind == .pc else { return }

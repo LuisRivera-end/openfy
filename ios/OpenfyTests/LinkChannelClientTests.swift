@@ -34,6 +34,20 @@ final class LinkChannelClientTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(command), as: UTF8.self).contains("private"))
     }
 
+    func testEntryKeyIsExplicitAndCompatibleWithCore() throws {
+        for command: RemoteCommand in [.jump("one"), .queueRemove("one"), .queueMove(id: "one", before: "two")] {
+            let packet = LinkEnvelope(type: .command, body: .init(commandId: UUID(), expectedRevision: 2, command: command))
+            let data = try PhoneWire.encode(packet)
+            let wire = String(decoding: data, as: UTF8.self)
+            XCTAssertTrue(wire.contains("\"entry\":\"one\""))
+            XCTAssertEqual(try LinkEnvelope.decode(data)?.body.command, command)
+            let received = try PhoneWire.incoming(data)
+            XCTAssertEqual(try LinkEnvelope.decode(received)?.body.command, command)
+            let bad = wire.replacingOccurrences(of: "\"entry\":\"one\"", with: "\"entry\":\"other\"")
+            XCTAssertThrowsError(try PhoneWire.incoming(Data(bad.utf8)))
+        }
+    }
+
     func testPortableResolutionForAllQueueCommands() async throws {
         let hash = String(repeating: "a", count: 64)
         let song = SongRecord(id: "local:fixture", title: "Local", duration: 45, source: "local",

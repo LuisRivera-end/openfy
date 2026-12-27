@@ -255,9 +255,19 @@ actor SyncClient {
         }
     }
 
+    /// Validate the same JSON object passed to the legacy parser, including duplicate keys.
+    nonisolated static func validatedPayload(_ text: String) -> PairingPayload? {
+        guard text.utf8.count <= LinkLimits.headers,
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let version = object["v"] as? NSNumber, version.doubleValue == 1,
+              let port = object["port"] as? NSNumber, (1.0...65535.0).contains(port.doubleValue),
+              let canonical = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return PairingPayload.parse(String(decoding: canonical, as: UTF8.self))
+    }
+
     /// Pairs from raw scanned QR JSON text.
     func pair(qrText: String) async throws -> SyncLink {
-        guard let payload = PairingPayload.parse(qrText) else {
+        guard let payload = Self.validatedPayload(qrText) else {
             throw SyncClientError.qrInvalid
         }
         return try await pair(payload: payload)
@@ -265,7 +275,9 @@ actor SyncClient {
 
     /// Pairs via parsed QR payload: pin is known beforehand, tries every advertised IPv4 address.
     func pair(payload: PairingPayload, kind: SyncPeerKind = .pc) async throws -> SyncLink {
-        guard LanSyncValidation.isValidSpkiPin(payload.pin),
+        guard payload.v == SyncProtocol.version, LanSyncValidation.isValidUuid(payload.id),
+              PairingCode.isValid(payload.code), LanSyncValidation.isValidSpkiPin(payload.pin),
+              kind != .mac || payload.ips.allSatisfy(DiscoveredPC.privateIPv4),
               LanSyncValidation.isValidPort(payload.port),
               !payload.ips.isEmpty
         else {
@@ -288,6 +300,7 @@ actor SyncClient {
         var pairResponse: SyncPairResponse?
 
         for ip in payload.ips {
+            try Task.checkCancellation()
             guard LanSyncValidation.isValidIPv4(ip) else { continue }
             pinned.delegate.resetVerificationState()
             do {
@@ -363,7 +376,8 @@ actor SyncClient {
         expectedName: String?,
         kind: SyncPeerKind = .pc
     ) async throws -> SyncLink {
-        guard LanSyncValidation.isValidIPv4(host), LanSyncValidation.isValidPort(port) else {
+        guard LanSyncValidation.isValidIPv4(host), LanSyncValidation.isValidPort(port),
+              kind != .mac || DiscoveredPC.privateIPv4(host) else {
             throw SyncClientError.unreachable
         }
         let normalizedCode = PairingCode.normalize(code)
@@ -436,6 +450,7 @@ actor SyncClient {
     func updateEndpointIfPinned(_ discovered: DiscoveredPC) async -> Bool {
         guard let current = await store.links().first(where: { $0.serviceId.lowercased() == discovered.serviceId.lowercased() }),
               current.kind == discovered.kind, !Task.isCancelled,
+              current.kind != .mac || DiscoveredPC.privateIPv4(discovered.host),
               !current.serviceId.isEmpty,
               current.serviceId.caseInsensitiveCompare(discovered.serviceId) == .orderedSame
         else {
@@ -504,7 +519,7 @@ actor SyncClient {
 
     private func exchange(_ service: String) async throws -> SyncResult {
         guard var link = await store.link(service) else { throw SyncClientError.notLinked }
-        guard LanSyncValidation.isValidIPv4(link.host),
+        guard LanSyncValidation.isValidIPv4(link.host), link.kind != .mac || DiscoveredPC.privateIPv4(link.host),
               LanSyncValidation.isValidPort(link.port),
               LanSyncValidation.isValidSpkiPin(link.pin)
         else {
@@ -582,10 +597,14 @@ actor SyncClient {
                   response.telemetry?.hasMore != true || (response.telemetry?.cursor ?? 0) > request.telemetryCursor,
                   response.savedAlbums?.hasMore != true || (response.savedAlbums?.cursor ?? 0) > (savedAlbumsCursor ?? 0)
             else { throw SyncClientError.conflict }
-            guard response.acknowledgements.allSatisfy({ ack in
-                pendingOps.contains { $0.operationId == ack.operationId && $0.entityId == ack.entityId }
-            }), response.telemetry?.accepted.allSatisfy({ ack in
-                pendingSessions.contains { $0.id == ack.id }
+            guard response.acknowledgements.count <= pendingOps.count,
+                  response.changes.allSatisfy({ SyncValidation.safe.contains($0.cursor) && SyncValidation.safe.contains($0.revision) }),
+                  response.acknowledgements.allSatisfy({ ack in
+                guard SyncValidation.safe.contains(ack.revision) else { return false }
+                return pendingOps.contains { $0.operationId == ack.operationId && $0.entityId == ack.entityId }
+            }), (response.telemetry?.accepted.count ?? 0) <= pendingSessions.count,
+                response.telemetry?.accepted.allSatisfy({ ack in
+                pendingSessions.contains { $0.id == ack.id && ack.sequence >= $0.sequence }
             }) != false else { throw SyncClientError.conflict }
             // Guard against the link being removed or replaced while the request was in flight.
             guard let latestLink = await store.link(service),
@@ -728,7 +747,8 @@ actor SyncClient {
         deviceId: String, serviceId: String, pin: String, host: String, port: Int, name: String, token: String
     ) async throws -> SyncLink {
         try Task.checkCancellation()
-        guard response.protocolVersion == 1, response.deviceId == deviceId,
+        guard response.protocolVersion == 1, response.deviceId == deviceId, name.utf16.count <= 100,
+              kind != .mac || (DiscoveredPC.privateIPv4(host) && LanSyncValidation.isValidUuid(serviceId)),
               token.utf8.count == 43, token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
               response.serviceId.map({ $0.lowercased() == serviceId.lowercased() }) ?? true,
               expected.map({ $0.lowercased() == serviceId.lowercased() }) ?? true,

@@ -758,3 +758,86 @@ final class SyncClientTests: XCTestCase {
         XCTAssertNil(savedLink)
     }
 }
+
+extension SyncClientTests {
+    @MainActor
+    func testTwoServicesMakeIndependentRequestsAndDoNotShareCursors() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = LibraryRepository(database: db, filesRoot: root)
+        let pc = LinkTestTokens(), mac = LinkTestTokens()
+        let store = SQLiteSyncStore(database: db, library: library, tokenFactory: { $0 == "pc" ? pc : mac })
+        let client = SyncClient(store: store, deviceName: "Phone", sessionFactory: makeSessionFactory())
+        for id in ["pc", "mac"] {
+            await store.saveLink(SyncLink(serviceId: id, kind: id == "pc" ? .pc : .mac, pin: validPin,
+                                          host: id == "pc" ? "192.168.1.2" : "192.168.1.3", port: 37421,
+                                          name: id, deviceId: UUID().uuidString, token: bearerToken))
+        }
+        MockSyncURLProtocol.reset { request, _, _ in
+            let url = try XCTUnwrap(request.url)
+            if url.host == "192.168.1.2" { throw URLError(.notConnectedToInternet) }
+            let response = SyncExchangeResponse(acknowledgements: [], changes: [], cursor: 12,
+                                                hasMore: false, preferences: nil, telemetry: nil)
+            return (Self.httpResponse(url: url), try JSONEncoder().encode(response))
+        }
+        async let offline = client.syncNow(for: "pc")
+        async let online = client.syncNow(for: "mac")
+        let completed = try await online
+        XCTAssertEqual(completed.link.cursor, 12)
+        do { _ = try await offline; XCTFail("Offline peer succeeded") } catch {}
+        let saved = await store.link("pc")
+        XCTAssertEqual(saved?.cursor, 0)
+        XCTAssertEqual(MockSyncURLProtocol.calls, 2)
+    }
+
+    func testStalledCursorAndUnsolicitedAcknowledgementAreRejected() async throws {
+        let link = SyncLink(serviceId: serviceId, pin: validPin, host: "192.168.1.5", port: 37421,
+                            name: "PC", deviceId: deviceId, token: bearerToken)
+        let store = InMemorySyncStore(link: link)
+        let client = SyncClient(store: store, deviceName: "Phone", sessionFactory: makeSessionFactory())
+        for stalled in [true, false] {
+            MockSyncURLProtocol.reset { request, _, _ in
+                let ack = SyncAcknowledgement(operationId: UUID().uuidString, entityId: "other", revision: 1)
+                let result = SyncExchangeResponse(acknowledgements: stalled ? [] : [ack], changes: [],
+                                                  cursor: stalled ? 0 : 1, hasMore: stalled, preferences: nil, telemetry: nil)
+                return (Self.httpResponse(url: try XCTUnwrap(request.url)), try JSONEncoder().encode(result))
+            }
+            do { _ = try await client.syncNow(); XCTFail("Invalid batch was applied") }
+            catch { XCTAssertEqual(error as? SyncClientError, .conflict) }
+            XCTAssertEqual(MockSyncURLProtocol.calls, 1)
+            let saved = await store.link()
+            XCTAssertEqual(saved, link)
+        }
+    }
+
+    func testOverlappingRequestsShareOneExchange() async throws {
+        let link = SyncLink(serviceId: serviceId, pin: validPin, host: "192.168.1.5", port: 37421,
+                            name: "PC", deviceId: deviceId, token: bearerToken)
+        let client = SyncClient(store: InMemorySyncStore(link: link), deviceName: "Phone",
+                                sessionFactory: makeSessionFactory())
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        MockSyncURLProtocol.reset { request, _, _ in
+            started.signal()
+            _ = release.wait(timeout: .now() + 5)
+            let result = SyncExchangeResponse(acknowledgements: [], changes: [], cursor: 1,
+                                              hasMore: false, preferences: nil, telemetry: nil)
+            return (Self.httpResponse(url: try XCTUnwrap(request.url)), try JSONEncoder().encode(result))
+        }
+        let id = serviceId
+        let first = Task { try await client.syncNow(for: id) }
+        let ready = await Task.detached { started.wait(timeout: .now() + 5) == .success }.value
+        XCTAssertTrue(ready)
+        let unblock = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            release.signal()
+        }
+        let second = try await client.syncNow(for: id)
+        await unblock.value
+        let result = try await first.value
+        XCTAssertEqual(result.link, second.link)
+        XCTAssertEqual(MockSyncURLProtocol.calls, 1)
+    }
+}

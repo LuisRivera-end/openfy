@@ -4,22 +4,37 @@ import Foundation
 /// Decoding an eight-megabyte multipart session must never block the playback actor.
 actor PhoneAssembly {
     private var assembly = HandoffAssembly()
+    private var expiry: Task<Void, Never>?
     private var began: Int64?
     func accept(_ message: LinkEnvelope) throws -> LinkSnapshot? {
         let now = PhoneTime.uptime
         if let began, now - began >= 8000 { reset() }
-        if began == nil { began = now }
+        if began == nil, message.type == .handoffPart {
+            began = now
+            expiry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                await self?.expire(now)
+            }
+        }
         let result = try assembly.accept(message)
         if result != nil { reset() }
         return result
     }
-    func reset() { began = nil; assembly.reset() }
+    private func expire(_ start: Int64) { if began == start { reset() } }
+    func reset() {
+        expiry?.cancel()
+        expiry = nil
+        began = nil
+        assembly.reset()
+    }
+    deinit { expiry?.cancel() }
 }
 
 @MainActor
 final class PhoneHandoffDriver {
     var privateLists: () -> Set<String> = { [] }
     private let player: PlaybackController
+    private let active: @MainActor () -> Bool
     private let activate: () throws -> Void
     private let route: (String, [Track]) -> Void
     private let publish: () -> Void
@@ -38,13 +53,17 @@ final class PhoneHandoffDriver {
     private var duration: Double = 0
     private var sourceSnapshot: PlaybackHandoff?
     private var reservedAudio = false
+    private var readySent = false
+    private var committed: LinkEnvelope?
 
-    init(player: PlaybackController, activate: @escaping () throws -> Void = {
+    init(player: PlaybackController, active: @escaping @MainActor () -> Bool = { PlatformActions.isActive },
+         activate: @escaping () throws -> Void = {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default)
         try session.setActive(true)
     }, route: @escaping (String, [Track]) -> Void, publish: @escaping () -> Void) {
         self.player = player
+        self.active = active
         self.activate = activate
         self.route = route
         self.publish = publish
@@ -86,7 +105,9 @@ final class PhoneHandoffDriver {
 
     nonisolated static func messages(_ offer: PlaybackHandoff, privateLists: Set<String> = []) async throws -> [LinkEnvelope] {
         var session = offer.session
-        session.origin = SyncHistory.sanitizeContext(session.origin, localOnlyPlaylistIds: privateLists)
+        let origin = SyncHistory.sanitizeContext(session.origin, localOnlyPlaylistIds: privateLists)
+        if origin != session.origin { session.queueContext = nil }
+        session.origin = origin
         session.queue = try session.queue.map { try $0.forLink() }
         return try LinkSnapshot(id: offer.id, session: session, playing: offer.playing, sampledAtMs: offer.sampledAtMs,
                                 videoMode: offer.videoMode, sleepEndsAtMs: offer.sleepEndsAtMs,
@@ -108,6 +129,11 @@ final class PhoneHandoffDriver {
         return offer
     }
 
+    nonisolated private static func checkedPlayback(_ snapshot: LinkSnapshot, offset: Int64) async throws -> PlaybackHandoff {
+        try Task.checkCancellation()
+        return try playback(snapshot, offset: offset)
+    }
+
     func receive(_ message: LinkEnvelope, snapshot: LinkSnapshot? = nil, from id: String,
                  transport: any LinkTransport, offsetMs: Int64) async {
         if message.type == .state, var late = released, late.peer == id,
@@ -122,6 +148,10 @@ final class PhoneHandoffDriver {
         }
         if message.type == .handoffReady, peer == nil, let key = message.body.handoffId, !recent.contains(key) {
             remember(key)
+            guard player.current != nil else {
+                notify(transport, .init(type: .handoffCancel, body: .init(handoffId: key, reason: .preparation)))
+                return
+            }
             peer = id
             channel = transport
             offer()
@@ -130,6 +160,10 @@ final class PhoneHandoffDriver {
         if let snapshot {
             if recent.contains(snapshot.id) { return }
             if let current = machine, current.id != snapshot.id {
+                guard peer == id, committed == nil else {
+                    notify(transport, .init(type: .handoffCancel, body: .init(handoffId: snapshot.id, reason: .superseded)))
+                    return
+                }
                 guard current.role == .source, snapshot.id.uuidString < current.id.uuidString else {
                     try? await transport.send(.init(type: .handoffCancel, body: .init(handoffId: snapshot.id, reason: .superseded)))
                     return
@@ -138,6 +172,7 @@ final class PhoneHandoffDriver {
             }
             guard peer == nil || peer == id else { return }
             if machine == nil {
+                if let pendingPull { remember(pendingPull) }
                 pendingPull = nil
                 peer = id
                 channel = transport
@@ -147,7 +182,7 @@ final class PhoneHandoffDriver {
         }
         guard peer == id else { return }
         offset = offsetMs
-        if message.type == .handoffCancel, pendingPull != nil { finish(.cancelled); return }
+        if message.type == .handoffCancel, let pendingPull, message.body.handoffId == pendingPull { finish(.cancelled); return }
         advance(.received(message), snapshot: snapshot)
     }
 
@@ -165,55 +200,58 @@ final class PhoneHandoffDriver {
                 let hidden = privateLists()
                 task = Task { [weak self] in
                     do {
-                        for message in try await Self.messages(sourceSnapshot, privateLists: hidden) {
+                        let messages = try await Self.messages(sourceSnapshot, privateLists: hidden)
+                        for message in messages {
                             try Task.checkCancellation()
                             try await channel.send(message)
                         }
                     } catch { self?.failed(key) }
                 }
             case .prepare:
-                guard let snapshot, PlatformActions.isActive else { advance(.prepareFailed); return }
+                guard let snapshot, active() else { advance(.prepareFailed); return }
                 arm(milliseconds: 8000)
                 task?.cancel()
                 task = Task { [weak self] in
-                    guard let self, !Task.isCancelled, self.machine?.id == key, PlatformActions.isActive else {
-                        if !Task.isCancelled { self?.failed(key) }
-                        return
-                    }
-                    guard self.peer == peer else { return }
+                    guard let self, !Task.isCancelled, self.machine?.id == key, self.peer == peer else { return }
+                    guard self.active() else { self.advance(.prepareFailed); return }
                     do {
-                        let offer = try Self.playback(snapshot, offset: self.offset)
+                        let offer = try await Self.checkedPlayback(snapshot, offset: self.offset)
+                        guard !Task.isCancelled, self.machine?.id == key else { return }
+                        guard self.active() else { self.advance(.prepareFailed); return }
                         try self.activate()
                         self.reservedAudio = !self.player.isPlaying
                         self.duration = offer.session.queue[offer.session.index].duration ?? 0
                         self.route(peer, offer.session.queue)
                         try await self.player.prepareHandoff(offer)
                         guard !Task.isCancelled, self.machine?.id == key else { return }
-                        self.advance(PlatformActions.isActive ? .prepared : .prepareFailed)
+                        self.advance(self.active() ? .prepared : .prepareFailed)
                     } catch { if !Task.isCancelled, self.machine?.id == key { self.advance(.prepareFailed) } }
                 }
             case .send(.handoffReady):
-                arm(milliseconds: 4000)
+                if !readySent { arm(milliseconds: 4000); readySent = true }
                 send([.init(type: .handoffReady, body: .init(handoffId: key))])
             case .send(.handoffCommit):
                 guard player.queueRevision == revision else { abort(.superseded); return }
+                if let committed { send([committed]); return }
                 let sample = player.handoffSnapshot()
                 arm(milliseconds: 4000)
-                send([.init(type: .handoffCommit, body: .init(handoffId: key, position: sample.session.position,
-                    sampledAtMs: sample.sampledAtMs, playing: sample.playing))])
+                let commit = LinkEnvelope(type: .handoffCommit, body: .init(handoffId: key, position: sample.session.position,
+                    sampledAtMs: sample.sampledAtMs, playing: sample.playing))
+                committed = commit
+                send([commit])
             case .commit:
                 guard case .received(let envelope) = event, let position = envelope.body.position,
                       position <= 86_400, let at = envelope.body.sampledAtMs, SyncValidation.timestamp.contains(at),
-                      let playing = envelope.body.playing, PlatformActions.isActive else { advance(.prepareFailed); return }
+                      let playing = envelope.body.playing, active() else { advance(.prepareFailed); return }
                 let target = LinkClock.position(position, sampledAtMs: at, nowMs: PhoneTime.now,
                                                 offsetMs: offset, playing: playing, duration: duration)
+                arm(milliseconds: 4000)
                 task?.cancel()
                 task = Task { [weak self, player] in
                     do {
                         try Task.checkCancellation()
                         try await player.commitHandoff(position: target, playing: playing)
                         guard !Task.isCancelled, let self, self.machine?.id == key else { return }
-                        self.reservedAudio = false
                         self.started = (peer, key, self.entry)
                         self.advance(.startedPlaying)
                         self.publish()
@@ -286,6 +324,9 @@ final class PhoneHandoffDriver {
 
     private func finish(_ failure: HandoffFailure?) {
         if let id = machine?.id { remember(id) }
+        if let pendingPull { remember(pendingPull) }
+        committed = nil
+        readySent = false
         task?.cancel()
         timer?.cancel()
         task = nil
@@ -306,6 +347,13 @@ final class PhoneHandoffDriver {
     func disconnect(_ id: String?) {
         guard peer == id else { return }
         if machine != nil { advance(.disconnected) } else { finish(.disconnected) }
+    }
+
+    deinit {
+        timer?.cancel()
+        task?.cancel()
+        for operation in notifications.values { operation.cancel() }
+        waiter?.resume(throwing: HandoffFailure.cancelled)
     }
 
     func close() {

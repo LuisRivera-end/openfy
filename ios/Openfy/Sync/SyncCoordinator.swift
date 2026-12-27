@@ -103,6 +103,7 @@ final class SyncCoordinator: ObservableObject {
     }
 
     private var sessions: [String: Session] = [:]
+    private var mutations: [String: (UUID, Task<Void, Never>)] = [:]
     private var initial: Task<Void, Never>?
     private var pairingTask: Task<Bool, Never>?
     private var shutdown: Task<Void, Never>?
@@ -317,6 +318,7 @@ final class SyncCoordinator: ObservableObject {
     }
 
     func syncNow() async {
+        await initial?.value
         let tasks = links.compactMap { schedule($0.serviceId) }
         for task in tasks { await task.value }
     }
@@ -396,7 +398,30 @@ final class SyncCoordinator: ObservableObject {
         await setPreferences(library: nil, history: enabled, for: id)
     }
 
+    private func mutate(_ id: String, operation: @escaping @MainActor () async -> Void) async {
+        guard !stopped else { return }
+        let previous = mutations[id]?.1
+        let key = UUID()
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard self?.stopped == false else { return }
+            await operation()
+            if self?.mutations[id]?.0 == key { self?.mutations[id] = nil }
+        }
+        mutations[id] = (key, task)
+        await task.value
+    }
+
     func setPreferences(library: Bool?, history: Bool?, for id: String) async {
+        guard let expected = sessions[id] else { return }
+        await mutate(id) { [weak self] in
+            guard let self, self.sessions[id] === expected else { return }
+            await self.savePreferences(library: library, history: history, for: id)
+        }
+        await sessions[id]?.exchange?.value
+    }
+
+    private func savePreferences(library: Bool?, history: Bool?, for id: String) async {
         guard let session = sessions[id] else { return }
         if let library {
             guard let value = await store.setLibrarySyncEnabled(library, for: id), sessions[id] === session else { return }
@@ -406,7 +431,8 @@ final class SyncCoordinator: ObservableObject {
             guard let value = await store.setTelemetryEnabled(history, for: id), sessions[id] === session else { return }
             update(value)
         }
-        await syncNow(for: id)
+        session.awaitingImport = false
+        schedule(id)
     }
 
     func unpair() async {
@@ -414,6 +440,14 @@ final class SyncCoordinator: ObservableObject {
     }
 
     func unpair(_ id: String) async {
+        guard let expected = sessions[id] else { return }
+        await mutate(id) { [weak self] in
+            guard let self, self.sessions[id] === expected else { return }
+            await self.removePairing(id)
+        }
+    }
+
+    private func removePairing(_ id: String) async {
         guard let previous = sessions.removeValue(forKey: id) else { return }
         previous.close()
         links.removeAll { $0.serviceId == id }
@@ -431,17 +465,22 @@ final class SyncCoordinator: ObservableObject {
         await client.unlink(id)
     }
 
-    func channel(_ id: String, connected live: Bool) {
+    func channel(_ id: String, connected live: Bool, checkRevocation: Bool = false) {
         guard let session = sessions[id], !session.blocked else { return }
         if live {
             connected.insert(id)
-            errors[id] = nil
-            schedule(id)
+            if session.exchange == nil { schedule(id) }
         } else {
-            connected.remove(id)
-            session.stopStream()
+            let wasConnected = connected.remove(id) != nil
+            session.debounce?.cancel()
+            session.debounce = nil
+            if wasConnected && checkRevocation && isAppActive { schedule(id) }
         }
         refresh()
+    }
+
+    func refreshEndpoint() {
+        if probeTask == nil { probeDiscovery() }
     }
 
     private func probeDiscovery() {
@@ -477,8 +516,9 @@ final class SyncCoordinator: ObservableObject {
         guard item.kind == .pc, isAppActive, let session = sessions[id], !session.blocked,
               session.stream == nil else { return }
         session.stream = Task { [weak self, weak session, events] in
-            let stream = events.stream(host: item.host, port: item.port, pin: item.pin, token: item.token)
-            for await event in stream {
+            let pipe = events.subscription(host: item.host, port: item.port, pin: item.pin, token: item.token)
+            defer { pipe.producer.cancel() }
+            for await event in pipe.stream {
                 guard let self, let session, self.sessions[id] === session, !Task.isCancelled else { break }
                 switch event {
                 case .connected(let live):
@@ -496,7 +536,12 @@ final class SyncCoordinator: ObservableObject {
     func stop() {
         guard !stopped else { return }
         stopped = true
-        shutdown = Task { [client] in await client.stopExchanges() }
+        let finishing = mutations.values.map { $0.1 }
+        mutations.removeAll()
+        shutdown = Task { [client] in
+            await client.stopExchanges()
+            for task in finishing { await task.value }
+        }
         initial?.cancel()
         pairingTask?.cancel()
         probeTask?.cancel()

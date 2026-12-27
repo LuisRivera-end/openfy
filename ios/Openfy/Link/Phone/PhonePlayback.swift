@@ -61,7 +61,11 @@ enum PhonePlayback {
     // LocalPlayback's synchronous favorite hook is for UI actions. Link writes through GRDB's async writer.
     static func favorite(_ wanted: Bool, track: Track, database: LibraryDatabase, root: URL) async throws -> Bool {
         try await database.writer.write { db -> Bool in
-            let existing = try SongRecord.fetchOne(db, key: track.songId)
+            var existing = try SongRecord.fetchOne(db, key: track.songId)
+            if existing == nil, let hash = track.portableHash {
+                existing = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE source='local' AND lower(hash)=?",
+                                                   arguments: [hash])
+            }
             guard (existing?.favorite ?? false) != wanted else { return false }
             var row: SongRecord
             if let existing { row = existing }
@@ -77,7 +81,7 @@ enum PhonePlayback {
             row.favorite = wanted
             if wanted { row.saved = true }
             try row.save(db)
-            guard let song = LibraryRepository.youtubeSong(from: row) else { return false }
+            guard !row.isLocal, let song = LibraryRepository.youtubeSong(from: row) else { return false }
             let payload = SyncFavoritePayload(song: song, favorite: wanted)
             try SyncJournal.append(db, kind: .favorite, id: row.id, payload: SyncJournal.encode(payload), now: PhoneTime.now)
             return true

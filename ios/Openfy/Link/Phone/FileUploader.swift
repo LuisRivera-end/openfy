@@ -96,6 +96,7 @@ final class FileUploader {
     private var jobs: [Job] = []
     private var worker: Task<Void, Never>?
     private var current: String?
+    private var remote: String?
     private var link: SyncLink?
     private var active: String?
     private let database: LibraryDatabase
@@ -122,6 +123,11 @@ final class FileUploader {
         start()
     }
 
+    func playingRemotely(_ hash: String?) {
+        remote = hash
+        start()
+    }
+
     func request(_ hash: String, offset: Int64) {
         guard LinkLimits.hash(hash), SyncValidation.safe.contains(offset) else { return }
         if let index = jobs.firstIndex(where: { $0.hash == hash }) {
@@ -140,6 +146,7 @@ final class FileUploader {
 
     func pause() {
         link = nil
+        remote = nil
         jobs.removeAll()
         worker?.cancel()
     }
@@ -167,7 +174,8 @@ final class FileUploader {
                     }
                     try Task.checkCancellation()
                     guard job.offset <= file.size else { throw LinkFailure.invalid }
-                    let end = job.offset == file.size ? file.size : try await file.upload(link, offset: job.offset)
+                    var end = file.size
+                    if job.offset < end { end = try await file.upload(link, offset: job.offset) }
                     guard !Task.isCancelled, let index = self?.jobs.firstIndex(where: { $0.token == job.token }) else { break }
                     retry = 0
                     self?.jobs[index].offset = end
@@ -195,10 +203,11 @@ final class FileUploader {
     }
 
     private func next() -> Job? {
-        guard let job = jobs.first(where: { $0.hash == current }) ?? jobs.first else { return nil }
+        let priority = jobs.first { $0.hash == remote } ?? jobs.first { $0.hash == current }
+        guard let job = priority ?? jobs.first else { return nil }
         let device = UIDevice.current
         guard Self.allowed(level: device.batteryLevel, charging: device.batteryState == .charging || device.batteryState == .full,
-                           current: job.hash == current) else {
+                           current: priority != nil) else {
             progress?(job.hash, job.offset, job.file?.size ?? 0, true)
             return nil
         }
