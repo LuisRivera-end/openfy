@@ -1897,6 +1897,13 @@ private struct SongTableRowCell<MenuContent: View>: View {
         .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
     }
 
+    private var moreIcon: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(colors.secondaryForeground)
+            .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+    }
+
     private var moreCell: some View {
         HStack(spacing: 2) {
             if isHovered, row.track != nil {
@@ -1912,24 +1919,25 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .accessibilityLabel(Text("Añadir a la cola"))
             }
 
-            Menu {
-                menuContent()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(colors.secondaryForeground)
-                    .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
-                    .contentShape(Circle())
+            // Each menu is a native control. Only the row in use needs one; the context menu covers the rest.
+            if isHovered || isSelected {
+                Menu {
+                    menuContent()
+                } label: {
+                    moreIcon.contentShape(Circle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+                .accessibilityLabel(
+                    Text(verbatim: String(
+                        format: AppearancePreferences.localized("Más opciones de %@", locale: locale),
+                        row.title
+                    ))
+                )
+            } else {
+                moreIcon.accessibilityHidden(true)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
-            .accessibilityLabel(
-                Text(verbatim: String(
-                    format: AppearancePreferences.localized("Más opciones de %@", locale: locale),
-                    row.title
-                ))
-            )
         }
     }
 

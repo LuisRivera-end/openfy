@@ -114,7 +114,7 @@ if (warm && end) {
       lines.push('', `Pendiente tras la primera media hora: ${slope.toFixed(2)} MB/h (límite 1).`)
       if (slope >= 1) failures.push(`La memoria sube ${slope.toFixed(2)} MB por hora.`)
     }
-  } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto') {
+  } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto' && group !== 'control') {
     if (total(end) > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
     // 1 % of noise allowed.
     if (mid && group !== 'acelerada' && total(end) > total(mid) * 1.01) failures.push(`La memoria sigue subiendo en la segunda mitad (${mb(total(mid))} → ${mb(total(end))}).`)

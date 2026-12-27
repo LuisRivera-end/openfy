@@ -46,6 +46,10 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     private var deadline: Task<Void, Never>?
     private var cleanup: (() -> Void)?
     private let show: Bool
+    /// Windows still leaving their Space after the next presentation took over. Closing one before AppKit
+    /// finishes strands its transition overlay, with a screen-sized surface, until the app quits.
+    private static var retiring: [PlaybackWindowHost] = []
+    private static var afterRetiring: (() -> Void)?
 
     init(show: Bool = true) { self.show = show }
 
@@ -53,7 +57,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     var inFullScreen: Bool { transition.phase != .windowed }
 
     func bringForward() -> Bool {
-        if closing { finishClose() }
+        if closing { retire() }
         guard let window else { return false }
         if show {
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -90,9 +94,30 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         guard show else { return }
         panel.makeKeyAndOrderFront(nil)
         if fullScreen, panel.screen != nil {
-            transition.phase = .entering
-            panel.toggleFullScreen(nil)
+            Self.whenSpacesSettle { [weak self, weak panel] in
+                guard let self, let panel, self.window === panel, !self.closing else { return }
+                self.transition.phase = .entering
+                panel.toggleFullScreen(nil)
+            }
         }
+    }
+
+    /// AppKit refuses a full screen request while another window is still leaving.
+    private static func whenSpacesSettle(_ enter: @escaping () -> Void) {
+        if retiring.isEmpty { enter() } else { afterRetiring = enter }
+    }
+
+    private func retire() {
+        guard show, transition.phase != .windowed, let panel = window else { return finishClose() }
+        let phase = transition.phase
+        reset()
+        let old = PlaybackWindowHost()
+        old.window = panel
+        old.transition.phase = phase
+        old.closing = true
+        panel.delegate = old
+        Self.retiring.append(old)
+        old.finishLater()
     }
 
     static func frame(on screen: NSRect) -> NSRect {
@@ -170,7 +195,14 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     private func settle(full: Bool) {
         let action = transition.settled(full: full)
         if closing {
-            if full, show { leaveBeforeClosing() } else { finishClose() }
+            if full, show {
+                leaveBeforeClosing()
+            } else if show {
+                // AppKit calls this before it removes its own transition windows.
+                finishLater(after: .milliseconds(250))
+            } else {
+                finishClose()
+            }
             return
         }
         perform(action)
@@ -205,7 +237,9 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         case .windowed: finishClose()
         case .full where show: leaveBeforeClosing()
         case .full: finishClose()
-        case .entering, .exiting: finishLater()
+        case .entering, .exiting:
+            window?.alphaValue = 0
+            finishLater()
         }
     }
 
@@ -218,10 +252,10 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     }
 
     /// A display disconnection can interrupt a transition without a completion.
-    private func finishLater() {
+    private func finishLater(after delay: Duration = .seconds(10)) {
         deadline?.cancel()
         deadline = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.finishClose()
         }
@@ -238,6 +272,13 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         reset()
         panel?.orderOut(nil)
         panel?.close()
+        guard let index = Self.retiring.firstIndex(where: { $0 === self }) else { return }
+        Self.retiring.remove(at: index)
+        if Self.retiring.isEmpty {
+            let enter = Self.afterRetiring
+            Self.afterRetiring = nil
+            enter?()
+        }
     }
 
     private func reset() {

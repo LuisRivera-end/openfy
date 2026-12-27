@@ -305,6 +305,8 @@ jobs:
           - { grupo: mezcla, leaks: '1', args: '-openfyLibrarySize 50 -openfyWarmup 20' }
           - { grupo: enlace, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: biblioteca, leaks: '1', args: '-openfyLibrarySize 50' }
+          # Not judged by its blocks: it shows what the runner costs with nothing of ours on screen.
+          - { grupo: control, leaks: '1', args: '-openfyLibrarySize 50 -openfyIterations 20 -openfyWarmup 4' }
           - { grupo: bloqueos, leaks: '0', args: '-openfyLibrarySize 5000 -openfyIterations 3 -openfyWarmup 1' }
           - { grupo: acelerada, leaks: '0', args: '-openfyLibrarySize 500 -openfyTrackSeconds 3 -openfyMinutes 10' }
           - { grupo: reposo, leaks: '0', args: '-openfyLibrarySize 50 -openfyMinutes 10' }

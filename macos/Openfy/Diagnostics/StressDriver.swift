@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import SwiftUI
 
 /// Repetitions on the real app (`-openfyStress <group>`, fixtures only). It drives the same navigation,
 /// window and playback entry points as the interface. `leaks.sh` inspects the process at each checkpoint:
@@ -102,6 +103,7 @@ final class StressDriver {
         case "enlace": try await link()
         case "biblioteca": try await importAndDelete(index)
         case "bloqueos": try await blocks(index)
+        case "control": try await control()
         case "corto":
             try await pages()
             try await expandedPlayer()
@@ -294,11 +296,15 @@ final class StressDriver {
     /// The scripted part of the blocking check: scrolling, typing, resizing, themes, a mix and a large sync.
     private func blocks(_ index: Int) async throws {
         let navigation = mac.navigation
+        defer { MacDiagnostics.step = nil }
         for item: SidebarItem in [.library, .favorites, .mostPlayed, .playlist("screenshot-manejar")] {
+            MacDiagnostics.step = "open"
             navigation.select(item)
             try await pause(700)
+            MacDiagnostics.step = "scroll"
             try await scrollThrough()
         }
+        MacDiagnostics.step = "search"
         navigation.focusSearch()
         var query = ""
         for character in "marea del norte" {
@@ -309,6 +315,7 @@ final class StressDriver {
         services.search.query = ""
         navigation.select(.library)
         if let window = MacDiagnostics.mainWindow {
+            MacDiagnostics.step = "resize"
             let original = window.frame
             for step in 0..<40 {
                 let delta = CGFloat(step < 20 ? step : 40 - step) * 16
@@ -318,6 +325,7 @@ final class StressDriver {
             }
             window.setFrame(original, display: true)
         }
+        MacDiagnostics.step = "theme"
         for style in ["glass", "clay", "minimal", "classic"] {
             if let style = ThemeStyle(rawValue: style) { services.themeStore.select(style: style) }
             try await pause(400)
@@ -326,10 +334,49 @@ final class StressDriver {
             if let mode = ThemeMode(rawValue: mode) { services.themeStore.select(mode: mode) }
             try await pause(400)
         }
+        MacDiagnostics.step = "mix"
         navigation.expanded = true
         try await mix()
         navigation.expanded = false
+        MacDiagnostics.step = "sync"
         if index == 0 { syncs += 1; try await largeSync(syncs) }
+    }
+
+    private let controlHost = PlaybackWindowHost()
+
+    /// What the machine itself costs: an empty full screen window and a plain grid, with the app hidden.
+    private func control() async throws {
+        let main = MacDiagnostics.mainWindow
+        main?.orderOut(nil)
+        defer {
+            MacDiagnostics.step = nil
+            main?.makeKeyAndOrderFront(nil)
+        }
+        MacDiagnostics.step = "control-fullscreen"
+        controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
+        try await pause(2_500)
+        controlHost.close()
+        try await pause(2_500)
+        MacDiagnostics.step = "control-resize"
+        let grid = VStack(spacing: 0) {
+            ForEach(0..<36, id: \.self) { row in
+                HStack { ForEach(0..<9, id: \.self) { column in
+                    Text(verbatim: "\(row) · \(column)").lineLimit(1).frame(maxWidth: .infinity)
+                } }.frame(height: 20)
+            }
+        }
+        let frame = PlaybackWindowHost.frame(on: NSScreen.main?.visibleFrame ?? .zero)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: grid)
+        window.makeKeyAndOrderFront(nil)
+        for step in 0..<40 {
+            let delta = CGFloat(step < 20 ? step : 40 - step) * 16
+            window.setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width - delta,
+                                   height: frame.height - delta / 2), display: true)
+            try await pause(16)
+        }
+        window.close()
     }
 
     private func scrollThrough() async throws {

@@ -134,6 +134,13 @@ final class MacDiagnostics {
 
     /// Names the kind of screen only: never a title, an id or a query.
     static func screenName() -> String {
+        step.map { "\(screenKind())/\($0)" } ?? screenKind()
+    }
+
+    /// Set only by the stress driver, to tell which action a block belongs to.
+    static var step: String?
+
+    private static func screenKind() -> String {
         let mac = MacServices.shared
         if mac.local.isBigPictureOpen { return "bigPicture" }
         let title = NSApplication.shared.keyWindow?.title
