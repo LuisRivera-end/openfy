@@ -97,6 +97,16 @@ test('Crossfade shows, lands and retains the new song', async ({ page }, info) =
   if (desktop) await page.screenshot({ path: `${output}/web-crossfade-done.png` })
 })
 
+test('late crossfade under 1.5 seconds shows both covers and lands on the incoming track', async ({ page }) => {
+  const dialog = await open(page, 'crossfade', 2)
+  // Seek late so the scheduled mix is shorter than the old 1.5 s threshold.
+  await start(page, 18.65)
+  await expect(page.locator('.mix-cross-cover-out')).toBeVisible()
+  await expect(page.locator('.mix-cross-cover-in')).toBeVisible()
+  await expect(page.locator('.mix-cross-scene')).toHaveCount(0)
+  await expect(dialog).toContainText(titles[1]!)
+})
+
 test('pausing aborts the scene and restores the player', async ({ page }) => {
   const dialog = await open(page)
   await start(page)
