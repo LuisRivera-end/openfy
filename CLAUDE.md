@@ -224,3 +224,7 @@ Logging must never include signed stream URLs, tokens, query strings or request/
 ## Android emulators
 
 Before using an Android emulator, or reporting that one could not connect, follow `docs/platforms/android/android-emulators.md` (SDK at `D:\SDK`, AVDs `Openfy_API29`, `Medium_Phone_API_37.0`, `Pixel_7_Pro`; launch detached, wait for `sys.boot_completed`, step-by-step diagnosis).
+
+## Cruce de Mixup
+
+El umbral visual de 1 s y las fases proporcionales se comprueban en `tests/fixtures/mix-scene-contract.json`. Regenera el contrato con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` al ejecutar `MixSceneContractTests` en .NET.

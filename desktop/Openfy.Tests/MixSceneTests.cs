@@ -123,6 +123,7 @@ public sealed class MixSceneTests
     }
 
     [Theory]
+    [InlineData(1.0)]
     [InlineData(1.5)]
     [InlineData(6)]
     [InlineData(12)]
@@ -145,6 +146,7 @@ public sealed class MixSceneTests
     }
 
     [Theory]
+    [InlineData(1.0, 0.05)]
     [InlineData(1.5, 0.05)]
     [InlineData(6, 0.016)]
     [InlineData(12, 0.033)]
@@ -253,6 +255,7 @@ public sealed class MixSceneTests
     }
 
     [Theory]
+    [InlineData(1.0)]
     [InlineData(1.5)]
     [InlineData(6)]
     [InlineData(12)]
@@ -279,7 +282,8 @@ public sealed class MixSceneTests
         Assert.Equal(At(6, 6), At(9, 6));
         Assert.Equal(At(0, 6), MixScene.Frame(double.NaN, 6, Slot, Stage, Viewport));
         Assert.True(MixScene.Presents(1.5));
-        Assert.False(MixScene.Presents(1.49));
+        Assert.True(MixScene.Presents(1.0));
+        Assert.False(MixScene.Presents(0.999));
     }
 
     [Theory]

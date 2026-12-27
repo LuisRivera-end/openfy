@@ -192,7 +192,7 @@ public sealed class MixSceneContractTests
             MixScene.PortraitMaxHeightShare,
             MixScene.PortraitFootRoom);
 
-        double[] durations = [-1, 0, 0.001, 1.49, 1.5, 2, 3.33, 6, 12];
+        double[] durations = [-1, 0, 0.001, 0.999, 1.0, 1.19, 1.49, 1.5, 2, 3.33, 6, 12];
         var phaseSeconds = durations
             .Select(d => new PhaseSecondsCase(d, MixScene.PhaseSeconds(d)))
             .ToList();
@@ -271,6 +271,14 @@ public sealed class MixSceneContractTests
                 }
             }
         }
+        // Sample entry, rest, exit and landing at the shortest visible duration.
+        foreach (double t in new[] { 0.15, 0.5, 0.895, 1.0 })
+        {
+            frame.Add(new FrameCase(
+                $"one-second mix at {t}s", t, 1.0,
+                BoxDto.From(androidSlot), BoxDto.From(androidStage), 915,
+                StateDto.From(MixScene.Frame(t, 1.0, androidSlot, androidStage, 915))));
+        }
         frame.Add(new FrameCase(
             "degenerate duration 0",
             0.5,
@@ -287,9 +295,9 @@ public sealed class MixSceneContractTests
             MakeStep("zero dt holds clock", 1.2, 1.5, 6, 0),
             MakeStep("negative dt holds clock", 1.2, 1.5, 6, -1),
             MakeStep("large dt clamped to 0.05", 2.0, 4.0, 6, 0.2),
-            MakeStep("non-presenting duration 1.0 returns 0", 0.3, 0.5, 1.0, 0.016),
+            MakeStep("clock advances on a one-second mix", 0.3, 0.5, 1.0, 0.016),
             MakeStep("non-presenting duration 0 returns 0", 0.0, 0.1, 0, 0.016),
-            MakeStep("non-presenting duration 1.49 returns 0", 0.5, 0.6, 1.49, 0.016),
+            MakeStep("non-presenting duration 0.999 returns 0", 0.5, 0.6, 0.999, 0.016),
             MakeStep("enter normal pace", 0.3, 0.316, 6, 0.016),
             MakeStep("enter far ahead hits 1.6x cap", 0.3, 2.0, 6, 0.02),
             MakeStep("rest normal pace", 2.5, 2.516, 6, 0.016),

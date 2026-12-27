@@ -5,6 +5,7 @@ import app.openfy.android.playback.TransitionMode
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -24,10 +25,11 @@ data class MixDescribeTrack(
  */
 object MixScene {
     /** Shorter mixes keep the existing scene fade. */
-    const val minPresentSeconds: Double = 1.5
+    const val minPresentSeconds: Double = 1.0
     /** Enter and exit last min(cap, share of the mix) each. */
     const val maxPhaseSeconds: Double = 1.0
     const val phaseShare: Double = 0.3
+    private const val clockPullTauSeconds = 0.16
     /** The pair is centred on the viewport, keeping at least 6% of its width on each side. */
     const val stageMargin: Double = 0.06
     /** The crossfader between the covers takes half a cover side, never less than 168 px. */
@@ -164,7 +166,8 @@ object MixScene {
             t < exit -> 3.0
             else -> 1.35
         }
-        var step = (clampedDt + 0.15 * (target - t - clampedDt)).coerceIn(0.0, speed * clampedDt)
+        val pull = 1 - exp(-clampedDt / clockPullTauSeconds)
+        var step = (clampedDt + pull * (target - t - clampedDt)).coerceIn(0.0, speed * clampedDt)
         if (t < exit && t + step > exit) step = min(step, 1.35 * clampedDt)
         // Sample the flat end of the cubic even on short mixes with a slow final frame.
         val settle = duration - 0.06 * 0.7 * phase

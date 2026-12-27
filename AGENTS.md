@@ -102,3 +102,7 @@ Los textos de interfaz, mensajes y `docs/` están en español; el código y sus 
 - **`.ps1`: UTF-8 con BOM y CRLF** (`.editorconfig` y `.gitattributes`). Windows PowerShell 5.1 lee un `.ps1` sin BOM como ANSI y rompe las cadenas con acentos (`válida` → `vÃ¡lida`). Al crear un `.ps1`, o al reescribirlo con una herramienta que pierda el BOM (`sed`, `cat >`, un editor de agente), vuelve a ponerlo y compruébalo: `head -c3 archivo.ps1 | xxd -p` debe dar `efbbbf`. Valida la sintaxis con `[System.Management.Automation.Language.Parser]::ParseFile`.
 - El resto de archivos de texto va en UTF-8 sin BOM. Después de editar texto en español, busca mojibake (`grep -rn "Ã\|Â\|â€"`) y corrígelo antes de entregar.
 - No cambies la codificación ni los finales de línea de archivos que no forman parte de tu tarea.
+
+## Cruce de Mixup
+
+El umbral visual de 1 s y las fases proporcionales se comprueban en `tests/fixtures/mix-scene-contract.json`. Regenera el contrato con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` al ejecutar `MixSceneContractTests` en .NET.
