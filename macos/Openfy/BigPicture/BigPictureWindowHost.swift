@@ -183,6 +183,15 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
+    /// A window that is closing is already invisible: with nothing to animate, AppKit does not make the
+    /// screen-sized window it would otherwise keep when another window of the app is behind.
+    func customWindowsToExitFullScreen(for window: NSWindow) -> [NSWindow]? { closing ? [window] : nil }
+
+    func window(_ window: NSWindow, startCustomAnimationToExitFullScreenWithDuration duration: TimeInterval) {
+        window.styleMask.remove(.fullScreen)
+        window.setFrame(Self.frame(on: (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame), display: false)
+    }
+
     func windowWillEnterFullScreen(_ notification: Notification) { transition.phase = .entering }
     func windowWillExitFullScreen(_ notification: Notification) { transition.phase = .exiting }
     func windowDidEnterFullScreen(_ notification: Notification) { settle(full: true) }

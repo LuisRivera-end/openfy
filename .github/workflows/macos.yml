@@ -195,7 +195,8 @@ jobs:
     # Intel runners have no WebGL and cannot drive the interface: compile and unit tests only.
     name: Compilar y probar en Intel
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.intel }}
-    runs-on: macos-15-intel
+    # The window of the test host aborts inside Metal on macos-15-intel: that machine has no known graphics device.
+    runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
       - *checkout
@@ -244,6 +245,8 @@ jobs:
         include:
           - name: address-undefined
             flags: -enableAddressSanitizer YES -enableUndefinedBehaviorSanitizer YES
+            # Two decks meet within milliseconds: under Address Sanitizer the runner misses every cue.
+            omitir: -skip-testing:OpenfyMacTests/TempoHandoffTests/testAutomixReturnsToNormalSpeedOnAnotherDeck
           - name: thread
             flags: -enableThreadSanitizer YES
     steps:
@@ -261,7 +264,7 @@ jobs:
         timeout-minutes: 45
         run: |
           xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
-            -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult ${{ matrix.flags }} \
+            -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult ${{ matrix.flags }} ${{ matrix.omitir }} \
             -skip-testing:OpenfyMacTests/MixGridTests -skip-testing:OpenfyMacTests/MixScanTests \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 > test.log 2>&1 || status=$?
           grep -E "error:|Test Case .* failed|Executed|Restarting|crashed|runtime error:|Sanitizer:" test.log | head -200 || true

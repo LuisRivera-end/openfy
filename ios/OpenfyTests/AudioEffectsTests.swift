@@ -243,6 +243,29 @@ final class AudioEffectsTests: XCTestCase {
         }
     }
 
+    /// The system prepares again while the last buffer of the previous format is still being rendered.
+    func testPreparingWhileRenderingKeepsTheEffects() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+        buffer.frameLength = 512
+        var values = SIMD16<Float>.zero
+        values[10] = -6
+        let tap = AudioEffectsTap(initial: values)
+        tap.prepare(format.streamDescription.pointee)
+        DispatchQueue.concurrentPerform(iterations: 2) { side in
+            for _ in 0..<400 {
+                if side == 0 { tap.prepare(format.streamDescription.pointee) } else {
+                    tap.process(buffer.mutableAudioBufferList, frames: 512)
+                }
+            }
+        }
+        let samples = try XCTUnwrap(buffer.floatChannelData)
+        for channel in 0..<2 { samples[channel].update(repeating: 0.25, count: 512) }
+        tap.process(buffer.mutableAudioBufferList, frames: 512)
+        XCTAssertEqual(samples[0][511], 0.25 * powf(10, -6.0 / 20), accuracy: 0.0001)
+        XCTAssertEqual(samples[1][511], 0.25 * powf(10, -6.0 / 20), accuracy: 0.0001)
+    }
+
     func testBassShelfWithUserEffectsDisabledAndReturnToBypass() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))

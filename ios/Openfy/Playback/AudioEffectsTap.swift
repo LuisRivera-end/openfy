@@ -3,12 +3,14 @@ import MediaToolbox
 import Darwin
 
 /// One producer (main actor), one renderer per tap. The renderer never waits for a write.
+/// The system prepares on another thread, sometimes while a buffer is being rendered: `gate` keeps them apart.
 /// Slots 0...9 are bands, 10 preamp, 11 normalization, 12 limiter wetness and 13 bass shelf dB.
 final class AudioEffectsTap {
     // Single-producer/single-consumer triple buffer. Bit 2 flags a pending snapshot.
     // Darwin atomics also work on iOS 17, before Synchronization.Atomic is available.
     private let slots = UnsafeMutablePointer<SIMD16<Float>>.allocate(capacity: 3)
     private let middle = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+    private let gate = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
     private var writer: Int32 = 2
     private var reader: Int32 = 0
     private var firstBuffer = true
@@ -57,6 +59,7 @@ final class AudioEffectsTap {
         self.outputLevels = outputLevels
         slots.initialize(repeating: initial, count: 3)
         middle.initialize(to: 1)
+        gate.initialize(to: os_unfair_lock())
         bands.initialize(repeating: Band(), count: 11)
         lanes.initialize(repeating: Channel(), count: 8)
         reductions.initialize(repeating: 1, count: 4096)
@@ -86,6 +89,8 @@ final class AudioEffectsTap {
         slots.deallocate()
         middle.deinitialize(count: 1)
         middle.deallocate()
+        gate.deinitialize(count: 1)
+        gate.deallocate()
         bands.deinitialize(count: 11)
         bands.deallocate()
         lanes.deinitialize(count: 8)
@@ -123,15 +128,16 @@ final class AudioEffectsTap {
             prepare: { tap, _, format in
                 AudioEffectsTap.context(tap).takeUnretainedValue().prepare(format.pointee)
             },
-            unprepare: { tap in AudioEffectsTap.context(tap).takeUnretainedValue().reset() },
+            // It can arrive while the last buffer is rendered, or after the next `prepare`. That one starts afresh.
+            unprepare: nil,
             process: { tap, requested, _, buffers, count, flags in
                 count.pointee = 0
                 var range = CMTimeRange.invalid
                 guard MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, flags, &range, count) == noErr,
                       count.pointee > 0 else { return }
                 let state = AudioEffectsTap.context(tap).takeUnretainedValue()
-                if flags.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0 { state.clearHistory() }
-                state.process(buffers, frames: count.pointee, time: range.start.seconds)
+                state.process(buffers, frames: count.pointee, time: range.start.seconds,
+                              starts: flags.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0)
             }
         )
         var tap: MTAudioProcessingTap?
@@ -139,10 +145,6 @@ final class AudioEffectsTap {
         else { return nil }
         return tap
     }
-
-    /// The system prepares and processes on different threads. It orders those calls itself; this makes the order
-    /// explicit for the state they share, without ever waiting.
-    private func handOver() { OSAtomicAdd32Barrier(0, middle) }
 
     private func clearHistory() {
         for i in 0..<8 { lanes[i] = Channel() }
@@ -152,8 +154,6 @@ final class AudioEffectsTap {
     }
 
     private func reset() {
-        handOver()
-        defer { handOver() }
         firstBuffer = true
         shelfEnabled = false
         channels = 0
@@ -166,8 +166,9 @@ final class AudioEffectsTap {
     }
 
     func prepare(_ format: AudioStreamBasicDescription) {
+        os_unfair_lock_lock(gate)
+        defer { os_unfair_lock_unlock(gate) }
         reset()
-        defer { handOver() }
         let flags = format.mFormatFlags
         planar = flags & kAudioFormatFlagIsNonInterleaved != 0
         guard format.mFormatID == kAudioFormatLinearPCM,
@@ -239,10 +240,11 @@ final class AudioEffectsTap {
         }
     }
 
-    /// `time` is the media time of the first frame.
-    func process(_ buffers: UnsafeMutablePointer<AudioBufferList>, frames: Int, time: Double = 0) {
-        handOver()
-        defer { handOver() }
+    /// `time` is the media time of the first frame. A buffer that meets `prepare` passes untouched.
+    func process(_ buffers: UnsafeMutablePointer<AudioBufferList>, frames: Int, time: Double = 0, starts: Bool = false) {
+        guard os_unfair_lock_trylock(gate) else { return }
+        defer { os_unfair_lock_unlock(gate) }
+        if starts { clearHistory() }
         guard channels > 0, frames > 0 else { return }
         let list = UnsafeMutableAudioBufferListPointer(buffers)
         guard list.count == (planar ? channels : 1) else { return }

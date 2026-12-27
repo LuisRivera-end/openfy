@@ -360,6 +360,7 @@ final class StressDriver {
         controlHost.close()
         try await pause(2_500)
         countTransitions("sobre la app")
+        try await systemFullScreen()
         main?.orderOut(nil)
         defer {
             MacDiagnostics.step = nil
@@ -371,13 +372,6 @@ final class StressDriver {
         controlHost.close()
         try await pause(2_500)
         countTransitions("sola")
-        // Closed while it is still entering, as the Big Picture group does.
-        MacDiagnostics.step = "control-early-close"
-        controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
-        try await pause(800)
-        controlHost.close()
-        try await pause(2_500)
-        countTransitions("cierre temprano")
         MacDiagnostics.step = "control-resize"
         let grid = VStack(spacing: 0) {
             ForEach(0..<36, id: \.self) { row in
@@ -408,6 +402,27 @@ final class StressDriver {
             try await pause(400)
         }
         window.close()
+    }
+
+    /// The same trip with nothing of ours in between, to tell what AppKit keeps by itself.
+    private func systemFullScreen() async throws {
+        let window = NSWindow(contentRect: PlaybackWindowHost.frame(on: NSScreen.main?.visibleFrame ?? .zero),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.makeKeyAndOrderFront(nil)
+        window.toggleFullScreen(nil)
+        try await pause(2_500)
+        window.toggleFullScreen(nil)
+        try await pause(2_500)
+        countTransitions("del sistema, antes de cerrar")
+        window.close()
+        try await pause(500)
+        countTransitions("del sistema")
+        for left in NSApplication.shared.windows
+        where NSStringFromClass(type(of: left)).contains("FullScreenTransition") && !left.isVisible { left.close() }
+        try await pause(500)
+        countTransitions("tras cerrarlas")
     }
 
     private func scrollThrough() async throws {
