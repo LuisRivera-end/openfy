@@ -12,11 +12,11 @@ private actor PageRecorder: LinkTransport {
 }
 
 final class PhonePlaylistPagesTests: XCTestCase {
-    private let hash = String(repeating: "a", count: 64)
+    private let digest = String(repeating: "a", count: 64)
 
     func testCatalogOnlyExportsPortableKeysAndSkipsPrivateLists() async throws {
         let local = SongRecord(id: "local:phone", title: "Local", artwork: "file:///private/art",
-                               source: "local", path: "originals/song.aac", hash: hash)
+                               source: "local", path: "originals/song.aac", hash: digest)
         let video = SongRecord(id: "youtube:abcdefghijk", title: "Catalog")
         let list = PlaylistRecord(id: UUID().uuidString, name: "Mix", entries: CollectionRules.encode([local.id, video.id]))
         var hidden = list
@@ -33,7 +33,7 @@ final class PhonePlaylistPagesTests: XCTestCase {
         XCTAssertEqual(message.type, .libraryChanged)
         var pages = PhonePlaylistPages()
         XCTAssertTrue(try pages.accept(message.body))
-        XCTAssertEqual(pages.complete[list.id]?.keys, ["portable:" + hash, video.id])
+        XCTAssertEqual(pages.complete[list.id]?.keys, ["portable:" + digest, video.id])
     }
 
     func testContiguousPagesRequireKnownLocalHashAndNeverCreateAnEcho() async throws {
@@ -48,7 +48,7 @@ final class PhonePlaylistPagesTests: XCTestCase {
             try playlist.insert(connection)
         }
         var pages = PhonePlaylistPages()
-        let first = RemoteTrack(id: "portable:" + hash, title: "Local", artist: "", hash: hash)
+        let first = RemoteTrack(id: "portable:" + digest, title: "Local", artist: "", hash: digest)
         let last = RemoteTrack(id: video, title: "Video", artist: "")
         let start = LinkBody(entries: [first], index: 0, revision: 2, trackId: id, total: 2)
         let end = LinkBody(entries: [last], index: 1, revision: 2, trackId: id, total: 2)
@@ -58,7 +58,7 @@ final class PhonePlaylistPagesTests: XCTestCase {
         let page = try XCTUnwrap(pages.complete[id])
         let before = try await PhonePlaylistPages.apply(page, database: db, link: link)
         XCTAssertFalse(before)
-        let song = SongRecord(id: "mine", title: "Local", source: "local", hash: hash)
+        let song = SongRecord(id: "mine", title: "Local", source: "local", hash: digest)
         try await db.writer.write { try song.insert($0) }
         let after = try await PhonePlaylistPages.apply(page, database: db, link: link)
         XCTAssertTrue(after)
