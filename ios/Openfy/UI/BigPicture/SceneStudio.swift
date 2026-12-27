@@ -73,6 +73,12 @@ struct SceneStudio: PlatformViewRepresentable {
     var onReady: () -> Void = {}
     var onFailure: () -> Void
 
+    #if os(macOS)
+    /// Kept while the app runs: WebKit asks the system for the installed fonts, blocking the main thread, and
+    /// remembers them only as long as its pool lives.
+    private static let sharedPool = WKWebViewConfiguration()
+    #endif
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makePlatformView(context: Context) -> WKWebView {
@@ -80,6 +86,7 @@ struct SceneStudio: PlatformViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "scenes")
         #if os(macOS)
+        config.processPool = Self.sharedPool.processPool
         config.setURLSchemeHandler(SceneSchemeHandler(), forURLScheme: SceneSchemeHandler.scheme)
         #endif
         let web = WKWebView(frame: .zero, configuration: config)

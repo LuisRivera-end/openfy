@@ -2,6 +2,26 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Takes the offered space without measuring its content. The window asks for its minimum size after every change,
+/// and answering used to measure the whole page; the minimum is already fixed by `MainWindow`.
+struct FillingLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: ShellMetrics.windowMinWidth - ShellMetrics.sidebarMinWidth,
+                                                           height: ShellMetrics.windowMinHeight))
+    }
+
+    // Without an answer the default asks every child.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
 /// Root window shell of Openfy for macOS: sidebar, integrated toolbar with global search,
 /// per-section navigation content (`PageContent`), right-side panel slot (`SidePanel`),
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
@@ -285,6 +305,10 @@ struct MainWindow<SideContent: View>: View {
     // MARK: - Content Area + Row 15 Side Panel
 
     private var contentAndSidePanelArea: some View {
+        FillingLayout { contentAndSidePanel }
+    }
+
+    private var contentAndSidePanel: some View {
         let panelInset = ShellMetrics.sidePanelInset(isNarrow: isNarrow)
         let panelBottom = ShellMetrics.sidePanelBottomClearance(isNarrow: isNarrow)
         let panelTransition: AnyTransition = reduceMotion

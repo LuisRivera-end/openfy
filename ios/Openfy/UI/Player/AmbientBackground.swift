@@ -167,19 +167,49 @@ private final class AmbientCanvas: MTKView {
         isUserInteractionEnabled = false
         isOpaque = false
         #endif
-        guard let device, let library = device.makeDefaultLibrary() else { return }
+        guard let device else { return }
+        #if os(macOS)
+        queue = device.makeCommandQueue()
+        preparePipeline(device)
+        #else
+        pipeline = Self.makePipeline(device, format: colorPixelFormat)
+        queue = device.makeCommandQueue()
+        #endif
+    }
+
+    private nonisolated static func makePipeline(_ device: MTLDevice, format: MTLPixelFormat) -> MTLRenderPipelineState? {
+        guard let library = device.makeDefaultLibrary() else { return nil }
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "ambientVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "ambientFragment")
-        descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
-        pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
-        queue = device.makeCommandQueue()
+        descriptor.colorAttachments[0].pixelFormat = format
+        return try? device.makeRenderPipelineState(descriptor: descriptor)
     }
 
     required init(coder: NSCoder) { fatalError("AmbientCanvas is created programmatically") }
 
     #if os(macOS)
     private var drawnBounds = CGSize.zero
+    private var animate = false
+
+    private struct Pipeline: @unchecked Sendable { let state: MTLRenderPipelineState? }
+
+    /// Compiling waits for the system's shader service, and the first player to open used to wait with it.
+    private func preparePipeline(_ device: MTLDevice) {
+        struct Source: @unchecked Sendable { let device: MTLDevice }
+        let source = Source(device: device)
+        let format = colorPixelFormat
+        Task { [weak self] in
+            let ready = await Task.detached(priority: .userInitiated) {
+                Pipeline(state: Self.makePipeline(source.device, format: format))
+            }.value
+            guard let self else { return }
+            self.pipeline = ready.state
+            guard self.active else { return }
+            self.update(cover: self.cover, animate: self.animate, active: true, lyrics: self.lyrics)
+            if self.isPaused { self.setNeedsDisplay() }
+        }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func layout() { super.layout(); resizeCanvas() }
@@ -236,6 +266,9 @@ private final class AmbientCanvas: MTKView {
         let changed = next !== cover || resumed || self.lyrics != lyrics
         self.active = active
         self.lyrics = lyrics
+        #if os(macOS)
+        self.animate = animate
+        #endif
         // Background command buffers can be rejected by Metal. Never mark a
         // texture as uploaded until the scene can submit work again.
         guard active else {
