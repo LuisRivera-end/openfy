@@ -1079,6 +1079,24 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Commands
 
+    /// Set by Openfy Link: a song chosen while controlling the other device plays there. Returns whether it was sent.
+    var forward: (([RemoteCommand]) -> Bool)?
+
+    /// Runs `body` on this device even if another one is selected (CarPlay and orders received from the other device).
+    func locally(_ body: () -> Void) {
+        let saved = forward
+        forward = nil
+        body()
+        forward = saved
+    }
+
+    private func forwards(_ tracks: [Track], startAt: Int, then extra: [RemoteCommand] = []) -> Bool {
+        guard let forward else { return false }
+        let first = max(0, min(startAt, tracks.count - LinkLimits.queue))
+        let window = Array(tracks[first...].prefix(LinkLimits.queue))
+        return forward([.playTracks(window, startAt: startAt - first)] + extra)
+    }
+
     /// Replaces the queue and starts `tracks[startAt]`.
     func play(_ tracks: [Track], startAt: Int = 0) {
         play(tracks, startAt: startAt, context: nil)
@@ -1086,6 +1104,7 @@ final class PlaybackController: ObservableObject {
 
     func play(_ tracks: [Track], startAt: Int = 0, context: String?, origin: RecentContext? = nil) {
         guard tracks.indices.contains(startAt) else { return }
+        if forwards(tracks, startAt: startAt) { return }
         flushListening()
         self.origin = origin?.listening
         queueContext = context
@@ -1095,6 +1114,7 @@ final class PlaybackController: ObservableObject {
 
     func playVideos(_ tracks: [Track], startAt: Int) {
         guard tracks.indices.contains(startAt) else { return }
+        if forwards(tracks, startAt: startAt, then: [.video(true)]) { return }
         flushListening()
         origin = nil
         queueContext = "Vídeos"
@@ -1108,6 +1128,7 @@ final class PlaybackController: ObservableObject {
 
     func playShuffled(_ tracks: [Track], context: String?, origin: RecentContext? = nil) {
         guard !tracks.isEmpty else { return }
+        if forwards(tracks, startAt: Int.random(in: tracks.indices), then: [.shuffle(.shuffle)]) { return }
         flushListening()
         self.origin = origin?.listening
         queueContext = context
@@ -1140,11 +1161,14 @@ final class PlaybackController: ObservableObject {
     func addToQueue(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
         let playNext = store.defaults.string(forKey: "openfy.queuePlacement") == "next"
+        let sent = Array(tracks.prefix(LinkLimits.queue))
+        if forward?([playNext ? .queuePlayNext(sent) : .queueAdd(sent)]) == true { return }
         editQueue { $0.insert(tracks, playNext: playNext) }
     }
 
     func playNext(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
+        if forward?([.queuePlayNext(Array(tracks.prefix(LinkLimits.queue)))]) == true { return }
         editQueue { $0.insert(tracks, playNext: true) }
     }
 

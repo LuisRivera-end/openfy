@@ -222,7 +222,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }.value
             guard !Task.isCancelled, let self, self.controller != nil else { return }
             guard let queue else { return self.alert(String(localized: "La canción ya no está disponible.")) }
-            self.playback.play(queue.tracks, startAt: queue.index, context: context, origin: origin)
+            self.playback.locally {
+                self.playback.play(queue.tracks, startAt: queue.index, context: context, origin: origin)
+            }
             self.showPlayer()
         }
     }

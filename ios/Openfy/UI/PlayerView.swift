@@ -14,6 +14,7 @@ struct PlayerView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var search: SearchModel
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
+    @Environment(LinkModel.self) private var link: LinkModel?
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +30,6 @@ struct PlayerView: View {
     @State private var shareTarget: ShareURLItem?
     @State private var deleteLocalTarget: SongActionTarget?
     @State private var showEqualizer = false
-    @State private var actionError: String?
     @State private var notice: String?
     @State private var favoriteChanges = 0
     @State private var showBigPicture = false
@@ -101,6 +101,27 @@ struct PlayerView: View {
 
     var body: some View {
         let _ = MixStallTrace.shared.redraw("player")
+        Group {
+            if let peer = link?.target {
+                RemotePlayerStage(
+                    peer: peer,
+                    playerColors: playerColors,
+                    sheetColors: colors,
+                    drag: drag,
+                    onDismiss: { dismiss() }
+                )
+            } else {
+                localPlayerBody
+            }
+        }
+        .backSwipe(enabled: !showBigPicture && !bigPictureHasOverlay) { dismiss() }
+        .noticeOverlay(edge: .top, inset: 64)
+        .pairingConfirmationOverlay(isActive: true, handlesFirstCopy: false)
+        .modifier(PlayerDismissMotion(drag: drag))
+        .accessibilityAction(.escape) { dismiss() }
+    }
+
+    private var localPlayerBody: some View {
         NavigationStack {
             GeometryReader { proxy in
                 if let track = playback.current {
@@ -186,10 +207,6 @@ struct PlayerView: View {
             )
             .toolbar(.hidden, for: .navigationBar)
         }
-        .backSwipe(enabled: !showBigPicture && !bigPictureHasOverlay) { dismiss() }
-        .noticeOverlay(edge: .top, inset: 64)
-        .modifier(PlayerDismissMotion(drag: drag))
-        .accessibilityAction(.escape) { dismiss() }
         .confirmsDownloadRemoval($downloadRemoval)
         .sheet(isPresented: $showOptionsMenu, onDismiss: performPendingSheetAction) {
             if let track = playback.current {
@@ -216,14 +233,6 @@ struct PlayerView: View {
             .environment(\.openfyColors, colors)
             .tint(colors.accentText)
         }
-        .alert("No se pudo guardar", isPresented: Binding(
-            get: { actionError != nil },
-            set: { if !$0 { actionError = nil } }
-        )) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(actionError ?? "")
-        }
         .alert(
             "Eliminar «\(deleteLocalTarget?.title ?? "")»",
             isPresented: Binding(
@@ -235,12 +244,7 @@ struct PlayerView: View {
             Button("Eliminar", role: .destructive) {
                 guard let target = deleteLocalTarget else { return }
                 deleteLocalTarget = nil
-                do {
-                    playback.removeLocalSong(id: target.songId)
-                    _ = try library.deleteLocalSong(id: target.songId)
-                } catch {
-                    actionError = libraryErrorMessage(error)
-                }
+                deleteLocalSong(target)
             }
         } message: {
             Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
@@ -772,6 +776,10 @@ struct PlayerView: View {
                 AirPlayButton()
                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                     .accessibilityLabel("AirPlay")
+
+                if let link, PhoneDevicePickerLogic.hasLinkedMac(link.peers) {
+                    PhoneDevicePickerButton()
+                }
             }
 
             Spacer(minLength: 0)
@@ -1250,7 +1258,20 @@ struct PlayerView: View {
             }
             favoriteChanges += 1
         } catch {
-            actionError = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("favorite", Alerts.failure(error)) {
+                toggleFavorite(target)
+            }
+        }
+    }
+
+    private func deleteLocalSong(_ target: SongActionTarget) {
+        do {
+            playback.removeLocalSong(id: target.songId)
+            _ = try library.deleteLocalSong(id: target.songId)
+        } catch {
+            NoticeCenter.shared.fail("deleteSong", Alerts.failure(error)) {
+                deleteLocalSong(target)
+            }
         }
     }
 

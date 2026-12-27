@@ -652,6 +652,22 @@ final class PhoneLinkDriver: LinkDriver {
 }
 
 extension PhoneLinkDriver {
+    /// What the running or paused copy includes. Resuming must never add something the person left out.
+    var copyParts: Set<ImportPart>? { copy?.parts }
+
+    func prepareCopy(for id: String) -> Set<ImportPart> {
+        let asked = copyPeer == id ? requestedParts : nil
+        if copy == nil, copyTask == nil, peers[id] != nil { copyPeer = id }
+        return asked ?? Set(ImportPart.allCases)
+    }
+
+    /// The choice was closed without copying: another Mac may ask again.
+    func releaseCopy() {
+        guard copy == nil, copyTask == nil else { return }
+        copyPeer = nil
+        requestedParts = nil
+    }
+
     func estimateImport(_ parts: Set<ImportPart>) async throws -> (songs: Int, bytes: Int64) {
         let files = try await PhoneFile.catalog(database: services.database, root: services.filesRoot, parts: parts)
         let plan = try PhoneImport(parts: parts, files: files)

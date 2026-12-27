@@ -91,11 +91,11 @@ final class LocalPlayback {
         case .queueRemove(let id):
             guard playback.upcoming.contains(where: { $0.id == id }) else { return .staleQueue }
             playback.removeUpcoming(id: id)
-        case .queuePlayNext(let tracks): playback.playNext(tracks)
-        case .queueAdd(let tracks): playback.addToQueue(tracks)
+        case .queuePlayNext(let tracks): playback.locally { playback.playNext(tracks) }
+        case .queueAdd(let tracks): playback.locally { playback.addToQueue(tracks) }
         case .playTracks(let tracks, let start):
             guard tracks.indices.contains(start) else { return .invalid }
-            playback.play(tracks, startAt: start)
+            playback.locally { playback.play(tracks, startAt: start) }
         case .volume(let value): playback.setVolume(value)
         case .mute(let value): playback.setMuted(value)
         case .video(let value): musicVideo.setEnabled(value)

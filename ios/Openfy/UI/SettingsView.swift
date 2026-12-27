@@ -35,7 +35,6 @@ struct SettingsView: View {
     @Environment(\.locale) private var locale
     @State private var showAudioTest = false
     @State private var exportingLogs = false
-    @State private var logsFailed = false
     @State private var sharedLogs: SharedLogs?
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
@@ -54,7 +53,17 @@ struct SettingsView: View {
     }
 
     private var syncSummary: String {
-        sync.isLinked ? "\(sync.linkedPCName) · \(sync.statusSummary)" : sync.statusSummary
+        let count = sync.links.count
+        if count == 0 {
+            return AppearancePreferences.localized("Sin vincular", locale: locale)
+        }
+        if count == 1, let single = sync.links.first {
+            let trimmed = single.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = trimmed.isEmpty ? (single.kind == .mac ? "Mac" : single.host) : trimmed
+            let statusKey = sync.connected.contains(single.serviceId) ? "Conectado" : "Vinculado"
+            return "\(name) · \(AppearancePreferences.localized(statusKey, locale: locale))"
+        }
+        return String(format: AppearancePreferences.localized("%lld equipos vinculados", locale: locale), Int64(count))
     }
 
     private var appVersion: String {
@@ -162,9 +171,9 @@ struct SettingsView: View {
                         SyncSettingsView()
                             .aboveOpenfyDock()
                     } label: {
-                        settingsRow("Openfy en tu PC", description: syncSummary, icon: "desktopcomputer")
+                        settingsRow("Tus equipos", description: syncSummary, icon: "laptopcomputer.and.iphone", localizeDescription: false)
                     }
-                    .accessibilityLabel("Openfy en tu PC, \(syncSummary)")
+                    .accessibilityLabel(Text(verbatim: "\(AppearancePreferences.localized("Tus equipos", locale: locale)), \(syncSummary)"))
                 }
 
                 settingsSection("Almacenamiento") {
@@ -238,12 +247,7 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("openfy.settings.updates")
                     Button {
-                        exportingLogs = true
-                        Task {
-                            defer { exportingLogs = false }
-                            do { sharedLogs = SharedLogs(url: try await DiagnosticsLog.report(downloads: Array(library.downloads.values))) }
-                            catch { logsFailed = true }
-                        }
+                        exportLogs()
                     } label: {
                         settingsRow("Compartir logs", description: "Registros recientes de reproducción y descargas, sin enlaces privados ni tokens.",
                                     icon: "square.and.arrow.up", showsChevron: false)
@@ -251,9 +255,6 @@ struct SettingsView: View {
                     .disabled(exportingLogs)
                     .accessibilityIdentifier("openfy.settings.logs")
                     .sheet(item: $sharedLogs) { ActivitySheet(items: [$0.url]) }
-                    .alert("No se pudieron exportar los logs. Reintenta.", isPresented: $logsFailed) {
-                        Button("Aceptar", role: .cancel) {}
-                    }
                     Button { showAudioTest = true } label: {
                         settingsRow("Prueba de YouTube", description: "Medir la carga de 10 canciones", icon: "waveform.badge.magnifyingglass")
                     }
@@ -328,7 +329,8 @@ struct SettingsView: View {
         _ title: String,
         description: String,
         icon: String,
-        showsChevron: Bool = true
+        showsChevron: Bool = true,
+        localizeDescription: Bool = true
     ) -> some View {
         HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: icon)
@@ -341,9 +343,15 @@ struct SettingsView: View {
                 Text(LocalizedStringKey(title))
                     .openfyFont(.titleSmall)
                     .foregroundStyle(colors.text)
-                Text(LocalizedStringKey(description))
-                    .openfyFont(.bodySmall)
-                    .foregroundStyle(colors.secondaryForeground)
+                if localizeDescription {
+                    Text(LocalizedStringKey(description))
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.secondaryForeground)
+                } else {
+                    Text(verbatim: description)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.secondaryForeground)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -359,6 +367,21 @@ struct SettingsView: View {
         .frame(minHeight: Theme.Size.minTouchTarget)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private func exportLogs() {
+        guard !exportingLogs else { return }
+        exportingLogs = true
+        Task {
+            defer { exportingLogs = false }
+            do {
+                sharedLogs = SharedLogs(url: try await DiagnosticsLog.report(downloads: Array(library.downloads.values)))
+            } catch {
+                NoticeCenter.shared.fail("action", Alerts.failure(error)) {
+                    exportLogs()
+                }
+            }
+        }
     }
 
     private var whatsNew: some View {

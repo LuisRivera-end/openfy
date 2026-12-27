@@ -33,6 +33,7 @@ final class MacServices {
         self.local = local
         intent = PlaybackIntent(link: link, localState: { local.state }, localPosition: { local.position },
                                 localAction: { local.perform($0) })
+        intent.receiveChoices(from: services.playback)
     }
 
     func start() {

@@ -105,7 +105,9 @@ extension LinkDriver {
     private(set) var target: LinkPeer?
     private(set) var suggestion: LinkSuggestion?
     private(set) var transfer: TransferProgress?
-    private(set) var failure: LinkFailure?
+    private(set) var failure: LinkFailure? { didSet { if failure != nil { failureCount &+= 1 } } }
+    /// Observe this one: the same failure can happen twice in a row.
+    private(set) var failureCount = 0
     private(set) var offsetMs: Int64 = 0
     private(set) var localPlaying = false
     @ObservationIgnored private let driver: any LinkDriver
@@ -355,6 +357,15 @@ extension LinkDriver {
                 if self?.generation == epoch && selection == link.selection { self?.lastResult = result }
             }
             if self?.generation == epoch { self?.task = nil }
+        }
+    }
+
+    /// Songs chosen in any list go to the selected device.
+    func receiveChoices(from playback: PlaybackController) {
+        playback.forward = { [weak self] commands in
+            guard let self, self.link.target != nil else { return false }
+            commands.forEach { self.perform($0) }
+            return true
         }
     }
 

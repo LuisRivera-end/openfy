@@ -9,6 +9,7 @@ struct MiniPlayerView: View {
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
+    @Environment(LinkModel.self) private var link: LinkModel?
     @Environment(\.openfyColors) private var colors
     @Environment(\.displayScale) private var displayScale
 
@@ -46,7 +47,9 @@ struct MiniPlayerView: View {
 
     var body: some View {
         let _ = MixStallTrace.shared.redraw("mini")
-        if let track = playback.current {
+        if let peer = link?.target {
+            RemoteMiniPlayerBody(peer: peer, isCompact: isCompact, onTap: onTap)
+        } else if let track = playback.current {
             miniPlayerBody(for: track)
         }
     }
