@@ -7,7 +7,12 @@ final class CrashDiagnostics: NSObject, MXMetricManagerSubscriber {
     private static let maxStackBytes = 48 * 1024
     private static let file = (try? LibraryDatabase.filesRoot())?.appendingPathComponent("diagnostics/last-crash.txt")
 
-    func start() { MXMetricManager.shared.add(self) }
+    func start() {
+        MXMetricManager.shared.add(self)
+        #if os(macOS)
+        MacDiagnostics.start()
+        #endif
+    }
 
     static func last() -> String { file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 

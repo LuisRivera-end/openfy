@@ -1,6 +1,9 @@
 import Foundation
 import GRDB
 #if os(macOS)
+import AVFoundation
+#endif
+#if os(macOS)
 import AppKit
 #else
 import UIKit
@@ -24,6 +27,27 @@ final class ScreenshotFixtures {
         guard let index = args.firstIndex(of: "-openfyScreenshots"), index + 1 < args.count else { return false }
         return args[index + 1] == "YES"
     }
+
+    #if os(macOS)
+    /// Value that follows a launch argument, or nil.
+    static func argument(_ key: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: key), index + 1 < args.count else { return nil }
+        return args[index + 1]
+    }
+
+    /// `-openfyLibrarySize`: a generated library of local songs instead of the curated screenshot one.
+    static var librarySize: Int? {
+        guard active, let size = argument("-openfyLibrarySize").flatMap(Int.init), (0...20_000).contains(size)
+        else { return nil }
+        return size
+    }
+
+    /// `-openfyTrackSeconds`: length of the generated tones. Short tracks drive the accelerated session.
+    static var trackSeconds: Int {
+        min(300, max(3, argument("-openfyTrackSeconds").flatMap(Int.init) ?? 30))
+    }
+    #endif
 
     static let mixScene: (layout: MixScene.Arrangement, progress: Double)? = {
         let args = ProcessInfo.processInfo.arguments
@@ -262,11 +286,20 @@ final class ScreenshotFixtures {
         defaults.set(false, forKey: "openfy.animatedArtwork")
         theme.select(style: ThemeStyle(rawValue: argument("-openfyTheme", fallback: "glass")) ?? .glass)
         theme.select(mode: ThemeMode(rawValue: argument("-openfyMode", fallback: "light")) ?? .light)
+        #if os(macOS)
+        if let language = Self.argument("-openfyLanguage") { defaults.set(language, forKey: "openfy.language") }
+        #endif
         let recent = RecentSearchesStore(defaults: defaults)
         ["The Weeknd", "Bad Bunny", "Junior H"].forEach { recent.record($0) }
     }
 
     func seed(library: LibraryRepository, database: LibraryDatabase) {
+        #if os(macOS)
+        if let size = Self.librarySize {
+            seedGenerated(size, library: library, database: database)
+            return
+        }
+        #endif
         let catalog: [(String, String, String)] = [
             ("Blinding Lights", "The Weeknd", "4NRXx6U8ABQ"),
             ("Tit\u{00ED} Me Pregunt\u{00F3}", "Bad Bunny", "Cr8K88UcO0s"),
@@ -349,24 +382,7 @@ final class ScreenshotFixtures {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyyy-MM-dd"
-            // Original fixture text with real per-word timing. The restored session is paused
-            // at 42 seconds, halfway through the central line in either Big Picture style.
-            let phrases = [
-                "Caen gotas en el mar", "Queda luz en la avenida", "Van los trenes hacia el sur",
-                "Baila la ciudad", "Sigue el pulso de la noche", "Vuelve a amanecer", "Ya se escucha el mar"
-            ]
-            let lines: [LyricsLine] = phrases.enumerated().map { index, phrase in
-                let start = 28.0 + Double(index) * 4
-                let tokens = phrase.split(separator: " ")
-                let step = 4.0 / Double(tokens.count)
-                let words: [LyricsWord] = tokens.enumerated().map { offset, token in
-                    let time = start + Double(offset) * step
-                    let text = String(token) + (offset + 1 == tokens.count ? "" : " ")
-                    return LyricsWord(time: time, text: text, end: time + step)
-                }
-                return LyricsLine(time: start, text: phrase, words: words, end: start + 4)
-            }
-            let encodedLines = String(decoding: try JSONEncoder().encode(lines), as: UTF8.self)
+            let lyrics = try Self.fixtureLyrics()
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let selectedIndex = longTitle ? 10 : 0
             let lyricsID = tracks[selectedIndex].songId
@@ -375,7 +391,7 @@ final class ScreenshotFixtures {
                     INSERT INTO lyrics (id, status, plainText, lines, source, fetchedAt, expiresAt, format)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [
-                        lyricsID, LyricsStatus.synced.rawValue, phrases.joined(separator: "\n"), encodedLines,
+                        lyricsID, LyricsStatus.synced.rawValue, lyrics.plain, lyrics.lines,
                         LyricsSource.embedded.rawValue, now, now + 86_400_000, LyricsResult.format
                     ])
                 if recap {
@@ -416,6 +432,156 @@ final class ScreenshotFixtures {
         }
     }
 }
+
+// MARK: - Synthetic Lyrics
+
+private extension ScreenshotFixtures {
+    /// Original fixture text with real per-word timing. The restored session is paused
+    /// at 42 seconds, halfway through the central line in either Big Picture style.
+    static func fixtureLyrics() throws -> (plain: String, lines: String) {
+        let phrases = [
+            "Caen gotas en el mar", "Queda luz en la avenida", "Van los trenes hacia el sur",
+            "Baila la ciudad", "Sigue el pulso de la noche", "Vuelve a amanecer", "Ya se escucha el mar"
+        ]
+        let lines: [LyricsLine] = phrases.enumerated().map { index, phrase in
+            let start = 28.0 + Double(index) * 4
+            let tokens = phrase.split(separator: " ")
+            let step = 4.0 / Double(tokens.count)
+            let words: [LyricsWord] = tokens.enumerated().map { offset, token in
+                let time = start + Double(offset) * step
+                let text = String(token) + (offset + 1 == tokens.count ? "" : " ")
+                return LyricsWord(time: time, text: text, end: time + step)
+            }
+            return LyricsLine(time: start, text: phrase, words: words, end: start + 4)
+        }
+        return (phrases.joined(separator: "\n"), String(decoding: try JSONEncoder().encode(lines), as: UTF8.self))
+    }
+}
+
+#if os(macOS)
+// MARK: - Generated Mac Libraries
+
+extension ScreenshotFixtures {
+    /// A short tone with a click every half second, so the mix analysis finds a steady beat.
+    static func writeTone(to url: URL, seconds: Int, frequency: Double) throws {
+        let rate = 44_100.0
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
+            AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 96_000,
+        ]
+        // The file is finalized when `file` is released at the end of this function.
+        let file = try AVAudioFile(forWriting: url, settings: settings)
+        let format = file.processingFormat
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_096),
+              let channels = buffer.floatChannelData else { throw CocoaError(.fileWriteUnknown) }
+        let total = Int(rate) * seconds
+        var frame = 0
+        while frame < total {
+            let count = min(4_096, total - frame)
+            buffer.frameLength = AVAudioFrameCount(count)
+            for offset in 0..<count {
+                let time = Double(frame + offset) / rate
+                let beat = (time * 2).truncatingRemainder(dividingBy: 1)
+                let value = Float((0.12 + 0.3 * exp(-10 * beat)) * sin(2 * Double.pi * frequency * time))
+                for channel in 0..<Int(format.channelCount) { channels[channel][offset] = value }
+            }
+            try file.write(from: buffer)
+            frame += count
+        }
+    }
+
+    /// Local songs only: nothing here needs the network. Paths are absolute so artwork
+    /// and audio resolve inside the temporary folder, never in the real library.
+    fileprivate func seedGenerated(_ size: Int, library: LibraryRepository, database: LibraryDatabase) {
+        guard size > 0 else { return }
+        do {
+            let audio = filesRoot.appendingPathComponent("originals", isDirectory: true)
+            let covers = filesRoot.appendingPathComponent("artwork", isDirectory: true)
+            try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+            let seconds = Self.trackSeconds
+            let tones = try (0..<6).map { index -> String in
+                let url = audio.appendingPathComponent("tone-\(index).m4a")
+                try Self.writeTone(to: url, seconds: seconds, frequency: 220 + Double(index) * 55)
+                return url.path
+            }
+            let images = try (0..<24).map { index -> String in
+                let url = covers.appendingPathComponent("cover-\(index).png")
+                try ScreenshotFixtureImages.cover(index).write(to: url)
+                return url.path
+            }
+            let nouns = ["Marea", "Faro", "Sierra", "Puerto", "Camino", "Viento", "Luna", "Bahía", "Lluvia", "Ciudad"]
+            let adjectives = ["serena", "del norte", "en vivo", "de sal", "azul", "lejana", "de octubre"]
+            let genres = ["Pop", "Electrónica", "Reguetón", "Bachata", "Rock"]
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let records = (0..<size).map { index -> SongRecord in
+                let artist = "\(nouns[index % 40 % nouns.count]) Ensamble \(index % 40 + 1)"
+                return SongRecord(
+                    id: String(format: "fixture-local-%05d", index),
+                    title: "\(nouns[index % nouns.count]) \(adjectives[index % adjectives.count]) \(index + 1)",
+                    artist: artist,
+                    album: "Álbum \(index % 200 + 1)",
+                    duration: Int64(seconds) * 1000,
+                    artwork: images[index % 200 % images.count],
+                    source: "local",
+                    path: tones[index % tones.count],
+                    hash: String(format: "%064x", index + 1),
+                    metadata: "{\"genres\":[\"\(genres[index % genres.count])\"]}",
+                    favorite: index % 7 == 0,
+                    saved: true,
+                    offlineReady: true,
+                    addedAt: now - Int64(index) * 60_000
+                )
+            }
+            let lyrics = try Self.fixtureLyrics()
+            try database.writer.write { db in
+                for record in records { try record.insert(db) }
+                if let first = records.first {
+                    try db.execute(sql: """
+                        INSERT INTO lyrics (id, status, plainText, lines, source, fetchedAt, expiresAt, format)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """, arguments: [
+                            first.id, LyricsStatus.synced.rawValue, lyrics.plain, lyrics.lines,
+                            LyricsSource.embedded.rawValue, now, now + 86_400_000, LyricsResult.format
+                        ])
+                }
+                // The last closed annual season (for Recap) plus one older listen, then 30 recent days.
+                let calendar = Recap.calendar
+                let today = Date()
+                let year = calendar.component(.year, from: today) - (calendar.component(.month, from: today) == 12 ? 0 : 1)
+                for index in 0..<min(13, records.count) {
+                    guard let date = calendar.date(from: DateComponents(
+                        year: index == 12 ? year - 1 : year, month: 11, day: index + 1, hour: 9 + index % 5
+                    )) else { continue }
+                    let plays = 14 - index
+                    try ListeningRecord(id: "recap-\(index)", songId: records[index].id,
+                                        day: ListeningClock.dayString(for: date),
+                                        listenedMs: Int64(plays * 204_000), plays: plays,
+                                        lastPlayedAt: Int64(date.timeIntervalSince1970 * 1000)).insert(db)
+                }
+                for day in 0..<30 {
+                    let date = today.addingTimeInterval(Double(-day * 86_400))
+                    try ListeningRecord(id: "fixture-\(day)", songId: records[day % records.count].id,
+                                        day: ListeningClock.dayString(for: date), listenedMs: 180_000,
+                                        plays: 1 + day % 5,
+                                        lastPlayedAt: Int64(date.timeIntervalSince1970 * 1000)).insert(db)
+                }
+            }
+            let ids = records.map(\.id)
+            _ = try library.createPlaylist(id: "screenshot-gym", name: "GYM", songIds: Array(ids.prefix(12)))
+            _ = try library.createPlaylist(id: "screenshot-manejar", name: "Para manejar",
+                                           songIds: Array(ids.suffix(2_000)))
+            let queue = records.prefix(500).map { record in
+                Track(videoId: "", title: record.title, artists: [record.artist], album: record.album,
+                      artwork: record.artwork, duration: Double(seconds), songId: record.id, source: "local")
+            }
+            sessionStore.save(PlaybackSession(queue: queue, index: 0, position: 0))
+        } catch {
+            fatalError("Could not seed generated fixtures: \(error)")
+        }
+    }
+}
+#endif
 
 // MARK: - Synthetic Offline Images for Detail and Favorites Walkthroughs
 
@@ -481,6 +647,18 @@ private enum ScreenshotFixtureImages {
     static func pngData(forPath path: String) -> Data? {
         payloads[path]
     }
+
+    #if os(macOS)
+    static func cover(_ index: Int) -> Data {
+        let hue = CGFloat(index) / 24
+        func color(_ shift: CGFloat, _ brightness: CGFloat, _ alpha: CGFloat = 1) -> PlatformColor {
+            PlatformColor(hue: (hue + shift).truncatingRemainder(dividingBy: 1), saturation: 0.62,
+                          brightness: brightness, alpha: alpha)
+        }
+        return renderPNG(size: CGSize(width: 512, height: 512), startColor: color(0, 0.32),
+                         endColor: color(0.14, 0.62), accentColor: color(0.45, 0.92, 0.4))
+    }
+    #endif
 
     private static func renderPNG(
         size: CGSize,

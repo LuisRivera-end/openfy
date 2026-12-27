@@ -1,0 +1,149 @@
+// Judges one stress group: leaked Openfy objects, retained windows and instances, memory growth,
+// processor at rest and audio errors. Limits come from docs/.../estabilidad.md.
+//   node memoria.mjs <output folder>
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { json, jsonLines, publish, read } from './informe.mjs'
+
+const dir = resolve(process.argv[2] ?? '.')
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const failures = []
+const lines = []
+const MB = 1024 * 1024
+const mb = bytes => `${(bytes / MB).toFixed(1)} MB`
+
+// Every class declared by the app, to tell its objects apart from those of the system.
+function classNames(folder, names = new Set()) {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name)
+    if (entry.isDirectory()) classNames(path, names)
+    else if (entry.name.endsWith('.swift')) {
+      for (const match of readFileSync(path, 'utf8').matchAll(/^\s*(?:@\w+(?:\([^)]*\))?\s+|public |private |fileprivate |final )*(?:class|actor) ([A-Z]\w*)/gm)) {
+        if (!['func', 'var', 'let'].includes(match[1])) names.add(match[1])
+      }
+    }
+  }
+  return names
+}
+const ours = new Set([...classNames(join(root, 'ios', 'Openfy')), ...classNames(join(root, 'macos', 'Openfy'))])
+
+const done = json(dir, 'done.json')
+if (!done) failures.push('La sesión no terminó (falta done.json).')
+const group = done?.group ?? basename(dir)
+
+// A repetition that did nothing must not pass.
+for (const note of done?.notes ?? []) {
+  if (note === 'menu bar item not found') lines.push('- ⚠️ No se encontró el icono de la barra de menús.')
+  else failures.push(`El recorrido no hizo su trabajo: ${note}.`)
+}
+if (done?.audioErrors) failures.push(`${done.audioErrors} errores de audio.`)
+for (const [kind, count] of Object.entries(done?.aliveWindows ?? {})) {
+  lines.push(`- Ventanas «${kind}» aún vivas tras cerrarlas: ${count}`)
+  // AppKit may keep the very last closed window; a real retention grows with the iterations.
+  if (count > 1) failures.push(`${count} ventanas «${kind}» no se liberaron.`)
+}
+
+// leaks
+const expectsLeaks = process.env.LEAKS !== '0'
+if (expectsLeaks && done && read(dir, 'leaks-end.txt') === null) failures.push('Falta el informe final de leaks.')
+for (const name of ['mid', 'end']) {
+  const report = read(dir, `leaks-${name}.txt`)
+  if (report === null) continue
+  const total = report.match(/Process \d+: (\d+) leaks? for (\d+) total leaked bytes/)
+  if (!total) {
+    failures.push(`leaks no pudo inspeccionar la app (${name}).`)
+    continue
+  }
+  const leaked = new Set()
+  for (const match of report.matchAll(/<(?:\w+\.)*?([A-Z]\w*)(?=[ >])/g)) if (ours.has(match[1])) leaked.add(match[1])
+  lines.push(`- leaks ${name}: ${total[1]} fugas en total (${total[2]} bytes), ${leaked.size} clases de Openfy`)
+  if (leaked.size) failures.push(`leaks (${name}) muestra objetos de Openfy: ${[...leaked].sort().join(', ')}.`)
+}
+
+// heap: instances that are still referenced but pile up.
+function instances(name) {
+  const counts = new Map()
+  const report = read(dir, `heap-${name}.txt`)
+  if (report === null) return null
+  for (const match of report.matchAll(/^\s*(\d+)\s+\d+\s+[\d.]+\s+(.+?)\s{2,}\S+\s+(\S+)\s*$/gm)) {
+    const [, count, type, binary] = match
+    const short = type.split('<')[0].split('.').pop()
+    if ((binary === 'Openfy' || type.startsWith('Openfy.')) && ours.has(short)) counts.set(short, Number(count))
+  }
+  return counts
+}
+const warmHeap = instances('warm')
+const endHeap = instances('end')
+const grown = []
+if (warmHeap && endHeap) {
+  for (const [type, count] of endHeap) {
+    const growth = count - (warmHeap.get(type) ?? 0)
+    if (growth > 0) grown.push({ type, before: warmHeap.get(type) ?? 0, after: count })
+    if (growth > 5 && group !== 'larga' && group !== 'acelerada') failures.push(`${type} creció de ${warmHeap.get(type) ?? 0} a ${count} objetos.`)
+  }
+  for (const item of grown) lines.push(`- heap: ${item.type} ${item.before} → ${item.after}`)
+}
+
+// Memory
+const at = name => json(dir, `checkpoint-${name}`)?.memory
+const total = sample => sample.appBytes + sample.webKitBytes
+const warm = at('warm')
+const mid = at('mid')
+const end = at('end')
+const samples = jsonLines(dir, 'memory.jsonl')
+if (warm && end) {
+  lines.push('', '| Momento | App | WebKit | Total |', '|---|---|---|---|')
+  for (const [label, sample] of [['Calentamiento', warm], ['Mitad', mid], ['Final', end]]) {
+    if (sample) lines.push(`| ${label} | ${mb(sample.appBytes)} | ${mb(sample.webKitBytes)} (${sample.webKitProcesses}) | ${mb(total(sample))} |`)
+  }
+  if (group === 'larga') {
+    // Least squares after the first half hour.
+    const points = samples.filter(item => item.at >= warm.at + 30 * 60_000)
+      .map(item => [(item.at - warm.at) / 3_600_000, total(item) / MB])
+    if (points.length < 60) failures.push('La sesión larga no tiene muestras después de la primera media hora.')
+    else {
+      const meanX = points.reduce((sum, [x]) => sum + x, 0) / points.length
+      const meanY = points.reduce((sum, [, y]) => sum + y, 0) / points.length
+      const slope = points.reduce((sum, [x, y]) => sum + (x - meanX) * (y - meanY), 0)
+        / points.reduce((sum, [x]) => sum + (x - meanX) ** 2, 0)
+      lines.push('', `Pendiente tras la primera media hora: ${slope.toFixed(2)} MB/h (límite 1).`)
+      if (slope >= 1) failures.push(`La memoria sube ${slope.toFixed(2)} MB por hora.`)
+    }
+  } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto') {
+    if (total(end) > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
+    // 1 % of noise allowed.
+    if (mid && group !== 'acelerada' && total(end) > total(mid) * 1.01) failures.push(`La memoria sigue subiendo en la segunda mitad (${mb(total(mid))} → ${mb(total(end))}).`)
+  }
+} else if (done && group !== 'corto') {
+  failures.push('Faltan las medidas de memoria.')
+}
+
+// Processor at rest
+const seconds = text => (text ?? '').trim().split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
+if (group === 'reposo') {
+  const from = json(dir, 'idle-start')?.atMs
+  const to = json(dir, 'idle-end')?.atMs
+  const before = read(dir, 'cpu-start')
+  const after = read(dir, 'cpu-end')
+  if (!from || !to || before === null || after === null) failures.push('No se midió el procesador en reposo.')
+  else {
+    const percent = (seconds(after) - seconds(before)) / ((to - from) / 1_000) * 100
+    lines.push('', `Procesador en reposo: ${percent.toFixed(2)} % (límite 1 %).`)
+    if (percent >= 1) failures.push(`El procesador en reposo es ${percent.toFixed(2)} %.`)
+  }
+}
+
+// Sanitizer reports of the app itself.
+const log = read(dir, 'app.log') ?? ''
+const reports = log.split('\n').filter(line => /ERROR: (AddressSanitizer|LeakSanitizer)|WARNING: ThreadSanitizer|runtime error:/.test(line))
+if (reports.length) failures.push(`${reports.length} avisos de sanitizers en app.log: ${reports[0].slice(0, 200)}`)
+
+// The peak of every ten samples is enough to draw the curve elsewhere.
+const curve = []
+for (let index = 0; index < samples.length; index += 10) curve.push(Math.max(...samples.slice(index, index + 10).map(total)))
+if (curve.length) lines.push('', `Pico observado: ${mb(Math.max(...curve))} en ${samples.length} muestras.`)
+
+publish(dir, 'memoria.json', `Memoria · ${group}`, lines, failures, {
+  group, warm, mid, end, grown, curveBytes: curve, aliveWindows: done?.aliveWindows ?? {}
+})

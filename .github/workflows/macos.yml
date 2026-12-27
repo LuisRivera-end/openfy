@@ -1,6 +1,8 @@
 name: macOS
 
 # The Mac app shares its engine with iOS and can only be compiled and tested on macOS.
+# push and pull_request run only «Compilar y probar» and the bar detector. Every other job is
+# dispatched by hand with its own input, so runner hours are not spent on each upload.
 on:
   push:
     branches: [dev, 'codex/macos-1.0', 'codex/macos-1.0-link']
@@ -24,6 +26,44 @@ on:
     branches: [dev]
     paths: *paths
   workflow_dispatch:
+    inputs:
+      intel:
+        description: 'Compilar y probar en Intel (x86_64)'
+        type: boolean
+        default: false
+      sanitizers:
+        description: 'Address con Undefined Behavior, y Thread'
+        type: boolean
+        default: false
+      estabilidad:
+        description: 'Repeticiones con leaks, memoria, bloqueos y reposo'
+        type: boolean
+        default: false
+      sesion_larga:
+        description: 'Sesión larga de 2 horas'
+        type: boolean
+        default: false
+      videos:
+        description: 'Grabar los recorridos'
+        type: boolean
+        default: false
+      ecosistema:
+        description: 'Mac y simulador de iPhone a la vez'
+        type: boolean
+        default: false
+      capturas:
+        description: 'Capturas de los cuatro temas en claro y oscuro'
+        type: boolean
+        default: false
+      paquete:
+        description: 'Universal, firma, DMG y arranque desde el DMG'
+        type: boolean
+        default: false
+      provocar:
+        description: 'Fallo provocado en «estabilidad», para comprobar que el trabajo falla'
+        type: choice
+        options: [ninguno, fuga, bloqueo, cierre]
+        default: ninguno
 
 permissions:
   contents: read
@@ -38,10 +78,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.22.3
           cache: npm
@@ -88,6 +130,11 @@ jobs:
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120 > test.log 2>&1 || status=$?
           grep -E "error:|Test Case .* failed|Executed|Restarting|crashed" test.log | head -200 || true
           exit "${status:-0}"
+      - &cierres
+        name: Informes de cierre
+        # An Openfy crash report fails the job even if every test passed.
+        if: ${{ !cancelled() }}
+        run: node macos/scripts/ips.mjs --salida build/ips
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -96,6 +143,7 @@ jobs:
             build.log
             test.log
             build/pruebas.xcresult
+            build/ips
           retention-days: 7
 
   mix-grid:
@@ -104,13 +152,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.22.3
-          cache: npm
+      - *checkout
+      - *node
       - name: Instalar dependencias
         run: npm ci --no-audit --no-fund --ignore-scripts
       - name: Paquetes web
@@ -133,6 +176,7 @@ jobs:
             > detector.log 2>&1 || status=$?
           grep -E "error:|Test Case .* failed|Executed|Restarting" detector.log | head -100 || true
           exit "${status:-0}"
+      - *cierres
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -140,4 +184,370 @@ jobs:
           path: |
             detector.log
             build/detector.xcresult
+            build/ips
+          retention-days: 7
+
+  test-intel:
+    # Intel runners have no WebGL and cannot drive the interface: compile and unit tests only.
+    name: Compilar y probar en Intel
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.intel }}
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - *checkout
+      - *node
+      - name: Elegir Xcode 26
+        run: bash macos/scripts/xcode.sh
+      - &preparar
+        name: Preparar el proyecto
+        run: bash macos/scripts/preparar.sh
+      - name: Compilar
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS,arch=x86_64 \
+            -derivedDataPath build/dd ARCHS=x86_64 > build.log 2>&1 || status=$?
+          grep -E 'error:' build.log | sort -u | head -200 || true
+          exit "${status:-0}"
+      - name: Pruebas
+        timeout-minutes: 30
+        run: |
+          xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS,arch=x86_64 \
+            -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult \
+            -skip-testing:OpenfyMacTests/MixGridTests -skip-testing:OpenfyMacTests/MixScanTests \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 > test.log 2>&1 || status=$?
+          grep -E "error:|Test Case .* failed|Executed|Restarting|crashed" test.log | head -200 || true
+          exit "${status:-0}"
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-intel
+          path: |
+            build.log
+            test.log
+            build/pruebas.xcresult
+            build/ips
+          retention-days: 7
+
+  sanitizers:
+    name: Sanitizers (${{ matrix.name }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sanitizers }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: address-undefined
+            flags: -enableAddressSanitizer YES -enableUndefinedBehaviorSanitizer YES
+          - name: thread
+            flags: -enableThreadSanitizer YES
+    steps:
+      - *checkout
+      - *node
+      - *preparar
+      - name: Compilar
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
+            -derivedDataPath build/dd ${{ matrix.flags }} > build.log 2>&1 || status=$?
+          grep -E 'error:' build.log | sort -u | head -200 || true
+          exit "${status:-0}"
+      - name: Pruebas unitarias
+        timeout-minutes: 45
+        run: |
+          xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
+            -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult ${{ matrix.flags }} \
+            -skip-testing:OpenfyMacTests/MixGridTests -skip-testing:OpenfyMacTests/MixScanTests \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 > test.log 2>&1 || status=$?
+          grep -E "error:|Test Case .* failed|Executed|Restarting|crashed|runtime error:|Sanitizer:" test.log | head -200 || true
+          if grep -qE "ERROR: AddressSanitizer|WARNING: ThreadSanitizer|runtime error:" test.log; then status=1; fi
+          exit "${status:-0}"
+      - name: Recorrido corto
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          LEAKS: '0'
+          BLOQUEOS: '0'
+          LIMIT: '900'
+        run: |
+          bash macos/scripts/leaks.sh build/dd/Build/Products/Debug/Openfy.app corto build/corto \
+            -openfyLibrarySize 50 -openfyIterations 1 -openfyWarmup 0
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-sanitizers-${{ matrix.name }}
+          path: |
+            build.log
+            test.log
+            build/corto
+            build/ips
+          retention-days: 7
+
+  estabilidad:
+    name: Estabilidad (${{ matrix.grupo }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.estabilidad }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { grupo: paginas, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: reproductor, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: bigpicture, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: recap, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: mezcla, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: enlace, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: biblioteca, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: bloqueos, leaks: '0', args: '-openfyLibrarySize 5000 -openfyIterations 3 -openfyWarmup 1' }
+          - { grupo: acelerada, leaks: '0', args: '-openfyLibrarySize 500 -openfyTrackSeconds 3 -openfyMinutes 10' }
+          - { grupo: reposo, leaks: '0', args: '-openfyLibrarySize 50 -openfyMinutes 10' }
+    steps:
+      - *checkout
+      - *node
+      - *preparar
+      - &publicacion
+        name: Compilar en modo publicación
+        run: |
+          set -o pipefail
+          xcodebuild build -project macos/Openfy.xcodeproj -scheme Openfy -configuration Release -destination platform=macOS \
+            -derivedDataPath build/dd ONLY_ACTIVE_ARCH=YES > build.log 2>&1 || status=$?
+          grep -E 'error:' build.log | sort -u | head -200 || true
+          exit "${status:-0}"
+      - name: Ejecutar el grupo
+        timeout-minutes: 60
+        env:
+          LEAKS: ${{ matrix.leaks }}
+          LIMIT: '3400'
+          GRUPO: ${{ matrix.grupo }}
+          ARGS: ${{ matrix.args }}
+          PROVOCAR: ${{ inputs.provocar }}
+        run: |
+          extra=""
+          [ "$PROVOCAR" = ninguno ] || extra="-openfyProvoke $PROVOCAR"
+          # shellcheck disable=SC2086
+          bash macos/scripts/leaks.sh build/dd/Build/Products/Release/Openfy.app "$GRUPO" "build/estabilidad/$GRUPO" $ARGS $extra
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-estabilidad-${{ matrix.grupo }}
+          path: |
+            build/estabilidad
+          retention-days: 14
+
+  sesion-larga:
+    name: Sesión larga
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sesion_larga }}
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *node
+      - *preparar
+      - *publicacion
+      - name: Dos horas a velocidad normal
+        timeout-minutes: 150
+        env:
+          LEAKS: '0'
+          LIMIT: '8400'
+        run: |
+          bash macos/scripts/leaks.sh build/dd/Build/Products/Release/Openfy.app larga build/estabilidad/larga \
+            -openfyLibrarySize 500 -openfyTrackSeconds 180 -openfyMinutes 120
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-sesion-larga
+          path: build/estabilidad
+          retention-days: 14
+
+  videos:
+    name: Vídeos (${{ matrix.grupo }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.videos }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { grupo: inicio, videos: 'V01 V02 V04' }
+          - { grupo: biblioteca, videos: 'V03 V13 V14' }
+          - { grupo: reproductor, videos: 'V05' }
+          - { grupo: mezcla-y-recap, videos: 'V06 V10 V12' }
+          - { grupo: big-picture, videos: 'V08 V09' }
+          - { grupo: ajustes, videos: 'V11' }
+    steps:
+      - *checkout
+      - *node
+      - &pantalla
+        name: Pantalla de 1920×1080
+        run: swiftc -O macos/scripts/display.swift -o "$RUNNER_TEMP/display" && "$RUNNER_TEMP/display"
+      - name: Instalar ffmpeg
+        run: command -v ffmpeg > /dev/null || brew install ffmpeg
+      - *preparar
+      - &pruebas-ui
+        name: Compilar los recorridos
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project macos/Openfy.xcodeproj -scheme OpenfyMacUITests -destination platform=macOS \
+            -derivedDataPath build/dd > build.log 2>&1 || status=$?
+          grep -E 'error:' build.log | sort -u | head -200 || true
+          exit "${status:-0}"
+      - name: Grabar
+        timeout-minutes: 60
+        env:
+          VIDEOS: ${{ matrix.videos }}
+        run: |
+          status=0
+          for video in $VIDEOS; do
+            themes="classic:dark glass:light"
+            # These three are reviewed in the four styles.
+            case "$video" in V05 | V08 | V11) themes="classic:dark glass:light clay:light minimal:dark" ;; esac
+            for theme in $themes; do
+              bash macos/scripts/record.sh "$video" "test$video" "$theme" "build/videos/$video-${theme/:/-}" build/dd || status=1
+            done
+          done
+          exit $status
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-videos-${{ matrix.grupo }}
+          path: |
+            build/videos
+            !build/videos/**/raw.mov
+            build/ips
+          retention-days: 14
+
+  capturas:
+    name: Capturas Mac
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.capturas }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *node
+      - *pantalla
+      - *preparar
+      - *pruebas-ui
+      - name: Capturar
+        timeout-minutes: 30
+        run: |
+          xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme OpenfyMacUITests -destination platform=macOS \
+            -derivedDataPath build/dd -resultBundlePath build/capturas.xcresult \
+            -only-testing:OpenfyMacUITests/CaptureTests > test.log 2>&1 || status=$?
+          grep -E "error:|Test Case .* failed" test.log | head -100 || true
+          exit "${status:-0}"
+      - name: Extraer las imágenes
+        if: ${{ !cancelled() && hashFiles('build/capturas.xcresult/Info.plist') != '' }}
+        run: |
+          xcrun xcresulttool export attachments --path build/capturas.xcresult --output-path build/adjuntos
+          mkdir -p build/capturas
+          node --input-type=module <<'NODE'
+          import { readFileSync, copyFileSync } from 'node:fs'
+          for (const test of JSON.parse(readFileSync('build/adjuntos/manifest.json', 'utf8'))) {
+            for (const item of test.attachments ?? []) {
+              const name = item.suggestedHumanReadableName?.match(/^((?:classic|glass|clay|minimal)-(?:light|dark)-[a-z-]+)/)?.[1]
+              if (name) copyFileSync('build/adjuntos/' + item.exportedFileName, 'build/capturas/' + name + '.png')
+            }
+          }
+          NODE
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-capturas
+          path: |
+            build/capturas
+            build/ips
+            test.log
+          retention-days: 14
+
+  ecosistema:
+    # A smoke of both apps side by side on one machine. Pairing and transfer are not automated.
+    name: Mac y simulador
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.ecosistema }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *node
+      - *preparar
+      - name: Preparar la app de iPhone
+        run: |
+          node scripts/build-ios-provider.mjs ios/build/provider
+          node scripts/build-recap-player.mjs ios/build/recap-player
+          node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
+          bash ios/scripts/build-recognition.sh simulator
+          cd ios && xcodegen generate
+      - name: Compilar las dos apps
+        run: |
+          set -o pipefail
+          xcodebuild build -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
+            -derivedDataPath build/dd > build-mac.log 2>&1 || { grep -E 'error:' build-mac.log | head -100; exit 1; }
+          xcodebuild build -project ios/Openfy.xcodeproj -scheme Openfy -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/dd-ios ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > build-ios.log 2>&1 || { grep -E 'error:' build-ios.log | head -100; exit 1; }
+      - name: Las dos a la vez
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          mkdir -p build/ecosistema
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"))
+            const phones = Object.entries(data.devices).filter(([id]) => /iOS-/.test(id)).sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }))
+              .flatMap(([, devices]) => devices.filter(device => /^iPhone/.test(device.name)))
+            if (!phones.length) process.exit(1)
+            console.log(phones[0].udid)')
+          xcrun simctl bootstatus "$udid" -b
+          # Started from the shell and not with `open`: Local Network privacy then stays out of Bonjour.
+          build/dd/Build/Products/Debug/Openfy.app/Contents/MacOS/Openfy > build/ecosistema/mac.log 2>&1 &
+          mac=$!
+          xcrun simctl install "$udid" build/dd-ios/Build/Products/Debug-iphonesimulator/Openfy.app
+          xcrun simctl launch "$udid" app.openfy.ios
+          sleep 45
+          dns-sd -B _openfy._tcp > build/ecosistema/bonjour.txt 2>&1 &
+          browser=$!
+          sleep 8
+          kill "$browser" || true
+          lsof -nP -iTCP -sTCP:LISTEN -a -p "$mac" > build/ecosistema/puertos.txt || true
+          xcrun simctl io "$udid" screenshot build/ecosistema/iphone.png
+          screencapture -x build/ecosistema/mac.png
+          kill -0 "$mac" || { echo "error: la app de Mac se cerró"; tail -40 build/ecosistema/mac.log; exit 1; }
+          xcrun simctl spawn "$udid" launchctl list | grep -q "app.openfy.ios" || { echo "error: la app de iPhone se cerró"; exit 1; }
+          kill "$mac"
+          { echo "### Mac y simulador"; echo "- Las dos apps siguen abiertas tras 45 s."
+            echo "- Anuncios Bonjour vistos:"; grep -c "_openfy" build/ecosistema/bonjour.txt || true
+            echo "- Puertos de la Mac:"; cat build/ecosistema/puertos.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-ecosistema
+          path: |
+            build/ecosistema
+            build/ips
+            build-mac.log
+            build-ios.log
+          retention-days: 7
+
+  package:
+    name: Paquete universal
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paquete }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *node
+      - *preparar
+      - name: Universal, firma, DMG y arranque
+        run: bash macos/scripts/package.sh
+      - *cierres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-paquete
+          path: |
+            macos/build/paquete
+            build/ips
           retention-days: 7

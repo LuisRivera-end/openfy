@@ -1,0 +1,308 @@
+import XCTest
+
+/// The walkthroughs of `videos.md` that run on the Mac alone and without the network, one video each.
+/// V07 needs a real stream; V15 and V16 need a second device.
+final class TourTests: TourCase {
+    func testV01() {
+        launch("V01", library: 0)
+        step("Primer arranque", expect: "Ventana principal con la biblioteca vacía", rows: "F001") {
+            exists("openfy.mac.window")
+        }
+        step("Biblioteca vacía", expect: "Estado vacío con importar", rows: "F020") {
+            click("openfy.mac.sidebar.library") && exists("openfy.mac.toolbar.import")
+        }
+        step("Favoritas vacías", expect: "Estado vacío", rows: "F030") { click("openfy.mac.sidebar.favorites") }
+        step("Descargas vacías", expect: "Estado vacío", rows: "F035") { click("openfy.mac.sidebar.downloads") }
+        step("Dispositivos", expect: "Opciones para vincular", rows: "F110") {
+            settings("devices") && exists("openfy.mac.settings.devices")
+        }
+        finish()
+    }
+
+    func testV02() {
+        launch("V02", library: 50)
+        step("Inicio", expect: "Secciones de inicio", rows: "F010") { click("openfy.mac.sidebar.home") }
+        step("Buscar escribiendo", expect: "Sugerencias y recientes", rows: "F015") {
+            guard click("openfy.mac.toolbar.search") else { return false }
+            element("openfy.mac.toolbar.search").typeText("marea")
+            return exists("openfy.mac.toolbar.search.dropdown")
+        }
+        step("Confirmar la búsqueda", expect: "Resultados o aviso sin red", rows: "F016") {
+            key(.return)
+            return true
+        }
+        step("Reproducir desde la biblioteca", expect: "Suena la primera canción", rows: "F040") {
+            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+                && exists("openfy.mac.player.floating")
+        }
+        finish()
+    }
+
+    func testV03() {
+        launch("V03", library: 5_000)
+        step("Abrir la biblioteca de 5000", expect: "Lista completa sin esperas", rows: "F020") {
+            click("openfy.mac.sidebar.library") && exists("openfy.library.sections")
+        }
+        step("Desplazar rápido", expect: "Sin tirones ni huecos", rows: "F021") {
+            scroll(40, by: -600)
+            scroll(40, by: 600)
+            return true
+        }
+        step("Seleccionar varias", expect: "Selección múltiple visible", rows: "F022") {
+            let first = app.staticTexts["Marea serena 1"].firstMatch
+            guard first.waitForExistence(timeout: 8) else { return false }
+            first.click()
+            let third = app.staticTexts["Sierra en vivo 3"].firstMatch
+            guard third.waitForExistence(timeout: 3) else { return false }
+            XCUIElement.perform(withKeyModifiers: .shift) { third.click() }
+            return true
+        }
+        step("Más reproducidas", expect: "Ranking con datos", rows: "F033") {
+            key(.escape)
+            return click("openfy.mac.sidebar.mostPlayed")
+        }
+        finish()
+    }
+
+    func testV04() {
+        launch("V04", library: 50)
+        step("Abrir la playlist GYM", expect: "Canciones de la playlist", rows: "F025") {
+            click("openfy.mac.sidebar.playlist.screenshot-gym")
+        }
+        step("Desplazar la playlist", expect: "Encabezado que se compacta", rows: "F026") {
+            scroll(8, by: -200)
+            scroll(8, by: 200)
+            return true
+        }
+        step("Abrir la otra playlist", expect: "Cambia sin parpadeos", rows: "F025") {
+            click("openfy.mac.sidebar.playlist.screenshot-manejar")
+        }
+        step("Menú contextual", expect: "Menú de la canción", rows: "F027") {
+            let row = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Marea'")).firstMatch
+            guard row.waitForExistence(timeout: 8), row.isHittable else { return false }
+            row.rightClick()
+            rest(1)
+            key(.escape)
+            return true
+        }
+        step("Atrás y adelante", expect: "Vuelve al inicio de la sección", rows: "F005") {
+            key("[", .command)
+            key("]", .command)
+            return true
+        }
+        finish()
+    }
+
+    func testV05() {
+        launch("V05", library: 50)
+        step("Reproducir", expect: "Miniatura flotante sonando", rows: "F040") {
+            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+                && exists("openfy.mac.player.floating")
+        }
+        step("Ampliar", expect: "Reproductor ampliado", rows: "F050") {
+            menu("Reproductor ampliado") && exists("openfy.expandedPlayer")
+        }
+        step("Letra por palabra", expect: "La palabra activa avanza", rows: "F055") {
+            exists("openfy.player.lyrics", timeout: 5)
+        }
+        step("Cola", expect: "Cola visible", rows: "F060") {
+            click("openfy.expandedPlayer.queue") && exists("openfy.player.queue")
+        }
+        step("Volumen y silencio", expect: "El control sigue al atajo", rows: "F045") {
+            key(.downArrow, .command)
+            key(.downArrow, .command)
+            key("m")
+            rest(1)
+            key("m")
+            key(.upArrow, .command)
+            return true
+        }
+        step("Avanzar y cambiar de canción", expect: "Progreso, portada y título cambian", rows: "F041") {
+            key(.rightArrow, .shift)
+            rest(1)
+            key(.rightArrow, .command)
+            return true
+        }
+        step("Cerrar el ampliado", expect: "Vuelve a la biblioteca", rows: "F050") {
+            click("openfy.expandedPlayer.close") && exists("openfy.mac.player.floating")
+        }
+        finish()
+    }
+
+    func testV06() {
+        launch("V06", library: 50, extra: ["-openfyTrackSeconds", "20",
+                                           "-openfy.mix.transitionMode.v1", "crossfade"])
+        step("Reproducir con crossfade", expect: "Miniatura sonando", rows: "F064") {
+            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+                && menu("Reproductor ampliado")
+        }
+        for (name, layout) in [("en pareja", "pair"), ("en diagonal", "diagonal"), ("apilado", "stacked")] {
+            step("Cruce \(name)", expect: "Escena de cruce y relevo de portadas", rows: "F065") {
+                send(["cmd": "layout", "value": layout])
+                // Longer than one 20 s track, so each layout shows a whole transition.
+                rest(21)
+                return true
+            }
+        }
+        step("Cruce en ventana mínima", expect: "Disposición compacta", rows: "F065") {
+            send(["cmd": "resize", "value": "860x600"])
+            rest(21)
+            return true
+        }
+        finish()
+    }
+
+    func testV08() {
+        launch("V08", library: 50)
+        step("Reproducir", expect: "Miniatura sonando", rows: "F040") {
+            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+        }
+        step("Abrir Big Picture", expect: "Vista clásica a pantalla completa", rows: "F070") {
+            key("b")
+            return exists("openfy.bigPicture.window")
+        }
+        step("Letra", expect: "Letra por palabra", rows: "F071") {
+            exists("openfy.bigPicture.classic.lyrics", timeout: 5)
+        }
+        step("Reposo", expect: "Controles ocultos", rows: "F072") {
+            rest(8)
+            return true
+        }
+        step("Salir", expect: "Vuelve a la ventana principal", rows: "F070") {
+            key(.escape)
+            return exists("openfy.mac.window", timeout: 10)
+        }
+        finish()
+    }
+
+    func testV09() {
+        launch("V09", library: 50)
+        step("Reproducir y abrir Big Picture", expect: "Pantalla completa", rows: "F073") {
+            guard click("openfy.mac.sidebar.library"), doubleClickText("Marea serena 1") else { return false }
+            key("b")
+            return exists("openfy.bigPicture.window")
+        }
+        let scenes = ["aurora", "relief", "contours", "nebula", "prism", "horizon", "caustics", "orbit", "velvet",
+                      "polar-crown", "sky-lanterns", "dune-sea", "ink-valley", "silver-minimal", "pulse-tunnel",
+                      "tidal-map", "spiral-galaxy", "pulsar", "rose-window", "glass-city", "liquid-neon",
+                      "solar-highway", "midnight-beacon", "cosmic-eclipse", "jellyfish", "lotus-pond",
+                      "crystal-ocean", "binary-suns", "space-station", "silk-rose", "cinema-noir"]
+        for depth in ["2d", "3d"] {
+            for scene in scenes {
+                step("Escena \(scene) \(depth)", expect: "La escena dibuja", rows: "F074") {
+                    send(["cmd": "scene", "value": "\(scene):\(depth)"])
+                    rest(1.5)
+                    // WebGL is black in the recording: WebKit's snapshot is what gets reviewed.
+                    send(["cmd": "snapshot", "value": "\(scene)-\(depth)"])
+                    return exists("openfy.bigPicture.scenes", timeout: 5)
+                }
+            }
+        }
+        step("Editor de Escenas", expect: "Pestañas Escenas, Color y Estilo", rows: "F076") {
+            key(.escape)
+            return settings("scenes")
+        }
+        finish()
+    }
+
+    func testV10() {
+        launch("V10", library: 50)
+        step("Más reproducidas", expect: "Tarjeta de Recap", rows: "F080") {
+            click("openfy.mac.sidebar.mostPlayed")
+        }
+        step("Abrir el Recap", expect: "Historia en su ventana", rows: "F081") {
+            let open = app.buttons.matching(identifier: "openfy.recap.open").firstMatch
+            guard open.waitForExistence(timeout: 10), open.isHittable else { return false }
+            open.click()
+            return exists("openfy.recap.story", timeout: 15)
+        }
+        step("Recorrer el Recap", expect: "Las diapositivas avanzan", rows: "F082") {
+            for _ in 0..<8 {
+                key(.rightArrow)
+                rest(2.5)
+            }
+            return true
+        }
+        step("Retroceder", expect: "Vuelve a la anterior", rows: "F082") {
+            key(.leftArrow)
+            key(.leftArrow)
+            return true
+        }
+        step("Salir", expect: "Se cierra la ventana", rows: "F081") {
+            key(.escape)
+            return element("openfy.recap.story").waitForNonExistence(timeout: 8)
+        }
+        finish()
+    }
+
+    func testV11() {
+        launch("V11", library: 50)
+        for page in ["appearance", "playback", "equalizer", "lyrics", "library", "downloads", "devices",
+                     "scenes", "mac", "shortcuts", "updates", "contact", "about"] {
+            step("Ajustes: \(page)", expect: "La página completa, sin textos cortados", rows: "F090") {
+                settings(page)
+            }
+        }
+        finish()
+    }
+
+    func testV12() {
+        launch("V12", library: 50)
+        step("Contacto", expect: "Formulario con vista previa", rows: "F095") { settings("contact") }
+        step("Acerca de", expect: "Versión, novedades y registros", rows: "F096") { settings("about") }
+        finish()
+    }
+
+    func testV13() {
+        launch("V13", library: 50)
+        for (name, identifier) in [("Inicio", "home"), ("Biblioteca", "library"), ("Favoritas", "favorites"),
+                                   ("Descargas", "downloads"), ("Más reproducidas", "mostPlayed")] {
+            step("Redimensionar \(name)", expect: "Nada se corta ni se superpone", rows: "F006") {
+                guard click("openfy.mac.sidebar.\(identifier)") else { return false }
+                for size in ["860x600", "1100x700", "1920x1080", "1440x900"] {
+                    send(["cmd": "resize", "value": size])
+                    rest(1)
+                }
+                return true
+            }
+        }
+        step("Pantalla completa y volver", expect: "La composición se adapta", rows: "F006") {
+            send(["cmd": "fullscreen"])
+            rest(3)
+            send(["cmd": "fullscreen"])
+            rest(3)
+            return true
+        }
+        finish()
+    }
+
+    func testV14() {
+        launch("V14", library: 50)
+        step("Atajo de buscar", expect: "Foco en la búsqueda", rows: "F007") {
+            key("k", .command)
+            return exists("openfy.mac.toolbar.search")
+        }
+        step("Lista de atajos", expect: "Página de atajos", rows: "F007") {
+            key(.escape)
+            return settings("shortcuts") && exists("openfy.mac.settings.shortcuts")
+        }
+        step("Minirreproductor", expect: "Aparece y se cierra", rows: "F100") {
+            key("w", .command)
+            guard click("openfy.mac.sidebar.library"), doubleClickText("Marea serena 1") else { return false }
+            key("m", [.command, .option])
+            rest(3)
+            key("m", [.command, .option])
+            return true
+        }
+        step("Icono de la barra de menús", expect: "Reproductor en la barra", rows: "F101") {
+            let item = app.statusItems.firstMatch
+            guard item.waitForExistence(timeout: 5), item.isHittable else { return false }
+            item.click()
+            rest(3)
+            item.click()
+            return true
+        }
+        step("Menú de reproducción", expect: "La canción se pausa", rows: "F102") { menu("Pausar") }
+        finish()
+    }
+}

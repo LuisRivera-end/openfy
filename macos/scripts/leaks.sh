@@ -1,0 +1,71 @@
+#!/bin/bash
+# Runs one stress group on the real app, inspects it with leaks and heap at every checkpoint and judges
+# the result with memoria.mjs, bloqueos.mjs and ips.mjs.
+#   leaks.sh <Openfy.app> <group> <output folder> [app arguments...]
+# LEAKS=0 skips leaks and heap: timing, long and sanitizer runs. Only then do main thread blocks fail the run,
+# because stack logging slows the app down. BLOQUEOS=0 never fails on them. LIMIT is the time limit in seconds.
+set -u
+app=$1
+group=$2
+mkdir -p "$3"
+out=$(cd "$3" && pwd)
+shift 3
+scripts=$(cd "$(dirname "$0")" && pwd)
+export LEAKS=${LEAKS:-1}
+if [ "$LEAKS" != 0 ]; then BLOQUEOS=0; fi
+BLOQUEOS=${BLOQUEOS:-1}
+now_ms() { perl -MTime::HiRes -e 'printf "%d\n", Time::HiRes::time() * 1000'; }
+
+touch "$out/inicio"
+now_ms > "$out/launch"
+if [ "$LEAKS" != 0 ]; then export MallocStackLogging=1; fi
+OPENFY_DIAGNOSTICS_OUT="$out" "$app/Contents/MacOS/Openfy" \
+  -openfyScreenshots YES -openfyStress "$group" "$@" > "$out/app.log" 2>&1 &
+pid=$!
+unset MallocStackLogging
+status=0
+deadline=$((SECONDS + ${LIMIT:-2400}))
+
+while kill -0 "$pid" 2> /dev/null; do
+  for file in "$out"/checkpoint-*; do
+    [ -e "$file" ] || continue
+    name=${file##*/checkpoint-}
+    [ -e "$out/ack-$name" ] && continue
+    if [ "$LEAKS" != 0 ]; then
+      leaks "$pid" > "$out/leaks-$name.txt" 2>&1
+      heap "$pid" > "$out/heap-$name.txt" 2>&1
+    fi
+    touch "$out/ack-$name"
+  done
+  if [ -e "$out/idle-start" ] && [ ! -e "$out/cpu-start" ]; then ps -o time= -p "$pid" > "$out/cpu-start"; fi
+  if [ -e "$out/idle-end" ] && [ ! -e "$out/cpu-end" ]; then ps -o time= -p "$pid" > "$out/cpu-end"; fi
+  if [ "$SECONDS" -gt "$deadline" ]; then
+    echo "error: el grupo $group superó el límite de tiempo"
+    sample "$pid" 2 -mayDie > "$out/sample.txt" 2>&1
+    kill -9 "$pid"
+    status=1
+    break
+  fi
+  sleep 1
+done
+
+wait "$pid"
+code=$?
+if [ "$code" != 0 ]; then
+  echo "error: la app terminó con código $code"
+  tail -40 "$out/app.log"
+  status=1
+  # Crash reports are written a while after the process dies.
+  sleep 30
+fi
+
+node "$scripts/memoria.mjs" "$out" || status=1
+if [ "$BLOQUEOS" = 0 ]; then
+  node "$scripts/bloqueos.mjs" "$out" --informativo
+else
+  node "$scripts/bloqueos.mjs" "$out" || status=1
+fi
+node "$scripts/ips.mjs" --desde "$out/inicio" --salida "$out/ips" || status=1
+# The full heap listings are large and only the counts matter.
+rm -f "$out"/ack-*
+exit "$status"

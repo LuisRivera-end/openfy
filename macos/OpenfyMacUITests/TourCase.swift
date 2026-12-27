@@ -1,0 +1,116 @@
+import XCTest
+
+/// Base of the recorded walkthroughs. The app draws the step label and writes `pasos.json`
+/// (`Diagnostics/TourOverlay.swift`); the test only drives it and posts one command per step.
+/// Only generated data: the app always starts with isolated fixtures.
+@MainActor
+class TourCase: XCTestCase {
+    lazy var app = XCUIApplication()
+    private var video = ""
+    private var number = 0
+    private var environment: [String: String] { ProcessInfo.processInfo.environment }
+
+    /// `style:mode`, chosen by `record.sh`.
+    private var theme: (style: String, mode: String) {
+        let parts = (environment["OPENFY_TOUR_THEME"] ?? "").split(separator: ":").map(String.init)
+        return parts.count == 2 ? (parts[0], parts[1]) : ("classic", "dark")
+    }
+
+    func launch(_ video: String, library: Int, extra: [String] = []) {
+        continueAfterFailure = true
+        self.video = video
+        number = 0
+        app.launchArguments = [
+            "-openfyScreenshots", "YES", "-openfyTour", "-openfyLibrarySize", String(library),
+            "-openfyTheme", theme.style, "-openfyMode", theme.mode, "-openfyLanguage", "es",
+            "-AppleLanguages", "(es)", "-AppleLocale", "es_MX", "-ApplePersistenceIgnoreState", "YES",
+        ] + extra
+        if let output = environment["OPENFY_DIAGNOSTICS_OUT"] {
+            app.launchEnvironment["OPENFY_DIAGNOSTICS_OUT"] = output
+        }
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30), "The main window did not appear")
+        rest(2)
+    }
+
+    /// Marks a step, runs it and leaves it on screen. A step that fails is marked and the walkthrough goes on.
+    func step(_ action: String, expect: String, rows: String, _ body: () -> Bool = { true }) {
+        number += 1
+        send(["cmd": "step", "video": video, "step": number, "action": action, "expect": expect, "rows": rows])
+        rest(0.3)
+        if !body() {
+            send(["cmd": "fail", "step": number])
+            XCTFail("\(video) step \(number): \(action)")
+        }
+        rest(1.5)
+    }
+
+    func finish() {
+        send(["cmd": "end"])
+        rest(2)
+        app.terminate()
+    }
+
+    func send(_ command: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: command),
+              let text = String(data: data, encoding: .utf8) else { return }
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("app.openfy.tour"), object: text, userInfo: nil, deliverImmediately: true)
+    }
+
+    func rest(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+
+    func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    func exists(_ identifier: String, timeout: Double = 8) -> Bool {
+        element(identifier).waitForExistence(timeout: timeout)
+    }
+
+    @discardableResult
+    func click(_ identifier: String) -> Bool {
+        let target = element(identifier)
+        guard target.waitForExistence(timeout: 8), target.isHittable else { return false }
+        target.click()
+        return true
+    }
+
+    @discardableResult
+    func doubleClickText(_ text: String) -> Bool {
+        let target = app.staticTexts[text].firstMatch
+        guard target.waitForExistence(timeout: 8), target.isHittable else { return false }
+        target.doubleClick()
+        return true
+    }
+
+    @discardableResult
+    func menu(_ title: String) -> Bool {
+        let item = app.menuBars.menuItems[title].firstMatch
+        guard item.waitForExistence(timeout: 5), item.isEnabled else { return false }
+        item.click()
+        return true
+    }
+
+    func key(_ key: String, _ modifiers: XCUIElement.KeyModifierFlags = []) {
+        app.typeKey(key, modifierFlags: modifiers)
+    }
+
+    func key(_ key: XCUIKeyboardKey, _ modifiers: XCUIElement.KeyModifierFlags = []) {
+        app.typeKey(key, modifierFlags: modifiers)
+    }
+
+    func scroll(_ times: Int, by delta: CGFloat) {
+        let window = app.windows.firstMatch
+        for _ in 0..<times {
+            window.scroll(byDeltaX: 0, deltaY: delta)
+            rest(0.1)
+        }
+    }
+
+    /// Opens Settings and selects a page by its raw `SettingsPage` value.
+    func settings(_ page: String) -> Bool {
+        if !element("openfy.mac.settings.window").exists { key(",", .command) }
+        return click("openfy.mac.settings.sidebar.\(page)")
+    }
+}

@@ -1,0 +1,131 @@
+import Foundation
+
+/// One block of the main thread, as seen from another thread.
+struct HangRecord: Codable, Equatable, Sendable {
+    let at: Int64
+    let ms: Int
+    let screen: String
+    let level: String
+}
+
+/// Pure bookkeeping of one outstanding ping. No clock and no threads, so it is tested directly.
+struct HangDetector: Equatable {
+    static let noticeMs = 100
+    static let blockMs = 250
+    /// A ping unanswered for this long is reported even if the main thread never comes back.
+    static let stuckMs = 5_000
+
+    private(set) var sentNs: UInt64?
+    private var reportedStuck = false
+
+    enum Tick: Equatable {
+        /// Post a new ping to the main thread.
+        case ping
+        case waiting
+        case stuck(ms: Int)
+    }
+
+    mutating func tick(nowNs: UInt64) -> Tick {
+        guard let sent = sentNs else {
+            sentNs = nowNs
+            reportedStuck = false
+            return .ping
+        }
+        let ms = Self.elapsed(from: sent, to: nowNs)
+        guard ms >= Self.stuckMs, !reportedStuck else { return .waiting }
+        reportedStuck = true
+        return .stuck(ms: ms)
+    }
+
+    /// Duration and severity of the block that delayed this answer, or nil if it was on time.
+    mutating func answer(nowNs: UInt64) -> (ms: Int, level: String)? {
+        guard let sent = sentNs else { return nil }
+        sentNs = nil
+        let ms = Self.elapsed(from: sent, to: nowNs)
+        guard ms >= Self.noticeMs else { return nil }
+        return (ms, Self.level(ms))
+    }
+
+    mutating func reset() {
+        sentNs = nil
+        reportedStuck = false
+    }
+
+    static func level(_ ms: Int) -> String { ms >= blockMs ? "block" : "notice" }
+
+    private static func elapsed(from: UInt64, to: UInt64) -> Int {
+        to > from ? Int((to - from) / 1_000_000) : 0
+    }
+}
+
+/// Posts a ping to the main thread every 50 ms from a utility queue and measures how late it runs.
+/// `start` and `stop` may be called from any thread; all state lives on `queue`.
+final class MainThreadWatchdog: @unchecked Sendable {
+    static let interval: DispatchTimeInterval = .milliseconds(50)
+
+    private let queue = DispatchQueue(label: "app.openfy.watchdog", qos: .utility)
+    private let screen: @MainActor () -> String
+    private let sink: @Sendable (HangRecord) -> Void
+    private var detector = HangDetector()
+    private var timer: DispatchSourceTimer?
+    private var lastScreen = "launch"
+    /// Discards the answer of a ping that was posted before a stop.
+    private var generation = 0
+
+    init(screen: @escaping @MainActor () -> String, sink: @escaping @Sendable (HangRecord) -> Void) {
+        self.screen = screen
+        self.sink = sink
+    }
+
+    deinit { timer?.cancel() }
+
+    func start() {
+        queue.async { [weak self] in
+            guard let self, self.timer == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now() + Self.interval, repeating: Self.interval, leeway: .milliseconds(10))
+            timer.setEventHandler { [weak self] in self?.tick() }
+            self.timer = timer
+            timer.resume()
+        }
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.timer?.cancel()
+            self.timer = nil
+            self.generation &+= 1
+            self.detector.reset()
+        }
+    }
+
+    private func tick() {
+        switch detector.tick(nowNs: DispatchTime.now().uptimeNanoseconds) {
+        case .ping: ping(generation)
+        case .waiting: break
+        case .stuck(let ms): sink(HangRecord(at: Self.epochMs, ms: ms, screen: lastScreen, level: "stuck"))
+        }
+    }
+
+    private func ping(_ current: Int) {
+        let screen = self.screen
+        DispatchQueue.main.async { [weak self] in
+            let now = DispatchTime.now().uptimeNanoseconds
+            // The main queue is the main actor.
+            let name = MainActor.assumeIsolated { screen() }
+            self?.queue.async { self?.answered(current, at: now, screen: name) }
+        }
+    }
+
+    private func answered(_ current: Int, at now: UInt64, screen: String) {
+        guard current == generation else { return }
+        // The screen seen by the previous ping is the one that was showing when the block began.
+        if let hang = detector.answer(nowNs: now) {
+            sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level))
+        }
+        lastScreen = screen
+    }
+
+    static var epochMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+}

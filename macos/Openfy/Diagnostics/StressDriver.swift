@@ -1,0 +1,509 @@
+import AppKit
+import QuartzCore
+
+/// Repetitions on the real app (`-openfyStress <group>`, fixtures only). It drives the same navigation,
+/// window and playback entry points as the interface. `leaks.sh` inspects the process at each checkpoint:
+/// the driver writes `checkpoint-<name>` and waits for `ack-<name>`.
+@MainActor
+final class StressDriver {
+    private struct WeakWindow {
+        weak var window: NSWindow?
+        let kind: String
+    }
+
+    private struct Checkpoint: Codable {
+        let name: String
+        let memory: MemorySample
+    }
+
+    private struct Done: Codable {
+        let group: String
+        let iterations: Int
+        let audioErrors: Int
+        let aliveWindows: [String: Int]
+        let notes: [String]
+    }
+
+    private let group: String
+    private let output: URL?
+    private let iterations: Int
+    private let warmup: Int
+    private let minutes: Int
+    private let provoke: String?
+    private var task: Task<Void, Never>?
+    private var closedWindows: [WeakWindow] = []
+    private var notes: [String] = []
+    private var audioErrors = 0
+    private var failedBefore = false
+
+    private var mac: MacServices { .shared }
+    private var services: AppServices { .shared }
+
+    init(group: String, output: URL?) {
+        self.group = group
+        self.output = output
+        func number(_ key: String, _ fallback: Int) -> Int {
+            ScreenshotFixtures.argument(key).flatMap(Int.init) ?? fallback
+        }
+        iterations = max(1, number("-openfyIterations", 50))
+        warmup = max(0, number("-openfyWarmup", 5))
+        minutes = max(1, number("-openfyMinutes", 10))
+        provoke = ScreenshotFixtures.argument("-openfyProvoke")
+    }
+
+    func start() {
+        task = Task { [weak self] in
+            do { try await self?.run() } catch {}
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    // MARK: - Run
+
+    private func run() async throws {
+        try await waitForMainWindow()
+        mark("ready")
+        switch group {
+        case "acelerada": try await accelerated()
+        case "larga": try await longSession()
+        case "reposo": try await idle()
+        default:
+            for index in 0..<warmup { try await iterate(index) }
+            try await checkpoint("warm")
+            try provokeFailure()
+            for index in 0..<(iterations / 2) { try await iterate(index) }
+            try await checkpoint("mid")
+            if provoke == "cierre" { fatalError("Openfy provoked crash") }
+            for index in (iterations / 2)..<iterations { try await iterate(index) }
+            try await checkpoint("end")
+        }
+        try await finish()
+    }
+
+    private func iterate(_ index: Int) async throws {
+        switch group {
+        case "paginas": try await pages()
+        case "reproductor": try await player()
+        case "bigpicture": try await bigPicture(index)
+        case "recap": try await recap()
+        case "mezcla": try await mix()
+        case "enlace": try await link()
+        case "biblioteca": try await importAndDelete(index)
+        case "bloqueos": try await blocks(index)
+        case "corto":
+            try await pages()
+            try await player()
+            try await bigPicture(index)
+        default:
+            notes.append("unknown group")
+        }
+        countAudioErrors()
+        try Task.checkCancellation()
+    }
+
+    private func finish() async throws {
+        // Windows are released a moment after closing.
+        try await pause(3_000)
+        var alive: [String: Int] = [:]
+        for entry in closedWindows where entry.window != nil && entry.window?.isVisible == false {
+            alive[entry.kind, default: 0] += 1
+        }
+        write(Done(group: group, iterations: iterations, audioErrors: audioErrors, aliveWindows: alive,
+                   notes: notes), to: "done.json")
+        NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: - Groups
+
+    private func pages() async throws {
+        let navigation = mac.navigation
+        for item: SidebarItem in [.home, .search, .library, .downloads, .favorites, .mostPlayed,
+                                  .playlist("screenshot-gym")] {
+            navigation.select(item)
+            try await pause(150)
+        }
+        navigation.select(.library)
+        navigation.openHistory()
+        try await pause(150)
+        navigation.back()
+        if let song = services.library.songs.first {
+            navigation.open(.localAlbum(artist: song.artist, title: song.album ?? ""))
+            try await pause(200)
+            navigation.open(.localArtist(song.artist))
+            try await pause(200)
+            navigation.popToRoot()
+        }
+        navigation.select(.home)
+        let baseline = windowSet()
+        for page in SettingsPage.allCases {
+            mac.windows?.openSettings(page)
+            try await pause(200)
+        }
+        try await closeWindows(since: baseline, kind: "settings")
+    }
+
+    private func player() async throws {
+        let navigation = mac.navigation
+        navigation.expanded = true
+        try await pause(400)
+        for panel in [PlayerPanel.queue, .lyrics] {
+            navigation.togglePanel(panel)
+            try await pause(300)
+            navigation.closePanel()
+        }
+        navigation.expanded = false
+        for panel in [PlayerPanel.queue, .lyrics] {
+            navigation.togglePanel(panel)
+            try await pause(300)
+            navigation.closePanel()
+        }
+        let baseline = windowSet()
+        mac.windows?.toggleMiniPlayer()
+        try await pause(300)
+        let mini = opened(since: baseline)
+        mac.windows?.toggleMiniPlayer()
+        remember(mini, kind: "miniPlayer")
+        try await pause(200)
+        if let button = statusButton() {
+            button.performClick(nil)
+            try await pause(400)
+            button.performClick(nil)
+            try await pause(200)
+        } else if !notes.contains("menu bar item not found") {
+            notes.append("menu bar item not found")
+        }
+    }
+
+    private func bigPicture(_ index: Int) async throws {
+        services.preferencesDefaults.set(BigPictureStyle.classic.rawValue, forKey: "openfy.bigPictureStyle")
+        var baseline = windowSet()
+        mac.windows?.openBigPicture()
+        try await pause(800)
+        try await closeBigPicture(since: baseline)
+        // Three of the nine scenes each time, alternating 2D and 3D.
+        baseline = windowSet()
+        for offset in 0..<3 {
+            let scene = index * 3 + offset
+            Self.setSpatialScenes((scene / SceneSelection.backgrounds.count) % 2 == 1)
+            _ = mac.local.perform(.bigPictureScene(SceneSelection.backgrounds[scene % SceneSelection.backgrounds.count]))
+            try await pause(900)
+        }
+        try await closeBigPicture(since: baseline)
+    }
+
+    private func closeBigPicture(since baseline: Set<ObjectIdentifier>) async throws {
+        let windows = opened(since: baseline)
+        mac.windows?.closeBigPicture()
+        remember(windows, kind: "bigPicture")
+        // Leaving full screen is animated.
+        try await pause(1_500)
+    }
+
+    static func setSpatialScenes(_ spatial: Bool) {
+        let defaults = AppServices.shared.preferencesDefaults
+        let key = "openfy.sceneStudio.v1"
+        var values: [String: String] = [:]
+        if let data = defaults.string(forKey: key)?.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            values = decoded
+        }
+        values["openfy-scenes-3d"] = spatial ? "on" : "off"
+        guard let data = try? JSONEncoder().encode(values) else { return }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: key)
+    }
+
+    private func recap() async throws {
+        let calendar = Recap.calendar
+        let now = Date()
+        let year = calendar.component(.year, from: now) - (calendar.component(.month, from: now) == 12 ? 0 : 1)
+        let baseline = windowSet()
+        mac.windows?.openRecap(String(year))
+        try await pause(2_000)
+        try await closeWindows(since: baseline, kind: "recap")
+    }
+
+    private func mix() async throws {
+        let playback = services.playback
+        services.mixSettings.setTransitionMode(.crossfade)
+        playback.play()
+        try await pause(800)
+        playback.next()
+        try await pause(800)
+        // A complete transition.
+        playback.seek(to: max(0, Double(ScreenshotFixtures.trackSeconds) - 7))
+        try await pause(8_000)
+        // A cancelled one.
+        playback.seek(to: max(0, Double(ScreenshotFixtures.trackSeconds) - 5))
+        try await pause(1_500)
+        playback.previous()
+        try await pause(500)
+        playback.pause()
+    }
+
+    private func link() async throws {
+        mac.link.start()
+        try await pause(1_500)
+        mac.link.stop()
+        try await pause(500)
+    }
+
+    private func importAndDelete(_ index: Int) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-stress-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("import-\(index).m4a")
+        try ScreenshotFixtures.writeTone(to: file, seconds: 2, frequency: 300 + Double(index * 7))
+        let library = services.library
+        let before = Set(library.songs.map(\.id))
+        _ = await library.importFiles([file])
+        try await pause(300)
+        let added = library.songs.map(\.id).filter { !before.contains($0) }
+        if added.isEmpty && !notes.contains("import added nothing") { notes.append("import added nothing") }
+        for id in added { _ = try library.deleteLocalSong(id: id) }
+        try await pause(200)
+    }
+
+    /// The scripted part of the blocking check: scrolling, typing, resizing, themes, a mix and a large sync.
+    private func blocks(_ index: Int) async throws {
+        let navigation = mac.navigation
+        for item: SidebarItem in [.library, .favorites, .mostPlayed, .playlist("screenshot-manejar")] {
+            navigation.select(item)
+            try await pause(700)
+            try await scrollThrough()
+        }
+        navigation.focusSearch()
+        var query = ""
+        for character in "marea del norte" {
+            query.append(character)
+            services.search.query = query
+            try await pause(40)
+        }
+        services.search.query = ""
+        navigation.select(.library)
+        if let window = MacDiagnostics.mainWindow {
+            let original = window.frame
+            for step in 0..<40 {
+                let delta = CGFloat(step < 20 ? step : 40 - step) * 16
+                window.setFrame(NSRect(x: original.minX, y: original.minY, width: original.width - delta,
+                                       height: original.height - delta / 2), display: true)
+                try await pause(16)
+            }
+            window.setFrame(original, display: true)
+        }
+        for style in ["glass", "clay", "minimal", "classic"] {
+            if let style = ThemeStyle(rawValue: style) { services.themeStore.select(style: style) }
+            try await pause(400)
+        }
+        for mode in ["light", "dark"] {
+            if let mode = ThemeMode(rawValue: mode) { services.themeStore.select(mode: mode) }
+            try await pause(400)
+        }
+        navigation.expanded = true
+        try await mix()
+        navigation.expanded = false
+        if index == 0 { try await largeSync() }
+    }
+
+    private func scrollThrough() async throws {
+        guard let content = MacDiagnostics.mainWindow?.contentView,
+              let scroll = Self.scrollViews(in: content)
+                .max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+              let document = scroll.documentView else { return }
+        let end = max(0, document.frame.height - scroll.contentView.bounds.height)
+        // A long list is crossed in at most 200 jumps.
+        let step = max(400, end / 200)
+        var offset: CGFloat = 0
+        while offset < end {
+            offset = min(end, offset + step)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await pause(16)
+        }
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        var found = view.subviews.flatMap { scrollViews(in: $0) }
+        if let scroll = view as? NSScrollView { found.append(scroll) }
+        return found
+    }
+
+    /// 5000 remote favorites arriving while the library is on screen.
+    private func largeSync() async throws {
+        let service = "openfy-stress"
+        let store = services.syncStore
+        await store.saveLink(SyncLink(serviceId: service, kind: .mac, pin: "stress", host: "127.0.0.1", port: 9,
+                                      name: "Stress", deviceId: "stress", token: "stress"))
+        let changes = (0..<5_000).map { index -> SyncChange in
+            let video = String(format: "stress%05d", index)
+            let song = YouTubeSong(videoId: video, title: "Sincronizada \(index + 1)", artists: ["Ensamble"],
+                                   album: nil, artwork: nil, duration: 180)
+            return SyncChange(cursor: Int64(index + 1), kind: .favorite, entityId: "youtube:\(video)",
+                              revision: 1, deleted: false,
+                              payload: .favorite(SyncFavoritePayload(song: song, favorite: true)))
+        }
+        let before = services.library.songs.count
+        await store.apply(changes, from: service)
+        try await pause(3_000)
+        if services.library.songs.count <= before { notes.append("sync applied nothing") }
+        await store.removeLink(service)
+    }
+
+    /// Short songs with crossfades, lyrics and scenes, for `-openfyMinutes`.
+    private func accelerated() async throws {
+        services.mixSettings.setTransitionMode(.crossfade)
+        services.playback.setRepeatMode(.all)
+        services.playback.play()
+        try await checkpoint("warm")
+        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        var round = 0
+        while Date() < end {
+            mac.navigation.expanded = true
+            try await pause(5_000)
+            mac.navigation.expanded = false
+            mac.navigation.togglePanel(.lyrics)
+            try await pause(3_000)
+            mac.navigation.closePanel()
+            try await bigPicture(round)
+            countAudioErrors()
+            round += 1
+        }
+        try await checkpoint("end")
+    }
+
+    /// Normal speed with a navigation every minute.
+    private func longSession() async throws {
+        services.playback.setRepeatMode(.all)
+        services.playback.play()
+        try await checkpoint("warm")
+        let pages: [SidebarItem] = [.home, .library, .favorites, .mostPlayed, .downloads, .search]
+        for minute in 0..<minutes {
+            mac.navigation.select(pages[minute % pages.count])
+            mac.navigation.expanded = minute % 5 == 4
+            try await pause(60_000)
+            countAudioErrors()
+        }
+        try await checkpoint("end")
+    }
+
+    /// Paused with the window closed. The script measures the processor between both marks.
+    private func idle() async throws {
+        services.playback.pause()
+        MacDiagnostics.mainWindow?.close()
+        try await pause(5_000)
+        try await checkpoint("warm")
+        // The watchdog only runs with the app active in real use; here it would count as work at rest.
+        MacDiagnostics.shared.pauseWatchdog()
+        mark("idle-start")
+        try await pause(minutes * 60_000)
+        mark("idle-end")
+        MacDiagnostics.shared.resumeWatchdog()
+        try await checkpoint("end")
+    }
+
+    // MARK: - Provoked failures (they prove that each job can fail)
+
+    private final class ProvokedLeakNode {
+        var next: ProvokedLeakNode?
+    }
+
+    private func provokeFailure() throws {
+        switch provoke {
+        case "fuga":
+            for _ in 0..<100 {
+                let first = ProvokedLeakNode()
+                let second = ProvokedLeakNode()
+                first.next = second
+                second.next = first
+            }
+        case "bloqueo":
+            Thread.sleep(forTimeInterval: 0.6)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func pause(_ milliseconds: Int) async throws {
+        try await Task.sleep(for: .milliseconds(milliseconds))
+    }
+
+    private func waitForMainWindow() async throws {
+        for _ in 0..<200 where MacDiagnostics.mainWindow?.isVisible != true { try await pause(100) }
+        if MacDiagnostics.mainWindow?.isVisible != true { notes.append("main window never appeared") }
+    }
+
+    private func countAudioErrors() {
+        var failed = false
+        if case .failed = services.playback.status { failed = true }
+        if failed && !failedBefore { audioErrors += 1 }
+        failedBefore = failed
+    }
+
+    private func windowSet() -> Set<ObjectIdentifier> {
+        Set(NSApplication.shared.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+    }
+
+    /// New windows of the app. AppKit's popover, menu and status helpers are not ours to track.
+    private func opened(since baseline: Set<ObjectIdentifier>) -> [NSWindow] {
+        NSApplication.shared.windows.filter { window in
+            guard window.isVisible, !baseline.contains(ObjectIdentifier(window)) else { return false }
+            let kind = NSStringFromClass(type(of: window))
+            return window.styleMask.contains(.titled) || !(kind.hasPrefix("NS") || kind.hasPrefix("_"))
+        }
+    }
+
+    private func remember(_ windows: [NSWindow], kind: String) {
+        closedWindows.append(contentsOf: windows.map { WeakWindow(window: $0, kind: kind) })
+    }
+
+    private func closeWindows(since baseline: Set<ObjectIdentifier>, kind: String) async throws {
+        let windows = opened(since: baseline)
+        if windows.isEmpty && !notes.contains("\(kind) window not found") { notes.append("\(kind) window not found") }
+        for window in windows { window.close() }
+        remember(windows, kind: kind)
+        try await pause(300)
+    }
+
+    private func statusButton() -> NSButton? {
+        func find(_ view: NSView?) -> NSButton? {
+            guard let view else { return nil }
+            if let button = view as? NSButton { return button }
+            for child in view.subviews {
+                if let button = find(child) { return button }
+            }
+            return nil
+        }
+        return NSApplication.shared.windows
+            .filter { String(describing: type(of: $0)).contains("StatusBar") }
+            .compactMap { find($0.contentView) }
+            .first
+    }
+
+    private func checkpoint(_ name: String) async throws {
+        try await pause(3_000)
+        guard let output else { return }
+        let sample = await Task.detached(priority: .utility) { MemorySampler.sample() }.value
+        MacDiagnostics.shared.pauseWatchdog()
+        defer { MacDiagnostics.shared.resumeWatchdog() }
+        write(Checkpoint(name: name, memory: sample), to: "checkpoint-\(name)")
+        let ack = output.appendingPathComponent("ack-\(name)").path
+        for _ in 0..<600 where !FileManager.default.fileExists(atPath: ack) { try await pause(500) }
+    }
+
+    private func mark(_ name: String) {
+        write(["atMs": MainThreadWatchdog.epochMs], to: name)
+    }
+
+    private func write<T: Encodable>(_ value: T, to name: String) {
+        guard let output, let data = try? JSONEncoder().encode(value) else { return }
+        try? data.write(to: output.appendingPathComponent(name), options: .atomic)
+    }
+}
