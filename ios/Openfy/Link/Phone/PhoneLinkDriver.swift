@@ -80,7 +80,8 @@ final class PhoneLinkDriver: LinkDriver {
         copyTask?.cancel()
         copyDeadline?.cancel()
         let connections = Array(peers.values)
-        let restoreBattery = watching && !batteryWasEnabled
+        let watched = watching, wasEnabled = batteryWasEnabled
+        let restoreBattery = watched && !wasEnabled
         if !connections.isEmpty || restoreBattery {
             DispatchQueue.main.async {
                 for peer in connections { peer.close() }
