@@ -14,6 +14,7 @@ private final class SocialScriptReceiver: NSObject, WKScriptMessageHandler {
 @MainActor
 final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private static let flag = "openfy-social-signed"
+    private static let process = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
     private static let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "social")
     private let nearby = SocialBluetooth()
     private var subscriptions = Set<AnyCancellable>()
@@ -26,6 +27,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var exportID: String?
     private var lastPlay = ""
     private var failureTimer: Task<Void, Never>?
+    var startupTimeout: Duration = .seconds(15)
     private(set) var web: WKWebView?
     @Published var presented = false { didSet { visibility() } }
     @Published var scanning = false { didSet { visibility() } }
@@ -94,8 +96,9 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
         guard let index = Self.index, let web else { failed = true; return }
         web.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
         failureTimer?.cancel()
+        let timeout = startupTimeout
         failureTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(12))
+            try? await Task.sleep(for: timeout)
             guard !Task.isCancelled, let self, !self.initialized else { return }
             self.failed = true
         }
@@ -135,7 +138,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             return String(format: "#%02x%02x%02x", Int(255 * r), Int(255 * g), Int(255 * b))
         }
         send("visibility", ["visible": presented, "foreground": foreground && !scanning,
-                            "light": !colors.isDark, "palette": palette, "source": source])
+                            "light": !colors.isDark, "palette": palette, "source": source, "process": Self.process])
     }
 
     private func sendPlayback() {

@@ -12,7 +12,7 @@ export type Status = { version: number, libraryRev: number, epoch: number, priva
   mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number }
 export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
 const sessionKey = 'active-session'
-type Saved = { origin: string, login: Login, boot: string, pending?: boolean }
+type Saved = { origin: string, login: Login, boot: string, pending?: boolean, discovery?: boolean }
 export class SocialController {
   state = shallowReactive({
     ready: false, busy: false, active: false, me: undefined as SelfProfile | undefined,
@@ -20,11 +20,13 @@ export class SocialController {
     error: '', sync: '', notice: '', locked: false, privateUntil: 0, pending: false,
     config: undefined as Configuration | undefined, origin: '', now: Date.now(), home: false, generation: 0,
     scan: '', near: '', online: true, deviceEnabled: false, foreground: true, authorized: false,
+    offlineDiscovery: false, returning: false,
   })
   transport = new Transport('')
   backup: Backup
   private lastBoot = ''
   private boot = ''
+  process = ''
   private seq = 0
   private epoch = 0
   private clockOffset = 0
@@ -64,6 +66,7 @@ export class SocialController {
       return r
     } catch (e) {
       if (e instanceof SocialError && e.code === 'session') await this.forget()
+      if (e instanceof SocialError && e.code === 'offline') this.state.online = false
       throw e
     }
   }
@@ -90,9 +93,11 @@ export class SocialController {
       const saved = await readSecure<Saved>(sessionKey)
       if (saved?.login && saved.origin === origin) {
         this.transport.auth = saved.login
+        this.state.returning = true
+        this.state.offlineDiscovery = !!saved.discovery
         this.state.pending = !!saved.pending
         this.lastBoot = saved.boot
-        this.boot = randomId()
+        this.boot = this.process || randomId()
         this.publishStatus()
         await this.start()
       } else this.state.config = await this.request<Configuration>('config')
@@ -110,7 +115,7 @@ export class SocialController {
     }
   }
   async signIn(fields: object) {
-    if (!this.boot) this.boot = randomId()
+    if (!this.boot) this.boot = this.process || randomId()
     const result = await this.request<Login & { needsProfile?: boolean }>('login', { ...fields, boot: this.boot, device: this.host.platform })
     if (result.needsProfile) return false
     this.transport.auth = result
@@ -121,7 +126,7 @@ export class SocialController {
   }
   private async persist() {
     if (this.transport.auth) await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
-      boot: this.lastBoot, pending: this.state.pending } satisfies Saved)
+      boot: this.lastBoot, pending: this.state.pending, discovery: this.state.offlineDiscovery } satisfies Saved)
   }
   private async start() {
     const s = this.state
@@ -144,17 +149,37 @@ export class SocialController {
     const me = await this.request<SelfProfile>('me')
     s.me = me
     s.authorized = true
+    s.returning = true
+    if (me.discover !== s.offlineDiscovery) {
+      s.offlineDiscovery = me.discover
+      await this.persist()
+    }
     s.home = me.home
     s.privateUntil = me.privateUntil
     s.deviceEnabled = me.activityEnabled
     this.epoch = me.epoch
-    s.local = catalog(await this.host.export())
+    s.local = await this.assignedCatalog(me.id)
     if (!me.home && !s.active) s.friends = []
     this.publishStatus()
   }
+  private async assignedCatalog(id: string) {
+    const owner = await readSecure<string>('library-owner')
+    if (owner && owner !== id) return emptyCatalog()
+    return catalog(await this.host.export())
+  }
+  async group(group: 'incoming'|'followers'|'following'|'friends') {
+    const user = this.state.me
+    if (!user) return []
+    const total = group === 'friends' ? user.followers.filter(id => user.following.includes(id)).length : user[group].length
+    const people: VisibleProfile[] = []
+    for (let offset = 0; offset < Math.max(total, 1); offset += 100) {
+      people.push(...await this.request<VisibleProfile[]>('people', { group, offset }))
+    }
+    return people
+  }
   async refreshFriends() {
     if (!this.state.me) return
-    try { this.state.friends = await this.request<VisibleProfile[]>('people', { group: 'friends' }) }
+    try { this.state.friends = await this.group('friends') }
     catch (err) { this.state.friends = []; throw err }
     finally { this.publishStatus() }
   }
@@ -162,10 +187,14 @@ export class SocialController {
     const s = this.state
     if (!s.me) return
     try {
-      await this.backup.run(s.me, options)
+      const user = s.me
+      const before = user.libraryRev
+      await this.backup.run(user, options)
+      if (s.me?.id !== user.id) return
       s.cloud = this.backup.cloud
       s.locked = this.backup.locked
       s.sync = ''
+      if (before !== user.libraryRev) await this.refresh()
     } catch (e) {
       s.locked = this.backup.locked
       if (s.locked) s.cloud = emptyCatalog()
@@ -179,7 +208,8 @@ export class SocialController {
     this.syncTimer = setTimeout(async () => {
       try {
         const s = this.state
-        s.local = catalog(await this.host.export())
+        if (!s.me) return
+        s.local = await this.assignedCatalog(s.me.id)
         if (!s.locked) await this.synchronize()
       } catch (e) { this.state.sync = errorMessage(e) }
     }, 1400)
@@ -249,10 +279,12 @@ export class SocialController {
     this.running = true
     try {
       if (!s.me) { await this.start(); return }
+      const reconnect = !s.online
       if (Date.now() - this.lastPoll > 43_000 || force || s.active || s.home) {
         const status = await this.request<Status>('status')
         this.applyStatus(status)
         if (s.pending) await this.privateSession(true)
+        if (reconnect) await updateInvites(this).catch(() => undefined)
         if (s.me && (status.version !== s.me.version || force)) {
           await this.refresh()
           if (s.me.libraryRev !== this.backup.rev || s.sync) await this.synchronize()
@@ -281,7 +313,8 @@ export class SocialController {
     this.event = ''
     this.expires = 0
     Object.assign(this.state, { me: undefined, friends: [], locked: false, pending: false, privateUntil: 0,
-      local: emptyCatalog(), cloud: emptyCatalog(), home: false, authorized: false, error: '', notice: '', sync: '' })
+      local: emptyCatalog(), cloud: emptyCatalog(), home: false, authorized: false, error: '', notice: '', sync: '',
+      offlineDiscovery: false, returning: false, scan: '', near: '' })
     this.state.generation++
     this.publishStatus()
     await erase(sessionKey)

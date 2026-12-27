@@ -4,7 +4,7 @@ import Foundation
 /// No restoration identifier, peripheral name, background mode or identity in the advertisement.
 /// Both roles are needed so an iPhone and an Android phone can find one another.
 @MainActor
-final class SocialBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate, CBPeripheralDelegate {
+final class SocialBluetooth: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     private let service = CBUUID(string: SocialWire.service)
     private let field = CBUUID(string: SocialWire.characteristic)
     private var scanner: CBCentralManager?
@@ -22,6 +22,9 @@ final class SocialBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralMan
         token = next
         scanner = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
         advertiser = CBPeripheralManager(delegate: self, queue: .main, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 86) { [weak self] in
+            if self?.token == next { self?.stop() }
+        }
     }
 
     func stop() {

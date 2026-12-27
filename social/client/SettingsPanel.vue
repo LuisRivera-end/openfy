@@ -60,7 +60,7 @@ function edit() {
 function privacy() {
   void c.run(async () => {
     if (draft.visibility === 'public' && me.value.visibility === 'private' && page.value !== 'review') {
-      requests.value = await c.request('people', { group: 'incoming' })
+      requests.value = await c.group('incoming')
       decisions.value = {}
       const lists: typeof rules.value = {}
       for (const item of me.value.lists || []) {

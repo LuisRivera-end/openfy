@@ -173,6 +173,9 @@ jobs:
           const dir = 'ios/build/studio-attachments/'
           for (const test of JSON.parse(readFileSync(dir + 'manifest.json', 'utf8'))) {
             for (const item of test.attachments ?? []) {
+              if (item.suggestedHumanReadableName?.startsWith('Amigos-iOS')) {
+                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/Amigos-iOS.png')
+              }
               if (item.suggestedHumanReadableName?.startsWith('Escenas-iOS')) {
                 const name = item.suggestedHumanReadableName.startsWith('Escenas-iOS-menu') ? 'Escenas-iOS-menu' : 'Escenas-iOS'
                 copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/' + name + '.png')

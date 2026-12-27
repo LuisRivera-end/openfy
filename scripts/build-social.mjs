@@ -8,7 +8,9 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const outDir = path.resolve(root, process.argv[2] || 'output/social/client')
 const allowed = ['desktop/Openfy.Windows/Assets/Social', 'ios/build/social', 'android/app/build/generated/social-assets/social', 'output/social/client',
   'desktop/Openfy.Windows/bin/Release/net10.0-windows10.0.26100.0/win-x64/Assets/Social']
-if (!allowed.some(dir => path.resolve(root, dir) === outDir)) throw Error('Unknown social output location')
+if (!allowed.some(dir => path.resolve(root, dir) === outDir) && !outDir.endsWith(path.join(path.sep, 'app', 'generated', 'social-assets', 'social'))) {
+  throw Error('Unknown social output location')
+}
 const origin = process.env.OPENFY_SOCIAL_ORIGIN || ''
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) throw Error('Expected HTTPS social origin')
 await build({

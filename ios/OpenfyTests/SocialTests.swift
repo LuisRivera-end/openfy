@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import SwiftUI
 @testable import Openfy
 
 final class SocialTests: XCTestCase {
@@ -27,25 +28,36 @@ final class SocialTests: XCTestCase {
 
     @MainActor
     func testBundledFriendsUsesLocalPageAndProtectedStorage() async throws {
+        executionTimeAllowance = 120
         let index = try XCTUnwrap(Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "social"))
-        let config = WKWebViewConfiguration()
-        let stub = "window.OpenfySocial = { postMessage: raw => { if(JSON.parse(raw).action === 'ready') window.socialReady = true } }"
-        config.userContentController.addUserScript(WKUserScript(source: stub, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 375, height: 720), configuration: config)
-        let window = UIWindow(frame: web.frame)
-        window.rootViewController = UIViewController()
-        window.rootViewController?.view.addSubview(web)
-        window.isHidden = false
-        defer { window.isHidden = true; web.stopLoading() }
-        web.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
+        let suite = "openfy.social.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = LibraryRepository(database: try LibraryDatabase.inMemory(), filesRoot: FileManager.default.temporaryDirectory,
+                                        defaults: defaults)
+        let loader = YouTubeResourceLoader(catalog: Catalog(runtime: ProviderRuntime()))
+        let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults))
+        defer { playback.close() }
+        let session = SocialSession()
+        session.startupTimeout = .seconds(75)
+        session.bind(library, playback, .classicDark, active: true)
+        session.open()
+        let web = try XCTUnwrap(session.web)
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let previous = scene?.keyWindow
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 720))
+        window.rootViewController = UIHostingController(rootView: SocialPanel(session: session))
+        window.makeKeyAndVisible()
+        defer { session.presented = false; window.isHidden = true; previous?.makeKeyAndVisible(); web.stopLoading() }
         var ready = false
-        for _ in 0..<100 {
+        for _ in 0..<625 {
             try await Task.sleep(for: .milliseconds(120))
-            if (try? await web.evaluateJavaScript("window.socialReady === true")) as? Bool == true { ready = true; break }
+            if session.loaded, (try? await web.evaluateJavaScript("!!document.querySelector('.of-welcome')")) as? Bool == true {
+                ready = true; break
+            }
         }
         XCTAssertTrue(ready)
         guard ready else { return }
-        _ = try await web.evaluateJavaScript("window.openfyReceiveSocial({v:1,action:'visibility',visible:true,foreground:true}); true")
         let supported: Bool = try await withCheckedThrowingContinuation { continuation in
             web.callAsyncJavaScript("""
                 const key = await crypto.subtle.generateKey({name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
@@ -58,6 +70,13 @@ final class SocialTests: XCTestCase {
             }
         }
         XCTAssertTrue(supported)
-        XCTAssertEqual(web.url?.standardizedFileURL, index.standardizedFileURL)
+        XCTAssertEqual(web.url?.resolvingSymlinksInPath(), index.resolvingSymlinksInPath())
+        let capture = XCTAttachment(image: try await web.takeSnapshot(configuration: nil))
+        capture.name = "Amigos-iOS"
+        capture.lifetime = .keepAlways
+        add(capture)
+        _ = try await web.evaluateJavaScript("document.querySelector('[aria-label=\"Cerrar Amigos\"]').click(); true")
+        for _ in 0..<30 where session.presented { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(session.presented)
     }
 }

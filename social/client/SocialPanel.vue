@@ -78,7 +78,7 @@ async function loadGroup(k: Group) {
   group.value = k
   people.value = []
   if (k === 'friends') { await c.refreshFriends(); return }
-  const rows = await c.request<VisibleProfile[]>('people', { group: k })
+  const rows = await c.group(k)
   if (version === serial) people.value = rows
 }
 function change(p: VisibleProfile, action: string) {
@@ -177,10 +177,10 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
       <button class="of-title" @click="go('friends')">Amigos</button>
       <div class="of-actions">
         <button v-if="s.config" class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
-        <button v-if="me" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
+        <button v-if="me || s.returning" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
         <button v-if="me" class="of-icon" :aria-pressed="view === 'collection'" aria-label="Tu música" title="Tu música" @click="go('collection')"><ListMusic :size="21"/></button>
         <button v-if="me" class="of-account" aria-label="Mi perfil" @click="go('mine')"><Portrait :client="c" :owner="me.id" :name="me.name" :media="me.avatar" :mood="me.mood"/></button>
-        <button v-else-if="s.config" class="of-chip" @click="go('auth')">Entrar</button>
+        <button v-else-if="s.config && !s.returning" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
     </header>
     <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
@@ -191,7 +191,14 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
       <AuthPanel :client="c" :setup="view === 'setup'" @done="loginDone" @back="go('friends')"/>
     </div>
     <template v-else-if="view === 'friends' || view === 'search'">
-      <div v-if="!me && view === 'friends'" class="of-welcome">
+      <div v-if="!me && s.returning && view === 'friends'" class="of-form">
+        <h2>Tu cuenta sigue en el dispositivo</h2>
+        <p>Reconecta para ver los perfiles. También puedes guardar una invitación para después.</p>
+        <button class="of-primary" @click="c.run(() => c.pulse(true))">Reintentar</button>
+        <button class="of-chip" @click="go('near')"><Radio :size="20"/> Conectar cerca</button>
+        <button class="of-link" @click="c.run(() => c.logout())">Cerrar sesión</button>
+      </div>
+      <div v-if="!me && !s.returning && view === 'friends'" class="of-welcome">
         <svg class="of-cover" viewBox="0 0 780 305" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
             <linearGradient id="of-vinyl" x1="0%" y1="20%" x2="85%" y2="100%"><stop stop-color="#79f9d1"/><stop offset="1" stop-color="#266e79"/></linearGradient>
@@ -215,7 +222,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
           </div>
         </div>
       </div>
-      <template v-if="view === 'friends' && !me">
+      <template v-if="view === 'friends' && !me && !s.returning">
         <div class="of-benefits">
           <div><RadioTower/><h3>Escucha con amigos</h3><p>Síganse mutuamente para ver la música que comparten.</p></div>
           <div><Shield/><h3>Tú eliges quién ve qué</h3><p>Tu actividad comienza oculta. Comparte cada playlist por separado.</p></div>
@@ -312,7 +319,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
       :key="view" :client="c" :start="view" @back="go('mine')" @signout="go('friends')" @saved="go('mine')"/>
     <CollectionPanel v-else-if="view === 'playlist' || view === 'collection'" :key="list + view" :client="c" :list="list" :source="source"
       @back="go(previous === 'profile' && detail ? 'profile' : me ? 'mine' : 'friends')" @open="openList" @report="playlistReport" @auth="go('auth')"/>
-    <NearPanel v-else-if="view === 'near' && me" :client="c" @open="openProfile" @back="go('friends')"/>
+    <NearPanel v-else-if="view === 'near' && (me || s.returning)" :client="c" @open="openProfile" @back="go('friends')"/>
     <ModerationPanel v-else-if="view === 'moderation' && me?.moderator" :client="c" @back="go('mine')"/>
     <div v-if="report || block" class="of-shade" @click.self="report = block = undefined" @keydown.esc="report = block = undefined">
       <form v-if="report" class="of-modal of-stack" role="dialog" aria-modal="true" aria-label="Denunciar contenido" @submit.prevent="sendReport">

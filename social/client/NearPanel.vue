@@ -17,23 +17,28 @@ const pending = ref<SavedEncounter[]>([])
 const unknown = ref<string[]>([])
 const offline = ref(false)
 const permission = ref('')
-let current = '', serial = 0
+let current = '', own = '', serial = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-const shown = computed(() => c.host.near && s.me?.discover)
+const shown = computed(() => c.host.near && (s.me?.discover ?? s.offlineDiscovery))
 async function start() {
   if (!shown.value || !s.foreground) return
   const id = ++serial
   try {
     let next: string
+    const handle = await offlineHandle()
     try {
-      next = (await c.request<{ id: string }>('near/start')).id
+      next = (await c.request<{ id: string }>('near/start', { secret: handle.secret })).id
       offline.value = false
     } catch (e) {
       if (navigator.onLine && s.online && !(e && typeof e === 'object' && 'code' in e && e.code === 'offline')) throw e
-      next = await offlineHandle(c)
+      next = handle.id
       offline.value = true
     }
-    if (serial !== id || !s.foreground) return
+    if (serial !== id || !s.foreground) {
+      if (!offline.value) void c.request('near/stop', { id: next }).catch(() => undefined)
+      return
+    }
+    own = handle.secret
     current = next
     listening.value = true
     c.host.near?.(next)
@@ -46,6 +51,8 @@ function stop() {
   c.host.near?.('')
   if (current && !offline.value) void c.request('near/stop', { id: current }).catch(() => undefined)
   current = ''
+  own = ''
+  s.near = ''
   listening.value = false
   people.value = []
   unknown.value = []
@@ -72,7 +79,8 @@ async function invite() {
   })
 }
 async function remember(id: string, type: SavedEncounter['type']) {
-  pending.value = await rememberInvite(c, { id, type, created: Date.now() })
+  pending.value = await rememberInvite(c, { id, type, created: Date.now(), own: type === 'proximity' ? own : undefined })
+  unknown.value = unknown.value.filter(value => value !== id)
   s.notice = 'Encuentro guardado. Comprobaremos el acceso al recuperar la conexión.'
 }
 async function redeem(item: SavedEncounter) {
@@ -81,7 +89,10 @@ async function redeem(item: SavedEncounter) {
     await rememberInvite(c, item, true)
     emit('open', p.id)
   } catch (e) {
-    if (!navigator.onLine || (e && typeof e === 'object' && 'code' in e && e.code === 'offline')) await remember(item.id, item.type)
+    if (!navigator.onLine || (e && typeof e === 'object' && 'code' in e && e.code === 'offline')) {
+      pending.value = await rememberInvite(c, item)
+      s.notice = 'Encuentro guardado. Se comprobará el acceso al recuperar la conexión.'
+    }
     else s.error = errorMessage(e)
   }
 }
@@ -95,8 +106,9 @@ async function share() {
   if (navigator.share) await navigator.share({ text: code.value })
   else { await navigator.clipboard.writeText(code.value); s.notice = 'Invitación copiada.' }
 }
-function reconnect() {
-  void updateInvites(c).catch(() => undefined)
+async function reconnect() {
+  await c.pulse(true)
+  await updateInvites(c).catch(() => undefined)
   if (offline.value) { stop(); void start() }
 }
 onMounted(async () => {
@@ -116,7 +128,7 @@ onBeforeUnmount(() => { stop(); window.removeEventListener('online', reconnect) 
       <button v-for="p in people" :key="p.id" class="of-row" @click="emit('open', p.id)">
         <Portrait :client="c" :name="p.name" :media="p.avatar" :owner="p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>@{{ p.handle }}</small></span>
       </button>
-      <button v-for="(id, i) in unknown" :key="id" class="of-line" @click="remember(id, 'proximity')">Teléfono cercano {{ i + 1 }} <span>Guardar encuentro</span></button>
+      <button v-for="(id, i) in unknown" :key="id" class="of-line" @click="c.run(() => remember(id, 'proximity'))">Teléfono cercano {{ i + 1 }} <span>Guardar encuentro</span></button>
     </template>
     <p v-else class="of-hint">{{ c.host.near ? 'Activa la detección en Privacidad para encontrar teléfonos cercanos.' : 'Comparte una invitación o pega la que te enviaron. En teléfonos compatibles también puedes detectar a personas cercanas.' }}</p>
     <div class="of-actions">

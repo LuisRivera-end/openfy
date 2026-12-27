@@ -13,8 +13,9 @@ type BridgeWindow = Window & {
   openfyReceiveSocial?: (data: unknown) => void
 }
 const shell = window as BridgeWindow
-const bridge = shell.OpenfySocial || shell.webkit?.messageHandlers?.social || shell.chrome?.webview
-const platform = shell.OpenfySocial ? 'Android' : shell.chrome?.webview ? 'Windows' : 'iPhone'
+const android = location.origin === 'https://social.openfy.invalid'
+let bridge = shell.OpenfySocial || shell.webkit?.messageHandlers?.social || shell.chrome?.webview
+const platform = android || shell.OpenfySocial ? 'Android' : shell.chrome?.webview ? 'Windows' : 'iPhone'
 const visible = ref(false)
 const source = ref('')
 const requests = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: number }>()
@@ -51,6 +52,7 @@ function receive(input: unknown) {
   const m = record(input)
   if (m.v !== 1) return
   switch (m.action) {
+    case 'hello': if (!started) send('ready'); break
     case 'reply': {
       const id = String(m.id)
       const call = requests.get(id)
@@ -72,7 +74,11 @@ function receive(input: unknown) {
         const hex = record(m.palette)[name]
         if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) document.documentElement.style.setProperty('--' + name, hex)
       }
-      if (!started) { started = true; void client.init() }
+      if (!started) {
+        started = true
+        if (typeof m.process === 'string' && /^[0-9a-f]{32}$/.test(m.process)) client.process = m.process
+        void client.init()
+      }
       else if (foreground && active) void client.pulse(true)
       break
     }
@@ -86,4 +92,15 @@ window.addEventListener('pagehide', () => { client.state.foreground = false; hos
 shell.openfyReceiveSocial = receive
 shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
 createApp({ setup: () => () => visible.value ? h(SocialPanel, { client, source: source.value }) : null }).mount('#social')
-send('ready')
+if (android) {
+  window.addEventListener('message', e => {
+    if (bridge || e.data !== 'openfy-social' || e.ports.length !== 1) return
+    const port = e.ports[0]!
+    port.onmessage = event => {
+      if (typeof event.data !== 'string') return
+      try { receive(JSON.parse(event.data)) } catch { /* Drop malformed native messages. */ }
+    }
+    bridge = port
+    send('ready')
+  })
+} else send('ready')
