@@ -403,11 +403,27 @@ final class StressDriver {
         try await checkpoint("warm")
         // The watchdog only runs with the app active in real use; here it would count as work at rest.
         MacDiagnostics.shared.pauseWatchdog()
+        // New songs are measured once (loudness and beat). Rest starts when that ends. If it never does, it is
+        // measured anyway and fails.
+        var quiet = 0
+        for _ in 0..<60 where quiet < 3 {
+            let before = Self.processorSeconds()
+            try await pause(5_000)
+            quiet = Self.processorSeconds() - before < 0.05 ? quiet + 1 : 0
+        }
+        if quiet < 3 { notes.append("the app never settled before measuring rest") }
         mark("idle-start")
         try await pause(minutes * 60_000)
         mark("idle-end")
         MacDiagnostics.shared.resumeWatchdog()
         try await checkpoint("end")
+    }
+
+    private static func processorSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+            + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
     }
 
     // MARK: - Provoked failures (they prove that each job can fail)

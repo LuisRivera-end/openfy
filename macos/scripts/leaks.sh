@@ -36,6 +36,14 @@ while kill -0 "$pid" 2> /dev/null; do
     if [ "$LEAKS" != 0 ]; then
       leaks "$pid" > "$out/leaks-$name.txt" 2>&1
       heap "$pid" > "$out/heap-$name.txt" 2>&1
+      # Observers that pile up are still reachable, so leaks misses them. Keep where a sample was registered.
+      if [ "$name" = end ]; then
+        for class in __NSObserver NSKeyValueDependencyContext; do
+          addresses=$(heap -addresses "$class" "$pid" 2> /dev/null | grep -oE '^ *0x[0-9a-f]+' | awk 'NR % 40 == 0' | head -60)
+          # shellcheck disable=SC2086
+          [ -z "$addresses" ] || malloc_history "$pid" $addresses > "$out/origen-$class.txt" 2>&1
+        done
+      fi
     fi
     touch "$out/ack-$name"
   done
