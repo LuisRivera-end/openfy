@@ -39,6 +39,7 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(SocialWire.song(local))
     }
 
+    #if os(iOS)
     @MainActor
     private func waitFor(_ expression: String, in web: WKWebView, file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<160 {
@@ -195,4 +196,5 @@ final class SocialTests: XCTestCase {
         for _ in 0..<30 where session.presented { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertFalse(session.presented)
     }
+    #endif
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, Music2, Play, Plus, Copy, Flag, Link2, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X } from '@lucide/vue'
 import { catalog, listSnapshot, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
 import { playlistId, randomId } from '../shared/vault'
@@ -8,6 +8,7 @@ import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
 import { errorMessage, shareOrCopy } from './host'
 import { shareText } from '../shared/links'
+import { SocialError } from './transport'
 import AudiencePicker from './AudiencePicker.vue'
 import PermissionPreview from './PermissionPreview.vue'
 const names = ref<Record<string, string>>({})
@@ -22,7 +23,8 @@ const rule = ref<ListPolicy>({ audience: 'onlyMe', selected: [], copy: 'none', l
 const subscriptions = ref<PublicationSummary[]>([])
 const confirm = ref<'copy'|'remove'|'deletePrivate'>()
 const tab = ref<'lists'|'favorites'|'albums'>('lists')
-const saving = ref(false)
+const unavailable = ref(false)
+const lastFailure = ref('')
 const manual = ref('')
 const offline = computed(() => !s.me || !s.online)
 const localSource = computed(() => s.local.playlists.find(p => p.id === props.source?.toLowerCase()))
@@ -38,12 +40,25 @@ const privateItems = ref<string[]>([])
 const editing = ref(false)
 let timer: ReturnType<typeof setInterval>
 let revision = 0
+function clearPublication() {
+  selected.value = undefined
+  manual.value = ''
+  if (!source.value) confirm.value = undefined
+}
+function showPublication(p: Publication) {
+  // A confirmation applies to one revision. Reconfirm even when a newer revision still permits copying.
+  if (selected.value?.version !== p.version || confirm.value === 'copy' && !p.canCopy) confirm.value = undefined
+  selected.value = p
+  if (lastFailure.value && s.error === lastFailure.value) s.error = ''
+  lastFailure.value = ''
+  unavailable.value = false
+}
 async function refresh() {
   const current = ++revision
   try {
     if (props.list) {
       const p = await c.request<Publication>('playlist', { id: props.list })
-      if (current === revision) selected.value = p
+      if (current === revision && s.foreground) showPublication(p)
     } else if (!offline.value) {
       subscriptions.value = await c.request('subscriptions')
       if (props.source && !source.value && !s.locked) {
@@ -53,12 +68,23 @@ async function refresh() {
     }
   } catch (e) {
     if (current !== revision) return
-    selected.value = undefined
+    clearPublication()
     subscriptions.value = []
-    s.error = errorMessage(e)
+    unavailable.value = !!props.list && e instanceof SocialError && [403, 404].includes(e.status)
+    s.error = lastFailure.value = errorMessage(e)
   }
 }
-onMounted(() => { void refresh(); timer = setInterval(() => { if (s.foreground && !saving.value && !source.value) void refresh() }, 20000) })
+watch(() => s.foreground, foreground => {
+  if (source.value) return
+  if (!foreground) { revision++; clearPublication(); subscriptions.value = [] }
+  else void refresh()
+})
+onMounted(() => {
+  if (s.foreground) void refresh()
+  timer = setInterval(() => {
+    if (s.foreground && !unavailable.value && !s.busy && !source.value) void refresh()
+  }, 20000)
+})
 onBeforeUnmount(() => { clearInterval(timer); revision++ })
 async function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
   linked.value = known
@@ -134,7 +160,7 @@ function play(items: YouTubeSong[], index = 0) {
   void c.run(async () => {
     const p = await c.request<Publication>('playlist', { id: props.list })
     const n = p.songs.findIndex(x => x.videoId === items[index]?.videoId)
-    selected.value = p
+    showPublication(p)
     if (n < 0) throw new Error('Esta canción ya no está en la lista.')
     c.host.play(p.songs, n)
   })
@@ -214,6 +240,12 @@ function savePrivate(remove = false) {
         <button v-else class="of-link of-danger" @click="confirm = 'remove'">Retirar</button>
       </div>
     </template>
+    <section v-else-if="list && lastFailure" class="of-empty">
+      <ListMusic :size="32"/>
+      <h2>No se pudo abrir la playlist</h2>
+      <p>{{ unavailable ? 'Puede que se haya retirado o que ya no tengas acceso.' : 'Vuelve a comprobar la conexión antes de intentarlo de nuevo.' }}</p>
+      <button class="of-chip" :disabled="s.busy" @click="c.run(refresh)">Volver a comprobar</button>
+    </section>
     <div v-if="confirm" class="of-note of-stack">
       <p>{{ confirm === 'copy' ? s.otherLibrary ? 'Se guardará una copia en tu biblioteca privada de la cuenta.' : 'Se guardará una copia propia en este dispositivo. Permanecerá en su biblioteca aunque cierres sesión.' : confirm === 'deletePrivate' ? 'Se eliminará la lista privada de la cuenta.' : 'La publicación dejará de estar disponible. Las copias autorizadas se conservarán.' }}</p>
       <div class="of-actions">

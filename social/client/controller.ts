@@ -340,7 +340,9 @@ export class SocialController {
     const changed = value?.videoId !== this.playback.song?.videoId || !!next.event && next.event !== this.playback.event
     const suppressed = this.state.pending || this.state.privateUntil > Date.now() + this.clockOffset ||
       !!this.state.me && !this.state.deviceEnabled
-    if (changed || !this.event && next.manual && next.playing) this.event = value && !suppressed ? randomId() : ''
+    // Manual controls include pause, resume and seeking. They can transfer priority between
+    // devices but only a new queue entry or a new song may lift a previous privacy decision.
+    if (changed) this.event = value && !suppressed ? randomId() : ''
     const unchanged = !changed && !next.manual && next.playing === this.playback.playing
     this.playback = { ...next, song: value }
     if (!this.state.me || unchanged) return

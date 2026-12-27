@@ -1,3 +1,4 @@
+#if os(iOS)
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
@@ -280,3 +281,4 @@ struct SocialPanel: View {
                       contentType: .json, defaultFilename: "Openfy-biblioteca", onCompletion: session.finishExport)
     }
 }
+#endif
