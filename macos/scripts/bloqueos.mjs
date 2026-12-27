@@ -1,7 +1,9 @@
 // Main thread blocks of one run. The runner is a virtual machine whose speed changes up to five times between runs,
 // so each action is compared with the same one on a plain window, measured in the same process (`control-*`).
-// A block fails when it reaches 250 ms and is more than half again as long as the longest of its twin.
-// Those of 100 ms or more are listed to be explained.
+// What is compared is the usual block: the median and the 90th percentile of those of 100 ms or more. The app is
+// measured many more times than its twin, so its single worst block says more about the machine than about the app.
+// An action fails when one of them passes 250 ms and is more than half again as long as its twin's.
+// Five seconds without an answer always fail.
 //   node bloqueos.mjs <output folder>
 import { resolve } from 'node:path'
 import { json, jsonLines, publish, read } from './informe.mjs'
@@ -11,6 +13,8 @@ const dir = resolve(process.argv[2] ?? '.')
 const informative = process.argv.includes('--informativo')
 const FACTOR = 1.5
 const FLOOR = 250
+// With fewer blocks the 90th percentile is just the worst one.
+const ENOUGH = 10
 // The last part of a label is what was being done. Anything else puts new content on screen.
 const TWINS = { scroll: ['scroll'], resize: ['resize'], theme: ['theme'], fullscreen: ['over-app', 'fullscreen'] }
 const failures = []
@@ -27,36 +31,49 @@ else if (launch) {
   lines.push(`- Arranque hasta ventana utilizable: ${startupMs} ms${startupMs > 2_000 ? ' ⚠️ (objetivo 2000)' : ''}`)
 }
 
-// Blocks while launching are reported apart from the ones during use.
+// Blocks while launching are reported apart from the ones during use, also the one that ends once the window is ready.
 const isControl = hang => hang.screen.includes('/control-')
-const used = hangs.filter(hang => !ready || hang.at > ready)
-const control = used.filter(isControl)
+const isStartup = hang => ready && (hang.at <= ready || hang.screen === 'launch')
+const used = hangs.filter(hang => !isStartup(hang))
+const control = used.filter(hang => isControl(hang) && hang.level !== 'stuck')
 const during = used.filter(hang => !isControl(hang))
-const twins = hang => TWINS[hang.screen.split('/')[1]] ?? ['open']
-const limit = hang => Math.max(FLOOR, Math.round(FACTOR * Math.max(0, ...control
-  .filter(item => twins(hang).some(twin => item.screen.endsWith(`/control-${twin}`))).map(item => item.ms))))
+const action = hang => hang.screen.split('/')[1] ?? 'reposo'
+const at = (values, part) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * part))] ?? 0
+const limit = (twin, part) => Math.max(FLOOR, Math.round(FACTOR * at(twin, part)))
 if (!informative && read(dir, 'control') === null) failures.push('La ventana de control no se midió.')
-const startup = hangs.filter(hang => ready && hang.at <= ready)
+const startup = hangs.filter(isStartup)
 const long = during.filter(hang => hang.level !== 'notice')
 const short = during.filter(hang => hang.level === 'notice')
-const beyond = long.filter(hang => hang.level === 'stuck' || hang.ms > limit(hang))
-for (const hang of beyond) failures.push(`Bloqueo de ${hang.ms} ms en «${hang.screen}»${hang.level === 'stuck' ? ' (sin respuesta)' : ''}; límite por el control: ${limit(hang)} ms.`)
+for (const hang of used.filter(hang => hang.level === 'stuck')) failures.push(`Sin respuesta durante 5 s en «${hang.screen}».`)
+const measured = during.filter(hang => hang.level !== 'stuck')
+const actions = [...new Set(measured.map(action))].map(name => {
+  const own = measured.filter(hang => action(hang) === name).map(hang => hang.ms)
+  const twins = TWINS[name] ?? ['open']
+  const twin = control.filter(hang => twins.some(item => hang.screen.endsWith(`/control-${item}`))).map(hang => hang.ms)
+  const median = [at(own, 0.5), limit(twin, 0.5)]
+  const high = [at(own, 0.9), limit(twin, 0.9)]
+  if (median[0] > median[1]) failures.push(`Tirón típico de ${median[0]} ms en «${name}»; límite por el control: ${median[1]} ms.`)
+  if (own.length >= ENOUGH && high[0] > high[1]) failures.push(`El 10 % de los tirones de «${name}» llega a ${high[0]} ms; límite por el control: ${high[1]} ms.`)
+  return { name, count: own.length, control: twin.length, median, high, worst: Math.max(...own) }
+})
 lines.push(`- Bloqueos de 250 ms o más: ${long.length}`, `- Bloqueos de 100 a 250 ms: ${short.length}`,
   `- Durante el arranque: ${startup.length}`)
-const screens = [...new Set(long.map(hang => hang.screen))]
-if (screens.length) {
-  lines.push('', '| Acción | De 250 ms o más | El más largo | Su procesador | Límite por el control |', '|---|---|---|---|---|')
-  for (const screen of screens) {
-    const own = long.filter(hang => hang.screen === screen)
-    const worst = own.reduce((a, b) => (b.ms > a.ms ? b : a))
-    lines.push(`| ${screen} | ${own.length} | ${worst.ms} | ${worst.cpu ?? '—'} | ${limit(worst)} |`)
+if (actions.length) {
+  lines.push('', '| Acción | Tirones | Del control | Típico / límite | 90 % / límite | El peor |', '|---|---|---|---|---|---|')
+  for (const item of actions) {
+    lines.push(`| ${item.name} | ${item.count} | ${item.control} | ${item.median.join(' / ')} | ${item.count < ENOUGH ? '—' : item.high.join(' / ')} | ${item.worst} |`)
   }
+}
+const worst = [...long].sort((a, b) => b.ms - a.ms).slice(0, 10)
+if (worst.length) {
+  lines.push('', '| Los más largos | Milisegundos | Su procesador |', '|---|---|---|')
+  for (const hang of worst) lines.push(`| ${hang.screen} | ${hang.ms} | ${hang.cpu ?? '—'} |`)
 }
 if (short.length || startup.length) {
   lines.push('', '| Pantalla | Milisegundos | Momento |', '|---|---|---|')
-  for (const hang of [...startup, ...short].slice(0, 60)) lines.push(`| ${hang.screen} | ${hang.ms} | ${ready && hang.at <= ready ? 'arranque' : 'uso'} |`)
+  for (const hang of [...startup, ...short].slice(0, 60)) lines.push(`| ${hang.screen} | ${hang.ms} | ${isStartup(hang) ? 'arranque' : 'uso'} |`)
 }
 
 if (informative) lines.unshift(...failures.splice(0).map(item => `- ⚠️ ${item}`))
 
-publish(dir, 'bloqueos.json', informative ? 'Bloqueos (informativo)' : 'Bloqueos', lines, failures, { startupMs, hangs })
+publish(dir, 'bloqueos.json', informative ? 'Bloqueos (informativo)' : 'Bloqueos', lines, failures, { startupMs, actions, hangs })
