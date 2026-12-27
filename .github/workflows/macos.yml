@@ -298,7 +298,8 @@ jobs:
           - { grupo: reproductor, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: bigpicture, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: recap, leaks: '1', args: '-openfyLibrarySize 50' }
-          - { grupo: mezcla, leaks: '1', args: '-openfyLibrarySize 50' }
+          # Audio and artwork caches fill during the first two minutes of transitions and then stay flat.
+          - { grupo: mezcla, leaks: '1', args: '-openfyLibrarySize 50 -openfyWarmup 20' }
           - { grupo: enlace, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: biblioteca, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: bloqueos, leaks: '0', args: '-openfyLibrarySize 5000 -openfyIterations 3 -openfyWarmup 1' }

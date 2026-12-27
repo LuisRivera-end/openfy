@@ -9,11 +9,17 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private let mac: MacServices
     private let defaults: UserDefaults
     private var item: NSStatusItem?
-    private var popover: NSPopover?
+    /// Reused: AppKit keeps the glass window of every popover it shows, about 7 MB each.
+    private lazy var popover: NSPopover = {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        return popover
+    }()
     private var preference: NSObjectProtocol?
     private var generation = 0
     var isInserted: Bool { item != nil }
-    var isOpen: Bool { popover != nil }
+    private(set) var isOpen = false
 
     init(services: MacServices, defaults: UserDefaults? = nil) {
         mac = services
@@ -60,7 +66,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private func remove() {
         generation += 1
-        popover?.close()
+        if isOpen { popover.close() }
         if let item { NSStatusBar.system.removeStatusItem(item) }
         item = nil
     }
@@ -79,22 +85,19 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     @objc func toggle() {
-        if let popover { popover.close(); return }
+        if isOpen { popover.close(); return }
         guard let button = item?.button else { return }
-        let popover = NSPopover()
-        self.popover = popover
-        popover.behavior = .transient
-        popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: MenuBarPlayer(mac: mac))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        isOpen = popover.isShown
+        guard isOpen else { popover.contentViewController = nil; return }
         popover.contentViewController?.view.window?.makeKey()
     }
 
     // The player only exists while it is on screen.
     func popoverDidClose(_ notification: Notification) {
-        popover?.delegate = nil
-        popover?.contentViewController = nil
-        popover = nil
+        popover.contentViewController = nil
+        isOpen = false
     }
 }
 
