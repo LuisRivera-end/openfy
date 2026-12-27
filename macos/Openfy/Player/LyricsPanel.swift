@@ -386,8 +386,10 @@ private struct LyricsSyncedViewport: View {
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
                             ForEach(lines.indices, id: \.self) { index in
-                                lineRow(index: index, line: lines[index], activeIndex: activeIndex, clock: activeClock)
-                                    .id(index)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    lineRow(index: index, line: lines[index], activeIndex: activeIndex, clock: activeClock)
+                                }
+                                .id(index)
                             }
 
                             footerCredit

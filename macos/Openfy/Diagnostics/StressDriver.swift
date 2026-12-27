@@ -337,10 +337,12 @@ final class StressDriver {
 
     /// 5000 remote favorites arriving while the library is on screen.
     private func largeSync() async throws {
-        let service = "openfy-stress"
+        let service = UUID().uuidString.lowercased()
         let store = services.syncStore
-        await store.saveLink(SyncLink(serviceId: service, kind: .mac, pin: "stress", host: "127.0.0.1", port: 9,
-                                      name: "Stress", deviceId: "stress", token: "stress"))
+        await store.saveLink(SyncLink(serviceId: service, kind: .mac, pin: SpkiPin.compute(spkiDer: Data([1])), host: "127.0.0.1", port: 9,
+                                      name: "Stress", deviceId: UUID().uuidString.lowercased(),
+                                      token: String(repeating: "A", count: 43)))
+        if await store.link(service)?.syncLibrary != true { notes.append("stress link not saved") }
         let changes = (0..<5_000).map { index -> SyncChange in
             let video = String(format: "stress%05d", index)
             let song = YouTubeSong(videoId: video, title: "Sincronizada \(index + 1)", artists: ["Ensamble"],
@@ -351,7 +353,7 @@ final class StressDriver {
         }
         let before = services.library.songs.count
         await store.apply(changes, from: service)
-        try await pause(3_000)
+        for _ in 0..<20 where services.library.songs.count <= before { try await pause(500) }
         if services.library.songs.count <= before { notes.append("sync applied nothing") }
         await store.removeLink(service)
     }

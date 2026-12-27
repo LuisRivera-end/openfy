@@ -222,10 +222,12 @@ struct QueuePanel: View {
                             .padding(.top, 2)
 
                         ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, item in
-                            if showVideoCards {
-                                videoQueueRow(item: item, index: index, total: upcoming.count)
-                            } else {
-                                upcomingRow(item: item, index: index, total: upcoming.count)
+                            VStack(spacing: 0) {
+                                if showVideoCards {
+                                    videoQueueRow(item: item, index: index, total: upcoming.count)
+                                } else {
+                                    upcomingRow(item: item, index: index, total: upcoming.count)
+                                }
                             }
                         }
                     }

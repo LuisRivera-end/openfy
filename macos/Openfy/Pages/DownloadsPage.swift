@@ -271,15 +271,17 @@ struct DownloadsPage: View {
     private var downloadsRowsCard: some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(snapshot.entries.enumerated()), id: \.element.id) { index, entry in
-                MacDownloadEntryRow(
-                    entry: entry,
-                    onPlay: { playEntry(entry) },
-                    onAddToPlaylist: { playlistTarget = .record(entry.song) },
-                    onError: { updateError = $0 }
-                )
+                VStack(spacing: 0) {
+                    MacDownloadEntryRow(
+                        entry: entry,
+                        onPlay: { playEntry(entry) },
+                        onAddToPlaylist: { playlistTarget = .record(entry.song) },
+                        onError: { updateError = $0 }
+                    )
 
-                if index < snapshot.entries.count - 1 {
-                    OpenfyDivider(leadingInset: 66)
+                    if index < snapshot.entries.count - 1 {
+                        OpenfyDivider(leadingInset: 66)
+                    }
                 }
             }
         }
