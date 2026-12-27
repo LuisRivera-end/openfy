@@ -78,6 +78,8 @@ final class LibraryRepository: ObservableObject {
 
     /// Emits whenever a local library journal entry (favorites or shared playlists) is committed.
     let localChanges = PassthroughSubject<Void, Never>()
+    /// Direct user edits only. Restores and incoming sync never grant publishing permission.
+    let playlistEdits = PassthroughSubject<String, Never>()
     /// One notification after a coherent update, excluding offline changes
     /// for tracks already present in the user's collection.
     let homeChanges = PassthroughSubject<Void, Never>()
@@ -570,6 +572,7 @@ final class LibraryRepository: ObservableObject {
             return false
         }
         reloadSnapshot()
+        playlistEdits.send(id)
         if enqueued {
             localChanges.send(())
         }
@@ -616,6 +619,7 @@ final class LibraryRepository: ObservableObject {
             return false
         }
         reloadSnapshot()
+        playlistEdits.send(id)
         if enqueued {
             localChanges.send(())
         }
@@ -652,6 +656,7 @@ final class LibraryRepository: ObservableObject {
             return false
         }
         reloadSnapshot()
+        playlistEdits.send(id)
         if enqueued {
             localChanges.send(())
         }
@@ -690,6 +695,7 @@ final class LibraryRepository: ObservableObject {
             return false
         }
         reloadSnapshot()
+        playlistEdits.send(id)
         if enqueued {
             localChanges.send(())
         }
@@ -737,6 +743,7 @@ final class LibraryRepository: ObservableObject {
             return false
         }
         reloadSnapshot()
+        playlistEdits.send(id)
         if enqueued {
             localChanges.send(())
         }

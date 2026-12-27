@@ -84,6 +84,9 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             .sink { [weak self] in self?.sendPlayback() }.store(in: &subscriptions)
         library.localChanges.debounce(for: .milliseconds(450), scheduler: RunLoop.main)
             .sink { [weak self] in self?.send("changed") }.store(in: &subscriptions)
+        library.playlistEdits.sink { [weak self] id in
+            self?.send("changed", ["edited": id])
+        }.store(in: &subscriptions)
         reload()
     }
 

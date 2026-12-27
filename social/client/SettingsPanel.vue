@@ -7,7 +7,7 @@ import { signals, hidden } from '../shared/policy'
 import { randomId, recoveryCode, validRecovery } from '../shared/vault'
 import { encodeFile, type Frames } from './media'
 import { errorMessage } from './host'
-import { emptyCatalog } from '../shared/catalog'
+import type { ConflictChoice } from '../shared/catalog'
 import AudiencePicker from './AudiencePicker.vue'
 import Portrait from './Portrait.vue'
 const props = defineProps<{ client: SocialController, start: 'edit'|'privacy'|'account'|'backup' }>()
@@ -31,6 +31,8 @@ const email = ref(''), password = ref(''), confirmation = ref('')
 const choice = ref<'keep'|'export'|'delete'>('keep')
 const requiresAuth = ref(false)
 const newMode = ref<Protection>()
+const choices = ref<Record<string, ConflictChoice>>({})
+const undecided = computed(() => s.conflicts.some(item => !choices.value[item.key]))
 const picked = ref<MediaKind>('avatar')
 const selected = ref<File>()
 const avatarInput = ref<HTMLInputElement>(), bannerInput = ref<HTMLInputElement>()
@@ -150,9 +152,11 @@ function sync() {
     const key = generated.value || code.value
     if (generated.value && !saved.value) throw new Error('Guarda tu código antes de continuar.')
     if (s.locked && !validRecovery(key)) throw new Error('Escribe tu código completo.')
-    try { await c.synchronize({ force: true, mode: newMode.value, code: key || undefined }) }
+    try { await c.synchronize({ force: true, mode: newMode.value, code: key || undefined,
+      resolve: s.conflicts.length ? choices.value : undefined }) }
     catch (e) { if ((e as {code?: string}).code === 'reauth') requiresAuth.value = true; throw e }
     await c.refresh()
+    choices.value = {}
     generated.value = code.value = ''
     newMode.value = undefined
     showKey.value = false
@@ -271,8 +275,8 @@ function back() {
         <code class="of-code">{{ generated }}</code>
         <label class="of-toggle"><input v-model="saved" type="checkbox"> Guardé el código en un lugar seguro</label>
       </template>
-      <template v-else-if="!s.locked && !newMode">
-        <p>{{ s.cloud.favorites.length }} favoritos · {{ s.cloud.savedAlbums.length }} álbumes · {{ s.cloud.playlists.length }} listas privadas</p>
+      <template v-else-if="!s.locked && !newMode && !s.conflicts.length">
+        <p>{{ s.cloud.favorites.length }} {{ s.cloud.favorites.length === 1 ? 'favorito' : 'favoritos' }} · {{ s.cloud.savedAlbums.length }} {{ s.cloud.savedAlbums.length === 1 ? 'álbum' : 'álbumes' }} · {{ s.cloud.playlists.length }} {{ s.cloud.playlists.length === 1 ? 'lista privada' : 'listas privadas' }}</p>
         <button v-if="me.mode === 'advanced'" class="of-link" @click="showKey = !showKey"><EyeOff v-if="showKey" :size="17"/><Eye v-else :size="17"/> {{ showKey ? 'Ocultar código' : 'Mostrar código' }}</button>
         <code v-if="showKey" class="of-code">{{ c.backup.code }}</code>
         <button class="of-line" @click="setMode(me.mode === 'advanced' ? 'automatic' : 'advanced')">{{ me.mode === 'advanced' ? 'Volver a recuperación automática' : 'Activar cifrado de extremo a extremo' }} <ChevronRight :size="18"/></button>
@@ -281,8 +285,21 @@ function back() {
       <p v-if="newMode === 'automatic'" class="of-note">Al confirmar, el servicio podrá procesar los metadatos de tu biblioteca privada. Solo tú podrás abrirla en Openfy.</p>
       <p v-if="newMode === 'advanced'" class="of-hint">La copia nueva se verificará antes de sustituir la anterior. El proveedor puede conservar respaldos históricos durante siete días.</p>
       <p v-if="s.sync" role="status" class="of-hint">{{ s.sync }}</p>
+      <div v-for="item in s.conflicts" :key="item.key" class="of-stack of-note">
+        <h3>{{ item.local?.name || item.remote?.name }}</h3>
+        <p>En este equipo · {{ item.local ? item.local.name + ' (' + item.local.trackIds.length + ')' : 'Eliminada' }}</p>
+        <p>En tu cuenta · {{ item.remote ? item.remote.name + ' (' + item.remote.trackIds.length + ')' : 'Eliminada' }}</p>
+        <label>Versión para la biblioteca privada
+          <select v-model="choices[item.key]" required>
+            <option disabled :value="undefined">Selecciona una opción</option>
+            <option v-if="item.local && item.remote" value="both">Conservar ambas por separado</option>
+            <option value="remote">{{ item.remote ? 'Usar la de mi cuenta' : 'Mantener la eliminación de mi cuenta' }}</option>
+            <option value="local">{{ item.local ? 'Usar la de este equipo' : 'Eliminar también la de mi cuenta' }}</option>
+          </select>
+        </label>
+      </div>
       <div class="of-actions">
-        <button class="of-primary" :disabled="s.busy || !!generated && !saved" @click="sync">{{ newMode || generated ? 'Confirmar protección' : s.locked ? 'Desbloquear' : 'Sincronizar ahora' }}</button>
+        <button class="of-primary" :disabled="s.busy || !!generated && !saved || undecided" @click="sync">{{ s.conflicts.length ? 'Aplicar a mi biblioteca privada' : newMode || generated ? 'Confirmar protección' : s.locked ? 'Desbloquear' : 'Sincronizar ahora' }}</button>
         <button v-if="newMode" class="of-link" @click="generated = ''; newMode = undefined">Cancelar</button>
       </div>
     </template>

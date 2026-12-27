@@ -1,15 +1,17 @@
 import { shallowReactive } from 'vue'
-import { catalog, emptyCatalog, portableSong, type Catalog } from '../shared/catalog'
-import type { SelfProfile, VisibleProfile, Protection } from '../shared/policy'
+import { catalog, emptyCatalog, isUuid, portableSong, type ListConflict } from '../shared/catalog'
+import { DAY, FRIENDS_MS, HEARTBEAT_MS, REFRESH_MS, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
 import { randomId } from '../shared/vault'
 import { Backup } from './backup'
+import { BrowserRun } from './browser-run'
 import { updateInvites } from './near'
 import { errorMessage, type Host, type Playback } from './host'
 import { erase, purge, readSecure, writeSecure } from './storage'
 import { serviceOrigin, SocialError, Transport, type Configuration, type Login } from './transport'
 
 export type Status = { version: number, libraryRev: number, epoch: number, privateUntil: number, enabled: boolean,
-  mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number }
+  mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number,
+  heartbeatMs?: number, friendsMs?: number, pausedUntil?: number }
 export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
 const sessionKey = 'active-session'
 type Saved = { origin: string, login: Login, boot: string, pending?: boolean, discovery?: boolean }
@@ -20,7 +22,7 @@ export class SocialController {
     error: '', sync: '', notice: '', locked: false, privateUntil: 0, pending: false,
     config: undefined as Configuration | undefined, origin: '', now: Date.now(), home: false, generation: 0,
     scan: '', near: '', online: true, deviceEnabled: false, foreground: true, authorized: false,
-    offlineDiscovery: false, returning: false,
+    offlineDiscovery: false, returning: false, activityPaused: false, conflicts: [] as ListConflict[],
   })
   transport = new Transport('')
   backup: Backup
@@ -42,8 +44,36 @@ export class SocialController {
   private event = ''
   private manual = false
   private lastPoll = 0
+  private lastBeat = 0
+  private lastFriends = 0
+  private lastStatus = 0
+  private heartbeatMs = HEARTBEAT_MS
+  private friendsMs = FRIENDS_MS
+  private budgetReset = 0
+  private pausedUntil = 0
   private lastSummary = ''
+  private edits = new Set<string>()
+  private tabs?: BrowserRun
   constructor(public host: Host, private defaultOrigin = '') { this.backup = new Backup(this.transport, host) }
+  private async launch(previous = '') {
+    if (this.process) return this.process
+    if (this.host.platform !== 'Web') return randomId()
+    this.tabs ??= new BrowserRun(() => { void this.sessionChanged().catch(() => undefined) })
+    return this.tabs.enter(previous)
+  }
+  private async sessionChanged() {
+    const login = this.transport.auth
+    if (!login) return
+    const saved = await readSecure<Saved>(sessionKey)
+    if (login !== this.transport.auth) return
+    if (!saved || saved.login.device !== login.device || saved.origin !== this.transport.origin) {
+      await this.forget(false)
+      return
+    }
+    this.state.pending = !!saved.pending
+    if (saved.pending) { this.discord = false; this.publishStatus(); return }
+    await this.pulse(true)
+  }
   async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     const s = this.state
     if (s.busy) return
@@ -97,7 +127,7 @@ export class SocialController {
         this.state.offlineDiscovery = !!saved.discovery
         this.state.pending = !!saved.pending
         this.lastBoot = saved.boot
-        this.boot = this.process || randomId()
+        this.boot = await this.launch(saved.boot)
         this.publishStatus()
         await this.start()
       } else this.state.config = await this.request<Configuration>('config')
@@ -115,12 +145,13 @@ export class SocialController {
     }
   }
   async signIn(fields: object) {
-    if (!this.boot) this.boot = this.process || randomId()
+    if (!this.boot) this.boot = await this.launch()
     const result = await this.request<Login & { needsProfile?: boolean }>('login', { ...fields, boot: this.boot, device: this.host.platform })
     if (result.needsProfile) return false
     this.transport.auth = result
     this.lastBoot = this.boot
     await this.persist()
+    this.tabs?.notify()
     await this.start()
     return true
   }
@@ -147,6 +178,7 @@ export class SocialController {
     const s = this.state
     if (!this.transport.auth) return
     const me = await this.request<SelfProfile>('me')
+    if (s.me && (me.version < s.me.version || me.epoch < this.epoch)) return
     s.me = me
     s.authorized = true
     s.returning = true
@@ -158,7 +190,9 @@ export class SocialController {
     s.privateUntil = me.privateUntil
     s.deviceEnabled = me.activityEnabled
     this.epoch = me.epoch
-    s.local = await this.assignedCatalog(me.id)
+    const local = await this.assignedCatalog(me.id)
+    if (s.me !== me) return
+    s.local = local
     if (!me.home && !s.active) s.friends = []
     this.publishStatus()
   }
@@ -172,14 +206,14 @@ export class SocialController {
     if (!user) return []
     const total = group === 'friends' ? user.followers.filter(id => user.following.includes(id)).length : user[group].length
     const people: VisibleProfile[] = []
-    for (let offset = 0; offset < Math.max(total, 1); offset += 100) {
+    for (let offset = 0; offset < total; offset += 100) {
       people.push(...await this.request<VisibleProfile[]>('people', { group, offset }))
     }
     return people
   }
   async refreshFriends() {
     if (!this.state.me) return
-    try { this.state.friends = await this.group('friends') }
+    try { this.state.friends = await this.group('friends'); this.lastFriends = Date.now() }
     catch (err) { this.state.friends = []; throw err }
     finally { this.publishStatus() }
   }
@@ -193,24 +227,34 @@ export class SocialController {
       if (s.me?.id !== user.id) return
       s.cloud = this.backup.cloud
       s.locked = this.backup.locked
+      s.conflicts = this.backup.conflicts
       s.sync = ''
       if (before !== user.libraryRev) await this.refresh()
     } catch (e) {
       s.locked = this.backup.locked
+      s.conflicts = this.backup.conflicts
       if (s.locked) s.cloud = emptyCatalog()
       s.sync = errorMessage(e)
-      if (options.code || options.mode || options.edit) throw e
+      if (options.code || options.mode || options.edit || options.resolve) throw e
     }
   }
-  libraryChanged() {
+  libraryChanged(edited?: string) {
     if (!this.state.me) return
+    if (isUuid(edited)) this.edits.add(edited.toLowerCase())
     clearTimeout(this.syncTimer)
     this.syncTimer = setTimeout(async () => {
       try {
         const s = this.state
         if (!s.me) return
-        s.local = await this.assignedCatalog(s.me.id)
-        if (!s.locked) await this.synchronize()
+        const owner = s.me.id
+        const local = await this.assignedCatalog(owner)
+        if (s.me?.id !== owner) return
+        s.local = local
+        if (!s.locked) {
+          const edited = Array.from(this.edits)
+          this.edits.clear()
+          await this.synchronize({ edited })
+        }
       } catch (e) { this.state.sync = errorMessage(e) }
     }, 1400)
   }
@@ -221,10 +265,12 @@ export class SocialController {
       this.discord = false
       this.publishStatus()
       await this.persist()
+      this.tabs?.notify()
     }
     const status = await this.request<Status>('private', { enabled, epoch: this.epoch }, randomId())
     s.pending = false
     await this.persist()
+    this.tabs?.notify()
     this.applyStatus(status)
     this.event = ''
     this.manual = false
@@ -232,6 +278,22 @@ export class SocialController {
   }
   private applyStatus(status: Status) {
     const s = this.state
+    if (status.epoch < this.epoch || status.epoch === this.epoch && status.now < this.lastStatus) return
+    if (status.privateUntil || this.epoch && status.epoch !== this.epoch) {
+      this.event = ''
+      this.manual = false
+    }
+    this.lastStatus = status.now
+    if (this.budgetReset <= status.now) {
+      this.budgetReset = (Math.floor(status.now / DAY) + 1) * DAY
+      this.heartbeatMs = HEARTBEAT_MS
+      this.friendsMs = FRIENDS_MS
+      this.pausedUntil = 0
+    }
+    this.pausedUntil = status.pausedUntil ?? this.pausedUntil
+    this.heartbeatMs = status.heartbeatMs ?? this.heartbeatMs
+    this.friendsMs = status.friendsMs ?? this.friendsMs
+    s.activityPaused = this.pausedUntil > status.now
     this.clockOffset = status.now - Date.now()
     s.now = status.now
     s.privateUntil = status.privateUntil
@@ -253,24 +315,29 @@ export class SocialController {
   }
   updatePlayback(next: Playback) {
     const value = portableSong(next.song)
-    if (value?.videoId !== this.playback.song?.videoId || next.event && next.event !== this.playback.event) this.event = value ? randomId() : ''
+    const changed = value?.videoId !== this.playback.song?.videoId || !!next.event && next.event !== this.playback.event
+    const suppressed = this.state.pending || this.state.privateUntil > Date.now() + this.clockOffset
+    if (changed) this.event = value && !suppressed ? randomId() : ''
+    const unchanged = !changed && !next.manual && next.playing === this.playback.playing
     this.playback = { ...next, song: value }
-    if (!this.state.me) return
+    if (!this.state.me || unchanged) return
     this.manual ||= !!next.manual
     clearTimeout(this.playTimer)
     this.playTimer = setTimeout(() => void this.publishPlayback().catch(() => undefined), 300)
   }
   private async publishPlayback() {
     const s = this.state, me = s.me
-    if (!me || s.pending || !s.deviceEnabled || s.privateUntil > Date.now() + this.clockOffset) { this.manual = false; return }
-    if (Object.values(me.privacy).every(p => p.audience === 'onlyMe')) return
+    if (!me || s.pending || !s.deviceEnabled || Math.max(this.pausedUntil, s.privateUntil) > Date.now() + this.clockOffset) { this.manual = false; return }
+    if (Object.values(me.privacy).every(p => p.audience === 'onlyMe')) { this.manual = false; return }
     const manual = this.manual
     this.manual = false
     const song = me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe' ? null : this.playback.song
     const status = await this.request<Status>('activity', { online: s.foreground || this.playback.playing, manual,
       epoch: this.epoch, boot: this.boot, sequence: ++this.seq, song: this.playback.playing ? song : null,
       playing: this.playback.playing, event: this.event || undefined })
+    this.lastBeat = Date.now()
     this.applyStatus(status)
+    return status
   }
   async pulse(force = false) {
     if (this.running || !this.transport.auth) return
@@ -280,44 +347,61 @@ export class SocialController {
     try {
       if (!s.me) { await this.start(); return }
       const reconnect = !s.online
-      if (Date.now() - this.lastPoll > 43_000 || force || s.active || s.home) {
-        const status = await this.request<Status>('status')
-        this.applyStatus(status)
+      const now = Date.now()
+      const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500
+      if (now - this.lastPoll >= REFRESH_MS - 1500 || renew || force || reconnect || s.pending) {
+        const sent = renew && !s.pending && !reconnect ? await this.publishPlayback() : undefined
+        const status = sent ?? await this.request<Status>('status')
+        if (!sent) this.applyStatus(status)
+        this.lastPoll = now
+        if (!sent && renew) this.lastBeat = now
         if (s.pending) await this.privateSession(true)
         if (reconnect) await updateInvites(this).catch(() => undefined)
-        if (s.me && (status.version !== s.me.version || force)) {
+        if (s.me && (status.version !== s.me.version || force || reconnect)) {
           await this.refresh()
-          if (s.me.libraryRev !== this.backup.rev || s.sync) await this.synchronize()
+          if (s.me.libraryRev !== this.backup.rev && !s.locked || s.sync && !s.locked && !s.conflicts.length) await this.synchronize()
+        } else if (s.sync && !s.locked && !s.conflicts.length) {
+          await this.synchronize()
         }
-        if (s.home || s.active) await this.refreshFriends()
+        if (reconnect) await this.publishPlayback()
       }
-      if (Date.now() - this.lastPoll > 43_000 || force) {
-        this.lastPoll = Date.now()
-        await this.publishPlayback()
-        if (s.sync && !s.locked) await this.synchronize()
+      if ((s.home || s.active) && s.foreground && (force || reconnect || now - this.lastFriends >= this.friendsMs - 1500)) {
+        await this.refreshFriends()
       }
     } catch (e) {
       s.friends = []
       s.online = false
+      this.discord = false
       this.publishStatus()
       if (force) await this.handle(e)
     } finally { this.running = false }
   }
-  async forget() {
+  async forget(removeSaved = true) {
+    const device = this.transport.auth?.device
     const owner = this.transport.auth?.owner
     this.transport.auth = undefined
     this.backup.reset()
     this.epoch = this.seq = 0
     this.lastBoot = ''
+    this.boot = ''
+    this.edits.clear()
+    this.clockOffset = this.lastStatus = this.lastBeat = this.lastPoll = this.lastFriends = this.pausedUntil = this.budgetReset = 0
+    this.manual = false
+    clearTimeout(this.playTimer)
+    clearTimeout(this.syncTimer)
     this.discord = false
     this.event = ''
     this.expires = 0
     Object.assign(this.state, { me: undefined, friends: [], locked: false, pending: false, privateUntil: 0,
       local: emptyCatalog(), cloud: emptyCatalog(), home: false, authorized: false, error: '', notice: '', sync: '',
-      offlineDiscovery: false, returning: false, scan: '', near: '' })
+      offlineDiscovery: false, returning: false, scan: '', near: '', activityPaused: false, conflicts: [] })
     this.state.generation++
     this.publishStatus()
+    if (!removeSaved || !device) return
+    const saved = await readSecure<Saved>(sessionKey).catch(() => undefined)
+    if (saved && saved.login.device !== device) return
     await erase(sessionKey)
+    this.tabs?.notify()
     if (owner) await Promise.all([erase('account:' + owner), erase('unlock:' + owner), erase('pending:' + owner), purge('media:')])
   }
   async logout() {
@@ -325,6 +409,7 @@ export class SocialController {
     finally { await this.forget() }
   }
   destroy() {
+    this.tabs?.close()
     clearInterval(this.tick)
     clearInterval(this.uiTimer)
     clearTimeout(this.playTimer)

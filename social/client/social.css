@@ -3,11 +3,11 @@
   color:var(--text,#f4f4f5); --of-muted:var(--text-muted,#a1a1aa); --of-pad:clamp(14px,3vw,36px);
   --of-ink:var(--on-accent,#07160b); --of-hair:var(--line,#ffffff15); --of-bg:var(--bg,#09090b);
   --of-surface:var(--surface,#151518); --of-lift:var(--raised,#202024); --of-accent:var(--accent,#1ed760);
-  position:relative; width:100%; max-width:1060px; margin:0 auto; padding:6px 0 45px;
+  position:relative; box-sizing:border-box; width:100%; max-width:1060px; margin:0 auto; padding:6px 0 45px;
   font-size:15px; line-height:1.45; text-align:left; font-weight:400; isolation:isolate;
 }
 .of-social *, .of-social *::before, .of-social *::after {box-sizing:border-box}
-.of-native {padding: max(12px,env(safe-area-inset-top)) var(--of-pad) max(28px,env(safe-area-inset-bottom))}
+.of-native {padding:12px 14px 28px;padding:max(12px,env(safe-area-inset-top)) var(--of-pad) max(28px,env(safe-area-inset-bottom))}
 .of-social :is(button,input,select,textarea) {font:inherit;color:inherit;letter-spacing:inherit;line-height:1.3;max-width:100%}
 .of-social button {cursor:pointer;border:0;background:none;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:600;padding:0;text-align:left;min-height:36px;-webkit-tap-highlight-color:transparent}
 .of-social button:disabled {opacity:.52;cursor:default}
@@ -160,9 +160,33 @@
   .of-social .of-tabs {gap:18px}
   .of-social .of-row {gap:10px}
   .of-social .of-feed-head {margin-top:20px}
-  .of-social .of-line:has(select){flex-wrap:wrap}
+  .of-social label.of-line {flex-wrap:wrap}
   .of-social .of-line select {max-width:100%;flex:1 1 155px}
 }
 @media(max-width:370px){.of-social .of-head .of-title{font-size:22px}.of-social .of-head .of-actions{gap:3px}.of-social .of-head .of-icon{width:33px}.of-social .of-chip{padding:9px 12px;font-size:13px}}
+/* The Android 10 system WebView predates flex gaps, clamp() and selector lists in :is(). */
+@supports not (aspect-ratio:1) {
+  .of-social {--of-pad:14px;word-break:break-word}
+  .of-social.of-native {padding:12px 14px 28px}
+  .of-social h2,.of-social button.of-title {font-size:24px}
+  .of-social .of-id h2,.of-social .of-feed-head h2 {font-size:22px}
+  .of-social .of-welcome h2 {font-size:36px}
+  .of-social .of-welcome {padding:24px}
+  .of-social .of-id>.of-avatar,.of-social .of-edit-avatar .of-avatar {width:86px;height:86px}
+  .of-social .of-head>.of-icon {margin-right:7px}
+  .of-social .of-actions>* {margin:4px 7px 4px 0}
+  .of-social .of-head .of-actions>* {margin:0}
+  .of-social .of-head .of-actions>*+* {margin-left:4px}
+  .of-social .of-feed-head>button {margin-top:10px}
+  .of-social .of-stack>*+*,.of-social .of-form>*+*,.of-social .of-welcome-text>*+* {margin-top:15px}
+  .of-social .of-empty>*+*,.of-social .of-id>.of-actions {margin-top:10px}
+  .of-social .of-tabs>*+* {margin-left:17px}
+  .of-social .of-id>.of-avatar {margin-right:14px}
+  .of-social .of-metrics>*+*,.of-social .of-row>*+*,.of-social .of-person>*+*,.of-social .of-line>*+* {margin-left:10px}
+  .of-social button.of-primary>svg:first-child,.of-social button.of-chip>svg:first-child,.of-social .of-toggle>input {margin-right:7px}
+  .of-social button>svg:not(:only-child):last-child {margin-left:7px}
+  .of-social .of-shade,.of-social .of-portrait img,.of-social .of-cover {left:0;right:0;top:0;bottom:0}
+  .of-social .of-modal {width:100%;max-width:420px}
+}
 @media(prefers-reduced-motion:reduce){.of-social * {animation:none!important;transition:none!important}}
 .reduce-motion .of-social * {animation:none!important;transition:none!important}

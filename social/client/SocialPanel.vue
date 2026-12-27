@@ -183,6 +183,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
         <button v-else-if="s.config && !s.returning" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
     </header>
+    <div v-if="s.activityPaused" role="status" class="of-message">Se alcanzó el límite diario de actividad. Tus escuchas siguen en este equipo. La publicación se reanudará mañana a las 00:00 UTC.</div>
     <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
     <div v-if="s.notice" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
     <div v-if="s.busy" class="of-progress" role="status" aria-label="Actualizando"/>

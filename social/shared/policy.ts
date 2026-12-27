@@ -11,6 +11,15 @@ export const SIX_HOURS = 21_600_000
 export const DAY = 86_400_000
 export const PRESENCE_MS = 125_000
 export const ENCOUNTER_MS = 90_000
+export const ACTIVITY_BUDGET = 58_000
+export const REFRESH_MS = 45_000
+export const FRIENDS_MS = 30_000
+export const HEARTBEAT_MS = 90_000
+export function activityPace(writes: number) {
+  if (writes >= ACTIVITY_BUDGET * .9) return { heartbeatMs: 0, friendsMs: 120_000 }
+  if (writes >= ACTIVITY_BUDGET * .7) return { heartbeatMs: 105_000, friendsMs: 60_000 }
+  return { heartbeatMs: HEARTBEAT_MS, friendsMs: FRIENDS_MS }
+}
 export type SearchMode = 'name'|'exact'|'hidden'
 export type Effect = 'still'|'pulse'|'aurora'|'drift'|'waves'
 export type Mood = { color: string, effect: Effect, speed: number, intensity: number }
@@ -62,7 +71,7 @@ export type VisibleProfile = ProfileBase & {
 }
 export type PublicationSummary = {
   id: string, name: string, owner: string, version: number, count: number,
-  following: boolean, canCopy: boolean, canFollow: boolean
+  following: boolean, canCopy: boolean, canFollow: boolean, source?: string, fingerprint?: string
 }
 export type Publication = PublicationSummary & { songs: YouTubeSong[], rule?: ListPolicy, source?: string }
 export type PrivateSession = { origin: string, boot: string, until: number }

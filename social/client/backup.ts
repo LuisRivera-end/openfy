@@ -1,17 +1,24 @@
-import { catalog, emptyCatalog, mergeCatalog, playlistTracks, reconcile, type Catalog } from '../shared/catalog'
+import { catalog, emptyCatalog, listSnapshot, mergeCatalog, playlistTracks, reconcile, resolveConflicts,
+  type Catalog, type CatalogList, type ConflictChoice, type ListConflict } from '../shared/catalog'
 import type { Protection, Publication, SelfProfile } from '../shared/policy'
-import { checksum, randomId, seal, unlock, type LibraryCopy, type Revision } from '../shared/vault'
+import { checksum, playlistId, randomId, seal, unlock, type LibraryCopy, type Revision } from '../shared/vault'
 import type { Host } from './host'
 import { erase, readSecure, writeSecure } from './storage'
 import type { Transport } from './transport'
 
-interface Index {
-  rev: number, last: Catalog, cloud: Catalog, published: Record<string, { id: string, version: number, snapshot: string }>
+type Pending = Record<string, { id: string, version: number, target: string }>
+interface Index { rev: number, last: Catalog, cloud: Catalog, pending: Pending }
+interface Changes {
+  code?: string, mode?: Protection, force?: boolean, edited?: string[], resolve?: Record<string, ConflictChoice>,
+  source?: CatalogList, edit?: (c: Catalog) => Catalog
 }
+const find = (c: Catalog, id: string) => c.playlists.find(p => p.id === id)
+const fingerprint = (p?: CatalogList) => p ? checksum(listSnapshot(p)) : ''
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export class Backup {
   code = ''
   locked = false
+  conflicts: ListConflict[] = []
   cloud = emptyCatalog()
   rev = -1
   private queue: Promise<unknown> = Promise.resolve()
@@ -21,6 +28,7 @@ export class Backup {
     this.generation++
     this.code = ''
     this.locked = false
+    this.conflicts = []
     this.cloud = emptyCatalog()
     this.rev = -1
   }
@@ -47,7 +55,7 @@ export class Backup {
     await this.transport.send('library/commit', { candidate, proof: check.proof }, randomId())
     return check.rev
   }
-  run(me: SelfProfile, options: { code?: string, mode?: Protection, force?: boolean, edit?: (c: Catalog) => Catalog } = {}) {
+  run(me: SelfProfile, options: Changes = {}) {
     const generation = this.generation
     const task = this.queue.then(async () => {
       if (generation !== this.generation || this.transport.auth?.owner !== me.id) return
@@ -57,7 +65,17 @@ export class Backup {
       const incoming = await this.host.export()
       const first = !assignment
       const local = first || assignment === me.id ? catalog(incoming) : emptyCatalog()
-      if (!options.force && !options.edit && !options.mode && stored && stored.rev === me.libraryRev &&
+      if (generation !== this.generation) return
+      const pending = stored?.pending ?? {}
+      // Record the exact intended revision before going online. Restores, backups and
+      // LAN sync have no edit event and can never generate a publishing instruction.
+      if (stored && assignment === me.id && options.edited?.length) {
+        for (const source of options.edited) await this.enqueue(me, pending, source, stored.last, local)
+        if (generation !== this.generation) return
+        await writeSecure(key, { ...stored, pending })
+      }
+      if (!options.force && !options.edit && !options.mode && !options.resolve && !Object.keys(pending).length &&
+        stored && stored.rev === me.libraryRev &&
         this.rev === me.libraryRev && same(stored.last, local)) return
       const live = await this.transport.send<Revision>('library/read')
       if (generation !== this.generation) return
@@ -68,11 +86,26 @@ export class Backup {
       const opened = await this.open(live, me.id)
       const out = stored && !first ? reconcile(opened.value, stored.last, local) :
         { conflicts: [] as string[], value: mergeCatalog(opened.value, local) }
-      if (out.conflicts.length) throw new Error('Una lista cambió en dos equipos. Se conservaron ambas versiones sin publicar.')
+      if (out.conflicts.length) {
+        const conflicts = await Promise.all(out.conflicts.map(async id => {
+          delete pending[id]
+          const remote = find(opened.value, id), current = find(local, id)
+          return { id, remote, local: current, key: await checksum(JSON.stringify([id, live.rev, remote, current])) }
+        }))
+        if (generation !== this.generation) return
+        this.locked = false
+        this.conflicts = conflicts
+        if (!options.resolve || conflicts.some(item => !options.resolve?.[item.key]))
+          throw new Error('Hay cambios en dos equipos. Revisa las versiones antes de sincronizar. Las publicaciones se mantienen sin cambios.')
+        out.value = resolveConflicts(out.value, local, conflicts, options.resolve, playlistId)
+      }
       if (generation !== this.generation) return
       const target = options.mode || live.mode
-      let newCode = target === 'advanced' ? (options.code || this.code) : ''
-      let merged = options.edit ? catalog(options.edit(out.value)) : out.value
+      const newCode = target === 'advanced' ? (options.code || this.code) : ''
+      if (options.source && !same(options.source, find(out.value, options.source.id)))
+        throw new Error('La playlist cambió en otro equipo. Actualízala antes de editarla.')
+      const merged = options.edit ? catalog(options.edit(out.value)) : out.value
+      if (options.source && options.edit) await this.enqueue(me, pending, options.source.id, out.value, merged)
       let rev = live.rev
       if (!live.copy || target !== live.mode || !same(merged, opened.value)) {
         if (live.mode !== me.mode && options.mode) throw new Error('Otro equipo cambió la protección. Actualiza la cuenta.')
@@ -81,6 +114,7 @@ export class Backup {
       if (generation !== this.generation) return
       this.code = newCode
       this.locked = false
+      this.conflicts = []
       this.cloud = merged
       this.rev = rev
       me.mode = target
@@ -88,40 +122,40 @@ export class Backup {
       if (newCode) await writeSecure('unlock:' + me.id, newCode)
       else await erase('unlock:' + me.id)
       if (first) await writeSecure('library-owner', me.id)
-      const index: Index = { rev, last: local, cloud: merged, published: stored?.published || {} }
+      const index: Index = { rev, last: local, cloud: merged, pending }
       await writeSecure(key, index)
-      if (assignment === me.id || first) await this.updatePublications(me, index, key, generation)
+      await this.updatePublications(me, index, key, generation)
     })
     this.queue = task.catch(() => undefined)
     return task
   }
-  async remember(me: SelfProfile, p: { source?: string, id: string, version: number }, snapshot?: string) {
-    const key = 'account:' + me.id
-    const index = await readSecure<Index>(key)
-    if (index && p.source) {
-      if (snapshot) index.published[p.source] = { id: p.id, version: p.version, snapshot }
-      else delete index.published[p.source]
-      await writeSecure(key, index)
-    }
+  private async enqueue(me: SelfProfile, pending: Pending, source: string, from: Catalog, to: Catalog) {
+    const link = me.lists?.find(item => item.source === source)
+    if (!link?.fingerprint) { delete pending[source]; return }
+    const before = await fingerprint(find(from, source))
+    const target = await fingerprint(find(to, source))
+    if (before === target) return
+    if (before === link.fingerprint || pending[source]?.target === before && pending[source]?.version === link.version)
+      pending[source] = { id: link.id, version: link.version, target }
+    else delete pending[source]
   }
   private async updatePublications(me: SelfProfile, index: Index, key: string, generation: number) {
-    for (const [source, link] of Object.entries(index.published)) {
+    for (const [source, link] of Object.entries(index.pending)) {
       if (this.generation !== generation || this.transport.auth?.owner !== me.id) return
-      const p = index.last.playlists.find(item => item.id === source)
-      if (p && JSON.stringify([p.name, p.trackIds]) === link.snapshot) continue
+      const p = find(index.cloud, source)
       const current = me.lists?.find(item => item.id === link.id)
-      if (!current || link.version !== current.version) {
-        delete index.published[source]
+      if (!current || link.version !== current.version || link.target !== await fingerprint(p)) {
+        // A withdrawal or another edit supersedes an outstanding offline instruction.
       } else if (!p || !p.trackIds.length) {
         await this.transport.send('playlist/withdraw', { id: link.id, version: link.version }, randomId())
-        delete index.published[source]
+        me.lists = me.lists?.filter(item => item.id !== link.id)
       } else {
         const published = await this.transport.send<Publication>('playlist/publish', { id: link.id, source, version: link.version,
-          automatic: true, name: p.name, songs: playlistTracks(index.last, p) }, randomId())
-        link.version = published.version
-        current.version = published.version
-        link.snapshot = JSON.stringify([p.name, p.trackIds])
+          automatic: true, name: p.name, songs: playlistTracks(index.cloud, p) }, randomId())
+        Object.assign(current, published)
       }
+      delete index.pending[source]
+      if (this.generation !== generation) return
       await writeSecure(key, index)
     }
   }

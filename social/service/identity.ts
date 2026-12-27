@@ -1,0 +1,181 @@
+import { emptyGraph, initialMood, privateSignals, DAY } from '../shared/policy'
+import { cleanText, record } from '../shared/catalog'
+import { ApiError, requireThat, conflict, type Transaction } from './storage'
+import { checkName, clearActivity, digest, handleOf, mayReview, save, saveDevice, strictId, token, validSessionError,
+  type Body, type Settings, type Context, type Device, type Account, type Identified } from './model'
+
+interface Grant { proof: string, expires: number, idToken?: string, used?: boolean }
+async function firebase(settings: Settings, method: string, data: Body) {
+  requireThat(settings.firebaseKey, 'configuration', 'El servicio de cuentas aún no está configurado.', 503)
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:' + method + '?key=' +
+    encodeURIComponent(settings.firebaseKey), { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(data), redirect: 'manual' })
+  if (!res.ok) throw new ApiError(403, 'credentials', 'No se pudo verificar la identidad. Vuelve a iniciar sesión.')
+  return record(await res.json())
+}
+export async function googleStart(ctx: Context) {
+  const { settings, body, now, tx } = ctx
+  requireThat(settings.googleId && settings.googleSecret && settings.firebaseKey, 'provider', 'Google no está disponible en este servidor.', 503)
+  requireThat(typeof body.proof === 'string' && /^[a-f0-9]{64}$/.test(body.proof))
+  const state = token(32)
+  const expires = now + 300_000
+  tx.put('google:' + state, { proof: body.proof, expires }, { expires })
+  const params = new URLSearchParams({ client_id: settings.googleId, response_type: 'code',
+    redirect_uri: settings.origin + '/v1/google/return', scope: 'openid email', prompt: 'select_account', state })
+  return { state, url: 'https://accounts.google.com/o/oauth2/v2/auth?' + params }
+}
+export async function googleReturn(tx: Transaction, settings: Settings, params: URLSearchParams) {
+  const state = params.get('state') || '', code = params.get('code')
+  requireThat(settings.googleId && settings.googleSecret && /^[\da-f]{64}$/.test(state) && code && code.length < 4096)
+  const key = 'google:' + state
+  const grant = await tx.get<Grant>(key)
+  requireThat(grant && !grant.used && grant.expires > tx.now)
+  const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', redirect: 'manual',
+    body: new URLSearchParams({ client_id: settings.googleId, client_secret: settings.googleSecret, code,
+      redirect_uri: settings.origin + '/v1/google/return', grant_type: 'authorization_code' }) })
+  requireThat(response.ok)
+  const google = record(await response.json())
+  requireThat(typeof google.id_token === 'string')
+  const result = await firebase(settings, 'signInWithIdp', { requestUri: settings.origin + '/v1/google/return',
+    postBody: new URLSearchParams({ id_token: google.id_token, providerId: 'google.com' }).toString(), returnSecureToken: true })
+  requireThat(typeof result.idToken === 'string' && !result.needConfirmation, 'credentials', 'Vincula primero tu cuenta de Google.')
+  grant.idToken = result.idToken
+  grant.used = true
+  tx.put(key, grant, { expires: grant.expires })
+}
+export async function googlePoll(ctx: Context) {
+  const { body, tx, now } = ctx
+  requireThat(typeof body.state === 'string' && /^[a-f0-9]{64}$/.test(body.state) && typeof body.secret === 'string')
+  const key = 'google:' + body.state
+  const grant = await tx.get<Grant>(key)
+  requireThat(grant && grant.expires > now && grant.proof === await digest(body.secret), 'signin', 'La ventana de acceso caducó.', 401)
+  if (!grant.idToken) return { waiting: true }
+  tx.remove(key)
+  return { idToken: grant.idToken }
+}
+async function identify(ctx: Context) {
+  if (ctx.settings.local) return ctx.settings.local.authenticate(ctx.body, ctx.tx)
+  const idToken = ctx.body.idToken
+  requireThat(typeof idToken === 'string' && idToken.length <= 12000, 'credentials', 'Confirma tu identidad.', 403)
+  const result = await firebase(ctx.settings, 'lookup', { idToken })
+  const user = record(Array.isArray(result.users) && result.users[0])
+  requireThat(typeof user.localId === 'string' && !user.disabled && user.emailVerified === true,
+    'verify', 'Confirma tu correo antes de iniciar sesión.', 403)
+  // The provider validated the token above. Require recent sign-in for sensitive changes.
+  let authTime = 0
+  try {
+    const claim = JSON.parse(atob(idToken.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+    if (claim.sub === user.localId && claim.aud && typeof claim.auth_time === 'number') authTime = claim.auth_time * 1000
+  } catch { /* Invalid tokens cannot create a session. */ }
+  requireThat(authTime > ctx.now - 300_000 && authTime <= ctx.now + 60_000, 'reauth', 'Vuelve a confirmar tu identidad.', 403)
+  return { uid: 'firebase:' + user.localId, verified: true }
+}
+export async function openSession(ctx: Context) {
+  const { body, tx, now } = ctx
+  const identity = await identify(ctx)
+  requireThat(identity.verified)
+  const key = 'uid:' + identity.uid
+  const id = await tx.get<string>(key)
+  let a: Account
+  if (!id) {
+    if (!body.handle) {
+      requireThat(!ctx.settings.local, 'credentials', 'El correo o la contraseña no coinciden.', 403)
+      return { needsProfile: true }
+    }
+    requireThat(body.terms === true, 'terms', 'Acepta las normas de la comunidad para crear el perfil.')
+    const handle = handleOf(body.handle)
+    requireThat(!await tx.get('alias:' + handle), 'handleTaken', 'Este nombre de usuario ya está en uso.', 409)
+    a = { id: token(), identities: [identity.uid], devices: [], handle, name: checkName(body.name || handle, 48), bio: '',
+      search: 'name', discover: true, home: false, mode: body.mode === 'advanced' ? 'advanced' : 'automatic', libraryRev: 0,
+      privacy: privateSignals(), mood: initialMood(), pending: {}, version: 0, epoch: 1, created: now, suspended: false,
+      subscriptions: [], publications: [], visibility: body.visibility === 'public' ? 'public' : 'private', ...emptyGraph() }
+    tx.put('alias:' + handle, a.id, { owner: a.id })
+    tx.put(key, a.id, { owner: a.id })
+  } else {
+    const found = await tx.get<Account>('user:' + id)
+    requireThat(found && !found.suspended, 'suspended', 'La cuenta no está disponible.', 403)
+    a = found
+  }
+  const secret = token(32)
+  const d: Device = { id: token(), owner: a.id, name: cleanText(body.device, 48) || 'Openfy', secret: await digest(secret),
+    enabled: true, created: now, verified: now, expires: now + DAY * 30, boot: strictId(body.boot), sequence: 0 }
+  const old = await tx.many<Device>(a.devices.map(x => 'device:' + x))
+  a.devices = old.filter(x => x.expires > now).map(x => x.id)
+  if (a.devices.length >= 16) {
+    const removed = a.devices.shift()!
+    tx.remove('device:' + removed)
+    clearActivity(tx, a)
+  }
+  a.devices.push(d.id)
+  save(tx, a)
+  saveDevice(tx, d)
+  return { session: a.id + '.' + d.id + '.' + secret, owner: a.id, device: d.id, mode: a.mode }
+}
+export async function readSession(ctx: Context, authorization: string | null) {
+  if (authorization == null) return
+  const m = /^Bearer ([a-f0-9]{32})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(authorization)
+  if (!m) return validSessionError()
+  const [, owner, device, secret] = m
+  await ctx.tx.load(['device:' + device, 'user:' + owner])
+  const d = await ctx.tx.get<Device>('device:' + device)
+  const a = await ctx.tx.get<Account>('user:' + owner)
+  if (!a || !d || a.suspended || d.owner !== a.id || !a.devices.includes(d.id) ||
+    d.expires <= ctx.now || d.secret !== await digest(secret!)) return validSessionError()
+  ctx.device = d
+  ctx.account = a
+  ctx.admin = mayReview(a, ctx.settings)
+}
+export async function reauthenticate(ctx: Identified) {
+  const id = await identify(ctx)
+  requireThat(id.verified && ctx.account.identities.includes(id.uid), 'credentials', 'Usa la misma cuenta para confirmar.', 403)
+  ctx.device.verified = ctx.now
+  saveDevice(ctx.tx, ctx.device)
+  return { ok: true }
+}
+export function recent(ctx: Identified) {
+  requireThat(ctx.device.verified + 300_000 > ctx.now, 'reauth', 'Vuelve a confirmar tu identidad.', 403)
+}
+export async function link(ctx: Identified) {
+  recent(ctx)
+  const id = await identify(ctx)
+  const key = 'uid:' + id.uid
+  const owner = await ctx.tx.get<string>(key)
+  if (owner && owner !== ctx.account.id) throw conflict()
+  if (!owner) {
+    requireThat(ctx.account.identities.length < 2)
+    ctx.account.identities.push(id.uid)
+    ctx.tx.put(key, ctx.account.id, { owner: ctx.account.id })
+    save(ctx.tx, ctx.account)
+  }
+  return { ok: true }
+}
+export async function devices(ctx: Identified) {
+  const rows = await ctx.tx.many<Device>(ctx.account.devices.map(id => 'device:' + id))
+  return rows.filter(x => x.expires > ctx.now).map(({ id, name, created, enabled }) => ({ id, name, created, enabled }))
+}
+export async function deviceAction(ctx: Identified) {
+  const { account: a, tx, device: d, body } = ctx
+  const id = ctx.action === 'logout' ? d.id : strictId(body.id)
+  const target = await tx.get<Device>('device:' + id)
+  requireThat(target && target.owner === a.id && a.devices.includes(id))
+  if (ctx.action === 'device/activity') {
+    target.enabled = body.enabled === true
+    saveDevice(tx, target)
+  } else {
+    a.devices = a.devices.filter(x => x !== id)
+    tx.remove('device:' + id)
+  }
+  const active = await tx.get<{device: string}>('activity:' + a.id)
+  if (active?.device === id) clearActivity(tx, a)
+  save(tx, a)
+  return { ok: true }
+}
+export async function removeIdentity(ctx: Identified) {
+  const identity = await identify(ctx)
+  requireThat(ctx.account.identities.includes(identity.uid), 'credentials', 'Confirma la cuenta que quieres eliminar.', 403)
+  if (ctx.settings.local) {
+    for (const uid of ctx.account.identities) ctx.tx.remove('local:' + uid)
+  } else {
+    await firebase(ctx.settings, 'delete', { idToken: ctx.body.idToken })
+  }
+}

@@ -27,6 +27,44 @@ final class SocialTests: XCTestCase {
     }
 
     @MainActor
+    private func waitFor(_ expression: String, in web: WKWebView) async throws {
+        for _ in 0..<80 {
+            if (try? await web.evaluateJavaScript("!!(" + expression + ")")) as? Bool == true { return }
+            try await Task.sleep(for: .milliseconds(125))
+        }
+        let alert = try? await web.evaluateJavaScript("document.querySelector('[role=alert]')?.innerText || ''")
+        throw NSError(domain: "OpenfySocial", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: expression + " " + (alert as? String ?? "")
+        ])
+    }
+
+    @MainActor
+    private func capture(_ web: WKWebView, name: String) async throws {
+        // WebKit can confirm a DOM update before its first frame reaches the window server.
+        // Reject an empty, black or solid-color attachment instead of silently accepting it.
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(250))
+            let config = WKSnapshotConfiguration()
+            config.afterScreenUpdates = true
+            let snapshot = try await web.takeSnapshot(configuration: config)
+            guard let image = snapshot.cgImage,
+                  let context = CGContext(data: nil, width: 96, height: 160, bitsPerComponent: 8,
+                                          bytesPerRow: 96, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { continue }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 96, height: 160))
+            guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { continue }
+            let bytes = UnsafeBufferPointer(start: pixels, count: 96 * 160)
+            guard bytes.filter({ $0 > 80 }).count > 80, bytes.filter({ $0 < 45 }).count > 80 else { continue }
+            let attachment = XCTAttachment(image: snapshot)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return
+        }
+        XCTFail("La captura de Amigos no contiene un fotograma visible.")
+    }
+
+    @MainActor
     func testBundledFriendsUsesLocalPageAndProtectedStorage() async throws {
         executionTimeAllowance = 120
         let index = try XCTUnwrap(Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "social"))
@@ -71,10 +109,46 @@ final class SocialTests: XCTestCase {
         }
         XCTAssertTrue(supported)
         XCTAssertEqual(web.url?.resolvingSymlinksInPath(), index.resolvingSymlinksInPath())
-        let capture = XCTAttachment(image: try await web.takeSnapshot(configuration: nil))
-        capture.name = "Amigos-iOS"
-        capture.lifetime = .keepAlways
-        add(capture)
+        try await waitFor("document.querySelector('.of-welcome')?.getBoundingClientRect().width > 240 && !document.hidden", in: web)
+        try await capture(web, name: "Amigos-iOS")
+        #if OPENFY_SOCIAL_LOOPBACK
+        _ = try await web.evaluateJavaScript("""
+            window.field = (selector,value) => {
+                const input = document.querySelector(selector);
+                input.value = value;
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+            };
+            window.button = label => [...document.querySelectorAll('.of-social button')]
+                .find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
+            button('Conectar Openfy').click(); true
+            """)
+        try await waitFor("document.querySelector('.of-login input[type=url]')", in: web)
+        _ = try await web.evaluateJavaScript("field('.of-login input[type=url]', 'http://127.0.0.1:4188');button('Conectar').click();true")
+        try await waitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", in: web)
+        _ = try await web.evaluateJavaScript("button('Crear cuenta de Openfy').click();true")
+        try await waitFor("document.querySelector('input[autocomplete=username]')", in: web)
+        _ = try await web.evaluateJavaScript("""
+            const handle = 'ios_' + Math.random().toString(36).slice(2,10);
+            field('input[type=email]', handle + '@example.test');
+            field('input[type=password]', 'Solo-para-pruebas');
+            field('input[autocomplete=username]',handle);
+            document.querySelector('.of-login input[type=checkbox]').click(); true
+            """)
+        _ = try await web.evaluateJavaScript("button('Crear perfil').click();true")
+        try await waitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", in: web)
+        try await capture(web, name: "Amigos-iOS-perfil")
+        _ = try await web.evaluateJavaScript("button('Amigos').click();true")
+        try await waitFor("button('Sesión privada')", in: web)
+        _ = try await web.evaluateJavaScript("button('Sesión privada').click();true")
+        try await waitFor("document.body.innerText.includes('Tu actividad está oculta')", in: web)
+        _ = try await web.evaluateJavaScript("button('Mi perfil').click();true")
+        try await waitFor("button('Cuenta')", in: web)
+        _ = try await web.evaluateJavaScript("button('Cuenta').click();true")
+        try await waitFor("button('Cerrar sesión')", in: web)
+        _ = try await web.evaluateJavaScript("button('Cerrar sesión').click();true")
+        try await waitFor("button('Iniciar sesión')", in: web)
+        _ = try await web.evaluateJavaScript("localStorage.removeItem('openfy-social-origin');true")
+        #endif
         _ = try await web.evaluateJavaScript("document.querySelector('[aria-label=\"Cerrar Amigos\"]').click(); true")
         for _ in 0..<30 where session.presented { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertFalse(session.presented)

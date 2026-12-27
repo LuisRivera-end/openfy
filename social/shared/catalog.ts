@@ -1,6 +1,7 @@
 import type { SavedAlbum, YouTubeSong } from '../../shared/types/music'
 
 export type CatalogList = { id: string, name: string, trackIds: string[] }
+export const listSnapshot = (p: Pick<CatalogList, 'name' | 'trackIds'>) => JSON.stringify([p.name, p.trackIds])
 export interface Catalog {
   favorites: string[]
   songs: YouTubeSong[]
@@ -120,4 +121,22 @@ export function reconcile(remote: Catalog, previous: Catalog, current: Catalog) 
   return { conflicts, value: catalog({ ...next, playlists: [...lists.values()],
     favorites: delta(remote.favorites, previous.favorites, current.favorites),
     savedAlbums: next.savedAlbums.filter(a => albums.includes(a.id)) }) }
+}
+export type ConflictChoice = 'remote' | 'local' | 'both'
+export type ListConflict = { id: string, key: string, remote?: CatalogList, local?: CatalogList }
+export function resolveConflicts(merged: Catalog, local: Catalog, conflicts: ListConflict[],
+  choices: Record<string, ConflictChoice>, newId: () => string) {
+  const rows = new Map(merged.playlists.map(p => [p.id, p]))
+  for (const conflict of conflicts) {
+    const choice = choices[conflict.key]
+    if (choice === 'remote') continue
+    if (choice === 'local') {
+      if (conflict.local) rows.set(conflict.id, conflict.local)
+      else rows.delete(conflict.id)
+    } else if (choice === 'both' && conflict.local && conflict.remote) {
+      const id = newId()
+      rows.set(id, { ...conflict.local, id, name: conflict.local.name.slice(0, 80) + ' · Este equipo' })
+    } else throw new Error('Revisa cada lista antes de continuar.')
+  }
+  return catalog({ ...merged, songs: [...local.songs, ...merged.songs], playlists: [...rows.values()] })
 }

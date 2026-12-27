@@ -6,6 +6,10 @@ export type LibraryCopy = { mode: 'automatic', data: Catalog } | { mode: 'advanc
 export type Revision = { rev: number, mode: Protection, copy?: LibraryCopy }
 export function hex(bytes: Uint8Array) { return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') }
 export const randomId = () => hex(crypto.getRandomValues(new Uint8Array(16)))
+export function playlistId() {
+  const id = randomId()
+  return [id.slice(0, 8), id.slice(8, 12), '4' + id.slice(13, 16), '8' + id.slice(17, 20), id.slice(20)].join('-')
+}
 export async function checksum(value: string) {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
 }

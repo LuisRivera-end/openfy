@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { ArrowLeft, Music2, Play, Plus, Copy, Flag, Link2, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X } from '@lucide/vue'
-import { catalog, mergeCatalog, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
-import { randomId } from '../shared/vault'
+import { catalog, listSnapshot, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
+import { playlistId, randomId } from '../shared/vault'
 import type { Publication, PublicationSummary, ListPolicy } from '../shared/policy'
 import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
@@ -23,7 +23,10 @@ const saving = ref(false)
 const tracks = computed(() => source.value ? playlistTracks(local.value ? s.local : s.cloud, source.value) : selected.value?.songs || [])
 const self = computed(() => !!s.me && selected.value?.owner === s.me.id)
 const favorites = computed(() => playlistTracks(s.cloud, { id: '', name: '', trackIds: s.cloud.favorites }))
-const existing = computed(() => new Set(s.local.playlists.map(p => p.id)))
+const elsewhere = computed(() => {
+  const local = new Map(s.local.playlists.map(p => [p.id, listSnapshot(p)]))
+  return s.cloud.playlists.filter(p => local.get(p.id) !== listSnapshot(p))
+})
 const name = ref('')
 const privateItems = ref<string[]>([])
 const editing = ref(false)
@@ -53,12 +56,8 @@ onMounted(() => { void refresh(); timer = setInterval(() => { if (s.foreground &
 onBeforeUnmount(() => { clearInterval(timer); revision++ })
 async function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
   linked.value = known
-  if (!known && s.me?.lists) {
-    for (const summary of s.me.lists) {
-      const details = await c.request<Publication>('playlist', { id: summary.id })
-      if (details.source === p.id) { linked.value = details; break }
-    }
-  }
+  const link = s.me?.lists?.find(row => row.source === p.id)
+  if (!known && link) linked.value = await c.request<Publication>('playlist', { id: link.id })
   rule.value = linked.value?.rule || { audience: 'onlyMe', selected: [], copy: 'none', listed: true, follow: true }
   local.value = fromLocal
   source.value = p
@@ -83,7 +82,6 @@ function submit() {
     }
     const p = await c.request<Publication>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
       rule: rule.value, songs: tracks.value }, randomId())
-    await c.backup.remember(me, p, JSON.stringify([list.name, list.trackIds]))
     await c.refresh()
     s.notice = 'Lista compartida. Los archivos locales quedan fuera.'
     emit('open', p.id)
@@ -92,7 +90,6 @@ function submit() {
 function withdraw(p: Publication) {
   void c.run(async () => {
     await c.request('playlist/withdraw', { id: p.id, version: p.version }, randomId())
-    await c.backup.remember(s.me!, p)
     await c.refresh()
     s.notice = 'Se retiró la publicación. La lista original sigue en tu biblioteca.'
     emit('back')
@@ -108,8 +105,7 @@ function subscribe(p: Publication) {
 function copy(p: Publication) {
   void c.run(async () => {
     const live = await c.request<Publication>('playlist/copy', { id: p.id, version: p.version })
-    const id = randomId()
-    const uuid = [id.slice(0,8), id.slice(8,12), '4' + id.slice(13,16), '8' + id.slice(17,20), id.slice(20)].join('-')
+    const uuid = playlistId()
     const value = catalog({ songs: live.songs, playlists: [{ id: uuid, name: live.name, trackIds: live.songs.map(trackKey) }] })
     await c.host.save(value)
     c.libraryChanged()
@@ -148,7 +144,7 @@ function savePrivate(remove = false) {
   const p = source.value
   if (!p) return
   void c.run(async () => {
-    await c.synchronize({ edit: catalog => ({
+    await c.synchronize({ source: p, edit: catalog => ({
       ...catalog, playlists: remove ? catalog.playlists.filter(x => x.id !== p.id) :
         catalog.playlists.map(x => x.id === p.id ? { ...x, name: name.value, trackIds: privateItems.value } : x),
     }) })
@@ -156,6 +152,7 @@ function savePrivate(remove = false) {
     editing.value = false
     confirm.value = undefined
     source.value = s.cloud.playlists.find(x => x.id === p.id)
+    if (source.value) await configure(source.value, false)
     s.notice = 'Biblioteca actualizada.'
   })
 }
@@ -234,9 +231,9 @@ function savePrivate(remove = false) {
         <p class="of-hint">Elige una lista para compartirla. Solo aparecerán las canciones del catálogo.</p>
         <button v-for="p in s.local.playlists" :key="p.id" class="of-row" @click="c.run(() => configure(p, true))"><ListMusic :size="20"/><span class="of-grow">{{ p.name }}</span><small>{{ p.trackIds.length }}</small><Share2 :size="17"/></button>
         <p v-if="!s.local.playlists.length" class="of-hint">Crea una playlist en tu biblioteca y añade música del catálogo.</p>
-        <template v-if="s.cloud.playlists.some(p => !existing.has(p.id))">
+        <template v-if="elsewhere.length">
           <h3>En tu cuenta</h3>
-          <button v-for="p in s.cloud.playlists.filter(v => !existing.has(v.id))" :key="p.id" class="of-row" @click="c.run(() => configure(p, false))"><Cloud :size="19"/><span class="of-grow">{{ p.name }}</span><small>{{ p.trackIds.length }}</small></button>
+          <button v-for="p in elsewhere" :key="'cloud-' + p.id" class="of-row" @click="c.run(() => configure(p, false))"><Cloud :size="19"/><span class="of-grow">{{ p.name }}</span><small>{{ p.trackIds.length }}</small></button>
         </template>
       </template>
       <div v-else-if="tab === 'favorites'">

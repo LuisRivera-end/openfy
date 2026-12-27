@@ -22,6 +22,7 @@ on:
       - 'scripts/build-scenes-player.mjs'
       - 'social/**'
       - 'scripts/build-social.mjs'
+      - 'scripts/social-local.mjs'
       - 'tests/fixtures/social-contract.json'
       - 'app/components/*Scenes*.vue'
       - 'app/lib/scenes*'
@@ -53,6 +54,7 @@ on:
       - 'scripts/build-scenes-player.mjs'
       - 'social/**'
       - 'scripts/build-social.mjs'
+      - 'scripts/social-local.mjs'
       - 'tests/fixtures/social-contract.json'
       - 'app/components/*Scenes*.vue'
       - 'app/lib/scenes*'
@@ -154,9 +156,15 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
+          OPENFY_SOCIAL_PORT=4188 node scripts/social-local.mjs --test --memory &
+          social_pid=$!
+          trap 'kill "$social_pid" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 8 --retry-connrefused --retry-delay 1 \
+            -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:4188/v1/config | grep '"local":true'
           xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" OPENFY_STAGE="$OPENFY_STAGE" -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) OPENFY_SOCIAL_LOOPBACK' \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
             -skip-testing:OpenfyTests/MixGridTests -skip-testing:OpenfyTests/MixScanTests \
             CODE_SIGNING_ALLOWED=NO -quiet
@@ -174,7 +182,8 @@ jobs:
           for (const test of JSON.parse(readFileSync(dir + 'manifest.json', 'utf8'))) {
             for (const item of test.attachments ?? []) {
               if (item.suggestedHumanReadableName?.startsWith('Amigos-iOS')) {
-                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/Amigos-iOS.png')
+                const name = item.suggestedHumanReadableName.startsWith('Amigos-iOS-perfil') ? 'Amigos-iOS-perfil' : 'Amigos-iOS'
+                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/' + name + '.png')
               }
               if (item.suggestedHumanReadableName?.startsWith('Escenas-iOS')) {
                 const name = item.suggestedHumanReadableName.startsWith('Escenas-iOS-menu') ? 'Escenas-iOS-menu' : 'Escenas-iOS'

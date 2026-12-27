@@ -83,7 +83,7 @@ function receive(input: unknown) {
       break
     }
     case 'playback': client.updatePlayback(m as unknown as Playback); break
-    case 'changed': client.libraryChanged(); break
+    case 'changed': client.libraryChanged(typeof m.edited === 'string' ? m.edited : undefined); break
     case 'scan': client.state.scan = String(m.value || ''); break
     case 'near': if (active && foreground) client.state.near = String(m.value || ''); break
   }
