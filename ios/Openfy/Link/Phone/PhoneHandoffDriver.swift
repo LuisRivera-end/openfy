@@ -108,6 +108,15 @@ final class PhoneHandoffDriver {
         let origin = SyncHistory.sanitizeContext(session.origin, localOnlyPlaylistIds: privateLists)
         if origin != session.origin { session.queueContext = nil }
         session.origin = origin
+        switch session.origin {
+        case .album(let id, let title, let subtitle, let artwork):
+            session.origin = .album(id: id, title: title, subtitle: subtitle,
+                                    artwork: SyncValidation.artwork(artwork) ? artwork : nil)
+        case .artist(let id, let title, let subtitle, let artwork):
+            session.origin = .artist(id: id, title: title, subtitle: subtitle,
+                                     artwork: SyncValidation.artwork(artwork) ? artwork : nil)
+        default: break
+        }
         session.queue = try session.queue.map { try $0.forLink() }
         return try LinkSnapshot(id: offer.id, session: session, playing: offer.playing, sampledAtMs: offer.sampledAtMs,
                                 videoMode: offer.videoMode, sleepEndsAtMs: offer.sleepEndsAtMs,

@@ -11,36 +11,53 @@ enum PhoneTime {
 /// that distinguish it on the wire. Never accept contradictory identifiers.
 enum PhoneWire {
     static func encode(_ message: LinkEnvelope) throws -> Data {
-        let data = try message.encoded()
-        guard case .command = message.type, let command = message.body.command else { return data }
+        if message.type == .queue, var entries = message.body.entries, var index = message.body.index {
+            guard entries.count <= LinkLimits.queue, entries.isEmpty ? index == 0 : entries.indices.contains(index)
+            else { throw LinkFailure.invalid }
+            var window = message
+            while entries.count > 1 {
+                if let bytes = try? window.encoded() { return bytes }
+                let size = entries.count / 2
+                let first = max(0, min(index - size / 2, entries.count - size))
+                entries = Array(entries[first..<(first + size)])
+                index -= first
+                window = .init(id: message.id, type: .queue, body: .init(entries: entries, index: index,
+                                                                      revision: message.body.revision))
+            }
+            return try window.encoded()
+        }
+        let bytes = try message.encoded()
+        guard message.type == .command, let command = message.body.command else { return bytes }
         switch command {
-        case .jump, .queueMove, .queueRemove: return try entries(data, outgoing: true)
-        default: return data
+        case .jump, .queueMove, .queueRemove: return try normalize(bytes, outgoing: true)
+        default: return bytes
         }
     }
 
     static func incoming(_ data: Data) throws -> Data {
         guard data.count <= LinkLimits.message else { throw LinkFailure.limit }
-        guard data.range(of: Data("\"entry\"".utf8)) != nil else { return data }
-        return try entries(data, outgoing: false)
+        guard data.range(of: Data("entry".utf8)) != nil || data.contains(92) else { return data }
+        return try normalize(data, outgoing: false)
     }
 
-    private static func entries(_ data: Data, outgoing: Bool) throws -> Data {
-        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              root["type"] as? String == "command", var body = root["body"] as? [String: Any],
+    private static func normalize(_ data: Data, outgoing: Bool) throws -> Data {
+        guard var envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              envelope["type"] as? String == "command", var body = envelope["body"] as? [String: Any],
               var command = body["command"] as? [String: Any], let kind = command["kind"] as? String,
-              ["jump", "queue.move", "queue.remove"].contains(kind) else { return data }
+              ["jump","queue.move","queue.remove"].contains(kind) else { return data }
         if outgoing { command["entry"] = command["id"] }
         else {
-            guard let key = command["entry"] as? String, !key.isEmpty,
-                  command["id"] == nil || command["id"] as? String == key else { throw LinkFailure.invalid }
-            command["id"] = key
+            guard command["entry"] != nil else { return data }
+            guard let entry = command["entry"] as? String, !entry.isEmpty,
+                  command["id"] == nil || command["id"] as? String == entry else { throw LinkFailure.invalid }
+            if command["id"] != nil { return data }
+            command["id"] = entry
         }
         body["command"] = command
-        root["body"] = body
-        let result = try JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
-        guard result.count <= LinkLimits.message else { throw LinkFailure.limit }
-        return result
+        envelope["body"] = body
+        let bytes = try JSONSerialization.data(withJSONObject: envelope, options: [.withoutEscapingSlashes])
+        guard bytes.count <= LinkLimits.message else { throw LinkFailure.limit }
+        return bytes
     }
 }
 

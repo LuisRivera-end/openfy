@@ -28,6 +28,7 @@ final class PhoneRangeLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecke
     private let queue = DispatchQueue(label: "app.openfy.link.range")
     private let lock = NSLock()
     private var closed = false
+    private var suspended = false
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     init(link: SyncLink) { self.link = link }
@@ -45,7 +46,7 @@ final class PhoneRangeLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecke
         guard let hash = request.request.url?.host, LinkLimits.hash(hash) else { return false }
         let key = ObjectIdentifier(request)
         return lock.withLock {
-            guard !closed, tasks.count < 8, tasks[key] == nil else { return false }
+            guard !closed, !suspended, tasks.count < 8, tasks[key] == nil else { return false }
             tasks[key] = Task { [weak self] in
                 guard let self else { return }
                 defer { _ = self.lock.withLock { self.tasks.removeValue(forKey: key) } }
@@ -102,9 +103,14 @@ final class PhoneRangeLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecke
         }
     }
 
-    func close() {
+    func resume() { lock.withLock { suspended = false } }
+    func suspend() { cancelRequests(permanent: false) }
+    func close() { cancelRequests(permanent: true) }
+
+    private func cancelRequests(permanent: Bool) {
         let pending = lock.withLock {
-            closed = true
+            if permanent { closed = true }
+            suspended = true
             defer { tasks.removeAll() }
             return Array(tasks.values)
         }

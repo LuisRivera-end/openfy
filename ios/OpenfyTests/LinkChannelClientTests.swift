@@ -48,6 +48,20 @@ final class LinkChannelClientTests: XCTestCase {
         }
     }
 
+    func testLargeQueueRetainsCurrentEntryAndRejectsEscapedConflict() throws {
+        let entries = (0..<200).map { RemoteTrack(id: "youtube:abcdefghijk", title: String(repeating: "a", count: 1600),
+                                                 artist: "A", entry: String($0)) }
+        let packet = LinkEnvelope(type: .queue, body: .init(entries: entries, index: 179, revision: 8))
+        let data = try PhoneWire.encode(packet)
+        let decoded = try XCTUnwrap(LinkEnvelope.decode(data))
+        let rows = try XCTUnwrap(decoded.body.entries)
+        let index = try XCTUnwrap(decoded.body.index)
+        XCTAssertLessThan(rows.count, 200)
+        XCTAssertEqual(rows[index].entry, "179")
+        let conflict = "{\"type\":\"command\",\"body\":{\"command\":{\"kind\":\"jump\",\"id\":\"a\",\"\\u0065ntry\":\"b\"}}}"
+        XCTAssertThrowsError(try PhoneWire.incoming(Data(conflict.utf8)))
+    }
+
     func testPortableResolutionForAllQueueCommands() async throws {
         let hash = String(repeating: "a", count: 64)
         let song = SongRecord(id: "local:fixture", title: "Local", duration: 45, source: "local",

@@ -1,66 +1,26 @@
 {
-  "Reproducir": {
-    "es": "Reproducir",
-    "en": "Play"
+  "Buscar y reproducir": {
+    "es": "Buscar y reproducir",
+    "en": "Search and play"
   },
-  "Pausar": {
-    "es": "Pausar",
-    "en": "Pause"
+  "No hay ninguna canción en la cola.": {
+    "es": "No hay ninguna canción en la cola.",
+    "en": "There are no songs in the queue."
   },
-  "Siguiente canción": {
-    "es": "Siguiente canción",
-    "en": "Next track"
+  "No se pudo controlar la reproducción.": {
+    "es": "No se pudo controlar la reproducción.",
+    "en": "Couldn’t control playback."
   },
-  "Canción anterior": {
-    "es": "Canción anterior",
-    "en": "Previous track"
+  "No se pudo buscar música. Revisa tu conexión.": {
+    "es": "No se pudo buscar música. Revisa tu conexión.",
+    "en": "Couldn’t search for music. Check your connection."
   },
-  "Buscar en Openfy": {
-    "es": "Buscar en Openfy",
-    "en": "Search in Openfy"
+  "No encontramos música para esa búsqueda.": {
+    "es": "No encontramos música para esa búsqueda.",
+    "en": "No music was found for that search."
   },
-  "Continuar en mi Mac": {
-    "es": "Continuar en mi Mac",
-    "en": "Continue on my Mac"
-  },
-  "Búsqueda": {
-    "es": "Búsqueda",
-    "en": "Search"
-  },
-  "Abre Openfy y vuelve a intentarlo.": {
-    "es": "Abre Openfy y vuelve a intentarlo.",
-    "en": "Open Openfy and try again."
-  },
-  "No hay una Mac disponible.": {
-    "es": "No hay una Mac disponible.",
-    "en": "No Mac is available."
-  },
-  "Elige una Mac en Openfy.": {
-    "es": "Elige una Mac en Openfy.",
-    "en": "Choose a Mac in Openfy."
-  },
-  "No se pudo continuar en tu Mac.": {
-    "es": "No se pudo continuar en tu Mac.",
-    "en": "Couldn’t continue on your Mac."
-  },
-  "errors.linkUnavailable": {
-    "es": "No se pudo conectar con el equipo.",
-    "en": "Couldn’t connect to the device."
-  },
-  "errors.linkRejected": {
-    "es": "Se rechazó la vinculación.",
-    "en": "Pairing was declined."
-  },
-  "errors.linkSuspended": {
-    "es": "Abre Openfy en el otro equipo para continuar.",
-    "en": "Open Openfy on the other device to continue."
-  },
-  "errors.handoffFailed": {
-    "es": "No se pudo continuar la reproducción en el otro equipo.",
-    "en": "Couldn’t continue playback on the other device."
-  },
-  "errors.fileOnOtherDevice": {
-    "es": "El archivo está en el otro equipo.",
-    "en": "The file is on the other device."
+  "Cambió el equipo seleccionado. Vuelve a intentarlo.": {
+    "es": "Cambió el equipo seleccionado. Vuelve a intentarlo.",
+    "en": "The selected device changed. Try again."
   }
 }

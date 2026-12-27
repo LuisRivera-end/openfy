@@ -107,6 +107,24 @@ final class PhonePeer {
     var publisher: Task<Void, Never>?
     var dirty = false
     var libraryChanged = false
+    var pages = PhonePlaylistPages()
+    var playlistSend: Task<Void, Never>?
+    var playlistApply: Task<Void, Never>?
+    var applyAgain = false
+    var needsPages = true
+    var shareLibrary = false
+
+    func stopPages(discard: Bool) {
+        playlistSend?.cancel()
+        playlistSend = nil
+        needsPages = true
+        pages.resetPartial()
+        if discard {
+            playlistApply?.cancel()
+            playlistApply = nil
+            pages = PhonePlaylistPages()
+        }
+    }
     var answers: [UUID: CommandResult] = [:]
     var answerOrder: [UUID] = []
     private var pending: [UUID: (CheckedContinuation<CommandResult, Never>, Task<Void, Never>)] = [:]
@@ -159,6 +177,7 @@ final class PhonePeer {
     func disconnect() {
         for task in cancellations.values { task.cancel() }
         cancellations.removeAll()
+        stopPages(discard: false)
         online = false
         heartbeat?.cancel()
         heartbeat = nil
@@ -178,6 +197,7 @@ final class PhonePeer {
         loop?.cancel()
         loop = nil
         disconnect()
+        stopPages(discard: true)
         reader.close()
         uploader.close()
     }
