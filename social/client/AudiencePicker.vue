@@ -5,7 +5,7 @@ import type { Policy, VisibleProfile } from '../shared/policy'
 import type { SocialController } from './controller'
 import { errorMessage } from './host'
 const props = defineProps<{ label: string, client: SocialController, modelValue: Policy, playlist?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: Policy] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: Policy], identified: [id: string, handle: string] }>()
 const picker = computed({
   get: () => props.modelValue.audience,
   set: audience => emit('update:modelValue', { ...props.modelValue, audience }),
@@ -22,7 +22,11 @@ async function find() {
 function toggle(id: string) {
   const set = new Set(props.modelValue.selected)
   if (set.has(id)) set.delete(id)
-  else set.add(id)
+  else {
+    const person = matches.value.find(p => p.id === id)
+    if (person) emit('identified', id, person.handle)
+    set.add(id)
+  }
   emit('update:modelValue', { ...props.modelValue, selected: [...set] })
 }
 </script>

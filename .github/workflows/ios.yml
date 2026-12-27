@@ -404,6 +404,8 @@ jobs:
       - name: Paquete de Escenas
         run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
       - name: Paquete de Amigos
+        env:
+          OPENFY_SOCIAL_ORIGIN: ${{ vars.OPENFY_SOCIAL_ORIGIN }}
         run: node scripts/build-social.mjs ios/build/social
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}

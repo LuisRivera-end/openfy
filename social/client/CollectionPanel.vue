@@ -9,6 +9,8 @@ import type { YouTubeSong } from '../../shared/types/music'
 import { errorMessage, shareOrCopy } from './host'
 import { shareText } from '../shared/links'
 import AudiencePicker from './AudiencePicker.vue'
+import PermissionPreview from './PermissionPreview.vue'
+const names = ref<Record<string, string>>({})
 const props = defineProps<{ client: SocialController, list?: string, source?: string }>()
 const emit = defineEmits<{ back: [], open: [id: string], report: [p: Publication], auth: [] }>()
 const c = props.client, s = c.state
@@ -185,12 +187,13 @@ function savePrivate(remove = false) {
       <template v-else>
         <button v-if="!local" class="of-link" @click="editing = true"><Pencil :size="16"/> Editar copia privada</button>
         <h3>Permisos de la playlist</h3>
-        <AudiencePicker v-model="rule" label="Quién puede abrirla" :client="c" playlist/>
+        <AudiencePicker v-model="rule" label="Quién puede abrirla" :client="c" playlist @identified="(id, name) => names[id] = name"/>
         <label class="of-toggle"><input v-model="rule.listed" type="checkbox"> Mostrar en mi perfil</label>
         <label class="of-toggle"><input v-model="rule.follow" type="checkbox"> Permitir que la sigan</label>
         <label class="of-line">Quién puede copiarla<select v-model="rule.copy"><option value="none">Nadie</option><option value="members">Con cuenta y acceso</option><option value="readers">Todos con acceso, incluso invitados</option></select></label>
         <p v-if="s.me?.visibility === 'private'" class="of-hint">Tu cuenta privada restringe el acceso a los seguidores aprobados.</p>
         <p v-if="rule.copy !== 'none'" class="of-hint">Las copias son independientes y se conservarán incluso si retiras tu lista.</p>
+        <PermissionPreview v-if="s.me" :me="s.me" :visibility="s.me.visibility" :names="names" :rule="rule"/>
         <div class="of-actions">
           <button class="of-primary" :disabled="s.busy || !tracks.length" @click="submit"><Share2 :size="17"/> {{ linked ? 'Guardar permisos' : 'Compartir playlist' }}</button>
           <button v-if="linked" class="of-link of-danger" @click="confirm = 'remove'">Dejar de compartir</button>

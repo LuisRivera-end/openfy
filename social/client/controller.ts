@@ -106,8 +106,7 @@ export class SocialController {
     if (this.transport.auth) throw new Error('Cierra sesión antes de cambiar de servidor.')
     const origin = serviceOrigin(address)
     const candidate = new Transport(origin)
-    const cfg = await candidate.send<Configuration>('config')
-    if (cfg.version !== 1 || (cfg.local && !origin.startsWith('http://127.0.0.1:'))) throw new Error('Servidor de Openfy incompatible.')
+    const cfg = await candidate.configuration()
     this.transport.origin = this.state.origin = origin
     this.state.config = cfg
     localStorage.setItem('openfy-social-origin', origin)
@@ -138,7 +137,7 @@ export class SocialController {
         }
         if (!navigator.onLine) { this.state.online = false; return }
         await this.start()
-      } else this.state.config = await this.request<Configuration>('config')
+      } else this.state.config = await this.transport.configuration()
     } catch (e) { await this.handle(e) }
     finally {
       this.state.ready = true
@@ -158,7 +157,14 @@ export class SocialController {
     if (result.needsProfile) return false
     this.transport.auth = result
     this.lastBoot = this.boot
-    await this.persist()
+    try { await this.persist() }
+    catch (error) {
+      // A failed local write must not leave an authenticated presence running in the background.
+      const session = new Transport(this.transport.origin, result)
+      await this.forget(false)
+      await session.send('logout').catch(() => undefined)
+      throw error
+    }
     this.tabs?.notify()
     await this.start()
     return true
@@ -169,7 +175,7 @@ export class SocialController {
   }
   private async start() {
     const s = this.state
-    if (!s.config) s.config = await this.request<Configuration>('config')
+    if (!s.config) s.config = await this.transport.configuration()
     const status = await this.request<Status>('start', { boot: this.boot, previous: this.lastBoot })
     this.lastBoot = this.boot
     await this.persist()
@@ -295,7 +301,7 @@ export class SocialController {
   private applyStatus(status: Status) {
     const s = this.state
     if (status.epoch < this.epoch || status.epoch === this.epoch && status.now < this.lastStatus) return
-    if (status.privateUntil || this.epoch && status.epoch !== this.epoch) {
+    if (status.privateUntil || !status.enabled || this.epoch && status.epoch !== this.epoch) {
       this.event = ''
       this.manual = false
     }
@@ -332,8 +338,9 @@ export class SocialController {
   updatePlayback(next: Playback) {
     const value = portableSong(next.song)
     const changed = value?.videoId !== this.playback.song?.videoId || !!next.event && next.event !== this.playback.event
-    const suppressed = this.state.pending || this.state.privateUntil > Date.now() + this.clockOffset
-    if (changed) this.event = value && !suppressed ? randomId() : ''
+    const suppressed = this.state.pending || this.state.privateUntil > Date.now() + this.clockOffset ||
+      !!this.state.me && !this.state.deviceEnabled
+    if (changed || !this.event && next.manual && next.playing) this.event = value && !suppressed ? randomId() : ''
     const unchanged = !changed && !next.manual && next.playing === this.playback.playing
     this.playback = { ...next, song: value }
     if (!this.state.me || unchanged) return
@@ -347,7 +354,8 @@ export class SocialController {
     if (Object.values(me.privacy).every(p => p.audience === 'onlyMe')) { this.manual = false; return }
     const manual = this.manual
     this.manual = false
-    const song = me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe' ? null : this.playback.song
+    // A track selected in private mode must not appear later on a status renewal or the next pause/resume.
+    const song = !this.event || me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe' ? null : this.playback.song
     const status = await this.request<Status>('activity', { online: s.foreground || this.playback.playing, manual,
       epoch: this.epoch, boot: this.boot, sequence: ++this.seq, song: this.playback.playing ? song : null,
       playing: this.playback.playing, event: this.event || undefined })

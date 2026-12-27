@@ -4,6 +4,17 @@ import SwiftUI
 @testable import Openfy
 
 final class SocialTests: XCTestCase {
+    @MainActor
+    func testInstallationKeyIsStableAndRefusesCorruptData() throws {
+        let vault = LinkTestTokens()
+        let first = try SocialInstallationKey.readOrCreate(vault)
+        XCTAssertEqual(Data(base64Encoded: first)?.count, 32)
+        XCTAssertTrue(try SocialInstallationKey.readOrCreate(vault) == first)
+        try vault.save("invalid")
+        XCTAssertThrowsError(try SocialInstallationKey.readOrCreate(vault))
+        XCTAssertEqual(try vault.load(), "invalid")
+    }
+
     func testInvitationsCatalogAndNearbyWire() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "social-contract", withExtension: "json", subdirectory: "fixtures"))
         let data = try Data(contentsOf: url)
@@ -163,6 +174,15 @@ final class SocialTests: XCTestCase {
         try await waitFor("button('Sesión privada')", in: web)
         _ = try await web.evaluateJavaScript("button('Sesión privada').click();true")
         try await waitFor("document.body.innerText.includes('Tu actividad está oculta')", in: web)
+        // Reload the packaged page to exercise storage across two distinct JavaScript realms.
+        _ = try await web.evaluateJavaScript("window.previousSocialDocument = true;true")
+        session.reload()
+        try await waitFor("!window.previousSocialDocument && document.querySelector('.of-social') && document.body.innerText.includes('Tu actividad está oculta')", in: web)
+        _ = try await web.evaluateJavaScript("""
+            window.button = label => [...document.querySelectorAll('.of-social button')]
+                .find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
+            true
+            """)
         _ = try await web.evaluateJavaScript("button('Mi perfil').click();true")
         try await waitFor("button('Cuenta')", in: web)
         _ = try await web.evaluateJavaScript("button('Cuenta').click();true")

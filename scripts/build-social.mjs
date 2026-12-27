@@ -16,7 +16,9 @@ if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://
 await build({
   root: path.resolve(root, 'social/native'),
   base: './', configFile: false, publicDir: false, envDir: false,
-  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin) },
+  // The packaged player is a single classic script. Lazy decoder imports resolve in this document.
+  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin), 'import.meta.url': 'document.baseURI',
+    'import.meta.resolve': 'undefined' },
   plugins: [vue(), {
     name: 'openfy-local-social',
     transformIndexHtml: {
@@ -27,6 +29,6 @@ await build({
   build: { outDir, emptyOutDir: true, target: ['safari17','chrome74'], modulePreload: false, cssCodeSplit: false,
     rolldownOptions: { output: { codeSplitting: false, format: 'iife', entryFileNames: 'social.js', assetFileNames: '[name][extname]' } } },
 })
-const licenses = await Promise.all(['vue/LICENSE','@lucide/vue/LICENSE','qrcode/license'].map(async name =>
+const licenses = await Promise.all(['vue/LICENSE','@lucide/vue/LICENSE','qrcode/license','jsqr/LICENSE'].map(async name =>
   readFile(path.join(root, 'node_modules', name), 'utf8')))
 await writeFile(path.join(outDir, 'NOTICE.txt'), licenses.join('\n\n'))

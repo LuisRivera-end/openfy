@@ -5,6 +5,7 @@ import type { Host, Playback } from '../client/host'
 import { catalog, record, type Catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
 import { parseReference } from '../shared/links'
+import { useInstallationKey } from '../client/storage'
 
 type Sender = { postMessage: (message: string) => void }
 type BridgeWindow = Window & {
@@ -35,6 +36,13 @@ function request(action: string, payload: object = {}) {
     send(action, { id, ...payload })
   })
 }
+if (platform === 'iPhone' && shell.webkit?.messageHandlers?.social) {
+  useInstallationKey(async () => {
+    const raw = await request('installationKey')
+    if (typeof raw !== 'string') throw new Error('No se pudo abrir el llavero del iPhone.')
+    return raw
+  })
+}
 const host: Host = {
   platform, async export() { return catalog(await request('catalog')) },
   async save(value: Catalog) { await request('save', { library: catalog(value) }) },
@@ -43,7 +51,8 @@ const host: Host = {
   external(url) { send('external', { url }) },
   status(value) { send('status', value) },
   close() { send('close') },
-  ...(platform === 'Windows' ? {} : { near(id: string) { send('near', { token: id }) }, scan() { send('scan') } }),
+  near(id: string) { send('near', { token: id }) },
+  ...(platform === 'Windows' ? {} : { scan() { send('scan') } }),
 }
 const client = new SocialController(host, import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN || '')
 let started = false

@@ -9,6 +9,8 @@ import { encodeFile, type Frames } from './media'
 import { errorMessage } from './host'
 import type { ConflictChoice } from '../shared/catalog'
 import AudiencePicker from './AudiencePicker.vue'
+import PermissionPreview from './PermissionPreview.vue'
+import { SocialError } from './transport'
 import Portrait from './Portrait.vue'
 const props = defineProps<{ client: SocialController, start: 'edit'|'privacy'|'account'|'backup' }>()
 const emit = defineEmits<{ back: [], open: [id: string], signout: [], saved: [] }>()
@@ -21,6 +23,28 @@ const devices = ref<DeviceItem[]>([])
 const requests = ref<VisibleProfile[]>([])
 const rules = ref<Record<string, { version: number, rule: ListPolicy, name: string }>>({})
 const decisions = ref<Record<string, string>>({})
+const names = ref<Record<string, string>>({})
+const stale = ref(false)
+const followers = ref<VisibleProfile[]>([])
+const reviewingFollowers = ref(false)
+function identify(id: string, handle: string) { names.value[id] = handle }
+async function reviewFollowers() {
+  if (!reviewingFollowers.value) followers.value = await c.group('followers')
+  reviewingFollowers.value = !reviewingFollowers.value
+}
+async function removeFollower(p: VisibleProfile) {
+  await c.request('relationship', { id: p.id, version: me.value.version, change: 'remove' }, randomId())
+  await c.refresh()
+  draft.version = me.value.version
+  followers.value = followers.value.filter(row => row.id !== p.id)
+  s.notice = 'Se retiró a @' + p.handle + ' de tus seguidores.'
+}
+async function reloadDraft() {
+  await c.refresh()
+  Object.assign(draft, JSON.parse(JSON.stringify(me.value)))
+  reviewingFollowers.value = stale.value = false
+  if (page.value === 'review') page.value = 'privacy'
+}
 const current = computed(() => devices.value.find(d => d.id === me.value?.device))
 const code = ref('')
 const generated = ref('')
@@ -55,7 +79,10 @@ async function refreshDevices() {
   try { devices.value = await c.request<DeviceItem[]>('devices') } catch (e) { s.error = errorMessage(e) }
 }
 async function update(data: object) {
-  const next = await c.request<SelfProfile>('profile/update', { version: draft.version, ...data })
+  const next = await c.request<SelfProfile>('profile/update', { version: draft.version, ...data }).catch(e => {
+    if (e instanceof SocialError && (e.code === 'conflict' || e.code === 'review')) stale.value = true
+    throw e
+  })
   s.me = next
   await c.refresh()
   s.notice = 'Cambios guardados.'
@@ -219,6 +246,10 @@ function back() {
   <div v-if="me" class="of-form">
     <button class="of-link" @click="back"><ArrowLeft :size="17"/> Volver</button>
     <h2>{{ titles[page] }}</h2>
+    <div v-if="stale" class="of-note of-stack">
+      <p>Hay una versión más reciente. Si actualizas, se descartarán los cambios sin guardar de esta pantalla.</p>
+      <button class="of-outline" @click="c.run(reloadDraft)">Cargar la versión actual</button>
+    </div>
     <template v-if="page === 'edit'">
       <div class="of-editor">
         <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.banner" :mood="draft.mood" :preview="picked === 'banner' ? preview : undefined" banner />
@@ -264,22 +295,34 @@ function back() {
           <button :aria-pressed="draft.visibility === 'public'" @click="draft.visibility = 'public'"><Globe :size="16"/> Pública</button>
         </div>
         <p class="of-hint">{{ draft.visibility === 'private' ? 'Solo tus seguidores aprobados verán música. Conservas a tus seguidores actuales.' : 'Tu perfil se podrá visitar sin iniciar sesión. Un bloqueo no identifica a quien vuelve como invitado.' }}</p>
+        <template v-if="draft.visibility === 'private' && me.followers.length">
+          <button class="of-link" :aria-expanded="reviewingFollowers" @click="c.run(reviewFollowers)">{{ reviewingFollowers ? 'Ocultar seguidores' : 'Revisar seguidores' }}</button>
+          <template v-if="reviewingFollowers">
+            <p class="of-hint">Retirar a alguien se aplica en el momento, incluso si sales sin guardar los demás cambios.</p>
+            <div v-for="follower of followers" :key="follower.id" class="of-line">
+              <span>@{{ follower.handle }}</span>
+              <button class="of-chip" :disabled="s.busy" @click="c.run(() => removeFollower(follower))">Retirar</button>
+            </div>
+          </template>
+        </template>
         <label class="of-line">Aparecer en búsquedas<select v-model="draft.search"><option value="name">Nombre y @usuario</option><option value="exact">Solo @usuario exacto</option><option value="hidden">Oculto</option></select></label>
         <label class="of-toggle"><input v-model="draft.discover" type="checkbox"> Permitir «Conectar cerca» al abrirlo</label>
         <label class="of-toggle"><input v-model="draft.home" type="checkbox"> Mostrar a mis amigos en Inicio</label>
       </template>
       <p v-else class="of-note">Comprueba qué quedará visible. Elige qué hacer con cada solicitud antes de confirmar.</p>
       <h3>Quién puede ver tu música</h3>
-      <AudiencePicker v-for="signal in signals" :key="signal" v-model="draft.privacy[signal]" :client="c" :label="signalsLabels[signal]"/>
+      <AudiencePicker v-for="signal in signals" :key="signal" v-model="draft.privacy[signal]" :client="c" :label="signalsLabels[signal]" @identified="identify"/>
       <p class="of-hint">La sesión privada oculta las tres señales en todos tus dispositivos y en Discord. El historial permanece en tu equipo.</p>
+      <PermissionPreview :me="me" :visibility="draft.visibility" :names="names" :privacy="draft.privacy" :private-session="s.pending || s.privateUntil > s.now"/>
       <template v-if="page === 'review'">
         <h3>Listas compartidas</h3>
         <p v-if="!Object.keys(rules).length">No hay listas compartidas.</p>
         <div v-for="(item, id) in rules" :key="id">
-          <AudiencePicker v-model="item.rule" :client="c" :label="item.name" playlist />
+          <AudiencePicker v-model="item.rule" :client="c" :label="item.name" playlist @identified="identify"/>
           <label class="of-toggle"><input v-model="item.rule.listed" type="checkbox"> Mostrar en el perfil</label>
           <label class="of-toggle"><input v-model="item.rule.follow" type="checkbox"> Permitir que la sigan</label>
           <label class="of-line">Quién puede copiar<select v-model="item.rule.copy"><option value="readers">Todos con acceso</option><option value="members">Con cuenta y acceso</option><option value="none">Nadie</option></select></label>
+          <PermissionPreview :me="me" :names="names" :visibility="draft.visibility" :rule="item.rule"/>
         </div>
         <h3>Solicitudes pendientes</h3>
         <p v-if="!requests.length">No hay solicitudes pendientes.</p>
@@ -288,7 +331,7 @@ function back() {
           <select v-model="decisions[p.id]"><option disabled :value="undefined">Decidir</option><option value="accept">Aceptar</option><option value="reject">Descartar</option><option value="block">Bloquear</option></select>
         </label>
       </template>
-      <button class="of-primary" :disabled="s.busy" @click="privacy">{{ page === 'review' ? 'Confirmar cuenta pública' : draft.visibility === 'public' && me.visibility === 'private' ? 'Revisar antes de abrir' : 'Guardar privacidad' }}</button>
+      <button class="of-primary" :disabled="s.busy || stale || page === 'review' && requests.some(p => !decisions[p.id])" @click="privacy">{{ page === 'review' ? 'Confirmar cuenta pública' : draft.visibility === 'public' && me.visibility === 'private' ? 'Revisar antes de abrir' : 'Guardar privacidad' }}</button>
       <template v-if="page === 'privacy' && me.blocked.length">
         <h3>Personas bloqueadas</h3>
         <div v-for="person in me.blocked" :key="person.id" class="of-line">@{{ person.handle }}<button class="of-chip" @click="unblock(person.id)">Desbloquear</button></div>

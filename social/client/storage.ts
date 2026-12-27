@@ -27,7 +27,21 @@ export async function purge(prefix: string) {
   await Promise.all(keys.filter(k => typeof k === 'string' && k.startsWith(prefix)).map(k => erase(String(k))))
 }
 let loadingKey: Promise<CryptoKey> | undefined
+let localKey: (() => Promise<string>) | undefined
+// A file-backed WKWebView cannot reliably persist CryptoKey objects using structured clone.
+// Only the bundled iPhone entry point supplies this function, before reading any account.
+export function useInstallationKey(reader: () => Promise<string>) {
+  if (localKey || loadingKey) throw new Error('La protección local ya se inició.')
+  localKey = reader
+}
 async function deviceKey() {
+  if (localKey) {
+    const bytes = decode(await localKey())
+    try {
+      if (bytes.byteLength !== 32) throw new Error('La clave de este dispositivo no es válida.')
+      return await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
+    } finally { bytes.fill(0) }
+  }
   const key = await get<CryptoKey>('installation')
   if (key) return key
   const created = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt','decrypt'])
@@ -37,7 +51,7 @@ async function deviceKey() {
   if (!result) throw new Error('Activa el almacenamiento seguro para iniciar sesión.')
   return result
 }
-const key = () => loadingKey ??= deviceKey()
+const key = () => loadingKey ??= deviceKey().catch(error => { loadingKey = undefined; throw error })
 export async function writeSecure(name: string, value: unknown) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(name) },

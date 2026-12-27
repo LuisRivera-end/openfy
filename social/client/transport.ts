@@ -23,6 +23,12 @@ export function serviceOrigin(raw: string) {
 }
 export class Transport {
   constructor(public origin: string, public auth?: Login) {}
+  async configuration() {
+    const cfg = await this.send<Configuration>('config')
+    if (cfg.version !== 1 || typeof cfg.local !== 'boolean' ||
+      cfg.local && !this.origin.startsWith('http://127.0.0.1:')) throw new Error('Servidor de Openfy incompatible.')
+    return cfg
+  }
   async send<T>(action: string, data: unknown = {}, op?: string): Promise<T> {
     const origin = serviceOrigin(this.origin)
     if (!origin) throw new SocialError('setup', 'Conecta el servicio de Openfy para continuar.')
@@ -59,6 +65,7 @@ export class Transport {
   }
   async email(config: Configuration, email: string, password: string, action: 'login'|'register'|'reset'|'verify'): Promise<Credential> {
     if (config.local) {
+      if (!serviceOrigin(this.origin).startsWith('http://127.0.0.1:')) throw new Error('Las cuentas de prueba solo funcionan en este equipo.')
       if (action === 'reset' || action === 'verify') throw new Error('Las cuentas de ensayo locales no envían correos.')
       return { email, password }
     }

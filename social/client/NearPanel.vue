@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, QrCode, ScanLine, Radio, X, Share2 } from '@lucide/vue'
 import QRCode from 'qrcode'
+import InviteScanner from './InviteScanner.vue'
 import type { SocialController } from './controller'
 import type { VisibleProfile } from '../shared/policy'
 import { formatInvite, parseInvite, errorMessage, shareOrCopy } from './host'
@@ -12,6 +13,7 @@ const props = defineProps<{ client: SocialController }>()
 const emit = defineEmits<{ back: [], open: [id: string] }>()
 const c = props.client, s = c.state
 const image = ref(''), code = ref(''), text = ref('')
+const scanning = ref(false)
 const listening = ref(false)
 const people = ref<VisibleProfile[]>([])
 const pending = ref<SavedEncounter[]>([])
@@ -82,6 +84,7 @@ watch(() => s.near, async id => {
   }
 })
 async function invite() {
+  scanning.value = false
   await c.run(async () => {
     code.value = formatInvite(await getInvite(c))
     image.value = await QRCode.toDataURL(code.value, { width: 440, margin: 3, errorCorrectionLevel: 'M' })
@@ -112,12 +115,21 @@ async function redeem(item: SavedEncounter) {
   }
 }
 function visit() {
+  scanning.value = false
   unresolved.value = undefined
   const id = parseInvite(text.value)
   if (!id) { s.error = 'Usa una invitación social de Openfy. Los códigos para sincronizar la biblioteca se abren en Ajustes.'; return }
   void c.run(() => redeem({ id, type: 'invitation', created: Date.now() }))
 }
-watch(() => s.scan, raw => { if (raw) { text.value = raw; s.scan = ''; visit() } })
+function scanned(raw: string) { text.value = raw; s.scan = ''; visit() }
+watch(() => s.scan, raw => { if (raw) scanned(raw) })
+function scan() {
+  if (c.host.scan) c.host.scan()
+  else {
+    image.value = ''
+    scanning.value = true
+  }
+}
 async function share() {
   const done = await shareOrCopy(code.value)
   if (done === 'copied') s.notice = 'Invitación copiada.'
@@ -144,18 +156,19 @@ onBeforeUnmount(() => { mounted = false; stop(); window.removeEventListener('onl
     <h2>Conectar cerca</h2>
     <template v-if="shown">
       <div class="of-radar" :class="{ 'of-radar-on': listening }"><Radio :size="37"/></div>
-      <p>{{ permission || (offline ? 'Sin conexión. Para volver a encontrarse, ambos deben guardar el encuentro.' : 'Abre esta pantalla en ambos teléfonos. Solo serás visible mientras esté abierta.') }}</p>
+      <p>{{ permission || (offline ? 'Sin conexión. Para volver a encontrarse, ambos deben guardar el encuentro.' : 'Abre esta pantalla en ambos dispositivos. Solo serás visible mientras esté abierta.') }}</p>
       <button v-for="p in people" :key="p.id" class="of-row" @click="emit('open', p.id)">
         <Portrait :client="c" :name="p.name" :media="p.avatar" :owner="p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>@{{ p.handle }}</small></span>
       </button>
-      <p v-if="unknown.length && !offline" class="of-hint">Hay teléfonos sin identificar. Si alguno está sin conexión, ambos pueden guardar el encuentro durante 24 horas.</p>
-      <button v-for="(id, i) in unknown" :key="id" class="of-line" @click="c.run(() => remember(id, 'proximity'))">Teléfono cercano {{ i + 1 }} <span>Guardar encuentro</span></button>
+      <p v-if="unknown.length && !offline" class="of-hint">Hay dispositivos sin identificar. Si alguno está sin conexión, ambos pueden guardar el encuentro durante 24 horas.</p>
+      <button v-for="(id, i) in unknown" :key="id" class="of-line" @click="c.run(() => remember(id, 'proximity'))">Dispositivo cercano {{ i + 1 }} <span>Guardar encuentro</span></button>
     </template>
-    <p v-else class="of-hint">{{ c.host.near ? 'Activa la detección en Privacidad para encontrar teléfonos cercanos.' : 'Comparte una invitación o pega la que te enviaron. En teléfonos compatibles también puedes detectar a personas cercanas.' }}</p>
+    <p v-else class="of-hint">{{ c.host.near ? 'Activa la detección en Privacidad para encontrar dispositivos cercanos.' : 'Comparte una invitación o pega la que te enviaron. En dispositivos compatibles también puedes detectar a personas cercanas.' }}</p>
     <div class="of-actions">
       <button class="of-primary" :disabled="s.busy" @click="invite"><QrCode :size="18"/> {{ code ? 'Nuevo código' : 'Mostrar mi QR' }}</button>
-      <button v-if="c.host.scan" class="of-chip" @click="c.host.scan()"><ScanLine :size="18"/> Escanear QR</button>
+      <button v-if="!scanning" class="of-chip" :disabled="s.busy" @click="scan"><ScanLine :size="18"/> Escanear QR</button>
     </div>
+    <InviteScanner v-if="scanning" :foreground="s.foreground" @value="scanned" @close="scanning = false"/>
     <div v-if="image" class="of-qr">
       <img :src="image" alt="Código de invitación social de un solo uso" width="220" height="220">
       <p>Válido para una persona durante un máximo de 24 horas.</p>

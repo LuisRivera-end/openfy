@@ -37,6 +37,7 @@
     "ffmpeg-static": "^5.3.0",
     "gifenc": "1.0.3",
     "gsap": "3.15.1",
+    "jsqr": "1.4.0",
     "mp4-muxer": "5.2.2",
     "music-metadata": "^11.12.3",
     "nuxt": "4.6.4",

@@ -188,8 +188,8 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
               let input = try? SocialWire.object(Data(text.utf8)) as? [String: Any], input["v"] as? Int == 1,
               let action = input["action"] as? String else { return }
         let id = input["id"] as? String ?? ""
-        if ["catalog", "save", "export"].contains(action), SocialWire.token(id) == nil { return }
-        if !presented && !["ready", "catalog", "status", "near"].contains(action) { return }
+        if ["catalog", "save", "export", "installationKey"].contains(action), SocialWire.token(id) == nil { return }
+        if !presented && !["ready", "catalog", "status", "near", "installationKey"].contains(action) { return }
         do {
             switch action {
             case "ready":
@@ -207,6 +207,10 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
                 if summary != rows { summary = signed ? rows : [] }
                 if !signed { nearby.stop() }
             case "close": presented = false
+            case "installationKey":
+                guard initialized, web?.url?.standardizedFileURL == Self.index?.standardizedFileURL else { return }
+                do { reply(id, value: try SocialInstallationKey.load()) }
+                catch { reply(id, error: "No se pudo abrir el llavero. Desbloquea el iPhone e inténtalo de nuevo.") }
             case "catalog":
                 guard let library else { throw CocoaError(.fileReadUnknown) }
                 reply(id, value: try SocialWire.catalog(library.exportLibrary()))
