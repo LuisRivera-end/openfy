@@ -1094,7 +1094,7 @@ struct SongTable: View {
                 shape.fill(colors.surface)
                     .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
             } else if colors.style == .clay {
-                Color.clear.openfySurface(.surface, cornerRadius: colors.radii.card)
+                ClayTableSurface(shape: shape)
             } else {
                 shape.fill(colors.surface.opacity(colors.isDark ? 0.52 : 0.72))
                     .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
@@ -2072,6 +2072,33 @@ private struct SongTableRowCell<MenuContent: View>: View {
         if isDownloaded && !row.isLocal { result += ", \(localized.downloaded)" }
         if isCurrent { result += ", \(localized.playing)" }
         return result
+    }
+}
+
+/// The clay relief of a card, drawn only at both ends. The card gradient covers its whole height, and the processor
+/// paints it: in a list of thousands of songs that took more than two seconds.
+private struct ClayTableSurface: View {
+    let shape: RoundedRectangle
+    private static let edge: CGFloat = 160
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        if let clay = colors.clay {
+            // No shadow: the table clips it.
+            shape.fill(colors.surface)
+                .overlay(alignment: .top) {
+                    relief([clay.highlight, .clear])
+                }
+                .overlay(alignment: .bottom) {
+                    relief([.clear, clay.shade])
+                }
+        }
+    }
+
+    private func relief(_ stops: [Color]) -> some View {
+        shape.strokeBorder(LinearGradient(colors: stops, startPoint: .top, endPoint: .bottom), lineWidth: 1.25)
+            .frame(maxHeight: Self.edge)
     }
 }
 

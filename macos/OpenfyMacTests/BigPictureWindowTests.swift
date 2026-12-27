@@ -280,4 +280,19 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: key), before)
         XCTAssertEqual(defaults.string(forKey: style), "classic")
     }
+
+    func testScenesAreServedOnlyFromTheirFolder() throws {
+        let root = URL(fileURLWithPath: "/bundle/scenes-player", isDirectory: true)
+        func file(_ address: String) throws -> (url: URL, type: String)? {
+            SceneSchemeHandler.file(for: try XCTUnwrap(URL(string: address)), root: root)
+        }
+        XCTAssertEqual(try file("openfy-scenes://app/scenes/aurora.webp")?.url.path, "/bundle/scenes-player/scenes/aurora.webp")
+        XCTAssertEqual(try file("openfy-scenes://app/index.html#stage-mac")?.type, "text/html; charset=utf-8")
+        XCTAssertNil(try file("openfy-scenes://app/../secret.html"))
+        XCTAssertNil(try file("openfy-scenes://app/%2e%2e/secret.html"))
+        XCTAssertNil(try file("openfy-scenes://other/index.html"))
+        XCTAssertNil(try file("openfy-scenes://app/library.sqlite"))
+        XCTAssertTrue(SceneStudioContract.isPage(URL(string: "openfy-scenes://app/index.html#settings-mac")))
+        XCTAssertFalse(SceneStudioContract.isPage(URL(string: "file:///bundle/scenes-player/index.html")))
+    }
 }

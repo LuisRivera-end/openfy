@@ -138,20 +138,26 @@ struct Sidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-        if colors.style == .clay {
-            content
-                .openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
-                .padding(ShellMetrics.clayOuterPadding)
-        } else {
-            content
-                .background { sidebarBackground }
-                .overlay(alignment: .trailing) {
+        // One structure for every style: a branch here would rebuild the whole sidebar and lose its scroll position.
+        let isClay = colors.style == .clay
+        content
+            .clipShape(SidebarClip(radius: isClay ? ShellMetrics.clayShellRadius : nil))
+            .background {
+                if isClay {
+                    Color.clear.openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
+                } else {
+                    sidebarBackground
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if !isClay {
                     Rectangle()
                         .fill(colors.line)
                         .frame(width: 1.0 / max(displayScale, 1.0))
                         .accessibilityHidden(true)
                 }
-        }
+            }
+            .padding(isClay ? ShellMetrics.clayOuterPadding : 0)
     }
 
     @ViewBuilder
@@ -953,5 +959,15 @@ private struct SidebarPeerFooter: View {
             .accessibilityHint(Text("Abre Tus equipos en Ajustes"))
             .accessibilityIdentifier(MacShellIdentifiers.peerStatus)
         }
+    }
+}
+
+/// Without a radius it cuts nothing, not even what scrolls under the title bar.
+private struct SidebarClip: Shape {
+    let radius: CGFloat?
+
+    func path(in rect: CGRect) -> Path {
+        guard let radius else { return Path(rect.insetBy(dx: -4_000, dy: -4_000)) }
+        return Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
     }
 }

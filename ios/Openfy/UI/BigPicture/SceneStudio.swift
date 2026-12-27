@@ -28,6 +28,15 @@ enum SceneStudioContract {
     static func index() -> URL? {
         Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "scenes-player")
     }
+
+    /// Whether an address is the bundled document, whatever its fragment.
+    static func isPage(_ url: URL?) -> Bool {
+        #if os(macOS)
+        return SceneSchemeHandler.isPage(url)
+        #else
+        return url?.isFileURL == true && url?.standardizedFileURL.path == index()?.standardizedFileURL.path
+        #endif
+    }
 }
 
 /// Only the scene and editor live in WebKit. The audio session, library and transport stay native.
@@ -70,6 +79,9 @@ struct SceneStudio: PlatformViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "scenes")
+        #if os(macOS)
+        config.setURLSchemeHandler(SceneSchemeHandler(), forURLScheme: SceneSchemeHandler.scheme)
+        #endif
         let web = WKWebView(frame: .zero, configuration: config)
         #if os(macOS)
         web.setAccessibilityIdentifier(settings ? "openfy.settings.sceneStudio" : "openfy.bigPicture.scenes.lyrics")
@@ -188,8 +200,12 @@ struct SceneStudio: PlatformViewRepresentable {
         func start(_ web: WKWebView) {
             self.web = web
             web.navigationDelegate = self
-            guard let index = SceneStudioContract.index(),
-                  var address = URLComponents(url: index, resolvingAgainstBaseURL: false) else {
+            #if os(macOS)
+            let page = SceneStudioContract.index() == nil ? nil : SceneSchemeHandler.page
+            #else
+            let page = SceneStudioContract.index()
+            #endif
+            guard let page, var address = URLComponents(url: page, resolvingAgainstBaseURL: false) else {
                 #if os(macOS)
                 timeout = Task { @MainActor [weak self] in
                     if !Task.isCancelled { self?.fail() }
@@ -201,7 +217,11 @@ struct SceneStudio: PlatformViewRepresentable {
             }
             address.fragment = (host.settings ? "settings" : "stage") + SceneStudioContract.suffix
             guard let url = address.url else { fail(); return }
-            web.loadFileURL(url, allowingReadAccessTo: index.deletingLastPathComponent())
+            #if os(macOS)
+            web.load(URLRequest(url: url))
+            #else
+            web.loadFileURL(url, allowingReadAccessTo: page.deletingLastPathComponent())
+            #endif
             let deadline = host.startupTimeout
             timeout = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: deadline)
@@ -254,9 +274,7 @@ struct SceneStudio: PlatformViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            let url = action.request.url
-            let valid = action.targetFrame?.isMainFrame == true && url?.isFileURL == true
-                && url?.standardizedFileURL.path == SceneStudioContract.index()?.standardizedFileURL.path
+            let valid = action.targetFrame?.isMainFrame == true && SceneStudioContract.isPage(action.request.url)
             decisionHandler(valid && !loaded ? .allow : .cancel)
         }
 
@@ -278,7 +296,7 @@ struct SceneStudio: PlatformViewRepresentable {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !failed, message.frameInfo.isMainFrame, message.webView === web,
-                  message.frameInfo.request.url?.standardizedFileURL.path == SceneStudioContract.index()?.standardizedFileURL.path,
+                  SceneStudioContract.isPage(message.frameInfo.request.url),
                   let data = message.body as? [String: Any], let type = data["type"] as? String,
                   (host.settings ? SceneStudioContract.shared : SceneStudioContract.stage).contains(type) else { return }
             #if os(macOS)
