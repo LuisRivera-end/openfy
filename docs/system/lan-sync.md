@@ -18,7 +18,7 @@ Solo tres rutas; cualquier otra devuelve `404`:
 
 - `POST /api/sync/v1/pair`: vinculación con el código.
 - `POST /api/sync/v1/exchange` (Bearer): biblioteca, preferencias y telemetría.
-- `GET /api/sync/v1/events` (Bearer): SSE; se reenvía en streaming hasta que cierre cualquiera de los dos lados.
+- `GET /api/sync/v1/events` (Bearer): SSE; se reenvía en streaming hasta que cierre cualquiera de los dos lados. El servidor envía un primer `: ping` al abrir y otro cada 25 s, porque iOS y macOS pueden retener la respuesta hasta recibir el primer byte del cuerpo.
 
 Límites: 8 MB por cuerpo (16 KB en `pair`), 16 KB de cabeceras, sin `Transfer-Encoding: chunked` (`411`) y 15 s de timeout de lectura.
 

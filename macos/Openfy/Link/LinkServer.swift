@@ -397,6 +397,8 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                 ("Cache-Control", "no-cache, no-store"), ("Connection", "keep-alive"), ("X-Accel-Buffering", "no")])
             let response = HTTPResponseHead(version: .http1_1, status: .ok, headers: headers)
             channel.writeAndFlush(HTTPServerResponsePart.head(response)).whenFailure { _ in channel.close(promise: nil) }
+            // URLSession may hold the response until the first body byte: do not make it wait for the 25 s ping.
+            LinkConnections.stream(": ping\n\n", on: channel)
             routes.events.activateStream(channel)
             pulse = channel.eventLoop.scheduleRepeatedTask(initialDelay: .seconds(25), delay: .seconds(25)) { _ in
                 LinkConnections.stream(": ping\n\n", on: channel)

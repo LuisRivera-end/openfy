@@ -88,6 +88,24 @@ final class PinnedSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskD
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
+        verify(challenge, completionHandler)
+    }
+
+    /// `URLSession.bytes(for:)` delivers the server trust here and not to the session. Without this method the
+    /// system judges the self-signed certificate itself and rejects it with -1202.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        verify(challenge, completionHandler)
+    }
+
+    private func verify(
+        _ challenge: URLAuthenticationChallenge,
+        _ completionHandler: (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let serverTrust = challenge.protectionSpace.serverTrust
         else {
