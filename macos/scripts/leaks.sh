@@ -33,6 +33,8 @@ while kill -0 "$pid" 2> /dev/null; do
     [ -e "$file" ] || continue
     name=${file##*/checkpoint-}
     [ -e "$out/ack-$name" ] && continue
+    # Regions outside the heap (graphics surfaces, media buffers).
+    vmmap -summary "$pid" > "$out/regiones-$name.txt" 2>&1
     if [ "$LEAKS" != 0 ]; then
       leaks "$pid" > "$out/leaks-$name.txt" 2>&1
       heap "$pid" > "$out/heap-$name.txt" 2>&1

@@ -949,17 +949,13 @@ struct SongTable: View {
 
         return LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
             Section {
-                ForEach(rows) { row in
-                    // One container per row: a bare conditional makes the lazy stack visit every row before the
-                    // visible ones on each scroll.
-                    VStack(spacing: 0) {
-                        songRowView(
-                            row: row,
-                            columns: columns,
-                            inlineArtist: inlineArtist,
-                            rowHeight: rowHeight
-                        )
-                    }
+                SongRowWindow(rows: rows, rowHeight: rowHeight) { row in
+                    songRowView(
+                        row: row,
+                        columns: columns,
+                        inlineArtist: inlineArtist,
+                        rowHeight: rowHeight
+                    )
                 }
             } header: {
                 SongTableHeaderBar(

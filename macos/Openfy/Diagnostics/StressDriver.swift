@@ -34,6 +34,7 @@ final class StressDriver {
     private var closedWindows: [WeakWindow] = []
     private var notes: [String] = []
     private var audioErrors = 0
+    private var syncs = 0
     private var failedBefore = false
 
     private var mac: MacServices { .shared }
@@ -87,7 +88,10 @@ final class StressDriver {
     private func iterate(_ index: Int) async throws {
         switch group {
         case "paginas": try await pages()
-        case "reproductor": try await player()
+        case "expandido": try await expandedPlayer()
+        case "paneles": try await sidePanels()
+        case "mini": try await miniPlayer()
+        case "barra": try await menuBarPlayer()
         case "bigpicture": try await bigPicture(index)
         case "recap": try await recap()
         case "mezcla": try await mix()
@@ -96,7 +100,10 @@ final class StressDriver {
         case "bloqueos": try await blocks(index)
         case "corto":
             try await pages()
-            try await player()
+            try await expandedPlayer()
+            try await sidePanels()
+            try await miniPlayer()
+            try await menuBarPlayer()
             try await bigPicture(index)
         default:
             notes.append("unknown group")
@@ -147,7 +154,7 @@ final class StressDriver {
         try await closeWindows(since: baseline, kind: "settings")
     }
 
-    private func player() async throws {
+    private func expandedPlayer() async throws {
         let navigation = mac.navigation
         navigation.expanded = true
         try await pause(400)
@@ -157,11 +164,19 @@ final class StressDriver {
             navigation.closePanel()
         }
         navigation.expanded = false
+        try await pause(400)
+    }
+
+    private func sidePanels() async throws {
         for panel in [PlayerPanel.queue, .lyrics] {
-            navigation.togglePanel(panel)
+            mac.navigation.togglePanel(panel)
             try await pause(300)
-            navigation.closePanel()
+            mac.navigation.closePanel()
+            try await pause(200)
         }
+    }
+
+    private func miniPlayer() async throws {
         let baseline = windowSet()
         mac.windows?.toggleMiniPlayer()
         try await pause(300)
@@ -169,6 +184,9 @@ final class StressDriver {
         mac.windows?.toggleMiniPlayer()
         remember(mini, kind: "miniPlayer")
         try await pause(200)
+    }
+
+    private func menuBarPlayer() async throws {
         if let button = statusButton() {
             button.performClick(nil)
             try await pause(400)
@@ -307,7 +325,7 @@ final class StressDriver {
         navigation.expanded = true
         try await mix()
         navigation.expanded = false
-        if index == 0 { try await largeSync() }
+        if index == 0 { syncs += 1; try await largeSync(syncs) }
     }
 
     private func scrollThrough() async throws {
@@ -336,7 +354,7 @@ final class StressDriver {
     }
 
     /// 5000 remote favorites arriving while the library is on screen.
-    private func largeSync() async throws {
+    private func largeSync(_ round: Int) async throws {
         let service = UUID().uuidString.lowercased()
         let store = services.syncStore
         await store.saveLink(SyncLink(serviceId: service, kind: .mac, pin: SpkiPin.compute(spkiDer: Data([1])), host: "127.0.0.1", port: 9,
@@ -344,7 +362,7 @@ final class StressDriver {
                                       token: String(repeating: "A", count: 43)))
         if await store.link(service)?.syncLibrary != true { notes.append("stress link not saved") }
         let changes = (0..<5_000).map { index -> SyncChange in
-            let video = String(format: "stress%05d", index)
+            let video = String(format: "strs%d%06d", round, index)
             let song = YouTubeSong(videoId: video, title: "Sincronizada \(index + 1)", artists: ["Ensamble"],
                                    album: nil, artwork: nil, duration: 180)
             return SyncChange(cursor: Int64(index + 1), kind: .favorite, entityId: "youtube:\(video)",
@@ -363,10 +381,16 @@ final class StressDriver {
         services.mixSettings.setTransitionMode(.crossfade)
         services.playback.setRepeatMode(.all)
         services.playback.play()
-        try await checkpoint("warm")
-        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        // Artwork, scenes and WebKit load during the first rounds.
+        let start = Date()
+        let end = start.addingTimeInterval(Double(minutes) * 60)
+        var warm = false
         var round = 0
         while Date() < end {
+            if !warm, Date().timeIntervalSince(start) >= Double(minutes) * 12 {
+                try await checkpoint("warm")
+                warm = true
+            }
             mac.navigation.expanded = true
             try await pause(5_000)
             mac.navigation.expanded = false
