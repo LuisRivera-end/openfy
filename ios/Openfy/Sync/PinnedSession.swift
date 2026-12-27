@@ -62,7 +62,7 @@ final class PinnedSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskD
 
         return lock.withLock {
             if let expectedPin {
-                if actualPin == expectedPin {
+                if LinkPairing.equal(Data(actualPin.utf8), Data(expectedPin.utf8)) {
                     _observedPin = actualPin
                     return true
                 }
@@ -72,7 +72,7 @@ final class PinnedSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskD
 
             // TOFU mode: trust the first valid pin and require subsequent handshakes to match it.
             if let firstPin = _observedPin {
-                if actualPin == firstPin {
+                if LinkPairing.equal(Data(actualPin.utf8), Data(firstPin.utf8)) {
                     return true
                 }
                 _mismatch = PinMismatch(expectedPin: firstPin, actualPin: actualPin)
@@ -156,6 +156,28 @@ final class PinnedSession: @unchecked Sendable {
             configuration.protocolClasses = protocolClasses
         }
         return configuration
+    }
+
+    /// Bound even a chunked or compressed response before handing it to a decoder.
+    func read(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse,
+              request.httpMethod == "HEAD" || response.expectedContentLength <= Int64(limit)
+        else { throw URLError(.dataLengthExceedsMaximum) }
+        var headerBytes = 0
+        for (key, value) in http.allHeaderFields {
+            headerBytes += String(describing: key).utf8.count + String(describing: value).utf8.count + 4
+            guard headerBytes <= LinkLimits.headers else { throw URLError(.dataLengthExceedsMaximum) }
+        }
+        var data = Data()
+        if request.httpMethod != "HEAD" {
+            for try await byte in bytes {
+                guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+                if data.count % 16384 == 0 { try Task.checkCancellation() }
+                data.append(byte)
+            }
+        }
+        return (data, http)
     }
 
     func invalidate() {

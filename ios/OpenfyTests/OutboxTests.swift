@@ -240,3 +240,81 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(syncedRevision, 4)
     }
 }
+
+extension OutboxTests {
+    @MainActor
+    func testIndependentFrozenBatchesAndScopedUnlink() async throws {
+        let (db, repo) = try makeFixture()
+        let pc = LinkTestTokens(), mac = LinkTestTokens()
+        let store = SQLiteSyncStore(database: db, library: repo, tokenFactory: { $0 == "pc" ? pc : mac })
+        for id in ["pc", "mac"] {
+            await store.saveLink(SyncLink(serviceId: id, kind: id == "mac" ? .mac : .pc, pin: "pin",
+                                          host: "192.168.1.2", port: 37421, name: id,
+                                          deviceId: UUID().uuidString, token: id))
+        }
+        try repo.toggleFavorite(sampleSong())
+        let windows = await store.pendingOperations(for: "pc", limit: 100)
+        let apple = await store.pendingOperations(for: "mac", limit: 100)
+        let first = try XCTUnwrap(windows.first)
+        let other = try XCTUnwrap(apple.first)
+        XCTAssertEqual(first.entityId, other.entityId)
+        XCTAssertNotEqual(first.operationId, other.operationId)
+        await store.acknowledge([.init(operationId: other.operationId, entityId: other.entityId, revision: 1)],
+                                sent: apple, for: "mac")
+        let drained = await store.pendingOperations(for: "mac", limit: 100)
+        XCTAssertTrue(drained.isEmpty)
+        await store.removeLink("mac")
+        let retry = await store.pendingOperations(for: "pc", limit: 100)
+        XCTAssertEqual(retry, windows)
+        XCTAssertEqual(try pc.load(), "pc")
+        XCTAssertNil(try mac.load())
+    }
+
+    @MainActor
+    func testRepeatedExchangeIsForwardedOnlyToTheOtherPeer() async throws {
+        let (db, repo) = try makeFixture()
+        let pc = LinkTestTokens(), mac = LinkTestTokens()
+        let store = SQLiteSyncStore(database: db, library: repo, tokenFactory: { $0 == "pc" ? pc : mac })
+        for id in ["pc", "mac"] {
+            await store.saveLink(SyncLink(serviceId: id, kind: id == "mac" ? .mac : .pc, pin: "pin",
+                                          host: "10.0.0.2", port: 37421, name: id, deviceId: UUID().uuidString, token: id))
+        }
+        let song = sampleSong()
+        let change = SyncChange(cursor: 1, kind: .favorite, entityId: SongRecord.youtubeId(song.videoId),
+                                revision: 1, deleted: false, payload: .favorite(.init(song: song, favorite: true)),
+                                stamp: .init(clock: ["mac": 1], editedAt: 1, by: "mac"))
+        await store.apply([change], from: "mac")
+        await store.apply([change], from: "mac")
+        let echo = await store.pendingOperations(for: "mac", limit: 100)
+        let forward = await store.pendingOperations(for: "pc", limit: 100)
+        XCTAssertTrue(echo.isEmpty)
+        XCTAssertEqual(forward.map(\.entityId), [change.entityId])
+        XCTAssertEqual(forward.first?.stamp, change.stamp)
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testInitialCopySkipsOldPlaylistsButIncludesSubsequentChanges() async throws {
+        let (db, repo) = try makeFixture()
+        let tokens = LinkTestTokens()
+        let store = SQLiteSyncStore(database: db, library: repo, tokenFactory: { _ in tokens })
+        let mac = SyncLink(serviceId: "mac", kind: .mac, pin: "pin", host: "192.168.1.1", port: 37421,
+                           name: "Mac", deviceId: UUID().uuidString, token: "mac", syncLibrary: false)
+        await store.saveLink(mac)
+        try repo.toggleFavorite(sampleSong())
+        _ = try repo.createPlaylist(name: "Old")
+        _ = try repo.createPlaylist(name: "Private", localOnly: true)
+        try await PhoneImport.select([.favorites], link: mac, database: db)
+        let first = await store.pendingOperations(for: "mac", limit: 100)
+        XCTAssertEqual(first.map(\.kind), [.favorite])
+        let op = try XCTUnwrap(first.first)
+        await store.acknowledge([.init(operationId: op.operationId, entityId: op.entityId, revision: 1)],
+                                sent: first, for: "mac")
+        _ = try repo.createPlaylist(name: "New")
+        let after = await store.pendingOperations(for: "mac", limit: 100)
+        XCTAssertEqual(after.map(\.kind), [.playlist])
+        let saved = await store.link("mac")
+        XCTAssertEqual(saved?.syncTelemetry, false)
+    }
+    #endif
+}

@@ -232,7 +232,11 @@ actor SyncClient {
     private let store: SyncStore
     private let deviceName: String
     private let sessionFactory: SessionFactory
-    private var linkGeneration: UInt64 = 0
+    private var flights: [String: Task<SyncResult, Error>] = [:]
+    private var replacing = Set<String>()
+    private var localServiceId: String?
+
+    func excludeLocalService(_ id: String) { localServiceId = id.lowercased() }
 
     init(store: SyncStore, deviceName: String) {
         self.init(store: store, deviceName: deviceName, sessionFactory: nil)
@@ -251,17 +255,29 @@ actor SyncClient {
         }
     }
 
+    /// Validate the same JSON object passed to the legacy parser, including duplicate keys.
+    nonisolated static func validatedPayload(_ text: String) -> PairingPayload? {
+        guard text.utf8.count <= LinkLimits.headers,
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let version = object["v"] as? NSNumber, version.doubleValue == 1,
+              let port = object["port"] as? NSNumber, (1.0...65535.0).contains(port.doubleValue),
+              let canonical = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return PairingPayload.parse(String(decoding: canonical, as: UTF8.self))
+    }
+
     /// Pairs from raw scanned QR JSON text.
     func pair(qrText: String) async throws -> SyncLink {
-        guard let payload = PairingPayload.parse(qrText) else {
+        guard let payload = Self.validatedPayload(qrText) else {
             throw SyncClientError.qrInvalid
         }
         return try await pair(payload: payload)
     }
 
     /// Pairs via parsed QR payload: pin is known beforehand, tries every advertised IPv4 address.
-    func pair(payload: PairingPayload) async throws -> SyncLink {
-        guard LanSyncValidation.isValidSpkiPin(payload.pin),
+    func pair(payload: PairingPayload, kind: SyncPeerKind = .pc) async throws -> SyncLink {
+        guard payload.v == SyncProtocol.version, LanSyncValidation.isValidUuid(payload.id),
+              PairingCode.isValid(payload.code), LanSyncValidation.isValidSpkiPin(payload.pin),
+              kind != .mac || payload.ips.allSatisfy(DiscoveredPC.privateIPv4),
               LanSyncValidation.isValidPort(payload.port),
               !payload.ips.isEmpty
         else {
@@ -284,6 +300,7 @@ actor SyncClient {
         var pairResponse: SyncPairResponse?
 
         for ip in payload.ips {
+            try Task.checkCancellation()
             guard LanSyncValidation.isValidIPv4(ip) else { continue }
             pinned.delegate.resetVerificationState()
             do {
@@ -333,7 +350,8 @@ actor SyncClient {
             pcName = payload.name
         }
 
-        return await completePairing(
+        return try await completePairing(
+            kind: kind, response: response, expected: payload.id,
             deviceId: deviceId,
             serviceId: serviceId,
             pin: payload.pin,
@@ -355,9 +373,11 @@ actor SyncClient {
         port: Int,
         code: String,
         expectedServiceId: String?,
-        expectedName: String?
+        expectedName: String?,
+        kind: SyncPeerKind = .pc
     ) async throws -> SyncLink {
-        guard LanSyncValidation.isValidIPv4(host), LanSyncValidation.isValidPort(port) else {
+        guard LanSyncValidation.isValidIPv4(host), LanSyncValidation.isValidPort(port),
+              kind != .mac || DiscoveredPC.privateIPv4(host) else {
             throw SyncClientError.unreachable
         }
         let normalizedCode = PairingCode.normalize(code)
@@ -406,7 +426,8 @@ actor SyncClient {
             pcName = expectedName ?? ""
         }
 
-        return await completePairing(
+        return try await completePairing(
+            kind: kind, response: response, expected: expectedServiceId,
             deviceId: deviceId,
             serviceId: serviceId,
             pin: observedPin,
@@ -427,9 +448,9 @@ actor SyncClient {
 
     /// Updates the linked PC's IP/port from Bonjour discovery only if the new endpoint presents the saved pin.
     func updateEndpointIfPinned(_ discovered: DiscoveredPC) async -> Bool {
-        let generation = linkGeneration
-        guard let current = await store.link(),
-              isActiveGeneration(generation),
+        guard let current = await store.links().first(where: { $0.serviceId.lowercased() == discovered.serviceId.lowercased() }),
+              current.kind == discovered.kind, !Task.isCancelled,
+              current.kind != .mac || DiscoveredPC.privateIPv4(discovered.host),
               !current.serviceId.isEmpty,
               current.serviceId.caseInsensitiveCompare(discovered.serviceId) == .orderedSame
         else {
@@ -440,7 +461,7 @@ actor SyncClient {
         let nameChanged = !discovered.name.isEmpty && current.name != discovered.name
 
         var acceptEndpoint = false
-        if endpointChanged {
+        if endpointChanged || nameChanged {
             guard LanSyncValidation.isValidIPv4(discovered.host),
                   LanSyncValidation.isValidPort(discovered.port),
                   LanSyncValidation.isValidSpkiPin(current.pin)
@@ -454,28 +475,51 @@ actor SyncClient {
             )
         }
 
-        guard isActiveGeneration(generation), acceptEndpoint || nameChanged else {
+        guard !Task.isCancelled, acceptEndpoint else {
             return false
         }
         let updated = await store.updateLinkEndpoint(
             expectedDeviceId: current.deviceId,
             host: acceptEndpoint ? discovered.host : nil,
             port: acceptEndpoint ? discovered.port : nil,
-            name: nameChanged ? discovered.name : nil
+            name: nameChanged ? discovered.name : nil, for: current.serviceId
         )
         return updated != nil
     }
 
     /// Loops `POST /api/sync/v1/exchange` while `hasMore` (or pending batches remain).
     func syncNow() async throws -> SyncResult {
-        let generation = linkGeneration
-        guard var link = await store.link() else {
-            throw SyncClientError.notLinked
+        guard let current = await store.link() else { throw SyncClientError.notLinked }
+        return try await syncNow(for: current.serviceId)
+    }
+
+    func syncNow(for service: String) async throws -> SyncResult {
+        try Task.checkCancellation()
+        guard !replacing.contains(service) else { throw SyncClientError.notLinked }
+        if let flight = flights[service] { return try await flight.value }
+        let flight = Task { [self] () throws -> SyncResult in
+            defer { self.flights[service] = nil }
+            return try await self.exchange(service)
         }
-        guard isActiveGeneration(generation) else {
-            throw CancellationError()
-        }
-        guard LanSyncValidation.isValidIPv4(link.host),
+        flights[service] = flight
+        return try await flight.value
+    }
+
+    func stopExchanges() async {
+        let tasks = Array(flights.values)
+        for task in tasks { task.cancel() }
+        for task in tasks { _ = await task.result }
+    }
+
+    func cancelExchange(for service: String) async {
+        let flight = flights[service]
+        flight?.cancel()
+        _ = await flight?.result
+    }
+
+    private func exchange(_ service: String) async throws -> SyncResult {
+        guard var link = await store.link(service) else { throw SyncClientError.notLinked }
+        guard LanSyncValidation.isValidIPv4(link.host), link.kind != .mac || DiscoveredPC.privateIPv4(link.host),
               LanSyncValidation.isValidPort(link.port),
               LanSyncValidation.isValidSpkiPin(link.pin)
         else {
@@ -495,29 +539,30 @@ actor SyncClient {
 
         repeat {
             try Task.checkCancellation()
-            guard linkGeneration == generation else { break }
+            guard !replacing.contains(service) else { throw CancellationError() }
+            guard rounds < 4096 else { throw SyncClientError.conflict }
             rounds += 1
 
             let currentPrefs = link.preferences
             if !currentPrefs.syncLibrary {
-                guard isActiveGeneration(generation) else { break }
-                await store.clearPendingOperations()
+                guard !Task.isCancelled else { break }
+                await store.clearPendingOperations(for: service)
             }
 
             let pendingOps = currentPrefs.syncLibrary
-                ? await store.pendingOperations(limit: SyncProtocol.maxOperationsPerExchange)
+                ? await store.pendingOperations(for: service, limit: SyncProtocol.maxOperationsPerExchange)
                 : []
-            let storeTelemetryOn = await store.telemetryEnabled()
+            let storeTelemetryOn = await store.telemetryEnabled(for: service)
             let sendTelemetry = currentPrefs.syncTelemetry && storeTelemetryOn
             let pendingSessions: [ListeningSessionWire] = sendTelemetry
-                ? Array((await store.pendingSessions(limit: SyncProtocol.maxSessionsPerExchange)).prefix(SyncProtocol.maxSessionsPerExchange))
+                ? Array((await store.pendingSessions(limit: SyncProtocol.maxSessionsPerExchange, for: service)).prefix(SyncProtocol.maxSessionsPerExchange))
                 : []
-            let listeningDeviceId = await store.listeningDeviceId()
-            let savedAlbums = currentPrefs.syncLibrary ? await store.pendingSavedAlbums(limit: SavedAlbums.batch) : nil
-            let savedAlbumsCursor = currentPrefs.syncLibrary ? await store.savedAlbumsCursor() : nil
+            let listeningDeviceId = await store.listeningDeviceId(for: service)
+            let savedAlbums = currentPrefs.syncLibrary ? await store.pendingSavedAlbums(limit: SavedAlbums.batch, for: service) : nil
+            let savedAlbumsCursor = currentPrefs.syncLibrary ? await store.savedAlbumsCursor(for: service) : nil
 
             try Task.checkCancellation()
-            guard linkGeneration == generation else { break }
+            guard !replacing.contains(service) else { throw CancellationError() }
 
             let request = SyncExchangeRequest(
                 deviceId: link.deviceId,
@@ -542,11 +587,28 @@ actor SyncClient {
             )
 
             try Task.checkCancellation()
-            guard linkGeneration == generation else { break }
+            guard !replacing.contains(service) else { throw CancellationError() }
 
+            guard SyncValidation.timestamp.contains(response.preferences?.preferencesUpdatedAt ?? 0),
+                  SyncValidation.timestamp.contains(response.preferences?.telemetryConfirmedAt ?? 0),
+                  SyncValidation.safe.contains(response.cursor), SyncValidation.safe.contains(response.telemetry?.cursor ?? 0),
+                  SyncValidation.safe.contains(response.savedAlbums?.cursor ?? 0),
+                  !response.hasMore || response.cursor > request.cursor,
+                  response.telemetry?.hasMore != true || (response.telemetry?.cursor ?? 0) > request.telemetryCursor,
+                  response.savedAlbums?.hasMore != true || (response.savedAlbums?.cursor ?? 0) > (savedAlbumsCursor ?? 0)
+            else { throw SyncClientError.conflict }
+            guard response.acknowledgements.count <= pendingOps.count,
+                  response.changes.allSatisfy({ SyncValidation.safe.contains($0.cursor) && SyncValidation.safe.contains($0.revision) }),
+                  response.acknowledgements.allSatisfy({ ack in
+                guard SyncValidation.safe.contains(ack.revision) else { return false }
+                return pendingOps.contains { $0.operationId == ack.operationId && $0.entityId == ack.entityId }
+            }), (response.telemetry?.accepted.count ?? 0) <= pendingSessions.count,
+                response.telemetry?.accepted.allSatisfy({ ack in
+                pendingSessions.contains { $0.id == ack.id && ack.sequence >= $0.sequence }
+            }) != false else { throw SyncClientError.conflict }
             // Guard against the link being removed or replaced while the request was in flight.
-            guard let latestLink = await store.link(),
-                  isActiveGeneration(generation),
+            guard let latestLink = await store.link(service),
+                  !Task.isCancelled,
                   latestLink.deviceId == linkDeviceId
             else {
                 break
@@ -564,12 +626,12 @@ actor SyncClient {
             var nextTelemetryCursor = link.telemetryCursor
             var telemetryActivatedNow = false
             if prevPrefs.syncTelemetry && !mergedPrefs.syncTelemetry {
-                guard isActiveGeneration(generation) else { break }
-                await store.purgeRemoteSessions()
+                guard !Task.isCancelled else { break }
+                await store.purgeRemoteSessions(for: service)
                 nextTelemetryCursor = 0
             } else if !prevPrefs.syncTelemetry && mergedPrefs.syncTelemetry {
-                guard isActiveGeneration(generation) else { break }
-                await store.resetSentSessions()
+                guard !Task.isCancelled else { break }
+                await store.resetSentSessions(for: service)
                 nextTelemetryCursor = 0
                 telemetryActivatedNow = true
             }
@@ -578,26 +640,26 @@ actor SyncClient {
             var nextCursor = link.cursor
             var moreSavedAlbums = false
             if !mergedPrefs.syncLibrary {
-                guard isActiveGeneration(generation) else { break }
-                await store.clearPendingOperations()
+                guard !Task.isCancelled else { break }
+                await store.clearPendingOperations(for: service)
             } else if libraryReenabled {
-                guard isActiveGeneration(generation) else { break }
-                await store.resetAndSeedLibrary()
+                guard !Task.isCancelled else { break }
+                await store.resetAndSeedLibrary(for: service)
                 nextCursor = 0
             } else {
                 if !response.acknowledgements.isEmpty {
-                    guard isActiveGeneration(generation) else { break }
-                    await store.acknowledge(response.acknowledgements, sentOperations: pendingOps)
+                    guard !Task.isCancelled else { break }
+                    await store.acknowledge(response.acknowledgements, sent: pendingOps, for: service)
                     totalAckedOps += response.acknowledgements.count
                 }
                 if !response.changes.isEmpty {
-                    guard isActiveGeneration(generation) else { break }
-                    await store.apply(response.changes)
+                    guard !Task.isCancelled else { break }
+                    await store.apply(response.changes, from: service)
                     totalAppliedChanges += response.changes.count
                 }
                 if let exchange = response.savedAlbums {
-                    guard isActiveGeneration(generation) else { break }
-                    moreSavedAlbums = await store.applySavedAlbums(exchange)
+                    guard !Task.isCancelled else { break }
+                    moreSavedAlbums = await store.applySavedAlbums(exchange, for: service)
                 }
                 nextCursor = response.cursor
             }
@@ -605,28 +667,26 @@ actor SyncClient {
             var acceptedSessionCount = 0
             if mergedPrefs.syncTelemetry, let telemetry = response.telemetry {
                 if !telemetry.accepted.isEmpty {
-                    guard isActiveGeneration(generation) else { break }
-                    await store.acknowledgeSessions(telemetry.accepted)
+                    guard !Task.isCancelled else { break }
+                    await store.acknowledgeSessions(telemetry.accepted, for: service)
                     acceptedSessionCount = telemetry.accepted.count
                     totalAckedSessions += acceptedSessionCount
                 }
                 if !telemetry.sessions.isEmpty {
-                    guard isActiveGeneration(generation) else { break }
-                    await store.applyRemoteSessions(telemetry.sessions)
+                    guard !Task.isCancelled else { break }
+                    await store.applyRemoteSessions(telemetry.sessions, for: service)
                     totalAppliedRemoteSessions += telemetry.sessions.count
                 }
                 nextTelemetryCursor = telemetry.cursor
             }
 
-            guard isActiveGeneration(generation) else { break }
+            guard !Task.isCancelled else { break }
             guard let committedLink = await store.commitExchangeLink(
                 expectedDeviceId: linkDeviceId,
                 cursor: nextCursor,
                 telemetryCursor: nextTelemetryCursor,
-                incomingPreferences: response.preferences
-            ) else {
-                break
-            }
+                incomingPreferences: response.preferences, for: service
+            ) else { throw SyncClientError.conflict }
             link = committedLink
 
             let committedPrefs = committedLink.preferences
@@ -634,16 +694,16 @@ actor SyncClient {
             let telHasMore = committedPrefs.syncTelemetry && (response.telemetry?.hasMore == true)
             let moreLibPending: Bool
             if committedPrefs.syncLibrary && !response.acknowledgements.isEmpty {
-                moreLibPending = !(await store.pendingOperations(limit: 1)).isEmpty
+                moreLibPending = !(await store.pendingOperations(for: service, limit: SyncProtocol.maxOperationsPerExchange)).isEmpty
             } else {
                 moreLibPending = false
             }
             let moreTelPending: Bool
-            let telemetryOn = await store.telemetryEnabled()
+            let telemetryOn = await store.telemetryEnabled(for: service)
             if committedPrefs.syncTelemetry && telemetryOn {
                 let drainedFullBatch = pendingSessions.count >= SyncProtocol.maxSessionsPerExchange && acceptedSessionCount > 0
                 if telemetryActivatedNow || drainedFullBatch {
-                    moreTelPending = !(await store.pendingSessions(limit: 1)).isEmpty
+                    moreTelPending = !(await store.pendingSessions(limit: 1, for: service)).isEmpty
                 } else {
                     moreTelPending = false
                 }
@@ -665,34 +725,44 @@ actor SyncClient {
     }
 
     func unlink() async {
-        linkGeneration &+= 1
-        await store.saveLink(nil)
-        await store.purgeRemoteSessions()
+        if let link = await store.link() { await unlink(link.serviceId) }
     }
 
-    // MARK: - Helpers
+    func unlink(_ service: String) async {
+        guard replacing.insert(service).inserted else { return }
+        defer { replacing.remove(service) }
+        await cancelExchange(for: service)
+        if !(store is any LinkedSyncStore) { await store.purgeRemoteSessions(for: service) }
+        await store.removeLink(service)
+    }
 
-    private func isActiveGeneration(_ generation: UInt64) -> Bool {
-        !Task.isCancelled && linkGeneration == generation
+    func saveMac(_ response: SyncPairResponse, deviceId: String, service: DiscoveredPC, pin: String) async throws -> SyncLink {
+        try await completePairing(kind: .mac, response: response, expected: service.serviceId,
+            deviceId: deviceId, serviceId: service.serviceId, pin: pin, host: service.host,
+            port: service.port, name: response.name ?? service.name, token: response.token)
     }
 
     private func completePairing(
-        deviceId: String,
-        serviceId: String,
-        pin: String,
-        host: String,
-        port: Int,
-        name: String,
-        token: String
-    ) async -> SyncLink {
-        linkGeneration &+= 1
-        let generation = linkGeneration
-        await store.purgeRemoteSessions()
-        await store.resetSentSessions()
-        await store.resetAndSeedLibrary()
-
+        kind: SyncPeerKind, response: SyncPairResponse, expected: String?,
+        deviceId: String, serviceId: String, pin: String, host: String, port: Int, name: String, token: String
+    ) async throws -> SyncLink {
+        try Task.checkCancellation()
+        guard response.protocolVersion == 1, response.deviceId == deviceId, name.utf16.count <= 100,
+              kind != .mac || (DiscoveredPC.privateIPv4(host) && LanSyncValidation.isValidUuid(serviceId)),
+              token.utf8.count == 43, token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
+              response.serviceId.map({ $0.lowercased() == serviceId.lowercased() }) ?? true,
+              expected.map({ $0.lowercased() == serviceId.lowercased() }) ?? true,
+              serviceId.lowercased() != localServiceId, LanSyncValidation.isValidSpkiPin(pin)
+        else { throw SyncClientError.qrInvalid }
+        #if os(macOS)
+        guard kind == .pc else { throw SyncClientError.qrInvalid }
+        #endif
+        guard replacing.insert(serviceId).inserted else { throw SyncClientError.conflict }
+        defer { replacing.remove(serviceId) }
+        await cancelExchange(for: serviceId)
+        try Task.checkCancellation()
         let link = SyncLink(
-            serviceId: serviceId,
+            serviceId: serviceId, kind: kind,
             pin: pin,
             host: host,
             port: port,
@@ -701,14 +771,13 @@ actor SyncClient {
             token: token,
             cursor: 0,
             telemetryCursor: 0,
-            syncLibrary: true,
+            syncLibrary: kind != .mac,
             syncTelemetry: false,
             telemetryConfirmedAt: 0,
-            preferencesUpdatedAt: 0
+            preferencesUpdatedAt: kind == .mac ? Int64(Date().timeIntervalSince1970 * 1000) : 0
         )
-        if linkGeneration == generation {
-            await store.saveLink(link)
-        }
+        await store.saveLink(link)
+        guard await store.link(serviceId) == link else { throw SyncClientError.unreachable }
         return link
     }
 
@@ -719,8 +788,8 @@ actor SyncClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         do {
-            _ = try await pinned.session.data(for: request)
-            return !pinned.delegate.didDetectPinMismatch
+            _ = try await pinned.read(request, limit: LinkLimits.headers)
+            return pinned.delegate.observedPin == pin && !pinned.delegate.didDetectPinMismatch
         } catch {
             return false
         }
@@ -738,6 +807,8 @@ actor SyncClient {
             throw SyncClientError.unreachable
         }
         let encodedBody = try JSONEncoder().encode(body)
+        let limit = path == SyncProtocol.pairPath ? LinkLimits.headers : LinkLimits.body
+        guard encodedBody.count <= limit else { throw SyncClientError.serverError(statusCode: 413, message: nil) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = encodedBody
@@ -751,7 +822,7 @@ actor SyncClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await pinned.session.data(for: request)
+            (data, response) = try await pinned.read(request, limit: limit)
         } catch is CancellationError {
             throw CancellationError()
         } catch {

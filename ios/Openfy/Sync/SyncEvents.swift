@@ -70,21 +70,19 @@ final class SyncEvents: Sendable {
 
     /// Opens a persistent SSE stream for the linked PC. Stops on cancellation, HTTP 401, or pin mismatch.
     func stream(host: String, port: Int, pin: String, token: String) -> AsyncStream<SyncEvent> {
-        AsyncStream { continuation in
-            let task = Task {
-                await self.runLoop(
-                    host: host,
-                    port: port,
-                    pin: pin,
-                    token: token,
-                    continuation: continuation
-                )
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
+        subscription(host: host, port: port, pin: pin, token: token).stream
+    }
+
+    /// The coordinator can explicitly stop the producer even if the consumer exits between two events.
+    func subscription(host: String, port: Int, pin: String, token: String)
+        -> (stream: AsyncStream<SyncEvent>, producer: Task<Void, Never>) {
+        let (stream, continuation) = AsyncStream<SyncEvent>.makeStream(bufferingPolicy: .bufferingNewest(8))
+        let task = Task {
+            defer { continuation.finish() }
+            await self.runLoop(host: host, port: port, pin: pin, token: token, continuation: continuation)
         }
+        continuation.onTermination = { _ in task.cancel() }
+        return (stream, task)
     }
 
     private func runLoop(
@@ -137,7 +135,10 @@ final class SyncEvents: Sendable {
                     var lineBuffer: [UInt8] = []
                     lineBuffer.reserveCapacity(256)
 
+                    var frameBytes = 0
                     for try await byte in bytes {
+                        frameBytes += 1
+                        guard frameBytes <= LinkLimits.headers else { throw URLError(.dataLengthExceedsMaximum) }
                         if Task.isCancelled { break }
                         if byte == 0x0A { // '\n'
                             if lineBuffer.last == 0x0D { // strip '\r'
@@ -146,6 +147,7 @@ final class SyncEvents: Sendable {
                             let line = String(decoding: lineBuffer, as: UTF8.self)
                             lineBuffer.removeAll(keepingCapacity: true)
 
+                            if line.isEmpty { frameBytes = 0 }
                             if let frame = parser.feed(line: line) {
                                 let parsed = Self.parseSyncAvailable(eventName: frame.eventName, data: frame.data)
                                 if parsed.isSyncAvailable {
