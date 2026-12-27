@@ -1,0 +1,30 @@
+import { build } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const outDir = path.resolve(root, process.argv[2] || 'output/social/client')
+const allowed = ['desktop/Openfy.Windows/Assets/Social', 'ios/build/social', 'android/app/build/generated/social-assets/social', 'output/social/client',
+  'desktop/Openfy.Windows/bin/Release/net10.0-windows10.0.26100.0/win-x64/Assets/Social']
+if (!allowed.some(dir => path.resolve(root, dir) === outDir)) throw Error('Unknown social output location')
+const origin = process.env.OPENFY_SOCIAL_ORIGIN || ''
+if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) throw Error('Expected HTTPS social origin')
+await build({
+  root: path.resolve(root, 'social/native'),
+  base: './', configFile: false, publicDir: false, envDir: false,
+  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin) },
+  plugins: [vue(), {
+    name: 'openfy-local-social',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) { return html.replace('type="module"', 'defer').replaceAll(' crossorigin', '') },
+    },
+  }],
+  build: { outDir, emptyOutDir: true, target: ['safari17','chrome74'], modulePreload: false, cssCodeSplit: false,
+    rolldownOptions: { output: { codeSplitting: false, format: 'iife', entryFileNames: 'social.js', assetFileNames: '[name][extname]' } } },
+})
+const licenses = await Promise.all(['vue/LICENSE','@lucide/vue/LICENSE','qrcode/license'].map(async name =>
+  readFile(path.join(root, 'node_modules', name), 'utf8')))
+await writeFile(path.join(outDir, 'NOTICE.txt'), licenses.join('\n\n'))

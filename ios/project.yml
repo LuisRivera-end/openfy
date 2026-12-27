@@ -53,6 +53,9 @@ targets:
       - path: build/scenes-player
         type: folder
         buildPhase: resources
+      - path: build/social
+        type: folder
+        buildPhase: resources
       - path: build/recap-player
         type: folder
         buildPhase: resources
@@ -116,7 +119,8 @@ targets:
         NSBonjourServices: [_openfy._tcp]
         NSPhotoLibraryAddUsageDescription: Openfy guarda las imágenes, los GIF y los vídeos de tu Recap en Fotos cuando tú lo eliges.
         NSMicrophoneUsageDescription: Openfy escucha hasta 12 segundos para reconocer música. Solo envía una huella a Shazam. El audio se descarta en el iPhone.
-        NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
+        NSCameraUsageDescription: Openfy usa la cámara para leer códigos QR al vincular tu PC o conectar con otra persona.
+        NSBluetoothAlwaysUsageDescription: Conectar cerca usa Bluetooth para encontrar a otras personas solo mientras ambos tengan abierta esta pantalla.
     scheme:
       testTargets: [OpenfyTests]
   OpenfyTests:

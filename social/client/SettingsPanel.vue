@@ -1,0 +1,312 @@
+<script setup lang="ts">
+import { onMounted, ref, computed, reactive, onBeforeUnmount } from 'vue'
+import { ArrowLeft, Check, LockKeyhole, ShieldCheck, Globe, Camera, Trash2, ChevronRight, LogOut, ShieldAlert, Eye, EyeOff, ArrowDownToLine } from '@lucide/vue'
+import type { DeviceItem, SocialController } from './controller'
+import type { SelfProfile, ListPolicy, VisibleProfile, Publication, MediaKind, Protection } from '../shared/policy'
+import { signals, hidden } from '../shared/policy'
+import { randomId, recoveryCode, validRecovery } from '../shared/vault'
+import { encodeFile, type Frames } from './media'
+import { errorMessage } from './host'
+import { emptyCatalog } from '../shared/catalog'
+import AudiencePicker from './AudiencePicker.vue'
+import Portrait from './Portrait.vue'
+const props = defineProps<{ client: SocialController, start: 'edit'|'privacy'|'account'|'backup' }>()
+const emit = defineEmits<{ back: [], open: [id: string], signout: [], saved: [] }>()
+const c = props.client, s = c.state
+const me = computed(() => s.me!)
+const draft = reactive<SelfProfile>(JSON.parse(JSON.stringify(me.value)))
+const page = ref<'edit'|'privacy'|'account'|'backup'|'review'|'delete'>(props.start)
+const titles = { edit: 'Editar perfil', privacy: 'Privacidad', account: 'Cuenta y dispositivos', backup: 'Biblioteca privada', review: 'Antes de abrir tu cuenta', delete: 'Eliminar cuenta' }
+const devices = ref<DeviceItem[]>([])
+const requests = ref<VisibleProfile[]>([])
+const rules = ref<Record<string, { version: number, rule: ListPolicy, name: string }>>({})
+const decisions = ref<Record<string, string>>({})
+const current = computed(() => devices.value.find(d => d.id === me.value?.device))
+const code = ref('')
+const generated = ref('')
+const saved = ref(false)
+const showKey = ref(false)
+const existingCode = computed(() => me.value?.mode === 'advanced' && me.value?.libraryRev > 0)
+const email = ref(''), password = ref(''), confirmation = ref('')
+const choice = ref<'keep'|'export'|'delete'>('keep')
+const requiresAuth = ref(false)
+const newMode = ref<Protection>()
+const picked = ref<MediaKind>('avatar')
+const selected = ref<File>()
+const avatarInput = ref<HTMLInputElement>(), bannerInput = ref<HTMLInputElement>()
+const crop = reactive({ x: 50, y: 50, zoom: 1 })
+const preview = ref<Frames>()
+const signalsLabels = { online: 'En línea', now: 'Escuchando ahora', last: 'Última canción · 24 h' }
+const effects = { still: 'Sin efecto', aurora: 'Aurora', drift: 'Desplazamiento', pulse: 'Pulso', waves: 'Órbitas' }
+let cancelled = false
+onMounted(() => {
+  if (page.value === 'account') void refreshDevices()
+  if (page.value === 'backup' && me.value.mode === 'advanced' && !existingCode.value) prepareCode()
+})
+onBeforeUnmount(() => { cancelled = true; password.value = ''; generated.value = ''; code.value = '' })
+async function refreshDevices() {
+  try { devices.value = await c.request<DeviceItem[]>('devices') } catch (e) { s.error = errorMessage(e) }
+}
+async function update(data: object) {
+  const next = await c.request<SelfProfile>('profile/update', { version: draft.version, ...data })
+  s.me = next
+  await c.refresh()
+  s.notice = 'Cambios guardados.'
+  emit('saved')
+}
+function edit() {
+  void c.run(() => update({ handle: draft.handle, name: draft.name, bio: draft.bio, mood: draft.mood }))
+}
+function privacy() {
+  void c.run(async () => {
+    if (draft.visibility === 'public' && me.value.visibility === 'private' && page.value !== 'review') {
+      requests.value = await c.request('people', { group: 'incoming' })
+      decisions.value = {}
+      const lists: typeof rules.value = {}
+      for (const item of me.value.lists || []) {
+        const p = await c.request<Publication>('playlist', { id: item.id })
+        if (p.rule) lists[p.id] = { version: p.version, name: p.name, rule: p.rule }
+      }
+      rules.value = lists
+      page.value = 'review'
+      return
+    }
+    await update({ visibility: draft.visibility, privacy: draft.privacy, search: draft.search, discover: draft.discover,
+      home: draft.home, reviewed: page.value === 'review', requests: decisions.value, lists: rules.value })
+  })
+}
+function pick(kind: MediaKind) {
+  picked.value = kind
+  if (c.host.pick) c.host.pick(kind)
+  else (kind === 'avatar' ? avatarInput.value : bannerInput.value)?.click()
+}
+function fileChanged(event: Event, kind: MediaKind) {
+  picked.value = kind
+  const input = event.target as HTMLInputElement
+  selected.value = input.files?.[0]
+  input.value = ''
+  Object.assign(crop, { x: 50, y: 50, zoom: 1 })
+  if (selected.value) makePreview()
+}
+function makePreview() {
+  void c.run(async () => {
+    if (!selected.value) return
+    preview.value = { ...await encodeFile(selected.value, picked.value, crop), id: randomId() }
+  })
+}
+function media(remove?: MediaKind) {
+  void c.run(async () => {
+    if (remove) await c.request('media/remove', { kind: remove })
+    else {
+      if (!preview.value) return
+      const result = await c.request<{pending: boolean}>('media/upload', { kind: picked.value, parts: preview.value.parts, fps: preview.value.fps, poster: (preview.value as Frames & { poster?: string }).poster })
+      s.notice = result.pending ? 'Archivo enviado a revisión. Mientras tanto se mantiene la versión anterior.' : 'Perfil actualizado.'
+    }
+    selected.value = undefined
+    preview.value = undefined
+    await c.refresh()
+    draft.version = me.value.version
+    draft.avatar = me.value.avatar
+    draft.banner = me.value.banner
+  })
+}
+function prepareCode() { generated.value = recoveryCode(); saved.value = false }
+async function identity(google: boolean) {
+  if (google) {
+    const popup = c.host.platform === 'Web' ? window.open('about:blank','_blank') : null
+    if (popup) popup.opener = null
+    try { return await c.transport.google(url => { if (popup) popup.location.replace(url); else c.host.external(url) }, () => cancelled) }
+    finally { popup?.close() }
+  }
+  return c.transport.email(s.config!, email.value, password.value, 'login')
+}
+function confirmAccess(google = false, link = false) {
+  void c.run(async () => {
+    const credentials = await identity(google)
+    password.value = ''
+    if (page.value === 'delete') {
+      if (choice.value !== 'delete') {
+        if (s.locked || s.sync) throw new Error('Desbloquea y sincroniza la copia antes de conservarla.')
+        if (choice.value === 'keep') await c.host.save(s.cloud)
+        else await c.host.exportFile(s.cloud)
+      }
+      await c.request('delete', { ...credentials, confirm: confirmation.value })
+      await c.forget()
+      emit('signout')
+      return
+    }
+    await c.request(link ? 'link' : 'reauth', credentials)
+    requiresAuth.value = false
+    s.notice = link ? 'Acceso vinculado.' : 'Identidad confirmada. Ya puedes aplicar el cambio.'
+  })
+}
+function setMode(mode: Protection) {
+  newMode.value = mode
+  if (mode === 'advanced') prepareCode()
+  else generated.value = ''
+}
+function sync() {
+  void c.run(async () => {
+    const key = generated.value || code.value
+    if (generated.value && !saved.value) throw new Error('Guarda tu código antes de continuar.')
+    if (s.locked && !validRecovery(key)) throw new Error('Escribe tu código completo.')
+    try { await c.synchronize({ force: true, mode: newMode.value, code: key || undefined }) }
+    catch (e) { if ((e as {code?: string}).code === 'reauth') requiresAuth.value = true; throw e }
+    await c.refresh()
+    generated.value = code.value = ''
+    newMode.value = undefined
+    showKey.value = false
+    if (!s.sync) s.notice = 'Biblioteca sincronizada.'
+  })
+}
+function manage(id: string, revoke: boolean) {
+  void c.run(async () => {
+    await c.request(revoke ? 'device/revoke' : 'device/activity', { id, enabled: !devices.value.find(x => x.id === id)?.enabled })
+    await refreshDevices()
+    await c.refresh()
+    await c.pulse(true)
+  })
+}
+function unblock(id: string) {
+  void c.run(async () => {
+    await c.request('relationship', { change: 'unblock', id }, randomId())
+    await c.refresh()
+    draft.version = me.value.version
+  })
+}
+function back() {
+  if (page.value === 'review') page.value = 'privacy'
+  else if (page.value === 'delete') page.value = 'account'
+  else emit('back')
+}
+</script>
+
+<template>
+  <div v-if="me" class="of-form">
+    <button class="of-link" @click="back"><ArrowLeft :size="17"/> Volver</button>
+    <h2>{{ titles[page] }}</h2>
+    <template v-if="page === 'edit'">
+      <div class="of-editor">
+        <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.banner" :mood="draft.mood" :preview="picked === 'banner' ? preview : undefined" banner />
+        <button class="of-icon of-edit-banner" aria-label="Cambiar banner" @click="pick('banner')"><Camera :size="18"/></button>
+        <button class="of-edit-avatar" aria-label="Cambiar foto de perfil" @click="pick('avatar')"><Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.avatar" :preview="picked === 'avatar' ? preview : undefined" /><Camera :size="18"/></button>
+      </div>
+      <input ref="avatarInput" hidden type="file" accept="image/*" @change="fileChanged($event, 'avatar')">
+      <input ref="bannerInput" hidden type="file" accept="image/*,video/*" @change="fileChanged($event, 'banner')">
+      <div class="of-actions">
+        <button class="of-chip" @click="pick('avatar')">Elegir foto</button>
+        <button class="of-chip" @click="pick('banner')">Elegir banner</button>
+        <button v-if="draft.avatar || me.pendingMedia.includes('avatar')" class="of-link" @click="media('avatar')">Quitar foto</button>
+        <button v-if="draft.banner || me.pendingMedia.includes('banner')" class="of-link" @click="media('banner')">Quitar banner</button>
+      </div>
+      <p class="of-hint">El banner admite fotos, GIF y vídeos. Se prepara un clip de hasta seis segundos sin audio. Tu original permanece en el dispositivo.</p>
+      <p v-if="me.pendingMedia.length" class="of-note">Hay contenido pendiente de revisión.</p>
+      <div v-if="selected" class="of-stack">
+        <label class="of-line">Acercamiento<input v-model.number="crop.zoom" type="range" min="1" max="3" step="0.05" @change="makePreview"></label>
+        <label class="of-line">Horizontal<input v-model.number="crop.x" type="range" min="0" max="100" @change="makePreview"></label>
+        <label class="of-line">Vertical<input v-model.number="crop.y" type="range" min="0" max="100" @change="makePreview"></label>
+        <div class="of-actions">
+          <button class="of-primary" :disabled="!preview || s.busy" @click="media()">Enviar a revisión</button>
+          <button class="of-link" @click="selected = undefined; preview = undefined">Cancelar</button>
+        </div>
+      </div>
+      <form class="of-stack" @submit.prevent="edit">
+        <label>Nombre visible<input v-model="draft.name" maxlength="48" required></label>
+        <label>Nombre de usuario<input v-model="draft.handle" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" required></label>
+        <label>Biografía<textarea v-model="draft.bio" maxlength="240" rows="3" placeholder="Lo que te mueve…"/></label>
+        <template v-if="draft.mood">
+          <label class="of-line">Color del perfil<input v-model="draft.mood.color" type="color"></label>
+          <label class="of-line">Efecto<select v-model="draft.mood.effect"><option v-for="(name, key) in effects" :key="key" :value="key">{{ name }}</option></select></label>
+          <label class="of-line">Velocidad<input v-model.number="draft.mood.speed" type="range" min="0.25" max="3" step=".25"></label>
+          <label class="of-line">Intensidad<input v-model.number="draft.mood.intensity" type="range" min="0" max="100"></label>
+        </template>
+        <button class="of-primary" :disabled="s.busy"><Check :size="18" /> Guardar perfil</button>
+      </form>
+    </template>
+    <template v-else-if="page === 'privacy' || page === 'review'">
+      <template v-if="page === 'privacy'">
+        <div class="of-choice">
+          <button :aria-pressed="draft.visibility === 'private'" @click="draft.visibility = 'private'"><LockKeyhole :size="16"/> Privada</button>
+          <button :aria-pressed="draft.visibility === 'public'" @click="draft.visibility = 'public'"><Globe :size="16"/> Pública</button>
+        </div>
+        <p class="of-hint">{{ draft.visibility === 'private' ? 'Solo tus seguidores aprobados verán música. Conservas a tus seguidores actuales.' : 'Tu perfil se podrá visitar sin iniciar sesión. Un bloqueo no identifica a quien vuelve como invitado.' }}</p>
+        <label class="of-line">Aparecer en búsquedas<select v-model="draft.search"><option value="name">Nombre y @usuario</option><option value="exact">Solo @usuario exacto</option><option value="hidden">Oculto</option></select></label>
+        <label class="of-toggle"><input v-model="draft.discover" type="checkbox"> Permitir «Conectar cerca» al abrirlo</label>
+        <label class="of-toggle"><input v-model="draft.home" type="checkbox"> Mostrar a mis amigos en Inicio</label>
+      </template>
+      <p v-else class="of-note">Comprueba qué quedará visible. Elige qué hacer con cada solicitud antes de confirmar.</p>
+      <h3>Quién puede ver tu música</h3>
+      <AudiencePicker v-for="signal in signals" :key="signal" v-model="draft.privacy[signal]" :client="c" :label="signalsLabels[signal]"/>
+      <p class="of-hint">La sesión privada oculta las tres señales en todos tus dispositivos y en Discord. El historial permanece en tu equipo.</p>
+      <template v-if="page === 'review'">
+        <h3>Listas compartidas</h3>
+        <p v-if="!Object.keys(rules).length">No hay listas compartidas.</p>
+        <div v-for="item in rules" :key="item.name">
+          <AudiencePicker v-model="item.rule" :client="c" :label="item.name" playlist />
+          <label class="of-toggle"><input v-model="item.rule.listed" type="checkbox"> Mostrar en el perfil</label>
+          <label class="of-line">Quién puede copiar<select v-model="item.rule.copy"><option value="readers">Todos con acceso</option><option value="members">Con cuenta y acceso</option><option value="none">Nadie</option></select></label>
+        </div>
+        <h3>Solicitudes pendientes</h3>
+        <p v-if="!requests.length">No hay solicitudes pendientes.</p>
+        <label v-for="p in requests" :key="p.id" class="of-line">
+          <span>@{{ p.handle }} {{ p.rel.follower ? '· Tendrás una nueva amistad si aceptas' : '' }}</span>
+          <select v-model="decisions[p.id]"><option disabled :value="undefined">Decidir</option><option value="accept">Aceptar</option><option value="reject">Descartar</option><option value="block">Bloquear</option></select>
+        </label>
+      </template>
+      <button class="of-primary" :disabled="s.busy" @click="privacy">{{ page === 'review' ? 'Confirmar cuenta pública' : draft.visibility === 'public' && me.visibility === 'private' ? 'Revisar antes de abrir' : 'Guardar privacidad' }}</button>
+      <template v-if="page === 'privacy' && me.blocked.length">
+        <h3>Personas bloqueadas</h3>
+        <div v-for="person in me.blocked" :key="person.id" class="of-line">@{{ person.handle }}<button class="of-chip" @click="unblock(person.id)">Desbloquear</button></div>
+      </template>
+    </template>
+    <template v-else-if="page === 'backup'">
+      <p>Sincroniza los favoritos, álbumes y listas del catálogo. El audio, los archivos importados y el historial permanecen en el dispositivo.</p>
+      <div class="of-note"><ShieldCheck :size="20"/> {{ me.mode === 'advanced' ? 'Cifrado de extremo a extremo' : 'Recuperación automática' }} · {{ s.locked ? 'Bloqueada' : 'Versión ' + me.libraryRev }}</div>
+      <template v-if="s.locked && existingCode">
+        <label>Código de recuperación<input v-model.trim="code" type="password" autocomplete="off" placeholder="Código de otro dispositivo"></label>
+        <p class="of-hint">En otro equipo autorizado, abre Biblioteca privada y pulsa «Mostrar código». Recuperar la contraseña no abre esta copia.</p>
+      </template>
+      <template v-if="generated">
+        <p>Guarda este código fuera de Openfy. Si pierdes todos los equipos autorizados y el código, la copia privada quedará inaccesible.</p>
+        <code class="of-code">{{ generated }}</code>
+        <label class="of-toggle"><input v-model="saved" type="checkbox"> Guardé el código en un lugar seguro</label>
+      </template>
+      <template v-else-if="!s.locked && !newMode">
+        <p>{{ s.cloud.favorites.length }} favoritos · {{ s.cloud.savedAlbums.length }} álbumes · {{ s.cloud.playlists.length }} listas privadas</p>
+        <button v-if="me.mode === 'advanced'" class="of-link" @click="showKey = !showKey"><EyeOff v-if="showKey" :size="17"/><Eye v-else :size="17"/> {{ showKey ? 'Ocultar código' : 'Mostrar código' }}</button>
+        <code v-if="showKey" class="of-code">{{ c.backup.code }}</code>
+        <button class="of-line" @click="setMode(me.mode === 'advanced' ? 'automatic' : 'advanced')">{{ me.mode === 'advanced' ? 'Volver a recuperación automática' : 'Activar cifrado de extremo a extremo' }} <ChevronRight :size="18"/></button>
+        <button class="of-link" @click="c.run(() => c.host.exportFile(s.cloud))"><ArrowDownToLine :size="17" /> Exportar copia sin cifrar</button>
+      </template>
+      <p v-if="newMode === 'automatic'" class="of-note">Al confirmar, el servicio podrá procesar los metadatos de tu biblioteca privada. Solo tú podrás abrirla en Openfy.</p>
+      <p v-if="newMode === 'advanced'" class="of-hint">La copia nueva se verificará antes de sustituir la anterior. El proveedor puede conservar respaldos históricos durante siete días.</p>
+      <p v-if="s.sync" role="status" class="of-hint">{{ s.sync }}</p>
+      <div class="of-actions">
+        <button class="of-primary" :disabled="s.busy || !!generated && !saved" @click="sync">{{ newMode || generated ? 'Confirmar protección' : s.locked ? 'Desbloquear' : 'Sincronizar ahora' }}</button>
+        <button v-if="newMode" class="of-link" @click="generated = ''; newMode = undefined">Cancelar</button>
+      </div>
+    </template>
+    <template v-else-if="page === 'account'">
+      <h3>Compartir actividad desde</h3>
+      <div v-for="d in devices" :key="d.id" class="of-line">
+        <label class="of-toggle"><input type="checkbox" :checked="d.enabled" @change="manage(d.id, false)">{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</label>
+        <button v-if="d.id !== me.device" class="of-link" @click="manage(d.id, true)">Desvincular</button>
+      </div>
+      <button v-if="s.config?.google" class="of-line" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
+      <button class="of-line" @click="c.run(async () => { await c.logout(); emit('signout') })">Cerrar sesión <LogOut :size="18"/></button>
+      <button class="of-line of-danger" @click="page = 'delete'">Eliminar cuenta <Trash2 :size="18"/></button>
+    </template>
+    <template v-else-if="page === 'delete'">
+      <p class="of-note"><ShieldAlert :size="20"/> Se eliminarán el perfil, el respaldo, tus relaciones y tus publicaciones. Los archivos musicales originales y las copias ya autorizadas de otras personas no se borrarán.</p>
+      <label>En este dispositivo<select v-model="choice"><option value="keep">Conservar una copia como invitado</option><option value="export">Exportar antes de borrar</option><option value="delete">Eliminar sin conservar el respaldo</option></select></label>
+      <label>Escribe {{ me.handle }} para confirmar<input v-model="confirmation" autocomplete="off"></label>
+    </template>
+    <form v-if="requiresAuth || page === 'delete'" class="of-stack" @submit.prevent="confirmAccess()">
+      <h3>Confirma tu identidad</h3>
+      <label>Correo<input v-model.trim="email" type="email" required autocomplete="email"></label>
+      <label>Contraseña<input v-model="password" type="password" required autocomplete="current-password"></label>
+      <button :class="page === 'delete' ? 'of-danger of-outline' : 'of-primary'" :disabled="s.busy || page === 'delete' && confirmation !== me.handle">{{ page === 'delete' ? 'Eliminar definitivamente' : 'Verificar' }}</button>
+      <button v-if="s.config?.google" type="button" class="of-chip" :disabled="s.busy || page === 'delete' && confirmation !== me.handle" @click="confirmAccess(true)">{{ page === 'delete' ? 'Confirmar eliminación con Google' : 'Confirmar con Google' }}</button>
+    </form>
+  </div>
+</template>

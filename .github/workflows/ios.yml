@@ -20,6 +20,9 @@ on:
       - 'recap-player/**'
       - 'scenes-player/**'
       - 'scripts/build-scenes-player.mjs'
+      - 'social/**'
+      - 'scripts/build-social.mjs'
+      - 'tests/fixtures/social-contract.json'
       - 'app/components/*Scenes*.vue'
       - 'app/lib/scenes*'
       - 'app/lib/scenes-*/**'
@@ -48,6 +51,9 @@ on:
       - 'recap-player/**'
       - 'scenes-player/**'
       - 'scripts/build-scenes-player.mjs'
+      - 'social/**'
+      - 'scripts/build-social.mjs'
+      - 'tests/fixtures/social-contract.json'
       - 'app/components/*Scenes*.vue'
       - 'app/lib/scenes*'
       - 'app/lib/scenes-*/**'
@@ -113,6 +119,8 @@ jobs:
         run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Paquete de Escenas
         run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
+      - name: Paquete de Amigos
+        run: node scripts/build-social.mjs ios/build/social
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
@@ -224,6 +232,8 @@ jobs:
         run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Paquete de Escenas
         run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
+      - name: Paquete de Amigos
+        run: node scripts/build-social.mjs ios/build/social
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
@@ -381,6 +391,8 @@ jobs:
         run: node scripts/build-recap-player.mjs ios/build/recap-player
       - name: Paquete de Escenas
         run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
+      - name: Paquete de Amigos
+        run: node scripts/build-social.mjs ios/build/social
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
@@ -437,6 +449,9 @@ jobs:
           done
           for file in index.html NOTICE.txt scenes/aurora.webp scenes/3d-spiral-galaxy.webp; do
             [ -s "$app/scenes-player/$file" ] || { echo "Falta scenes-player/$file" >&2; exit 1; }
+          done
+          for file in index.html style.css social.js NOTICE.txt; do
+            [ -s "$app/social/$file" ] || { echo "Falta social/$file" >&2; exit 1; }
           done
           plutil -convert json -o Info.json "$plist"
       - name: Generar la entrada de la Source

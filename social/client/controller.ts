@@ -1,0 +1,303 @@
+import { shallowReactive } from 'vue'
+import { catalog, emptyCatalog, portableSong, type Catalog } from '../shared/catalog'
+import type { SelfProfile, VisibleProfile, Protection } from '../shared/policy'
+import { randomId } from '../shared/vault'
+import { Backup } from './backup'
+import { updateInvites } from './near'
+import { errorMessage, type Host, type Playback } from './host'
+import { erase, purge, readSecure, writeSecure } from './storage'
+import { serviceOrigin, SocialError, Transport, type Configuration, type Login } from './transport'
+
+export type Status = { version: number, libraryRev: number, epoch: number, privateUntil: number, enabled: boolean,
+  mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number }
+export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
+const sessionKey = 'active-session'
+type Saved = { origin: string, login: Login, boot: string, pending?: boolean }
+export class SocialController {
+  state = shallowReactive({
+    ready: false, busy: false, active: false, me: undefined as SelfProfile | undefined,
+    friends: [] as VisibleProfile[], local: emptyCatalog(), cloud: emptyCatalog(),
+    error: '', sync: '', notice: '', locked: false, privateUntil: 0, pending: false,
+    config: undefined as Configuration | undefined, origin: '', now: Date.now(), home: false, generation: 0,
+    scan: '', near: '', online: true, deviceEnabled: false, foreground: true, authorized: false,
+  })
+  transport = new Transport('')
+  backup: Backup
+  private lastBoot = ''
+  private boot = ''
+  private seq = 0
+  private epoch = 0
+  private clockOffset = 0
+  private expires = 0
+  private discord = false
+  private tick?: ReturnType<typeof setInterval>
+  private playTimer?: ReturnType<typeof setTimeout>
+  private syncTimer?: ReturnType<typeof setTimeout>
+  private uiTimer?: ReturnType<typeof setInterval>
+  private running = false
+  private starting?: Promise<void>
+  private playback: Playback = { playing: false }
+  private event = ''
+  private manual = false
+  private lastPoll = 0
+  private lastSummary = ''
+  constructor(public host: Host, private defaultOrigin = '') { this.backup = new Backup(this.transport, host) }
+  async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    const s = this.state
+    if (s.busy) return
+    s.busy = true
+    s.error = ''
+    s.notice = ''
+    try { return await fn() }
+    catch (e) { await this.handle(e) }
+    finally { s.busy = false }
+  }
+  private async handle(e: unknown) {
+    if (e instanceof SocialError && e.code === 'session') await this.forget()
+    if (e instanceof SocialError && e.code === 'offline') this.state.online = false
+    this.state.error = errorMessage(e)
+  }
+  async request<T>(action: string, body: object = {}, op?: string): Promise<T> {
+    try {
+      const r = await this.transport.send<T>(action, body, op)
+      this.state.online = true
+      return r
+    } catch (e) {
+      if (e instanceof SocialError && e.code === 'session') await this.forget()
+      throw e
+    }
+  }
+  async configure(address: string) {
+    if (this.transport.auth) throw new Error('Cierra sesión antes de cambiar de servidor.')
+    const origin = serviceOrigin(address)
+    const candidate = new Transport(origin)
+    const cfg = await candidate.send<Configuration>('config')
+    if (cfg.version !== 1 || (cfg.local && !origin.startsWith('http://127.0.0.1:'))) throw new Error('Servidor de Openfy incompatible.')
+    this.transport.origin = this.state.origin = origin
+    this.state.config = cfg
+    localStorage.setItem('openfy-social-origin', origin)
+    this.state.online = true
+  }
+  init() {
+    return this.starting ??= this.initialize()
+  }
+  private async initialize() {
+    if (this.state.ready || this.tick) return
+    try {
+      const origin = serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || '')
+      this.state.origin = this.transport.origin = origin
+      if (!origin) return
+      const saved = await readSecure<Saved>(sessionKey)
+      if (saved?.login && saved.origin === origin) {
+        this.transport.auth = saved.login
+        this.state.pending = !!saved.pending
+        this.lastBoot = saved.boot
+        this.boot = randomId()
+        this.publishStatus()
+        await this.start()
+      } else this.state.config = await this.request<Configuration>('config')
+    } catch (e) { await this.handle(e) }
+    finally {
+      this.state.ready = true
+      this.tick = setInterval(() => this.pulse(), 15_000)
+      this.uiTimer = setInterval(() => {
+        if (this.state.active || this.state.me?.home) this.state.now = Date.now() + this.clockOffset
+        if (this.transport.auth && this.expires <= Date.now() && this.discord) {
+          this.discord = false
+          this.publishStatus()
+        }
+      }, 1000)
+    }
+  }
+  async signIn(fields: object) {
+    if (!this.boot) this.boot = randomId()
+    const result = await this.request<Login & { needsProfile?: boolean }>('login', { ...fields, boot: this.boot, device: this.host.platform })
+    if (result.needsProfile) return false
+    this.transport.auth = result
+    this.lastBoot = this.boot
+    await this.persist()
+    await this.start()
+    return true
+  }
+  private async persist() {
+    if (this.transport.auth) await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
+      boot: this.lastBoot, pending: this.state.pending } satisfies Saved)
+  }
+  private async start() {
+    const s = this.state
+    if (!s.config) s.config = await this.request<Configuration>('config')
+    const status = await this.request<Status>('start', { boot: this.boot, previous: this.lastBoot })
+    this.lastBoot = this.boot
+    await this.persist()
+    this.applyStatus(status)
+    await this.refresh()
+    if (!s.me) return
+    if (s.pending) await this.privateSession(true)
+    if (s.me.home || s.active) await this.refreshFriends()
+    await this.synchronize()
+    await updateInvites(this).catch(() => undefined)
+    await this.publishPlayback().catch(() => undefined)
+  }
+  async refresh() {
+    const s = this.state
+    if (!this.transport.auth) return
+    const me = await this.request<SelfProfile>('me')
+    s.me = me
+    s.authorized = true
+    s.home = me.home
+    s.privateUntil = me.privateUntil
+    s.deviceEnabled = me.activityEnabled
+    this.epoch = me.epoch
+    s.local = catalog(await this.host.export())
+    if (!me.home && !s.active) s.friends = []
+    this.publishStatus()
+  }
+  async refreshFriends() {
+    if (!this.state.me) return
+    try { this.state.friends = await this.request<VisibleProfile[]>('people', { group: 'friends' }) }
+    catch (err) { this.state.friends = []; throw err }
+    finally { this.publishStatus() }
+  }
+  async synchronize(options: Parameters<Backup['run']>[1] = {}) {
+    const s = this.state
+    if (!s.me) return
+    try {
+      await this.backup.run(s.me, options)
+      s.cloud = this.backup.cloud
+      s.locked = this.backup.locked
+      s.sync = ''
+    } catch (e) {
+      s.locked = this.backup.locked
+      if (s.locked) s.cloud = emptyCatalog()
+      s.sync = errorMessage(e)
+      if (options.code || options.mode || options.edit) throw e
+    }
+  }
+  libraryChanged() {
+    if (!this.state.me) return
+    clearTimeout(this.syncTimer)
+    this.syncTimer = setTimeout(async () => {
+      try {
+        const s = this.state
+        s.local = catalog(await this.host.export())
+        if (!s.locked) await this.synchronize()
+      } catch (e) { this.state.sync = errorMessage(e) }
+    }, 1400)
+  }
+  async privateSession(enabled: boolean) {
+    const s = this.state
+    if (enabled) {
+      s.pending = true
+      this.discord = false
+      this.publishStatus()
+      await this.persist()
+    }
+    const status = await this.request<Status>('private', { enabled, epoch: this.epoch }, randomId())
+    s.pending = false
+    await this.persist()
+    this.applyStatus(status)
+    this.event = ''
+    this.manual = false
+    await this.refresh()
+  }
+  private applyStatus(status: Status) {
+    const s = this.state
+    this.clockOffset = status.now - Date.now()
+    s.now = status.now
+    s.privateUntil = status.privateUntil
+    this.epoch = status.epoch
+    this.seq = Math.max(this.seq, status.sequence)
+    s.deviceEnabled = status.enabled
+    this.discord = status.mayShowDiscord && !s.pending
+    this.expires = Date.now() + Math.max(0, status.renewBy - status.now)
+    this.publishStatus()
+  }
+  private publishStatus() {
+    const s = this.state
+    const summary = s.home ? s.friends.filter(f => f.now || f.last).slice(0, 4)
+      .map(f => f.name + ' · ' + (f.now ?? f.last?.song)?.title) : []
+    const state = { private: s.pending || s.privateUntil > Date.now() + this.clockOffset, enabled: this.discord,
+      ready: !!s.me, expires: this.expires, summary, signed: !!this.transport.auth }
+    const encoded = JSON.stringify(state)
+    if (encoded !== this.lastSummary) { this.lastSummary = encoded; this.host.status(state) }
+  }
+  updatePlayback(next: Playback) {
+    const value = portableSong(next.song)
+    if (value?.videoId !== this.playback.song?.videoId || next.event && next.event !== this.playback.event) this.event = value ? randomId() : ''
+    this.playback = { ...next, song: value }
+    if (!this.state.me) return
+    this.manual ||= !!next.manual
+    clearTimeout(this.playTimer)
+    this.playTimer = setTimeout(() => void this.publishPlayback().catch(() => undefined), 300)
+  }
+  private async publishPlayback() {
+    const s = this.state, me = s.me
+    if (!me || s.pending || !s.deviceEnabled || s.privateUntil > Date.now() + this.clockOffset) { this.manual = false; return }
+    if (Object.values(me.privacy).every(p => p.audience === 'onlyMe')) return
+    const manual = this.manual
+    this.manual = false
+    const song = me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe' ? null : this.playback.song
+    const status = await this.request<Status>('activity', { online: s.foreground || this.playback.playing, manual,
+      epoch: this.epoch, boot: this.boot, sequence: ++this.seq, song: this.playback.playing ? song : null,
+      playing: this.playback.playing, event: this.event || undefined })
+    this.applyStatus(status)
+  }
+  async pulse(force = false) {
+    if (this.running || !this.transport.auth) return
+    const s = this.state
+    if (!force && !s.foreground && !this.playback.playing && this.host.platform !== 'Windows') return
+    this.running = true
+    try {
+      if (!s.me) { await this.start(); return }
+      if (Date.now() - this.lastPoll > 43_000 || force || s.active || s.home) {
+        const status = await this.request<Status>('status')
+        this.applyStatus(status)
+        if (s.pending) await this.privateSession(true)
+        if (s.me && (status.version !== s.me.version || force)) {
+          await this.refresh()
+          if (s.me.libraryRev !== this.backup.rev || s.sync) await this.synchronize()
+        }
+        if (s.home || s.active) await this.refreshFriends()
+      }
+      if (Date.now() - this.lastPoll > 43_000 || force) {
+        this.lastPoll = Date.now()
+        await this.publishPlayback()
+        if (s.sync && !s.locked) await this.synchronize()
+      }
+    } catch (e) {
+      s.friends = []
+      s.online = false
+      this.publishStatus()
+      if (force) await this.handle(e)
+    } finally { this.running = false }
+  }
+  async forget() {
+    const owner = this.transport.auth?.owner
+    this.transport.auth = undefined
+    this.backup.reset()
+    this.epoch = this.seq = 0
+    this.lastBoot = ''
+    this.discord = false
+    this.event = ''
+    this.expires = 0
+    Object.assign(this.state, { me: undefined, friends: [], locked: false, pending: false, privateUntil: 0,
+      local: emptyCatalog(), cloud: emptyCatalog(), home: false, authorized: false, error: '', notice: '', sync: '' })
+    this.state.generation++
+    this.publishStatus()
+    await erase(sessionKey)
+    if (owner) await Promise.all([erase('account:' + owner), erase('unlock:' + owner), erase('pending:' + owner), purge('media:')])
+  }
+  async logout() {
+    try { await this.request('logout') }
+    finally { await this.forget() }
+  }
+  destroy() {
+    clearInterval(this.tick)
+    clearInterval(this.uiTimer)
+    clearTimeout(this.playTimer)
+    clearTimeout(this.syncTimer)
+    this.tick = undefined
+    this.starting = undefined
+    this.backup.reset()
+  }
+}

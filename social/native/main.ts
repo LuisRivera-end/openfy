@@ -1,0 +1,89 @@
+import { createApp, h, ref } from 'vue'
+import SocialPanel from '../client/SocialPanel.vue'
+import { SocialController } from '../client/controller'
+import type { Host, Playback } from '../client/host'
+import { catalog, record, type Catalog } from '../shared/catalog'
+import { randomId } from '../shared/vault'
+
+type Sender = { postMessage: (message: string) => void }
+type BridgeWindow = Window & {
+  chrome?: { webview?: Sender & { addEventListener(name: string, fn: (event: MessageEvent) => void): void } }
+  webkit?: { messageHandlers?: { social?: Sender } }
+  OpenfySocial?: Sender
+  openfyReceiveSocial?: (data: unknown) => void
+}
+const shell = window as BridgeWindow
+const bridge = shell.OpenfySocial || shell.webkit?.messageHandlers?.social || shell.chrome?.webview
+const platform = shell.OpenfySocial ? 'Android' : shell.chrome?.webview ? 'Windows' : 'iPhone'
+const visible = ref(false)
+const source = ref('')
+const requests = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: number }>()
+function send(action: string, body: object = {}) {
+  if (!bridge) throw new Error('El reproductor no está disponible.')
+  bridge.postMessage(JSON.stringify({ v: 1, action, ...body }))
+}
+function request(action: string, payload: object = {}) {
+  const id = randomId()
+  return new Promise<unknown>((accept, reject) => {
+    const timer = window.setTimeout(() => {
+      requests.delete(id)
+      reject(new Error('El reproductor no respondió. Vuelve a intentarlo.'))
+    }, action === 'export' ? 180000 : 30000)
+    requests.set(id, { accept, reject, timer })
+    send(action, { id, ...payload })
+  })
+}
+const host: Host = {
+  platform, async export() { return catalog(await request('catalog')) },
+  async save(value: Catalog) { await request('save', { library: catalog(value) }) },
+  async exportFile(value: Catalog) { await request('export', { library: catalog(value) }) },
+  play(songs, start) { send('play', { songs, start }) },
+  external(url) { send('external', { url }) },
+  status(value) { send('status', value) },
+  close() { send('close') },
+  ...(platform === 'Windows' ? {} : { near(id: string) { send('near', { token: id }) }, scan() { send('scan') } }),
+}
+const client = new SocialController(host, import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN || '')
+let started = false
+let active = false
+let foreground = true
+function receive(input: unknown) {
+  const m = record(input)
+  if (m.v !== 1) return
+  switch (m.action) {
+    case 'reply': {
+      const id = String(m.id)
+      const call = requests.get(id)
+      if (!call) return
+      clearTimeout(call.timer)
+      requests.delete(id)
+      if (m.error) call.reject(new Error(String(m.error)))
+      else call.accept(m.data)
+      break
+    }
+    case 'visibility': {
+      active = m.visible === true
+      foreground = m.foreground !== false
+      client.state.foreground = foreground
+      source.value = typeof m.source === 'string' ? m.source : ''
+      visible.value = active
+      document.documentElement.classList.toggle('light', m.light === true)
+      for (const name of ['bg','text','accent','surface','raised','text-muted','on-accent']) {
+        const hex = record(m.palette)[name]
+        if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) document.documentElement.style.setProperty('--' + name, hex)
+      }
+      if (!started) { started = true; void client.init() }
+      else if (foreground && active) void client.pulse(true)
+      break
+    }
+    case 'playback': client.updatePlayback(m as unknown as Playback); break
+    case 'changed': client.libraryChanged(); break
+    case 'scan': client.state.scan = String(m.value || ''); break
+    case 'near': if (active && foreground) client.state.near = String(m.value || ''); break
+  }
+}
+window.addEventListener('pagehide', () => { client.state.foreground = false; host.near?.('') })
+shell.openfyReceiveSocial = receive
+shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
+createApp({ setup: () => () => visible.value ? h(SocialPanel, { client, source: source.value }) : null }).mount('#social')
+send('ready')

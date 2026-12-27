@@ -19,6 +19,8 @@ struct RootView: View {
     @Environment(\.locale) private var locale
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var social = SocialSession()
 
     @State private var selectedTab: OpenfyTab = .home
     @State private var homePath = NavigationPath()
@@ -59,7 +61,9 @@ struct RootView: View {
                 tabStack(for: .home, path: $homePath) {
                     HomeView(
                         onOpenSearch: { selectTab(.search) },
-                        onOpenSettings: { push(OpenfyShellRoute.settings, in: .home) }
+                        onOpenSettings: { push(OpenfyShellRoute.settings, in: .home) },
+                        socialSummary: social.summary,
+                        onOpenFriends: { social.open() }
                     )
                 }
             }
@@ -112,6 +116,13 @@ struct RootView: View {
             .noticeOverlay(inset: dockHeight + Theme.Spacing.xs, failures: !isPlayerPresented)
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .confirmsDownloadRemoval()
+        .onChange(of: scenePhase) { _, phase in social.update(colors, active: phase == .active) }
+        .onChange(of: colors) { _, palette in social.update(palette, active: scenePhase == .active) }
+        .sheet(isPresented: $social.presented) {
+            SocialPanel(session: social)
+                .environment(\.openfyColors, colors)
+                .presentationDragIndicator(.visible)
+        }
         .fullScreenCover(isPresented: $isPlayerPresented) {
             PlayerView(onOpenDetail: { target in
                 // Reveal the active tab's destination and its existing playback controls together.
@@ -135,6 +146,7 @@ struct RootView: View {
             }
         }
         .onAppear {
+            social.bind(library, playback, colors, active: scenePhase == .active)
             if ScreenshotFixtures.mixScene != nil {
                 isPlayerPresented = true
             }
@@ -258,7 +270,19 @@ struct RootView: View {
                     title: AppearancePreferences.localized(tab == .library ? "Tu biblioteca" : tab.title, locale: locale),
                     page: page,
                     onOpenSettings: { push(OpenfyShellRoute.settings, in: tab) }
-                )
+                ) {
+                    if tab == .home {
+                        Button { social.open() } label: {
+                            Image(systemName: "person.2")
+                                .font(.title3)
+                                .foregroundStyle(colors.text)
+                                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Amigos")
+                        .accessibilityIdentifier("social.open")
+                    }
+                }
             }
             .aboveRootDock()
             .background(observer)

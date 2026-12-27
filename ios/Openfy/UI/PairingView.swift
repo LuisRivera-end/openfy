@@ -86,12 +86,12 @@ struct PairingView: View {
             }
         }
         .fullScreenCover(isPresented: $showScanner) {
-            QRScannerView { payload in
+            QRScannerView(onScanned: { payload in
                 showScanner = false
                 Task {
                     await sync.pair(payload: payload)
                 }
-            }
+            })
             .backSwipe { showScanner = false }
         }
     }

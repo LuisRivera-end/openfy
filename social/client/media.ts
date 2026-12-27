@@ -1,0 +1,93 @@
+import { cachePut, readSecure, erase } from './storage'
+import type { MediaKind, MediaMode } from '../shared/policy'
+import type { SocialController } from './controller'
+
+export interface Frames { id: string, parts: string[], fps: number, mode?: MediaMode, still?: boolean, cached?: boolean }
+export function dataUrl(bytes: string) { return 'data:image/jpeg;base64,' + bytes }
+export async function fetchFrames(client: SocialController, owner: string, id: string, kind: MediaKind, play = false) {
+  const key = client.state.origin + '/' + (client.state.me?.id || 'guest') + '/' + owner + '/' + id
+  const cache = await readSecure<Frames>('media:' + key).catch(() => undefined)
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+  const cached = !!cache?.parts?.length && (!cache.still || reduce && !play)
+  try {
+    const result = await client.request<Frames>('media', { owner, id, kind, cached, poster: reduce && !play, play })
+    if (result.id !== id) throw new Error('La versión ha cambiado.')
+    if (result.cached && cache) return cache
+    if (!result.parts?.length) return
+    await cachePut(key, result).catch(() => undefined)
+    return result
+  } catch (err) {
+    await erase('media:' + key).catch(() => undefined)
+    throw err
+  }
+}
+function waitEvent(node: EventTarget, name: string) {
+  return new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(fail, 10000)
+    function stop() { clearTimeout(timeout); node.removeEventListener(name, done); node.removeEventListener('error', fail) }
+    function done() { stop(); resolve() }
+    function fail() { stop(); reject(new Error('No se pudo abrir este archivo. Prueba con otra imagen o vídeo.')) }
+    node.addEventListener(name, done)
+    node.addEventListener('error', fail)
+  })
+}
+export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y: 50, zoom: 1 }) {
+  if (!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$|^video\/(mp4|quicktime|webm|ogg)$/.test(file.type) || file.size > 65_000_000)
+    throw new Error('Elige una foto, GIF o vídeo compatible de hasta 65 MB.')
+  const video = file.type.startsWith('video/')
+  const gif = file.type === 'image/gif'
+  const url = URL.createObjectURL(file)
+  const source = video ? document.createElement('video') : new Image()
+  const banner = kind === 'banner'
+  try {
+    if (source instanceof HTMLVideoElement) {
+      source.muted = true
+      source.playsInline = true
+      source.preload = 'auto'
+      const ready = waitEvent(source, 'loadeddata')
+      source.src = url
+      await ready
+    } else {
+      const ready = waitEvent(source, 'load')
+      source.src = url
+      await ready
+    }
+    const w = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth
+    const h = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight
+    if (!w || !h || w * h > 50e6) throw new Error('Esta imagen es demasiado grande.')
+    const animated = banner && (video || gif)
+    const fps = animated ? 10 : 1
+    const length = source instanceof HTMLVideoElement ? Math.min(6, source.duration || 1) : gif ? 3 : 1
+    const count = animated ? Math.max(1, Math.ceil(length * fps)) : 1
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { alpha: false })!
+    function frame(size: number, budget: number) {
+      canvas.width = size
+      canvas.height = banner ? Math.round(size / 3) : size
+      const scale = Math.max(size / w, canvas.height / h) * Math.max(1, crop.zoom)
+      ctx.drawImage(source, (size - scale * w) * crop.x / 100, (canvas.height - scale * h) * crop.y / 100, w * scale, h * scale)
+      for (const quality of [.86,.70,.56,.42,.32,.22]) {
+        const base = canvas.toDataURL('image/jpeg', quality).split(',')[1]!
+        if (base.length * .75 <= budget) return base
+      }
+      throw new Error('Demasiado detalle para este clip. Prueba con un recorte más corto.')
+    }
+    const poster = frame(banner ? 600 : 256, banner ? 79_000 : 34_000)
+    const parts = []
+    for (let i = 0; i < count; i++) {
+      if (i && source instanceof HTMLVideoElement) {
+        const ready = waitEvent(source, 'seeked')
+        source.currentTime = i / fps
+        await ready
+      } else if (i && gif) await new Promise(r => setTimeout(r, 1000 / fps))
+      if (animated && document.visibilityState === 'hidden') throw new Error('Vuelve a abrir el editor para preparar el clip.')
+      parts.push(frame(animated ? 480 : banner ? 1200 : 256, banner ? Math.min(160_000, Math.floor(895_000 / count)) : 34_000))
+    }
+    return { kind, parts, poster, fps }
+  } finally {
+    source.removeAttribute('src')
+    if (source instanceof HTMLVideoElement) source.load()
+    URL.revokeObjectURL(url)
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "privacy": {
+    "viewers": ["guest", "member", "follower", "friend", "selected", "blocked", "self"],
+    "everyone": [true, true, true, true, true, false, true],
+    "members": [false, true, true, true, true, false, true],
+    "followers": [false, false, true, true, false, false, true],
+    "friends": [false, false, false, true, false, false, true],
+    "selected": [false, false, false, false, true, false, true],
+    "onlyMe": [false, false, false, false, false, false, true],
+    "privateEveryone": [false, false, true, true, false, false, true]
+  },
+  "timers": {"privateMs": 21600000, "lastMs": 86400000, "presenceMs": 125000, "encounterMs": 90000},
+  "library": {
+    "favorites": ["youtube:cat11111111", "00000000-0000-4000-9000-000000000001"],
+    "songs": [
+      {"videoId":"cat11111111","title":"Río","artists":["Eva"],"duration":194,"localAudio":{"path":"PERSONAL"},"album":null,"artwork":null},
+      {"videoId":"cat22222222","title":"Sur","artists":["José"],"duration":213,"album":"Sol","artwork":"https://example.invalid/PERSONAL"},
+      {"videoId":"cat33333333","title":"PERSONAL","source":"local","path":"PERSONAL"}
+    ],
+    "playlists": [
+      {"id":"11111111-2222-4333-8444-555555555555","name":"Viaje","trackIds":["youtube:cat22222222","00000000-0000-4000-9000-000000000001","youtube:cat11111111","youtube:cat33333333"]},
+      {"id":"bbbbbbbb-cccc-4ddd-8eee-ffffffffffff","name":"PERSONAL","trackIds":["00000000-0000-4000-9000-000000000001"]}
+    ],
+    "savedAlbums": []
+  },
+  "expectedTrackIds": ["youtube:cat22222222","youtube:cat11111111"],
+  "invite": "openfy-social:v1:0123456789abcdef0123456789abcdef",
+  "bluetooth": {
+    "service": "e8c70319-bc3b-458c-bfc8-1d580e7ffa14",
+    "value": "f56f102a-de51-4d88-9746-3b2fba8729f0",
+    "bytes": 16,
+    "rotationMs": 75000
+  },
+  "reject": ["openfy://link/private", "openfy-social:v1:invalid", "https://example.com/openfy-social:v1:0123456789abcdef0123456789abcdef"],
+  "availability": ["full","light","tap","poster","none"]
+}
