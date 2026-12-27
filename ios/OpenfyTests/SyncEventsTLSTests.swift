@@ -87,19 +87,21 @@ private final class SelfSignedEventServer: @unchecked Sendable {
 
 final class SyncEventsTLSTests: XCTestCase {
     private func events(pin: String, port: Int, until last: SyncEvent) async -> [SyncEvent] {
-        let live = SyncEvents().subscription(host: "127.0.0.1", port: port, pin: pin, token: "token")
+        // Ending the task ends the stream, which stops its producer.
+        let reader = Task { () -> [SyncEvent] in
+            var seen: [SyncEvent] = []
+            for await event in SyncEvents().stream(host: "127.0.0.1", port: port, pin: pin, token: "token") {
+                seen.append(event)
+                if event == last { break }
+            }
+            return seen
+        }
         let limit = Task {
             try? await Task.sleep(for: .seconds(10))
-            live.producer.cancel()
+            reader.cancel()
         }
-        var seen: [SyncEvent] = []
-        for await event in live.stream {
-            seen.append(event)
-            if event == last { break }
-        }
-        limit.cancel()
-        live.producer.cancel()
-        return seen
+        defer { limit.cancel() }
+        return await reader.value
     }
 
     func testReceivesLiveNoticesFromSelfSignedServer() async throws {
