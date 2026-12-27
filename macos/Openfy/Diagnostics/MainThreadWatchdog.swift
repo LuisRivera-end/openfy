@@ -58,10 +58,14 @@ struct HangDetector: Equatable {
     }
 }
 
-/// Posts a ping to the main thread every 50 ms from a utility queue and measures how late it runs.
+/// Posts a ping to the main thread from a utility queue and measures how late it runs.
 /// `start` and `stop` may be called from any thread; all state lives on `queue`.
 final class MainThreadWatchdog: @unchecked Sendable {
-    static let interval: DispatchTimeInterval = .milliseconds(50)
+    /// Measurement runs ping every 50 ms. Real use pings less often, so the main thread is not woken 20 times a second.
+    static let measuring: DispatchTimeInterval = .milliseconds(50)
+    static let everyday: DispatchTimeInterval = .milliseconds(250)
+
+    private let interval: DispatchTimeInterval
 
     private let queue = DispatchQueue(label: "app.openfy.watchdog", qos: .utility)
     private let screen: @MainActor () -> String
@@ -72,7 +76,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
     /// Discards the answer of a ping that was posted before a stop.
     private var generation = 0
 
-    init(screen: @escaping @MainActor () -> String, sink: @escaping @Sendable (HangRecord) -> Void) {
+    init(interval: DispatchTimeInterval = MainThreadWatchdog.measuring,
+         screen: @escaping @MainActor () -> String, sink: @escaping @Sendable (HangRecord) -> Void) {
+        self.interval = interval
         self.screen = screen
         self.sink = sink
     }
@@ -83,7 +89,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self, self.timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now() + Self.interval, repeating: Self.interval, leeway: .milliseconds(10))
+            timer.schedule(deadline: .now() + self.interval, repeating: self.interval, leeway: .milliseconds(10))
             timer.setEventHandler { [weak self] in self?.tick() }
             self.timer = timer
             timer.resume()

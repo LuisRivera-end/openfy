@@ -35,7 +35,12 @@ final class AppServices {
 
     init() {
         runtime = ProviderRuntime()
+        #if os(macOS)
+        // Generated libraries never reach the network.
+        catalog = ScreenshotFixtures.librarySize != nil ? ScreenshotFixtures.fixtureCatalog() : Catalog(runtime: runtime)
+        #else
         catalog = Catalog(runtime: runtime)
+        #endif
         let fixtures = ScreenshotFixtures.active ? ScreenshotFixtures() : nil
         musicVideo = MusicVideoPlayer(
             // Clip discovery must not hold up audio resolution on the serialized provider.

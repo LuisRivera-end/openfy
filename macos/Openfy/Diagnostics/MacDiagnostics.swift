@@ -93,7 +93,8 @@ final class MacDiagnostics {
 
     private func startWatchdog() {
         guard let sink else { return }
-        let watchdog = MainThreadWatchdog(screen: { MacDiagnostics.screenName() },
+        let watchdog = MainThreadWatchdog(interval: output == nil ? MainThreadWatchdog.everyday : MainThreadWatchdog.measuring,
+                                          screen: { MacDiagnostics.screenName() },
                                           sink: { sink.append($0, to: "hangs.jsonl") })
         self.watchdog = watchdog
         // A measurement run is launched from a shell and may never become the active app.

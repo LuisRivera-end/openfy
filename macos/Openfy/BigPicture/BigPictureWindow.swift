@@ -278,7 +278,9 @@ private struct PictureRoot: View {
         let visible = phase == .active && !session.closed
         let visibility = PictureVisibility(visible: visible, playing: state.status == .playing,
                                            video: showsVideo,
-                                           voiceOver: voiceOver || ScreenshotFixtures.active || state.track == nil)
+                                           voiceOver: voiceOver || state.track == nil
+                                               || (ScreenshotFixtures.active
+                                                   && !ProcessInfo.processInfo.arguments.contains("-openfyTour")))
         ZStack(alignment: .bottom) {
             palette.scrim.ignoresSafeArea()
             if visible {
