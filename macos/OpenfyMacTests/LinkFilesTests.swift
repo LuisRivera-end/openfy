@@ -122,6 +122,25 @@ final class LinkFilesTests: XCTestCase {
         }
     }
 
+    /// The first copy must go on when the Mac already downloaded the same video with other bytes.
+    func testOwnDownloadSurvivesACopyWithOtherBytes() async throws {
+        try await withMacLink { h in
+            let track = Track(videoId: "abcdefghijk", title: "One", artists: ["A"], album: nil, artwork: nil, duration: nil)
+            for text in ["0000ftypM4A ", "0000ftypM4A other"] {
+                let data = Data(text.utf8)
+                let hash = digest(data)
+                _ = try await h.inbox.request(hash, from: "a", track: track, size: Int64(data.count))
+                let range = try FileInbox.Upload("bytes 0-\(data.count - 1)/\(data.count)", count: data.count)
+                try await h.inbox.put(hash, device: "a", range: range, bytes: data)
+            }
+            let first = digest(Data("0000ftypM4A ".utf8))
+            let row = try await h.database.writer.read { db in try DownloadRecord.fetchOne(db, key: track.songId) }
+            XCTAssertEqual(row?.hash, first)
+            let kept = try await h.inbox.source(first)
+            XCTAssertEqual(kept?.size, 12)
+        }
+    }
+
     func testMixedPlaylistResolvesAfterUploadWithoutEchoingToJournal() async throws {
         try await withMacLink { h in
             let id = UUID().uuidString

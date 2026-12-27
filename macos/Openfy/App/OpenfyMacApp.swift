@@ -33,6 +33,7 @@ struct OpenfyMacApp: App {
 
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    private var terminating = false
     private var coordinator: MacWindowCoordinator? { MacServices.shared.windows as? MacWindowCoordinator }
 
     // The login event is only readable before launch finishes.
@@ -41,6 +42,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MacServices.shared.start()
         DiscordPresence.shared.start(services: .shared)
         MacUpdates.shared.start(services: .shared)
     }
@@ -60,6 +62,18 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         guard !hasVisibleWindows else { return true }
         MacServices.shared.windows?.showMain()
         return false
+    }
+
+    // The Link server gets at most two seconds to say goodbye; playback is saved first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !terminating else { return .terminateLater }
+        terminating = true
+        AppServices.shared.playback.save(force: true)
+        Task { @MainActor in
+            await MacServices.shared.finishShutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

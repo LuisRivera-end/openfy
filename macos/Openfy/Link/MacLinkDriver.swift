@@ -227,8 +227,9 @@ import SwiftUI
             guard run == epoch else { return }
             server = nil
             connections = nil
-            onEvent?(.failure(.unavailable))
-            renewAfter(2)
+            // Retry quietly in the background; only the pairing screen needs to know right away.
+            if visible { onEvent?(.failure(.unavailable)) }
+            renewAfter(visible ? 2 : 30)
         }
     }
 

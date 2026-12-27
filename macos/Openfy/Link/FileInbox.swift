@@ -257,7 +257,8 @@ actor FileInbox {
             }
             let path = "originals/" + hash + "." + item.ext
             let final = root.appendingPathComponent(path)
-            guard renamex_np(temp.path, final.path, UInt32(RENAME_EXCL)) == 0 else {
+            // The name is the verified hash, so a file already there is this one or a damaged leftover.
+            guard rename(temp.path, final.path) == 0 else {
                 cancel(device, hash: hash, discard: true)
                 throw RouteError.disk
             }
@@ -299,13 +300,19 @@ actor FileInbox {
         else { throw RouteError.invalid }
         let final = directory.appendingPathComponent(track.videoId + ".m4a")
         let base = root
-        try await database.writer.write { db in
-            if let row = try DownloadRecord.fetchOne(db, key: track.songId),
-               !["removed", "error", "ready"].contains(row.state) { throw RouteError.unavailable }
+        let ready = try await database.writer.write { db in
+            let state = try DownloadRecord.fetchOne(db, key: track.songId)?.state
+            if let state, !["removed", "error", "ready"].contains(state) { throw RouteError.unavailable }
             _ = try LibraryRepository.upsertRemoteSong(song, in: db, filesRoot: base)
+            return state == "ready"
         }
-        guard !closed, pending[hash]?.finalizing == true,
-              renamex_np(part(hash).path, final.path, UInt32(RENAME_EXCL)) == 0 else { throw RouteError.unavailable }
+        guard !closed, pending[hash]?.finalizing == true else { throw RouteError.unavailable }
+        // The Mac may hold its own download of this video with other bytes. Keep it and let the copy go on.
+        if ready, Self.size(final) ?? 0 > 0 {
+            try FileManager.default.removeItem(at: part(hash))
+            return
+        }
+        guard rename(part(hash).path, final.path) == 0 else { throw RouteError.unavailable }
         do {
             let row = DownloadRecord(id: track.songId, state: "ready", bytes: total, total: total,
                                      hash: hash, updatedAt: LinkTime.now)
