@@ -80,6 +80,65 @@ enum MacHomePresentation {
 
 /// macOS Home page backed directly by iOS's `HomeModel`, `LibraryRepository`, and `RecentContextStore`.
 struct HomePage: View {
+    private enum RecapBannerColors {
+        static let mint = Color(openfyHex: "#6CF5BA")
+        static let detail = Color(openfyHex: "#C5E6DC")
+        static let ctaDarkText = Color(openfyHex: "#062216")
+        static let gradient = [
+            Color(openfyHex: "#0D3236"),
+            Color(openfyHex: "#14273A"),
+            Color(openfyHex: "#211938"),
+        ]
+        static let seenBorder = Color(openfyHex: "#8CB2FF5C")
+    }
+
+    @MainActor
+    private final class DerivedCache {
+        private struct ReleasesKey: Equatable {
+            let releases: [YouTubeAlbum]
+            let recentContexts: [RecentContext]
+            let recentSongs: [SongRecord]
+            let quickAccess: [RecentContext]
+            let showsQuickAccess: Bool
+            let showsSuggestions: Bool
+        }
+
+        private var lastKey: ReleasesKey?
+        private var lastReleases: [YouTubeAlbum] = []
+
+        func displayedReleases(
+            releases: [YouTubeAlbum],
+            recentContexts: [RecentContext],
+            recentSongs: [SongRecord],
+            quickAccess: [RecentContext],
+            showsQuickAccess: Bool,
+            showsSuggestions: Bool
+        ) -> [YouTubeAlbum] {
+            let key = ReleasesKey(
+                releases: releases,
+                recentContexts: recentContexts,
+                recentSongs: recentSongs,
+                quickAccess: quickAccess,
+                showsQuickAccess: showsQuickAccess,
+                showsSuggestions: showsSuggestions
+            )
+            if let lastKey, lastKey == key {
+                return lastReleases
+            }
+            let computed = MacHomePresentation.displayedReleases(
+                releases: releases,
+                recentContexts: recentContexts,
+                recentSongs: recentSongs,
+                quickAccess: quickAccess,
+                showsQuickAccess: showsQuickAccess,
+                showsSuggestions: showsSuggestions
+            )
+            lastKey = key
+            lastReleases = computed
+            return computed
+        }
+    }
+
     private enum QuickAccessEntry: Identifiable {
         case context(RecentContext)
         case mostPlayed
@@ -109,6 +168,8 @@ struct HomePage: View {
     @AppStorage(RecapSeenStore.storageKey) private var seenRecapPeriods = ""
 
     @State private var annualRecap: RecapAnnual?
+    @State private var eligibleHomeRecap: RecapSummary?
+    @State private var derivedCache = DerivedCache()
     @State private var playlistTarget: SongActionTarget?
     @State private var showCreatePlaylist = false
     @State private var newPlaylistName = ""
@@ -136,12 +197,6 @@ struct HomePage: View {
         return nil
     }
 
-    private var homeRecap: RecapSummary? {
-        annualRecap?.summary.flatMap { Recap.isHomePeriodEligible($0.periodId) ? $0 : nil }
-    }
-
-    private var hasRecapCard: Bool { homeRecap != nil }
-
     private var shouldShowQuickAccess: Bool {
         !home.quickAccess.isEmpty || !library.songsById.isEmpty
     }
@@ -163,17 +218,6 @@ struct HomePage: View {
         )
     }
 
-    private var displayedReleases: [YouTubeAlbum] {
-        MacHomePresentation.displayedReleases(
-            releases: home.releases,
-            recentContexts: displayedRecentContexts,
-            recentSongs: home.recentSongs,
-            quickAccess: Array(home.quickAccess.prefix(3)),
-            showsQuickAccess: shouldShowQuickAccess,
-            showsSuggestions: shouldShowSuggestions
-        )
-    }
-
     private var syncSubtitle: String? {
         guard let peer = MacServices.shared.link.peers.first(where: { $0.status == .online })
             ?? MacServices.shared.link.peers.first else {
@@ -190,6 +234,16 @@ struct HomePage: View {
     }
 
     var body: some View {
+        let recentContexts = displayedRecentContexts
+        let releases = derivedCache.displayedReleases(
+            releases: home.releases,
+            recentContexts: recentContexts,
+            recentSongs: home.recentSongs,
+            quickAccess: Array(home.quickAccess.prefix(3)),
+            showsQuickAccess: shouldShowQuickAccess,
+            showsSuggestions: shouldShowSuggestions
+        )
+
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 26) {
                 PageHeader(
@@ -206,7 +260,7 @@ struct HomePage: View {
                     quickAccessSection
                 }
 
-                if let summary = homeRecap {
+                if let summary = eligibleHomeRecap {
                     recapBanner(summary: summary)
                 }
 
@@ -214,16 +268,16 @@ struct HomePage: View {
                     suggestionsSection
                 }
 
-                if home.isEmpty && !hasRecapCard {
+                if home.isEmpty && eligibleHomeRecap == nil {
                     emptyStateSection
                 }
 
-                if !displayedReleases.isEmpty {
-                    releasesSection
+                if !releases.isEmpty {
+                    releasesSection(releases)
                 }
 
-                if !displayedRecentContexts.isEmpty || !home.recentSongs.isEmpty {
-                    recentSection
+                if !recentContexts.isEmpty || !home.recentSongs.isEmpty {
+                    recentSection(recentContexts)
                 }
 
                 if !home.collections.isEmpty {
@@ -247,6 +301,7 @@ struct HomePage: View {
                 let result = try await RecapRepository.annual(library: library)
                 guard !Task.isCancelled else { return }
                 annualRecap = result
+                eligibleHomeRecap = result.summary.flatMap { Recap.isHomePeriodEligible($0.periodId) ? $0 : nil }
             } catch is CancellationError {
                 return
             } catch {
@@ -355,7 +410,7 @@ struct HomePage: View {
                         yearLabel
                     ))
                     .appFont(.caption.weight(.semibold))
-                    .foregroundStyle(Color(openfyHex: "#6CF5BA"))
+                    .foregroundStyle(RecapBannerColors.mint)
                     .lineLimit(1)
 
                     Text(verbatim: titleLocalized)
@@ -365,18 +420,18 @@ struct HomePage: View {
 
                     Text(verbatim: detailLine)
                         .appFont(.footnote.monospacedDigit())
-                        .foregroundStyle(Color(openfyHex: "#C5E6DC"))
+                        .foregroundStyle(RecapBannerColors.detail)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(ctaKey)
                     .appFont(.footnote.weight(.bold))
-                    .foregroundStyle(seen ? .white : Color(openfyHex: "#062216"))
+                    .foregroundStyle(seen ? .white : RecapBannerColors.ctaDarkText)
                     .padding(.horizontal, 16)
                     .frame(height: 34)
                     .background(
-                        Capsule().fill(seen ? Color.white.opacity(0.12) : Color(openfyHex: "#6CF5BA"))
+                        Capsule().fill(seen ? Color.white.opacity(0.12) : RecapBannerColors.mint)
                     )
                     .overlay {
                         if seen {
@@ -387,7 +442,7 @@ struct HomePage: View {
             .padding(14)
             .background(
                 LinearGradient(
-                    colors: [Color(openfyHex: "#0D3236"), Color(openfyHex: "#14273A"), Color(openfyHex: "#211938")],
+                    colors: RecapBannerColors.gradient,
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -395,7 +450,7 @@ struct HomePage: View {
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(
-                    seen ? Color(openfyHex: "#8CB2FF5C") : Color(openfyHex: "#6CF5BA").opacity(0.65),
+                    seen ? RecapBannerColors.seenBorder : RecapBannerColors.mint.opacity(0.65),
                     lineWidth: 1.25
                 )
             )
@@ -523,13 +578,13 @@ struct HomePage: View {
 
     // MARK: - Releases, Recents & Collections Rails
 
-    private var releasesSection: some View {
+    private func releasesSection(_ releases: [YouTubeAlbum]) -> some View {
         MacHorizontalRail(
             title: String(
                 format: AppearancePreferences.localized("Lanzamientos de %lld", locale: locale),
                 home.currentYear
             ),
-            items: displayedReleases,
+            items: releases,
             spacing: 14,
             stepCount: isNarrow ? 2 : 3
         ) { album in
@@ -546,10 +601,10 @@ struct HomePage: View {
         }
     }
 
-    private var recentSection: some View {
+    private func recentSection(_ recentContexts: [RecentContext]) -> some View {
         Group {
-            if !displayedRecentContexts.isEmpty {
-                let items = displayedRecentContexts.map { IdentifiableContext(context: $0) }
+            if !recentContexts.isEmpty {
+                let items = recentContexts.map { IdentifiableContext(context: $0) }
                 MacHorizontalRail(
                     title: AppearancePreferences.localized("Escuchado recientemente", locale: locale),
                     items: items,
@@ -665,14 +720,11 @@ struct HomePage: View {
             return .favorites
         case .playlist:
             if let playlist = library.playlists.first(where: { $0.id == context.id }) {
-                var seen = Set<String>()
-                var covers: [String] = []
-                for entryId in playlist.entryIds {
-                    if let art = library.songsById[entryId]?.artwork, !art.isEmpty, seen.insert(art).inserted {
-                        covers.append(art)
-                        if covers.count == 4 { break }
-                    }
-                }
+                let covers = MacPlaylistCache.mosaicCovers(
+                    for: playlist,
+                    songsById: library.songsById,
+                    songRevision: library.songRevision
+                )
                 if !covers.isEmpty { return .mosaic(covers) }
             }
             if let artwork = context.artwork, !artwork.isEmpty { return .remote(artwork) }

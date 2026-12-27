@@ -12,6 +12,25 @@ struct FavoritesPage: View {
         let visible: Bool
     }
 
+    @MainActor
+    private final class DurationCache {
+        private var lastKey: (count: Int, revision: UInt64)?
+        private var lastSeconds: Double = 0
+
+        func totalSeconds(for favorites: [SongRecord], songRevision: UInt64) -> Double {
+            if let lastKey, lastKey.count == favorites.count, lastKey.revision == songRevision {
+                return lastSeconds
+            }
+            var total: Double = 0
+            for song in favorites {
+                total += Double(max(0, song.duration)) / 1000.0
+            }
+            lastKey = (favorites.count, songRevision)
+            lastSeconds = total
+            return total
+        }
+    }
+
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var downloads: DownloadManager
@@ -27,8 +46,10 @@ struct FavoritesPage: View {
     @State private var tableSort = SongTableSort.original
     @State private var rows: [SongTableRowItem] = []
     @State private var hasLoadedRows = false
+    @State private var durationCache = DurationCache()
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var enableKeepOnConfirm = false
     @State private var showKeepDownloadedDialog = false
     @State private var errorMessage: String?
@@ -61,9 +82,7 @@ struct FavoritesPage: View {
 
     private var headerMeta: String {
         var parts = [MacPageFormat.songCount(library.favorites.count, locale: locale)]
-        let totalSeconds = library.favorites
-            .map { Double(max(0, $0.duration)) / 1000.0 }
-            .reduce(0, +)
+        let totalSeconds = durationCache.totalSeconds(for: library.favorites, songRevision: library.songRevision)
         let duration = DetailModel.formatCollectionDuration(totalSeconds)
         if !duration.isEmpty { parts.append(duration) }
         if library.keepFavoritesDownloaded {
@@ -89,7 +108,7 @@ struct FavoritesPage: View {
 
     var body: some View {
         let active = activeColors
-        let songIdSet = Set(library.favorites.map(\.id))
+        let songIdSet = library.favoriteIds
 
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
@@ -157,7 +176,7 @@ struct FavoritesPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadableFavorites.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -415,6 +434,7 @@ struct FavoritesPage: View {
                 return
             }
             if pending.count > 10 {
+                pendingDownloadCount = pending.count
                 enableKeepOnConfirm = false
                 showDownloadConfirmation = true
             } else {
@@ -429,7 +449,9 @@ struct FavoritesPage: View {
             library.setKeepFavoritesDownloaded(false)
             return
         }
-        if downloadableFavorites.count > 10 {
+        let pendingCount = downloadableFavorites.count
+        if pendingCount > 10 {
+            pendingDownloadCount = pendingCount
             enableKeepOnConfirm = true
             showDownloadConfirmation = true
         } else {

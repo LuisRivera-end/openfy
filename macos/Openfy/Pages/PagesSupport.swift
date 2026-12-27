@@ -755,6 +755,43 @@ enum MacPageFormat {
         return String(format: "%.1f", mins)
     }
 
+    /// Formats seconds as `m:ss` (or `h:mm:ss` when >= 1 hour) without Foundation format parsing.
+    static func durationMMSS(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0:00" }
+        let total = Int(seconds.rounded(.down))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        let secText = secs < 10 ? "0\(secs)" : "\(secs)"
+        if hours > 0 {
+            let minText = minutes < 10 ? "0\(minutes)" : "\(minutes)"
+            return "\(hours):\(minText):\(secText)"
+        }
+        return "\(minutes):\(secText)"
+    }
+
+    /// Formats integers with es-MX comma grouping without `NumberFormatter` / ICU overhead.
+    static func groupedInteger(_ value: Int) -> String {
+        if value >= 0 && value < 1_000 {
+            return String(value)
+        }
+        let raw = String(value)
+        let isNegative = raw.hasPrefix("-")
+        let digits = isNegative ? raw.dropFirst() : raw[...]
+        guard digits.count > 3 else { return raw }
+        var out = isNegative ? "-" : ""
+        out.reserveCapacity(raw.count + (digits.count - 1) / 3)
+        var remaining = digits.count
+        for ch in digits {
+            out.append(ch)
+            remaining -= 1
+            if remaining > 0 && remaining % 3 == 0 {
+                out.append(",")
+            }
+        }
+        return out
+    }
+
     static func localFileExtensionBadge(for path: String?) -> String? {
         guard let path, !path.isEmpty else { return nil }
         let ext = URL(fileURLWithPath: path).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -791,5 +828,60 @@ enum MacPageFormat {
 
     static func filteredCount(_ filtered: Int, of totalDescription: String, locale: Locale) -> String {
         String(format: AppearancePreferences.localized("%lld de %@", locale: locale), filtered, totalDescription)
+    }
+}
+
+/// Bounded main-actor cache for decoded playlist entry IDs and 2x2 mosaic covers so SwiftUI `body`
+/// passes on Home, Sidebar, Library, and Playlist pages never re-decode playlist JSON repeatedly.
+@MainActor
+enum MacPlaylistCache {
+    private static let maxEntries = 128
+    private static var entriesByPlaylist: [String: (raw: String, ids: [String])] = [:]
+    private static var coversSongRevision: UInt64 = 0
+    private static var coversByPlaylist: [String: (raw: String, covers: [String])] = [:]
+
+    static func entryIds(for playlist: PlaylistRecord) -> [String] {
+        if let cached = entriesByPlaylist[playlist.id], cached.raw == playlist.entries {
+            return cached.ids
+        }
+        let decoded = CollectionRules.entries(playlist.entries)
+        if entriesByPlaylist.count >= maxEntries {
+            entriesByPlaylist.removeAll(keepingCapacity: true)
+        }
+        entriesByPlaylist[playlist.id] = (playlist.entries, decoded)
+        return decoded
+    }
+
+    static func mosaicCovers(
+        for playlist: PlaylistRecord,
+        songsById: [String: SongRecord],
+        songRevision: UInt64
+    ) -> [String] {
+        if coversSongRevision != songRevision {
+            coversByPlaylist.removeAll(keepingCapacity: true)
+            coversSongRevision = songRevision
+        }
+        if let cached = coversByPlaylist[playlist.id], cached.raw == playlist.entries {
+            return cached.covers
+        }
+        var seen = Set<String>()
+        var covers: [String] = []
+        for entryId in entryIds(for: playlist) {
+            if let art = songsById[entryId]?.artwork, !art.isEmpty, seen.insert(art).inserted {
+                covers.append(art)
+                if covers.count == 4 { break }
+            }
+        }
+        if coversByPlaylist.count >= maxEntries {
+            coversByPlaylist.removeAll(keepingCapacity: true)
+        }
+        coversByPlaylist[playlist.id] = (playlist.entries, covers)
+        return covers
+    }
+
+    static func reset() {
+        entriesByPlaylist.removeAll()
+        coversByPlaylist.removeAll()
+        coversSongRevision = 0
     }
 }

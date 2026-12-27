@@ -28,6 +28,10 @@ struct PlaylistPage: View {
     @Environment(\.locale) private var locale
 
     @State private var entries: [PlaylistEntry] = []
+    @State private var entryIdsCount = 0
+    @State private var songIdSet: Set<String> = []
+    @State private var mosaicArtworks: [String] = []
+    @State private var totalDurationSeconds: Double = 0
     @State private var rows: [SongTableRowItem] = []
     /// Entries the current rows were built from. Raw indices in `rows` are only valid while it equals `entries`.
     @State private var rowsSource: [PlaylistEntry]?
@@ -39,6 +43,7 @@ struct PlaylistPage: View {
     @State private var renameText = ""
     @State private var showDeleteConfirmation = false
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var enableKeepDownloadedOnConfirm = false
     @State private var showKeepDownloadedDialog = false
     @State private var errorMessage: String?
@@ -61,18 +66,6 @@ struct PlaylistPage: View {
 
     private var songs: [SongRecord] {
         entries.map(\.song)
-    }
-
-    private var mosaicArtworks: [String] {
-        var result: [String] = []
-        var seen = Set<String>()
-        for song in songs {
-            if let art = song.artwork, !art.isEmpty, seen.insert(art).inserted {
-                result.append(art)
-                if result.count == 4 { return result }
-            }
-        }
-        return result
     }
 
     private var isKeepDownloaded: Bool {
@@ -110,9 +103,8 @@ struct PlaylistPage: View {
     }
 
     private var headerMeta: String {
-        var parts = [MacPageFormat.songCount(songs.count, locale: locale)]
-        let totalSeconds = songs.map { Double(max(0, $0.duration)) / 1000.0 }.reduce(0, +)
-        let duration = DetailModel.formatCollectionDuration(totalSeconds)
+        var parts = [MacPageFormat.songCount(entries.count, locale: locale)]
+        let duration = DetailModel.formatCollectionDuration(totalDurationSeconds)
         if !duration.isEmpty { parts.append(duration) }
         if isKeepDownloaded {
             parts.append(AppearancePreferences.localized("Se mantiene descargada en esta Mac", locale: locale))
@@ -125,11 +117,9 @@ struct PlaylistPage: View {
     }
 
     var body: some View {
-        let songIds = Set(songs.map(\.id))
-
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
-                playlistHeader(songIds: songIds)
+                playlistHeader(songIds: songIdSet)
 
                 if !entries.isEmpty {
                     MacCollectionFilterBar(
@@ -167,7 +157,7 @@ struct PlaylistPage: View {
                         onSortChange: { column in tableSort.toggle(column) },
                         playlist: SongTablePlaylistBehavior(
                             playlistId: playlistId,
-                            totalCount: playlist?.entryIds.count ?? entries.count,
+                            totalCount: entryIdsCount > 0 ? entryIdsCount : entries.count,
                             canReorder: canReorder,
                             onReorderIndices: { fromRawIndices, toRaw in
                                 reorderEntries(from: fromRawIndices, onto: toRaw)
@@ -199,7 +189,11 @@ struct PlaylistPage: View {
             syncKeepDownloadedIfActive()
         }
         .onChange(of: library.songsById) { _, _ in
+            guard isPageVisible else { return }
             reloadEntries()
+        }
+        .onChange(of: isPageVisible) { _, visible in
+            if visible { reloadEntries() }
         }
         .alert("Cambiar nombre", isPresented: $showRenameAlert) {
             TextField("Nombre", text: $renameText)
@@ -221,7 +215,7 @@ struct PlaylistPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -315,7 +309,7 @@ struct PlaylistPage: View {
                     ) {
                         handleDownloadButtonTap()
                     }
-                    .disabled(songs.isEmpty)
+                    .disabled(entries.isEmpty)
 
                     MacActionPill("Renombrar", systemImage: "pencil") {
                         renameText = playlistName
@@ -404,8 +398,44 @@ struct PlaylistPage: View {
     }
 
     private func reloadEntries() {
-        let updated = library.playlistEntries(id: playlistId)
-        if updated != entries { entries = updated }
+        guard let current = playlist else {
+            if !entries.isEmpty { entries = [] }
+            if entryIdsCount != 0 { entryIdsCount = 0 }
+            if !songIdSet.isEmpty { songIdSet = [] }
+            if !mosaicArtworks.isEmpty { mosaicArtworks = [] }
+            if totalDurationSeconds != 0 { totalDurationSeconds = 0 }
+            return
+        }
+        let ids = MacPlaylistCache.entryIds(for: current)
+        let byId = library.songsById
+        var updated: [PlaylistEntry] = []
+        updated.reserveCapacity(ids.count)
+        for (index, songId) in ids.enumerated() {
+            if let song = byId[songId] {
+                updated.append(PlaylistEntry(index: index, song: song))
+            }
+        }
+        if entryIdsCount != ids.count {
+            entryIdsCount = ids.count
+        }
+        guard updated != entries else { return }
+        entries = updated
+        var nextIds = Set<String>()
+        nextIds.reserveCapacity(updated.count)
+        var seenArt = Set<String>()
+        var nextMosaic: [String] = []
+        var durationTotal: Double = 0
+        for entry in updated {
+            let song = entry.song
+            nextIds.insert(song.id)
+            durationTotal += Double(max(0, song.duration)) / 1000.0
+            if nextMosaic.count < 4, let art = song.artwork, !art.isEmpty, seenArt.insert(art).inserted {
+                nextMosaic.append(art)
+            }
+        }
+        songIdSet = nextIds
+        mosaicArtworks = nextMosaic
+        totalDurationSeconds = durationTotal
     }
 
     private func reloadRows() async {
@@ -489,7 +519,7 @@ struct PlaylistPage: View {
     private func reorderEntries(from sourceRawIndices: [Int], onto targetRaw: Int) -> Bool {
         // Rows are rebuilt off the main thread: ignore a repeated key or drop that still carries old indices.
         guard rowsSource == entries else { return false }
-        let total = playlist?.entryIds.count ?? entries.count
+        let total = playlist.map { MacPlaylistCache.entryIds(for: $0).count } ?? entries.count
         let steps = PlaylistReorderLogic.moveSteps(from: sourceRawIndices, onto: targetRaw, count: total)
         guard !steps.isEmpty else { return false }
         defer { reloadEntries() }
@@ -538,6 +568,7 @@ struct PlaylistPage: View {
                 return
             }
             if pending.count > 10 {
+                pendingDownloadCount = pending.count
                 enableKeepDownloadedOnConfirm = false
                 showDownloadConfirmation = true
             } else {
@@ -553,7 +584,9 @@ struct PlaylistPage: View {
     private func toggleKeepDownloaded() {
         let next = !isKeepDownloaded
         if next {
-            if downloadableSongs.count > 10 {
+            let pendingCount = downloadableSongs.count
+            if pendingCount > 10 {
+                pendingDownloadCount = pendingCount
                 enableKeepDownloadedOnConfirm = true
                 showDownloadConfirmation = true
             } else {

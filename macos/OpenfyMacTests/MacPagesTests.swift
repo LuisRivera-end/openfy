@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Openfy
 
@@ -137,5 +138,108 @@ final class MacPagesTests: XCTestCase {
         XCTAssertEqual(target.artistTargets[0], .artist(id: "UC111", name: "Brisa"))
         XCTAssertEqual(target.artistTargets[1], .artist(id: "UC222", name: "Solsticio"))
         XCTAssertEqual(target.artistTarget, .artist(id: "UC111", name: "Brisa"))
+    }
+
+    // MARK: - Allocation-Free Formatters & Bounded Playlist Cache
+
+    func testDurationAndGroupedIntegerMatchSharedFormatters() {
+        let durations: [Double] = [-5, 0, .nan, .infinity, 5, 59, 60, 65.9, 3_599, 3_600, 3_665]
+        for seconds in durations {
+            XCTAssertEqual(
+                MacPageFormat.durationMMSS(seconds),
+                Theme.TimeFormat.mmss(seconds),
+                "Duration mismatch for \(seconds)"
+            )
+        }
+
+        let numbers = [-1_234_567, -1_000, -999, 0, 1, 42, 999, 1_000, 12_345, 1_234_567]
+        for value in numbers {
+            XCTAssertEqual(
+                MacPageFormat.groupedInteger(value),
+                RecapStoryFormat.integer(value),
+                "Grouped integer mismatch for \(value)"
+            )
+        }
+
+        XCTAssertEqual(MacPageFormat.minutesDecimal(6_000), "0.1")
+        XCTAssertEqual(MacPageFormat.minutesDecimal(59_999), "1.0")
+    }
+
+    func testPlaylistCacheInvalidatesOnEntriesAndSongRevisionChanges() {
+        MacPlaylistCache.reset()
+        defer { MacPlaylistCache.reset() }
+
+        let songA = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", artwork: "https://example.com/a.jpg")
+        let songB = SongRecord(id: "youtube:bbb22222222", title: "B", artist: "Art", artwork: "https://example.com/b.jpg")
+        let songAUpdated = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", artwork: "https://example.com/a2.jpg")
+
+        var playlist = PlaylistRecord(
+            id: "pl-cache-1",
+            name: "Lista",
+            entries: #"["youtube:aaa11111111","youtube:aaa11111111"]"#
+        )
+        XCTAssertEqual(MacPlaylistCache.entryIds(for: playlist), ["youtube:aaa11111111", "youtube:aaa11111111"])
+
+        let initialCovers = MacPlaylistCache.mosaicCovers(
+            for: playlist,
+            songsById: [songA.id: songA, songB.id: songB],
+            songRevision: 1
+        )
+        XCTAssertEqual(initialCovers, ["https://example.com/a.jpg"])
+
+        playlist.entries = #"["youtube:aaa11111111","youtube:bbb22222222"]"#
+        XCTAssertEqual(MacPlaylistCache.entryIds(for: playlist), ["youtube:aaa11111111", "youtube:bbb22222222"])
+        let updatedEntryCovers = MacPlaylistCache.mosaicCovers(
+            for: playlist,
+            songsById: [songA.id: songA, songB.id: songB],
+            songRevision: 1
+        )
+        XCTAssertEqual(updatedEntryCovers, ["https://example.com/a.jpg", "https://example.com/b.jpg"])
+
+        let updatedArtCovers = MacPlaylistCache.mosaicCovers(
+            for: playlist,
+            songsById: [songA.id: songAUpdated, songB.id: songB],
+            songRevision: 2
+        )
+        XCTAssertEqual(updatedArtCovers, ["https://example.com/a2.jpg", "https://example.com/b.jpg"])
+    }
+
+    func testPlayerThemeColorsCacheMatchesResolvedDarkPalette() {
+        let darkGlass = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        XCTAssertEqual(PlayerThemeColors.resolve(from: darkGlass), darkGlass)
+
+        let lightClayA = OpenfyColors.resolve(
+            style: .clay,
+            mode: .light,
+            colorScheme: .light,
+            selection: .custom("#6366F1")
+        )
+        let expectedClayA = OpenfyColors.resolve(
+            style: .clay,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        XCTAssertEqual(PlayerThemeColors.resolve(from: lightClayA), expectedClayA)
+        XCTAssertEqual(PlayerThemeColors.resolve(from: lightClayA), expectedClayA)
+
+        let lightClayB = OpenfyColors.resolve(
+            style: .clay,
+            mode: .light,
+            colorScheme: .light,
+            selection: .custom("#10B981")
+        )
+        let expectedClayB = OpenfyColors.resolve(
+            style: .clay,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#10B981")
+        )
+        XCTAssertEqual(PlayerThemeColors.resolve(from: lightClayB), expectedClayB)
     }
 }

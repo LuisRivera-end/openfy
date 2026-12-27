@@ -17,10 +17,7 @@ struct MainWindow<SideContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var windowSize = CGSize(
-        width: ShellMetrics.windowDefaultWidth,
-        height: ShellMetrics.windowDefaultHeight
-    )
+    @State private var isNarrow = false
     @State private var searchDropdown = ShellSearchDropdownState()
     @State private var detailSurfaces: [SidebarItem: MacDetailSurface] = [:]
     @State private var isImporterPresented = false
@@ -43,10 +40,6 @@ struct MainWindow<SideContent: View>: View {
 
     private var mac: MacServices {
         macOverride ?? MacServices.shared
-    }
-
-    private var isNarrow: Bool {
-        windowSize.width < ShellMetrics.narrowBreakpoint
     }
 
     private var activeDetailSurface: MacDetailSurface? {
@@ -77,7 +70,7 @@ struct MainWindow<SideContent: View>: View {
         let services = mac.services
         shellRoot
             .environment(\.openfyColors, activeColors)
-            .environment(\.openfyWindowWidth, windowSize.width)
+            .environment(\.openfyWindowWidth, isNarrow ? ShellMetrics.windowMinWidth : ShellMetrics.windowDefaultWidth)
             .environment(\.openfyShellBottomInset, bottomClearance)
             .environment(\.macOpenImportFiles, { isImporterPresented = true })
             .environment(\.reportMacDetailSurface, { id, surface in
@@ -92,10 +85,12 @@ struct MainWindow<SideContent: View>: View {
             .confirmsDownloadRemoval()
             .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
             .frame(minWidth: ShellMetrics.windowMinWidth, minHeight: ShellMetrics.windowMinHeight)
-            .onGeometryChange(for: CGSize.self) { proxy in
-                proxy.size
-            } action: { newSize in
-                windowSize = newSize
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width < ShellMetrics.narrowBreakpoint
+            } action: { narrow in
+                if isNarrow != narrow {
+                    isNarrow = narrow
+                }
             }
             .dropDestination(for: URL.self) { urls, _ in
                 handleDroppedAudioFiles(urls)

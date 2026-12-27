@@ -79,8 +79,12 @@ struct SongRowColumns: Layout {
                            subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let fixed: CGFloat = widths.reduce(0) { $0 + ($1 ?? 0) }
+            + Self.spacing * CGFloat(max(0, widths.count - 1))
+        let flexible = max(Self.minimumTitle, bounds.width - fixed)
         var x = bounds.minX
-        for (view, width) in zip(subviews, Self.resolved(widths, available: bounds.width)) {
+        for (view, fixedWidth) in zip(subviews, widths) {
+            let width = fixedWidth ?? flexible
             view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
                        proposal: ProposedViewSize(width: width, height: height))
             x += width + Self.spacing

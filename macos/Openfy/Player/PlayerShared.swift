@@ -19,16 +19,23 @@ enum PlayerText {
 }
 
 /// Always-dark semantic palette for the ambient player and Big Picture stages across all four themes.
+@MainActor
 enum PlayerThemeColors {
+    private static var cached: (style: ThemeStyle, seed: String, colors: OpenfyColors)?
+
     static func resolve(from colors: OpenfyColors) -> OpenfyColors {
-        colors.isDark
-            ? colors
-            : OpenfyColors.resolve(
-                style: colors.style,
-                mode: .dark,
-                colorScheme: .dark,
-                selection: colors.style.supportsColor ? .custom(colors.seed) : nil
-            )
+        if colors.isDark { return colors }
+        if let cached, cached.style == colors.style, cached.seed == colors.seed {
+            return cached.colors
+        }
+        let resolved = OpenfyColors.resolve(
+            style: colors.style,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: colors.style.supportsColor ? .custom(colors.seed) : nil
+        )
+        cached = (colors.style, colors.seed, resolved)
+        return resolved
     }
 }
 

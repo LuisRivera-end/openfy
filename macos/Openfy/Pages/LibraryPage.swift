@@ -71,7 +71,7 @@ struct LibraryPage: View {
         guard selectedSection == .playlists else {
             return library.songs.map(SongFilterOptions.Song.init(record:))
         }
-        let ids = Set(library.playlists.flatMap(\.entryIds))
+        let ids = Set(library.playlists.flatMap { MacPlaylistCache.entryIds(for: $0) })
         return ids.compactMap { library.songsById[$0] }.map(SongFilterOptions.Song.init(record:))
     }
 
@@ -362,7 +362,7 @@ struct LibraryPage: View {
                         OpenfyCard(
                             artwork: playlistArtwork(playlist),
                             title: playlist.name,
-                            subtitle: "\(AppearancePreferences.localized("Playlist", locale: locale)) · \(MacPageFormat.songCount(playlist.entryIds.count, locale: locale))",
+                            subtitle: "\(AppearancePreferences.localized("Playlist", locale: locale)) · \(MacPageFormat.songCount(MacPlaylistCache.entryIds(for: playlist).count, locale: locale))",
                             isCircular: false,
                             width: nil
                         ) {
@@ -539,14 +539,11 @@ struct LibraryPage: View {
     }
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> OpenfyArtworkKind {
-        var seen = Set<String>()
-        var covers: [String] = []
-        for entryId in playlist.entryIds {
-            if let art = library.songsById[entryId]?.artwork, !art.isEmpty, seen.insert(art).inserted {
-                covers.append(art)
-                if covers.count == 4 { break }
-            }
-        }
+        let covers = MacPlaylistCache.mosaicCovers(
+            for: playlist,
+            songsById: library.songsById,
+            songRevision: library.songRevision
+        )
         return covers.isEmpty ? .symbol("music.note.list") : .mosaic(covers)
     }
 

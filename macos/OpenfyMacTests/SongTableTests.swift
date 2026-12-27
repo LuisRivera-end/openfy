@@ -82,6 +82,80 @@ final class SongTableTests: XCTestCase {
         XCTAssertFalse(albumWide.contains(.genre))
     }
 
+    func testRepresentativeWidthPreservesVisibleColumnsAcrossAllBreakpoints() {
+        let probeWidths: [CGFloat] = [320, 439, 440, 519, 520, 579, 580, 739, 740, 819, 820, 1200]
+        for mode in [SongTableMode.standard, .album] {
+            for width in probeWidths {
+                let snapped = SongTableLayout.representativeWidth(for: width)
+                XCTAssertEqual(
+                    SongTableLayout.visibleColumns(forWidth: snapped, mode: mode),
+                    SongTableLayout.visibleColumns(forWidth: width, mode: mode),
+                    "Snapped width \(snapped) diverged from raw width \(width) in mode \(mode)"
+                )
+                XCTAssertEqual(
+                    SongTableLayout.showsInlineArtistSubtitle(forWidth: snapped, mode: mode),
+                    SongTableLayout.showsInlineArtistSubtitle(forWidth: width, mode: mode)
+                )
+
+                let layout = SongTableColumnLayout(width: snapped, mode: mode)
+                XCTAssertEqual(layout.columns, SongTableLayout.visibleColumns(forWidth: width, mode: mode))
+                XCTAssertEqual(layout.widths, layout.columns.map(\.width))
+                XCTAssertEqual(layout.hasArtist, layout.columns.contains(.artist))
+                XCTAssertEqual(layout.hasAlbum, layout.columns.contains(.album))
+                XCTAssertEqual(layout.hasGenre, layout.columns.contains(.genre))
+                XCTAssertEqual(layout.hasDuration, layout.columns.contains(.duration))
+                XCTAssertEqual(layout.hasFavorite, layout.columns.contains(.favorite))
+                XCTAssertEqual(layout.hasPlays, layout.columns.contains(.plays))
+                XCTAssertEqual(layout.hasMinutes, layout.columns.contains(.minutes))
+            }
+        }
+    }
+
+    func testRowItemPrecomputesFormattedFieldsAndNavigationFlags() {
+        let youtubeRow = makeRow(index: 7, durationMs: 3_665_000, source: "youtube", plays: 12_345, listenedMs: 150_000)
+        XCTAssertEqual(youtubeRow.trackNumberText, "7")
+        XCTAssertEqual(youtubeRow.formattedDuration, "1:01:05")
+        XCTAssertEqual(youtubeRow.formattedPlays, "12,345")
+        XCTAssertEqual(youtubeRow.formattedMinutes, "2.5")
+        XCTAssertTrue(youtubeRow.hasArtistTarget)
+        XCTAssertTrue(youtubeRow.hasAlbumTarget)
+
+        let localRow = makeRow(index: 1, durationMs: 0, source: "local", plays: 42, listenedMs: 0)
+        XCTAssertEqual(localRow.formattedDuration, "—")
+        XCTAssertEqual(localRow.formattedPlays, "42")
+        XCTAssertEqual(localRow.formattedMinutes, "0.0")
+        XCTAssertFalse(localRow.hasArtistTarget)
+        XCTAssertFalse(localRow.hasAlbumTarget)
+    }
+
+    func testSelectionTrackerHasSelectionFastPathTransitionsCleanly() {
+        let rows = [makeRow(index: 1), makeRow(index: 2), makeRow(index: 3)]
+        let tracker = SongTableSelectionTracker()
+        tracker.syncRows(rows)
+
+        XCTAssertFalse(tracker.hasSelection)
+        XCTAssertFalse(tracker[rows[0].id])
+
+        tracker.click(id: rows[0].id, command: false, shift: false)
+        XCTAssertTrue(tracker.hasSelection)
+        XCTAssertTrue(tracker[rows[0].id])
+        XCTAssertFalse(tracker[rows[1].id])
+
+        tracker.click(id: rows[2].id, command: true, shift: false)
+        XCTAssertTrue(tracker.hasSelection)
+        XCTAssertEqual(tracker.selectionCount, 2)
+
+        tracker.deselect(ids: [rows[0].id])
+        XCTAssertTrue(tracker.hasSelection)
+        XCTAssertFalse(tracker[rows[0].id])
+        XCTAssertTrue(tracker[rows[2].id])
+
+        tracker.clear()
+        XCTAssertFalse(tracker.hasSelection)
+        XCTAssertEqual(tracker.selectionCount, 0)
+        XCTAssertFalse(tracker[rows[2].id])
+    }
+
     // MARK: - Multi-Selection & Context Menu Actions
 
     func testSelectionClickCommandShiftAndSelectAll() {

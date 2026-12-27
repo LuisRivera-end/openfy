@@ -357,21 +357,15 @@ struct Sidebar: View {
 
     private func playlistSubtitle(for playlist: PlaylistRecord) -> String {
         let label = AppearancePreferences.localized("Playlist", locale: locale)
-        return "\(label) · \(localizedSongCount(playlist.entryIds.count))"
+        return "\(label) · \(localizedSongCount(MacPlaylistCache.entryIds(for: playlist).count))"
     }
 
     private func playlistCovers(for playlist: PlaylistRecord) -> [String] {
-        var seen = Set<String>()
-        var covers: [String] = []
-        for entryId in playlist.entryIds {
-            if let artwork = library.songsById[entryId]?.artwork,
-               !artwork.isEmpty,
-               seen.insert(artwork).inserted {
-                covers.append(artwork)
-                if covers.count == 4 { break }
-            }
-        }
-        return covers
+        MacPlaylistCache.mosaicCovers(
+            for: playlist,
+            songsById: library.songsById,
+            songRevision: library.songRevision
+        )
     }
 
     private func refreshRecapAvailability() async {

@@ -82,8 +82,8 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.fullScreenPrimary]
         panel.minSize = NSSize(width: 860, height: 600)
         panel.acceptsMouseMovedEvents = true
-        panel.contentView = content
         panel.setFrame(frame, display: false)
+        panel.contentView = content
         panel.delegate = self
         panel.handle = handle
         self.cleanup = cleanup

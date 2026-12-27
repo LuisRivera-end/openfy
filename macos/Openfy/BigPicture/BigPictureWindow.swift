@@ -269,8 +269,7 @@ private struct PictureRoot: View {
     }
 
     private var palette: OpenfyColors {
-        colors.isDark ? colors : .resolve(style: colors.style, mode: .dark, colorScheme: .dark,
-                                         selection: colors.style.supportsColor ? .custom(colors.seed) : nil)
+        PlayerThemeColors.resolve(from: colors)
     }
 
     var body: some View {
