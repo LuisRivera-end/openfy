@@ -380,10 +380,20 @@ struct SongActionsMenuContent: View {
     }
 
     private func changePlaylist(_ context: PlaylistActionContext, delta: Int?) {
+        Self.performChangePlaylist(context, songId: target.songId, delta: delta, library: library)
+    }
+
+    @MainActor
+    private static func performChangePlaylist(
+        _ context: PlaylistActionContext,
+        songId: String,
+        delta: Int?,
+        library: LibraryRepository
+    ) {
         guard library.playlistEntries(id: context.id).contains(where: {
-            $0.index == context.index && $0.song.id == target.songId
+            $0.index == context.index && $0.song.id == songId
         }) else {
-            onError("La playlist ha cambiado. Vuelve a intentarlo.")
+            NoticeCenter.shared.fail("updatePlaylist", AlertFailure(status: 409), retry: nil)
             return
         }
         do {
@@ -393,10 +403,20 @@ struct SongActionsMenuContent: View {
                 try library.removeFromPlaylist(id: context.id, at: context.index)
                 NoticeCenter.shared.show(.removedFromPlaylist)
             }
-        } catch { onError(libraryErrorMessage(error)) }
+        } catch {
+            NoticeCenter.shared.fail("updatePlaylist", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performChangePlaylist(context, songId: songId, delta: delta, library: library)
+            }
+        }
     }
 
     private func toggleFavorite() {
+        Self.performToggleFavorite(target: target, library: library)
+    }
+
+    @MainActor
+    private static func performToggleFavorite(target: SongActionTarget, library: LibraryRepository) {
         do {
             switch target {
             case let .youtube(song):
@@ -405,7 +425,10 @@ struct SongActionsMenuContent: View {
                 try library.toggleFavorite(id: record.id)
             }
         } catch {
-            onError(libraryErrorMessage(error))
+            NoticeCenter.shared.fail("favorite", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performToggleFavorite(target: target, library: library)
+            }
         }
     }
 
@@ -459,12 +482,7 @@ struct SongMoreButton: View {
         .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
             Button("Cancelar", role: .cancel) {}
             Button("Eliminar", role: .destructive) {
-                do {
-                    playback.removeLocalSong(id: target.songId)
-                    _ = try library.deleteLocalSong(id: target.songId)
-                } catch {
-                    onError(libraryErrorMessage(error))
-                }
+                Self.performDeleteLocalSong(id: target.songId, playback: playback, library: library)
             }
         } message: {
             Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
@@ -496,12 +514,7 @@ struct SongMoreButton: View {
         .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
             Button("Cancelar", role: .cancel) {}
             Button("Eliminar", role: .destructive) {
-                do {
-                    playback.removeLocalSong(id: target.songId)
-                    _ = try library.deleteLocalSong(id: target.songId)
-                } catch {
-                    onError(libraryErrorMessage(error))
-                }
+                Self.performDeleteLocalSong(id: target.songId, playback: playback, library: library)
             }
         } message: {
             Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
@@ -514,6 +527,23 @@ struct SongMoreButton: View {
         let selected = pendingAction
         pendingAction = nil
         selected?.action()
+    }
+
+    @MainActor
+    private static func performDeleteLocalSong(
+        id: String,
+        playback: PlaybackController,
+        library: LibraryRepository
+    ) {
+        do {
+            playback.removeLocalSong(id: id)
+            _ = try library.deleteLocalSong(id: id)
+        } catch {
+            NoticeCenter.shared.fail("deleteSong", Alerts.failure(error)) { [weak playback, weak library] in
+                guard let playback, let library else { return }
+                Self.performDeleteLocalSong(id: id, playback: playback, library: library)
+            }
+        }
     }
 
     private struct SharedSong: Identifiable {
@@ -638,7 +668,6 @@ struct AddToPlaylistSheet: View {
 
     @State private var showNewPlaylistAlert = false
     @State private var newPlaylistName = ""
-    @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -711,26 +740,21 @@ struct AddToPlaylistSheet: View {
                 Button("Crear") {
                     createAndAdd()
                 }
+                .disabled(newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Cancelar", role: .cancel) {}
             } message: {
                 Text("Escribe un nombre para tu nueva playlist.")
             }
-            .alert(
-                "No se pudo guardar",
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: { if !$0 { errorMessage = nil } }
-                )
-            ) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
-            }
         }
         #if os(macOS)
         .frame(minWidth: 360, minHeight: 400)
+        .overlay(alignment: .bottom) {
+            ActionFailureCard()
+                .padding(.bottom, Theme.Spacing.md)
+        }
         #else
         .preferredColorScheme(themeStore.preferredColorScheme)
+        .noticeOverlay(edge: .bottom, inset: Theme.Spacing.md)
         #endif
         .tint(colors.accentText)
     }
@@ -745,28 +769,23 @@ struct AddToPlaylistSheet: View {
     }
 
     private func add(to playlist: PlaylistRecord) {
-        do {
-            switch target {
-            case let .youtube(song):
-                try library.addToPlaylist(id: playlist.id, song: song)
-            case let .record(record):
-                try library.addToPlaylist(id: playlist.id, songId: record.id)
-            }
-            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
-            dismiss()
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        Self.performAdd(to: playlist, target: target, library: library, onAdded: dismiss)
     }
 
     private func createAndAdd() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la playlist."
-            return
-        }
+        guard !trimmed.isEmpty else { return }
+        Self.performCreateAndAdd(name: trimmed, target: target, library: library, onAdded: dismiss)
+    }
+
+    @MainActor
+    private static func performAdd(
+        to playlist: PlaylistRecord,
+        target: SongActionTarget,
+        library: LibraryRepository,
+        onAdded: DismissAction
+    ) {
         do {
-            let playlist = try library.createPlaylist(name: trimmed)
             switch target {
             case let .youtube(song):
                 try library.addToPlaylist(id: playlist.id, song: song)
@@ -774,9 +793,38 @@ struct AddToPlaylistSheet: View {
                 try library.addToPlaylist(id: playlist.id, songId: record.id)
             }
             NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
-            dismiss()
+            onAdded()
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("addToPlaylist", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performAdd(to: playlist, target: target, library: library, onAdded: onAdded)
+            }
         }
+    }
+
+    @MainActor
+    private static func performCreateAndAdd(
+        name: String,
+        target: SongActionTarget,
+        library: LibraryRepository,
+        onAdded: DismissAction
+    ) {
+        let playlist: PlaylistRecord
+        do {
+            playlist = try library.createPlaylist(name: name)
+        } catch {
+            let isInvalid = (error as? LibraryError) == .invalidName
+            NoticeCenter.shared.fail(
+                "createPlaylist",
+                Alerts.failure(error),
+                retry: isInvalid ? nil : { [weak library] in
+                    guard let library else { return }
+                    Self.performCreateAndAdd(name: name, target: target, library: library, onAdded: onAdded)
+                }
+            )
+            return
+        }
+        // The playlist is already saved; any failure adding the song retries only the add step.
+        Self.performAdd(to: playlist, target: target, library: library, onAdded: onAdded)
     }
 }

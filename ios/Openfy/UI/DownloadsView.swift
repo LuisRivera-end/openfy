@@ -41,7 +41,6 @@ struct DownloadsView: View {
     @State private var usedBytes: Int64 = 0
 
     @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
-    @State private var updateError: String?
 
     private var maintainedPlaylists: [PlaylistRecord] {
         library.playlists.filter(\.keepDownloaded)
@@ -78,14 +77,6 @@ struct DownloadsView: View {
         .background(NavigationTitleFont().frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
-        .alert("No se pudo actualizar la lista", isPresented: Binding(
-            get: { updateError != nil },
-            set: { if !$0 { updateError = nil } }
-        )) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(updateError ?? "")
-        }
         .modifier(DownloadStorageUsage(bytes: $usedBytes, active: isActive))
         .task(id: listVersion) {
             guard isActive else { return }
@@ -147,8 +138,7 @@ struct DownloadsView: View {
                     }
                     ForEach(maintainedPlaylists) { playlist in
                         maintainedRow(playlist.name) {
-                            do { try library.setPlaylistKeepDownloaded(id: playlist.id, keepDownloaded: false) }
-                            catch { updateError = libraryErrorMessage(error) }
+                            Self.disableKeepDownloaded(playlistId: playlist.id, library: library)
                         }
                     }
                 }
@@ -393,6 +383,18 @@ struct DownloadsView: View {
             return "Eliminando descarga…"
         case .ready, .removed:
             return ""
+        }
+    }
+
+    @MainActor
+    private static func disableKeepDownloaded(playlistId: String, library: LibraryRepository) {
+        do {
+            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: false)
+        } catch {
+            NoticeCenter.shared.fail("updatePlaylist", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.disableKeepDownloaded(playlistId: playlistId, library: library)
+            }
         }
     }
 

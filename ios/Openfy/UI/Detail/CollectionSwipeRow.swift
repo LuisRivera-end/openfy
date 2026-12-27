@@ -63,7 +63,6 @@ struct SongSwipeActions: ViewModifier {
 struct TrackSwipeActions: ViewModifier {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
-    @State private var errorMessage: String?
 
     let track: Track
 
@@ -73,16 +72,20 @@ struct TrackSwipeActions: ViewModifier {
             canEnqueue: true, isFavorite: favorite,
             onEnqueue: { playback.userAddToQueue([track]) },
             onToggleFavorite: {
-                do { try library.setRemoteFavorite(!favorite, for: track) }
-                catch { errorMessage = libraryErrorMessage(error) }
+                Self.performSetFavorite(!favorite, track: track, library: library)
             }
         ))
-        .alert("No se pudo actualizar favoritas", isPresented: Binding(
-            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
+    }
+
+    @MainActor
+    private static func performSetFavorite(_ desired: Bool, track: Track, library: LibraryRepository) {
+        do {
+            try library.setRemoteFavorite(desired, for: track)
+        } catch {
+            NoticeCenter.shared.fail("favorite", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performSetFavorite(desired, track: track, library: library)
+            }
         }
     }
 }

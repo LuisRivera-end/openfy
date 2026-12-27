@@ -20,7 +20,6 @@ struct LocalCollectionView: View {
     @State private var showFilterSheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
-    @State private var errorMessage: String?
 
     private var songs: [SongRecord] {
         switch kind {
@@ -186,17 +185,6 @@ struct LocalCollectionView: View {
                 downloads.enqueue(songIds: downloadableSongs.map(\.id))
             }
             Button("Cancelar", role: .cancel) {}
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
         }
         .task(id: artwork ?? "none") {
             guard isTintedAlbum else { return }

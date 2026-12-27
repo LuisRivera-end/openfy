@@ -298,5 +298,78 @@ final class PhoneLinkViewTests: XCTestCase {
         XCTAssertNil(PhoneDevicePickerLogic.remoteMoveCommand(keys: keys, id: "e1", down: false))
         XCTAssertNil(PhoneDevicePickerLogic.remoteMoveCommand(keys: keys, id: "e3", down: true))
     }
+
+    func testNonPlaybackOperationsOfferRetryAndRespectNonRetryableReasons() {
+        defer { NoticeCenter.shared.dismissFailure() }
+
+        let operations = [
+            "favorite", "saveAlbum", "addToPlaylist", "createPlaylist",
+            "updatePlaylist", "deletePlaylist", "deleteSong", "load", "import"
+        ]
+        for op in operations {
+            XCTAssertTrue(Alerts.operations.contains(op), "Unknown operation \(op)")
+            var calls = 0
+            NoticeCenter.shared.fail(op, AlertFailure(cause: "inUse")) {
+                calls += 1
+            }
+            XCTAssertEqual(NoticeCenter.shared.failure?.operation, op)
+            XCTAssertNotNil(NoticeCenter.shared.failure?.retry)
+            NoticeCenter.shared.failure?.retry?()
+            XCTAssertEqual(calls, 1)
+
+            // Non-retryable causes (invalid file, conflict, no space) must hide Retry.
+            for nonRetryable in [
+                AlertFailure(cause: "invalidFile"),
+                AlertFailure(status: 409),
+                AlertFailure(cause: "noSpace")
+            ] {
+                NoticeCenter.shared.fail(op, nonRetryable) {
+                    XCTFail("Non-retryable cause must not retain or run retry for \(op)")
+                }
+                XCTAssertNil(NoticeCenter.shared.failure?.retry)
+            }
+        }
+
+        // ActionFailureCard renders when a failure is active and collapses after dismissal.
+        NoticeCenter.shared.fail("saveAlbum", AlertFailure(cause: "timeout")) {}
+        let visibleSize = measure(ActionFailureCard().environment(\.openfyColors, .classicDark))
+        XCTAssertGreaterThan(visibleSize.height, 44)
+
+        NoticeCenter.shared.dismissFailure()
+        let hiddenSize = measure(ActionFailureCard().environment(\.openfyColors, .classicDark))
+        XCTAssertEqual(hiddenSize.height, 0, accuracy: 1)
+    }
+
+    func testRetryClosureDoesNotRetainAfterDismissalAndSheetMountsOverlay() throws {
+        let stack = try makeLocalStack()
+        defer {
+            NoticeCenter.shared.dismissFailure()
+            cleanup(stack)
+        }
+
+        final class Token {}
+        weak var weakToken: Token?
+        do {
+            let token = Token()
+            weakToken = token
+            NoticeCenter.shared.fail("updatePlaylist", AlertFailure(cause: "timeout")) {
+                _ = token
+            }
+            XCTAssertNotNil(weakToken)
+            NoticeCenter.shared.dismissFailure()
+        }
+        XCTAssertNil(weakToken)
+
+        let song = YouTubeSong(videoId: "abcdefghijk", title: "Horizonte", artists: ["Openfy"],
+                               album: nil, artwork: nil, duration: 180)
+        NoticeCenter.shared.fail("addToPlaylist", AlertFailure(cause: "timeout")) {}
+        let themeStore = ThemeStore(defaults: stack.defaults)
+        let sheet = AddToPlaylistSheet(target: .youtube(song))
+            .environmentObject(stack.library)
+            .environmentObject(themeStore)
+            .environment(\.openfyColors, .classicDark)
+        let sheetSize = measure(sheet)
+        XCTAssertGreaterThan(sheetSize.height, 100)
+    }
 }
 #endif

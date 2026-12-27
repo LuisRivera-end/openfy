@@ -36,7 +36,6 @@ struct ArtistDetailPage: View {
     @State private var showBiographySheet = false
     @State private var showOptionsSheet = false
     @State private var showDownloadConfirmation = false
-    @State private var errorMessage: String?
 
     private var artistId: String {
         if case let .artist(id, _) = model.target { return id }
@@ -175,17 +174,6 @@ struct ArtistDetailPage: View {
                 enqueuePopularDownloads()
             }
             Button("Cancelar", role: .cancel) {}
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
         }
         .task {
             if !model.hasLoaded && !model.isLoading {
