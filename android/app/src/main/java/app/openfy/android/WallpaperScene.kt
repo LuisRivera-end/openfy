@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.HardwareRenderer
+import android.graphics.BlendMode
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.RenderEffect
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
@@ -17,11 +21,13 @@ import app.openfy.android.ui.AmbientLightLayers
 import app.openfy.android.ui.AmbientShader
 import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.LightTexture
+import app.openfy.android.ui.MotionRepository
 import app.openfy.android.ui.ambientRenderScale
 import app.openfy.android.ui.ambientVeil
 import kotlin.math.roundToInt
 
-/** One frame of the wallpaper: the ambient light between two covers, and the cover card on top. */
+/** One frame of the wallpaper: the ambient light between two covers, and the cover card on top.
+ *  When [fallback] is set (no live session), the frame is just that still image full-bleed. */
 internal class WallpaperFrame(
     val previous: LightTexture,
     val current: LightTexture,
@@ -29,19 +35,31 @@ internal class WallpaperFrame(
     val cover: Bitmap?,
     val mix: Float,
     val phase: Float,
-    val screen: WallpaperScreen
+    val screen: WallpaperScreen,
+    val videoFrame: Bitmap? = null,
+    val fallback: Bitmap? = null,
 )
 
 /**
  * Draws [WallpaperFrame]s into the engine surface with the platform renderer, so API 33+ runs the same
- * AGSL as the expanded player and API 29–32 the same two light layers. [release] frees the surface
- * synchronously, which lets a video decoder connect to it.
+ * AGSL as the expanded player and API 29–32 the same two light layers. [release] detaches the
+ * surface without destroying the [HardwareRenderer], so it can reattach cleanly after surface changes.
  */
 internal class WallpaperScene(private val density: Float) {
     private val renderer = HardwareRenderer().apply { setName("OpenfyWallpaper"); isOpaque = true }
     private val root = RenderNode("wallpaper")
     private val ambient = RenderNode("ambient")
     private val card = RenderNode("cover")
+    private val backdrop = RenderNode("portrait-backdrop").apply {
+        setUseCompositingLayer(true, null)
+        pivotX = 0f
+        pivotY = 0f
+        if (Build.VERSION.SDK_INT >= 31) {
+            setRenderEffect(RenderEffect.createBlurEffect(4f, 4f, Shader.TileMode.CLAMP))
+        }
+    }
+    private val feather = Paint().apply { blendMode = BlendMode.DST_IN }
+    private var portraitLayout: PortraitLayout? = null
     private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         runCatching { AmbientShader() }.getOrNull()
     } else null
@@ -80,11 +98,11 @@ internal class WallpaperScene(private val density: Float) {
 
     val attached: Boolean get() = surface != null
 
-    /** Disconnects from the surface before this returns. */
+    /** Detaches from the surface without destroying the [HardwareRenderer]. */
     fun release() {
         if (surface == null) return
         surface = null
-        renderer.destroy()
+        renderer.setSurface(null)
     }
 
     fun draw(frame: WallpaperFrame, waitForPresent: Boolean = false) {
@@ -92,9 +110,15 @@ internal class WallpaperScene(private val density: Float) {
         val canvas = root.beginRecording(width, height)
         try {
             root.setPosition(0, 0, width, height)
-            drawAmbient(canvas, frame)
-            canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
-            drawCover(canvas, frame)
+            if (frame.fallback != null) {
+                drawFallback(canvas, frame.fallback)
+            } else if (frame.videoFrame != null && MotionRepository.isPortrait(frame.videoFrame.width, frame.videoFrame.height)) {
+                drawPortrait(canvas, frame.videoFrame)
+            } else {
+                drawAmbient(canvas, frame)
+                canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
+                drawCover(canvas, frame)
+            }
             if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
         } finally {
             root.endRecording()
@@ -141,8 +165,58 @@ internal class WallpaperScene(private val density: Float) {
         canvas.drawRenderNode(ambient)
     }
 
+    /** The chosen idle image, center-cropped full-bleed: the user's own picture back, not a cover card. */
+    private fun drawFallback(canvas: Canvas, bitmap: Bitmap) {
+        coverPaint.alpha = 255
+        val crop = fullBleedCrop(bitmap.width, bitmap.height, width, height)
+        coverSrcRect.set(crop[0], crop[1], crop[2], crop[3])
+        targetRectF.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(bitmap, coverSrcRect, targetRectF, coverPaint)
+    }
+
+    /** Extend only the outer colors so motifs and lettering don't repeat behind the clock. */
+    private fun drawPortrait(canvas: Canvas, bitmap: Bitmap) {
+        val layout = portraitLayout?.takeIf { it.w == width && it.h == height &&
+            it.vw == bitmap.width && it.vh == bitmap.height }
+            ?: PortraitLayout(width, height, bitmap.width, bitmap.height).also { portraitLayout = it }
+        coverPaint.alpha = 255
+        backdrop.setPosition(0, 0, layout.smallWidth, layout.smallHeight)
+        backdrop.scaleX = width.toFloat() / layout.smallWidth
+        backdrop.scaleY = height.toFloat() / layout.smallHeight
+        val layer = backdrop.beginRecording(layout.smallWidth, layout.smallHeight)
+        try {
+            layer.drawBitmap(bitmap, layout.startEdge, layout.startFill, coverPaint)
+            layer.drawBitmap(bitmap, layout.endEdge, layout.endFill, coverPaint)
+        } finally { backdrop.endRecording() }
+        canvas.drawRenderNode(backdrop)
+        canvas.drawColor(0x44000000)
+        val saved = canvas.saveLayer(layout.bounds, null)
+        try {
+            canvas.drawBitmap(bitmap, null, layout.bounds, coverPaint)
+            feather.shader = layout.mask
+            canvas.drawRect(layout.bounds, feather)
+        } finally { canvas.restoreToCount(saved) }
+    }
+
+    private class PortraitLayout(val w: Int, val h: Int, val vw: Int, val vh: Int) {
+        val smallWidth = (w / 16).coerceAtLeast(1)
+        val smallHeight = (h / 16).coerceAtLeast(1)
+        val bounds = portraitBounds(vw, vh, w, h).let { RectF(it[0], it[1], it[2], it[3]) }
+        private val vertical = w.toLong() * vh <= h.toLong() * vw
+        private val band = ((if (vertical) vh else vw) / 16).coerceAtLeast(1)
+        val startEdge = if (vertical) Rect(0, 0, vw, band) else Rect(0, 0, band, vh)
+        val endEdge = if (vertical) Rect(0, vh - band, vw, vh) else Rect(vw - band, 0, vw, vh)
+        val startFill = if (vertical) Rect(0, 0, smallWidth, smallHeight / 2) else Rect(0, 0, smallWidth / 2, smallHeight)
+        val endFill = if (vertical) Rect(0, smallHeight / 2, smallWidth, smallHeight)
+            else Rect(smallWidth / 2, 0, smallWidth, smallHeight)
+        val mask = LinearGradient(bounds.left, bounds.top,
+            if (vertical) bounds.left else bounds.right, if (vertical) bounds.bottom else bounds.top,
+            intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.12f, 0.88f, 1f), Shader.TileMode.CLAMP)
+    }
+
     private fun drawCover(canvas: Canvas, frame: WallpaperFrame) {
-        val cover = frame.cover ?: return
+        val foreground = frame.videoFrame ?: frame.cover ?: return
         coverBounds(width, height, density, coverBoundsRect)
         val radius = CoverRadiusDp * density
         card.setPosition(coverBoundsRect)
@@ -156,7 +230,7 @@ internal class WallpaperScene(private val density: Float) {
         try {
             targetRectF.set(0f, 0f, coverBoundsRect.width().toFloat(), coverBoundsRect.height().toFloat())
             val previous = frame.previousCover
-            if (previous != null && previous !== cover && frame.mix < 1f) {
+            if (frame.videoFrame == null && previous != null && previous !== foreground && frame.mix < 1f) {
                 coverPaint.alpha = 255
                 centerCrop(previous, prevCoverSrcRect)
                 inner.drawBitmap(previous, prevCoverSrcRect, targetRectF, coverPaint)
@@ -164,8 +238,8 @@ internal class WallpaperScene(private val density: Float) {
             } else {
                 coverPaint.alpha = 255
             }
-            centerCrop(cover, coverSrcRect)
-            inner.drawBitmap(cover, coverSrcRect, targetRectF, coverPaint)
+            centerCrop(foreground, coverSrcRect)
+            inner.drawBitmap(foreground, coverSrcRect, targetRectF, coverPaint)
         } finally {
             card.endRecording()
         }
@@ -177,6 +251,7 @@ internal class WallpaperScene(private val density: Float) {
         renderer.destroy()
         root.discardDisplayList()
         ambient.discardDisplayList()
+        backdrop.discardDisplayList()
         card.discardDisplayList()
     }
 
@@ -186,6 +261,13 @@ internal class WallpaperScene(private val density: Float) {
         private const val CoverRadiusDp = 16f
         private const val CoverElevationDp = 24f
         private const val GutterDp = 24f
+
+        internal fun portraitBounds(vw: Int, vh: Int, w: Int, h: Int): FloatArray {
+            val scale = minOf(w.toFloat() / vw, h.toFloat() / vh)
+            val left = (w - vw * scale) / 2f
+            val top = (h - vh * scale) * 0.45f
+            return floatArrayOf(left, top, left + vw * scale, top + vh * scale)
+        }
 
         /** The whole cover, as large as the width allows, slightly above center to clear the shortcuts. */
         fun coverBounds(width: Int, height: Int, density: Float): Rect =
@@ -197,6 +279,22 @@ internal class WallpaperScene(private val density: Float) {
             val top = (height * 0.47f - side / 2f).roundToInt()
             out.set(left, top, left + side, top + side)
             return out
+        }
+
+        /** Largest centered crop (left, top, right, bottom) with the surface aspect, so the image fills
+         *  the screen. Pure integer math, covered by WallpaperPolicyTest on the JVM. */
+        internal fun fullBleedCrop(bitmapWidth: Int, bitmapHeight: Int, surfaceWidth: Int, surfaceHeight: Int): IntArray {
+            val surfaceAspect = surfaceWidth.toFloat() / surfaceHeight
+            val bitmapAspect = bitmapWidth.toFloat() / bitmapHeight
+            return if (bitmapAspect > surfaceAspect) {
+                val cropWidth = (bitmapHeight * surfaceAspect).roundToInt().coerceIn(1, bitmapWidth)
+                val left = (bitmapWidth - cropWidth) / 2
+                intArrayOf(left, 0, left + cropWidth, bitmapHeight)
+            } else {
+                val cropHeight = (bitmapWidth / surfaceAspect).roundToInt().coerceIn(1, bitmapHeight)
+                val top = (bitmapHeight - cropHeight) / 2
+                intArrayOf(0, top, bitmapWidth, top + cropHeight)
+            }
         }
 
         private fun centerCrop(bitmap: Bitmap, out: Rect): Rect {

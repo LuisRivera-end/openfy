@@ -1,0 +1,33 @@
+{
+  "stamps": [
+    { "name": "first save uses the clock", "now": 1000, "stored": null, "expected": 1000 },
+    { "name": "later edit uses the clock", "now": 2000, "stored": 1000, "expected": 2000 },
+    { "name": "slow clock still moves forward", "now": 500, "stored": 1000, "expected": 1001 },
+    { "name": "same millisecond moves forward", "now": 1000, "stored": 1000, "expected": 1001 }
+  ],
+  "merges": [
+    { "name": "unknown album", "stored": null, "incoming": 1, "accepted": true },
+    { "name": "newer change", "stored": 10, "incoming": 11, "accepted": true },
+    { "name": "tie keeps the stored one", "stored": 10, "incoming": 10, "accepted": false },
+    { "name": "older change", "stored": 10, "incoming": 9, "accepted": false }
+  ],
+  "groups": [
+    { "name": "songs with the album id", "album": "MPREb_a", "videoIds": ["aaaaaaaaaaa"], "songs": [{ "source": "youtube", "videoId": "zzzzzzzzzzz", "albumId": "MPREb_a" }], "covered": true },
+    { "name": "songs known by video", "album": "MPREb_a", "videoIds": ["aaaaaaaaaaa", "bbbbbbbbbbb"], "songs": [{ "source": "youtube", "videoId": "bbbbbbbbbbb", "albumId": null }], "covered": true },
+    { "name": "one song outside the album", "album": "MPREb_a", "videoIds": ["aaaaaaaaaaa"], "songs": [{ "source": "youtube", "videoId": "aaaaaaaaaaa", "albumId": "MPREb_a" }, { "source": "youtube", "videoId": "zzzzzzzzzzz", "albumId": "MPREb_b" }], "covered": false },
+    { "name": "a local file keeps its own card", "album": "MPREb_a", "videoIds": ["aaaaaaaaaaa"], "songs": [{ "source": "local", "videoId": null, "albumId": "MPREb_a" }], "covered": false },
+    { "name": "empty group", "album": "MPREb_a", "videoIds": ["aaaaaaaaaaa"], "songs": [], "covered": false }
+  ],
+  "order": {
+    "albums": [{ "id": "b", "savedAt": 10 }, { "id": "c", "savedAt": 20 }, { "id": "a", "savedAt": 10 }],
+    "expected": ["c", "a", "b"]
+  },
+  "wire": {
+    "id": "MPREb_contract1", "title": "Álbum de prueba", "artists": [{ "id": "UCcontract", "name": "Artista" }],
+    "artwork": "https://lh3.googleusercontent.com/cover", "year": 2024, "savedAt": 1000, "updatedAt": 2000, "deleted": false,
+    "songs": [
+      { "videoId": "aaaaaaaaaaa", "title": "Uno", "artists": ["Artista"], "album": "Álbum de prueba", "artwork": "https://lh3.googleusercontent.com/cover", "duration": 120, "albumId": "MPREb_contract1" },
+      { "videoId": "bbbbbbbbbbb", "title": "Dos", "artists": ["Artista"], "album": "Álbum de prueba", "artwork": null, "duration": null, "albumId": "MPREb_contract1" }
+    ]
+  }
+}

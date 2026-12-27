@@ -90,6 +90,10 @@ section, header, footer { background: var(--bg); color: var(--fg); }
 }
 .btn:active { transform: scale(.98); }
 
+/* Marks what the public release does not include yet (see lib/since.ts). */
+.since { display: inline-block; vertical-align: .12em; width: fit-content; padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 13px; line-height: 1.5; font-weight: 650; letter-spacing: 0; white-space: nowrap; }
+.since[hidden] { display: none; }
+
 /* Generated album covers */
 .cover { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: radial-gradient(120% 90% at 20% 15%, var(--c1), transparent 60%), radial-gradient(120% 90% at 85% 90%, var(--c3), transparent 55%), var(--c2); }
 .cover svg { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }

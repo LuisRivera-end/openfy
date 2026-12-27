@@ -20,6 +20,7 @@ public sealed partial class MainWindow
             try { search.Text = state.Search; }
             finally { restoringSearch = false; }
         }
+        MotionUi.SetVisible(clearSearchButton, search.Text.Length > 0, durationMs: 0);
         queueVisible = state.Queue;
         lyricsVisible = state.Lyrics;
         personalizationTab = NormalizePersonalizationTab(state.PersonalizationTab);

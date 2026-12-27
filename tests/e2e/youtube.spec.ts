@@ -40,7 +40,12 @@ const queuePanel = (page: Page) => page.getByRole('complementary', { name: 'Cola
 async function closeQueue(page: Page) {
   const close = page.getByRole('button', { name: 'Cerrar cola', exact: true })
   if (await close.isVisible()) return close.click()
-  await page.getByRole('dialog', { name: 'Cola de reproducción' }).getByRole('button', { name: 'Cerrar diálogo', exact: true }).click()
+  // Selecting a song dismisses the mobile drawer. An inspected queue stays open.
+  const drawer = page.getByRole('dialog', { name: 'Cola de reproducción' })
+  if (await drawer.isVisible()) {
+    await drawer.getByRole('button', { name: 'Ocultar siguientes canciones', exact: true }).click()
+  }
+  await expect(drawer).toBeHidden()
   await page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true }).click()
 }
 
@@ -118,6 +123,7 @@ test('debounces search, handles empty results and keeps local search in the libr
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     requests.push(new URL(route.request().url()).searchParams.get('q')!)
     return route.fulfill({ json: { songs: requests.at(-1) === 'nada' ? [] : songs } })
   })
@@ -144,6 +150,7 @@ test('ignores delayed responses and lets the user retry a failed search', async 
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const q = new URL(route.request().url()).searchParams.get('q')
     if (q === 'lenta') {
       await new Promise(resolve => setTimeout(resolve, 900))
@@ -160,7 +167,8 @@ test('ignores delayed responses and lets the user retry a failed search', async 
   await page.waitForTimeout(1000)
   await expect(page.getByText('Respuesta vieja')).toHaveCount(0)
   await input.fill('error')
-  await expect(page.getByText('Proveedor temporalmente no disponible.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
+  await expect(page.getByText('Proveedor temporalmente no disponible.')).toHaveCount(0)
   await page.getByRole('button', { name: 'Reintentar búsqueda' }).click()
   await expect(page.getByRole('listitem')).toHaveCount(2)
 })
@@ -177,7 +185,7 @@ test('plays YouTube in the existing player, persists a mixed queue and never cac
   await closeQueue(page)
   await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
   await expect(page.getByRole('dialog').getByText('YouTube Music', { exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Añadir a favoritas' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Reproductor ampliado' }).getByRole('button', { name: 'Añadir a favoritas' })).toBeVisible()
   await page.getByRole('slider', { name: 'Posición en reproductor ampliado' }).evaluate((element: HTMLInputElement) => { element.value = '6'; element.dispatchEvent(new Event('input', { bubbles: true })) })
   await page.getByRole('button', { name: 'Pausar en reproductor ampliado' }).click()
   await page.getByRole('button', { name: 'Cerrar reproductor ampliado' }).click()
@@ -257,18 +265,57 @@ test('reports playback failure and can retry the same song', async ({ page, requ
   await boot(page)
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
   await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
-  await expect(page.getByText('No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.')).toBeVisible()
+  await expect(page.getByText('Intento 1 de 2')).toBeVisible()
+  await expect(page.getByText('No se pudo conectar después de dos reintentos.')).toBeVisible({ timeout: 15_000 })
   await request.put('/__test/youtube-audio?status=200')
   await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Pausar', exact: true })).toBeVisible()
+})
+
+test('skips a restricted song and keeps playing the queue', async ({ page, request }, info) => {
+  const blocked = { ...songs[0]!, videoId: 'restricted1', title: 'Canción restringida' }
+  await page.route('**/api/music/search?*', route => route.fulfill({ json: { songs: [blocked, songs[0]], artists: [], albums: [], videos: [], nextCursor: null } }))
+  await request.post('/__test/youtube-failure', { data: { videoId: blocked.videoId, status: 404, data: { code: 'UNAVAILABLE', availability: 'UNPLAYABLE' } } })
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+  await page.getByRole('tab', { name: 'Canciones', exact: true }).click()
+  await addToQueue(page, info, blocked.title)
+  await addToQueue(page, info, 'Horizonte remoto')
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
+  await expect(page.getByText('Canción no disponible')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText('Horizonte remoto')
+  await expect.poll(async () => page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.2)
+})
+
+test('sets and cancels the sleep timer from the expanded player', async ({ page }) => {
+  await mockSearch(page)
+  await boot(page)
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+  await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
+  const expanded = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  const openTimer = async () => {
+    await expanded.getByRole('button', { name: 'Opciones de la canción en reproductor ampliado', exact: true }).click()
+    await page.getByRole('button', { name: /^Temporizador de apagado/ }).click()
+  }
+  await openTimer()
+  const timer = page.getByRole('dialog', { name: 'Temporizador de apagado' })
+  await expect(timer.getByRole('button', { name: /min$/ })).toHaveText(['5 min', '15 min', '30 min', '45 min', '60 min'])
+  await timer.getByRole('button', { name: 'Al terminar la canción', exact: true }).click()
+  await expect(timer).toBeHidden()
+  await openTimer()
+  await expect(timer.getByRole('button', { name: 'Al terminar la canción', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await timer.getByRole('button', { name: 'Desactivar temporizador', exact: true }).click()
+  await openTimer()
+  await expect(timer.getByRole('button', { name: 'Desactivar temporizador', exact: true })).toHaveCount(0)
 })
 
 test('enqueues a result and advances remote songs with the existing transport', async ({ page }, info) => {
   await mockSearch(page)
   await boot(page)
   await page.getByRole('tab', { name: 'Canciones', exact: true }).press('ArrowRight')
-  await expect(page.getByRole('tab', { name: 'Artistas', exact: true })).toBeFocused()
-  await page.getByRole('tab', { name: 'Artistas', exact: true }).press('ArrowLeft')
+  await expect(page.getByRole('tab', { name: 'Vídeos', exact: true })).toBeFocused()
+  await page.getByRole('tab', { name: 'Vídeos', exact: true }).press('ArrowLeft')
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
   await addToQueue(page, info, 'Horizonte remoto')
   await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
@@ -305,7 +352,7 @@ test('keeps the selected song when a native decoder ends before playback starts'
   })
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
   await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
-  await expect(page.getByText('Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.')).toBeVisible()
+  await expect(page.getByText('El audio no pudo empezar. Vuelve a intentarlo.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText('Horizonte remoto')
 })
 
@@ -317,6 +364,7 @@ test('loads 20 songs then appends 10 on scroll without interrupting playback', a
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     cursors.push(cursor)
     await route.fulfill({ json: cursor === 'scroll:20' ? { songs: scrollSongs(21, 10), nextCursor: 'scroll:30' }
@@ -348,6 +396,7 @@ test('preserves results after a continuation error and retries the same block on
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     if (!cursor) return route.fulfill({ json: { songs: scrollSongs(1, 20), nextCursor: 'scroll:20' } })
     if (++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Carga temporalmente no disponible.' } })
@@ -357,7 +406,7 @@ test('preserves results after a continuation error and retries the same block on
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('scroll')
   await expect(page.getByRole('listitem')).toHaveCount(20)
   await page.getByTestId('search-more').scrollIntoViewIfNeeded()
-  await expect(page.getByText('Carga temporalmente no disponible.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
   await expect(page.getByRole('listitem')).toHaveCount(20)
   await page.waitForTimeout(400)
   expect(attempts).toBe(1)
@@ -372,6 +421,7 @@ test('discards a pending continuation after changing the query', async ({ page }
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const query = new URL(route.request().url()).searchParams
     if (query.has('cursor')) {
       await gate
@@ -398,6 +448,7 @@ test('offers to refresh an expired search while keeping the loaded songs', async
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.has('cursor')) return route.fulfill({ status: 410, json: { statusCode: 410, message: 'La búsqueda caducó.' } })
     initialRequests++
     return route.fulfill({ json: { songs: scrollSongs(1, 20), nextCursor: initialRequests === 1 ? 'scroll:20' : null } })
@@ -411,4 +462,24 @@ test('offers to refresh an expired search while keeping the loaded songs', async
   await page.getByRole('button', { name: 'Actualizar búsqueda', exact: true }).click()
   await expect(page.getByText('No hay más canciones para esta búsqueda.')).toBeVisible()
   expect(initialRequests).toBe(2)
+})
+
+test('toggles favorite from the player bar while playing a remote song', async ({ page, request }) => {
+  await request.put('/api/music/saved', { data: { song: songs[0], favorite: false } })
+  try {
+    await mockSearch(page)
+    await boot(page)
+    await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+    await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
+    const playerBar = page.getByRole('contentinfo', { name: 'Reproductor' })
+    const addFavorite = playerBar.getByRole('button', { name: 'Añadir a favoritas' })
+    await expect(addFavorite).toBeVisible()
+    await addFavorite.click()
+    const removeFavorite = playerBar.getByRole('button', { name: 'Quitar de favoritas' })
+    await expect(removeFavorite).toBeVisible()
+    await expect(removeFavorite).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => (await (await request.get('/api/library')).json() as Library).youtubeSongs?.find(saved => saved.song.videoId === songs[0]!.videoId)?.favorite).toBe(true)
+  } finally {
+    await request.put('/api/music/saved', { data: { song: songs[0], favorite: false } })
+  }
 })

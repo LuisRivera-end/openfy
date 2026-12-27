@@ -1,29 +1,35 @@
 import { defineStore } from 'pinia'
 import { readLocal, writeLocal } from '../lib/local'
-import type { Album, Artist, ImportJob, Library, Playlist, SavedYouTubeSong, YouTubeSong } from '../../shared/types/music'
+import type { Album, Artist, ImportJob, Library, Playlist, SavedAlbum, SavedYouTubeSong, YouTubeAlbumDetail, YouTubeSong } from '../../shared/types/music'
 import { collectionMap as buildCollectionMap } from '../../shared/utils/collections'
+import { newestAlbumsFirst } from '../../shared/utils/saved-albums'
 import { deadlineSignal, REACHABILITY_TIMEOUT, REQUEST_TIMEOUT } from '../../shared/utils/startup'
 
 export const useLibraryStore = defineStore('library', () => {
+  const { t, tp } = useI18n()
   const tracks = ref<Library['tracks']>([])
   const playlists = ref<Playlist[]>([])
   const youtubeSongs = ref<SavedYouTubeSong[]>([])
+  const savedAlbums = ref<SavedAlbum[]>([])
+  const savedAlbumMap = computed(() => new Map(savedAlbums.value.map(album => [album.id, album])))
   const youtubeSongMap = computed(() => new Map(youtubeSongs.value.map(saved => [saved.song.videoId, saved])))
   const collectionMap = computed(() => buildCollectionMap(tracks.value, youtubeSongs.value))
-  function cache() { return writeLocal('library', { tracks: tracks.value, playlists: playlists.value, youtubeSongs: youtubeSongs.value }) }
+  function cache() { return writeLocal('library', { tracks: tracks.value, playlists: playlists.value, youtubeSongs: youtubeSongs.value, savedAlbums: savedAlbums.value }) }
   const jobs = ref<ImportJob[]>([])
   const connected = ref(false)
   const loading = ref(true)
   const importing = ref(false)
   const importLabel = ref('')
-  const error = ref('')
+  /** Files sent from here whose processing on the PC has not finished. */
+  const sentImports = new Set<string>()
+  let lastImport = ''
   const conversionPaused = ref(false)
   function pinArtwork() {
     const ids = new Set(playlists.value.flatMap(list => list.trackIds))
-    const sources = [...tracks.value.map(track => track.artwork), ...youtubeSongs.value.filter(saved => saved.favorite || saved.localAudio || ids.has('youtube:' + saved.song.videoId)).map(saved => saved.localAudio ? saved.localAudio.artwork : saved.song.artwork)].filter(Boolean)
+    const sources = [...tracks.value.map(track => track.artwork), ...youtubeSongs.value.filter(saved => saved.favorite || saved.localAudio || ids.has('youtube:' + saved.song.videoId)).map(saved => saved.localAudio ? saved.localAudio.artwork : saved.song.artwork), ...savedAlbums.value.map(album => album.artwork)].filter(Boolean)
     navigator.serviceWorker?.controller?.postMessage({ type: 'ARTWORK_PINS', sources })
   }
-  watch([tracks, playlists, youtubeSongs], pinArtwork, { deep: true })
+  watch([tracks, playlists, youtubeSongs, savedAlbums], pinArtwork, { deep: true })
   if (import.meta.client) navigator.serviceWorker?.addEventListener('controllerchange', pinArtwork)
   const trackMap = computed(() => new Map(tracks.value.map(track => [track.id, track])))
   const albums = computed<Album[]>(() => {
@@ -74,10 +80,12 @@ export const useLibraryStore = defineStore('library', () => {
       tracks.value = snapshot.tracks
       youtubeSongs.value = snapshot.youtubeSongs ?? []
       playlists.value = snapshot.playlists
+      savedAlbums.value = snapshot.savedAlbums ?? []
       jobs.value = importJobs
+      announceImports()
       connected.value = true
       conversionPaused.value = status.conversionPaused
-      await writeLocal('library', snapshot).catch(() => { error.value = 'No se pudieron guardar los metadatos en este dispositivo.' })
+      await writeLocal('library', snapshot).catch(failure => useAlertsStore().fail(failure, 'storage'))
       void useDownloadsStore().reconcile()
     } catch (failure) { if (signal?.aborted) throw failure; connected.value = false }
     finally { deadline.dispose(); loading.value = false }
@@ -93,30 +101,47 @@ export const useLibraryStore = defineStore('library', () => {
   async function initialize(signal?: AbortSignal) {
     const saved = await readLocal<Library>('library').catch(() => undefined)
     signal?.throwIfAborted()
-    if (saved) { tracks.value = saved.tracks; playlists.value = saved.playlists; youtubeSongs.value = saved.youtubeSongs ?? [] }
+    if (saved) { tracks.value = saved.tracks; playlists.value = saved.playlists; youtubeSongs.value = saved.youtubeSongs ?? []; savedAlbums.value = saved.savedAlbums ?? [] }
     // With music saved on this device, an unreachable PC must not hold the opening: a short probe
     // decides, and the full synchronization only runs once the PC has answered.
     if (saved && !await reachable(signal)) { connected.value = false; loading.value = false; return }
     await refreshWithSignal(signal)
   }
 
+  /** One alert per batch, once the PC has processed every file. */
+  function announceImports() {
+    if (importing.value || !sentImports.size) return
+    const sent = jobs.value.filter(job => sentImports.has(job.id))
+    // The PC lists the latest 100 and processes them in order.
+    if (!sent.some(job => job.id === lastImport) || sent.some(job => job.state === 'processing')) return
+    const failed = sent.filter(job => job.state === 'failed')
+    const imported = sentImports.size - failed.length
+    sentImports.clear()
+    if (failed.length) useAlertsStore().fail({ statusCode: 415 }, 'import', undefined, tp('alerts.importFailed', failed.length, { name: failed[0]!.filename }))
+    else if (imported) useAlertsStore().notify('success', tp('alerts.success.imported', imported))
+  }
+
   async function importFiles(files: FileList | File[]) {
     if (!connected.value || importing.value) return
     importing.value = true
-    error.value = ''
+    const alerts = useAlertsStore(), failed: File[] = []
+    let failure: unknown
+    alerts.dismiss()
     const supported = [...files].filter(file => /\.(mp3|aac|m4a|flac)$/i.test(file.name))
-    if (!supported.length) error.value = 'Selecciona archivos MP3, AAC, M4A o FLAC.'
+    if (!supported.length) alerts.notify('warning', t('alerts.importUnsupported'))
     for (let i = 0; i < supported.length; i++) {
       const file = supported[i]!
       importLabel.value = `${i + 1} de ${supported.length} · ${file.name}`
       try {
-        if (file.size > 1024 ** 3) throw new Error('El límite es 1 GB por archivo.')
-        await $fetch('/api/imports', { method: 'POST', query: { filename: file.name }, body: file,
+        if (file.size > 1024 ** 3) throw { statusCode: 413 }
+        const job = await $fetch<ImportJob>('/api/imports', { method: 'POST', query: { filename: file.name }, body: file,
           headers: { 'Content-Type': 'application/octet-stream' }, retry: 0, timeout: 0 })
-      } catch { error.value = `No se pudo importar «${file.name}». Revisa la conexión y el espacio del PC.` }
+        sentImports.add(job.id); lastImport = job.id
+      } catch (reason) { failed.push(file); failure = reason }
     }
     importing.value = false
     importLabel.value = ''
+    if (failed.length) alerts.fail(failure, 'import', () => importFiles(failed), tp('alerts.importFailed', failed.length, { name: failed[0]!.name }))
     await refresh()
   }
 
@@ -129,7 +154,7 @@ export const useLibraryStore = defineStore('library', () => {
       if (track.entry.source === 'local') trackMap.value.get(id)!.favorite = favorite
       else youtubeSongMap.value.get(track.entry.song.videoId)!.favorite = favorite
       await cache()
-    } catch { error.value = 'No se pudo guardar el favorito. Comprueba la conexión con el PC.' }
+    } catch (failure) { useAlertsStore().fail(failure, 'favorite', () => favorite(id)) }
   }
 
   async function saveYouTube(song: YouTubeSong, favorite?: boolean) {
@@ -142,10 +167,27 @@ export const useLibraryStore = defineStore('library', () => {
     return saved
   }
 
+  /** Keeps the whole album in the library; it neither downloads audio nor adds loose songs. */
+  async function toggleSavedAlbum(album: YouTubeAlbumDetail) {
+    if (!connected.value) return
+    const path = `/api/music/saved-albums/${encodeURIComponent(album.id)}`
+    try {
+      if (savedAlbumMap.value.has(album.id)) {
+        await $fetch(path, { method: 'DELETE', retry: 0 })
+        savedAlbums.value = savedAlbums.value.filter(item => item.id !== album.id)
+      } else {
+        const { title, artists, artwork, year, songs } = album
+        const saved = await $fetch<SavedAlbum>(path, { method: 'PUT', body: { title, artists, artwork, year, songs }, retry: 0 })
+        savedAlbums.value = [saved, ...savedAlbums.value.filter(item => item.id !== saved.id)].sort(newestAlbumsFirst)
+      }
+      await cache()
+    } catch (failure) { useAlertsStore().fail(failure, 'saveAlbum', () => toggleSavedAlbum(album)) }
+  }
+
   async function favoriteYouTube(song: YouTubeSong) {
     if (!connected.value) return
     try { await saveYouTube(song, !youtubeSongMap.value.get(song.videoId)?.favorite) }
-    catch { error.value = 'No se pudo guardar el favorito. Comprueba la conexión con el PC.' }
+    catch (failure) { useAlertsStore().fail(failure, 'favorite', () => favoriteYouTube(song)) }
   }
 
   async function addYouTubeToPlaylist(playlist: Playlist, song: YouTubeSong) {
@@ -154,8 +196,12 @@ export const useLibraryStore = defineStore('library', () => {
       await saveYouTube(song)
       const id = `youtube:${song.videoId}`
       const current = playlists.value.find(item => item.id === playlist.id) ?? playlist
-      if (!current.trackIds.includes(id)) await updatePlaylist(current, { trackIds: [...current.trackIds, id] })
-    } catch { error.value = 'No se pudo añadir la canción a la playlist.' }
+      if (!current.trackIds.includes(id)) await addToPlaylist(current, id)
+    } catch (failure) { useAlertsStore().fail(failure, 'addToPlaylist', () => addYouTubeToPlaylist(playlist, song)) }
+  }
+
+  async function addToPlaylist(playlist: Playlist, id: string) {
+    if (await updatePlaylist(playlist, { trackIds: [...playlist.trackIds, id] }, 'addToPlaylist')) useAlertsStore().notify('success', t('player.addedToPlaylist', { name: playlist.name }))
   }
 
   async function createPlaylist(name: string) {
@@ -165,25 +211,45 @@ export const useLibraryStore = defineStore('library', () => {
       playlists.value.unshift(playlist)
       await cache()
       return playlist
-    } catch { error.value = 'No se pudo crear la playlist.' }
+    } catch (failure) { useAlertsStore().fail(failure, 'createPlaylist', () => createPlaylist(name)) }
   }
 
-  async function updatePlaylist(playlist: Playlist, changes: Partial<Pick<Playlist, 'name' | 'trackIds'>>) {
+  async function updatePlaylist(playlist: Playlist, changes: Partial<Pick<Playlist, 'name' | 'trackIds'>>, operation: 'updatePlaylist' | 'addToPlaylist' = 'updatePlaylist') {
     if (!connected.value) return
     try {
       const updated = await $fetch<Playlist>(`/api/playlists/${playlist.id}`, { method: 'PUT', body: { ...playlist, ...changes } })
       Object.assign(playlist, updated)
       await cache()
       void useDownloadsStore().reconcile()
-    } catch { error.value = 'La playlist cambió o se perdió la conexión. Actualiza antes de volver a intentarlo.'; await refresh() }
+      return true
+    } catch (failure) { useAlertsStore().fail(failure, operation); await refresh() }
   }
 
   async function deletePlaylist(id: string) {
     if (!connected.value) return
     try { await $fetch(`/api/playlists/${id}`, { method: 'DELETE' }); await refresh() }
-    catch { error.value = 'No se pudo eliminar la playlist.' }
+    catch (failure) { useAlertsStore().fail(failure, 'deletePlaylist', () => deletePlaylist(id)) }
   }
 
-  return { tracks, trackMap, youtubeSongs, youtubeSongMap, collectionMap, playlists, albums, artists, jobs, connected, loading, importing, importLabel, error,
-    conversionPaused, initialize, refresh, importFiles, favorite, favoriteYouTube, addYouTubeToPlaylist, createPlaylist, updatePlaylist, deletePlaylist }
+  async function deleteTrack(id: string) {
+    if (!connected.value || !trackMap.value.has(id)) return false
+    try {
+      await $fetch(`/api/tracks/${encodeURIComponent(id)}`, { method: 'DELETE', retry: 0 })
+      usePlayerStore().removeTrackById(id)
+      await useDownloadsStore().remove(id).catch(() => {})
+      tracks.value = tracks.value.filter(track => track.id !== id)
+      playlists.value = playlists.value.map(list => list.trackIds.includes(id)
+        ? { ...list, trackIds: list.trackIds.filter(trackId => trackId !== id) }
+        : list)
+      await cache()
+      await refresh()
+      return true
+    } catch (failure) {
+      useAlertsStore().fail(failure, 'deleteSong', () => deleteTrack(id))
+      return false
+    }
+  }
+
+  return { tracks, trackMap, youtubeSongs, youtubeSongMap, savedAlbums, savedAlbumMap, toggleSavedAlbum, collectionMap, playlists, albums, artists, jobs, connected, loading, importing, importLabel,
+    conversionPaused, initialize, refresh, importFiles, favorite, favoriteYouTube, addToPlaylist, addYouTubeToPlaylist, createPlaylist, updatePlaylist, deletePlaylist, deleteTrack }
 })

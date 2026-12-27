@@ -173,6 +173,11 @@
   color: var(--accent);
 }
 
+:root[data-theme="glass"].page-chrome .app-shell :is(.brand-dot, .mobile-brand .brand-dot),
+:root[data-theme="glass"] .app-shell.artist-chrome :is(.brand-dot, .mobile-brand .brand-dot) {
+  color: var(--chrome-accent, var(--accent));
+}
+
 :root[data-theme="glass"] .greeting,
 :root[data-theme="glass"] .local-label {
   color: var(--text-muted);
@@ -1489,6 +1494,17 @@
 
 :root[data-theme="glass"] .settings-panel.settings-hub-card {
   padding: 8px;
+}
+
+:root[data-theme="glass"] .theme-live-preview-player,
+:root[data-theme="glass"] .theme-live-preview-dock {
+  background: var(--glass);
+  border-color: var(--glass-border);
+}
+
+:root[data-theme="glass"] .theme-live-preview-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
 }
 
 :root[data-theme="glass"] .settings-category-row {

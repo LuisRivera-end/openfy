@@ -25,6 +25,8 @@ data class Song(
     val bpm: Double? = null,
     val beatOffsetMs: Int? = null,
     val camelot: String? = null,
+    val bpmConfidence: Double? = null,
+    val keyConfidence: Double? = null,
     val introEndMs: Int? = null,
     val outroStartMs: Int? = null,
     val introPeakMs: Int? = null,
@@ -32,6 +34,15 @@ data class Song(
     val mixAnalyzedAt: Long? = null,
     /** 0 = not scanned, 1 = measured, 2 = unsupported or silent. */
     @ColumnInfo(defaultValue="0") val mixScanned: Int = 0,
+    val trackNumber: Int? = null,
+    val disc: Int? = null,
+    val introBpm: Double? = null,
+    val introDownbeatMs: Int? = null,
+    val introGridConfidence: Double? = null,
+    val outroBpm: Double? = null,
+    val outroDownbeatMs: Int? = null,
+    val outroGridConfidence: Double? = null,
+    val audibleEndMs: Int? = null,
 )
 
 fun Song.toMixAnalysis(): TrackMixAnalysis? {
@@ -48,6 +59,15 @@ fun Song.toMixAnalysis(): TrackMixAnalysis? {
         introPeakMs = introPeakMs,
         outroFadeStartMs = outroFadeStartMs,
         analyzedAt = mixAnalyzedAt ?: 0L,
+        bpmConfidence = bpmConfidence,
+        keyConfidence = keyConfidence,
+        introBpm = introBpm,
+        introDownbeatMs = introDownbeatMs,
+        introGridConfidence = introGridConfidence,
+        outroBpm = outroBpm,
+        outroDownbeatMs = outroDownbeatMs,
+        outroGridConfidence = outroGridConfidence,
+        audibleEndMs = audibleEndMs,
     )
 }
 
@@ -57,11 +77,20 @@ data class SongMixAnalysis(
     val bpm: Double?,
     val beatOffsetMs: Int?,
     val camelot: String?,
+    val bpmConfidence: Double?,
+    val keyConfidence: Double?,
     val introEndMs: Int?,
     val outroStartMs: Int?,
     val introPeakMs: Int?,
     val outroFadeStartMs: Int?,
     val mixAnalyzedAt: Long?,
+    val introBpm: Double?,
+    val introDownbeatMs: Int?,
+    val introGridConfidence: Double?,
+    val outroBpm: Double?,
+    val outroDownbeatMs: Int?,
+    val outroGridConfidence: Double?,
+    val audibleEndMs: Int?,
 ) {
     fun toMixAnalysis(): TrackMixAnalysis? {
         val b = bpm ?: return null
@@ -77,6 +106,15 @@ data class SongMixAnalysis(
             introPeakMs = introPeakMs,
             outroFadeStartMs = outroFadeStartMs,
             analyzedAt = mixAnalyzedAt ?: 0L,
+            bpmConfidence = bpmConfidence,
+            keyConfidence = keyConfidence,
+            introBpm = introBpm,
+            introDownbeatMs = introDownbeatMs,
+            introGridConfidence = introGridConfidence,
+            outroBpm = outroBpm,
+            outroDownbeatMs = outroDownbeatMs,
+            outroGridConfidence = outroGridConfidence,
+            audibleEndMs = audibleEndMs,
         )
     }
 }
@@ -85,6 +123,10 @@ data class ScanTarget(val id: String, val path: String)
 @Entity(tableName = "playlists")
 data class PlaylistRow(@PrimaryKey val id: String, val name: String, val entries: String = "[]",
     val revision: Long = 0, val syncRevision: Long = 0, val keepDownloaded: Boolean = false, val localOnly: Boolean = false)
+/** An album kept whole in the library. A removed one stays as a tombstone until every device knows. */
+@Entity(tableName = "saved_albums")
+data class SavedAlbumRow(@PrimaryKey val id: String, val title: String, val artists: String, val artwork: String?, val year: Int?,
+    val songs: String, val savedAt: Long, val updatedAt: Long, val deleted: Boolean = false, val dirty: Boolean = false)
 @Entity(tableName = "downloads")
 data class DownloadRow(@PrimaryKey val id: String, val state: String = "queued", val bytes: Long = 0,
     val total: Long = 0, val hash: String? = null, val error: String? = null)
@@ -95,6 +137,24 @@ data class LyricsRow(@PrimaryKey val id: String, val status: String, val plainTe
 @Entity(tableName = "listening", indices = [Index("songId")])
 data class ListeningRow(@PrimaryKey val id: String, val songId: String, val day: String,
     val listenedMs: Long = 0, val plays: Int = 0, val lastPlayedAt: Long = 0)
+@Entity(tableName = "listening_sessions", indices = [Index("remote"), Index("trackKey")])
+data class ListeningSessionRow(
+    @PrimaryKey val id: String,
+    val deviceId: String,
+    val sequence: Int,
+    val trackKey: String,
+    val entryJson: String,
+    val startedAt: Long,
+    val updatedAt: Long,
+    val durationMs: Long? = null,
+    val listenedMs: Long = 0L,
+    val daysJson: String = "{}",
+    val qualifiedAt: Long? = null,
+    val contextJson: String? = null,
+    val synthetic: Boolean = false,
+    val remote: Boolean = false,
+    val syncedSequence: Int = 0,
+)
 @Entity(tableName = "outbox")
 data class OutboxRow(@PrimaryKey val operationId: String, val sequence: Long, val kind: String,
     val entityId: String, val baseRevision: Long, val payload: String)
@@ -114,17 +174,20 @@ interface LibraryDao {
     @Query("DELETE FROM sync_meta WHERE `key` LIKE 'revision:%'") suspend fun resetSyncRevisions()
     @Query("SELECT * FROM songs") suspend fun songs(): List<Song>
     @Query("SELECT * FROM songs WHERE id=:id") suspend fun song(id: String): Song?
+    @Query("SELECT favorite FROM songs WHERE id=:id") fun observeFavorite(id: String): Flow<Boolean?>
     @Query("SELECT * FROM songs WHERE id IN (:ids)") suspend fun songsByIds(ids: List<String>): List<Song>
     @Query("SELECT * FROM songs WHERE hash=:hash") suspend fun songByHash(hash: String): Song?
     @Upsert suspend fun putSong(song: Song)
+    @Query("DELETE FROM songs WHERE id=:id") suspend fun deleteSong(id: String)
+    @Query("SELECT COUNT(*) FROM songs WHERE artwork=:artwork") suspend fun countSongsByArtwork(artwork: String): Int
     @Query("SELECT id, loudnessLufs, truePeakDb FROM songs WHERE id IN (:ids) AND loudnessScanned=1") suspend fun loudnessOf(ids: List<String>): List<SongLoudness>
     @Query("UPDATE songs SET loudnessLufs=:lufs, truePeakDb=:peak, loudnessScanned=:state WHERE id=:id") suspend fun setLoudness(id: String, lufs: Double?, peak: Double?, state: Int)
     @Query("UPDATE songs SET loudnessLufs=:lufs, loudnessScanned=1 WHERE id=:id") suspend fun setStreamLoudness(id: String, lufs: Double)
     @Query("SELECT id, path FROM songs WHERE source='local' AND loudnessScanned=0 AND path IS NOT NULL") suspend fun unscanned(): List<ScanTarget>
     @Query("SELECT id, path FROM songs WHERE source='local' AND mixScanned=0 AND path IS NOT NULL") suspend fun unscannedMix(): List<ScanTarget>
-    @Query("UPDATE songs SET bpm=:bpm, beatOffsetMs=:beatOffsetMs, camelot=:camelot, introEndMs=:introEndMs, outroStartMs=:outroStartMs, introPeakMs=:introPeakMs, outroFadeStartMs=:outroFadeStartMs, mixAnalyzedAt=:analyzedAt, mixScanned=:state WHERE id=:id")
-    suspend fun setMixAnalysis(id: String, bpm: Double?, beatOffsetMs: Int?, camelot: String?, introEndMs: Int?, outroStartMs: Int?, introPeakMs: Int?, outroFadeStartMs: Int?, analyzedAt: Long?, state: Int)
-    @Query("SELECT id, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt FROM songs WHERE id IN (:ids) AND mixScanned=1")
+    @Query("UPDATE songs SET bpm=:bpm, beatOffsetMs=:beatOffsetMs, camelot=:camelot, bpmConfidence=:bpmConfidence, keyConfidence=:keyConfidence, introEndMs=:introEndMs, outroStartMs=:outroStartMs, introPeakMs=:introPeakMs, outroFadeStartMs=:outroFadeStartMs, mixAnalyzedAt=:analyzedAt, mixScanned=:state, introBpm=:introBpm, introDownbeatMs=:introDownbeatMs, introGridConfidence=:introGridConfidence, outroBpm=:outroBpm, outroDownbeatMs=:outroDownbeatMs, outroGridConfidence=:outroGridConfidence, audibleEndMs=:audibleEndMs WHERE id=:id")
+    suspend fun setMixAnalysis(id: String, bpm: Double?, beatOffsetMs: Int?, camelot: String?, bpmConfidence: Double?, keyConfidence: Double?, introEndMs: Int?, outroStartMs: Int?, introPeakMs: Int?, outroFadeStartMs: Int?, analyzedAt: Long?, state: Int, introBpm: Double? = null, introDownbeatMs: Int? = null, introGridConfidence: Double? = null, outroBpm: Double? = null, outroDownbeatMs: Int? = null, outroGridConfidence: Double? = null, audibleEndMs: Int? = null)
+    @Query("SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt, introBpm, introDownbeatMs, introGridConfidence, outroBpm, outroDownbeatMs, outroGridConfidence, audibleEndMs FROM songs WHERE id IN (:ids) AND (mixScanned=1 OR (mixScanned=0 AND bpm IS NOT NULL))")
     suspend fun mixAnalysisOf(ids: List<String>): List<SongMixAnalysis>
     @Query("UPDATE songs SET favorite=:favorite WHERE id=:id") suspend fun favorite(id: String, favorite: Boolean)
     @Query("UPDATE songs SET saved=1 WHERE id=:id") suspend fun save(id: String)
@@ -134,12 +197,37 @@ interface LibraryDao {
     @Upsert suspend fun putPlaylist(playlist: PlaylistRow)
     @Query("DELETE FROM playlists WHERE id=:id") suspend fun deletePlaylist(id: String)
     @Upsert suspend fun putDownload(row: DownloadRow)
+    @Query("SELECT * FROM downloads") suspend fun downloads(): List<DownloadRow>
     @Query("SELECT * FROM downloads WHERE id=:id") suspend fun download(id: String): DownloadRow?
     @Query("DELETE FROM downloads WHERE id=:id") suspend fun deleteDownload(id: String)
     @Query("SELECT * FROM lyrics WHERE id=:id") suspend fun lyrics(id: String): LyricsRow?
     @Upsert suspend fun putLyrics(row: LyricsRow)
     @Query("SELECT * FROM listening WHERE id=:id") suspend fun listening(id: String): ListeningRow?
+    @Query("SELECT * FROM listening") suspend fun listeningRows(): List<ListeningRow>
     @Upsert suspend fun putListening(row: ListeningRow)
+    @Query("DELETE FROM listening WHERE id=:id") suspend fun deleteListening(id: String)
+    @Upsert suspend fun upsertSession(row: ListeningSessionRow)
+    @Query("SELECT * FROM listening_sessions WHERE id=:id") suspend fun session(id: String): ListeningSessionRow?
+    @Query("SELECT * FROM listening_sessions WHERE remote=0 AND sequence>syncedSequence ORDER BY updatedAt ASC, id ASC LIMIT :limit")
+    suspend fun pendingSessions(limit: Int = 100): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions WHERE remote=1") suspend fun remoteSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions WHERE remote=0") suspend fun ownSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions") suspend fun allSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions") fun observeSessions(): Flow<List<ListeningSessionRow>>
+    @Query("DELETE FROM listening_sessions WHERE remote=1") suspend fun deleteRemoteSessions()
+    @Query("UPDATE listening_sessions SET syncedSequence=0 WHERE remote=0") suspend fun resetSyncedSequences()
+    @Query("UPDATE listening_sessions SET syncedSequence=:sequence WHERE id=:id AND remote=0 AND syncedSequence<:sequence AND sequence>=:sequence")
+    suspend fun acknowledgeSession(id: String, sequence: Int)
+    @Query("SELECT * FROM saved_albums WHERE deleted=0") fun observeSavedAlbums(): Flow<List<SavedAlbumRow>>
+    @Query("SELECT * FROM saved_albums WHERE deleted=0") suspend fun savedAlbums(): List<SavedAlbumRow>
+    @Query("SELECT * FROM saved_albums WHERE id=:id") suspend fun savedAlbum(id: String): SavedAlbumRow?
+    @Upsert suspend fun putSavedAlbum(row: SavedAlbumRow)
+    @Query("SELECT * FROM saved_albums WHERE dirty=1 ORDER BY updatedAt, id LIMIT :limit") suspend fun pendingSavedAlbums(limit: Int): List<SavedAlbumRow>
+    @Query("SELECT COUNT(*) FROM saved_albums WHERE dirty=1") fun observePendingSavedAlbums(): Flow<Int>
+    @Query("UPDATE saved_albums SET dirty=0 WHERE id=:id AND updatedAt=:updatedAt") suspend fun acknowledgeSavedAlbum(id: String, updatedAt: Long)
+    @Query("DELETE FROM saved_albums WHERE deleted=1") suspend fun deleteSavedAlbumTombstones()
+    @Query("UPDATE saved_albums SET dirty=1") suspend fun markSavedAlbumsPending()
+    @Query("SELECT COUNT(*) FROM outbox") fun observeOutboxCount(): Flow<Int>
     @Query("SELECT * FROM outbox ORDER BY sequence LIMIT 100") suspend fun pending(): List<OutboxRow>
     @Query("SELECT * FROM outbox WHERE entityId=:id ORDER BY sequence") suspend fun pendingFor(id: String): List<OutboxRow>
     @Query("DELETE FROM outbox WHERE entityId=:id") suspend fun coalesce(id: String)
@@ -151,7 +239,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=5, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class,SavedAlbumRow::class], version=9, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -188,6 +276,61 @@ abstract class LibraryDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE songs ADD COLUMN outroFadeStartMs INTEGER")
                 db.execSQL("ALTER TABLE songs ADD COLUMN mixAnalyzedAt INTEGER")
                 db.execSQL("ALTER TABLE songs ADD COLUMN mixScanned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `listening_sessions` (
+                        `id` TEXT NOT NULL,
+                        `deviceId` TEXT NOT NULL,
+                        `sequence` INTEGER NOT NULL,
+                        `trackKey` TEXT NOT NULL,
+                        `entryJson` TEXT NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `durationMs` INTEGER,
+                        `listenedMs` INTEGER NOT NULL,
+                        `daysJson` TEXT NOT NULL,
+                        `qualifiedAt` INTEGER,
+                        `contextJson` TEXT,
+                        `synthetic` INTEGER NOT NULL,
+                        `remote` INTEGER NOT NULL,
+                        `syncedSequence` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_remote` ON `listening_sessions` (`remote`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_trackKey` ON `listening_sessions` (`trackKey`)")
+            }
+        }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN bpmConfidence REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN keyConfidence REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN trackNumber INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN disc INTEGER")
+                // Re-queue local tracks scanned by the previous analyzer so confidence scores are computed.
+                db.execSQL("UPDATE songs SET mixScanned = 0 WHERE source = 'local' AND mixScanned = 1")
+            }
+        }
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `saved_albums` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `artists` TEXT NOT NULL, " +
+                    "`artwork` TEXT, `year` INTEGER, `songs` TEXT NOT NULL, `savedAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                    "`deleted` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            }
+        }
+        /** Beat grids of both ends and the audible end. Old analyses keep working until the songs are measured again. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (column in listOf("introBpm REAL", "introDownbeatMs INTEGER", "introGridConfidence REAL", "outroBpm REAL",
+                    "outroDownbeatMs INTEGER", "outroGridConfidence REAL", "audibleEndMs INTEGER")) {
+                    db.execSQL("ALTER TABLE songs ADD COLUMN $column")
+                }
+                db.execSQL("UPDATE songs SET mixScanned = 0 WHERE source = 'local' AND mixScanned = 1")
             }
         }
     }

@@ -12,11 +12,27 @@
   <ItemGroup><None Include="../../tests/fixtures/clay-tint-contract.json" Link="clay-tint-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/immersive-layout-contract.json" Link="immersive-layout-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/lyrics-contract.json" Link="lyrics-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/scenes-studio-contract.json" Link="scenes-studio-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/kinetic-lyrics-contract.json" Link="kinetic-lyrics-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/release-notes-contract.json" Link="release-notes-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/shortcuts-contract.json" Link="shortcuts-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/font-name-contract.json" Link="font-name-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/audio-effects-contract.json" Link="audio-effects-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/mix-contract.json" Link="mix-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/mix-scene-contract.json" Link="mix-scene-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/music-video-contract.json" Link="music-video-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/alerts-contract.json" Link="alerts-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/queue-recovery-contract.json" Link="queue-recovery-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recent-searches-contract.json" Link="recent-searches-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/video-scroll-contract.json" Link="video-scroll-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recap-contract.json" Link="recap-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recap-bridge-contract.json" Link="recap-bridge-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/recap-scenarios-contract.json" Link="recap-scenarios-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/lan-sync-contract.json" Link="lan-sync-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/openfy-link-contract.json" Link="openfy-link-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../android/app/src/main/res/font/inter_*.ttf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/contact-report-contract.json" Link="contact-report-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/saved-albums-contract.json" Link="saved-albums-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/library-backup.json" Link="library-backup.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/update-channel-contract.json" Link="update-channel-contract.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

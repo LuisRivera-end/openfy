@@ -218,6 +218,18 @@ public static partial class Ui
         }
         callbacks.Add(release);
     }
+    /// <summary>
+    /// Sets Opacity, fading over <paramref name="fadeMilliseconds"/> through an implicit transition that is never left armed.
+    /// WinUI reads OpacityTransition only when Opacity is set; a transition left on an element lets the composition batch
+    /// completion restart an animation re-entrantly, which crashed dcompi while skipping songs in Big Picture (2026-12-08/10 dumps).
+    /// </summary>
+    public static void SetOpacity(UIElement element, double value, int fadeMilliseconds = 0)
+    {
+        if (fadeMilliseconds <= 0) { element.OpacityTransition = null; element.Opacity = value; return; }
+        element.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(fadeMilliseconds) };
+        element.Opacity = value;
+        element.OpacityTransition = null;
+    }
     public static void ReleaseTree(DependencyObject element, bool permanent = false) => ReleaseTree(element, [], permanent);
     private static void ReleaseTree(DependencyObject? element, HashSet<DependencyObject> visited, bool permanent)
     {
@@ -233,6 +245,9 @@ public static partial class Ui
                 break;
             case ScrollViewer viewer:
                 ReleaseTree(viewer.Content as DependencyObject, visited, permanent);
+                break;
+            case Viewbox viewbox:
+                ReleaseTree(viewbox.Child, visited, permanent);
                 break;
             case ContentControl content:
                 ReleaseTree(content.Content as DependencyObject, visited, permanent);
@@ -294,6 +309,9 @@ public static partial class Ui
                 case ScrollViewer viewer:
                     if (viewer.Content is DependencyObject content) { stack.Push(content); viewer.Content = null; }
                     break;
+                case Viewbox viewbox:
+                    if (viewbox.Child != null) { stack.Push(viewbox.Child); viewbox.Child = null; }
+                    break;
                 case ContentControl control:
                     if (control.Content is DependencyObject inner) { stack.Push(inner); control.Content = null; }
                     break;
@@ -304,6 +322,8 @@ public static partial class Ui
     }
     public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
     private static readonly Dictionary<string, (BitmapImage Bitmap, long Stamp)> bitmaps = [];
+    internal static int BitmapCacheCount => bitmaps.Count;
+    internal static void ClearBitmapCache() => bitmaps.Clear();
     /// <summary>
     /// Decodes at the width UniformToFill actually needs: a box filled by its height needs
     /// height × aspect pixels of width. Callers that know the box and the prepared source

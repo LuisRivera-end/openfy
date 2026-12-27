@@ -71,6 +71,9 @@ import app.openfy.android.data.Song
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import java.io.File
 
@@ -83,7 +86,7 @@ internal fun Modifier.blockUnderlyingTouches(): Modifier = pointerInput(Unit) {}
 
 private fun Modifier.withGutter()=padding(horizontal=Gutter)
 
-internal fun songCount(count: Int) = if(count==1) "1 canción" else "$count canciones"
+internal fun songCount(count: Int) = uiStrings.tp("counts.song",count)
 
 internal fun LazyListScope.gutterItem(key: String? = null,content: @Composable ()->Unit) {
     item(key=key) { Column(Modifier.fillMaxWidth().withGutter()) { content() } }
@@ -114,7 +117,7 @@ internal fun <T> LazyListScope.gutterItems(values: List<T>,key: (T)->Any,content
     }
 }
 @Composable internal fun Periods(current: String,select: (String)->Unit) {
-    val options = listOf("7d" to "7 días","30d" to "30 días","year" to "Este año","all" to "Todo")
+    val options = listOf("7d" to uiText("android.ui.days7"),"30d" to uiText("android.ui.days30"),"year" to uiText("mostPlayed.period.year"),"all" to uiText("mostPlayed.period.allShort"))
     if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
         FlowRow(
             Modifier.fillMaxWidth().padding(vertical = 4.dp).selectableGroup(),
@@ -141,16 +144,18 @@ internal fun <T> LazyListScope.gutterItems(values: List<T>,key: (T)->Any,content
         Text(body,color=OpenfyTheme.colors.textMuted,style=if (isMinimal) MaterialTheme.typography.bodyMedium.minimalWrapping(locale) else MaterialTheme.typography.bodyMedium)
     }
 }
-@Composable internal fun Retry(message: String,retry: ()->Unit) {
+@Composable internal fun Retry(message: String,retry: ()->Unit) = Retry(message, uiText("common.retry"), retry)
+
+@Composable internal fun Retry(message: String,actionLabel: String,retry: ()->Unit) {
     if (OpenfyTheme.isMinimal) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(message, color = OpenfyTheme.colors.textMuted, style = MaterialTheme.typography.bodyMedium.minimalWrapping(LocalStrings.current.locale))
-            MinimalSecondaryButton(onClick = retry) { Text("Reintentar") }
+            MinimalSecondaryButton(onClick = retry) { Text(actionLabel) }
         }
         return
     }
     val clayFocus = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) Modifier.clayFocusRing(CircleShape) else Modifier
-    Column { Text(message,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry,modifier=clayFocus.heightIn(min=48.dp)) { Text("Reintentar") } }
+    Column { Text(message,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry,modifier=clayFocus.heightIn(min=48.dp)) { Text(actionLabel) } }
 }
 internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     repeat(7) { index ->
@@ -179,6 +184,9 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     }
 }
 
+// Only failed requests observe the existing app-wide connectivity signal.
+internal val LocalArtworkNetwork = staticCompositionLocalOf<StateFlow<Boolean>?> { null }
+
 @Composable internal fun Cover(source: String?,modifier: Modifier,size: Dp,background: Color = OpenfyTheme.colors.surface) {
     Cover(source,modifier,with(LocalDensity.current) { size.roundToPx() },background)
 }
@@ -188,6 +196,17 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     var fallback by remember(source,url) { mutableStateOf<String?>(null) }
     val request=fallback ?: url
     var loaded by remember(request) { mutableStateOf(false) }
+    var attempt by remember(request) { mutableIntStateOf(0) }
+    var retryDelay by remember(request) { mutableStateOf<Long?>(null) }
+    retryDelay?.let { wait ->
+        val network = LocalArtworkNetwork.current
+        LaunchedEffect(request, attempt, network) {
+            delay(wait)
+            network?.first { it }
+            retryDelay = null
+            attempt++
+        }
+    }
     val context = LocalContext.current
     val reduced = LocalReducedMotion.current
     val model = remember(context, request, reduced) {
@@ -203,17 +222,22 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
         if(!loaded) {
             Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=OpenfyTheme.colors.textMuted)
         }
-        if(model!=null) AsyncImage(
-            model=model,
-            contentDescription=null,
-            modifier=Modifier.matchParentSize(),
-            contentScale=ContentScale.Crop,
-            onSuccess={ loaded = true },
-            onError={
-                loaded = false
-                if(request!=null && request==url && fallback==null) fallback=ArtworkUrls.fallback(request)?.takeUnless { it==request }
-            }
-        )
+        // Recreate only the failed painter, retaining Coil's original cache keys.
+        if (model != null && request != null) key(request, attempt) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true; retryDelay = null },
+                onError = { error ->
+                    loaded = false
+                    val next = if (fallback == null) ArtworkUrls.fallback(request) else null
+                    if (next != null) fallback = next
+                    else retryDelay = artworkRetryDelay(request, error.result.throwable, attempt)
+                }
+            )
+        }
     }
 }
 
@@ -225,7 +249,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     val clayFocus = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) Modifier.clayFocusRing(CircleShape, offset = 3.dp) else Modifier
     IconButton(onClick=action,modifier=modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).then(clayFocus)) { Icon(icon,label,tint=tint) }
 }
-@Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirm: ()->Unit) {
+@Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirmLabel: String = uiText("common.delete"),confirm: ()->Unit) {
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
@@ -248,15 +272,15 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
         textContentColor=if (isClay || isMinimal) colors.textMuted else AlertDialogDefaults.textContentColor,
         title={ Text(title) },
         text={ Text(body) },
-        confirmButton={ TextButton(onClick=confirm) { Text("Eliminar") } },
-        dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } }
+        confirmButton={ TextButton(onClick=confirm) { Text(confirmLabel) } },
+        dismissButton={ TextButton(onClick=dismiss) { Text(uiText("common.cancel")) } }
     )
 }
 
 private val PlayCountEndPadding=4.dp
 
 @Composable internal fun PlayCountHeading() {
-    Text("Reprod.",Modifier.padding(end=PlayCountEndPadding),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.labelSmall)
+    Text(uiText("android.ui.playsShort"),Modifier.padding(end=PlayCountEndPadding),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.labelSmall)
 }
 
 internal fun formatTrackDuration(durationMs: Long): String {
@@ -283,7 +307,8 @@ internal fun formatTrackDuration(durationMs: Long): String {
     albumTint: AlbumTintColors? = null,
     albumArtist: String? = null,
     subtitleOverride: String? = null,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    onFavorite: (()->Unit)? = null
 ) {
     val colors=OpenfyTheme.colors
     val motion=LocalMotionUiConfig.current
@@ -360,15 +385,15 @@ internal fun formatTrackDuration(durationMs: Long): String {
         Modifier.combinedClickable(
             interactionSource = null,
             indication = minimalPressIndication(RectangleShape, tinted = isTinted),
-            onClickLabel = "Reproducir",
-            onLongClickLabel = "Abrir opciones",
+            onClickLabel = uiText("player.play"),
+            onLongClickLabel = uiText("player.songOptions"),
             onClick = play,
             onLongClick = { MotionHaptics.longPress(view, motion); more() }
         )
     } else {
         Modifier.combinedClickable(
-            onClickLabel = "Reproducir",
-            onLongClickLabel = "Abrir opciones",
+            onClickLabel = uiText("player.play"),
+            onLongClickLabel = uiText("player.songOptions"),
             onClick = play,
             onLongClick = { MotionHaptics.longPress(view, motion); more() }
         )
@@ -385,7 +410,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
             .then(rowModifier)
             .then(clickMod)
             .then(padMod)
-            .semantics { if(isCurrent) stateDescription="Canción actual" },
+            .semantics { if(isCurrent) stateDescription=uiText("player.nowPlaying") },
         verticalAlignment=Alignment.CenterVertically
     ) {
         if(trackNumber==null) {
@@ -439,7 +464,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
                 if(song.offlineReady) {
-                    Icon(Icons.Default.Download,"Disponible sin conexión",Modifier.size(12.dp),tint=if (isMinimal) secondary else accent)
+                    Icon(Icons.Default.Download,uiText("downloads.availableOffline"),Modifier.size(12.dp),tint=if (isMinimal) secondary else accent)
                     Spacer(Modifier.width(4.dp))
                 }
                 val subtitleText = subtitleOverride?.takeIf(String::isNotBlank)
@@ -455,9 +480,17 @@ internal fun formatTrackDuration(durationMs: Long): String {
             Spacer(Modifier.width(8.dp))
             ClayEqualizerBars(playing = isPlaying, color = accent, modifier = Modifier.size(14.dp))
         }
-        if(showFavorite && song.favorite) {
+        if(onFavorite!=null) {
+            IconButton(
+                onClick=onFavorite,
+                modifier=Modifier.sizeIn(minWidth=44.dp,minHeight=48.dp)
+                    .semantics { contentDescription=if(song.favorite) "${uiText("player.unfavorite")}: ${song.title}" else "${uiText("player.favorite")}: ${song.title}" }
+            ) {
+                MotionFavoriteIcon(favorite=song.favorite,activeTint=accent,inactiveTint=secondary,modifier=Modifier.size(20.dp))
+            }
+        } else if(showFavorite && song.favorite) {
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.Favorite,"Favorita",Modifier.size(14.dp),tint=if (isMinimal) primaryText else accent)
+            Icon(Icons.Default.Favorite,uiText("android.ui.favorite"),Modifier.size(14.dp),tint=if (isMinimal) primaryText else accent)
         }
         if(song.duration > 0 && albumTint != null) {
             Text(
@@ -470,14 +503,14 @@ internal fun formatTrackDuration(durationMs: Long): String {
         }
         actions?.invoke()
         Box {
-            ActionIcon(Icons.Default.MoreVert,"Opciones de ${song.title}",tint=primaryText,action=more)
+            ActionIcon(Icons.Default.MoreVert,uiText("player.itemOptions", "title" to song.title),tint=primaryText,action=more)
             menu?.invoke()
         }
         if(plays!=null) {
             Text(
                 "$plays",
                 Modifier.width(48.dp).padding(end=PlayCountEndPadding).clearAndSetSemantics {
-                    contentDescription=if(plays==1) "1 reproducción" else "$plays reproducciones"
+                    contentDescription=uiStrings.tp("counts.play",plays)
                 },
                 textAlign=TextAlign.End,color=secondary,style=MaterialTheme.typography.bodySmall,maxLines=1
             )
@@ -834,8 +867,6 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -920,9 +951,10 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
     placeholder: String,
     modifier: Modifier = Modifier,
     height: Dp = 48.dp,
-    clearLabel: String = "Borrar",
+    clearLabel: String = uiText("search.clear"),
     artistColors: ArtistPageColors? = null,
-    surfaceColor: Color? = null
+    surfaceColor: Color? = null,
+    onSubmit: (() -> Unit)? = null
 ) {
     val colors=OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -972,7 +1004,7 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
             singleLine = true,
             cursorBrush = SolidColor(eff.colors.accent),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit?.invoke() }),
             decorationBox = { input ->
                 Row(
                     Modifier.padding(start = searchMetrics.startPadding, end = clayEndPadding),
@@ -1041,7 +1073,7 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
             .onFocusChanged { focused=it.isFocused }.semantics { contentDescription=placeholder },
         textStyle=fieldStyle,singleLine=true,cursorBrush=SolidColor(accent),
         keyboardOptions=KeyboardOptions(autoCorrectEnabled=false,imeAction=ImeAction.Search),
-        keyboardActions=KeyboardActions(onSearch={ keyboard?.hide() }),
+        keyboardActions=KeyboardActions(onSearch={ keyboard?.hide(); onSubmit?.invoke() }),
         decorationBox={ input ->
             Row(Modifier.padding(start=14.dp,end=endPadding),
                 verticalAlignment=Alignment.CenterVertically) {
@@ -1066,8 +1098,8 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
 
 internal fun LazyListScope.collectionFilterItem(
     key: String,query: String,onQuery: (String)->Unit,onFilters: ()->Unit,
-    filtersActive: Boolean,filteredCount: Int? = null,placeholder: String = "Buscar en esta colección",
-    artistColors: ArtistPageColors? = null,surfaceColor: Color? = null
+    filtersActive: Boolean,filteredCount: Int? = null,placeholder: String = uiText("library.filters.searchPlaceholder"),
+    artistColors: ArtistPageColors? = null,surfaceColor: Color? = null,countLabel: String? = "counts.song"
 ) {
     gutterItem(key) {
         val colors=OpenfyTheme.colors
@@ -1086,7 +1118,7 @@ internal fun LazyListScope.collectionFilterItem(
                 Box(contentAlignment = Alignment.Center) {
                     MinimalIconButton(
                         icon = Icons.Default.Tune,
-                        label = if (filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
+                        label = if (filtersActive) uiText("android.ui.filtersOn") else uiText("library.filters.showFilters"),
                         onClick = onFilters,
                         tinted = isTinted,
                         outlined = true
@@ -1104,7 +1136,7 @@ internal fun LazyListScope.collectionFilterItem(
             } else if (isClay) {
                 ClayIconPillButton(
                     icon = Icons.Default.Tune,
-                    label = if (filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
+                    label = if (filtersActive) uiText("android.ui.filtersOn") else uiText("library.filters.showFilters"),
                     selected = filtersActive,
                     tinted = isTinted,
                     tintedPalette = LocalClayTintedPalette.current,
@@ -1120,7 +1152,7 @@ internal fun LazyListScope.collectionFilterItem(
                 }
                 Box(pillMod, contentAlignment = Alignment.Center) {
                     Box {
-                        Icon(Icons.Default.Tune,if(filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
+                        Icon(Icons.Default.Tune,if(filtersActive) uiText("android.ui.filtersOn") else uiText("library.filters.showFilters"),
                             tint = when {
                                 isTinted -> Color.White
                                 lilacFilter -> colors.text
@@ -1147,7 +1179,7 @@ internal fun LazyListScope.collectionFilterItem(
             exit = if (reduced) fadeOut(snap()) else fadeOut(tween(150)) + shrinkVertically(tween(150))
         ) {
             val count = lastCount ?: 0
-            Text(if(count==1) "1 coincidencia" else "$count coincidencias",
+            Text(LocalStrings.current.tp(countLabel ?: "counts.match",count),
                 Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),
                 color=if (isClay && isTinted) colors.textMuted else if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText,
                 style=MaterialTheme.typography.bodySmall)
@@ -1160,27 +1192,42 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     keyPrefix: String = "songs",trackNumbers: Map<String,Int> = emptyMap(),showFavorite: Boolean = true,
     artworkSize: Dp = 48.dp,artistColors: ArtistPageColors? = null,
     albumTint: AlbumTintColors? = null,albumArtist: String? = null,
-    subtitleOverride: ((Song)->String?)? = null,isPlaying: Boolean = false) {
-    val occurrences=mutableMapOf<String,Int>()
-    val rows=tracks.map { song ->
-        val occurrence=(occurrences[song.id] ?: 0)+1
-        occurrences[song.id]=occurrence
-        "$keyPrefix:${song.id}:$occurrence" to song
+    subtitleOverride: ((Song)->String?)? = null,isPlaying: Boolean = false,
+    onFavorite: ((Song)->Unit)? = null,
+    swipe: SongSwipe? = null, uniqueIds: Boolean = false) {
+    // Library rows come from the songs primary key. Only playlists and other sources
+    // that can repeat a song need a full pass to disambiguate occurrences.
+    val occurrences = if (uniqueIds) null else {
+        val counts = mutableMapOf<String, Int>()
+        IntArray(tracks.size) { index ->
+            val id = tracks[index].id
+            ((counts[id] ?: 0) + 1).also { counts[id] = it }
+        }
     }
-    itemsIndexed(rows,key={ _, item -> item.first }) { index, (_,song) ->
+    itemsIndexed(tracks,key={ index, song -> "$keyPrefix:${song.id}:${occurrences?.get(index) ?: 1}" }) { index, song ->
         val saved=songMap[song.id]
+        val effectiveSong = if (saved == null || (saved.favorite == song.favorite && saved.offlineReady == song.offlineReady)) song
+            else song.copy(favorite=saved.favorite, offlineReady=saved.offlineReady)
         val isMinimal = OpenfyTheme.isMinimal
         val isTinted = albumTint != null || artistColors != null
         val entranceMod = Modifier.motionStaggeredEntrance(index, keyPrefix)
         Column(Modifier.fillMaxWidth().withGutter().then(entranceMod)) {
-            SongRow(
-                song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),
-                currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
-                trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
-                albumTint=albumTint,albumArtist=albumArtist,subtitleOverride=subtitleOverride?.invoke(song),isPlaying=isPlaying
-            )
+            val rowContent: @Composable () -> Unit = {
+                SongRow(
+                    effectiveSong,
+                    currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
+                    trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
+                    albumTint=albumTint,albumArtist=albumArtist,subtitleOverride=subtitleOverride?.invoke(song),isPlaying=isPlaying,
+                    onFavorite=onFavorite?.let { toggle -> { toggle(song) } }
+                )
+            }
+            if (swipe != null) {
+                SwipeActionRow(song = effectiveSong, swipe = swipe, isTinted = isTinted, content = rowContent)
+            } else {
+                rowContent()
+            }
             if (isMinimal) {
-                if (index < rows.lastIndex) {
+                if (index < tracks.lastIndex) {
                     MinimalHairlineDivider(minimalRegionLineColor(OpenfyTheme.colors, isTinted))
                 }
             } else if(albumTint != null) {
@@ -1188,7 +1235,7 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
                     Modifier.fillMaxWidth().height(1.dp)
                         .background(if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.surface else albumTint.surfaceColor)
                 )
-            } else if(artistColors != null && index < rows.lastIndex) {
+            } else if(artistColors != null && index < tracks.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(start = artworkSize + 12.dp).height(1.dp).background(ArtistHairline))
             }
         }

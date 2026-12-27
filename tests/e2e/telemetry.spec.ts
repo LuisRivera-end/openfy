@@ -25,7 +25,7 @@ async function openTrack(page: Page) {
   await page.goto('/library')
   await page.getByRole('textbox', { name: 'Filtrar canciones', exact: true }).fill(track.title)
   await page.getByRole('button', { name: `Reproducir ${track.title}`, exact: true }).click()
-  await expect.poll(() => page.locator('audio').evaluate(audio => !(audio as HTMLAudioElement).paused && (audio as HTMLAudioElement).currentTime > .1)).toBe(true)
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate(audio => !(audio as HTMLAudioElement).paused && (audio as HTMLAudioElement).currentTime > .1)).toBe(true)
 }
 async function pendingCount(page: Page) {
   return page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -38,7 +38,7 @@ test('persists actual listening through failed synchronization and reopens witho
   const before = (await (await request.get('/api/telemetry/stats?period=all')).json()).byTrack[track.id]?.plays || 0
   await page.route('**/api/telemetry/listening', route => route.fulfill({ status: 503, json: { message: 'PC no disponible' } }))
   await openTrack(page)
-  await expect.poll(() => page.locator('audio').evaluate(audio => (audio as HTMLAudioElement).ended), { timeout: 15000 }).toBe(true)
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate(audio => (audio as HTMLAudioElement).ended), { timeout: 15000 }).toBe(true)
   await expect.poll(() => pendingCount(page)).toBeGreaterThan(0)
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Filtrar canciones', exact: true })).toHaveValue(track.title)

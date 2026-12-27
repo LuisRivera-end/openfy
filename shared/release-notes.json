@@ -1,9 +1,322 @@
 {
   "releases": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-26",
+      "summary": "Personaliza el fondo de Big Picture mientras escuchas música.",
+      "items": [
+        { "type": "new", "text": "En la web, Windows, Android y iPhone puedes elegir entre nueve escenas y ver cada una en 2D o en 3D." },
+        { "type": "improved", "text": "Prueba los colores y estilos de cada escena con una vista previa desde Ajustes o desde el reproductor." }
+      ]
+    },
+    {
+      "version": "0.19.5",
+      "date": "2026-12-25",
+      "summary": "AutoMix mezcla mejor el final de cada canción.",
+      "items": [
+        { "type": "new", "text": "Ajustes › Contacto: reporta un error con los datos y registros que facilitan su solución, o sugiere una mejora. Puedes revisar o quitar los registros antes de enviar el correo." },
+        { "type": "improved", "text": "Cuando algo falla, Openfy explica qué pasó y qué puedes hacer, sin códigos de error. Si repetirlo puede ayudar, verás «Reintentar». En iPhone, el botón aparece en los fallos de reproducción." },
+        { "type": "fixed", "text": "En la web, una ventana de confirmación ya no se cierra sola si la vuelves a abrir enseguida." },
+        { "type": "fixed", "text": "Las mezclas ya no empiezan cuando la canción se quedó en silencio, y no cortan la última palabra." },
+        { "type": "improved", "text": "AutoMix solo iguala el ritmo cuando reconoce bien los compases de las dos canciones. Si no, hace un fundido limpio de 4 segundos como máximo." },
+        { "type": "fixed", "text": "AutoMix ya no confunde una bajada en medio de la canción con su final." },
+        { "type": "improved", "text": "Android y web: la canción que entra empieza más ajustada al ritmo de la que sale." },
+        { "type": "improved", "text": "Openfy vuelve a analizar tu música en segundo plano para usar las mezclas nuevas." },
+        { "type": "fixed", "text": "iPhone: Openfy ya no se cierra al salir de Tu resumen." }
+      ]
+    },
+    {
+      "version": "0.19.4",
+      "date": "2026-12-24",
+      "summary": "Openfy se comporta igual en todos tus dispositivos.",
+      "items": [
+        { "type": "improved", "text": "Openfy funciona con las mismas reglas en Windows, Android, iPhone y la web: cola, búsqueda, filtros y errores." },
+        { "type": "new", "text": "Windows y web: Buscar guarda tus búsquedas recientes. Puedes repetirlas, quitar una o borrarlas todas." },
+        { "type": "improved", "text": "Si una canción de YouTube no está disponible, Openfy pasa a la siguiente. Se detiene tras tres seguidas. Si falla la conexión, reintenta dos veces y conserva tu cola." },
+        { "type": "improved", "text": "AutoMix también analiza la siguiente canción en streaming para mezclarla mejor. Con datos móviles o una red de uso medido solo lo hace si lo permites en Transiciones y mezcla." },
+        { "type": "improved", "text": "Los vídeos musicales piden permiso antes de gastar datos móviles o de una red de uso medido." },
+        { "type": "improved", "text": "Las búsquedas y los filtros de tu biblioteca encuentran la música aunque no escribas los acentos." },
+        { "type": "new", "text": "Android: activa «Mantener descargado» en un álbum para tener siempre sus canciones sin conexión." },
+        { "type": "new", "text": "Web: el temporizador detiene la música cuando te vas a dormir." },
+        { "type": "new", "text": "iPhone: las descargas incluyen letra y portada, y puedes compartir los registros de diagnóstico desde Ajustes." },
+        { "type": "fixed", "text": "iPhone: la música ya no se corta un instante cuando una canción vuelve a su velocidad después de una mezcla de AutoMix." }
+      ]
+    },
+    {
+      "version": "0.19.3",
+      "date": "2026-12-21",
+      "summary": "Descubre qué canción está sonando a tu alrededor.",
+      "items": [
+        { "type": "new", "text": "En Android y iPhone, toca el micrófono en Buscar para reconocer una canción. Puedes reproducirla, marcarla como favorita o añadirla a una lista." },
+        { "type": "new", "text": "Openfy escucha hasta 12 segundos y envía a Shazam una huella de la música. La grabación se descarta en el teléfono." }
+      ]
+    },
+    {
+      "version": "0.19.2",
+      "date": "2026-12-21",
+      "summary": "Escucha tu biblioteca de Openfy desde la pantalla del coche.",
+      "items": [
+        { "type": "new", "text": "En Android Auto puedes explorar tus favoritas, listas y canciones, buscar en tu biblioteca y reproducir música sin conexión." },
+        { "type": "new", "text": "En iPhone, CarPlay permite elegir canciones, consultar la cola y controlar la reproducción. Requiere una instalación firmada con el permiso de CarPlay Audio de Apple." }
+      ]
+    },
+    {
+      "version": "0.19.1",
+      "date": "2026-12-21",
+      "summary": "Ahora puedes reportar errores desde Ajustes.",
+      "items": [
+        { "type": "new", "text": "En «Reportar un error», Openfy prepara un correo con la plataforma, la versión y la compilación. Describe el fallo, revisa el borrador y envíalo desde tu aplicación de correo." }
+      ]
+    },
+    {
+      "version": "0.19.0",
+      "date": "2026-12-20",
+      "summary": "Tu Recap se convierte en una historia con la música que escuchaste.",
+      "items": [
+        { "type": "improved", "text": "Recorre tu año con tus canciones, artistas, discos y hábitos de escucha. Puedes ver las historias seguidas o saltar a tu favorita." },
+        { "type": "improved", "text": "Descubre cuál fue tu mayor obsesión o qué canción pusiste en bucle. Este año, tu Recap se actualiza con las escuchas hasta el 23 de diciembre inclusive." },
+        { "type": "improved", "text": "Guarda una historia como imagen, GIF o vídeo con música. Elige entre dos tamaños de vídeo para guardar el Recap completo." }
+      ]
+    },
+    {
+      "version": "0.18.8",
+      "date": "2026-12-20",
+      "summary": "Portadas animadas y fondo ambiente en la pantalla de bloqueo para iOS 26 y Android.",
+      "items": [
+        { "type": "improved", "text": "Android: el fondo animado de inicio y bloqueo prioriza portadas animadas verticales (hasta 1080 × 1440 y 30 FPS), las ajusta sin recortes en pantallas verticales y horizontales y usa una caché propia sin reemplazar la portada del reproductor; solo las prepara en redes sin tarifa medida, sin datos móviles ni ahorro de datos cuando el fondo y «Portadas animadas» están activos." },
+        { "type": "improved", "text": "iOS 26: la pantalla de bloqueo muestra portadas animadas (con descarga por Wi-Fi) y usa el movimiento ambiente de Big Picture cuando la portada es fija; se omite en modo de bajo consumo o con temperatura elevada." }
+      ]
+    },
+    {
+      "version": "0.18.7",
+      "date": "2026-12-20",
+      "summary": "Ajustes finos de desplazamiento en iOS y de tamaño de letra en Big Picture en Windows.",
+      "items": [
+        { "type": "fixed", "text": "iOS: suaviza la transición del minirreproductor al desplazar y evita saltos al invertir el sentido del desplazamiento." },
+        { "type": "fixed", "text": "Windows: reajusta el tamaño de la letra al abrir Big Picture y terminar el redimensionado inicial en pantalla completa." }
+      ]
+    },
+    {
+      "version": "0.18.6",
+      "date": "2026-12-20",
+      "summary": "Unificación de «Tu resumen» entre todas las plataformas y limpieza de la presentación antigua de Colorful.",
+      "items": [
+        { "type": "improved", "text": "Tu resumen unifica la reproducción de historias entre web, Windows, Android e iOS con la misma presentación y animaciones." },
+        { "type": "improved", "text": "Se elimina la animación de presentación antigua de Colorful exclusiva de la versión 0.9.0." },
+        { "type": "fixed", "text": "Tu resumen: corrige la altura de la vista y aplaza el refresco de retratos mientras está pausada en Android, y ajusta los márgenes de área segura en iOS." }
+      ]
+    },
+    {
+      "version": "0.18.5",
+      "date": "2026-12-19",
+      "summary": "Pulido visual del reproductor, las barras flotantes, las letras y los iconos en iOS y Android.",
+      "items": [
+        { "type": "improved", "text": "iOS: extiende el reproductor y los fondos de detalle a los bordes, deja pasar el contenido detrás de las barras flotantes con margen correcto en cada destino y compacta el minirreproductor junto a la pestaña activa." },
+        { "type": "improved", "text": "iOS: añade iluminación blanca progresiva a la letra cantada y mejora el contraste de la barra de estado de detalle y del corazón de Favoritas." },
+        { "type": "improved", "text": "iOS: difumina la sombra de la portada, extiende AutoMix a todo el reproductor (ocultando las dos líneas de detalle bajo el deslizador) y abre perfiles de artista y álbumes desde el reproductor en la pestaña activa conservando las sombras del artista." },
+        { "type": "improved", "text": "Android: unifica los iconos de navegación y ajustes, y añade una vista previa en Personalización." }
+      ]
+    },
+    {
+      "version": "0.18.4",
+      "date": "2026-12-19",
+      "summary": "Mejoras de rendimiento, inicio de audio, recuperación de la cola, diagnóstico y copias de biblioteca.",
+      "items": [
+        { "type": "improved", "text": "Android: agiliza el streaming con caché del SDK e inicio directo de audio AAC cuando está disponible, mejora la recuperación de la cola ante errores (reintentos ante fallos temporales o de red y pausa con diálogo cuando YouTube pide iniciar sesión o verificar la cuenta) y guarda el progreso por separado cada 5 segundos." },
+        { "type": "improved", "text": "Windows: reduce el uso de memoria al permanecer oculto en la bandeja (libera ventanas cerradas, vistas inactivas y caché de imágenes tras unos 8 segundos), aplaza actualizaciones de estadísticas, historial y resumen hasta volver, carga las portadas de Inicio al desplazarse, agiliza la reapertura y guarda la posición de reproducción por separado cada 10 segundos." },
+        { "type": "improved", "text": "iOS: evita cargar el reproductor web cuando no es necesario, reutiliza la cabecera de audio con descarga en paralelo e inicio AAC por segmentos indexados, y aísla las actualizaciones de descargas, biblioteca y reproducción con indicadores por canción y portadas y menús bajo demanda." },
+        { "type": "improved", "text": "Copias de biblioteca (web, Windows, Android e iOS): exportar e importar ahora incluye favoritas y playlists (además de cola y preferencias en web y Windows) y combina bibliotecas sin copiar archivos de audio." },
+        { "type": "new", "text": "iOS: añade en Ajustes una prueba opcional de diagnóstico de YouTube sin sustituir la app ni modificar la cola." }
+      ]
+    },
+    {
+      "version": "0.18.3",
+      "date": "2026-12-18",
+      "summary": "Pulido visual, vídeos musicales, Big Picture y Recap anual en iOS.",
+      "items": [
+        { "type": "improved", "text": "iOS: renueva Inicio, Buscar, Biblioteca, Ajustes, Descargas, artista, álbum y colecciones con filtros, cabeceras unificadas, foto panorámica ajustada al ancho y ordenación precisa por fecha de biblioteca en playlists." },
+        { "type": "improved", "text": "iOS: mejora el reproductor inmersivo con ambiente Metal, letras cinéticas con mayor contraste, portadas animadas con caché local y controles de Big Picture y Escenas más legibles (incluyendo espacio para el título en horizontal)." },
+        { "type": "improved", "text": "iOS: integra vídeos musicales en Buscar, Artista, reproductor y Big Picture con carga inicial en el carrusel, miniaturas panorámicas y botones accesibles." },
+        { "type": "improved", "text": "iOS: añade el Recap anual con clasificación por periodos y facetas, respetando la pausa manual, VoiceOver y la carga del ranking." },
+        { "type": "fixed", "text": "iOS: corrige el estado de álbum, la expansión vertical del botón de Descargas y el desplazamiento en las categorías de Buscar." }
+      ]
+    },
+    {
+      "version": "0.18.2",
+      "date": "2026-12-17",
+      "summary": "Estabilidad de descargas y diagnóstico en Android; navegación, búsqueda y descargas por lotes en iOS.",
+      "items": [
+        { "type": "improved", "text": "Android: refuerza la base de datos SQLite de descargas, acelera el streaming y añade en Ajustes la descarga y compartición de logs de diagnóstico (sin enlaces privados ni tokens)." },
+        { "type": "improved", "text": "iOS: incorpora descarga de colecciones, opción para mantener Favoritas descargadas y gestión de la cola por lotes, conservando el origen de pistas locales aunque ya no estén en Biblioteca." },
+        { "type": "improved", "text": "iOS: unifica la navegación y el minirreproductor con la barra por pestaña, incorpora la tipografía Inter y mejora el contraste del nombre del artista." },
+        { "type": "fixed", "text": "iOS: estabiliza Buscar conservando secciones visibles al reintentar búsquedas parciales y reserva correctamente el espacio del reproductor y los límites de desplazamiento." }
+      ]
+    },
+    {
+      "version": "0.18.1",
+      "date": "2026-12-14",
+      "summary": "Correcciones inmediatas tras la 0.18.0 en búsqueda, sugerencias, gestos y la escena «Cruce».",
+      "items": [
+        { "type": "fixed", "text": "Windows: escribir rápido o incluir espacios ya no cancela la búsqueda ni las sugerencias, y las sugerencias se anclan correctamente." },
+        { "type": "fixed", "text": "Android: deslizar filas las mantiene fijas, opacas y sin encogerse, y la pulsación se suelta al arrastrar." },
+        { "type": "fixed", "text": "Android: los avisos nuevos respetan el idioma elegido en la app y se corrigen detalles en sugerencias, temporizador y playlists." },
+        { "type": "fixed", "text": "iOS: corrige el ancla del escenario «Cruce» para que no oculte la portada y la mezcla vuelva a dibujarse." }
+      ]
+    },
+    {
+      "version": "0.18.0",
+      "date": "2026-12-14",
+      "summary": "Android y Windows reciben funciones que ya tenía el iPhone: temporizador de apagado, sugerencias al buscar, compartir canciones y nuevos menús.",
+      "items": [
+        { "type": "new", "text": "Temporizador de apagado en Android y Windows: elige 5, 15, 30, 45 o 60 minutos, o «Al terminar la canción»; al llegar a cero baja el volumen en tres segundos y pausa." },
+        { "type": "new", "text": "Opción «Reproducir a continuación» en el menú de cualquier canción en Android y Windows, compatible con el ajuste «Añadir a la cola»." },
+        { "type": "new", "text": "Compartir canciones de YouTube Music: Android abre la hoja de compartir del sistema y Windows añade «Copiar enlace» con un aviso temporal." },
+        { "type": "new", "text": "Gestos de deslizar en filas en Android: desliza a la derecha para añadir a la cola o a la izquierda para marcar como favorita (o quitar de la playlist actual), con respuesta háptica y acciones para TalkBack." },
+        { "type": "new", "text": "Sugerencias mientras escribes en Buscar para Android y Windows: muestra hasta cuatro opciones sin mover los resultados." },
+        { "type": "new", "text": "Menú ⋯ en páginas de álbum para Android y Windows con Reproducir, Aleatorio, Reproducir a continuación, Añadir a la cola, Descargar o Mantener descargado y Acerca de este álbum." }
+      ]
+    },
+    {
+      "version": "0.17.0",
+      "date": "2026-12-13",
+      "summary": "Elige entre tres diseños para la mezcla de portadas «Cruce» —Par, Diagonal o Apilado— en todos tus dispositivos, ahora también en iPhone.",
+      "items": [
+        { "type": "new", "text": "Elige cómo se ve la mezcla de portadas en Ajustes › Personalización › «Diseño de la mezcla»: Par, Diagonal o Apilado." },
+        { "type": "new", "text": "La mezcla de portadas «Cruce» de AutoMix y Crossfade llega al iPhone, tanto en vertical como en horizontal al girar el reproductor." },
+        { "type": "improved", "text": "En el diseño Diagonal, la canción que entra pasa al frente a mitad de la mezcla." }
+      ]
+    },
+    {
+      "version": "0.16.1",
+      "date": "2026-12-13",
+      "summary": "La mezcla de portadas «Cruce» de AutoMix y Crossfade, hasta ahora solo en Windows, llega a la web, la PWA y Android.",
+      "items": [
+        { "type": "new", "text": "En la web y la PWA, Big Picture muestra las dos portadas mezclándose, con el deslizador de cruce, durante AutoMix o Crossfade." },
+        { "type": "new", "text": "En el teléfono, tanto en la PWA como en Android, el reproductor expandido muestra la mezcla en vertical con las portadas lado a lado y el deslizador de cruce debajo." },
+        { "type": "new", "text": "En Android, Big Picture en horizontal muestra la mezcla de portadas." },
+        { "type": "improved", "text": "Durante la mezcla, el progreso sigue a la canción entrante desde el principio, como en Windows." },
+        { "type": "improved", "text": "Los textos del deslizador de cruce (modo, segundos, tempo y tono) coinciden en todas las plataformas." }
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "date": "2026-12-13",
+      "summary": "AutoMix afina las mezclas en todas las plataformas: golpes alineados, reproducción sin huecos y respeto a los álbumes continuos.",
+      "items": [
+        { "type": "improved", "text": "AutoMix ahora encaja los golpes de las dos canciones y mantiene el ritmo estable durante todo el cruce, recuperando la velocidad original poco a poco una vez termina la canción anterior." },
+        { "type": "new", "text": "Los álbumes en directo o conceptuales escuchados en orden ahora suenan sin cortes ni mezclas entre pistas." },
+        { "type": "new", "text": "Reproducción sin huecos entre canciones en Windows, la web, Android y iPhone, aunque las transiciones estén desactivadas." },
+        { "type": "improved", "text": "Las canciones con un análisis dudoso ya no se mezclan como si fueran seguras y pasan a un fundido suave." },
+        { "type": "improved", "text": "En iPhone, AutoMix incorpora mezcla de graves, mejor sonido al ajustar el ritmo, arranque más preciso y un aviso en el reproductor cuando está mezclando." },
+        { "type": "improved", "text": "En la web y la PWA, las mezclas siguen funcionando de forma estable aunque cambies de pestaña o bloquees la pantalla." }
+      ]
+    },
+    {
+      "version": "0.15.0",
+      "date": "2026-12-13",
+      "summary": "La app de Openfy para iPhone estrena rediseño para iOS 27 con Liquid Glass, reproductor renovado, ecualizador de 10 bandas, ajuste de volumen y mejoras en Biblioteca y Buscar.",
+      "items": [
+        { "type": "new", "text": "Diseño Liquid Glass del sistema en los temas Clásico y Glass (iOS 26 o posterior): barra de pestañas flotante, Buscar como pestaña propia y mini reproductor integrado que aparece solo cuando suena una canción. Los temas Clay y Minimal conservan una barra sólida de borde a borde, y cambiar de tema ya no reinicia tu navegación." },
+        { "type": "new", "text": "Ecualizador de 10 bandas con 23 preajustes y opción «Ajustar volumen» para que todas tus canciones suenen a un nivel parecido sin subidas bruscas." },
+        { "type": "improved", "text": "Reproductor a pantalla completa renovado: fondo inspirado en la portada, etiqueta «Desde …» con el origen de lo que escuchas, control de volumen, selector de AirPlay y temporizador de apagado." },
+        { "type": "new", "text": "Cola de reproducción editable en todo momento: arrastra canciones para reordenarlas incluso con el modo aleatorio activado, y elige repetir toda la cola o solo la canción actual." },
+        { "type": "improved", "text": "Nuevo menú «…» en el reproductor con acceso rápido a favoritas, reproducir a continuación, añadir a la cola, descargar, añadir a una lista, compartir, temporizador y ecualizador." },
+        { "type": "improved", "text": "Biblioteca más cómoda: filtros y ordenación, gestos al deslizar cada fila, opción «Mantener descargada» para bajar automáticamente las canciones nuevas de una lista y sección «Más escuchadas» con periodos de 7 días, 30 días, Este año y Todo." },
+        { "type": "improved", "text": "Buscar ahora muestra la pestaña «Todo» con el resultado más relevante, sugerencias mientras escribes, búsquedas recientes y aviso «Sin conexión» con botón para reintentar." },
+        { "type": "fixed", "text": "Corregido un fallo en el reproductor del iPhone que mostraba la duración de la canción duplicada." }
+      ]
+    },
+    {
+      "version": "0.14.1",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture se abre al instante y la mezcla de portadas se ve más grande y fluida.",
+      "items": [
+        { "type": "improved", "text": "En Windows, durante AutoMix o Crossfade, las dos portadas se ven grandes y repartidas por la pantalla, con el título debajo." },
+        { "type": "improved", "text": "La mezcla de portadas se mueve a la frecuencia de tu monitor, sin saltos." },
+        { "type": "fixed", "text": "Big Picture ya no se queda en negro unos segundos al abrirse en Windows." }
+      ]
+    },
+    {
+      "version": "0.14.0",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture mezcla las portadas mientras AutoMix o Crossfade mezclan las canciones.",
+      "items": [
+        { "type": "new", "text": "En Windows, con AutoMix o Crossfade, Big Picture muestra las dos portadas durante la mezcla: la saliente se aparta a la izquierda, la entrante llega por la derecha y, al terminar, ocupa todo el hueco. Detrás se mueven unos haces de luz suaves." },
+        { "type": "improved", "text": "Con AutoMix o Crossfade ya no aparece la tarjeta «A continuación»: la mezcla de portadas la sustituye. La tarjeta sigue en la reproducción sin transiciones." },
+        { "type": "fixed", "text": "Big Picture en Windows ya no se cierra de golpe al cambiar de canción justo después de pausar." }
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "date": "2026-12-10",
+      "summary": "Importar desde Spotify en la web y en Windows: sube el zip de tus datos de Spotify desde Ajustes y Openfy busca tus canciones, favoritas y listas.",
+      "items": [
+        { "type": "new", "text": "Desde Ajustes puedes subir el zip de tus datos de Spotify; Openfy busca tus canciones, tus favoritas y tus listas, y deja las coincidencias dudosas para que las revises." }
+      ]
+    },
+    {
+      "version": "0.12.0",
+      "date": "2026-12-07",
+      "summary": "Android se vincula con el PC por la red Wi-Fi, sin Tailscale, y se sincroniza en vivo cuando ambos están en la misma red.",
+      "items": [
+        { "type": "new", "text": "Android se vincula con el PC en la misma red Wi-Fi, sin Tailscale: escanea el QR, elige el PC detectado e introduce su código, o usa una dirección manual." },
+        { "type": "improved", "text": "Mientras ambos estén en la misma red, la biblioteca y la escucha se sincronizan en vivo." },
+        { "type": "new", "text": "Puedes elegir si el historial de escucha se comparte con Android: conjunto o independiente. «Más reproducidas», «Escuchado recientemente» y «Tu resumen» lo combinan." },
+        { "type": "new", "text": "Ajustes → Android también está disponible en el navegador del PC." },
+        { "type": "improved", "text": "«Tu resumen» en Android muestra a qué horas escuchas." }
+      ]
+    },
+    {
+      "version": "0.11.1",
+      "date": "2026-12-06",
+      "summary": "«Tu resumen» pasa a ser anual: sale el 1 de diciembre y cada historia suena con su canción.",
+      "items": [
+        { "type": "improved", "text": "«Tu resumen» es anual: sale el 1 de diciembre y cuenta del 1 de diciembre al 30 de noviembre. La tarjeta se queda en Inicio todo diciembre, con «Volver a ver» cuando ya la viste." },
+        { "type": "new", "text": "Cada historia suena con su canción: se pausa lo que escuchabas y se reanuda al cerrar. Hay un botón para silenciarla." },
+        { "type": "new", "text": "Nuevas historias «Tu artista del año» y «Tu disco del año», con animación." },
+        { "type": "improved", "text": "Los artistas muestran fotos reales y «La que más repetiste» tiene portada animada y fondo Big Picture." },
+        { "type": "improved", "text": "«Tus 5 canciones» se dibuja con un degradado de sus portadas." },
+        { "type": "improved", "text": "Se quitan los resúmenes mensuales y la historia «De dónde vino tu música»." }
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-12-06",
+      "summary": "Vídeos musicales en Windows y Android: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor. Además, «Tu resumen» con tu escucha del mes y del año, primero en la web y la PWA.",
+      "items": [
+        { "type": "new", "text": "Windows y Android tienen ya vídeos musicales: pestaña «Vídeos» en el buscador, «Vídeos musicales» en la página del artista e interruptor «Canción | Vídeo» en el reproductor." },
+        { "type": "new", "text": "En Windows, el vídeo ocupa Big Picture con controles flotantes que se ocultan solos. La vista mini y el widget siguen mostrando la portada." },
+        { "type": "new", "text": "En Android, el vídeo aparece arriba en vertical y ocupa la pantalla al girar el teléfono. Al salir de la app, la música sigue sonando." },
+        { "type": "improved", "text": "Si un vídeo no carga, la canción vuelve a sonar en su versión de siempre y Openfy no lo vuelve a intentar con esa canción durante la sesión. Vale para la web, Windows y Android." },
+        { "type": "new", "text": "«Tu resumen» muestra tu escucha mensual y anual en historias de hasta trece pantallas: minutos, canciones, artistas, álbumes, géneros, horas, racha y descubrimientos." },
+        { "type": "new", "text": "Cada resumen tiene su página y una imagen para compartir. En iPhone se comparte con la hoja del sistema; en otros navegadores se descarga." },
+        { "type": "new", "text": "Accesos desde Inicio, con una tarjeta en «Sugerencias para ti» cuando hay un resumen nuevo, y desde «Más escuchadas»." },
+        { "type": "improved", "text": "Por ahora «Tu resumen» solo está en la web y la PWA. Windows y Android llegarán después." }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "date": "2026-12-05",
+      "summary": "Videos musicales y cajón de cola en Big Picture (Web/PWA), iconos semánticos en Escenas, pestaña «Todo» en el buscador de Android y mejoras visuales en Windows y Android.",
+      "items": [
+        { "type": "new", "text": "El reproductor expandido tiene un interruptor «Canción | Vídeo» en las canciones de YouTube Music que tienen videoclip oficial." },
+        { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», con los videoclips oficiales primero." },
+        { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales»." },
+        { "type": "new", "text": "Al tocar un vídeo se abre un reproductor de vídeo a toda pantalla, como el de YouTube: los controles se ocultan solos y la letra solo aparece, como subtítulos, si la activas." },
+        { "type": "new", "text": "Big Picture en Web/PWA estrena un cajón deslizable para la cola de reproducción: ábrelo con la flecha inferior, el botón de cola, la rueda del ratón o deslizando hacia arriba sin salir de pantalla completa. En modo Vídeo muestra los siguientes vídeos en cuadrícula 16:9." },
+        { "type": "new", "text": "Android: el buscador añade la pestaña «Todo» con un resultado destacado y secciones por canciones, artistas y álbumes." },
+        { "type": "improved", "text": "Big Picture «Escenas» en Web/PWA, Windows y Android ahora muestra iconos acordes con cada palabra de la letra (como estrella, corazón, fuego, luna o lluvia) en lugar de estrellas al azar." },
+        { "type": "improved", "text": "Los videoclips en búsquedas y páginas de artista filtran subidas de fans y actuaciones en directo para priorizar los vídeos musicales oficiales." },
+        { "type": "improved", "text": "Si YouTube falla un momento al cargar un vídeo, Openfy lo vuelve a intentar varias veces antes de avisar." },
+        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." },
+        { "type": "improved", "text": "Web/PWA y Windows: al abrir páginas con color propio, como artistas o álbumes, el logotipo Color / Automático y el punto de la marca se tiñen con el tono de la página." },
+        { "type": "improved", "text": "Android: ahora puedes tocar el nombre del artista en el reproductor o en un álbum para ir directo a su página, y el fondo animado conserva las portadas animadas también en la pantalla de inicio." },
+        { "type": "fixed", "text": "Windows y Android: correcciones visuales y de espaciado en el estilo Clay (barra de reproducción, barra superior, mosaicos laterales y cabecera de artista) y en los selectores de Ajustes y Ecualizador." }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-04",
-      "intro": "colorful",
       "summary": "Colorful: Glass, Clay y Minimal (y Material en Android) ahora se pueden pintar con 12 colores o uno personalizado. Colorful nació de una idea de mile.rodrizz.",
       "items": [
         { "type": "new", "text": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color." },

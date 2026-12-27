@@ -6,6 +6,22 @@ const library = useLibraryStore()
 const lyrics = useLyricsStore()
 const appearance = useAppearanceStore()
 const entry = computed(() => player.queue[player.index])
+const { showToast } = useMotionToast()
+const isHeartPopping = ref(false)
+let heartTimer: ReturnType<typeof setTimeout> | undefined
+function favoriteCurrent() {
+  const current = player.current
+  if (!current) return
+  if (!current.favorite && appearance.effectiveMotionUi) {
+    isHeartPopping.value = true
+    clearTimeout(heartTimer)
+    heartTimer = setTimeout(() => { isHeartPopping.value = false }, 460)
+    showToast(t('player.favorite'), 'heart')
+  }
+  if (entry.value?.source === 'youtube') void library.favoriteYouTube(entry.value.song)
+  else void library.favorite(current.id)
+}
+onBeforeUnmount(() => clearTimeout(heartTimer))
 // The expanded player always shows lyrics; the bar shows them only in the side panel.
 const lyricsVisible = computed(() => player.expanded || lyrics.panelOpen)
 const lyricsIdentity = computed(() => entry.value ? JSON.stringify([player.current?.id, lyrics.signature(entry.value, player.duration)]) : '')
@@ -269,12 +285,13 @@ onBeforeUnmount(() => {
         <TrackArtistLink v-if="player.current" :key="player.current.id" class="now-playing-artist" :entry="entry" :artist="player.current.artist" />
         <span v-else key="empty-artist" class="now-playing-artist">{{ t('player.chooseSongToStart') }}</span>
       </Transition>
+      <button v-if="player.current" class="now-playing-favorite" :class="{ active: player.current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="player.current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="player.current.favorite" @click.stop="favoriteCurrent"><OIcon name="heart" :size="18" /></button>
     </div>
     <div class="player-center">
       <div class="transport">
         <button class="icon-button desktop-control toggle" :class="{ active: player.shuffle, smart: player.shuffleMode === 'smart' }" :data-shuffle-mode="player.shuffleMode" :title="shuffleLabel" :aria-label="shuffleLabel" :aria-pressed="player.shuffle" :disabled="!player.current" @click="player.toggleShuffle"><OIcon :name="shuffleIcon" :size="18" /></button>
         <button class="icon-button desktop-control" :aria-label="t('player.previousTrack')" :disabled="!player.current" @click="player.advance(-1)"><OIcon name="previous" /></button>
-        <button class="play-button" :aria-label="player.playing ? t('player.pause') : t('player.play')" :disabled="!player.current" @click="player.toggle"><OIcon :name="player.buffering ? 'loading' : player.playing ? 'pause' : 'play'" morph :class="{ spin: player.buffering }" :size="21" /></button>
+        <button class="play-button" :class="{ 'is-buffering': player.buffering }" :data-buffering="player.buffering ? 'true' : undefined" :aria-label="player.playing ? t('player.pause') : t('player.play')" :disabled="!player.current" @click="player.toggle"><PlayLoadingRing v-if="player.buffering" /><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="21" /></button>
         <button class="icon-button" :aria-label="t('player.nextTrack')" :disabled="!player.current" @click="player.advance(1)"><OIcon name="next" /></button>
         <button class="icon-button desktop-control toggle" :class="{ active: player.repeat !== 'off', 'is-repeat-pulsing': isRepeatPulsing }" :aria-label="t('player.repeatStatus', { mode: player.repeat === 'off' ? t('player.repeatModeOff') : player.repeat === 'all' ? t('player.repeatModeAll') : t('player.repeatModeOne') })" :disabled="!player.current" @click="player.cycleRepeat"><OIcon :name="player.repeat === 'one' ? 'repeatOne' : 'repeat'" :size="18" /></button>
       </div>

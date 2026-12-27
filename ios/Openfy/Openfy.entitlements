@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ad-hoc signature only: AltStore, SideStore and LiveContainer read this blob before re-signing.
+     Kept empty so it matches the Source's "entitlements": []. -->
+<plist version="1.0">
+<dict/>
+</plist>

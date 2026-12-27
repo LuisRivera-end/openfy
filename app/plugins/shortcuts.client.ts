@@ -56,6 +56,8 @@ export default defineNuxtPlugin(() => {
       case 'queue':
         player.expanded = false; player.queueOpen = !player.queueOpen; return true
       case 'lyrics':
+        // In the video player the lyrics are its captions.
+        if (player.expanded && document.querySelector('.video-stage-captions')) { player.videoCaptions = !player.videoCaptions; return true }
         if (!player.current || player.expanded) return false
         lyrics.panelOpen = !lyrics.panelOpen; return true
       case 'search': {

@@ -1,0 +1,14 @@
+{
+  "cases": [
+    { "name": "Safari doubles a saved song", "seconds": 520.9750566893424, "known": 260.5511111111111, "doubled": true },
+    { "name": "catalog in whole seconds", "seconds": 381, "known": 191, "doubled": true },
+    { "name": "short song", "seconds": 223.2984126984127, "known": 111.71120181405895, "doubled": true },
+    { "name": "same length", "seconds": 260.51, "known": 261, "doubled": false },
+    { "name": "a long song is not a mistake", "seconds": 468, "known": 467.6, "doubled": false },
+    { "name": "another version", "seconds": 415, "known": 191, "doubled": false },
+    { "name": "half is not double", "seconds": 191, "known": 381, "doubled": false },
+    { "name": "nothing known", "seconds": 381, "known": null, "doubled": false },
+    { "name": "nothing measured", "seconds": null, "known": 191, "doubled": false },
+    { "name": "too short to tell", "seconds": 8, "known": 4, "doubled": false }
+  ]
+}

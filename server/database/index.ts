@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { mkdirSync } from 'node:fs'
@@ -138,6 +139,93 @@ export function getDatabase() {
       if (!columns.has('outro_fade_start_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN outro_fade_start_ms REAL')
       connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND outro_fade_start_ms IS NULL')
       connection!.exec('PRAGMA user_version = 9')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 10) {
+    connection.transaction(() => {
+      const columns = new Set((connection!.pragma('table_info(sync_devices)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('sync_library')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN sync_library INTEGER NOT NULL DEFAULT 1')
+      if (!columns.has('sync_telemetry')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN sync_telemetry INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('telemetry_confirmed_at')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN telemetry_confirmed_at INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('preferences_updated_at')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN preferences_updated_at INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('telemetry_cursor')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN telemetry_cursor INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('listening_device_id')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN listening_device_id TEXT')
+      connection!.exec(`
+        CREATE TABLE IF NOT EXISTS listening_changes (
+          cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL,
+          device_id TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS listening_changes_device_cursor ON listening_changes(device_id, cursor);
+      `)
+      const missing = connection!.prepare(`
+        SELECT id, snapshot FROM listening_sessions
+        WHERE NOT EXISTS (SELECT 1 FROM listening_changes WHERE session_id = listening_sessions.id)
+      `).all() as { id: string; snapshot: string }[]
+      if (missing.length) {
+        const insert = connection!.prepare('INSERT INTO listening_changes(session_id, device_id) VALUES(?, ?)')
+        for (const row of missing) {
+          try {
+            const parsed = JSON.parse(row.snapshot) as { deviceId?: string }
+            if (parsed.deviceId) insert.run(row.id, parsed.deviceId)
+          } catch { /* Ignore malformed legacy snapshot rows during migration. */ }
+        }
+      }
+      connection!.exec('PRAGMA user_version = 10')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 11) {
+    connection.transaction(() => {
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('mix_bpm_confidence')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_bpm_confidence REAL')
+      if (!columns.has('mix_key_confidence')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_key_confidence REAL')
+      connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND (mix_bpm_confidence IS NULL OR mix_key_confidence IS NULL)')
+      connection!.exec('PRAGMA user_version = 11')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 12) {
+    connection.transaction(() => {
+      connection!.exec(`
+        CREATE TABLE IF NOT EXISTS saved_albums (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          artists TEXT NOT NULL,
+          artwork TEXT,
+          year INTEGER,
+          songs TEXT NOT NULL,
+          saved_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0,
+          cursor INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS saved_albums_cursor ON saved_albums(cursor);
+        PRAGMA user_version = 12;
+      `)
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 13) {
+    connection.transaction(() => {
+      // Beat grids of both ends and the audible end (mix analyzer 4). Old analyses keep working until they are measured again.
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      for (const column of ['audible_end_ms', 'intro_bpm', 'intro_downbeat_ms', 'intro_grid_confidence', 'outro_bpm', 'outro_downbeat_ms', 'outro_grid_confidence']) {
+        if (!columns.has(column)) connection!.exec(`ALTER TABLE tracks ADD COLUMN ${column} REAL`)
+      }
+      connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND outro_grid_confidence IS NULL')
+      connection!.exec('PRAGMA user_version = 13')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 14) {
+    connection.transaction(() => {
+      const db = connection!
+      db.exec('CREATE TABLE IF NOT EXISTS sync_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL)')
+      db.prepare('INSERT OR IGNORE INTO sync_identity VALUES(1,?)').run(randomUUID())
+      const { id } = db.prepare('SELECT id FROM sync_identity').get() as { id: string }
+      for (const table of ['sync_entities', 'sync_changes']) {
+        const columns = db.pragma(`table_info(${table})`) as { name: string }[]
+        if (!columns.some(column => column.name === 'stamp')) db.exec(`ALTER TABLE ${table} ADD COLUMN stamp TEXT`)
+        db.prepare(`UPDATE ${table} SET stamp=json_object('clock',json_object(?,revision),'editedAt',0,'by',?) WHERE stamp IS NULL`).run(id, id)
+      }
+      db.exec('PRAGMA user_version = 14')
     })()
   }
   database = drizzle(connection, { schema })

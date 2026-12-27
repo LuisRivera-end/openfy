@@ -26,12 +26,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MaterialDock(tab: Int, selectTab: (Int) -> Unit, destinations: List<Pair<String, ImageVector>>) {
+internal fun MaterialDock(tab: Int, selectTab: (Int) -> Unit) {
+    val strings = LocalStrings.current
     val scheme = MaterialTheme.colorScheme
     val motion = LocalMotionUiConfig.current
     val view = LocalView.current
     NavigationBar(containerColor = scheme.surfaceContainer, tonalElevation = 0.dp) {
-        destinations.forEachIndexed { index, (label, icon) ->
+        DockTab.entries.forEachIndexed { index, destination ->
+            val label = strings.t(destination.labelKey)
             val selected = tab == index
             var wasSelected by remember { mutableStateOf(selected) }
             val iconScale = remember { Animatable(1f) }
@@ -63,10 +65,10 @@ internal fun MaterialDock(tab: Int, selectTab: (Int) -> Unit, destinations: List
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(icon, null, Modifier.size(22.dp))
+                        Icon(destination.icon(selected), null, Modifier.size(22.dp))
                     }
                 },
-                label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 alwaysShowLabel = true,
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = scheme.onSecondaryContainer,

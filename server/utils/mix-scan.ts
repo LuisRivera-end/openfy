@@ -9,6 +9,7 @@ import type { TrackMixAnalysis } from '../../shared/types/music'
 import { dataPaths, getDatabase } from '../database'
 import { assets, tracks } from '../database/schema'
 import { notifyDesktop } from './desktop-events'
+import { fitSectionGrid } from './mix-grid'
 
 export const MIX_SAMPLE_RATE = 22050
 const KEEP_STDERR = 16 * 1024
@@ -19,10 +20,27 @@ const MAX_PCM_BYTES = 256 * 1024 * 1024
 export const MIX_RETRY_MS = 10 * 60_000
 const FLUSH_EVERY = 25
 
+/** Length of the first and last sections whose beat grid is measured. */
+const GRID_SECONDS = 45
+/** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
+const AUDIBLE_RATIO = 10 ** (-15 / 20)
+/** 30 dB under the song's normal level: silence. */
+const SILENT_RATIO = 10 ** (-30 / 20)
+
 const MIN_BPM = 65
 const MAX_BPM = 185
 const TEMPO_PRIOR_CENTER_BPM = 120
 const TEMPO_PRIOR_SIGMA_OCTAVES = 0.75
+/** Onset autocorrelation energy at lag 0 that saturates the BPM confidence energy gate. */
+const BPM_CONFIDENCE_ENERGY_REF = 0.25
+/** Chromagram coefficient-of-variation floor/span for tonal contrast gating (rejects flat noise). */
+const KEY_CONFIDENCE_CV_FLOOR = 0.05
+const KEY_CONFIDENCE_CV_SPAN = 0.35
+/** Pearson correlation gap between best and second-best key profile for full margin credit. */
+const KEY_CONFIDENCE_MARGIN_SCALE = 0.15
+
+/** Logical analyzer revision bumped when new fields require background re-analysis via SQLite migration. */
+export const MIX_ANALYZER_VERSION = 4
 
 const KRUMHANSL_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88] as const
 const KRUMHANSL_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17] as const
@@ -90,6 +108,8 @@ interface DecodeOptions {
   trackWorkerState?: boolean
   durationSeconds?: number
   signal?: AbortSignal
+  /** Bytes for ffmpeg's standard input when `file` is `pipe:0`. */
+  input?: Uint8Array
 }
 
 type DecodeOutcome =
@@ -117,7 +137,9 @@ function runMixDecode(file: string, options: DecodeOptions = {}): Promise<Decode
       '-hide_banner', '-nostats', '-loglevel', 'error',
       '-i', file, '-map', '0:a:0', '-vn',
       '-ac', '1', '-ar', String(MIX_SAMPLE_RATE), '-f', 'f32le', 'pipe:1',
-    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    ], { windowsHide: true, stdio: [options.input ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+    // ffmpeg may close its input early (EPIPE); its exit code decides the outcome.
+    child.stdin?.on('error', () => {}).end(options.input)
     if (trackWorker) scanProcess = child
 
     const chunks: Buffer[] = []
@@ -357,14 +379,66 @@ function analyzeIntroOutro(samples: Float32Array, sampleRate: number) {
       streak = 0
     }
   }
+  let audibleWin = Math.min(lastActive, numWindows - 1)
+  while (audibleWin >= 0 && smoothRms[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  ;({ fadeWin: outroFadeWin, audibleWin } = followEnding(smoothRms, outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin, outroFadeWin, audibleWin, bodyRms))
   const rawOutroFadeMs = outroFadeWin >= 0
     ? Math.round((Math.min(samples.length, (outroFadeWin + 1) * winSamples) / sampleRate) * 1000)
     : (outroScanEndWin >= outroScanStartWin && smoothRms[outroScanStartWin]! < energyThreshold
         ? Math.round(outroMinMs)
         : outroEndMs)
   const outroFadeStartMs = Math.max(0, Math.min(outroEndMs, rawOutroFadeMs))
+  const audibleEndMs = audibleEnd(Math.round((Math.min(samples.length, (audibleWin + 1) * winSamples) / sampleRate) * 1000), outroFadeStartMs, outroEndMs, durationMs)
 
-  return { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs }
+  return { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs, audibleEndMs, activeEndMs: outroEndMs }
+}
+
+/**
+ * Follows the ending from the last moment at full level. A dip that comes back is not a fade: the fade starts after
+ * the music rises 6 dB for the last time to at least half its level. A quiet remainder after 3 s of silence is not
+ * part of the ending. `from` is where to start looking and `fadeWin` the fade found so far (-1 when there is none).
+ */
+function followEnding(smooth: Float64Array, from: number, fadeWin: number, audibleWin: number, bodyRms: number) {
+  let low = Number.POSITIVE_INFINITY, peak = Number.POSITIVE_INFINITY, silent = 0, gapWin = -1
+  for (let w = Math.max(0, from); w <= audibleWin; w++) {
+    const value = smooth[w]!
+    if (value >= low * 2 && value >= bodyRms * 0.5) { fadeWin = w; peak = low = value; gapWin = -1 }
+    else if (value >= peak * 0.72) { fadeWin = w; peak = Math.max(peak, value) }
+    low = Math.min(low, value)
+    silent = value < bodyRms * SILENT_RATIO ? silent + 1 : 0
+    if (silent === 60 && gapWin < 0) gapWin = w - 60
+  }
+  if (gapWin >= 0) {
+    audibleWin = gapWin
+    while (audibleWin >= 0 && smooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  }
+  return { fadeWin, audibleWin }
+}
+
+/** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
+function audibleEnd(rawMs: number, fadeStartMs: number, outroEndMs: number, durationMs: number): number | undefined {
+  const endMs = clamp(rawMs, Math.min(fadeStartMs, outroEndMs), outroEndMs)
+  return endMs >= durationMs * 0.6 ? endMs : undefined
+}
+
+/** Beat grids of the first and last sections. `lead` and `end` are the sounding limits, in samples of each buffer. */
+function sectionGrids(
+  head: Float32Array, lead: number, tail: Float32Array, end: number, tailStartSec: number, sampleRate: number,
+): Pick<TrackMixAnalysis, 'introBpm' | 'introDownbeatMs' | 'introGridConfidence' | 'outroBpm' | 'outroDownbeatMs' | 'outroGridConfidence'> {
+  const length = Math.round(GRID_SECONDS * sampleRate)
+  const measure = (samples: Float32Array, from: number, offsetSec: number, edge: 'start' | 'end') => {
+    // Its own tempo: a song may start and end at different ones.
+    const { bpm } = detectTempoAndOffset(samples, 0, samples.length, computeBufferRms(samples), sampleRate)
+    const grid = fitSectionGrid(samples, sampleRate, bpm, edge)
+    return grid && { ...grid, downbeatMs: Math.round((offsetSec + from / sampleRate + grid.downbeatSec) * 1000) }
+  }
+  const introFrom = clamp(lead, 0, head.length), outroTo = clamp(end, 0, tail.length), outroFrom = Math.max(0, outroTo - length)
+  const intro = measure(head.subarray(introFrom, introFrom + length), introFrom, 0, 'start')
+  const outro = measure(tail.subarray(outroFrom, outroTo), outroFrom, tailStartSec, 'end')
+  return {
+    ...(intro ? { introBpm: intro.bpm, introDownbeatMs: intro.downbeatMs, introGridConfidence: intro.confidence } : {}),
+    ...(outro ? { outroBpm: outro.bpm, outroDownbeatMs: outro.downbeatMs, outroGridConfidence: outro.confidence } : {}),
+  }
 }
 
 function selectCentralSegment(samples: Float32Array, sampleRate: number, windowRms: Float64Array, winSamples: number) {
@@ -409,15 +483,16 @@ function detectTempoAndOffset(
   segLen: number,
   segRms: number,
   sampleRate: number,
-): { bpm: number; beatOffsetMs: number } {
+  baseTimeOffsetMs = 0,
+): { bpm: number; beatOffsetMs: number; bpmConfidence: number } {
   const pow = Math.max(0, Math.round(Math.log2(Math.max(1, sampleRate / MIX_SAMPLE_RATE))))
   const fftSize = 1024 << Math.max(0, pow) // 1024 @ 22050 Hz, 2048 @ 44100/48000 Hz
   const hopSize = fftSize >> 2 // 256 @ 22050 Hz
-  if (segLen < fftSize + hopSize * 4) return { bpm: 120, beatOffsetMs: 0 }
+  if (segLen < fftSize + hopSize * 4) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const fps = sampleRate / hopSize
   const numFrames = Math.floor((segLen - fftSize) / hopSize) + 1
-  if (numFrames < 16) return { bpm: 120, beatOffsetMs: 0 }
+  if (numFrames < 16) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const hann = new Float64Array(fftSize)
   for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)))
@@ -482,20 +557,26 @@ function detectTempoAndOffset(
   const prefix = new Float64Array(numFrames + 1)
   for (let t = 0; t < numFrames; t++) prefix[t + 1] = prefix[t]! + rawFlux[t]!
   const onset = new Float64Array(numFrames)
+  let acf0Sum = 0
   for (let t = 0; t < numFrames; t++) {
     const lo = Math.max(0, t - halfWin)
     const hi = Math.min(numFrames - 1, t + halfWin)
     const mean = (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1)
     const val = rawFlux[t]! - mean
-    onset[t] = val > 0 ? val : 0
+    const pos = val > 0 ? val : 0
+    onset[t] = pos
+    acf0Sum += pos * pos
   }
+  const acf0 = acf0Sum / numFrames
 
   const lagMin = Math.max(2, Math.floor((60 * fps) / MAX_BPM))
   const lagMax = Math.min(Math.floor(numFrames / 2) - 1, Math.ceil((60 * fps) / MIN_BPM))
-  if (lagMax <= lagMin + 2) return { bpm: 120, beatOffsetMs: 0 }
+  if (lagMax <= lagMin + 2) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const acf = new Float64Array(lagMax + 2)
   let maxAcf = 0
+  let sumAcf = 0
+  let countAcf = 0
   for (let l = Math.max(1, lagMin - 1); l <= lagMax + 1; l++) {
     const count = numFrames - l
     if (count <= 0) continue
@@ -503,9 +584,14 @@ function detectTempoAndOffset(
     for (let t = l; t < numFrames; t++) sum += onset[t]! * onset[t - l]!
     const val = sum / count
     acf[l] = val
-    if (l >= lagMin && l <= lagMax && val > maxAcf) maxAcf = val
+    if (l >= lagMin && l <= lagMax) {
+      if (val > maxAcf) maxAcf = val
+      sumAcf += val
+      countAcf++
+    }
   }
-  if (!Number.isFinite(maxAcf) || maxAcf <= 1e-12) return { bpm: 120, beatOffsetMs: 0 }
+  if (!Number.isFinite(maxAcf) || maxAcf <= 1e-12) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
+  const meanAcf = countAcf > 0 ? sumAcf / countAcf : 0
 
   let bestLag = lagMin
   let bestScore = -1
@@ -527,6 +613,12 @@ function detectTempoAndOffset(
   } else if (peakLag < lagMax && acf[peakLag + 1]! > acf[peakLag]! && acf[peakLag + 1]! >= acf[peakLag - 1]!) {
     peakLag += 1
   }
+
+  const peakAcf = acf[peakLag]!
+  const periodicity = clamp((peakAcf - meanAcf) / (acf0 + 1e-12), 0, 1)
+  const energyFactor = clamp(acf0 / BPM_CONFIDENCE_ENERGY_REF, 0, 1)
+  const rawBpmConfidence = clamp(periodicity * energyFactor, 0, 1)
+  const bpmConfidence = Math.round(rawBpmConfidence * 1000) / 1000
 
   let refinedLag = peakLag
   if (peakLag > 1 && peakLag <= lagMax) {
@@ -622,13 +714,15 @@ function detectTempoAndOffset(
 
   const localPhaseFrames = (((refinedBin % numBins) + numBins) % numBins) * (exactPeriodFrames / numBins)
   const localOffsetMs = ((localPhaseFrames * hopSize + fftSize * 0.4) / sampleRate) * 1000
-  const segStartMs = (segStart / sampleRate) * 1000
+  const segStartMs = baseTimeOffsetMs + (segStart / sampleRate) * 1000
   let beatOffsetMs = Math.round((((segStartMs + localOffsetMs) % beatPeriodMs) + beatPeriodMs) % beatPeriodMs)
   if (beatOffsetMs >= beatPeriodMs) beatOffsetMs = 0
 
+  const validBpm = Number.isFinite(bpm)
   return {
-    bpm: Number.isFinite(bpm) ? bpm : 120,
+    bpm: validBpm ? bpm : 120,
     beatOffsetMs: Number.isFinite(beatOffsetMs) ? beatOffsetMs : 0,
+    bpmConfidence: validBpm && Number.isFinite(bpmConfidence) ? bpmConfidence : 0,
   }
 }
 
@@ -656,7 +750,12 @@ function pearsonCorrelation(chroma: Float64Array, tonic: number, profile: readon
   return den > 1e-12 ? num / den : 0
 }
 
-function detectCamelotKey(samples: Float32Array, segStart: number, segLen: number, sampleRate: number): string {
+function detectCamelotKey(
+  samples: Float32Array,
+  segStart: number,
+  segLen: number,
+  sampleRate: number,
+): { camelot: string; keyConfidence: number } {
   const chromaWin = Math.min(segLen, Math.max(1024, Math.round(sampleRate * 0.25)))
   const maxFrames = 140
   const maxStartOffset = Math.max(0, segLen - chromaWin)
@@ -715,27 +814,56 @@ function detectCamelotKey(samples: Float32Array, segStart: number, segLen: numbe
 
   let totalNormSq = 0
   for (let c = 0; c < 12; c++) totalNormSq += totalChroma[c]! * totalChroma[c]!
-  if (totalNormSq <= 1e-12) return '8B'
+  if (totalNormSq <= 1e-12) return { camelot: '8B', keyConfidence: 0 }
+
+  let meanChroma = 0
+  for (let c = 0; c < 12; c++) meanChroma += totalChroma[c]!
+  meanChroma /= 12
+  let varChroma = 0
+  for (let c = 0; c < 12; c++) {
+    const d = totalChroma[c]! - meanChroma
+    varChroma += d * d
+  }
+  const chromaCv = Math.sqrt(varChroma / 12) / (meanChroma + 1e-12)
 
   let bestTonic = 0
   let bestMode: 'major' | 'minor' = 'major'
   let bestCorr = -Infinity
+  let secondCorr = -Infinity
   for (let tonic = 0; tonic < 12; tonic++) {
     const majorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MAJOR)
     if (majorCorr > bestCorr) {
+      secondCorr = bestCorr
       bestCorr = majorCorr
       bestTonic = tonic
       bestMode = 'major'
+    } else if (majorCorr > secondCorr) {
+      secondCorr = majorCorr
     }
     const minorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MINOR)
     if (minorCorr > bestCorr) {
+      secondCorr = bestCorr
       bestCorr = minorCorr
       bestTonic = tonic
       bestMode = 'minor'
+    } else if (minorCorr > secondCorr) {
+      secondCorr = minorCorr
     }
   }
 
-  return bestMode === 'major' ? MAJOR_CAMELOT[bestTonic]! : MINOR_CAMELOT[bestTonic]!
+  const tonalContrast = clamp((chromaCv - KEY_CONFIDENCE_CV_FLOOR) / KEY_CONFIDENCE_CV_SPAN, 0, 1)
+  const margin = Number.isFinite(bestCorr) && Number.isFinite(secondCorr)
+    ? clamp((bestCorr - secondCorr) / KEY_CONFIDENCE_MARGIN_SCALE, 0, 1)
+    : 0
+  const rawKeyConfidence = Number.isFinite(bestCorr)
+    ? clamp(Math.max(0, bestCorr) * tonalContrast * (0.4 + 0.6 * margin), 0, 1)
+    : 0
+  const keyConfidence = Math.round(rawKeyConfidence * 1000) / 1000
+
+  return {
+    camelot: bestMode === 'major' ? MAJOR_CAMELOT[bestTonic]! : MINOR_CAMELOT[bestTonic]!,
+    keyConfidence: Number.isFinite(keyConfidence) ? keyConfidence : 0,
+  }
 }
 
 /**
@@ -755,21 +883,188 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
   const rms = Math.sqrt(sumSq / samples.length)
   if (!Number.isFinite(rms) || rms < 1e-4) return null
 
-  const { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs } = analyzeIntroOutro(samples, sampleRate)
+  const { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs, audibleEndMs, activeEndMs } = analyzeIntroOutro(samples, sampleRate)
   const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, windowRms, winSamples)
-  const { bpm, beatOffsetMs } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate)
-  const camelot = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate)
+  const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const perMs = sampleRate / 1000
+  const grids = sectionGrids(samples, Math.round((introEndMs ?? 0) * perMs), samples, Math.round(activeEndMs * perMs), 0, sampleRate)
 
   return {
     bpm,
     beatOffsetMs,
     camelot,
+    bpmConfidence,
+    keyConfidence,
     ...(introEndMs !== undefined ? { introEndMs } : {}),
     introPeakMs,
     outroFadeStartMs,
     ...(outroStartMs !== undefined ? { outroStartMs } : {}),
+    ...(audibleEndMs !== undefined ? { audibleEndMs } : {}),
+    ...grids,
     analyzedAt: now,
   }
+}
+
+/** Strips outro boundaries when decoding hit a cap and the true tail was not analyzed. */
+export function finalizeMixAnalysis(analysis: TrackMixAnalysis | null, capped: boolean): TrackMixAnalysis | null {
+  if (!analysis || !capped) return analysis
+  const {
+    outroStartMs: _start, outroFadeStartMs: _fade, audibleEndMs: _audible,
+    outroBpm: _bpm, outroDownbeatMs: _downbeat, outroGridConfidence: _confidence, ...rest
+  } = analysis
+  return rest
+}
+
+function computeBufferRms(samples: Float32Array) {
+  if (!samples.length) return 0
+  let sumSq = 0
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i]!
+    if (Number.isFinite(s)) sumSq += s * s
+  }
+  return Math.sqrt(sumSq / samples.length)
+}
+
+function computeWindowRms(samples: Float32Array, winSamples: number) {
+  const windows = new Float64Array(Math.ceil(samples.length / winSamples))
+  for (let w = 0; w < windows.length; w++) {
+    const start = w * winSamples
+    windows[w] = computeBufferRms(samples.subarray(start, Math.min(samples.length, start + winSamples)))
+  }
+  return windows
+}
+
+/** 1-second moving average (20 x 50 ms windows). */
+function computeSmoothedRms(windows: Float64Array) {
+  const prefix = new Float64Array(windows.length + 1)
+  for (let w = 0; w < windows.length; w++) prefix[w + 1] = prefix[w]! + windows[w]!
+  return windows.map((_, w) => {
+    const lo = Math.max(0, w - 9), hi = Math.min(windows.length - 1, w + 10)
+    return (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1)
+  })
+}
+
+/**
+ * Analyzes the first ~45 s and the last ~45 s (from `tailStartSec`) of a stream without its middle.
+ * Port of `MixScan.analyzeHeadAndTailForMix` (iOS); Android has the same function.
+ */
+export function analyzeHeadAndTailForMix(
+  head: Float32Array, tail: Float32Array, tailStartSec: number, totalDurationSec: number, sampleRate = MIX_SAMPLE_RATE, now = Date.now(),
+): TrackMixAnalysis | null {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return null
+  const headDurSec = head.length / sampleRate
+  if (!tail.length || tailStartSec <= 0) return finalizeMixAnalysis(analyzePcmForMix(head, sampleRate, now), totalDurationSec > headDurSec + 1)
+  if (tailStartSec <= headDurSec) {
+    // Overlapping slices: stitch them without the duplicate and run the full analysis.
+    const skip = Math.min(tail.length, Math.max(0, Math.round((headDurSec - tailStartSec) * sampleRate)))
+    const stitched = new Float32Array(head.length + tail.length - skip)
+    stitched.set(head); stitched.set(tail.subarray(skip), head.length)
+    return analyzePcmForMix(stitched, sampleRate, now)
+  }
+  if (head.length + tail.length < sampleRate * 2) return null
+  const headRms = computeBufferRms(head), tailRms = computeBufferRms(tail)
+  const combinedRms = Math.sqrt((headRms * headRms * head.length + tailRms * tailRms * tail.length) / (head.length + tail.length))
+  if (!Number.isFinite(combinedRms) || combinedRms < 1e-4) return null
+
+  const durationMs = Math.max(totalDurationSec, tailStartSec + tail.length / sampleRate) * 1000
+  const totalMs = Math.max(0, Math.round(durationMs))
+  const winSamples = Math.max(1, Math.round(sampleRate * 0.05))
+  const headWindows = computeWindowRms(head, winSamples), tailWindows = computeWindowRms(tail, winSamples)
+  const headSmooth = computeSmoothedRms(headWindows), tailSmooth = computeSmoothedRms(tailWindows)
+
+  const all = [...headWindows, ...tailWindows]
+  let active = all.filter(value => value > 1e-4)
+  if (!active.length) active = all.filter(value => value > 0)
+  active.sort((a, b) => a - b)
+  const mid = active.length >> 1
+  const medianRms = !active.length ? 0 : active.length % 2 ? active[mid]! : 0.5 * (active[mid - 1]! + active[mid]!)
+  const body = [
+    ...headSmooth.subarray(Math.floor(headSmooth.length * 0.2)), ...tailSmooth.subarray(0, Math.ceil(tailSmooth.length * 0.8)),
+  ].filter(value => value > 1e-4).sort((a, b) => a - b)
+  const bodyRms = body.length ? body[Math.min(body.length - 1, Math.floor(body.length * 0.7))]! : medianRms
+  const threshold = Math.max(1e-3, medianRms * 0.15)
+  const energyThreshold = bodyRms * 0.72
+  const windowMs = (window: number) => ((window * winSamples) / sampleRate) * 1000
+
+  // Intro boundaries from the head.
+  const firstActive = headWindows.findIndex(value => value >= threshold)
+  let introEndMs: number | undefined
+  if (firstActive > 0) {
+    const capped = Math.round(Math.min(Math.round(windowMs(firstActive)), durationMs * 0.25))
+    if (capped > 0) introEndMs = capped
+  }
+  const introFloorMs = introEndMs ?? 0
+  const introMaxMs = Math.min(durationMs * 0.3, introFloorMs + 25_000)
+  const introStartWin = Math.max(0, firstActive)
+  const introEndWin = Math.min(headSmooth.length - 1, Math.floor(((introMaxMs / 1000) * sampleRate) / winSamples))
+  let introPeakWin = -1, bestIntroWin = introStartWin, bestIntroRms = -1, streak = 0
+  for (let w = introStartWin; w <= introEndWin; w++) {
+    const value = headSmooth[w]!
+    if (value > bestIntroRms) { bestIntroRms = value; bestIntroWin = w }
+    if (value < energyThreshold) { streak = 0; continue }
+    if (++streak >= 3) { introPeakWin = w - 2; break }
+  }
+  if (introPeakWin < 0) introPeakWin = bestIntroWin
+  const introPeakMs = clamp(Math.round(windowMs(introPeakWin)), introFloorMs, Math.max(introFloorMs, totalMs))
+
+  // Outro boundaries from the tail, shifted to track time.
+  const tailStartMs = tailStartSec * 1000
+  const tailEndMs = (window: number) => Math.round(tailStartMs + (Math.min(tail.length, (window + 1) * winSamples) / sampleRate) * 1000)
+  let lastActive = tailWindows.length - 1
+  while (lastActive >= 0 && tailWindows[lastActive]! < threshold) lastActive--
+  let outroStartMs: number | undefined
+  if (lastActive >= 0) {
+    const endMs = tailEndMs(lastActive)
+    if (endMs < durationMs - 1000 && endMs >= durationMs * 0.65) outroStartMs = endMs
+  }
+  const outroEndMs = outroStartMs ?? totalMs
+  const outroMinMs = Math.max(durationMs * 0.6, outroEndMs - 25_000)
+  const tailWindow = (ms: number) => (Math.max(0, (ms - tailStartMs) / 1000) * sampleRate) / winSamples
+  const outroScanEndWin = lastActive >= 0 ? Math.min(lastActive, tailSmooth.length - 1, Math.floor(tailWindow(outroEndMs))) : -1
+  const outroScanStartWin = Math.max(0, Math.ceil(tailWindow(outroMinMs)))
+  let outroFadeWin = -1
+  streak = 0
+  for (let w = outroScanEndWin; w >= outroScanStartWin; w--) {
+    if (tailSmooth[w]! < energyThreshold) { streak = 0; continue }
+    if (++streak >= 3) { outroFadeWin = w + 2; break }
+  }
+  let audibleWin = lastActive
+  while (audibleWin >= 0 && tailSmooth[audibleWin]! < bodyRms * AUDIBLE_RATIO) audibleWin--
+  ;({ fadeWin: outroFadeWin, audibleWin } = followEnding(tailSmooth, outroFadeWin >= 0 ? outroFadeWin + 1 : outroScanStartWin, outroFadeWin, audibleWin, bodyRms))
+  const rawOutroFadeMs = outroFadeWin >= 0 ? tailEndMs(outroFadeWin)
+    : outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin]! < energyThreshold ? Math.round(Math.max(tailStartMs, outroMinMs))
+      : outroEndMs
+
+  const outroFadeStartMs = clamp(rawOutroFadeMs, 0, outroEndMs)
+  const audibleEndMs = audibleEnd(tailEndMs(audibleWin), outroFadeStartMs, outroEndMs, durationMs)
+
+  // Tempo, beat offset and key from the head unless it is silent.
+  const useHead = head.length >= sampleRate * 2 && headRms >= 1e-4
+  const samples = useHead ? head : tail
+  const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, useHead ? headWindows : tailWindows, winSamples)
+  const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate, useHead ? 0 : tailStartMs)
+  const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const perMs = sampleRate / 1000
+  const grids = sectionGrids(head, Math.round((introEndMs ?? 0) * perMs), tail, Math.round((outroEndMs - tailStartMs) * perMs), tailStartSec, sampleRate)
+  return {
+    bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence,
+    ...(introEndMs !== undefined ? { introEndMs } : {}),
+    introPeakMs,
+    outroFadeStartMs,
+    ...(outroStartMs !== undefined ? { outroStartMs } : {}),
+    ...(audibleEndMs !== undefined ? { audibleEndMs } : {}),
+    ...grids,
+    analyzedAt: now,
+  }
+}
+
+/** Decodes an fMP4 slice held in memory; nothing touches the disk. */
+export async function decodeMixPcm(input: Uint8Array, signal: AbortSignal): Promise<Float32Array> {
+  const outcome = await runMixDecode('pipe:0', { signal, input })
+  if (outcome.state === 'aborted') throw outcome.reason
+  if (outcome.state !== 'measured') throw new Error(`Mix decode failed (${outcome.state === 'failed' ? outcome.code : outcome.state})`)
+  return outcome.samples
 }
 
 /** Decodes any audio file via ffmpeg-static to 22050 Hz mono float PCM and analyzes it for AutoMix. */
@@ -816,10 +1111,19 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       bpm: analysis.bpm,
       beatOffsetMs: analysis.beatOffsetMs,
       camelot: analysis.camelot,
+      bpmConfidence: analysis.bpmConfidence ?? null,
+      keyConfidence: analysis.keyConfidence ?? null,
       introEndMs: analysis.introEndMs ?? null,
       introPeakMs: analysis.introPeakMs ?? null,
       outroFadeStartMs: analysis.outroFadeStartMs ?? null,
       outroStartMs: analysis.outroStartMs ?? null,
+      audibleEndMs: analysis.audibleEndMs ?? null,
+      introBpm: analysis.introBpm ?? null,
+      introDownbeatMs: analysis.introDownbeatMs ?? null,
+      introGridConfidence: analysis.introGridConfidence ?? null,
+      outroBpm: analysis.outroBpm ?? null,
+      outroDownbeatMs: analysis.outroDownbeatMs ?? null,
+      outroGridConfidence: analysis.outroGridConfidence ?? null,
       mixAnalyzedAt: analysis.analyzedAt,
       mixScanned: 1,
     }).where(eq(tracks.id, id)).run()
@@ -828,10 +1132,19 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       bpm: null,
       beatOffsetMs: null,
       camelot: null,
+      bpmConfidence: null,
+      keyConfidence: null,
       introEndMs: null,
       introPeakMs: null,
       outroFadeStartMs: null,
       outroStartMs: null,
+      audibleEndMs: null,
+      introBpm: null,
+      introDownbeatMs: null,
+      introGridConfidence: null,
+      outroBpm: null,
+      outroDownbeatMs: null,
+      outroGridConfidence: null,
       mixAnalyzedAt: null,
       mixScanned: 2,
     }).where(eq(tracks.id, id)).run()

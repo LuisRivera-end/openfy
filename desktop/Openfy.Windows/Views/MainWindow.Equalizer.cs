@@ -39,18 +39,20 @@ public sealed partial class MainWindow
 
     private void EqualizerSettings()
     {
-        var section = equalizerSection = SettingsSection();
-        var description = Ui.Muted(I18n.T("settings.equalizer.description"), 12);
-        description.Margin = new(0, 0, 0, 8);
+        var description = Ui.Muted(I18n.T("settings.equalizer.description"), 13);
+        description.LineHeight = 20;
+        description.Margin = new(0, 0, 0, 14);
         equalizerHeading = description;
-        section.Children.Add(description);
+        catalog.Children.Add(description);
+
+        var section = equalizerSection = SettingsSection();
 
         bool syncing = false;
         bool pendingCurveMorph = false;
         bool dialogOpen = false;
         string lastPresetSignature = "";
 
-        // 1. Master equalizer toggle row
+        // 1. Master equalizer toggle card
         var eqToggle = new ToggleSwitch { IsOn = model.EqualizerEnabled, OffContent = "", OnContent = "", MinWidth = 48 };
         AutomationProperties.SetName(eqToggle, I18n.T("settings.equalizer.enabled"));
         RoutedEventHandler eqToggled = (_, _) =>
@@ -62,7 +64,8 @@ public sealed partial class MainWindow
         Ui.OnRelease(eqToggle, () => eqToggle.Toggled -= eqToggled);
         section.Children.Add(SettingRow(I18n.T("settings.equalizer.enabled"), I18n.T("settings.equalizer.enabledDesc"), eqToggle));
 
-        // 2. Preset dropdown row (built-in group, custom group, non-selectable "Manual" when edited by hand)
+        // 2. Preset dropdown card (built-in group, custom group, non-selectable "Manual" when edited by hand)
+        var presetCard = SettingsSection();
         var comboTextBrush = Ui.Brush(Ui.P.Text);
         var presetCombo = new ComboBox
         {
@@ -85,11 +88,11 @@ public sealed partial class MainWindow
         };
         presetCombo.SelectionChanged += presetChanged;
         Ui.OnRelease(presetCombo, () => presetCombo.SelectionChanged -= presetChanged);
-        section.Children.Add(SettingRow(I18n.T("settings.equalizer.preset"), I18n.T("settings.equalizer.presetDesc"), presetCombo));
+        presetCard.Children.Add(SettingRow(I18n.T("settings.equalizer.preset"), I18n.T("settings.equalizer.presetDesc"), presetCombo));
 
-        // 3 & 4. Band editor + Preamp stay visible and interactive when EQ is off. Only the curve and the fills dim
+        // 3 & 4. Band editor card + Preamp card stay visible and interactive when EQ is off. Only the curve and the fills dim
         // (labels and values keep their full contrast); sliders announce "Desactivado".
-        var editorBlock = new StackPanel { Spacing = 0 };
+        var stageCardSection = SettingsSection();
         var curveView = new EqualizerCurveView(EqThumbRadius);
         var gainConverter = new GainValueConverter();
 
@@ -385,25 +388,10 @@ public sealed partial class MainWindow
         stageScroll.SizeChanged += stageResized;
         Ui.OnRelease(stageScroll, () => stageScroll.SizeChanged -= stageResized);
 
-        var stageCard = new Border
-        {
-            Background = Ui.Brush(Ui.P.Surface),
-            BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : Ui.P.Line),
-            BorderThickness = new(1),
-            CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 16),
-            Padding = Ui.IsClay ? new(0) : new(16, 14, 18, 14),
-            Margin = new(0, 16, 0, 4),
-            Tag = ClayVisuals.KeepGeometryTag,
-            Child = Ui.IsClay
-                ? ClayVisuals.WrapWithHighlight(stageScroll, new(ClayVisuals.ContainerRadius), new(18, 16, 20, 16), out _)
-                : stageScroll
-        };
-        FrameworkElement stageElement = Ui.IsClay
-            ? ClayVisuals.WrapCardWithShadow(stageCard, (float)ClayVisuals.ContainerRadius, isChrome: false, blurRadius: 18f, offsetY: 6f)
-            : stageCard;
-        editorBlock.Children.Add(stageElement);
+        stageCardSection.Children.Add(stageScroll);
 
-        // 4. Preamp horizontal slider row
+        // 4. Preamp horizontal slider card
+        var preampCard = SettingsSection();
         var preampTrackRail = new Border
         {
             Height = 3,
@@ -551,8 +539,7 @@ public sealed partial class MainWindow
 
         var preampControl = Ui.Row(preampHost, preampValue);
         preampControl.Spacing = 12;
-        editorBlock.Children.Add(SettingRow(I18n.T("settings.equalizer.preamp"), I18n.T("settings.equalizer.preampDesc"), preampControl));
-        section.Children.Add(editorBlock);
+        preampCard.Children.Add(SettingRow(I18n.T("settings.equalizer.preamp"), I18n.T("settings.equalizer.preampDesc"), preampControl));
 
         // 5. Actions row (Reset, Save as preset; Rename & Delete when a custom preset is active)
         var savedStatus = Ui.Muted("", 12);
@@ -736,15 +723,14 @@ public sealed partial class MainWindow
         var actionsBlock = new StackPanel
         {
             Spacing = 0,
-            Padding = new(0, 14, 0, 17),
-            BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)),
-            BorderThickness = new(0, 0, 0, 1)
+            Margin = new(0, 0, 0, 16),
         };
         actionsBlock.Children.Add(actionsRow);
         actionsBlock.Children.Add(savedStatus);
-        section.Children.Add(actionsBlock);
+        catalog.Children.Add(actionsBlock);
 
-        // 6. "Ajustar volumen" toggle row (independent of the EQ switch)
+        // 6. "Ajustar volumen" toggle card (independent of the EQ switch)
+        var normalizeCard = SettingsSection();
         var normalizeToggle = new ToggleSwitch { IsOn = model.NormalizeVolume, OffContent = "", OnContent = "", MinWidth = 48 };
         AutomationProperties.SetName(normalizeToggle, I18n.T("settings.equalizer.normalize"));
         RoutedEventHandler normToggled = (_, _) =>
@@ -754,7 +740,7 @@ public sealed partial class MainWindow
         };
         normalizeToggle.Toggled += normToggled;
         Ui.OnRelease(normalizeToggle, () => normalizeToggle.Toggled -= normToggled);
-        section.Children.Add(SettingRow(I18n.T("settings.equalizer.normalize"), I18n.T("settings.equalizer.normalizeDesc"), normalizeToggle));
+        normalizeCard.Children.Add(SettingRow(I18n.T("settings.equalizer.normalize"), I18n.T("settings.equalizer.normalizeDesc"), normalizeToggle));
 
         void RebuildPresetItems(IReadOnlyList<EqualizerPresetItem> presets)
         {

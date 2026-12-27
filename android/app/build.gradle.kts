@@ -1,6 +1,8 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
@@ -9,14 +11,15 @@ abstract class AndroidAssetsTask : Exec() {
     @get:OutputDirectory abstract val assetsDir: DirectoryProperty
 }
 
-abstract class SyncReleaseNotesTask : DefaultTask() {
+abstract class SyncSharedAssetTask : DefaultTask() {
     @get:InputFile abstract val sourceFile: RegularFileProperty
+    @get:Input abstract val fileName: Property<String>
     @get:OutputDirectory abstract val assetsDir: DirectoryProperty
 
     @TaskAction
     fun sync() {
         val outDir = assetsDir.get().asFile.apply { mkdirs() }
-        sourceFile.get().asFile.copyTo(outDir.resolve("release-notes.json"), overwrite = true)
+        sourceFile.get().asFile.copyTo(outDir.resolve(fileName.get()), overwrite = true)
     }
 }
 
@@ -27,15 +30,28 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val metadata = groovy.json.JsonSlurper().parseText(providers.fileContents(
+    rootProject.layout.projectDirectory.file("../package.json")
+).asText.get()) as Map<*, *>
+val releaseStage = if (metadata["openfyStage"] == "pre-release") "pre-release" else ""
+val releaseChannel = if (metadata["openfyChannel"] == "beta") "beta" else "stable"
+
+// Before android {}: getDefaultProguardFile resolves its path from the build directory right away.
+providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
+
 android {
     namespace = "app.openfy.android"
     compileSdk = 37
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "app.openfy.android"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("openfyBuild").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("openfyVersion").orElse("0.5.5").get()
+        versionCode = providers.gradleProperty("openfyBuild").orElse("1798313556").get().toInt()
+        require(versionCode!! in 1798313556..2100000000)
+        versionName = metadata["version"] as String
+        buildConfigField("String", "OPENFY_CHANNEL", "\"$releaseChannel\"")
+        buildConfigField("String", "OPENFY_STAGE", "\"$releaseStage\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -48,7 +64,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -60,10 +76,10 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { resources.excludes += listOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/INDEX.LIST") }
     testOptions { unitTests.isReturnDefaultValues = true }
-    providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
     sourceSets["test"].resources.directories.add("../../shared/locales")
+    sourceSets["test"].resources.directories.add("../../shared")
     sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 }
 
@@ -72,7 +88,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui); implementation(libs.compose.material3); implementation(libs.compose.icons)
-    implementation(libs.activity); implementation(libs.lifecycle); implementation(libs.viewmodel)
+    implementation(libs.activity); implementation(libs.lifecycle); implementation(libs.lifecycle.process); implementation(libs.viewmodel)
+    implementation(libs.browser)
+    implementation(libs.camera.core); implementation(libs.camera.camera2); implementation(libs.camera.lifecycle); implementation(libs.camera.view)
+    implementation(libs.zxing.core)
     implementation(libs.room.runtime); implementation(libs.room.ktx); ksp(libs.room.compiler)
     implementation(libs.datastore); implementation(libs.work); implementation(libs.documentfile)
     implementation(libs.media3.player); implementation(libs.media3.session); implementation(libs.media3.okhttp)
@@ -91,11 +110,20 @@ dependencies {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+val buildRecognition by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/recognition-jni"))
+    workingDir(rootProject.projectDir.parentFile.resolve("mobile/recognition"))
+    inputs.files(fileTree(workingDir) { include("Cargo.*", "src/**") })
+    environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk/${android.ndkVersion}"))
+    environment("CARGO_TARGET_DIR", layout.buildDirectory.dir("rust-target").get().asFile)
+    environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+    commandLine("cargo", "ndk", "--platform", "29", "-t", "arm64-v8a", "-t", "x86_64", "-o", assetsDir.get().asFile, "build", "--release", "--locked", "--lib")
+}
 val buildProvider by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/provider-assets"))
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node", "scripts/build-android-provider.mjs", layout.buildDirectory.dir("generated/provider-assets/provider").get().asFile.absolutePath)
-    inputs.files(fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
+    inputs.files(file("../../mobile/recognition/NOTICE"), file("../../mobile/COPYING"), fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-video.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
 }
 val buildLocales by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/locale-assets"))
@@ -109,21 +137,64 @@ val buildBranding by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
     inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
 }
-val syncReleaseNotes by tasks.registering(SyncReleaseNotesTask::class) {
+val syncReleaseNotes by tasks.registering(SyncSharedAssetTask::class) {
     sourceFile.set(file("../../shared/release-notes.json"))
+    fileName.set("release-notes.json")
     assetsDir.set(layout.buildDirectory.dir("generated/release-notes-assets"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes) }
+val syncLyricIcons by tasks.registering(SyncSharedAssetTask::class) {
+    sourceFile.set(file("../../shared/lyric-icons.json"))
+    fileName.set("lyric-icons.json")
+    assetsDir.set(layout.buildDirectory.dir("generated/lyric-icons-assets"))
+}
+val buildScenesPlayer by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/scenes-player-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/build-scenes-player.mjs",
+        layout.buildDirectory.dir("generated/scenes-player-assets/scenes-player").get().asFile.absolutePath, "--mobile")
+    inputs.files(fileTree("../../scenes-player"), fileTree("../../app"), fileTree("../../shared"),
+        fileTree("../../public/scenes"), file("../../scripts/build-scenes-player.mjs"),
+        file("../../tests/fixtures/scenes-studio-contract.json"), file("../../package-lock.json"))
+}
+val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/recap-player-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine(
+        "node",
+        "scripts/build-recap-player.mjs",
+        layout.buildDirectory.dir("generated/recap-player-assets/recap-player").get().asFile.absolutePath,
+    )
+    inputs.files(
+        fileTree("../../recap-player") { exclude("node_modules", "dist") },
+        fileTree("../../shared/locales"),
+        fileTree("../../shared/fonts"),
+        fileTree("../../shared/types"),
+        fileTree("../../shared/utils"),
+        file("src/main/res/font/inter_regular.ttf"),
+        file("src/main/res/font/inter_medium.ttf"),
+        file("src/main/res/font/inter_semibold.ttf"),
+        file("src/main/res/font/inter_bold.ttf"),
+        file("../../public/fonts/nunito-900-latin.woff2"),
+        file("../../public/fonts/nunito-900-latin-ext.woff2"),
+        file("../../public/fonts/Nunito-OFL.txt"),
+        file("../../scripts/build-recap-player.mjs"),
+    )
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer, buildScenesPlayer) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node","scripts/create-android-fixtures.mjs",layout.buildDirectory.dir("generated/test-assets").get().asFile.absolutePath)
-    inputs.file("../../scripts/create-android-fixtures.mjs")
+    inputs.files(file("../../scripts/create-android-fixtures.mjs"), file("../../tests/fixtures/recognition-pulses.txt"))
 }
 androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildRecognition) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(syncLyricIcons) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildScenesPlayer) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildRecapPlayer) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

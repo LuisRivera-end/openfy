@@ -1,10 +1,42 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    // Exercise the actual shelf viewport with a local cover so the check does not depend on the network.
+    internal async Task CheckShelfArtworkAsync(string url)
+    {
+        var cards = Enumerable.Range(0, 10).Select(_ => CatalogArtworkView(url, 180, shelf: true)).ToArray();
+        var shelf = (StackPanel)HomeShelf("Prueba de portadas", cards);
+        shelf.Width = 520;
+        var scroll = (ScrollViewer)shelf.Children.Last();
+        catalog.Children.Insert(0, shelf);
+        try {
+            pageScroll.ChangeView(null, 0, null, true);
+            root.UpdateLayout();
+            var first = Ui.Find<Image>(cards[0])!;
+            var last = Ui.Find<Image>(cards[^1])!;
+            static async Task WaitForCover(Image image) {
+                for (int i = 0; i < 60; i++) {
+                    if (image.Source is BitmapImage { PixelWidth: > 0 }) return;
+                    await Task.Delay(50);
+                }
+                throw new IOException("Falta una portada visible de Inicio.");
+            }
+            await WaitForCover(first);
+            if (last.Source != null) throw new IOException("Se cargó una portada lejana antes de desplazar la fila.");
+            scroll.ChangeView(scroll.ScrollableWidth, null, null, true);
+            await WaitForCover(last);
+        } finally {
+            catalog.Children.Remove(shelf);
+            Ui.ReleaseTree(shelf, permanent: true);
+        }
+    }
+
     internal async Task<object> CheckNavigationPerformanceAsync()
     {
         model.SeedNavigationCheck(500);
@@ -52,6 +84,13 @@ public sealed partial class MainWindow
         bool filterPreserved = model.Songs.Count == 1 && Ui.Find<CollectionSearchBox>(catalog)?.Text == "499";
         model.ResetFilters(); root.UpdateLayout();
         if (!searchPreserved || !filterPreserved || model.Songs.Count != 501) throw new IOException($"La navegación pierde la búsqueda o sus filtros: búsqueda={searchPreserved}, filtro={filterPreserved}, canciones={model.Songs.Count}; {searchDetail}.");
-        return new { passed = true, songs = 500, refreshedHome, refreshedFavorites, searchPreserved, filterPreserved, samples };
+        ReleaseIdleViews();
+        if (trackTables.Count != 1 || cachedHome != null || libraryViews.Count != 0 || tracks.Items.Count != 501)
+            throw new IOException("La limpieza en bandeja no conservó solo la tabla activa.");
+        model.ShowLocal("home"); root.UpdateLayout();
+        model.ShowLocal("favorites"); root.UpdateLayout();
+        if (tracks.Items.Count != 501 || Ui.Find<CollectionSearchBox>(catalog) == null)
+            throw new IOException("No se recuperó Favoritas después de liberar las vistas.");
+        return new { passed = true, songs = 500, refreshedHome, refreshedFavorites, searchPreserved, filterPreserved, idleViewsReleased = true, samples };
     }
 }

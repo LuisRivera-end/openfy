@@ -1,0 +1,277 @@
+import MetalKit
+import SwiftUI
+
+/// A passive background. The artwork task and GPU clock are independent of playback progress.
+struct AmbientBackground: View {
+    let artwork: String?
+    let isPlaying: Bool
+    var lyrics: Bool = false
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("openfy.ambientMotion") private var motionEnabled = true
+    @State private var cover: AmbientCover?
+    @State private var loadedSource: String?
+
+    private var palette: [String] {
+        [colors.seed, colors.rawHex["accent"] ?? colors.seed, colors.rawHex["artworkFallback"] ?? colors.seed]
+    }
+
+    var body: some View {
+        AmbientSurface(
+            cover: cover,
+            playing: isPlaying && motionEnabled && !reduceMotion,
+            active: scenePhase == .active,
+            lyrics: lyrics
+        )
+        .background(colors.scrim)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: [artwork ?? "", scenePhase == .active ? "active" : "inactive"] + palette) {
+            guard scenePhase == .active else {
+                if loadedSource != artwork { cover = nil }
+                return
+            }
+            let pixels = await AmbientCover.load(artwork)
+            guard !Task.isCancelled else { return }
+            let resolved = pixels ?? Ambient.paletteTexture(palette)
+            if resolved != cover?.pixels { cover = AmbientCover(pixels: resolved) }
+            loadedSource = artwork
+        }
+    }
+}
+
+final class AmbientCover: Sendable {
+    let pixels: [UInt8]
+    let scrim: Double
+    let fallbackRGB: SIMD3<Double>
+
+    init(pixels: [UInt8]) {
+        self.pixels = pixels
+        scrim = Ambient.scrim(Ambient.meanLuma(pixels))
+        var total = SIMD3<Double>.zero
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            total += SIMD3(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]))
+        }
+        fallbackRGB = Ambient.grade(total / (Double(pixels.count / 4) * 255)) * (1 - scrim)
+    }
+
+    static func load(_ source: String?) async -> [UInt8]? {
+        guard let source, !source.isEmpty else { return nil }
+        if let image = PlaybackCover(source)?.cached?.cgImage { return sample(image) }
+        let cache = ArtworkImageCache.shared
+        if source.hasPrefix("https://") || source.hasPrefix("http://") {
+            guard let sized = ArtworkUrls.sized(source, px: 128) else { return nil }
+            for key in [ArtworkUrls.large(source), sized, source] {
+                if let image = cache.image(forKey: key)?.cgImage { return sample(image) }
+            }
+            for key in [sized, ArtworkUrls.fallback(sized)].compactMap({ $0 }) {
+                guard !Task.isCancelled, let url = URL(string: key) else { return nil }
+                guard let (data, response) = try? await URLSession.shared.data(from: url),
+                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let image = PlatformImage(data: data), let cgImage = image.cgImage else { continue }
+                cache.insert(image, forKey: key)
+                return sample(cgImage)
+            }
+            return nil
+        }
+
+        let file: URL?
+        if source.hasPrefix("file://") {
+            file = URL(string: source)
+        } else if source.hasPrefix("/") {
+            file = URL(fileURLWithPath: source)
+        } else {
+            file = PlatformArtwork.root.appendingPathComponent(source)
+        }
+        guard let file else { return nil }
+        let image = cache.image(forKey: "file:" + file.path) ?? PlatformImage(contentsOfFile: file.path)
+        guard let cgImage = image?.cgImage else { return nil }
+        return sample(cgImage)
+    }
+
+    static func sample(_ image: CGImage, size: Int = Ambient.textureSize) -> [UInt8]? {
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(
+                    data: bytes.baseAddress, width: size, height: size, bitsPerComponent: 8,
+                    bytesPerRow: size * 4, space: space,
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        return drawn ? pixels : nil
+    }
+}
+
+private struct AmbientSurface: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = AmbientCanvas
+    #else
+    typealias UIViewType = AmbientCanvas
+    #endif
+
+    let cover: AmbientCover?
+    let playing: Bool
+    let active: Bool
+    let lyrics: Bool
+
+    func makePlatformView(context: Context) -> AmbientCanvas {
+        AmbientCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    }
+
+    func updatePlatformView(_ view: AmbientCanvas, context: Context) {
+        view.update(cover: cover, animate: playing, active: active, lyrics: lyrics)
+    }
+
+    static func dismantlePlatformView(_ view: AmbientCanvas, coordinator: ()) {
+        view.isPaused = true
+    }
+}
+
+/// A single GPU queue orders mipmap uploads before the first render using each texture.
+private final class AmbientCanvas: MTKView {
+    private var queue: MTLCommandQueue?
+    private var pipeline: MTLRenderPipelineState?
+    private var cover: AmbientCover?
+    private var current: MTLTexture?
+    private var previous: MTLTexture?
+    private var previousScrim = 0.0
+    private var phase = 0.0
+    private var elapsed = 0.0
+    private var lastFrame: CFTimeInterval?
+    private var active = false
+    private var lyrics = false
+
+    override init(frame frameRect: CGRect, device: MTLDevice?) {
+        super.init(frame: frameRect, device: device)
+        isPaused = true
+        enableSetNeedsDisplay = true
+        preferredFramesPerSecond = 30
+        autoResizeDrawable = false
+        #if os(iOS)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        #endif
+        guard let device, let library = device.makeDefaultLibrary() else { return }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "ambientVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "ambientFragment")
+        descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
+        pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
+        queue = device.makeCommandQueue()
+    }
+
+    required init(coder: NSCoder) { fatalError("AmbientCanvas is created programmatically") }
+
+    #if os(macOS)
+    override func layout() { super.layout(); resizeCanvas() }
+    private func setNeedsDisplay() { needsDisplay = true }
+    #else
+    override func layoutSubviews() { super.layoutSubviews(); resizeCanvas() }
+    #endif
+
+    private func resizeCanvas() {
+        // One pixel per point keeps soft edges without paying the full Retina cost.
+        let target = CGSize(width: max(1, bounds.width.rounded()),
+                            height: max(1, bounds.height.rounded()))
+        if drawableSize != target {
+            drawableSize = target
+            if isPaused && active { setNeedsDisplay() }
+        }
+    }
+
+    func update(cover next: AmbientCover?, animate: Bool, active: Bool, lyrics: Bool) {
+        let resumed = active && !self.active
+        let changed = next !== cover || resumed || self.lyrics != lyrics
+        self.active = active
+        self.lyrics = lyrics
+        // Background command buffers can be rejected by Metal. Never mark a
+        // texture as uploaded until the scene can submit work again.
+        guard active else {
+            isPaused = true
+            enableSetNeedsDisplay = true
+            previous = nil
+            lastFrame = nil
+            return
+        }
+        if next == nil {
+            current = nil
+            previous = nil
+            cover = nil
+        } else if let next, next !== cover || resumed || current == nil {
+            previous = animate && !resumed ? current : nil
+            previousScrim = cover?.scrim ?? next.scrim
+            cover = next
+            current = makeTexture(next.pixels)
+            elapsed = 0
+            let rgb = next.fallbackRGB
+            #if os(macOS)
+            clearColor = MTLClearColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1)
+            #else
+            backgroundColor = UIColor(red: CGFloat(rgb.x), green: CGFloat(rgb.y), blue: CGFloat(rgb.z), alpha: 1)
+            #endif
+        }
+        let pause = !animate || current == nil || pipeline == nil
+        let pauseChanged = pause != isPaused
+        if !animate { previous = nil }
+        if pauseChanged {
+            lastFrame = nil
+            isPaused = pause
+            enableSetNeedsDisplay = pause
+        }
+        if (changed || pauseChanged) && active && pause { setNeedsDisplay() }
+    }
+
+    private func makeTexture(_ pixels: [UInt8]) -> MTLTexture? {
+        let size = Ambient.textureSize
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: size, height: size, mipmapped: true
+        )
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .shared
+        guard let texture = device?.makeTexture(descriptor: descriptor),
+              let command = queue?.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { return nil }
+        pixels.withUnsafeBytes { bytes in
+            texture.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: size * 4)
+        }
+        blit.generateMipmaps(for: texture)
+        blit.endEncoding()
+        command.commit()
+        return texture
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard active, let current, let pipeline, let command = queue?.makeCommandBuffer(),
+              let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
+              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+        let now = CACurrentMediaTime()
+        if !isPaused {
+            let dt = min(0.1, max(0, now - (lastFrame ?? now)))
+            elapsed += dt
+            phase += dt * Ambient.motionSpeed * 0.7
+            lastFrame = now
+        }
+        let fade = previous == nil ? 1 : Ambient.fade(elapsed)
+        let scrim = previousScrim + ((cover?.scrim ?? previousScrim) - previousScrim) * fade
+        var look = SIMD4<Float>(Float(drawableSize.width / max(1, drawableSize.height)),
+                                Float(phase), Float(fade), Float(scrim))
+        var grading = SIMD4<Float>(Float(Ambient.lumaFloor), Float(Ambient.lumaCeiling),
+                                   Float(Ambient.saturation), lyrics ? Float(Ambient.lyricsScrim) : 0)
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(previous ?? current, index: 0)
+        encoder.setFragmentTexture(current, index: 1)
+        encoder.setFragmentBytes(&look, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&grading, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        command.present(drawable)
+        command.commit()
+        if fade >= 1 { previous = nil }
+    }
+}

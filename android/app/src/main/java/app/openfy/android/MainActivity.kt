@@ -1,12 +1,16 @@
 package app.openfy.android
 
+import android.app.SearchManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.OneShotPreDrawListener
 import androidx.datastore.preferences.core.emptyPreferences
 import app.openfy.android.ui.BrandingCatalog
 import app.openfy.android.ui.FontPref
@@ -55,9 +59,44 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(theme.colors.bg.toArgb())
         applyEdgeToEdgeBars(theme.dark)
         setContent { OpenfyApp(model, initial) }
+        if (savedInstanceState == null) handleMediaSearch(intent)
     }
-    override fun onStart() { super.onStart(); (application as OpenfyApplication).let { it.sync.schedule(); it.updates.scheduleCheck() } }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleMediaSearch(intent)
+    }
+
+    private fun handleMediaSearch(intent: Intent) {
+        if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(SearchManager.QUERY)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST)
+            ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM)
+            ?: return
+        model.playFromSearch(query)
+    }
+    private var pendingDraw: OneShotPreDrawListener? = null
+    private val refresh = Runnable {
+        val app = application as OpenfyApplication
+        app.sync.schedule()
+        app.updates.scheduleCheck()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Let the first traversal finish before scheduling collection sync and update checks.
+        val decor = window.decorView
+        pendingDraw = OneShotPreDrawListener.add(decor) {
+            pendingDraw = null
+            decor.post(refresh)
+        }
+    }
+
     override fun onStop() {
+        pendingDraw?.removeListener()
+        pendingDraw = null
+        window.decorView.removeCallbacks(refresh)
         super.onStop()
         val app = application as OpenfyApplication
         val variant = app.desiredLauncherVariant ?: return

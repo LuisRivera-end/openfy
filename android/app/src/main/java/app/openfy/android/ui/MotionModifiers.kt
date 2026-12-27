@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -37,6 +37,7 @@ import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -125,6 +126,9 @@ private data class MotionPressScaleElement(
     }
 }
 
+internal fun exceedsPressSlop(down: Offset, position: Offset, touchSlop: Float): Boolean =
+    (position - down).getDistanceSquared() > touchSlop * touchSlop
+
 private class MotionPressScaleNode(
     private var targetScale: Float,
     private var enabled: Boolean,
@@ -136,7 +140,8 @@ private class MotionPressScaleNode(
 
     private val pressProgress = Animatable(0f)
     private var pressJob: Job? = null
-    private var isPressed = false
+    private var pressedPointer: PointerId? = null
+    private var downPosition = Offset.Zero
 
     private val morphShape = object : Shape {
         override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -152,24 +157,21 @@ private class MotionPressScaleNode(
         this.targetScale = targetScale
         this.enabled = enabled
         this.squircleInMaterial = squircleInMaterial
-        if (!enabled && isPressed) {
-            isPressed = false
-            animateTo(0f)
-        }
+        if (!enabled) onCancelPointerInput()
     }
 
     override fun onDetach() {
-        isPressed = false
+        pressedPointer = null
         pressJob?.cancel()
         pressJob = null
     }
 
-    private fun animateTo(target: Float) {
+    private fun animateTo(target: Float, snap: Boolean = false) {
         if (!isAttached) return
         val config = currentValueOf(LocalMotionUiConfig)
         pressJob?.cancel()
         pressJob = coroutineScope.launch {
-            if (!config.active) {
+            if (snap || !config.active) {
                 pressProgress.snapTo(0f)
             } else {
                 pressProgress.animateTo(target, config.specs.fastSpatial())
@@ -179,41 +181,38 @@ private class MotionPressScaleNode(
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass != PointerEventPass.Initial) return
-        if (!enabled) {
-            if (isPressed) {
-                isPressed = false
-                animateTo(0f)
-            }
-            return
-        }
+        if (!enabled) return
         val config = currentValueOf(LocalMotionUiConfig)
         if (!config.active) {
-            if (isPressed || pressProgress.value != 0f) {
-                isPressed = false
+            if (pressedPointer != null || pressProgress.value != 0f) {
+                pressedPointer = null
                 animateTo(0f)
             }
             return
         }
-        val anyPressed = pointerEvent.changes.any { it.pressed }
-        when (pointerEvent.type) {
-            PointerEventType.Press -> if (anyPressed && !isPressed) {
-                isPressed = true
-                animateTo(1f)
-            }
-            PointerEventType.Release, PointerEventType.Exit -> if (!anyPressed && isPressed) {
-                isPressed = false
-                animateTo(0f)
-            }
-            else -> if (!anyPressed && isPressed) {
-                isPressed = false
-                animateTo(0f)
-            }
+        val pointer = pressedPointer
+        if (pointer == null) {
+            val down = pointerEvent.changes.firstOrNull { it.pressed && !it.previousPressed } ?: return
+            if (pointerEvent.changes.any { it.previousPressed }) return
+            pressedPointer = down.id
+            downPosition = down.position
+            animateTo(1f)
+            return
+        }
+
+        val change = pointerEvent.changes.firstOrNull { it.id == pointer }
+        if (change == null || !change.pressed) {
+            onCancelPointerInput()
+        } else if (exceedsPressSlop(downPosition, change.position, currentValueOf(LocalViewConfiguration).touchSlop)) {
+            // Reset on this move, before a parent drag recognizer consumes it in Main.
+            pressedPointer = null
+            animateTo(0f, snap = true)
         }
     }
 
     override fun onCancelPointerInput() {
-        if (isPressed) {
-            isPressed = false
+        if (pressedPointer != null) {
+            pressedPointer = null
             animateTo(0f)
         }
     }

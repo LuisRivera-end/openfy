@@ -17,18 +17,42 @@ public sealed record TrackMixAnalysis(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroStartMs = null,
     long AnalyzedAt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroPeakMs = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroFadeStartMs = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroFadeStartMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? BpmConfidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? KeyConfidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? AudibleEndMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroBpm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroDownbeatMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroGridConfidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroBpm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroDownbeatMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroGridConfidence = null);
 public record Asset(string Id, string Mime, long Bytes, string Hash, string Variant);
 public record TrackInfo(string Id, string Title, string Artist, string AlbumArtist, string Album, string AlbumId,
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
     Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackMixAnalysis? MixAnalysis = null);
+public record BackupPlaylist(string Id, string Name, List<string> TrackIds);
+public record LibraryBackup(string[] Favorites, BackupPlaylist[] Playlists, YouTubeSong[] Songs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedAlbum[]? SavedAlbums = null)
+{
+    public static LibraryBackup From(Library library)
+    {
+        var favorites = library.Tracks.Where(t => t.Favorite).Select(t => t.Id)
+            .Concat(library.SavedSongs.Where(s => s.Favorite).Select(s => "youtube:" + s.Song.VideoId)).ToArray();
+        var ids = favorites.Concat(library.Playlists.SelectMany(p => p.TrackIds)).ToHashSet();
+        return new(favorites, library.Playlists.Select(p => new BackupPlaylist(p.Id, p.Name, p.TrackIds)).ToArray(),
+            library.SavedSongs.Where(s => ids.Contains("youtube:" + s.Song.VideoId)).Select(s => s.Song).ToArray(),
+            library.SavedAlbums is { Count: > 0 } albums ? albums.ToArray() : null);
+    }
+}
+
 public record Playlist(string Id, string Name, List<string> TrackIds, int Revision, long UpdatedAt);
 public record StoredYouTubeAudio(Asset Asset, double Duration, string? Artwork, string[] Palette, long DownloadedAt);
 public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, StoredYouTubeAudio? LocalAudio = null);
 public record AudioDownloadJob(string Id, string VideoId, YouTubeSong Song, string State, long Bytes, long Total,
     int Attempts, string? Error, string? ErrorCode, bool Suppressed, long CreatedAt, long UpdatedAt);
 public record OfflineCollection(string Key, string Kind, string Id, string Title, string? Artwork, List<PlaybackEntry> Entries, int? Revision, bool Enabled, long UpdatedAt);
-public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<SavedYouTubeSong>? YouTubeSongs = null)
+public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<SavedYouTubeSong>? YouTubeSongs = null, List<SavedAlbum>? SavedAlbums = null)
 {
     [JsonIgnore] public IEnumerable<SavedYouTubeSong> SavedSongs => YouTubeSongs ?? [];
     public StoredYouTubeAudio? AudioFor(PlaybackEntry entry) => entry.Source == "youtube" ? SavedSongs.FirstOrDefault(saved => saved.Song.VideoId == entry.Song?.VideoId)?.LocalAudio : null;
@@ -42,17 +66,32 @@ public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<Sav
 }
 public record ArtistRef(string? Id, string Name);
 public record YouTubeSong(string VideoId, string Title, string[] Artists, string? Album, string? Artwork,
-    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null, string? AlbumId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null);
+    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null, string? AlbumId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoType = null);
+public record YouTubeVideo(string VideoId, string Title, string[] Artists, string? Album, string? Artwork,
+    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AlbumId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoType = null,
+    string? Views = null)
+{
+    public YouTubeSong ToSong() => new(VideoId, Title, Artists, Album, Artwork, Duration, ArtistRefs, AlbumId, Genres, VideoType);
+}
 public record YouTubeArtist(string Id, string Name, string? Artwork);
 public record YouTubeAlbum(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year);
 public record ArtistProfile(string Id, string Name, string? Artwork, string? Description, YouTubeSong[] TopSongs,
-    YouTubeAlbum[] Albums, YouTubeAlbum[] Singles, Dictionary<string, bool> Expandable, string? Banner = null, YouTubeArtist[]? Similar = null);
+    YouTubeAlbum[] Albums, YouTubeAlbum[] Singles, Dictionary<string, bool> Expandable, string? Banner = null, YouTubeArtist[]? Similar = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] YouTubeVideo[]? Videos = null);
 public record AlbumDetail(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year, YouTubeSong[] Songs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+/// <summary>An album kept whole in the library without downloading its audio (shared/types/music.ts).</summary>
+public record SavedAlbum(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year, YouTubeSong[] Songs, long SavedAt);
 public record SongPage(YouTubeSong[] Songs, string? NextCursor);
+public record VideoPage(YouTubeVideo[] Videos, string? NextCursor);
 public record ArtistPage(YouTubeArtist[] Artists, string? NextCursor);
 public record ReleasePage(YouTubeAlbum[] Albums, string? NextCursor);
 public record AlbumSearchPage(YouTubeAlbum[] Albums, string? NextCursor);
+public record MusicVideoResult(string? VideoId, double? Duration, string? Kind);
 public record PlaybackEntry(string Source, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] YouTubeSong? Song = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? QueueId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ListeningContext? Context = null)
 {
     [JsonIgnore]
@@ -84,6 +123,10 @@ public sealed class DesktopSettings
     public bool WidgetVisible { get; set; }
     /// <summary>Mini and widget show the sung line of synchronized lyrics.</summary>
     public bool CompactLyrics { get; set; } = true;
+    /// <summary>Mixup analyzes the next streaming song on metered connections too.</summary>
+    public bool MixAnalyzeOnMetered { get; set; }
+    /// <summary>The user allowed music videos on a metered connection.</summary>
+    public bool VideoMeteredConsent { get; set; }
     /// <summary>Fullscreen replaces the cover with the album's looping video when it has one.</summary>
     public bool MotionArt { get; set; } = true;
     private string bigPictureStyle = "classic";
@@ -93,6 +136,22 @@ public sealed class DesktopSettings
     {
         get => bigPictureStyle;
         set => bigPictureStyle = Kinetic.BigPictureStyle(value);
+    }
+    private string mixLayout = "pair";
+    /// <summary>Device-local Big Picture mix layout. Missing or unknown values use the side-by-side pair.</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string MixLayout
+    {
+        get => mixLayout;
+        set => mixLayout = MixScene.ArrangementKey(MixScene.ParseArrangement(value));
+    }
+    private string queuePosition = QueueInsertion.End;
+    /// <summary>Where "Add to queue" places a song: "end" (default) or "next" (after the current song).</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string QueuePosition
+    {
+        get => queuePosition;
+        set => queuePosition = QueueInsertion.Normalize(value);
     }
     /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
     public bool MotionUi { get; set; } = true;

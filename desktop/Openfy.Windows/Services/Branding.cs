@@ -286,9 +286,37 @@ public static partial class Branding
         return new(Path.Combine(assets, pngAsset), Path.Combine(assets, icoAsset), false, variant);
     }
 
-    /// <summary>Loads an image bypassing XAML's URI bitmap cache so replacing custom.png reflects immediately.</summary>
-    public static void SetLogoImage(Image image, string path)
+    private static void SetSvgLogoImage(Image image, string svgText)
     {
+        var svg = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource();
+        var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var writer = new global::Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteString(svgText);
+            writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        _ = svg.SetSourceAsync(stream);
+        image.Source = svg;
+    }
+
+    /// <summary>Loads an image bypassing XAML's URI bitmap cache so replacing custom.png reflects immediately.</summary>
+    public static void SetLogoImage(Image image, string path, string? pageTintHex = null)
+    {
+        string? normalizedTint = BrandingCatalog.ResolvePageTintLogoSeed(
+            Openfy.Windows.Views.ThemeStartup.LogoChoice,
+            Openfy.Windows.Views.ThemeStartup.Logo.IsCustom,
+            pageTintHex);
+        if (normalizedTint != null)
+        {
+            try
+            {
+                SetSvgLogoImage(image, ThemeColors.ColorLogoSvg(normalizedTint, light: false));
+                return;
+            }
+            catch (Exception error) { SessionLog.Write("branding", "tinted logo failed", error: error); }
+        }
         // The colour logo (official «lilac» = «Color») follows the active style's seed inside the app; the .ico/.png
         // files used by the shell stay static. Lila keeps the bundled PNG.
         if (Path.GetFileName(path).StartsWith("Openfy-lilac", StringComparison.OrdinalIgnoreCase)
@@ -296,17 +324,7 @@ public static partial class Branding
         {
             try
             {
-                var svg = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource();
-                var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-                using (var writer = new global::Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
-                {
-                    writer.WriteString(ThemeColors.ColorLogoSvg(seed, Openfy.Windows.Views.ThemeStartup.Light));
-                    writer.StoreAsync().AsTask().GetAwaiter().GetResult();
-                    writer.DetachStream();
-                }
-                stream.Seek(0);
-                _ = svg.SetSourceAsync(stream);
-                image.Source = svg;
+                SetSvgLogoImage(image, ThemeColors.ColorLogoSvg(seed, Openfy.Windows.Views.ThemeStartup.Light));
                 return;
             }
             catch (Exception error) { SessionLog.Write("branding", "color logo failed", error: error); }

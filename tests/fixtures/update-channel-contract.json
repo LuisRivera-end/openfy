@@ -1,0 +1,17 @@
+{
+  "cases": [
+    { "name": "public stable takes the normal pre-release build", "installed": { "version": "0.9.0", "build": 100, "channel": "stable" }, "candidate": { "tag": "v1.0.0-build.200", "draft": false, "prerelease": false }, "offered": true },
+    { "name": "stable pre-release takes the final by build", "installed": { "version": "1.0.0", "build": 200, "channel": "stable" }, "candidate": { "tag": "v1.0.0-build.300", "draft": false, "prerelease": false }, "offered": true },
+    { "name": "stable pre-release ignores the separate Mac beta", "installed": { "version": "1.0.0", "build": 200, "channel": "stable" }, "candidate": { "tag": "v1.0.0-build.301", "draft": false, "prerelease": true }, "offered": false },
+    { "name": "stable ignores a beta", "installed": { "version": "0.19.5", "build": 100, "channel": "stable" }, "candidate": { "tag": "v1.0.0-build.200", "draft": false, "prerelease": true }, "offered": false },
+    { "name": "stable takes a newer stable", "installed": { "version": "0.19.5", "build": 100, "channel": "stable" }, "candidate": { "tag": "v1.0.0-build.300", "draft": false, "prerelease": false }, "offered": true },
+    { "name": "beta takes a later beta", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v1.0.0-build.201", "draft": false, "prerelease": true }, "offered": true },
+    { "name": "beta takes the final release", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v1.0.0-build.300", "draft": false, "prerelease": false }, "offered": true },
+    { "name": "beta ignores a final with an older build", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v1.0.0-build.199", "draft": false, "prerelease": false }, "offered": false },
+    { "name": "the same build is not an update", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v1.0.0-build.200", "draft": false, "prerelease": true }, "offered": false },
+    { "name": "versions compare as numbers", "installed": { "version": "1.9.0", "build": 900, "channel": "stable" }, "candidate": { "tag": "v1.10.0-build.1", "draft": false, "prerelease": false }, "offered": true },
+    { "name": "an older version with a later build", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v0.19.6-build.900", "draft": false, "prerelease": false }, "offered": false },
+    { "name": "drafts are never offered", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "v1.0.1-build.300", "draft": true, "prerelease": true }, "offered": false },
+    { "name": "an invalid tag", "installed": { "version": "1.0.0", "build": 200, "channel": "beta" }, "candidate": { "tag": "1.0.1-beta", "draft": false, "prerelease": true }, "offered": false }
+  ]
+}

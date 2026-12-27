@@ -1,4 +1,4 @@
-import type { YouTubeAlbum, YouTubeArtist, YouTubeArtistRef, YouTubeSong } from '../../shared/types/music'
+import type { MusicVideoType, YouTubeAlbum, YouTubeArtist, YouTubeArtistRef, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
 
 export const isMusicVideoId = (value: string) => /^[A-Za-z0-9_-]{11}$/.test(value)
 export const validArtistId = (value: string) => /^UC[A-Za-z0-9_-]{22}$/.test(value)
@@ -87,5 +87,49 @@ export function normalizeAlbums(items: AlbumItem[], fallbackArtists: YouTubeArti
     const images = Array.isArray(item.thumbnail) ? item.thumbnail : item.thumbnail?.contents || item.thumbnails
     return [{ id: item.id, title, artists: artists.length ? artists : fallbackArtists,
       artwork: musicArtwork(images), year: /^\d{4}$/.test(item.year || '') ? Number(item.year) : null }]
+  })
+}
+
+type WatchPayload = { payload?: { watchEndpointMusicSupportedConfigs?: { watchEndpointMusicConfig?: { musicVideoType?: string } } } }
+type VideoItem = {
+  id?: string; item_type?: string; title?: TextValue; authors?: ProviderArtist[]; artists?: ProviderArtist[]; author?: ProviderArtist
+  thumbnail?: Image[] | { contents?: Image[] }; thumbnails?: Image[]; duration?: { seconds: number }; views?: string
+  subtitle?: TextValue; endpoint?: WatchPayload
+  flex_columns?: readonly { title?: { text?: string; runs?: readonly (TextRun & { endpoint?: WatchPayload })[] } }[]
+}
+/** YouTube Music's own classification, read from the item's play endpoint (search rows keep it on the title run). */
+export function itemVideoType(item: VideoItem): MusicVideoType | undefined {
+  const raw = item.endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+    ?? item.flex_columns?.[0]?.title?.runs?.[0]?.endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+  const type = raw?.replace(/^MUSIC_VIDEO_TYPE_/, '')
+  return type === 'OMV' || type === 'UGC' || type === 'ATV' ? type : undefined
+}
+const VIEWS = /visualizaci|views|vistas|reproducci/i
+function videoViews(item: VideoItem): string | null {
+  if (item.views && item.views !== 'N/A' && VIEWS.test(item.views)) return item.views.trim()
+  const texts = [musicText(item.subtitle), ...(item.flex_columns || []).map(column => column.title?.text || '')]
+  for (const text of texts) {
+    const part = text.split('•').map(value => value.trim()).find(value => VIEWS.test(value))
+    if (part) return part
+  }
+  return null
+}
+/**
+ * Video rows (search results, an artist's «Vídeos» shelf and its full playlist)
+ * name their channel in `authors`/`author` and carry a single 16:9 thumbnail.
+ * Songs (ATV) are never returned here.
+ */
+export function normalizeCatalogVideos(items: VideoItem[]): YouTubeVideo[] {
+  const seen = new Set<string>()
+  return items.flatMap(item => {
+    const title = musicText(item.title)
+    const videoType = itemVideoType(item)
+    if (item.item_type !== 'video' || !item.id || !isMusicVideoId(item.id) || !title || seen.has(item.id) || videoType === 'ATV') return []
+    seen.add(item.id)
+    const refs = artistReferences(item.authors?.length ? item.authors : item.artists?.length ? item.artists : item.author ? [item.author] : undefined)
+    const images = Array.isArray(item.thumbnail) ? item.thumbnail : item.thumbnail?.contents || item.thumbnails
+    return [{ videoId: item.id, title, artists: refs.map(artist => artist.name), album: null, artwork: musicArtwork(images),
+      duration: Number.isFinite(item.duration?.seconds) && item.duration!.seconds > 0 ? item.duration!.seconds : null,
+      videoType: videoType || 'UGC', views: videoViews(item), ...(refs.some(artist => artist.id) ? { artistRefs: refs } : {}) }]
   })
 }

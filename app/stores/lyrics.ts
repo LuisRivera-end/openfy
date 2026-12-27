@@ -74,7 +74,7 @@ export const useLyricsStore = defineStore('lyrics', () => {
           const seconds = limited ? Number(failure.data.data.retryAfter) : 60
           retryAt.set(key, { at: Date.now() + seconds * 1000, limited })
           if (cached && cached.status !== 'not_found') return cached
-          throw new Error(failure?.data?.message || 'No se pudieron consultar las letras. Vuelve a intentarlo.')
+          throw failure
         }
       })()
       requests.set(requestKey, { key, signature: expected, promise: work })
@@ -104,7 +104,7 @@ export const useLyricsStore = defineStore('lyrics', () => {
         offline.value = !library.connected || !navigator.onLine
       }
     } catch (failure) {
-      if (own === generation) error.value = failure instanceof Error ? failure.message : 'No se pudieron consultar las letras.'
+      if (own === generation) error.value = useAlertsStore().explain(failure, 'lyrics')
     } finally { if (own === generation) loading.value = false }
   }
 

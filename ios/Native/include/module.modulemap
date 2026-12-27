@@ -1,0 +1,9 @@
+module OpenfyRecognition {
+    header "OpenfyRecognition.h"
+    export *
+}
+
+module OpenfyQuickJS {
+    header "OpenfyQuickJS.h"
+    export *
+}

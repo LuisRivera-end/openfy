@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UriUtil
@@ -18,6 +19,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.exoplayer.hls.offline.HlsDownloader
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
@@ -36,6 +38,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -141,6 +144,7 @@ private const val MaxCandidates = 3
 private const val MaxStoredResults = 2000
 private const val MaxPlaylistBytes = 512 * 1024
 private const val MaxVideoEdge = 1080
+private const val MaxPortraitEdge = 1440
 private const val MaxVideoRate = 30f
 private val DecoderPolicyKey = stringPreferencesKey("motionDecoderPolicy")
 private val DecoderPolicyVersion = "${BuildConfig.VERSION_CODE}:${BuildConfig.VERSION_NAME}"
@@ -206,7 +210,8 @@ internal class MotionRepository(private val app: OpenfyApplication) {
             val isMedia = path.endsWith(".m3u8") || path.endsWith(".ts") || path.endsWith(".mp4")
             val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
             val dataSaver = connectivity.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-            val metered = (connectivity.isActiveNetworkMetered || caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false || dataSaver) &&
+            val metered = (connectivity.isActiveNetworkMetered || caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || dataSaver) &&
                 !(app.isDebuggable && app.qaUnmetered)
             if (metered && isMedia) {
                 throw IOException("Motion needs an unmetered Apple connection without Data Saver for video")
@@ -249,15 +254,43 @@ internal class MotionRepository(private val app: OpenfyApplication) {
         }
     }
 
-    suspend fun resolve(artist: String, album: String, allowNetwork: Boolean): MotionLookup =
+    /** Prepare one complete rendition in the app cache. Wallpaper engines only ever read it offline. */
+    suspend fun prepareWallpaper(artist: String, album: String): Boolean = withContext(Dispatchers.IO) {
+        if (artist.isBlank() || album.isBlank()) return@withContext false
+        val video = resolve(artist, album, allowNetwork = true, portrait = true).video ?: return@withContext false
+        if (fullyCached(video)) return@withContext true
+        try {
+            val downloader = HlsDownloader.Factory(networkFactory).create(MediaItem.fromUri(video.url))
+            runInterruptible { downloader.download(null) }
+            fullyCached(video)
+        } catch (error: IOException) {
+            // An expired stream must not poison the player's square lookup.
+            mutex.withLock {
+                val key = wallpaperKey(artist, album)
+                if (results[key]?.video == video) {
+                    results.remove(key)
+                    saveResults()
+                    scheduleRetry(key)
+                }
+            }
+            false
+        }
+    }
+
+    suspend fun resolveWallpaper(artist: String, album: String): MotionVideo? =
+        resolve(artist, album, allowNetwork = false, portrait = true).video
+            ?: resolve(artist, album, allowNetwork = false).video
+
+    suspend fun resolve(artist: String, album: String, allowNetwork: Boolean, portrait: Boolean = false): MotionLookup =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val key = key(artist, album)
+                val key = if (portrait) wallpaperKey(artist, album) else key(artist, album)
                 inUseKeys.add(key)
                 try {
                     val now = System.currentTimeMillis()
                     val cached = results[key]?.takeIf { it.expiresAt > now }
-                    val maxEdge = decoderPolicy().maxEdge
+                    val limit = decoderPolicy().maxEdge
+                    val maxEdge = if (portrait && limit == MaxVideoEdge) MaxPortraitEdge else limit
                     if (!allowNetwork) {
                         return@withLock MotionLookup(cached?.video?.let { offlineVideo(it, maxEdge) })
                     }
@@ -284,7 +317,7 @@ internal class MotionRepository(private val app: OpenfyApplication) {
                             if (preferred != video) saveVideo(key, preferred)
                             return@withLock MotionLookup(preferred)
                         }
-                        val result = lookup(artist, album, maxEdge)
+                        val result = lookup(artist, album, maxEdge, portrait = portrait)
                         results[key] = result
                         failures.remove(key)
                         saveResults()
@@ -609,7 +642,8 @@ internal class MotionRepository(private val app: OpenfyApplication) {
             }
         }
 
-    private suspend fun lookup(artist: String, album: String, maxEdge: Int, allowMotion: Boolean = true): MotionResult {
+    private suspend fun lookup(artist: String, album: String, maxEdge: Int, allowMotion: Boolean = true,
+                               portrait: Boolean = false): MotionResult {
         val checked = mutableSetOf<String>()
         val unresolved = mutableSetOf<String>()
         var verified = false
@@ -676,7 +710,7 @@ internal class MotionRepository(private val app: OpenfyApplication) {
                         val editorial = attributes["editorialVideo"]?.takeUnless { it is JsonNull }?.jsonObject
                         val now = System.currentTimeMillis()
                         val (videoStatus, videoCheckedAt, finalVideo) = if (allowMotion) {
-                            val v = editorial?.let { squareVideo(it, maxEdge) }
+                            val v = editorial?.let { albumVideo(it, maxEdge, portrait) }
                             Triple(if (v != null) MotionStatus.READY else MotionStatus.NONE, now, v)
                         } else {
                             val existing = results[key(artist, album)]
@@ -739,22 +773,25 @@ internal class MotionRepository(private val app: OpenfyApplication) {
         )
     }
 
-    private suspend fun squareVideo(editorial: JsonObject, maxEdge: Int): MotionVideo? {
-        for (field in listOf("motionDetailSquare", "motionSquareVideo1x1")) {
+    private suspend fun albumVideo(editorial: JsonObject, maxEdge: Int, portrait: Boolean): MotionVideo? {
+        for (field in albumVideoFields(portrait)) {
+            val tall = field in PortraitFields
             val attributes = editorial[field]?.takeUnless { it is JsonNull }?.jsonObject ?: continue
             val address = attributes["video"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank) ?: continue
             val url = appleUrl(address)
             return when (val playlist = readPlaylist(url)) {
                 is HlsMultivariantPlaylist -> {
-                    val variants = renditions(playlist)
+                    val variants = renditions(playlist, maxHeight = if (tall) MaxPortraitEdge else MaxVideoEdge)
+                        .filter { !tall || isPortrait(it.width, it.height) }
                     val variant = preferredRendition(variants, maxEdge, ::decoderSupports)
-                        ?: error("Motion HLS rendition unavailable")
+                        ?: if (tall) continue else error("Motion HLS rendition unavailable")
                     MotionVideo(variant.url, variant.width, variant.height, master = url.toString(), renditions = variants)
                 }
                 is HlsMediaPlaylist -> {
                     val width = attributes.getValue("width").jsonPrimitive.int
                     val height = attributes.getValue("height").jsonPrimitive.int
-                    check(width in 1..maxEdge && height in 1..maxEdge && playlist.hasEndTag)
+                    if (tall && (!isPortrait(width, height) || height > maxEdge)) continue
+                    check(width in 1..minOf(maxEdge, MaxVideoEdge) && height in 1..maxEdge && playlist.hasEndTag)
                     MotionVideo(url.toString(), width, height, renditions = emptyList())
                 }
                 else -> error("Motion playlist unavailable")
@@ -977,6 +1014,13 @@ internal class MotionRepository(private val app: OpenfyApplication) {
         val ArtistSeparator = Regex("\\s*(?:,|&|/|\\bx\\b|\\by\\b|\\band\\b|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE)
 
         fun key(artist: String, album: String) = normalize(artist) + "\n" + normalize(album)
+        fun wallpaperKey(artist: String, album: String) = "wallpaper-3x4\u0000" + key(artist, album)
+        private val PortraitFields = listOf("motionDetailTall", "motionTallVideo3x4")
+        private val SquareFields = listOf("motionDetailSquare", "motionSquareVideo1x1")
+        fun albumVideoFields(portrait: Boolean) = if (portrait) PortraitFields + SquareFields else SquareFields
+        // Catalog encoders round some 3:4 renditions to even dimensions.
+        fun isPortrait(width: Int, height: Int) = width > 0 && height > width &&
+            kotlin.math.abs(width * 4L - height * 3L) <= 6L
         fun artistKey(name: String, artistId: String?, albums: List<String>): String {
             val evidence = albums.map(::normalize).filter(String::isNotEmpty).distinct().sorted()
             return "artist-header\u0000" + buildJsonArray {

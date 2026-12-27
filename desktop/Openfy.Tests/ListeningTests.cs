@@ -56,7 +56,12 @@ public sealed class ListeningTests
         {
             var accumulator = new ListeningAccumulator(entry, fixture.GetProperty("deviceId").GetString()!, fixture.GetProperty("sessionId").GetString()!, at);
             accumulator.Reset(0, 0, at);
-            foreach (var sample in example.GetProperty("samples").EnumerateArray()) accumulator.Sample(sample[0].GetDouble(), 100, sample[1].GetDouble(), at + sample[1].GetInt64(), sample[2].GetBoolean());
+            foreach (var sample in example.GetProperty("samples").EnumerateArray())
+            {
+                long wallElapsed = sample.GetArrayLength() > 3 ? sample[3].GetInt64() : sample[1].GetInt64();
+                accumulator.Sample(sample[0].GetDouble(), 100, sample[1].GetDouble(), at + wallElapsed, sample[2].GetBoolean());
+            }
+            Assert.Equal(accumulator.Session.Days.Values.Sum(), accumulator.Session.ListenedMs);
             Assert.Equal(example.GetProperty("listenedMs").GetInt64(), accumulator.Session.ListenedMs);
             Assert.Equal(example.GetProperty("qualified").GetBoolean(), accumulator.Session.QualifiedAt != null);
         }
@@ -72,5 +77,46 @@ public sealed class ListeningTests
         var restored = new ListeningAccumulator(entry, first.Session.DeviceId, first.Session.Id, at + 100000, first.Checkpoint());
         restored.Reset(10, 0, at + 100000); restored.Sample(10, 100, 50000, at + 150000, true); restored.Sample(90, 100, 130000, at + 230000, false);
         Assert.Equal(90000, restored.Session.ListenedMs); Assert.NotNull(restored.Session.QualifiedAt);
+    }
+    [Fact]
+    public void NormalizesLegacyVideoAndInvalidContextsForListeningContract()
+    {
+        Assert.Equal(new ListeningContext("song"), ListeningContext.Normalize(new("video")));
+        Assert.Equal(new ListeningContext("song"), ListeningContext.Normalize(new("song", "ignored")));
+        Assert.Equal(new ListeningContext("favorites"), ListeningContext.Normalize(new("favorites")));
+        Assert.Equal(new ListeningContext("playlist", "p1"), ListeningContext.Normalize(new("playlist", "p1")));
+        Assert.Null(ListeningContext.Normalize(new("playlist")));
+        Assert.Equal(new ListeningContext("artist", "youtube:UC1", "Artista", "Artista", null), ListeningContext.Normalize(new("artist", "youtube:UC1", "Artista", "Artista", null)));
+        Assert.Null(ListeningContext.Normalize(new("unknown")));
+        var entry = new PlaybackEntry("local", Guid.NewGuid().ToString(), Context: new("video"));
+        long at = DateTimeOffset.Parse("2027-01-01T12:00:00Z").ToUnixTimeMilliseconds();
+        var accumulator = new ListeningAccumulator(entry, Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), at);
+        Assert.Equal(new ListeningContext("song"), accumulator.Checkpoint().Context);
+    }
+    [Fact]
+    public async Task InitializeNormalizesPersistedPendingSessionsWithLegacyVideoContext()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "openfy-listening-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new AtomicStore(root);
+            string sessionId = Guid.NewGuid().ToString();
+            string deviceId = Guid.NewGuid().ToString();
+            long at = DateTimeOffset.Parse("2027-01-01T12:00:00Z").ToUnixTimeMilliseconds();
+            var entry = new PlaybackEntry("local", Guid.NewGuid().ToString(), Context: new("video"));
+            var badSession = new ListeningSession(sessionId, deviceId, 1, entry, at, at + 5000, 100000, 5000, new() { ["2027-01-01"] = 5000 }, null, new("video"));
+            await store.WriteAsync("listening", new ListeningClient.State(deviceId, badSession, new() { [sessionId] = badSession }));
+
+            using var api = new BackendClient();
+            var client = new ListeningClient(api, store);
+            await client.InitializeAsync();
+            var rewritten = await store.ReadAsync<ListeningClient.State>("listening");
+            Assert.NotNull(rewritten);
+            Assert.Equal(1, client.PendingCount);
+            Assert.Equal(new ListeningContext("song"), rewritten!.Active?.Context);
+            Assert.Equal(new ListeningContext("song"), rewritten.Pending[sessionId].Context);
+            Assert.Equal(new ListeningContext("song"), rewritten.Pending[sessionId].Entry.Context);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 }

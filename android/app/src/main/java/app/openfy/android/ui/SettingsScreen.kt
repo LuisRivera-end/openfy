@@ -1,6 +1,16 @@
 package app.openfy.android.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.compose.PredictiveBackHandler
+import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.exportLibrary
+import app.openfy.android.data.importLibrary
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
@@ -10,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,12 +30,34 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,34 +66,64 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.BuildConfig
+import app.openfy.android.data.DiagnosticsLog
 import app.openfy.android.lyrics.BigPictureStyle
 import app.openfy.android.lyrics.bigPictureStyle
+import app.openfy.android.playback.QueuePosition
 import app.openfy.android.preferences
+import app.openfy.android.sync.DiscoveredPc
+import app.openfy.android.sync.PAIRING_CODE_LENGTH
+import app.openfy.android.sync.SyncConnectionStatus
+import app.openfy.android.sync.SyncErrorKind
+import app.openfy.android.sync.SyncException
+import app.openfy.android.sync.isValidPairingCode
+import app.openfy.android.sync.normalizePairingCode
+import app.openfy.android.sync.parseManualAddress
 import app.openfy.android.themePreferences
 import app.openfy.android.updates.UpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val Effects = booleanPreferencesKey("effects")
 internal val Motion = booleanPreferencesKey("motionArt")
 internal val MotionUi = booleanPreferencesKey("motionUi")
+internal val WallpaperFpsPref = intPreferencesKey("wallpaperFps")
+/** Legacy single idle image flag; it seeds both per-screen flags below until they are written. */
+internal val WallpaperFallbackPref = booleanPreferencesKey("wallpaperFallback")
+internal val WallpaperFallbackLockPref = booleanPreferencesKey("wallpaperFallbackLock")
+internal val WallpaperFallbackHomePref = booleanPreferencesKey("wallpaperFallbackHome")
 internal val BigPictureStylePref = stringPreferencesKey("bigPictureStyle")
+internal val QueuePositionPref = stringPreferencesKey("queuePosition")
+internal val MixLayoutPref = stringPreferencesKey("mix_layout")
 
 internal enum class SettingsPage {
     Hub,
@@ -71,6 +134,8 @@ internal enum class SettingsPage {
     Wallpaper,
     Sync,
     Storage,
+    ReportBug,
+    SuggestIdea,
 }
 
 internal enum class PersonalizationTab {
@@ -119,7 +184,6 @@ internal fun SettingsScreen(
     dismiss: () -> Unit,
     importFiles: () -> Unit,
     importFolder: () -> Unit,
-    notice: String?,
     backEnabled: Boolean = true,
     onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
     onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)? = null,
@@ -216,7 +280,6 @@ internal fun SettingsScreen(
                             onDismiss = dismiss,
                             onOpenPage = { pageName = it.name },
                             onOpenEqualizer = { equalizer = true },
-                            notice = notice,
                             onReleaseNotes = onReleaseNotes,
                         )
                         SettingsPage.Personalization -> PersonalizationSettingsPage(
@@ -254,17 +317,21 @@ internal fun SettingsScreen(
                         )
                         SettingsPage.Wallpaper -> WallpaperSettingsPage(
                             vm = vm,
-                            effects = effects,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Sync -> SyncSettingsPage(
                             vm = vm,
-                            notice = notice,
+                            onBack = { pageName = SettingsPage.Hub.name },
+                        )
+                        SettingsPage.ReportBug, SettingsPage.SuggestIdea -> ContactScreen(
+                            app = vm.app,
+                            bug = page == SettingsPage.ReportBug,
+                            theme = theme,
+                            themeMode = themeMode,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Storage -> StorageSettingsPage(
                             vm = vm,
-                            notice = notice,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                     }
@@ -317,8 +384,6 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
             Text(
                 title,
                 style = typography.headlineMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
         }
@@ -365,7 +430,6 @@ private fun SettingsHubPage(
     onDismiss: () -> Unit,
     onOpenPage: (SettingsPage) -> Unit,
     onOpenEqualizer: () -> Unit,
-    notice: String?,
     onReleaseNotes: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -379,7 +443,7 @@ private fun SettingsHubPage(
     SettingsLazyPage(title = strings.t("settings.title"), onBack = onDismiss) {
         item(key = "version") {
             Text(
-                "Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
+                "Openfy ${strings.releaseLabel()} · ${BuildConfig.VERSION_CODE}",
                 color = colors.textMuted,
                 style = typography.bodyMedium,
             )
@@ -433,6 +497,7 @@ private fun SettingsHubPage(
             val dividerColor = if (material) MaterialTheme.colorScheme.outlineVariant else colors.line.copy(alpha = 0.55f)
             SettingsSectionCard(colors) {
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.Palette,
                     title = strings.t("settings.personalization.title"),
                     subtitle = strings.t("android.settings.personalizationDesc"),
                     summary = personalizationSummary,
@@ -441,12 +506,14 @@ private fun SettingsHubPage(
                 )
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.MusicNote,
                     title = strings.t("android.settings.yourMusic"),
                     subtitle = strings.t("android.settings.yourMusicDesc"),
                     onClick = { onOpenPage(SettingsPage.Music) },
                 )
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Outlined.SmartDisplay,
                     title = strings.t("settings.playbackAndAppearance.title"),
                     subtitle = strings.t("android.settings.playbackDesc"),
                     onClick = { onOpenPage(SettingsPage.PlaybackAndAppearance) },
@@ -461,15 +528,125 @@ private fun SettingsHubPage(
                 SyncHubRow(vm = vm, onOpen = { onOpenPage(SettingsPage.Sync) })
                 CategoryDivider(minimal, dividerColor)
                 SettingsCategoryRow(
+                    icon = Icons.Rounded.Storage,
                     title = strings.t("android.settings.storageCategoryTitle"),
                     subtitle = strings.t("android.settings.storageDesc"),
                     onClick = { onOpenPage(SettingsPage.Storage) },
                 )
             }
         }
-        if (notice != null) {
-            item(key = "notice") {
-                Text(notice, color = colors.textMuted, style = typography.bodyMedium)
+        item(key = "contact") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    strings.t("settings.contact.title"),
+                    style = typography.titleLarge,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+                )
+                SettingsSectionCard(colors) {
+                    SettingsCategoryRow(
+                        icon = Icons.Default.Email,
+                        title = strings.t("settings.contact.reportTitle"),
+                        subtitle = strings.t("settings.contact.reportDescription"),
+                        onClick = { onOpenPage(SettingsPage.ReportBug) },
+                    )
+                    CategoryDivider(minimal, if (material) MaterialTheme.colorScheme.outlineVariant else colors.line.copy(alpha = 0.55f))
+                    SettingsCategoryRow(
+                        icon = Icons.Rounded.Lightbulb,
+                        title = strings.t("settings.contact.ideaTitle"),
+                        subtitle = strings.t("settings.contact.ideaDescription"),
+                        onClick = { onOpenPage(SettingsPage.SuggestIdea) },
+                    )
+                }
+            }
+        }
+        item(key = "diagnostics") {
+            val exportScope = rememberCoroutineScope()
+            var exportingLogs by remember { mutableStateOf(false) }
+            val saveLogsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/plain"),
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                exportScope.launch {
+                    exportingLogs = true
+                    try {
+                        val report = DiagnosticsLog.buildReport(vm.app)
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(report.toByteArray(Charsets.UTF_8))
+                            } ?: error("Cannot open output stream")
+                        }
+                        vm.notice.value = strings.t("android.settings.diagnosticsSaved")
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        DiagnosticsLog.error("SettingsDiagnostics", "Failed saving diagnostic logs", error)
+                        vm.notice.value = strings.t("android.settings.diagnosticsFailed")
+                    } finally {
+                        exportingLogs = false
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    strings.t("android.settings.diagnosticsTitle"),
+                    style = typography.titleLarge,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+                )
+                SettingsSectionCard(colors) {
+                    Text(
+                        strings.t("android.settings.diagnosticsDesc"),
+                        color = colors.textMuted,
+                        style = typography.bodyMedium,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SettingsSecondaryButton(
+                            onClick = { saveLogsLauncher.launch(DiagnosticsLog.exportFileName()) },
+                            enabled = !exportingLogs,
+                        ) {
+                            Text(
+                                strings.t(
+                                    if (exportingLogs) "android.settings.diagnosticsExporting"
+                                    else "android.settings.diagnosticsDownload"
+                                )
+                            )
+                        }
+                        SettingsSecondaryButton(
+                            onClick = {
+                                exportScope.launch {
+                                    exportingLogs = true
+                                    try {
+                                        val file = DiagnosticsLog.writeShareableReport(vm.app)
+                                        val shareUri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.updates",
+                                            file,
+                                        )
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(send, strings.t("android.settings.diagnosticsShare"))
+                                        )
+                                    } catch (error: Exception) {
+                                        if (error is CancellationException) throw error
+                                        DiagnosticsLog.error("SettingsDiagnostics", "Failed sharing diagnostic logs", error)
+                                        vm.notice.value = strings.t("android.settings.diagnosticsFailed")
+                                    } finally {
+                                        exportingLogs = false
+                                    }
+                                }
+                            },
+                            enabled = !exportingLogs,
+                        ) {
+                            Text(strings.t("android.settings.diagnosticsShare"))
+                        }
+                    }
+                }
             }
         }
     }
@@ -490,6 +667,7 @@ private fun EqualizerHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
         else strings.t("settings.equalizer.off")
     }
     SettingsCategoryRow(
+        icon = Icons.Rounded.Tune,
         title = strings.t("settings.equalizer.title"),
         subtitle = strings.t("settings.equalizer.description"),
         summary = statusText,
@@ -508,6 +686,7 @@ private fun WallpaperHubRow(onOpen: () -> Unit) {
     }
     val summary = status?.let { strings.t(it.labelKey) }
     SettingsCategoryRow(
+        icon = Icons.Outlined.Wallpaper,
         title = strings.t("android.settings.wallpaper"),
         subtitle = strings.t("android.settings.wallpaperDesc"),
         summary = summary,
@@ -519,18 +698,28 @@ private fun WallpaperHubRow(onOpen: () -> Unit) {
 @Composable
 private fun SyncHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
     val strings = LocalStrings.current
+    val syncState by vm.app.sync.state.collectAsStateWithLifecycle()
     val status by vm.app.sync.status.collectAsStateWithLifecycle()
+    val summary = when {
+        syncState.legacyNotice -> strings.t("lanSync.legacyNotice")
+        syncState.linked && syncState.connectionStatus == SyncConnectionStatus.PinMismatch -> strings.t("lanSync.pinMismatch")
+        syncState.linked && syncState.liveConnected -> strings.t("lanSync.connectedLive")
+        syncState.linked && syncState.connectionStatus == SyncConnectionStatus.Offline -> strings.t("lanSync.offline")
+        else -> status
+    }
     SettingsCategoryRow(
+        icon = Icons.Rounded.Sync,
         title = strings.t("android.settings.syncWithPc"),
-        subtitle = strings.t("android.settings.syncDesc"),
-        summary = status,
-        summaryAccent = vm.app.sync.linked,
+        subtitle = strings.t("lanSync.sectionDesc"),
+        summary = summary,
+        summaryAccent = syncState.linked && syncState.connectionStatus != SyncConnectionStatus.PinMismatch,
         onClick = onOpen,
     )
 }
 
 @Composable
 internal fun SettingsCategoryRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     summary: String? = null,
@@ -542,49 +731,31 @@ internal fun SettingsCategoryRow(
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
     val typography = MaterialTheme.typography
-    val stackSummary = LocalDensity.current.fontScale >= 1.4f
-    val summaryColor = when {
-        !summaryAccent -> colors.textMuted
-        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
-        else -> colors.accent
-    }
+    val accent = glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
+    val summaryColor = if (summaryAccent) accent else colors.textMuted
 
     if (material) {
         val scheme = MaterialTheme.colorScheme
         ListItem(
+            leadingContent = { Icon(icon, null, Modifier.size(22.dp), tint = scheme.primary) },
             headlineContent = {
                 Text(title, style = typography.bodyMedium, fontWeight = FontWeight.Medium)
             },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(subtitle, style = typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (stackSummary && summary != null) {
+                    Text(subtitle, style = typography.bodySmall)
+                    if (summary != null) {
                         Text(summary, color = summaryColor, style = typography.labelMedium)
                     }
                 }
             },
             trailingContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (!stackSummary && summary != null) {
-                        Text(
-                            summary,
-                            color = summaryColor,
-                            style = typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 128.dp),
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             },
             colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer),
             modifier = Modifier
@@ -634,6 +805,7 @@ internal fun SettingsCategoryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = accent)
         Column(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -648,10 +820,8 @@ internal fun SettingsCategoryRow(
                 subtitle,
                 color = colors.textMuted,
                 style = if (minimal) typography.bodySmall.minimalWrapping(LocalStrings.current.locale) else typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
-            if (stackSummary && summary != null) {
+            if (summary != null) {
                 Text(
                     summary,
                     color = summaryColor,
@@ -659,27 +829,12 @@ internal fun SettingsCategoryRow(
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (!stackSummary && summary != null) {
-                Text(
-                    summary,
-                    color = summaryColor,
-                    style = typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 128.dp),
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -748,6 +903,9 @@ private fun PersonalizationSettingsPage(
             }
         },
     ) {
+        item(key = "pers:preview") {
+            ThemeDockPreview(themeDisplayName(theme, strings))
+        }
         when (selectedTab) {
             PersonalizationTab.Theme -> {
                 item(key = "pers:theme") {
@@ -822,13 +980,17 @@ private fun PersonalizationSettingsPage(
                                 }
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 localeChoices.forEach { (code, label) ->
                                     FilterChip(
                                         selected = language == code,
                                         onClick = { vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } } },
-                                        label = { Text(label, maxLines = 1) },
-                                        modifier = Modifier.weight(1f),
+                                        label = { Text(label) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     )
                                 }
                             }
@@ -836,6 +998,17 @@ private fun PersonalizationSettingsPage(
                     }
                 }
             }
+        }
+        item(key = "pers:credit") {
+            Text(
+                text = strings.t("settings.personalization.credit"),
+                color = colors.textMuted,
+                style = typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+            )
         }
     }
 }
@@ -851,12 +1024,44 @@ private fun MusicSettingsPage(
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repository = (context.applicationContext as OpenfyApplication).repository
+    var status by remember { mutableStateOf("") }
+    fun transfer(uri: android.net.Uri, exporting: Boolean) {
+        scope.launch {
+            status = uiText("android.ui.libraryProcessing")
+            status = try {
+                withContext(Dispatchers.IO) {
+                    if (exporting) {
+                        val text = repository.exportLibrary()
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
+                    } else {
+                        val text = checkNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
+                        repository.importLibrary(text)
+                    }
+                }
+                if (exporting) uiText("android.ui.libraryExported") else uiText("android.ui.libraryImported")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                uiText("android.ui.libraryError")
+            }
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { transfer(it, true) } }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { transfer(it, false) } }
+
     SettingsLazyPage(title = strings.t("android.settings.yourMusic"), onBack = onBack) {
         item(key = "music:card") {
             SettingsSectionCard(colors) {
                 Text(strings.t("android.settings.yourMusicDesc"), color = colors.textMuted, style = typography.bodyMedium)
                 SettingsSecondaryButton(onClick = importFiles) { Text(strings.t("android.settings.importFiles")) }
                 SettingsSecondaryButton(onClick = importFolder) { Text(strings.t("android.settings.importFolder")) }
+                Text(uiText("android.ui.libraryHint"), color = colors.textMuted)
+                SettingsSecondaryButton(onClick = { export.launch("openfy-biblioteca.json") }) { Text(uiText("android.ui.exportLibrary")) }
+                SettingsSecondaryButton(onClick = { restore.launch(arrayOf("application/json", "text/plain")) }) { Text(uiText("android.ui.importLibrary")) }
+                if (status.isNotBlank()) Text(status, color = colors.textMuted)
                 SettingsSecondaryButton(onClick = onOpenSpotify) { Text(strings.t("android.settings.importSpotify")) }
             }
         }
@@ -875,10 +1080,28 @@ private fun PlaybackSettingsPage(
     val colors = OpenfyTheme.colors
     val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
     val currentBigPictureStyle = bigPictureStyle(devicePrefs[BigPictureStylePref])
+    var studio by rememberSaveable { mutableStateOf(false) }
+    if (studio && currentBigPictureStyle == BigPictureStyle.Scenes) {
+        androidx.activity.compose.BackHandler { studio = false }
+        val library by vm.library.collectAsStateWithLifecycle()
+        val player by vm.player.collectAsStateWithLifecycle()
+        Column(Modifier.fillMaxSize()) {
+            SettingsTopBar(strings.t("player.chooseScene")) { studio = false }
+            SceneStudio(vm, library.songs.firstOrNull { it.id == player.id }, Modifier.weight(1f).fillMaxWidth(),
+                effects = effects, motion = motionUi, settings = true)
+        }
+        return
+    }
+    val currentQueuePosition = QueuePosition.from(devicePrefs[QueuePositionPref])
+    val currentMixLayout by vm.mixLayout.collectAsStateWithLifecycle()
 
     SettingsLazyPage(title = strings.t("settings.playbackAndAppearance.title"), onBack = onBack) {
         item(key = "playback:card") {
             SettingsSectionCard(colors) {
+                QueuePositionSetting(
+                    selected = currentQueuePosition,
+                    onSelect = { chosen -> vm.run { vm.app.preferences.edit { it[QueuePositionPref] = chosen.value } } },
+                )
                 SettingSwitch(
                     strings.t("settings.playbackAndAppearance.ambientMotion"),
                     effects,
@@ -895,6 +1118,14 @@ private fun PlaybackSettingsPage(
                     selected = currentBigPictureStyle,
                     onSelect = { chosen -> vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = chosen.value } } },
                 )
+                if (currentBigPictureStyle == BigPictureStyle.Scenes) {
+                    SettingsCategoryRow(Icons.Rounded.Tune, strings.t("player.chooseScene"),
+                        strings.t("settings.playbackAndAppearance.bigPictureStyleDesc")) { studio = true }
+                }
+                MixLayoutSetting(
+                    selected = currentMixLayout,
+                    onSelect = vm::setMixLayout,
+                )
                 SettingSwitch(
                     strings.t("settings.playbackAndAppearance.uiMotion"),
                     motionUi,
@@ -909,13 +1140,252 @@ private fun PlaybackSettingsPage(
 @Composable
 private fun WallpaperSettingsPage(
     vm: OpenfyViewModel,
-    effects: Boolean,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
     SettingsLazyPage(title = strings.t("android.wallpaper.title"), onBack = onBack) {
         item(key = "wallpaper:content") {
-            LiveWallpaperSettings(vm, effects, showTitle = false)
+            LiveWallpaperSettings(vm, showTitle = false)
+        }
+    }
+}
+
+private fun filterPairingCodeInput(raw: String): String =
+    normalizePairingCode(raw)
+        .filter { it.isLetterOrDigit() }
+        .take(PAIRING_CODE_LENGTH)
+
+private object PairingCodeVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text.take(PAIRING_CODE_LENGTH)
+        val formatted = if (raw.length > 4) "${raw.substring(0, 4)}-${raw.substring(4)}" else raw
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val clamped = offset.coerceIn(0, raw.length)
+                return if (raw.length > 4 && clamped > 4) clamped + 1 else clamped
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val clamped = offset.coerceIn(0, formatted.length)
+                return if (raw.length > 4 && clamped > 4) (clamped - 1).coerceIn(0, raw.length) else clamped.coerceIn(0, raw.length)
+            }
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
+
+private fun syncErrorMessageKey(error: SyncException): String = when (error.kind) {
+    SyncErrorKind.QrInvalid -> "lanSync.qrInvalid"
+    SyncErrorKind.CodeInvalid -> "lanSync.codeInvalid"
+    SyncErrorKind.PinMismatch -> "lanSync.pinMismatch"
+    SyncErrorKind.Unreachable -> "lanSync.unreachable"
+    SyncErrorKind.Unauthorized, SyncErrorKind.Conflict -> "lanSync.unreachable"
+}
+
+@Composable
+internal fun SyncPrimaryButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val minimal = OpenfyTheme.isMinimal
+    if (minimal) {
+        MinimalPrimaryButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+    } else if (clay) {
+        ClayPrimaryButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+    } else {
+        Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
+    }
+}
+
+@Composable
+private fun SyncMessageBanner(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    isError: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val material = OpenfyTheme.material
+    val minimal = OpenfyTheme.isMinimal
+    val colors = OpenfyTheme.colors
+    val typography = MaterialTheme.typography
+    val containerColor = when {
+        material && isError -> MaterialTheme.colorScheme.errorContainer
+        material -> MaterialTheme.colorScheme.secondaryContainer
+        minimal -> colors.surface
+        else -> colors.raised
+    }
+    val contentColor = when {
+        material && isError -> MaterialTheme.colorScheme.onErrorContainer
+        material -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> colors.text
+    }
+    val borderColor = when {
+        material && isError -> MaterialTheme.colorScheme.error
+        material -> MaterialTheme.colorScheme.outlineVariant
+        else -> colors.line
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = containerColor,
+        shape = if (minimal) MinimalControlShape else RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (material && isError) MaterialTheme.colorScheme.error else colors.accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = text,
+                style = typography.bodyMedium,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveredPcRow(
+    pc: DiscoveredPc,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val material = OpenfyTheme.material
+    val minimal = OpenfyTheme.isMinimal
+    val colors = OpenfyTheme.colors
+    val typography = MaterialTheme.typography
+    val shape = if (minimal) MinimalControlShape else RoundedCornerShape(12.dp)
+
+    if (material) {
+        val scheme = MaterialTheme.colorScheme
+        ListItem(
+            headlineContent = { Text(pc.name, style = typography.bodyMedium, fontWeight = FontWeight.Medium) },
+            supportingContent = { Text("${pc.host}:${pc.port}", style = typography.bodySmall) },
+            leadingContent = { Icon(Icons.Default.Computer, contentDescription = null) },
+            trailingContent = {
+                Icon(
+                    imageVector = if (selected) Icons.Default.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                )
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
+                headlineColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                supportingColor = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                leadingIconColor = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                trailingIconColor = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { this.selected = selected },
+        )
+        return
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected },
+        color = if (selected) colors.raised else colors.surface,
+        shape = shape,
+        border = BorderStroke(1.dp, if (selected) colors.accent else colors.line),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Computer,
+                contentDescription = null,
+                tint = if (selected) colors.accent else colors.textMuted,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(pc.name, style = typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.text)
+                Text("${pc.host}:${pc.port}", style = typography.bodySmall, color = colors.textMuted)
+            }
+            Icon(
+                imageVector = if (selected) Icons.Default.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (selected) colors.accent else colors.textMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelemetryChoiceOption(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val material = OpenfyTheme.material
+    val minimal = OpenfyTheme.isMinimal
+    val colors = OpenfyTheme.colors
+    val typography = MaterialTheme.typography
+    val shape = if (minimal) MinimalControlShape else RoundedCornerShape(14.dp)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick),
+        color = if (material) MaterialTheme.colorScheme.surfaceContainerHigh else colors.raised,
+        shape = shape,
+        border = BorderStroke(1.dp, if (material) MaterialTheme.colorScheme.outlineVariant else colors.line),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (material) MaterialTheme.colorScheme.primary else colors.accent,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = typography.titleSmall,
+                    color = if (material) MaterialTheme.colorScheme.onSurface else colors.text,
+                )
+                Text(
+                    text = description,
+                    style = typography.bodySmall,
+                    color = if (material) MaterialTheme.colorScheme.onSurfaceVariant else colors.textMuted,
+                )
+            }
         }
     }
 }
@@ -923,86 +1393,453 @@ private fun WallpaperSettingsPage(
 @Composable
 private fun SyncSettingsPage(
     vm: OpenfyViewModel,
-    notice: String?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
+    val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
+    val lilac = OpenfyTheme.isGlass
+    val reduced = LocalReducedMotion.current
     val sync = vm.app.sync
+    val syncState by sync.state.collectAsStateWithLifecycle()
     val status by sync.status.collectAsStateWithLifecycle()
-    val linked = sync.linked
-    val origin = sync.origin
-    var address by rememberSaveable { mutableStateOf(origin) }
-    var code by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    val discovered by sync.discovery.discovered.collectAsStateWithLifecycle()
+    val discovering by sync.discovery.discovering.collectAsStateWithLifecycle()
 
-    SettingsLazyPage(title = strings.t("android.settings.syncWithPc"), onBack = onBack) {
-        item(key = "sync:card") {
-            SettingsSectionCard(colors) {
-                Text(strings.t("android.settings.syncDesc"), color = colors.textMuted, style = typography.bodyMedium)
-                Text(status, color = colors.accent, style = typography.bodyMedium)
-                if (linked) {
-                    Text(origin, color = colors.textMuted, style = typography.bodyMedium)
-                    val refreshClick: () -> Unit = { vm.run { busy = true; try { vm.app.sync.exchange() } finally { busy = false } } }
-                    if (minimal) MinimalPrimaryButton(onClick = refreshClick, enabled = !busy) { Text(strings.t("common.refresh")) }
-                    else if (clay) ClayPrimaryButton(onClick = refreshClick, enabled = !busy) { Text(strings.t("common.refresh")) }
-                    else Button(onClick = refreshClick, enabled = !busy) { Text(strings.t("common.refresh")) }
-                    TextButton(onClick = { vm.app.sync.unlink() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(strings.t("android.settings.syncUnlink"))
-                    }
-                } else {
-                    val fieldShape = when {
-                        minimal -> MinimalControlShape
-                        clay -> clayInputShape(OpenfyTheme.clay)
-                        else -> OutlinedTextFieldDefaults.shape
-                    }
-                    val fieldColors = when {
-                        minimal -> minimalTextFieldColors(colors)
-                        clay -> clayTextFieldColors(colors)
-                        else -> OutlinedTextFieldDefaults.colors()
-                    }
-                    OutlinedTextField(
-                        address,
-                        { address = it },
-                        Modifier.fillMaxWidth(),
-                        label = { Text(strings.t("android.settings.syncAddress")) },
-                        singleLine = true,
-                        shape = fieldShape,
-                        colors = fieldColors,
+    var selectedServiceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pcCode by rememberSaveable { mutableStateOf("") }
+    var manualExpanded by rememberSaveable { mutableStateOf(false) }
+    var manualAddress by rememberSaveable { mutableStateOf("") }
+    var manualCode by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var showScanner by rememberSaveable { mutableStateOf(false) }
+    var localErrorKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    if (!syncState.linked) {
+        DisposableEffect(Unit) {
+            sync.discovery.acquireUiDiscovery()
+            onDispose { sync.discovery.releaseUiDiscovery() }
+        }
+    }
+
+    if (syncState.legacyNotice) {
+        DisposableEffect(Unit) {
+            onDispose {
+                if (syncState.legacyNotice) sync.dismissLegacyNotice()
+            }
+        }
+    }
+
+    val fieldShape = when {
+        minimal -> MinimalControlShape
+        clay -> clayInputShape(OpenfyTheme.clay)
+        else -> OutlinedTextFieldDefaults.shape
+    }
+    val fieldColors = when {
+        minimal -> minimalTextFieldColors(colors)
+        clay -> clayTextFieldColors(colors)
+        else -> OutlinedTextFieldDefaults.colors()
+    }
+    val dividerColor = if (material) MaterialTheme.colorScheme.outlineVariant else colors.line.copy(alpha = 0.55f)
+    val errorKey = localErrorKey ?: syncState.lastErrorKey
+
+    Box(Modifier.fillMaxSize()) {
+        SettingsLazyPage(title = strings.t("android.settings.syncWithPc"), onBack = onBack) {
+            if (syncState.legacyNotice) {
+                item(key = "sync:legacy") {
+                    SyncMessageBanner(
+                        icon = Icons.Default.Warning,
+                        text = strings.t("lanSync.legacyNotice"),
+                        actionLabel = strings.t("common.close"),
+                        onAction = { sync.dismissLegacyNotice() },
                     )
-                    OutlinedTextField(
-                        code,
-                        { code = it },
-                        Modifier.fillMaxWidth(),
-                        label = { Text(strings.t("android.settings.syncCode")) },
-                        singleLine = true,
-                        shape = fieldShape,
-                        colors = fieldColors,
+                }
+            }
+
+            if (errorKey != null && (!syncState.linked || syncState.connectionStatus == SyncConnectionStatus.PinMismatch)) {
+                item(key = "sync:error") {
+                    SyncMessageBanner(
+                        icon = Icons.Default.ErrorOutline,
+                        text = strings.t(errorKey),
+                        isError = true,
                     )
-                    val pairClick: () -> Unit = { vm.run { busy = true; try { vm.app.sync.pair(address, code); code = "" } finally { busy = false } } }
-                    val pairEnabled = !busy && address.isNotBlank() && code.isNotBlank()
-                    val pairLabel = if (busy) strings.t("common.loading") else strings.t("android.settings.syncConnect")
-                    if (minimal) MinimalPrimaryButton(onClick = pairClick, enabled = pairEnabled) { Text(pairLabel) }
-                    else if (clay) ClayPrimaryButton(onClick = pairClick, enabled = pairEnabled) { Text(pairLabel) }
-                    else Button(onClick = pairClick, enabled = pairEnabled) { Text(pairLabel) }
+                }
+            }
+
+            if (syncState.linked) {
+                item(key = "sync:linked") {
+                    val pcLabel = syncState.pcName.ifBlank { syncState.host }
+                    SettingsSectionCard(colors) {
+                        Text(
+                            text = strings.t("lanSync.linkedTo", "name" to pcLabel),
+                            style = typography.titleMedium,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            when {
+                                syncState.connectionStatus == SyncConnectionStatus.PinMismatch -> {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = if (material) MaterialTheme.colorScheme.error else colors.accent, modifier = Modifier.size(18.dp))
+                                    Text(strings.t("lanSync.pinMismatch"), color = if (material) MaterialTheme.colorScheme.error else colors.text, style = typography.bodyMedium)
+                                }
+                                syncState.syncing || busy -> {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Text(status, color = colors.accent, style = typography.bodyMedium)
+                                }
+                                syncState.liveConnected -> {
+                                    Icon(Icons.Default.Wifi, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                                    Text(strings.t("lanSync.connectedLive"), color = colors.accent, style = typography.bodyMedium)
+                                }
+                                syncState.connectionStatus == SyncConnectionStatus.Offline -> {
+                                    Icon(Icons.Default.CloudOff, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
+                                    Text(strings.t("lanSync.offline"), color = colors.textMuted, style = typography.bodyMedium)
+                                }
+                                syncState.connectionStatus == SyncConnectionStatus.AuthRequired -> {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = if (material) MaterialTheme.colorScheme.error else colors.accent, modifier = Modifier.size(18.dp))
+                                    Text(status, color = colors.text, style = typography.bodyMedium)
+                                }
+                                else -> {
+                                    Icon(Icons.Default.CheckCircleOutline, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                                    Text(status, color = colors.textMuted, style = typography.bodyMedium)
+                                }
+                            }
+                        }
+                        if (syncState.host.isNotBlank()) {
+                            Text("${syncState.host}:${syncState.port}", color = colors.textMuted, style = typography.bodySmall)
+                        }
+                        SyncPrimaryButton(
+                            onClick = {
+                                vm.run {
+                                    busy = true
+                                    localErrorKey = null
+                                    try {
+                                        sync.exchange()
+                                    } catch (error: SyncException) {
+                                        localErrorKey = syncErrorMessageKey(error)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                            enabled = !busy && !syncState.syncing,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(strings.t("lanSync.syncNow"))
+                        }
+                        TextButton(
+                            onClick = {
+                                localErrorKey = null
+                                sync.unlink()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(strings.t("lanSync.unlink"))
+                        }
+                    }
+                }
+
+                item(key = "sync:prefs") {
+                    SettingsSectionCard(colors) {
+                        SettingSwitch(
+                            title = strings.t("lanSync.syncLibrary"),
+                            checked = syncState.syncLibrary,
+                            onCheckedChange = { checked -> vm.run { sync.setSyncLibrary(checked) } },
+                            subtitle = strings.t("lanSync.syncLibraryDesc"),
+                        )
+                        CategoryDivider(minimal, dividerColor)
+                        val telemetryModeLabel = strings.t(
+                            if (syncState.syncTelemetry) "lanSync.syncTelemetryJoint" else "lanSync.syncTelemetrySeparate"
+                        )
+                        SettingSwitch(
+                            title = strings.t("lanSync.syncTelemetry"),
+                            checked = syncState.syncTelemetry,
+                            onCheckedChange = { checked -> vm.run { sync.setSyncTelemetry(checked) } },
+                            subtitle = "$telemetryModeLabel · ${strings.t("lanSync.syncTelemetryDesc")}",
+                        )
+                    }
+                }
+            } else {
+                item(key = "sync:qr") {
+                    SettingsSectionCard(colors) {
+                        Text(strings.t("lanSync.sectionDesc"), color = colors.textMuted, style = typography.bodyMedium)
+                        SyncPrimaryButton(
+                            onClick = {
+                                localErrorKey = null
+                                showScanner = true
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.t("lanSync.scanQr"))
+                        }
+                    }
+                }
+
+                item(key = "sync:discovered") {
+                    val selectedPc = discovered.firstOrNull { it.serviceId == selectedServiceId }
+                    SettingsSectionCard(colors) {
+                        if (discovered.isEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (discovering) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                }
+                                Text(
+                                    text = strings.t(if (discovering) "lanSync.discovering" else "lanSync.noneFound"),
+                                    color = colors.textMuted,
+                                    style = typography.bodyMedium,
+                                )
+                            }
+                        } else {
+                            discovered.forEach { pc ->
+                                val isSelected = selectedPc?.serviceId == pc.serviceId
+                                DiscoveredPcRow(
+                                    pc = pc,
+                                    selected = isSelected,
+                                    onClick = {
+                                        localErrorKey = null
+                                        selectedServiceId = if (isSelected) null else pc.serviceId
+                                    },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = selectedPc != null,
+                                enter = if (reduced) fadeIn(snap()) else fadeIn(tween(180)),
+                                exit = if (reduced) fadeOut(snap()) else fadeOut(tween(140)),
+                            ) {
+                                if (selectedPc != null) {
+                                    val submitDiscovered: () -> Unit = {
+                                        if (!busy && isValidPairingCode(pcCode)) {
+                                            vm.run {
+                                                busy = true
+                                                localErrorKey = null
+                                                try {
+                                                    sync.pairWithCode(
+                                                        host = selectedPc.host,
+                                                        port = selectedPc.port,
+                                                        rawCode = pcCode,
+                                                        expectedServiceId = selectedPc.serviceId,
+                                                        expectedName = selectedPc.name,
+                                                    )
+                                                    pcCode = ""
+                                                    selectedServiceId = null
+                                                } catch (error: SyncException) {
+                                                    localErrorKey = syncErrorMessageKey(error)
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = pcCode,
+                                            onValueChange = { pcCode = filterPairingCodeInput(it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text(strings.t("lanSync.enterCode")) },
+                                            placeholder = { Text(strings.t("lanSync.codePlaceholder")) },
+                                            singleLine = true,
+                                            visualTransformation = PairingCodeVisualTransformation,
+                                            keyboardOptions = KeyboardOptions(
+                                                capitalization = KeyboardCapitalization.Characters,
+                                                autoCorrectEnabled = false,
+                                                imeAction = ImeAction.Done,
+                                            ),
+                                            keyboardActions = KeyboardActions(onDone = { submitDiscovered() }),
+                                            shape = fieldShape,
+                                            colors = fieldColors,
+                                        )
+                                        SyncPrimaryButton(
+                                            onClick = submitDiscovered,
+                                            enabled = !busy && isValidPairingCode(pcCode),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(strings.t(if (busy) "lanSync.linking" else "lanSync.link"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "sync:manual") {
+                    SettingsSectionCard(colors) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(if (minimal) MinimalControlShape else RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button) { manualExpanded = !manualExpanded }
+                                .semantics {
+                                    stateDescription = strings.t(if (manualExpanded) "common.close" else "lanSync.manualTitle")
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = strings.t("lanSync.manualTitle"),
+                                style = typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (manualExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = manualExpanded,
+                            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(180)),
+                            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(140)),
+                        ) {
+                            val submitManual: () -> Unit = {
+                                if (!busy && parseManualAddress(manualAddress) != null && isValidPairingCode(manualCode)) {
+                                    vm.run {
+                                        busy = true
+                                        localErrorKey = null
+                                        try {
+                                            sync.pairManual(manualAddress, manualCode)
+                                            manualCode = ""
+                                        } catch (error: SyncException) {
+                                            localErrorKey = syncErrorMessageKey(error)
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(strings.t("lanSync.manualHint"), color = colors.textMuted, style = typography.bodySmall)
+                                OutlinedTextField(
+                                    value = manualAddress,
+                                    onValueChange = { manualAddress = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(strings.t("lanSync.manualAddressLabel")) },
+                                    placeholder = { Text("192.168.1.20:37421") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Next,
+                                    ),
+                                    shape = fieldShape,
+                                    colors = fieldColors,
+                                )
+                                OutlinedTextField(
+                                    value = manualCode,
+                                    onValueChange = { manualCode = filterPairingCodeInput(it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(strings.t("lanSync.enterCode")) },
+                                    placeholder = { Text(strings.t("lanSync.codePlaceholder")) },
+                                    singleLine = true,
+                                    visualTransformation = PairingCodeVisualTransformation,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Characters,
+                                        autoCorrectEnabled = false,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { submitManual() }),
+                                    shape = fieldShape,
+                                    colors = fieldColors,
+                                )
+                                SyncPrimaryButton(
+                                    onClick = submitManual,
+                                    enabled = !busy && parseManualAddress(manualAddress) != null && isValidPairingCode(manualCode),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(strings.t(if (busy) "lanSync.linking" else "lanSync.link"))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (notice != null) {
-            item(key = "sync:notice") {
-                Text(notice, color = colors.textMuted, style = typography.bodyMedium)
-            }
+
+        if (showScanner) {
+            QrScannerOverlay(
+                onScanned = { payload ->
+                    showScanner = false
+                    vm.run {
+                        busy = true
+                        localErrorKey = null
+                        try {
+                            sync.pairWithQr(payload)
+                        } catch (error: SyncException) {
+                            localErrorKey = syncErrorMessageKey(error)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                onDismiss = { showScanner = false },
+            )
         }
+    }
+
+    if (syncState.linked && syncState.telemetryConfirmedAt == 0L) {
+        val pcLabel = syncState.pcName.ifBlank { syncState.host }
+        AlertDialog(
+            onDismissRequest = {},
+            modifier = if (minimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalDialogShape) else Modifier,
+            shape = when {
+                minimal -> MinimalDialogShape
+                clay -> clayDialogShape(OpenfyTheme.clay)
+                else -> AlertDialogDefaults.shape
+            },
+            tonalElevation = if (minimal) 0.dp else AlertDialogDefaults.TonalElevation,
+            containerColor = when {
+                minimal -> colors.surface
+                clay -> colors.surface
+                lilac -> colors.glassSolid
+                else -> AlertDialogDefaults.containerColor
+            },
+            titleContentColor = if (clay || minimal) colors.text else AlertDialogDefaults.titleContentColor,
+            textContentColor = if (clay || minimal) colors.textMuted else AlertDialogDefaults.textContentColor,
+            title = { Text(strings.t("lanSync.choiceTitle")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = strings.t("lanSync.choiceBody", "device" to pcLabel),
+                        style = typography.bodyMedium,
+                    )
+                    TelemetryChoiceOption(
+                        icon = Icons.Default.History,
+                        title = strings.t("lanSync.choiceJoint"),
+                        description = strings.t("lanSync.choiceJointDesc"),
+                        onClick = { vm.run { sync.chooseTelemetryPreference(joint = true) } },
+                    )
+                    TelemetryChoiceOption(
+                        icon = Icons.Default.Smartphone,
+                        title = strings.t("lanSync.choiceSeparate"),
+                        description = strings.t("lanSync.choiceSeparateDesc"),
+                        onClick = { vm.run { sync.chooseTelemetryPreference(joint = false) } },
+                    )
+                }
+            },
+            confirmButton = {},
+        )
     }
 }
 
 @Composable
 private fun StorageSettingsPage(
     vm: OpenfyViewModel,
-    notice: String?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -1017,13 +1854,9 @@ private fun StorageSettingsPage(
         item(key = "storage:card") {
             SettingsSectionCard(colors) {
                 Text(strings.t("android.settings.storageDesc"), color = colors.textMuted, style = typography.bodyMedium)
-                Text("YouTube.js · QuickJS-KT · AndroidX Media3", style = typography.bodySmall, color = colors.textMuted)
+                Text(strings.t("android.recognition.credits"), style = typography.bodySmall, color = colors.textMuted)
+                Text(strings.t("android.recognition.notice"), style = typography.bodySmall, color = colors.textMuted)
                 TextButton(onClick = { licenses = true }) { Text(strings.t("android.settings.openSourceLicenses")) }
-            }
-        }
-        if (notice != null) {
-            item(key = "storage:notice") {
-                Text(notice, color = colors.textMuted, style = typography.bodyMedium)
             }
         }
     }
@@ -1111,7 +1944,7 @@ private fun StorageSettingsPage(
     )
 }
 
-@Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
+@Composable internal fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
     if (OpenfyTheme.isMinimal) MinimalSwitchRow(title, checked, onCheckedChange, subtitle)
     else if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
     else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) ClaySwitchRow(title, checked, onCheckedChange, subtitle)
@@ -1127,21 +1960,73 @@ private fun StorageSettingsPage(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun BigPictureStyleSetting(selected: BigPictureStyle, onSelect: (BigPictureStyle) -> Unit) {
     val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.bigPictureStyle"),
+        description = strings.t("settings.playbackAndAppearance.bigPictureStyleDesc"),
+        choices = listOf(
+            BigPictureStyle.Classic to strings.t("settings.playbackAndAppearance.bigPictureStyleClassic"),
+            BigPictureStyle.Scenes to strings.t("settings.playbackAndAppearance.bigPictureStyleScenes")
+        ),
+        selected = selected,
+        settingTag = "big-picture-style-setting",
+        choiceTag = { "big-picture-style-${it.value}" },
+        onSelect = onSelect,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun MixLayoutSetting(selected: MixScene.Arrangement, onSelect: (MixScene.Arrangement) -> Unit) {
+    val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.mixLayout"),
+        description = strings.t("settings.playbackAndAppearance.mixLayoutDesc"),
+        choices = listOf(
+            MixScene.Arrangement.Pair to strings.t("settings.playbackAndAppearance.mixLayoutPair"),
+            MixScene.Arrangement.Diagonal to strings.t("settings.playbackAndAppearance.mixLayoutDiagonal"),
+            MixScene.Arrangement.Stacked to strings.t("settings.playbackAndAppearance.mixLayoutStacked")
+        ),
+        selected = selected,
+        settingTag = "mix-layout-setting",
+        choiceTag = { "mix-layout-${it.key}" },
+        onSelect = onSelect,
+    )
+}
+
+@Composable private fun QueuePositionSetting(selected: QueuePosition, onSelect: (QueuePosition) -> Unit) {
+    val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.queuePosition"),
+        description = strings.t("settings.playbackAndAppearance.queuePositionDesc"),
+        choices = listOf(
+            QueuePosition.End to strings.t("settings.playbackAndAppearance.queuePositionEnd"),
+            QueuePosition.Next to strings.t("settings.playbackAndAppearance.queuePositionNext")
+        ),
+        selected = selected,
+        settingTag = "queue-position-setting",
+        choiceTag = { "queue-position-${it.value}" },
+        onSelect = onSelect,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun <T> ChoiceSetting(
+    title: String,
+    description: String,
+    choices: List<Pair<T, String>>,
+    selected: T,
+    settingTag: String,
+    choiceTag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val title = strings.t("settings.playbackAndAppearance.bigPictureStyle")
-    val description = strings.t("settings.playbackAndAppearance.bigPictureStyleDesc")
-    val choices = listOf(
-        BigPictureStyle.Classic to strings.t("settings.playbackAndAppearance.bigPictureStyleClassic"),
-        BigPictureStyle.Scenes to strings.t("settings.playbackAndAppearance.bigPictureStyleScenes")
-    )
 
     Column(
         Modifier
             .fillMaxWidth()
-            .semantics { testTag = "big-picture-style-setting" },
+            .semantics { testTag = settingTag },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (material) {
@@ -1151,19 +2036,20 @@ private fun StorageSettingsPage(
                 supportingContent = { Text(description, style = typography.bodySmall, color = scheme.onSurfaceVariant) },
                 colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer)
             )
-            Row(
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 choices.forEach { (style, label) ->
                     val isSelected = selected == style
                     FilterChip(
                         selected = isSelected,
                         onClick = { onSelect(style) },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(label) },
                         leadingIcon = if (isSelected) {
                             { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                         } else null,
@@ -1178,10 +2064,9 @@ private fun StorageSettingsPage(
                             borderColor = scheme.outline
                         ),
                         modifier = Modifier
-                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .openfyFocusRing(MaterialTheme.shapes.small)
-                            .semantics { testTag = "big-picture-style-${style.value}" }
+                            .semantics { testTag = choiceTag(style) }
                     )
                 }
             }
@@ -1203,25 +2088,25 @@ private fun StorageSettingsPage(
                     }
                 }
             } else {
-                Row(
+                FlowRow(
                     Modifier
                         .fillMaxWidth()
                         .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     choices.forEach { (style, label) ->
                         val isSelected = selected == style
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelect(style) },
-                            label = { Text(label, maxLines = 1) },
+                            label = { Text(label) },
                             leadingIcon = if (isSelected) {
                                 { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                             } else null,
                             modifier = Modifier
-                                .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .semantics { testTag = "big-picture-style-${style.value}" }
+                                .semantics { testTag = choiceTag(style) }
                         )
                     }
                 }

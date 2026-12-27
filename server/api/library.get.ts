@@ -1,2 +1,3 @@
 import { readLibraryAsync } from '../utils/library'
-export default defineEventHandler(() => readLibraryAsync())
+import { readSavedAlbums } from '../utils/saved-albums'
+export default defineEventHandler(async () => ({ ...await readLibraryAsync(), savedAlbums: readSavedAlbums() }))

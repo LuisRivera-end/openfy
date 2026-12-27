@@ -1,0 +1,89 @@
+# Paridad entre plataformas
+
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas compartido en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+
+Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
+
+Todas las plataformas deben usar la misma lógica funcional. La regla completa está en [AGENTS.md](../../AGENTS.md). Esta página registra en qué se diferencian y por qué.
+
+- **Excepción:** el sistema impide la función o la integración solo existe en esa plataforma. Se conserva.
+- **Diferencia pendiente:** la función podría comportarse igual y todavía no lo hace. Hay que corregirla.
+
+La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
+
+## Excepciones
+
+| Función | Dónde está | Motivo |
+|---|---|---|
+| Android Auto | Android | Integración del sistema. Ver [Android Auto y CarPlay](../platforms/car-audio.md) |
+| CarPlay Audio | iOS | Integración del sistema. Requiere una firma autorizada por Apple |
+| Material 3 y «Colores del sistema» | Android | Estilo propio de Android. Ver [Temas](themes.md) |
+| Prueba de YouTube en Ajustes | iOS | Decisión del propietario: no hay emulador de iPhone en Windows para medirlo |
+| Reconocer canciones | Android, iOS | Decisión del propietario: solo en los teléfonos. Ver [Reconocer música](../system/music-recognition.md) |
+| Aviso de datos móviles en la PWA del iPhone | Web | Safari no informa del tipo de red, así que no se puede preguntar |
+| Análisis de Mixup con datos móviles en la web | Web | No hay ajuste porque el audio lo descarga el PC |
+| Ahorro de datos | Android, iOS, Web | Windows no tiene un estado equivalente |
+| Regreso al tempo original tras AutoMix en un solo paso | iOS | Cambiar `AVPlayer.rate` mientras suena corta el audio. Las demás lo recuperan de forma gradual en 8 s. Ver [Mixup](../system/mixup-automix.md) |
+| Corregir el arranque de una mezcla a tempo | Web, Android | Usan dos reproductores que tardan en sonar. Windows mezcla en un solo flujo e iOS programa el arranque con el reloj del sistema |
+| Corregir duraciones al doble | Web, iOS, servidor | Solo el sistema de audio de Apple las mide mal. Ver [Duraciones al doble](../system/youtube-validation.md#duraciones-al-doble) |
+| Fondo de pantalla animado | Android | Usa `WallpaperService`. Ver [Pantalla de bloqueo](../platforms/android/android-lock-screen.md) |
+| Envío del reporte de error | Todas | Los teléfonos adjuntan el archivo al correo. Windows y la web de escritorio lo guardan en Descargas, porque un enlace de correo no admite adjuntos. Ver [Contacto](../system/contact-reports.md) |
+
+## Diferencias pendientes
+
+La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataformas. Las diferencias de prioridad alta, media y baja de iOS ya tienen su corrección en el código. Falta compilarla en GitHub Actions y probarla en un iPhone.
+
+| Función | Diferencia |
+|---|---|
+| Presentación animada de Novedades | iOS muestra las notas como lista. No tiene la animación de las demás |
+| Sugerencias de búsqueda | La web no las muestra. Sí tiene búsquedas recientes |
+| Botón «Vídeo» antes de dar permiso | iOS lo ofrece siempre con datos móviles. Las demás, solo si ya encontraron un videoclip |
+| Aleatorio inteligente con canciones en streaming | Los teléfonos usan el análisis para ordenar la cola. Web y Windows solo lo usan en las transiciones |
+| «Mantener descargado» en álbumes de más de 10 canciones | iOS pide confirmación. Android no |
+| Artistas y álbumes en «Más reproducidas» | Android e iOS los muestran además de las canciones. Web y Windows no |
+| Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
+| «Reintentar» en errores que no son de reproducción | iOS explica el motivo en una alerta del sistema, pero no repite la operación. Las demás sí. Ver [Alertas](alerts.md) |
+| Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
+
+### Estudio de Escenas en iOS y Android
+
+El [estudio de Big Picture](big-picture.md#estilo-escenas) comparte los nueve fondos, las 22 variantes fijas, las pestañas Escenas, Color y Estilo, el menú en vivo y la selección 2D/3D. El contrato `tests/fixtures/scenes-studio-contract.json` cubre el catálogo y los mensajes admitidos por vista. `kinetic-lyrics-contract.json` sigue cubriendo la sincronización y el motor nativo de respaldo.
+
+| Plataforma | Contenedor y preferencias | Audio |
+|---|---|---|
+| iOS 17 o posterior | `WKWebView` local sin almacenamiento persistente del navegador. [Lectura del directorio del paquete](https://developer.apple.com/documentation/webkit/wkwebview/loadfileurl(_:allowingreadaccessto:)), mensajes de la página principal y preferencias en `UserDefaults`. | `MTAudioProcessingTap` en el elemento de AVPlayer y FFT de Accelerate. |
+| Android | `WebView` con rutas de recursos permitidas en el origen virtual `https://scenes.openfy.invalid`, [canal de mensajes de WebView](https://developer.android.com/reference/android/webkit/WebView) y preferencias en `SharedPreferences`. | PCM de Media3 en `EffectsAudioProcessor`. Usa el [desplazamiento temporal de cada flujo](https://developer.android.com/reference/androidx/media3/common/audio/AudioProcessor.StreamMetadata) y la FFT de Mix. |
+
+El audio, la sesión, la cola y el transporte siguen en la aplicación. En las rutas que no entregan PCM al analizador se conserva la letra sincronizada sin pulsos de audio. El límite táctil es de 30 fps. En dispositivos sin WebGL2 se presenta el fondo estático de la variante elegida. La caída del proceso web activa el motor nativo anterior de tres escenas hasta el siguiente intento.
+
+Queda pendiente medir el consumo, la cadencia sostenida y la sincronización audible en teléfonos físicos. Las pruebas de la PWA, el simulador de Xcode y los emuladores de Android no miden esas condiciones.
+
+## Reglas acordadas
+
+| Función | Regla común |
+|---|---|
+| Error al reproducir una canción de YouTube | Una canción restringida se salta y a la tercera seguida se detiene. Un fallo de red reintenta dos veces la misma canción y conserva la posición. Si YouTube pide identificarse, se detiene. `queue-recovery-contract.json` |
+| Alertas de error y confirmación | El mismo fallo da el mismo motivo, texto y acción, sin códigos técnicos. `alerts-contract.json`. Ver [Alertas](alerts.md) |
+| Búsquedas recientes | Hasta 20, guardadas en cada dispositivo y sin repetir por acentos o mayúsculas. `recent-searches-contract.json` |
+| Sugerencias de búsqueda | Hasta cuatro, sin repetidas. `search-suggestions-contract.json` |
+| Buscar o filtrar en la biblioteca | Los acentos y las mayúsculas no importan en ninguna sección |
+| Guardar un álbum completo | «Guardar en tu biblioteca» lo muestra entero en Álbumes, sin descargarlo ni añadir sus canciones a Canciones. Sustituye al grupo de canciones sueltas del mismo álbum. Se sincroniza y entra en la copia de la biblioteca. `saved-albums-contract.json` |
+| Filtros de artista, álbum y género | Se eligen de una lista y el valor debe coincidir completo, sin distinguir acentos ni mayúsculas. «Sin género» agrupa las canciones que no lo tienen. La búsqueda de texto sigue encontrando partes de una palabra. `shared/utils/library-filters.ts` |
+| Quitar una canción de la cola en los teléfonos | Se desliza la fila hacia el inicio |
+| Gestos del reproductor en los teléfonos | Arrastrar hacia abajo lo cierra (60) y deslizar la portada cambia de canción (72) |
+| Eliminar una descarga en los teléfonos | Siempre pide confirmación |
+| Vídeo con datos móviles | Se pregunta antes de usarlo |
+| Mixup en streaming | Analiza en memoria la canción que suena y después la siguiente. Un ajuste permite hacerlo con datos móviles |
+| Finales en Mixup | La mezcla termina en el último sonido audible y no corta la última palabra. Solo mezcla a tempo con compases fiables. Una canción sin análisis se vigila en sus últimos 30 s. `mix-contract.json`, `mix-grid-contract.json` |
+| Temporizador de apagado | Baja el volumen durante 3 s. «Al terminar la canción» deja la siguiente lista y en pausa |
+| Reportar un error y sugerir una mejora | Las mismas preguntas, áreas, asunto y limpieza de datos. Los registros van activados y se pueden revisar y quitar. `contact-report-contract.json` |
+
+## Pruebas de contrato que faltan
+
+Las pruebas de importación de Spotify de iOS y Windows no usan `spotify-export-contract.json`. Windows usa la importación del servidor. Que falte una prueba no demuestra que el comportamiento sea distinto.
+
+## Mantener el registro
+
+1. Al añadir una función en una sola plataforma, crea aquí su fila en el mismo cambio.
+2. Al igualar una diferencia, borra su fila y añade la plataforma al contrato.
+3. No conviertas una diferencia pendiente en excepción sin un motivo del sistema o una decisión del propietario.

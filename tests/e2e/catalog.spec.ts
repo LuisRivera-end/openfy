@@ -46,6 +46,9 @@ test('explores artists, expands releases, plays an album and restores search res
       albumRequests++
       return route.fulfill({ json: { albums: query.has('cursor') ? albums.slice(6, 8) : albums.slice(0, 6), nextCursor: query.has('cursor') ? null : 'albums:6' } })
     }
+    if (query.get('type') === 'video') {
+      return route.fulfill({ json: { videos: [], nextCursor: null } })
+    }
     if (query.get('type') === 'artist') {
       artistRequests++
       return route.fulfill({ json: { artists: query.has('cursor') ? artists.slice(6) : artists.slice(0, 6), nextCursor: query.has('cursor') ? null : 'artists:6' } })
@@ -97,8 +100,8 @@ test('explores artists, expands releases, plays an album and restores search res
   await page.getByRole('button', { name: 'Cargar más canciones' }).click()
   await expect(page.getByRole('listitem')).toHaveCount(30)
   const releases = page.getByRole('region', { name: 'Álbumes', exact: true })
-  await releases.getByRole('button', { name: 'Ver más álbumes' }).click()
-  await expect(releases.getByText('Lanzamientos temporalmente no disponibles.')).toBeVisible()
+  await releases.getByRole('button', { name: 'Álbumes', exact: true }).click()
+  await expect(releases.getByText('El servicio no responde en este momento.')).toBeVisible()
   await expect(releases.locator('.album-card')).toHaveCount(6)
   await releases.getByRole('button', { name: 'Reintentar álbumes' }).click()
   await expect(releases.locator('.album-card')).toHaveCount(12)
@@ -133,6 +136,9 @@ test('keeps artist and song failures independent and supports artist-only matche
   await page.route('**/api/music/search?*', route => {
     const query = new URL(route.request().url()).searchParams
     if (query.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
+    if (query.get('type') === 'video') {
+      return route.fulfill({ json: { videos: [], nextCursor: null } })
+    }
     if (query.get('type') === 'artist') {
       if (query.get('q') === 'artistas fallan' && artistAttempts++ === 0) return route.fulfill({ status: 503, json: { message: 'No se pudieron consultar artistas.' } })
       return route.fulfill({ json: { artists: [artist], nextCursor: null } })
@@ -143,12 +149,12 @@ test('keeps artist and song failures independent and supports artist-only matche
   await boot(page)
   const input = page.getByRole('textbox', { name: 'Buscar en YouTube Music' })
   await input.fill('canciones fallan')
-  await expect(page.getByText('No se pudieron consultar canciones.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
   await expect(page.locator('.search-preview .search-artist-grid .artist-card')).toHaveCount(1)
   await page.getByRole('button', { name: 'Reintentar búsqueda' }).click()
   await expect(page.getByRole('list', { name: 'Canciones principales de YouTube Music' }).getByRole('listitem')).toHaveCount(2)
   await input.fill('artistas fallan')
-  await expect(page.getByText('No se pudieron consultar artistas.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Canciones principales de YouTube Music' }).getByRole('listitem')).toHaveCount(2)
   await page.getByRole('region', { name: 'Artistas', exact: true }).getByRole('button', { name: 'Reintentar búsqueda' }).click()
   await expect(page.locator('.search-preview .search-artist-grid .artist-card')).toHaveCount(1)
@@ -165,7 +171,7 @@ test('handles empty artists, failed details, missing pictures and disconnection'
   })
   await page.route('https://image.example/broken', route => route.fulfill({ status: 404, body: '' }))
   await boot(page, `/music/artist/${artist.id}`)
-  await expect(page.getByText('Perfil temporalmente no disponible.')).toBeVisible()
+  await expect(page.getByText('El servicio no responde en este momento.')).toBeVisible()
   await page.getByRole('button', { name: 'Reintentar artista' }).click()
   await expect(page.getByRole('heading', { name: artist.name, exact: true })).toBeVisible()
   await expect(page.getByText('Este artista todavía no tiene canciones disponibles.')).toBeVisible()
@@ -192,9 +198,9 @@ test('refreshes expired artist continuations without losing the current list on 
   await page.getByRole('button', { name: 'Ver todas las canciones' }).click()
   await expect(page.getByRole('listitem')).toHaveCount(20)
   await page.getByRole('button', { name: 'Cargar más canciones' }).click()
-  await expect(page.getByText('Las canciones caducaron.')).toBeVisible()
+  await expect(page.getByText('La información caducó.')).toBeVisible()
   await expect(page.getByRole('listitem')).toHaveCount(20)
   await page.getByRole('button', { name: 'Actualizar canciones' }).click()
-  await expect(page.getByText('Las canciones caducaron.')).toHaveCount(0)
+  await expect(page.getByText('La información caducó.')).toHaveCount(0)
   await expect(page.getByRole('listitem')).toHaveCount(20)
 })

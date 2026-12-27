@@ -89,9 +89,12 @@ export const download: SectionModule = {
               <h3 class="download-card-title">${t('download.webName')}</h3>
               <p class="download-card-req">${t('download.webReq')}</p>
             </div>
-            <ol class="download-steps">
+            <div class="download-web">
+              <p class="download-card-note">${t('download.webNote')}</p>
+              <ol class="download-steps">
               ${webSteps.map((step, i) => `<li class="download-step"><span class="download-step-num" aria-hidden="true">${i + 1}</span><span class="download-step-text">${step}</span></li>`).join('')}
-            </ol>
+              </ol>
+            </div>
             <div class="download-card-action">
               <a class="btn btn-ghost download-btn download-btn-web" href="https://github.com/LuisRivera-end/openfy#iphone-fuera-de-casa-con-tailscale" rel="noopener" target="_blank">
                 <span>${t('download.webCta')}</span>

@@ -2,6 +2,9 @@ package app.openfy.android.ui
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.serialization.json.Json
@@ -41,6 +44,14 @@ internal data class OpenfyStrings(
 internal val LocalStrings = staticCompositionLocalOf {
     OpenfyStrings(LocaleEsMx, emptyMap())
 }
+
+/**
+ * Strings of the language on screen, for code that cannot read [LocalStrings]: list scopes, semantics and the view model.
+ * It is snapshot state, so a composable that reads it is redrawn when the language changes.
+ */
+internal var uiStrings by mutableStateOf(OpenfyStrings(LocaleEsMx, emptyMap()))
+
+internal fun uiText(key: String, vararg args: Pair<String, Any?>): String = uiStrings.t(key, *args)
 
 internal object LocaleManager {
     @Volatile

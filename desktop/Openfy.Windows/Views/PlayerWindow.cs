@@ -27,7 +27,11 @@ public sealed partial class PlayerWindow : Window
     private readonly StackPanel lyricsPanel = new() { Spacing = 2 };
     private readonly ScrollViewer lyricsScroll;
     private readonly Button play, shuffle, repeat;
+    private readonly PlayLoadingRing playRing;
+    private readonly Grid transportGrid;
     private readonly Button? favorite, follow;
+    private readonly Button? sleepButton;
+    private readonly TextBlock? sleepRemaining;
     private readonly TextBlock source, title, artist;
     // Fullscreen: one grid whose rows and columns follow Immersive.Layout (cover, split or stacked).
     private readonly Grid? stage, lyricsHost;
@@ -68,6 +72,7 @@ public sealed partial class PlayerWindow : Window
     public double TargetFps => surface?.Target ?? 0;
     public double ActualFps => surface?.ActualFps ?? 0;
     public string Layout => layout;
+    private readonly AlertBar alertBar;
     private ClayVisuals.ShadowBinding? pebbleShadow;
 
     internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true, fixedDark: true);
@@ -86,7 +91,7 @@ public sealed partial class PlayerWindow : Window
         if (Ui.IsClay)
         {
             ClayVisuals.StylePebble(play, tinted: true, fixedDark: true);
-            if (pebbleShadow == null && (transport ?? play.Parent as Grid) is { } grid)
+            if (pebbleShadow == null && (transport ?? transportGrid) is { } grid)
                 pebbleShadow = ClayVisuals.AttachSiblingShadow(grid, play, (float)(play.Width / 2), isChrome: true,
                     tinted: true, blurRadius: 24f, offsetY: 10f, removeHostOnDispose: true, pebble: true, fixedDark: true);
         }
@@ -132,8 +137,8 @@ public sealed partial class PlayerWindow : Window
         else page.Children.Add(content);
         void Place(UIElement element) { if (stage != null) stage.Children.Add(element); else content.Children.Add(element); }
 
-        // The mini keeps a shorter header so the sung line fits above the transport.
-        var top = new Grid { Height = mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
+        // The mini keeps a shorter header so the sung line fits above the transport; Big Picture grows for the 46 px mode pill.
+        var top = new Grid { MinHeight = full ? 44 : double.NaN, Height = full ? double.NaN : mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); top.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var close = Ui.IconButton(full ? "down" : "close", "Cerrar reproductor", Close, 44, Fixed);
         source = PlayerControls.SingleLine(full ? "De tu biblioteca" : "openfy.", full ? 12 : 14, !full, Fixed); source.Foreground = Ui.Brush(full ? "#FFFFFFA0" : "#F4F4F5"); source.VerticalAlignment = VerticalAlignment.Center;
@@ -186,15 +191,16 @@ public sealed partial class PlayerWindow : Window
         var seeking = new StackPanel(); seeking.Children.Add(seek); if (!mini) seeking.Children.Add(timing);
         seekBlock = full ? Dock(seeking) : seeking; Place(seekBlock);
 
-        var transport = new Grid { Margin = new Thickness(0, full ? 12 : 8, 0, full ? 17 : 0), ColumnSpacing = mini ? 2 : 8 };
+        var transport = transportGrid = new Grid { Margin = new Thickness(0, full ? 12 : 8, 0, full ? 17 : 0), ColumnSpacing = mini ? 2 : 8 };
         for (int i = 0; i < 5; i++) transport.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         shuffle = Ui.IconButton("shuffle", I18n.T("player.shuffleState", ("mode", I18n.T("player.shuffleOff"))), model.Shuffle, 44, Fixed);
         Ui.SetIcon(shuffle, "shuffle", 18);
         var previous = Ui.IconButton("previous", "Canción anterior", () => _ = model.RunAsync(() => model.AdvanceAsync(-1)), 44, Fixed);
         play = Ui.PlayButton(() => _ = model.RunAsync(model.ToggleAsync), full ? 68 : 44, palette: Fixed);
+        var playHost = PlayLoadingRing.Wrap(play, out playRing);
         var next = Ui.IconButton("next", "Canción siguiente", () => _ = model.RunAsync(() => model.AdvanceAsync(1)), 44, Fixed);
         repeat = Ui.IconButton("repeat", "Repetición", model.CycleRepeat, 44, Fixed);
-        var controls = new[] { shuffle, previous, play, next, repeat };
+        FrameworkElement[] controls = [shuffle, previous, playHost, next, repeat];
         for (int i = 0; i < controls.Length; i++) { Grid.SetColumn(controls[i], i); controls[i].HorizontalAlignment = HorizontalAlignment.Center; transport.Children.Add(controls[i]); }
         if (Ui.IsClay) ApplyPlayTheme(transport);
         transportRow = full ? Dock(transport) : transport; Place(transportRow);
@@ -204,7 +210,23 @@ public sealed partial class PlayerWindow : Window
             var footer = new Grid { ColumnSpacing = 8 }; footer.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var device = Ui.Row(Ui.Icon("headphones", 16, Fixed), Ui.Muted("En este equipo", 11, Fixed)); device.VerticalAlignment = VerticalAlignment.Center; footer.Children.Add(device);
             var volume = PlayerControls.Volume(90, Fixed); Ui.Bind(volume, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay); AutomationProperties.SetName(volume, "Volumen");
-            var volumeRow = Ui.Row(Ui.Icon("volume", 18, Fixed), volume); Grid.SetColumn(volumeRow, 1); footer.Children.Add(volumeRow);
+            sleepButton = Ui.IconButton("clock", I18n.T("player.sleepTimer"), () => { }, 48, Fixed);
+            sleepRemaining = Ui.Muted("", 11, Fixed);
+            sleepRemaining.VerticalAlignment = VerticalAlignment.Center;
+            sleepRemaining.TextWrapping = TextWrapping.Wrap;
+            var sleepMenu = new MenuFlyout();
+            sleepMenu.Opening += RefreshSleepMenu;
+            sleepButton.Flyout = sleepMenu;
+            UpdateSleepTimer();
+            var volumeRow = Ui.Row(sleepRemaining, sleepButton, Ui.Icon("volume", 18, Fixed), volume);
+            Grid.SetColumn(volumeRow, 1); footer.Children.Add(volumeRow);
+            SizeChangedEventHandler resizeFooter = (_, e) => {
+                device.Visibility = e.NewSize.Width < 430 ? Visibility.Collapsed : Visibility.Visible;
+                sleepRemaining.MaxWidth = Math.Clamp(e.NewSize.Width - 204, 76, 120);
+                volume.Width = e.NewSize.Width < 310 ? 62 : 90;
+            };
+            footer.SizeChanged += resizeFooter;
+            Ui.OnRelease(footer, () => footer.SizeChanged -= resizeFooter);
             footerRow = Dock(footer); Place(footerRow);
         }
         if (role == "widget")
@@ -219,16 +241,28 @@ public sealed partial class PlayerWindow : Window
                 following = false;
                 UpdateLyricsFollowing();
             }
-            PointerEventHandler manual = (_, _) => PauseLyricsFollow();
-            lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, manual, true);
-            lyricsScroll.AddHandler(UIElement.PointerPressedEvent, manual, true);
+            bool IsLyricButtonPress(object? source) {
+                for (var current = source as DependencyObject; current != null && !ReferenceEquals(current, lyricsPanel); current = VisualTreeHelper.GetParent(current))
+                    if (current is Button) return true;
+                return false;
+            }
+            PointerEventHandler wheel = (_, _) => PauseLyricsFollow();
+            PointerEventHandler press = (_, args) => {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && IsLyricButtonPress(args.OriginalSource)) return;
+                PauseLyricsFollow();
+            };
+            lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, wheel, true);
+            lyricsScroll.AddHandler(UIElement.PointerPressedEvent, press, true);
             Ui.OnRelease(lyricsScroll, () => {
-                lyricsScroll.RemoveHandler(UIElement.PointerWheelChangedEvent, manual);
-                lyricsScroll.RemoveHandler(UIElement.PointerPressedEvent, manual);
+                lyricsScroll.RemoveHandler(UIElement.PointerWheelChangedEvent, wheel);
+                lyricsScroll.RemoveHandler(UIElement.PointerPressedEvent, press);
             });
         }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        layer = scroll; root.Children.Add(scroll); Content = root; Appearance.Attach(root);
+        layer = scroll; root.Children.Add(scroll);
+        // Over the picture, clear of the header and the transport.
+        alertBar = new AlertBar(model) { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new(12, full ? 76 : 44, 12, 0) };
+        Canvas.SetZIndex(alertBar, 20); root.Children.Add(alertBar); Content = root; Appearance.Attach(root);
         if (!full)
         {
             // Let Windows own the gesture from press through release, including touch and cross-monitor moves.
@@ -249,7 +283,7 @@ public sealed partial class PlayerWindow : Window
             else if (!mini) { double side = Math.Clamp(Math.Min(root.ActualWidth - 56, root.ActualHeight * (model.Settings.CompactLyrics ? .3 : .36)), 110, 250); artwork.Width = artwork.Height = side; }
         };
         root.SizeChanged += resize; Ui.OnRelease(root, () => root.SizeChanged -= resize);
-        KeyEventHandler keyboard = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) Close(); };
+        KeyEventHandler keyboard = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { if (StudioEditing) sceneStudio?.Dismiss(); else Close(); } };
         root.KeyDown += keyboard; Ui.OnRelease(root, () => root.KeyDown -= keyboard);
         AttachShortcuts(root);
         surface = new(background, this, model);
@@ -285,6 +319,7 @@ public sealed partial class PlayerWindow : Window
             WindowsIntegration.AnimationsEnabledChanged -= animationsChanged;
         });
         model.ArtworkChanged += ArtworkChanged; model.LyricsChanged += BuildLyrics; model.PropertyChanged += PositionChanged; model.ContentChanged += UpdatePlayback;
+        if (full) { model.VideoChanged += SyncVideoStage; SyncVideoStage(); }
         ArtworkChanged(); UpdatePlayback(); BuildLyrics();
         if (full) { model.LyricsVisible = true; _ = model.RunAsync(() => model.LoadLyricsAsync()); }
         AppWindow.Changed += SavePlacement; AppWindow.Closing += OnClosing; Closed += OnClosed;
@@ -327,6 +362,7 @@ public sealed partial class PlayerWindow : Window
     {
         if (stage == null || header == null || info == null || seekBlock == null || transportRow == null || footerRow == null || lyricsHost == null) return false;
         layoutWidth = width; layoutHeight = height;
+        if (sceneStudio != null) sceneStudio.Root.Height = Math.Max(1, height);
         // «Escenas» with synced lyrics keeps the docked cover rows, with the kinetic stack in place of the song.
         bool scenesLyrics = ScenesLyrics;
         string next = Immersive.Layout(width, height, lyricsPane && !scenesLyrics);
@@ -397,10 +433,20 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
+        // Leave room for the countdown beside the centred transport on smaller screens.
+        if (Grid.GetRow(footerRow) == Grid.GetRow(transportRow) && stage.Width < 1080)
+        {
+            if (stage.RowDefinitions.Count == 7) stage.RowDefinitions.Add(new() { Height = Auto });
+            Grid.SetRow(footerRow, 7);
+        }
         // «Escenas» with synced lyrics (Puerta 2): the cover gives way and the song stays as a compact line (title, artist,
         // favourite) just above the seek bar, left-aligned under the stack; the presentation layer follows the moved slot
         // and keeps the idle mini timeline under it.
-        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
+        bool sharedHud = StudioVisible && scenesLyrics;
+        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (pictureInfoView != null) pictureInfoView.Visibility = sharedHud || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (pictureMiniView != null) pictureMiniView.Visibility = sharedHud || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (songModeHost != null) songModeHost.HorizontalAlignment = sharedHud ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         if (scenesLyrics && cover)
         {
             At(infoPlace, 4); infoPlace.HorizontalAlignment = HorizontalAlignment.Left; infoPlace.VerticalAlignment = VerticalAlignment.Bottom;
@@ -409,8 +455,13 @@ public sealed partial class PlayerWindow : Window
         }
         else infoPlace.VerticalAlignment = VerticalAlignment.Stretch;
         if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
-        else layoutSlide = false;
-        if (scenesLyrics) LayoutScenesStack();
+        else
+        {
+            layoutSlide = false;
+            // The first fullscreen resize can stay in split after rows were built at the initial width.
+            if (split && model.Lyrics is { Status: "synced" } && lyricLineSize != LineSize) BuildLyrics();
+        }
+        if (scenesLyrics && !sharedHud) LayoutScenesStack();
         QueuePresentation();
         return changed;
     }
@@ -438,20 +489,17 @@ public sealed partial class PlayerWindow : Window
                 view.Opacity = 0;
                 await Task.Delay(Immersive.LayoutMilliseconds - 250);
                 if (own != lyricsPaneGeneration || released) return;
-                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
+                Ui.SetOpacity(view, 1, 250);
             } else {
-                view.OpacityTransition = null;
+                Ui.SetOpacity(view, 1);
             }
-            view.Opacity = 1;
         } else {
             if (motion && view.Visibility == Visibility.Visible && view.Opacity > 0) {
-                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
-                view.Opacity = 0;
+                Ui.SetOpacity(view, 0, 250);
                 await Task.Delay(250);
                 if (own != lyricsPaneGeneration || released) return;
             } else {
-                view.OpacityTransition = null;
-                view.Opacity = 0;
+                Ui.SetOpacity(view, 0);
             }
             view.Visibility = Visibility.Collapsed;
             if (layout == Immersive.Cover) ClearLyricsPanel();
@@ -468,7 +516,16 @@ public sealed partial class PlayerWindow : Window
     private void UpdatePlayback()
     {
         bool enabled = model.Current != null; play.IsEnabled = shuffle.IsEnabled = repeat.IsEnabled = enabled;
-        Ui.SetIcon(play, model.Playing ? "pause" : "play", Full ? 28 : 20); AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
+        bool activeIcon = model.Playing || model.Buffering;
+        Ui.SetIcon(play, activeIcon ? "pause" : "play", Full ? 28 : 20); AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
+        double playSize = Full ? 68 : 44;
+        playRing.Update(
+            model.Buffering && enabled,
+            playSize,
+            playSize / 2,
+            global::Windows.UI.Color.FromArgb(255, 255, 255, 255),
+            ringOutset: Full ? 4.5 : 3.5,
+            stroke: Full ? 2.8 : 2.2);
         string shuffleIcon = model.ShuffleMode == "smart" ? "shuffleSmart" : "shuffle";
         if (!string.Equals(shuffle.Tag as string, shuffleIcon, StringComparison.Ordinal))
             Ui.SetIcon(shuffle, shuffleIcon, 18);
@@ -536,7 +593,7 @@ public sealed partial class PlayerWindow : Window
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
     public new void Close()
     {
-        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering();
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering(); ReleaseStudio(); if (Full) ReleaseVideo();
         CancelWindowVisibilityBatch();
         int own = ++windowVisibilityGeneration;
         var visual = ElementCompositionPreview.GetElementVisual(rootElement);
@@ -578,7 +635,7 @@ public sealed partial class PlayerWindow : Window
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
-        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); }
+        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); model.RefreshCurrentVideoResolution(); videoStageApplied = null; SyncVideoStage(); }
         AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }
@@ -616,15 +673,48 @@ public sealed partial class PlayerWindow : Window
     public void Destroy() { destroying = true; ReleaseResources(); base.Close(); }
     private void ReleaseResources()
     {
-        if (released) return; released = true;
-        StopSweep(); ReleaseMotion();
+        if (released) return; released = true; alertBar.Detach();
+        StopSweep(); ReleaseMotion(); ReleaseStudio(); if (Full) { model.VideoChanged -= SyncVideoStage; DisposeVideo(); }
         AppWindow.Changed -= SavePlacement; AppWindow.Closing -= OnClosing;
+        if (sleepButton?.Flyout is MenuFlyout sleepMenu)
+        {
+            sleepMenu.Opening -= RefreshSleepMenu;
+            sleepMenu.Items.Clear();
+            sleepButton.Flyout = null;
+        }
         surface?.Dispose(); surface = null; model.ArtworkChanged -= ArtworkChanged; model.LyricsChanged -= BuildLyrics; model.PropertyChanged -= PositionChanged; model.ContentChanged -= UpdatePlayback;
         if (Content is DependencyObject root) Ui.ReleaseTree(root); Content = null;
     }
+    private bool? videoStageApplied;
+    /// <summary>
+    /// In video mode the stage replaces the Big Picture layouts: the Direct3D background, Scenes, motion art and the
+    /// layout's own chrome stop, and they come back with the chosen layout when the mode returns to «Canción».
+    /// </summary>
+    private void SyncVideoStage()
+    {
+        if (!Full || released) return;
+        bool on = VideoStageOn || videoCheckActive;
+        FocusState? pendingVideoFocus = null;
+        if (videoStageApplied != on) {
+            if (on) pendingVideoFocus = GetSongModeFocusState();
+            videoStageApplied = on;
+            var shown = on ? Visibility.Collapsed : Visibility.Visible;
+            layer.Visibility = shown;
+            if (picturePresentation != null) picturePresentation.Visibility = shown;
+            if (pictureOverlay != null) pictureOverlay.Visibility = shown;
+            if (on) { StopBigPicture(); StopScenesRendering(); ReleaseStudio(); RefreshMotion(); surface?.Suspend(); }
+            else if (!hidden) { surface?.Resume(); ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); RefreshMotion(); }
+        }
+        UpdateSongModeSwitch();
+        // VideoChanged also fires on every seek (LoadCurrentAsync -> OnCurrentEntryChanged). In song mode with the
+        // stage already collapsed, the off branch of UpdateVideoStage only repeats its teardown on the UI thread.
+        if (!on && videoStage?.Visibility == Visibility.Collapsed) return;
+        UpdateVideoStage();
+        RestoreFocusToVideoStage(pendingVideoFocus);
+    }
     private void ArtworkChanged() { if (hidden) { artworkStale = true; return; } if (!HoldingBigPicture) Ui.Cover(artwork, model.Cover); }
 
-    private double LineSize => layout == Immersive.Split ? Math.Clamp((Content as FrameworkElement)?.ActualWidth * .026 ?? 34, 28, 42) : 24;
+    private double LineSize => layout == Immersive.Split ? Math.Clamp(layoutWidth * .026, 28, 42) : 24;
 
     private void ClearLyricsPanel()
     {
@@ -635,6 +725,9 @@ public sealed partial class PlayerWindow : Window
             Ui.ReleaseTree(activeWords.Panel);
         }
         activeWordButton = null; activeWordFallback = null;
+        // A row's emphasis transition still running when it is removed would restart on its completion and crash
+        // WinUI (dcompi null dereference): drop the transitions before releasing the rows.
+        foreach (var row in lyricsPanel.Children.OfType<Button>()) if (row.Content is UIElement content) content.OpacityTransition = null;
         foreach (var child in lyricsPanel.Children) Ui.ReleaseTree(child);
         lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
     }
@@ -666,7 +759,7 @@ public sealed partial class PlayerWindow : Window
     private void BuildLyrics()
     {
         if (hidden) { lyricsStale = true; return; }
-        if (HoldingBigPicture || UpdateLyricsPane()) return;
+        if (HoldingLyrics || UpdateLyricsPane()) return;
         if (Full && layout == Immersive.Cover) return;
         if (Full) {
             lyricsNeedSnap = true;
@@ -690,11 +783,12 @@ public sealed partial class PlayerWindow : Window
                 var line = lyrics.Lines[i];
                 string label = line.Text.Length > 0 ? line.Text : "···";
                 var button = LyricLineButton(label, async () => {
+                    if (!following) {
+                        following = true;
+                        UpdateLyricsFollowing();
+                    }
                     await model.SeekAsync(line.Time);
-                    if (!ReferenceEquals(model.Lyrics, lyrics) || following) return;
-                    following = true;
-                    UpdateLyricsFollowing();
-                    FollowFullscreenLyrics();
+                    if (ReferenceEquals(model.Lyrics, lyrics) && following) FollowFullscreenLyrics();
                 });
                 var text = Ui.Text(label, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
                 button.Content = new LyricSlot(text, Lit, enhanced: true); button.Tag = i;
@@ -707,10 +801,28 @@ public sealed partial class PlayerWindow : Window
         if (lyricsNeedSnap) FollowFullscreenLyrics(snap: true);
     }
 
+    private void RefreshSleepMenu(object? sender, object args)
+    {
+        if (sender is MenuFlyout menu) SleepTimerMenu.Populate(menu.Items, model);
+    }
+
+    private void UpdateSleepTimer()
+    {
+        if (sleepButton == null || sleepRemaining == null) return;
+        bool active = model.SleepTimer is not SleepTimerState.Off;
+        sleepRemaining.Text = model.SleepTimerRemainingText;
+        sleepRemaining.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        string label = SleepTimerMenu.Label(model);
+        AutomationProperties.SetName(sleepButton, label);
+        ToolTipService.SetToolTip(sleepButton, label);
+        Ui.SetActive(sleepButton, active, Fixed);
+    }
+
     private void PositionChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
-        if (HoldingBigPicture) { StopSweep(); return; }
+        if (args.PropertyName == nameof(model.SleepTimerRemainingText)) UpdateSleepTimer();
+        if (args.PropertyName is nameof(model.Playing) or nameof(model.Buffering) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
+        if (HoldingLyrics) { StopSweep(); return; }
         if (hidden) return;
         if (args.PropertyName != nameof(model.Position) || model.Lyrics is not { Status: "synced" } lyrics || !LyricsOn) return;
         double? time = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position);
@@ -769,9 +881,7 @@ public sealed partial class PlayerWindow : Window
             double opacity = distance == 0 ? 1 : !following ? .72 : distance < 0 ? .08 : UpcomingLyricsOpacity[Math.Min(distance, UpcomingLyricsOpacity.Length - 1)];
             if (content.Opacity != opacity)
             {
-                if (animate) content.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
-                else content.OpacityTransition = null;
-                content.Opacity = opacity;
+                Ui.SetOpacity(content, opacity, animate ? 220 : 0);
             }
             if (button.Content is LyricSlot slot)
             {
@@ -839,5 +949,5 @@ public sealed partial class PlayerWindow : Window
         if (!want && activeWords != null) PaintWords(model.Position);
     }
     private void StopSweep() { if (!sweeping) return; sweeping = false; CompositionTarget.Rendering -= OnRendering; }
-    private void OnRendering(object? sender, object args) => PaintWords(model.Engine.Position);
+    private void OnRendering(object? sender, object args) => PaintWords(model.LivePosition);
 }

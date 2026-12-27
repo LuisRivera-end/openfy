@@ -7,13 +7,16 @@ import { collectionProgress, downloadTarget } from '../../shared/utils/offline'
 import type { Asset, DownloadRecord, Track, PlaybackEntry, OfflineCollection, OfflineAlbumPresentation, AudioDownloadJob } from '../../shared/types/music'
 import { getCachedPresentation } from '../composables/useAlbumPresentation'
 
+/** A download that failed for a known reason: its message is already meant for the user and trying again right away would not help. */
+class DownloadFailure extends Error {}
+
 export const useDownloadsStore = defineStore('downloads', () => {
+  const { t } = useI18n()
   const records = ref<Record<string, DownloadRecord>>({})
   const usage = ref(0)
   const quota = ref(0)
   const persistent = ref(false)
   const available = ref(false)
-  const storageError = ref('')
   const controllers = new Map<string, AbortController>()
   const pending: NonNullable<ReturnType<typeof downloadTarget>>[] = []
   const collections = ref<Record<string, OfflineCollection>>({})
@@ -22,10 +25,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
   const serverJobs = ref<AudioDownloadJob[]>([])
   const library = useLibraryStore()
   let reconciling = false, reconcileAgain = false
-  let working = false
+  const clearing = ref(false)
+  let generation = new AbortController()
+  let draining: Promise<void> | undefined
   const readyIds = computed(() => new Set(Object.values(records.value).filter(record => record.state === 'ready').map(record => record.trackId)))
 
   async function save(record: DownloadRecord) {
+    if (clearing.value) return
     const value = { ...records.value[record.trackId], ...record }
     records.value[record.trackId] = value
     await localDatabase().downloads.put(JSON.parse(JSON.stringify(value)))
@@ -55,12 +61,12 @@ export const useDownloadsStore = defineStore('downloads', () => {
       await updateStorage()
       navigator.serviceWorker?.addEventListener('controllerchange', () => { void updateStorage() })
       void reconcile()
-    } catch { storageError.value = 'No se puede acceder al almacenamiento local. Comprueba que no estés en navegación privada.' }
+    } catch (failure) { useAlertsStore().fail(failure, 'storage') }
   }
 
   async function storeAsset(track: { id: string; artwork: string | null }, asset: Asset, signal: AbortSignal) {
     const response = await fetch(assetUrl(asset.id), { signal, cache: 'no-store' })
-    if (response.status !== 200 || !response.body) throw new Error('El PC no devolvió un archivo completo. Reintenta la descarga.')
+    if (response.status !== 200 || !response.body) throw new DownloadFailure('El PC no devolvió un archivo completo. Reintenta la descarga.')
     const cache = await caches.open(AUDIO_CACHE)
     const reader = response.body.getReader()
     const hash = sha256.create()
@@ -73,12 +79,12 @@ export const useDownloadsStore = defineStore('downloads', () => {
           const { done, value } = await reader.read()
           if (done) {
             const digest = Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('')
-            if (bytes !== asset.bytes || digest !== asset.hash) throw new Error('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
+            if (bytes !== asset.bytes || digest !== asset.hash) throw new DownloadFailure('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
             controller.close()
             return
           }
           bytes += value.byteLength
-          if (bytes > asset.bytes) throw new Error('El tamaño del archivo no coincide.')
+          if (bytes > asset.bytes) throw new DownloadFailure('La descarga quedó incompleta o no pasó la verificación. Reinténtala.')
           hash.update(value)
           controller.enqueue(value)
           if (Date.now() - lastSaved > 350) {
@@ -101,8 +107,6 @@ export const useDownloadsStore = defineStore('downloads', () => {
   }
 
   async function drain() {
-    if (working) return
-    working = true
     try {
       while (pending.length) {
         const track = pending.shift()!
@@ -112,13 +116,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
         controllers.set(track.id, controller)
         try {
           await updateStorage()
-          if (quota.value && quota.value - usage.value < asset.bytes * 1.1) throw new Error('No hay espacio suficiente. Elimina alguna descarga e inténtalo de nuevo.')
+          controller.signal.throwIfAborted()
+          if (quota.value && quota.value - usage.value < asset.bytes * 1.1) throw new DownloadFailure(t('alerts.reasons.noSpace'))
           await save({ trackId: track.id, assetId: asset.id, state: 'downloading', bytes: 0, total: asset.bytes, error: null, updatedAt: Date.now() })
           for (let attempt = 0; ; attempt++) {
             try { await storeAsset(track, asset, controller.signal); break }
             catch (error) {
-              if (controller.signal.aborted || attempt === 2 || (error as Error)?.name === 'QuotaExceededError'
-                || /incompleta|verificación|tamaño|completo/i.test((error as Error)?.message || '')) throw error
+              if (controller.signal.aborted || attempt === 2 || (error as Error)?.name === 'QuotaExceededError' || error instanceof DownloadFailure) throw error
               await new Promise<void>((resolve, reject) => {
                 const aborted = () => { clearTimeout(timer); reject(controller.signal.reason) }
                 const timer = setTimeout(() => { controller.signal.removeEventListener('abort', aborted); resolve() }, attempt === 0 ? 2000 : 10000)
@@ -135,13 +139,11 @@ export const useDownloadsStore = defineStore('downloads', () => {
             await (await caches.open(AUDIO_CACHE)).delete(assetUrl(asset.id)).catch(() => {})
           }
           const message = controller.signal.aborted ? 'Descarga cancelada. Puedes reintentarla.'
-            : error instanceof DOMException && error.name === 'QuotaExceededError' ? 'No hay espacio suficiente. Libera espacio y reintenta.'
-              : error instanceof Error ? error.message : 'No se pudo guardar la descarga.'
+            : error instanceof DownloadFailure ? error.message : useAlertsStore().explain(error, 'download')
           await save({ trackId: track.id, assetId: asset.id, state: 'error', bytes: 0, total: asset.bytes, error: message, updatedAt: Date.now() })
         } finally { controllers.delete(track.id); await updateStorage() }
       }
-    } catch { storageError.value = 'No se pudo escribir en el almacenamiento del dispositivo.' }
-    finally { working = false }
+    } catch (failure) { useAlertsStore().fail(failure, 'storage') }
   }
 
   async function download(tracks: Track[]) {
@@ -149,14 +151,17 @@ export const useDownloadsStore = defineStore('downloads', () => {
   }
 
   async function downloadEntries(entries: PlaybackEntry[], intent: 'manual' | 'automatic' = 'manual') {
-    storageError.value = ''
+    if (clearing.value) return
+    const { signal } = generation
     await updateStorage()
-    if (!available.value) { storageError.value = 'Abre la versión instalada de Openfy y espera a que esté preparada para funcionar sin conexión.'; return }
+    if (!available.value) { useAlertsStore().notify('warning', t('alerts.offlineNotReady')); return }
     await navigator.storage?.persist?.().catch(() => false)
     for (const entry of entries) {
+      if (signal.aborted) return
       const key = playbackKey(entry)
       if (intent === 'automatic' && (exclusions.has(key) || records.value[key]?.state === 'error')) continue
       if (intent === 'manual') { exclusions.delete(key); manualRequests.add(key); await localDatabase().downloadExclusions.delete(key) }
+      if (signal.aborted) return
       if (['ready', 'queued', 'downloading'].includes(records.value[key]?.state || '')) continue
       await save({ trackId: key, assetId: '', entry, manual: intent === 'manual', state: 'preparing', bytes: 0, total: 0, error: null, updatedAt: Date.now() })
     }
@@ -172,6 +177,8 @@ export const useDownloadsStore = defineStore('downloads', () => {
     await localDatabase().offlineCollections.put(JSON.parse(JSON.stringify(collection)))
   }
   async function toggleCollection(kind: OfflineCollection['kind'], id: string, source?: Pick<OfflineCollection, 'title' | 'artwork' | 'entries'>) {
+    if (clearing.value) return
+    const { signal } = generation
     const key = `${kind}:${id}`, previous = collections.value[key]
     if (previous?.enabled) { await saveCollection({ ...previous, enabled: false, updatedAt: Date.now() }); return }
     const playlist = kind === 'playlist' ? library.playlists.find(list => list.id === id) : undefined
@@ -181,7 +188,7 @@ export const useDownloadsStore = defineStore('downloads', () => {
     await saveCollection({ key, kind, id, title: source?.title || playlist?.name || previous?.title || 'Colección',
       artwork: source?.artwork || previous?.artwork || null, entries, revision: playlist?.revision || null, enabled: true, updatedAt: Date.now(),
       presentation })
-    await downloadEntries(entries)
+    if (!signal.aborted) await downloadEntries(entries)
   }
   async function savePresentation(key: string, presentation: OfflineAlbumPresentation) {
     const existing = collections.value[key]
@@ -192,10 +199,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
   function progress(key: string) { return collectionProgress(collections.value[key], readyIds.value) }
 
   async function reconcile() {
+    if (clearing.value) return
     if (reconciling) { reconcileAgain = true; return }
+    const { signal } = generation
     reconciling = true
     try {
       for (const target of Object.values(collections.value).filter(target => target.enabled)) {
+        if (signal.aborted) return
         if (target.kind === 'playlist') {
           const playlist = library.playlists.find(list => list.id === target.id)
           if (!playlist) {
@@ -206,12 +216,13 @@ export const useDownloadsStore = defineStore('downloads', () => {
           }
         }
         for (const entry of collections.value[target.key]!.entries) {
+          if (signal.aborted) return
           const key = playbackKey(entry)
           if (exclusions.has(key) || records.value[key]) continue
           await save({ trackId: key, entry, assetId: '', state: 'preparing', bytes: 0, total: 0, error: null, updatedAt: Date.now() })
         }
       }
-      if (!library.connected || !navigator.onLine || !available.value) return
+      if (signal.aborted || !library.connected || !navigator.onLine || !available.value) return
       const waiting = Object.values(records.value).filter(record => record.state === 'preparing' && !exclusions.has(record.trackId))
       const missing = waiting.flatMap(record => {
         const entry = entryFor(record.trackId)
@@ -221,7 +232,8 @@ export const useDownloadsStore = defineStore('downloads', () => {
         const songs = missing.filter(song => manualRequests.has(`youtube:${song.videoId}`) === (requestIntent === 'manual'))
         for (let offset = 0; offset < songs.length; offset += 100) {
           const batch = songs.slice(offset, offset + 100)
-          const jobs = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { method: 'POST', body: { songs: batch, intent: requestIntent }, retry: 0 })
+          const jobs = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { method: 'POST', body: { songs: batch, intent: requestIntent }, retry: 0, signal })
+          if (signal.aborted) return
           if (requestIntent === 'manual') for (const song of batch) {
             const key = `youtube:${song.videoId}`, record = records.value[key]
             manualRequests.delete(key)
@@ -234,15 +246,16 @@ export const useDownloadsStore = defineStore('downloads', () => {
           }
         }
       }
-      if (missing.length) serverJobs.value = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { retry: 0 })
+      if (missing.length) serverJobs.value = await $fetch<AudioDownloadJob[]>('/api/music/downloads', { retry: 0, signal })
       for (const record of waiting) {
+        if (signal.aborted) return
         if (records.value[record.trackId]?.state !== 'preparing') continue
         const entry = entryFor(record.trackId), target = entry && downloadTarget(entry, snapshot())
         if (!target || exclusions.has(record.trackId)) continue
         await save({ ...record, entry, artwork: target.artwork, assetId: target.asset.id, total: target.asset.bytes, state: 'queued' })
-        pending.push(target)
+        if (!signal.aborted) pending.push(target)
       }
-      void drain()
+      if (!signal.aborted) draining ??= drain().finally(() => { draining = undefined })
     } catch { /* Pending intents survive a disconnected PC and retry after the next library refresh. */ }
     finally {
       reconciling = false
@@ -283,6 +296,32 @@ export const useDownloadsStore = defineStore('downloads', () => {
     delete records.value[trackId]
     await updateStorage()
   }
-  return { records, readyIds, usage, quota, persistent, available, storageError, collections, serverJobs, initialize, download, downloadEntries,
+  async function removeAll() {
+    if (clearing.value) return
+    clearing.value = true
+    try {
+      generation.abort()
+      pending.length = 0
+      for (const controller of controllers.values()) controller.abort()
+      // A cache put may already be committing. Let it settle before dropping the audio cache.
+      await draining
+      await caches.delete(AUDIO_CACHE)
+      const db = localDatabase()
+      const updatedAt = Date.now()
+      await db.transaction('rw', db.downloads, db.offlineCollections, async () => {
+        await db.downloads.clear()
+        await db.offlineCollections.filter(target => target.enabled).modify({ enabled: false, updatedAt })
+      })
+      for (const target of Object.values(collections.value)) target.enabled = false
+      records.value = {}
+      manualRequests.clear()
+      serverJobs.value = []
+      await updateStorage()
+    } finally {
+      generation = new AbortController()
+      clearing.value = false
+    }
+  }
+  return { records, readyIds, usage, quota, persistent, available, collections, serverJobs, initialize, download, downloadEntries, clearing, removeAll,
     reconcile, toggleCollection, savePresentation, progress, preparationLabel, retry, invalidate, cancel, remove, updateStorage }
 })

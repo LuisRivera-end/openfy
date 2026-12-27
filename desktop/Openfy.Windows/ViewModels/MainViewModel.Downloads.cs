@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.ViewModels;
 
@@ -16,10 +17,18 @@ public sealed partial class MainViewModel
     public OfflineCollection? CurrentOfflineCollection => OfflineCollections.FirstOrDefault(target => target.Key == CurrentOfflineKey);
     public string CollectionDownloadLabel => CurrentOfflineCollection is { Enabled: true } target
         ? $"Mantener descargado · {target.Entries.Count(IsDownloaded)}/{target.Entries.Count}" : "Descargar en este PC";
-    private async Task RefreshDownloadsAsync(CancellationToken cancellation = default)
+    private async Task RefreshSnapshotsAsync(CancellationToken cancellation)
     {
         int generation = downloadProgressGeneration;
-        var jobs = await Api.GetAsync<List<AudioDownloadJob>>("api/music/downloads", cancellation);
+        var library = Api.GetAsync<Library>("api/library", cancellation);
+        var downloads = Api.GetAsync<List<AudioDownloadJob>>("api/music/downloads", cancellation);
+        var collections = Api.GetAsync<List<OfflineCollection>>("api/offline/collections", cancellation);
+        await Task.WhenAll(library, downloads, collections);
+        cancellation.ThrowIfCancellationRequested();
+        Library = await library;
+        tracksById = Library.Tracks.ToDictionary(track => track.Id);
+        savedById = Library.SavedSongs.ToDictionary(saved => saved.Song.VideoId);
+        var jobs = await downloads;
         // A pipe notification can overtake the HTTP snapshot. Keep newer progress,
         // including a just-created job that was absent when the request began.
         if (generation != downloadProgressGeneration) {
@@ -29,8 +38,8 @@ public sealed partial class MainViewModel
                     && (!merged.TryGetValue(current.Id, out var snapshot) || current.UpdatedAt >= snapshot.UpdatedAt)) merged[current.Id] = current;
             jobs = merged.Values.ToList();
         }
-        CollectionUpdates.Replace(Downloads, jobs.OrderByDescending(job => job.CreatedAt), job => job.Id, SameDownload);
-        OfflineCollections = await Api.GetAsync<List<OfflineCollection>>("api/offline/collections", cancellation);
+        CollectionUpdates.Replace(Downloads, jobs.Where(job => job.State != "removed").OrderByDescending(job => job.CreatedAt), job => job.Id, SameDownload);
+        OfflineCollections = await collections;
     }
     private void OnDownloadProgress(JsonElement payload)
     {
@@ -38,7 +47,8 @@ public sealed partial class MainViewModel
         downloadProgressVersions[job.Id] = ++downloadProgressGeneration;
         int index = -1;
         for (int i = 0; i < Downloads.Count; i++) if (Downloads[i].Id == job.Id) { index = i; break; }
-        if (index < 0) Downloads.Add(job); else Downloads[index] = job;
+        if (job.State == "removed") { if (index >= 0) Downloads.RemoveAt(index); }
+        else if (index < 0) Downloads.Add(job); else Downloads[index] = job;
         Status = DownloadLabel(job);
     }
     private static bool SameDownload(AudioDownloadJob a, AudioDownloadJob b) => a.Id == b.Id && a.VideoId == b.VideoId && a.State == b.State
@@ -82,5 +92,12 @@ public sealed partial class MainViewModel
     {
         await Api.SendAsync<JsonElement>($"api/music/youtube/{videoId}/local-audio", HttpMethod.Delete);
         await RefreshAsync();
+    }
+    public async Task RemoveAllDownloadsAsync()
+    {
+        JsonElement result;
+        try { result = await Host.CallAsync<JsonElement>("removeAllDownloads"); }
+        finally { await RefreshAsync(); }
+        if (result.GetProperty("failed").GetInt32() > 0) ShowAlert(AlertSeverity.Warning, I18n.T("downloads.removeAllLocked"));
     }
 }

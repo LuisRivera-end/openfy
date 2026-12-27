@@ -46,11 +46,17 @@ internal class SpotifyImportStore(context: Context) {
 
     fun setComplete(plan: SpotifyImportPlan) = save(completionFile(plan), true)
 
+    /** Consecutive failed searches of the plan; a successful search or resume() resets it. */
+    fun failures(plan: SpotifyImportPlan): Int = load<Int>(failuresFile(plan)) ?: 0
+
+    fun setFailures(plan: SpotifyImportPlan, count: Int) = save(failuresFile(plan), count)
+
     fun discard(plan: SpotifyImportPlan) {
         directory(plan).deleteRecursively()
     }
 
     private fun trackFile(plan: SpotifyImportPlan, index: Int) = File(directory(plan), "$index.json")
+    private fun failuresFile(plan: SpotifyImportPlan) = File(directory(plan), "failures.json")
     private fun completionFile(plan: SpotifyImportPlan) = File(directory(plan), "complete.json")
     private fun directory(plan: SpotifyImportPlan) = File(root, java.util.UUID.fromString(plan.id).toString())
 

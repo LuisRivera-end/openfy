@@ -4,4 +4,5 @@ namespace Openfy.Windows;
 internal static class App
 {
     public const bool CheckRun = true;
+    internal static bool VideoBenchmark => false;
 }

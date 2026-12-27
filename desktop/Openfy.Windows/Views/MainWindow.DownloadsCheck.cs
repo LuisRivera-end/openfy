@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
@@ -22,6 +23,9 @@ public sealed partial class MainWindow
         await Task.Delay(250); root.UpdateLayout();
         var openingMs = opening.Elapsed.TotalMilliseconds;
         var rows = downloadRows ?? throw new IOException("No se creó la lista de descargas.");
+        var removeAll = Ui.Find<Button>(catalog.Children[0]);
+        if (removeAll?.Visibility != Visibility.Visible || !Equals(removeAll.Content, I18n.T("downloads.removeAll")))
+            throw new IOException("Falta la acción para eliminar todas las descargas.");
         int Realized() => Enumerable.Range(0, rows.Items.Count).Count(i => rows.ContainerFromIndex(i) != null);
         var initialRealized = Realized();
         if (initialRealized is <= 0 or >= 100) throw new IOException($"La lista no virtualiza las 500 canciones: {initialRealized} contenedores.");
@@ -46,6 +50,8 @@ public sealed partial class MainWindow
         model.ShowLocal("downloads"); root.UpdateLayout();
         bool retained = ReferenceEquals(rows, downloadRows) && Math.Abs((scroll?.VerticalOffset ?? 0) - offset) < 1;
         if (!retained) throw new IOException("Actualizar la biblioteca recrea la lista o pierde su desplazamiento.");
+        model.Downloads.Clear();
+        if (removeAll.Visibility != Visibility.Collapsed) throw new IOException("La acción de eliminar sigue visible sin descargas.");
         return new { passed = true, songs = 500, openingMs, initialRealized, endRealized, progressVisible, lastVisible, offscreenUpdatesMs, offscreenRowsBuilt, retained };
     }
     private static IEnumerable<string> DownloadText(DependencyObject parent)

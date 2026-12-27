@@ -174,7 +174,7 @@ internal fun HomeSuggestionsLoading() {
     ) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         val loadingText = if (OpenfyTheme.isClassic && OpenfyTheme.isDark) secondaryTextColor else OpenfyTheme.colors.textMuted
-        Text("Buscando sugerencias…", color = loadingText, style = MaterialTheme.typography.bodyMedium)
+        Text(uiText("common.searching"), color = loadingText, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -197,9 +197,9 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                     role = Role.Button,
                     onClick = play,
                     onLongClick = { MotionHaptics.longPress(view, motion); more() },
-                    onLongClickLabel = "Opciones de canción"
+                    onLongClickLabel = uiText("player.songOptions")
                 )
-                .semantics { if (current) stateDescription = "Canción actual" },
+                .semantics { if (current) stateDescription = uiText("player.nowPlaying") },
         ) {
             Box(Modifier.size(featureWidth)) {
                 Cover(
@@ -296,9 +296,9 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 role = Role.Button,
                 onClick = play,
                 onLongClick = { MotionHaptics.longPress(view, motion); more() },
-                onLongClickLabel = "Opciones de canción"
+                onLongClickLabel = uiText("player.songOptions")
             )
-            .semantics { if (current) stateDescription = "Canción actual" },
+            .semantics { if (current) stateDescription = uiText("player.nowPlaying") },
     ) {
         if (clay) {
             val insetArtSize = featureWidth - 20.dp
@@ -374,13 +374,13 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
 @Composable
 internal fun HomeContextCard(context: RecentContext, open: () -> Unit) {
     val subtitle = when (context.kind) {
-        "playlist" -> "Playlist"
-        "album" -> "Álbum"
-        "artist" -> "Artista"
-        "favorites" -> "Tus favoritas"
+        "playlist" -> uiText("common.playlist")
+        "album" -> uiText("common.album")
+        "artist" -> uiText("common.artist")
+        "favorites" -> uiText("nav.favorites")
         else -> context.subtitle
     }
-    HomeCollectionCard(context.title, subtitle, context.artwork,
+    HomeCollectionCard(contextTitle(context.kind, context.title), subtitle, context.artwork,
         favorite = context.kind == "favorites", artist = context.kind == "artist", open = open)
 }
 
@@ -413,14 +413,14 @@ internal fun HomeCollectionCard(
             role = Role.Button,
             onClick = open,
             onLongClick = { MotionHaptics.longPress(view, motion); more() },
-            onLongClickLabel = "Opciones de canción"
+            onLongClickLabel = uiText("player.songOptions")
         )
     } else if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
         else Modifier.combinedClickable(
             role = Role.Button,
             onClick = open,
             onLongClick = { MotionHaptics.longPress(view, motion); more() },
-            onLongClickLabel = "Opciones de canción"
+            onLongClickLabel = uiText("player.songOptions")
         )
     if (minimal) {
         val locale = LocalStrings.current.locale

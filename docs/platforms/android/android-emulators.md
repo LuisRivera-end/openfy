@@ -125,7 +125,7 @@ Tiempos medidos: unos 12 s con snapshot y algo más en frío o con dos emuladore
 - Instrumentadas: `.\scripts\test-android.ps1 -Serial emulator-5554` (ya define `ANDROID_HOME` y `JAVA_HOME`). Repítelo por cada API que haya que validar (29 y 37).
 - Instalar a mano: `& $adb -s $serial install -r android\app\build\outputs\apk\debug\app-debug.apk` (paquete `app.openfy.android.debug`).
 - Abrir la app: `& $adb -s $serial shell monkey -p app.openfy.android.debug -c android.intent.category.LAUNCHER 1`.
-- Servidor de sincronización de pruebas: `scripts/android-sync-host.ts` escucha en loopback; enlázalo con `& $adb -s $serial reverse tcp:<puerto> tcp:<puerto>`. Solo debug admite HTTP a `127.0.0.1`. Nunca apuntes un emulador a la biblioteca personal: usa una biblioteca aislada (`OPENFY_DATA_DIR` temporal), como el resto de pruebas.
+- Servidor de sincronización de pruebas: `scripts/android-sync-host.ts` es HTTPS con su propia identidad autofirmada (biblioteca aislada en `output/android-sync/state`) y escucha en el puerto 4438. Al arrancar imprime `ANDROID_SYNC_HOST_READY port=… serviceId=… pin=… secret=…`. Las rutas `/test/*` exigen la cabecera `X-Openfy-Test-Secret` (el secreto también está en `output/android-sync/secret.txt`). Arráncalo con `npx vite-node scripts/android-sync-host.ts` usando el Node privado. Enlázalo con `& $adb -s $serial reverse tcp:4438 tcp:4438` y ejecuta `.\scripts\test-android.ps1 -Serial $serial -SyncHost 127.0.0.1:4438 -SyncSecret <secreto>` (o `am instrument -e class app.openfy.android.SyncSmokeTest -e syncHost 127.0.0.1:4438 -e syncSecret <secreto>`). Nunca apuntes un emulador a la biblioteca personal: usa una biblioteca aislada (`OPENFY_DATA_DIR` temporal), como el resto de pruebas.
 - Logs: `& $adb -s $serial logcat -d -v time *:W` (con `-d` vuelca y termina; sin él, el comando no acaba).
 - Siempre pasa `-s <serial>` si hay más de un dispositivo; sin él adb falla con «more than one device/emulator».
 
@@ -134,12 +134,14 @@ Tiempos medidos: unos 12 s con snapshot y algo más en frío o con dos emuladore
 En **Windows PowerShell 5.1 no redirijas binarios** (`adb exec-out screencap -p > a.png` produce un PNG corrupto, re-codificado como texto). Usa:
 
 ```powershell
-& $adb -s $serial shell screencap -p /sdcard/openfy-shot.png
-& $adb -s $serial pull /sdcard/openfy-shot.png output\android-shots\shot.png
-& $adb -s $serial shell rm /sdcard/openfy-shot.png
+& $adb -s $serial shell screencap -p /data/local/tmp/openfy-shot.png
+& $adb -s $serial pull /data/local/tmp/openfy-shot.png output\android-shots\shot.png
+& $adb -s $serial shell rm /data/local/tmp/openfy-shot.png
 ```
 
 En Git Bash la redirección sí es segura: `adb -s emulator-5558 exec-out screencap -p > shot.png`.
+
+**Nunca guardes capturas en `/sdcard` (ni en `Pictures`):** MediaStore las indexa como fotos recientes y contaminan cualquier selector de fotos del sistema (p. ej. al probar la imagen de reposo del fondo animado en Ajustes → Fondo animado): la propia captura del selector aparece primera y desplaza las miniaturas entre que la miras y tocas, así que acabas importando tu captura en lugar de la foto buscada. `/data/local/tmp/` no se indexa y `adb pull` lee de ahí sin problema. Los volcados `uiautomator dump` a `/sdcard/*.xml` no contaminan (no son imágenes). Antes de tocar una miniatura de un selector, confirma su aspecto en la captura más reciente y, si algo pudo indexarse entretanto, vuelve a capturar.
 
 Luego revisa la imagen con la visión del propio agente. Una validación visual sin captura no cuenta como hecha.
 

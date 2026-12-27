@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -109,6 +111,7 @@ internal fun TransitionsHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
         transitionsHubSummary(effects, strings)
     }
     SettingsCategoryRow(
+        icon = Icons.Rounded.GraphicEq,
         title = strings.t("settings.hub.transitionsTitle"),
         subtitle = strings.t("settings.hub.transitionsDesc"),
         summary = summary,
@@ -134,6 +137,7 @@ internal fun TransitionsSettingsPage(
     val mode = sanitizeTransitionMode(effects.transitionMode)
     val transitionsActive = mode != TransitionMode.Off
     val smartDuration = effects.smartDuration
+    val analyzeOnCellular by vm.mixAnalyzeOnCellular.collectAsStateWithLifecycle()
     val crossfadeSeconds = sanitizeCrossfadeSeconds(effects.crossfadeSeconds)
 
     SettingsLazyPage(title = strings.t("settings.hub.transitionsTitle"), onBack = onBack) {
@@ -197,6 +201,19 @@ internal fun TransitionsSettingsPage(
                     smartDuration = smartDuration,
                     animateUi = animateUi,
                     onSecondsChange = vm::setCrossfadeSeconds,
+                )
+            }
+        }
+
+        item(key = "transitions:cellular") {
+            SettingsSectionCard(colors) {
+                TransitionSmartDurationSwitch(
+                    title = strings.t("settings.equalizer.transitions.analyzeCellular"),
+                    subtitle = strings.t("settings.equalizer.transitions.analyzeCellularDesc"),
+                    checked = analyzeOnCellular,
+                    enabled = mode == TransitionMode.Automix || (transitionsActive && smartDuration),
+                    animateUi = animateUi,
+                    onCheckedChange = vm::setMixAnalyzeOnCellular,
                 )
             }
         }

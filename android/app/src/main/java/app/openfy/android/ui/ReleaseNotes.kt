@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import app.openfy.android.BuildConfig
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -11,9 +12,11 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal val ReleaseNotesLastSeenPref = stringPreferencesKey("releaseNotesLastSeen")
+internal fun OpenfyStrings.releaseLabel(version: String = BuildConfig.VERSION_NAME): String =
+    if (version == BuildConfig.VERSION_NAME && BuildConfig.OPENFY_STAGE == "pre-release")
+        t("releaseNotes.preReleaseVersion", "version" to version) else version
 
-internal const val ColorfulIntroId = "colorful"
+internal val ReleaseNotesLastSeenPref = stringPreferencesKey("releaseNotesLastSeen")
 
 @Serializable
 internal data class ReleaseNoteItem(
@@ -23,7 +26,7 @@ internal data class ReleaseNoteItem(
 
 /**
  * Release notes entry from `shared/release-notes.json`.
- * [intro]: an optional animated presentation shown once before the list (e.g. `"colorful"` in 0.9.0).
+ * [intro]: an optional animated presentation shown once before the list.
  */
 @Serializable
 internal data class ReleaseNote(

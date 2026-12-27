@@ -99,7 +99,7 @@ class LyricsPhase2UiTest {
             }
             compose.waitUntil(10_000) {
                 !vm.player.value.playing &&
-                    compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty() &&
                     vm.lyrics.value?.id == song.id
             }
 
@@ -119,8 +119,8 @@ class LyricsPhase2UiTest {
                 plainText = "No se pudieron consultar las letras. Reintenta cuando tengas conexión."
             )
 
-            compose.onNodeWithContentDescription("Abrir reproductor").performClick()
-            compose.onNodeWithText("Letras").performClick()
+            compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
+            compose.onNodeWithContentDescription("Mostrar letras").performClick()
             compose.waitUntil(5_000) { vm.position.value in 1400L..1800L }
 
             compose.runOnUiThread { vm.lyrics.value = errorRow }
@@ -192,10 +192,10 @@ class LyricsPhase2UiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithContentDescription("Abrir reproductor ampliado").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription("Abrir reproductor").performClick()
-            compose.onNodeWithText("Letras").performClick()
+            compose.onNodeWithContentDescription("Abrir reproductor ampliado").performClick()
+            compose.onNodeWithContentDescription("Mostrar letras").performClick()
 
             compose.waitUntil(10_000) {
                 vm.lyrics.value?.status == "error" &&

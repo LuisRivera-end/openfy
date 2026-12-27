@@ -3,7 +3,7 @@ import type { SearchKind } from '../stores/search'
 const props = defineProps<{ kind: SearchKind; end?: boolean }>()
 const search = useSearchStore()
 const bucket = computed(() => search.buckets[props.kind])
-const names = { song: 'canciones', artist: 'artistas', album: 'álbumes' }
+const names: Record<SearchKind, string> = { song: 'canciones', video: 'vídeos', artist: 'artistas', album: 'álbumes' }
 async function retry() { const refresh = bucket.value.expired; await search.load(props.kind, refresh); if (refresh && bucket.value.status === 'success' && search.category === props.kind) window.scrollTo(0, 0) }
 </script>
 

@@ -14,8 +14,14 @@ La miniatura de «Si Estuviésemos Juntos» (`r8OPcBFATtU`) tiene fondo negro, u
 
 - El recorte acepta únicamente pares de franjas simétricas que abarcan el borde completo. Una composición oscura asimétrica conserva el centro original. La caché de imágenes pasa a v3 y las URLs remotas de la web cambian de versión; las fuentes v2 ajenas a miniaturas de video siguen disponibles sin conexión.
 - Se regeneró la portada local afectada desde la miniatura original conservada. La nueva copia mide 720 × 720 y tiene otra identidad de contenido; la imagen anterior se conserva. La transacción verificó que solo cambiaron la portada y su paleta, con respaldo previo de SQLite.
-- Las letras útiles de descargas en formato vigente (`format: 3`) se reutilizan aunque hayan caducado sin hacer peticiones de red; las de un formato anterior (`format < 3`) o faltantes se actualizan y recachean automáticamente cuando hay conexión (`DownloadedLyricsBackfill` y `POST /api/lyrics/backfill`) conservando el contenido previo si hay error o ausencia remota. `localOnly` mantiene el acceso estrictamente local.
+- Las letras útiles de descargas en el formato vigente (`LYRICS_FORMAT`) se reutilizan aunque hayan caducado. Las antiguas o faltantes se actualizan automáticamente cuando hay conexión (`DownloadedLyricsBackfill` y `POST /api/lyrics/backfill`). Si hay un error o el proveedor no tiene la letra, se conserva el contenido previo. `localOnly` mantiene el acceso estrictamente local.
 - Un trabajo independiente completa las descargas antiguas en segundo plano, sin bloquear reproducción ni trabajos de audio. Comienza cinco segundos después del arranque, consulta una canción a la vez y hace una pausa ante errores. Las ausencias recientes respetan su caducidad. Windows actualiza el panel abierto cuando se completa la letra de la canción actual.
+
+## Consumo en segundo plano
+
+Antes, cada minuto se volvían a leer y deserializar todas las letras de las descargas. Ahora la primera revisión se reparte en grupos de hasta 32 canciones. SQLite extrae solo la firma, el estado, la caducidad y el formato de cada letra. La aplicación conserva en una tabla temporal los identificadores pendientes y las fechas de revisión de las ausencias.
+
+Los disparadores temporales de la conexión de la biblioteca vuelven a poner en cola las canciones cuando cambian el audio, sus metadatos o sus letras. Una transacción cancelada también revierte los cambios de la cola. La revisión periódica conserva las esperas ante errores y no vuelve a cargar las letras ya verificadas. Al cerrar la conexión desaparece la cola y el próximo arranque vuelve a comprobar la biblioteca. El esquema persistente de la biblioteca no cambia.
 
 ## Verificación
 

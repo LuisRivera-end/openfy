@@ -16,11 +16,16 @@ public sealed partial class MainWindow
     private string cachedHomeKey = "";
     private readonly Dictionary<string, double> homeOffsets = [];
     private string HomeContentKey() => string.Join('|',
-        model.RecommendationsBusy, model.Recommendations.Error,
+        model.InternetAvailable, model.RecommendationsBusy, model.Recommendations.Error,
         string.Join(';', model.Recommendations.Songs.Select(song => song.VideoId + song.Artwork + song.Title + string.Join(',', song.Artists))),
         string.Join(';', (model.Recommendations.Releases ?? []).Select(release => release.Id + release.Year)),
         string.Join(';', model.Statistics.ByTrack.Where(pair => pair.Value.ListenedMs > 0).Select(pair => pair.Key).Order()),
         string.Join(';', model.RecentListening.Items.Select(card => card.Key + card.Artwork + card.Title + card.Subtitle)),
+        model.HomeRecapPeriod?.Id,
+        // A new listening checkpoint can change the summary timestamp with identical card content.
+        model.HomeRecapPeriod is { } period ? RecapRules.FormatMinutes(period.ListenedMs, I18n.CurrentLocale) : "",
+        string.Join(';', RecapRules.CollectCoverUrls(model.HomeRecapSummary, 4)),
+        model.IsRecapSeen(model.HomeRecapPeriod?.Id),
         HomeLibraryKey());
     // Every library change replaces model.Library, so the per-song part of the key is rebuilt only when the snapshot changes.
     private object? homeLibraryKeySource;
@@ -52,19 +57,38 @@ public sealed partial class MainWindow
             titleCopy = (VisualCheckGreetingHour ?? DateTime.Now.Hour) switch { < 12 => "Buenos días", < 19 => "Buenas tardes", _ => "Buenas noches" };
         var title = Ui.Heading(titleCopy, 34); title.Margin = new(0, 0, 0, 8); title.CharacterSpacing = -25;
         catalog.Children.Add(title);
+        if (!model.InternetAvailable)
+        {
+            var local = HomeLibrarySongs().Where(row => model.IsDownloaded(row.Entry)).OrderByDescending(row => row.AddedAt).ToArray();
+            if (local.Length > 0)
+            {
+                var libraryButton = Ui.Button(I18n.T("nav.library"), () => NavigateLocal("library"));
+                catalog.Children.Add(HomeShelf(I18n.T("downloads.pageSubtitle"),
+                    local.Take(12).Select(song => HomeSongCard(song, local, true)), libraryButton));
+            }
+            else
+            {
+                catalog.Children.Add(Ui.Muted(I18n.T("downloads.emptyTitle"), 14));
+                catalog.Children.Add(Ui.PrimaryButton(I18n.T("home.importMusic"), () => _ = model.RunAsync(ImportAsync)));
+            }
+            return;
+        }
         var suggestions = model.Recommendations.Songs.Where(model.IsDiscoverySong).Take(12).Select(song => model.Describe(new("youtube", Song: song))).ToArray();
         var releases = (model.Recommendations.Releases ?? []).Where(release => release.Year == DateTime.Now.Year).Take(12).ToArray();
         var recent = model.RecentListening.Items;
         var recentSongs = recent.Where(card => card.Kind == "song" && card.Item != null).Select(card => model.Describe(card.Item!.Entry)).ToArray();
         var library = HomeLibrarySongs();
-        bool hasMusic = library.Count > 0 || recent.Length > 0 || model.Library.Playlists.Count > 0 || suggestions.Length > 0;
+        var recapPeriod = model.HomeRecapPeriod;
+        var recapCard = recapPeriod != null ? HomeRecapCard(recapPeriod, model.HomeRecapSummary) : null;
+        bool hasMusic = library.Count > 0 || recent.Length > 0 || model.Library.Playlists.Count > 0 || suggestions.Length > 0 || recapCard != null;
         if (hasMusic || model.RecommendationsBusy)
         {
             var refresh = Ui.Button(model.RecommendationsBusy ? "Buscando…" : "Actualizar", () => _ = model.RunAsync(() => model.LoadRecommendationsAsync(true)));
             AutomationProperties.SetAutomationId(refresh, "home:suggestions-refresh");
             if (Ui.IsClay) ClayVisuals.StyleTertiary(refresh);
             refresh.IsEnabled = !model.RecommendationsBusy; refresh.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); refresh.BorderThickness = new(0); refresh.Padding = new(8, 0, 8, 0); refresh.FontSize = 12;
-            var cards = suggestions.Select(song => HomeSongCard(song, suggestions, true)).ToArray();
+            var songCards = suggestions.Select(song => HomeSongCard(song, suggestions, true));
+            var cards = (recapCard != null ? new[] { recapCard }.Concat(songCards) : songCards).ToArray();
             if (cards.Length > 0) catalog.Children.Add(HomeShelf("Sugerencias para ti", cards, refresh));
             else if (model.RecommendationsBusy)
             {
@@ -242,7 +266,7 @@ public sealed partial class MainWindow
                 shade.GradientStops.Add(new() { Color = tint, Offset = .72 });
             }
             Paint(Tint(null));
-            var artwork = CatalogArtworkView(song.Artwork, width, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10, Ui.IsClay ? ClayVisuals.ArtRadius : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
+            var artwork = CatalogArtworkView(song.Artwork, width, shelf: true, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10, Ui.IsClay ? ClayVisuals.ArtRadius : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
             copy.Padding = new(18, 0, 50, 20); copy.VerticalAlignment = VerticalAlignment.Bottom;
             layers.Children.Add(new Border { Height = 190, Background = shade, VerticalAlignment = VerticalAlignment.Bottom, Child = copy, Tag = "home-artwork" });
             layers.Children.Add(playBadge);
@@ -250,7 +274,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            var artwork = CatalogArtworkView(song.Artwork, width); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8);
+            var artwork = CatalogArtworkView(song.Artwork, width, shelf: true); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8);
             var artworkHost = new Grid { Width = width, Height = width };
             artworkHost.Children.Add(artwork);
             artworkHost.Children.Add(playBadge);
@@ -361,7 +385,7 @@ public sealed partial class MainWindow
     private FrameworkElement HomeCollectionCard(string title, string subtitle, string? artwork, Action action, bool favorite = false, string? key = null)
     {
         var card = new StackPanel { Width = 180, Spacing = 3, Padding = new(0, 0, 0, 2) };
-        var art = CatalogArtworkView(artwork, 180, favorite: favorite); art.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
+        var art = CatalogArtworkView(artwork, 180, favorite: favorite, shelf: true); art.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
         card.Children.Add(CatalogTruncatedText(title, 14, true)); card.Children.Add(CatalogTruncatedText(subtitle, 12));
         var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, art, art.CornerRadius); action(); });
         HomeCardChrome(button);
@@ -370,6 +394,196 @@ public sealed partial class MainWindow
         if (!Ui.IsClay) { button.Content = card; return button; }
         button.Padding = new(0);
         button.Content = ClayVisuals.WrapWithHighlight(card, new(ClayVisuals.ContainerRadius), new(10), out var clayHighlight);
+        var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, blurRadius: 20f, offsetY: 7f);
+        ClayVisuals.AttachPressed(button, clayHighlight);
+        return wrapped;
+    }
+
+    private FrameworkElement HomeRecapCard(RecapPeriod period, RecapSummary? summary)
+    {
+        const double width = 280;
+        const double height = 350;
+        bool seen = model.IsRecapSeen(period.Id);
+        string subject = RecapRules.FormatPeriodReadySubject(period.Id, I18n.CurrentLocale);
+        string headline = I18n.T("recap.homeCard.readyYear", ("year", subject));
+        string subtitle = I18n.T("recap.homeCard.subtitle", ("minutes", RecapRules.FormatMinutes(period.ListenedMs, I18n.CurrentLocale)));
+        string ctaText = I18n.T(seen ? "recap.homeCard.revisit" : "recap.homeCard.view");
+
+        var bgGradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+        bgGradient.GradientStops.Add(new() { Color = Ui.Brush("#167A69").Color, Offset = 0 });
+        bgGradient.GradientStops.Add(new() { Color = Ui.Brush("#0B262E").Color, Offset = 0.55 });
+        bgGradient.GradientStops.Add(new() { Color = Ui.Brush("#5528A3").Color, Offset = 1 });
+
+        var surface = new Border
+        {
+            Width = width,
+            Height = height,
+            CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10),
+            Background = bgGradient,
+            BorderThickness = new(Ui.IsClay ? 0 : 1.5),
+            BorderBrush = Ui.IsClay ? null : Ui.Brush(seen ? "#8CB2FF5C" : "#6CF5BA"),
+            Tag = "home-artwork",
+        };
+
+        var layers = new Grid();
+        surface.Child = layers;
+
+        // Concentric acoustic arcs in the upper artwork area.
+        var artClip = new Grid { Height = width, VerticalAlignment = VerticalAlignment.Top };
+        var arcOuter = new global::Microsoft.UI.Xaml.Shapes.Ellipse
+        {
+            Width = 244, Height = 244,
+            Stroke = Ui.Brush("#D5C4FF"),
+            StrokeThickness = 1,
+            Opacity = seen ? 0.10 : 0.16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(0, -12, 0, 0),
+            IsHitTestVisible = false,
+        };
+        var arcInner = new global::Microsoft.UI.Xaml.Shapes.Ellipse
+        {
+            Width = 184, Height = 184,
+            Stroke = Ui.Brush("#6CF5BA"),
+            StrokeThickness = 1.5,
+            Opacity = seen ? 0.14 : 0.24,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(0, -12, 0, 0),
+            IsHitTestVisible = false,
+        };
+        artClip.Children.Add(arcOuter);
+        artClip.Children.Add(arcInner);
+
+        if (!seen)
+        {
+            var dot = new global::Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 12, Height = 12,
+                Fill = Ui.Brush("#6CF5BA"),
+                Stroke = Ui.Brush("#0B262E"),
+                StrokeThickness = 2,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new(0, 12, 12, 0),
+                IsHitTestVisible = false,
+            };
+            artClip.Children.Add(dot);
+        }
+
+        // Centered 2x2 cover mosaic.
+        var mosaicGrid = new Grid { ColumnSpacing = 7, RowSpacing = 7 };
+        mosaicGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        mosaicGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        mosaicGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+        mosaicGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+
+        string[] covers = RecapRules.CollectCoverUrls(summary, 4);
+        for (int i = 0; i < 4; i++)
+        {
+            string? src = covers.Length > 0 ? covers[i % covers.Length] : null;
+            var tile = CatalogArtworkView(src, 88);
+            tile.CornerRadius = new(9);
+            Grid.SetColumn(tile, i % 2);
+            Grid.SetRow(tile, i / 2);
+            mosaicGrid.Children.Add(tile);
+        }
+
+        var mosaicFrame = new Border
+        {
+            Width = 196,
+            Height = 196,
+            Padding = new(7),
+            CornerRadius = new(18),
+            Background = Ui.Brush("#0B2429"),
+            BorderBrush = Ui.Brush("#6CF5BA99"),
+            BorderThickness = new(1.5),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(0, 0, 0, 14),
+            Child = mosaicGrid,
+            Tag = "home-artwork",
+        };
+        artClip.Children.Add(mosaicFrame);
+        layers.Children.Add(artClip);
+
+        // Lower caption & CTA band.
+        var bandShade = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+        bandShade.GradientStops.Add(new() { Color = Ui.Brush("#0A202400").Color, Offset = 0 });
+        bandShade.GradientStops.Add(new() { Color = Ui.Brush("#0A2024EB").Color, Offset = 0.42 });
+        bandShade.GradientStops.Add(new() { Color = Ui.Brush("#0A2024FF").Color, Offset = 1 });
+
+        var copyStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Bottom };
+        var titleBlock = new TextBlock
+        {
+            Text = headline,
+            FontFamily = Ui.FontForSize(16),
+            FontSize = 16,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            Foreground = Ui.Brush("#FFFFFF"),
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 2,
+            LineHeight = 20,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var subBlock = new TextBlock
+        {
+            Text = subtitle,
+            FontFamily = Ui.FontForSize(12),
+            FontSize = 12,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Ui.Brush("#C5E6DC"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        copyStack.Children.Add(titleBlock);
+        copyStack.Children.Add(subBlock);
+
+        var ctaPill = new Border
+        {
+            MinHeight = 32,
+            CornerRadius = new(16),
+            Padding = new(12, 6, 12, 6),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Background = Ui.Brush(seen ? "#FFFFFF14" : "#6CF5BA"),
+            BorderBrush = seen ? Ui.Brush("#FFFFFF61") : null,
+            BorderThickness = new(seen ? 1.5 : 0),
+            Tag = "home-artwork",
+            Child = new TextBlock
+            {
+                Text = ctaText,
+                FontFamily = Ui.FontForSize(12.5),
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Foreground = Ui.Brush(seen ? "#FFFFFF" : "#062216"),
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+
+        var bandRow = new Grid { ColumnSpacing = 10, VerticalAlignment = VerticalAlignment.Bottom };
+        bandRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        bandRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        bandRow.Children.Add(copyStack);
+        Grid.SetColumn(ctaPill, 1);
+        bandRow.Children.Add(ctaPill);
+
+        var band = new Border
+        {
+            Height = 154,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Padding = new(14, 26, 14, 14),
+            Background = bandShade,
+            Child = bandRow,
+            Tag = "home-artwork",
+        };
+        layers.Children.Add(band);
+
+        var button = Ui.Button(headline, () => _ = OpenRecapAsync(period.Id), I18n.T("recap.homeCard.aria", ("title", headline)));
+        HomeCardChrome(button);
+        AutomationProperties.SetAutomationId(button, "recap-home-card");
+        ToolTipService.SetToolTip(button, $"{headline}\n{subtitle}");
+        if (!Ui.IsClay) { button.Content = surface; return button; }
+        button.Padding = new(0);
+        button.Content = ClayVisuals.WrapWithHighlight(surface, new(ClayVisuals.ContainerRadius), new(10), out var clayHighlight);
         var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, blurRadius: 20f, offsetY: 7f);
         ClayVisuals.AttachPressed(button, clayHighlight);
         return wrapped;

@@ -63,6 +63,7 @@ public sealed partial class MainWindow
                 visual.StartAnimation("Opacity", fade);
                 batch.End();
                 try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellation); }
+                catch (TimeoutException) { SessionLog.Write("startup.window", "fade-timeout"); }
                 finally {
                     batch.Completed -= completed;
                     batch.Dispose();

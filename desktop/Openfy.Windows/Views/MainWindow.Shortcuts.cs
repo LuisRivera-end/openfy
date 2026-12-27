@@ -21,9 +21,11 @@ public sealed partial class MainWindow
         history.Visit(model.Route);
         // Preview (tunnelling) so lists and sliders do not swallow the modified arrows before the window sees them.
         KeyEventHandler previewKeyDown = (_, args) => {
+            if (recapOverlay != null) return;
             if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && Run(command)) args.Handled = true;
         };
         PointerEventHandler pointerPressed = (_, args) => {
+            if (recapOverlay != null) return;
             if (ShortcutKeys.Command(args, root) is { } command && Run(command)) args.Handled = true;
         };
         root.PreviewKeyDown += previewKeyDown;
@@ -53,10 +55,12 @@ public sealed partial class MainWindow
     private void ShortcutSettings()
     {
         var section = SettingsSection();
-        var note = Ui.Muted(I18n.T("shortcuts.note"), 12); note.Margin = new(0, 0, 0, 8); section.Children.Add(note);
-        foreach (var (keys, label) in Shortcuts.Guide)
+        var note = Ui.Muted(I18n.T("shortcuts.note"), 12); note.Margin = new(0, 0, 0, 12); section.Children.Add(note);
+        for (int index = 0; index < Shortcuts.Guide.Length; index++)
         {
-            var row = new Grid { Padding = new(0, 10, 0, 10), ColumnSpacing = 16, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
+            var (keys, label) = Shortcuts.Guide[index];
+            if (index > 0) section.Children.Add(SectionDivider());
+            var row = new Grid { Padding = new(0, 11, 0, 11), ColumnSpacing = 16 };
             row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var name = Ui.Text(label, 13); name.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(name);
             var caps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };

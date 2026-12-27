@@ -110,61 +110,68 @@ onMounted(() => {
 </script>
 
 <template>
-  <section id="ecualizador" ref="section" class="settings-panel equalizer" aria-labelledby="equalizer-title">
-    <h2 id="equalizer-title">{{ eq('title') }}</h2>
+  <div id="ecualizador" ref="section" class="equalizer settings-cards-stack">
     <p class="muted equalizer-description">{{ eq('description') }}</p>
 
-    <div class="setting-row equalizer-toggle-row">
-      <div>
-        <h3 id="equalizer-enabled">{{ eq('enabled') }}</h3>
-        <p id="equalizer-enabled-desc">{{ eq('enabledDesc') }}</p>
+    <section class="settings-panel">
+      <div class="setting-row equalizer-toggle-row">
+        <div>
+          <h3 id="equalizer-enabled">{{ eq('enabled') }}</h3>
+          <p id="equalizer-enabled-desc">{{ eq('enabledDesc') }}</p>
+        </div>
+        <label class="switch equalizer-switch">
+          <input type="checkbox" switch role="switch" :checked="effects.enabled" aria-labelledby="equalizer-enabled"
+            aria-describedby="equalizer-enabled-desc" @change="effects.setEnabled(($event.target as HTMLInputElement).checked)">
+          <span aria-hidden="true" />
+        </label>
       </div>
-      <label class="switch equalizer-switch">
-        <input type="checkbox" switch role="switch" :checked="effects.enabled" aria-labelledby="equalizer-enabled"
-          aria-describedby="equalizer-enabled-desc" @change="effects.setEnabled(($event.target as HTMLInputElement).checked)">
-        <span aria-hidden="true" />
-      </label>
-    </div>
+    </section>
 
-    <div class="setting-row">
-      <div>
-        <h3><label for="equalizer-preset">{{ eq('preset') }}</label></h3>
-        <p id="equalizer-preset-desc">{{ eq('presetDesc') }}</p>
+    <section class="settings-panel">
+      <div class="setting-row">
+        <div>
+          <h3><label for="equalizer-preset">{{ eq('preset') }}</label></h3>
+          <p id="equalizer-preset-desc">{{ eq('presetDesc') }}</p>
+        </div>
+        <select id="equalizer-preset" ref="presetSelect" class="period-select setting-select equalizer-select"
+          :value="effects.activePreset.id" aria-describedby="equalizer-preset-desc" @change="selectPreset">
+          <option v-if="effects.activePreset.id === MANUAL_PRESET_ID" :value="MANUAL_PRESET_ID" disabled>{{ eq('manual') }}</option>
+          <optgroup :label="eq('builtIn')">
+            <option v-for="preset in builtInPresets" :key="preset.id" :value="preset.id">{{ presetName(preset) }}</option>
+          </optgroup>
+          <optgroup v-if="customPresets.length" :label="eq('custom')">
+            <option v-for="preset in customPresets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
+          </optgroup>
+        </select>
       </div>
-      <select id="equalizer-preset" ref="presetSelect" class="period-select setting-select equalizer-select"
-        :value="effects.activePreset.id" aria-describedby="equalizer-preset-desc" @change="selectPreset">
-        <option v-if="effects.activePreset.id === MANUAL_PRESET_ID" :value="MANUAL_PRESET_ID" disabled>{{ eq('manual') }}</option>
-        <optgroup :label="eq('builtIn')">
-          <option v-for="preset in builtInPresets" :key="preset.id" :value="preset.id">{{ presetName(preset) }}</option>
-        </optgroup>
-        <optgroup v-if="customPresets.length" :label="eq('custom')">
-          <option v-for="preset in customPresets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
-        </optgroup>
-      </select>
-    </div>
+    </section>
 
-    <span v-if="offDescriptionId" :id="offDescriptionId" class="sr-only">{{ eq('off') }}</span>
-    <EqualizerCurve
-      :bands="equalizer.bands" :preamp="equalizer.preamp" :enabled="effects.enabled" :preamp-dragging="preampDragging"
-      :off-description-id="offDescriptionId"
-      @band="effects.setBand"
-    />
+    <section class="settings-panel equalizer-stage-card">
+      <span v-if="offDescriptionId" :id="offDescriptionId" class="sr-only">{{ eq('off') }}</span>
+      <EqualizerCurve
+        :bands="equalizer.bands" :preamp="equalizer.preamp" :enabled="effects.enabled" :preamp-dragging="preampDragging"
+        :off-description-id="offDescriptionId"
+        @band="effects.setBand"
+      />
+    </section>
 
-    <div class="equalizer-preamp setting-row" :class="{ 'is-off': !effects.enabled }">
-      <div>
-        <h3><label for="equalizer-preamp">{{ eq('preamp') }}</label></h3>
-        <p id="equalizer-preamp-desc">{{ eq('preampDesc') }}</p>
+    <section class="settings-panel">
+      <div class="equalizer-preamp setting-row" :class="{ 'is-off': !effects.enabled }">
+        <div>
+          <h3><label for="equalizer-preamp">{{ eq('preamp') }}</label></h3>
+          <p id="equalizer-preamp-desc">{{ eq('preampDesc') }}</p>
+        </div>
+        <div class="preamp-control">
+          <input id="equalizer-preamp" class="preamp-range" type="range" :min="-EQ_MAX_PREAMP_DB" :max="EQ_MAX_PREAMP_DB"
+            step="0.5" :value="equalizer.preamp" :aria-valuetext="preampGain"
+            :aria-describedby="offDescriptionId ? `equalizer-preamp-desc ${offDescriptionId}` : 'equalizer-preamp-desc'"
+            @input="effects.setPreamp(($event.target as HTMLInputElement).valueAsNumber)"
+            @keydown="preampKey" @pointerdown="preampDragging = true" @pointerup="preampDragging = false" @pointercancel="preampDragging = false"
+            @lostpointercapture="preampDragging = false" @change="preampDragging = false" @blur="preampDragging = false">
+          <span class="preamp-value" aria-hidden="true">{{ preampGain }}</span>
+        </div>
       </div>
-      <div class="preamp-control">
-        <input id="equalizer-preamp" class="preamp-range" type="range" :min="-EQ_MAX_PREAMP_DB" :max="EQ_MAX_PREAMP_DB"
-          step="0.5" :value="equalizer.preamp" :aria-valuetext="preampGain"
-          :aria-describedby="offDescriptionId ? `equalizer-preamp-desc ${offDescriptionId}` : 'equalizer-preamp-desc'"
-          @input="effects.setPreamp(($event.target as HTMLInputElement).valueAsNumber)"
-          @keydown="preampKey" @pointerdown="preampDragging = true" @pointerup="preampDragging = false" @pointercancel="preampDragging = false"
-          @lostpointercapture="preampDragging = false" @change="preampDragging = false" @blur="preampDragging = false">
-        <span class="preamp-value" aria-hidden="true">{{ preampGain }}</span>
-      </div>
-    </div>
+    </section>
 
     <div class="equalizer-actions">
       <button type="button" class="button subtle" @click="effects.resetBands">{{ eq('reset') }}</button>
@@ -178,18 +185,20 @@ onMounted(() => {
       {{ status === 'saved' ? eq('saved') : status === 'missing' ? eq('errors.missing') : '' }}
     </p>
 
-    <div class="setting-row equalizer-toggle-row equalizer-normalize">
-      <div>
-        <h3 id="equalizer-normalize">{{ eq('normalize') }}</h3>
-        <p id="equalizer-normalize-desc">{{ eq('normalizeDesc') }}</p>
+    <section class="settings-panel">
+      <div class="setting-row equalizer-toggle-row">
+        <div>
+          <h3 id="equalizer-normalize">{{ eq('normalize') }}</h3>
+          <p id="equalizer-normalize-desc">{{ eq('normalizeDesc') }}</p>
+        </div>
+        <label class="switch equalizer-switch">
+          <input type="checkbox" switch role="switch" :checked="effects.normalize" aria-labelledby="equalizer-normalize"
+            aria-describedby="equalizer-normalize-desc" @change="effects.setNormalize(($event.target as HTMLInputElement).checked)">
+          <span aria-hidden="true" />
+        </label>
       </div>
-      <label class="switch equalizer-switch">
-        <input type="checkbox" switch role="switch" :checked="effects.normalize" aria-labelledby="equalizer-normalize"
-          aria-describedby="equalizer-normalize-desc" @change="effects.setNormalize(($event.target as HTMLInputElement).checked)">
-        <span aria-hidden="true" />
-      </label>
-    </div>
-  </section>
+    </section>
+  </div>
 
   <AppDialog ref="dialog" :open="dialogOpen" :title="dialogTitle" class="equalizer-dialog"
     :aria-describedby="dialogMode === 'delete' ? 'equalizer-delete-desc' : undefined" @close="closeDialog">
@@ -221,15 +230,18 @@ onMounted(() => {
   min-width: 0;
   scroll-margin-top: calc(var(--safe-top) + 16px);
 }
-.equalizer.settings-panel > h2 {
-  margin-bottom: 6px;
-}
-.equalizer-description {
-  margin-bottom: 10px;
-  max-width: 65ch;
-}
 .equalizer .setting-row {
   gap: 8px 16px;
+  padding: 4px 0;
+}
+.equalizer-description {
+  margin-bottom: 14px;
+  max-width: 65ch;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.equalizer-stage-card {
+  padding: 16px 18px;
 }
 :root .equalizer .equalizer-toggle-row {
   flex-wrap: nowrap;
@@ -251,7 +263,7 @@ onMounted(() => {
   cursor: pointer;
 }
 /* The track and thumb come from the shared `.switch` styles, like every other settings switch. */
-:root .equalizer.settings-panel .equalizer-select {
+:root .equalizer .equalizer-select {
   min-height: 44px;
   width: min(100%, 16rem);
   max-width: 100%;
@@ -318,7 +330,7 @@ onMounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: 12px;
+  margin-bottom: 12px;
 }
 .equalizer .equalizer-actions .button, .equalizer-dialog .dialog-actions .button {
   min-height: 44px;
@@ -361,7 +373,7 @@ onMounted(() => {
   margin-top: 8px;
 }
 @media (width < 480px) {
-  :root .equalizer.settings-panel .equalizer-select, .preamp-control {
+  :root .equalizer .equalizer-select, .preamp-control {
     width: 100%;
     max-width: 100%;
   }

@@ -27,7 +27,7 @@ export const useReleaseNotesStore = defineStore('releaseNotes', () => {
   function history() {
     shown.value = releases.filter(release => releasesSince([release], '0.0.0', version).length)
     since.value = null
-    // Ajustes → Novedades replays the intro only while the running version is the one that declares it (0.9.0).
+    // Ajustes → Novedades replays an intro only while the running version is the one that declares it.
     intro.value = historyIntroFor(releases, version)
     open.value = true
   }

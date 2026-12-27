@@ -11,6 +11,7 @@
 }
 /* Navigation focuses <main> programmatically; on a coloured page the ring would draw a line under the top bar. */
 :root.page-chrome #main:focus-visible { outline: none; }
+:root:not([data-theme="minimal"]).page-chrome .app-shell :is(.brand-dot, .mobile-brand .brand-dot) { color: var(--chrome-accent, var(--green)); }
 
 /* ---------- Desktop and the native-sized window (not the phone shell) ---------- */
 @media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {

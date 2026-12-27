@@ -125,8 +125,10 @@ test.describe('Big Picture in the installed phone PWA', () => {
     await dialog.getByRole('button', { name: 'Abrir cola desde reproductor ampliado' }).tap()
     const sheet = page.getByRole('dialog', { name: 'Cola de reproducción' })
     await expect(sheet).toBeVisible()
-    await expect(sheet).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/)
-    await sheet.getByRole('button', { name: 'Cerrar diálogo' }).tap()
+    // Lives inside the rotated .picture-stage, inheriting its 90-degree transform.
+    await expect(dialog.locator('.picture-stage')).toHaveCSS('transform', /matrix\(0, 1, -1, 0,/)
+    await sheet.getByRole('button', { name: 'Ocultar siguientes canciones' }).tap()
+    await expect(sheet).toBeHidden()
     await expect(dialog).toHaveAttribute('data-controls', 'compact')
     await expect(dialog.getByRole('button', { name: 'Salir de Big Picture' })).toBeHidden()
     await expect(dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })).toBeHidden()
@@ -714,6 +716,17 @@ test.describe('Big Picture', () => {
     await dialog.getByRole('button', { name: 'Pantalla completa', exact: true }).click()
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
     await expect(dialog).toHaveClass(/big-picture/)
+    const scrollState = await page.evaluate(() => ({
+      rootOverflow: getComputedStyle(document.documentElement).overflowY,
+      bodyOverflow: getComputedStyle(document.body).overflowY,
+    }))
+    expect(scrollState).toEqual({ rootOverflow: 'hidden', bodyOverflow: 'hidden' })
+    // The page behind may be longer than the window; what matters is that the wheel cannot move it.
+    await page.evaluate(() => { const filler = document.createElement('div'); filler.style.height = '3000px'; document.querySelector('main')!.append(filler) })
+    await page.mouse.move(400, 40)
+    await page.mouse.wheel(0, 600)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
     await page.screenshot({ path: 'output/big-picture-check/web-narrow.png' })
   })
 

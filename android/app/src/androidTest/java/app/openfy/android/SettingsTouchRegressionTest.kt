@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
@@ -169,7 +170,7 @@ class SettingsTouchRegressionTest {
             }
 
             // Realistic slow scroll with 8 px steps must scroll SettingsHubPage cleanly.
-            compose.onNodeWithText("Sincronizar con tu PC").performTouchInput {
+            compose.onNodeWithText("Sincronizar con tu PC").performScrollTo().performTouchInput {
                 down(center)
                 repeat(25) {
                     advanceEventTime(16)
@@ -191,7 +192,7 @@ class SettingsTouchRegressionTest {
             compose.runOnIdle { assertEquals(0, vm.tab.value) }
 
             // Realistic human tap (100 ms hold + 2 px micro-jitter) must open Personalización.
-            compose.onNodeWithText("Personalización").performTouchInput {
+            compose.onNodeWithText("Personalización").performScrollTo().performTouchInput {
                 down(center)
                 advanceEventTime(60)
                 moveBy(Offset(2f, 2f))
@@ -199,7 +200,7 @@ class SettingsTouchRegressionTest {
                 up()
             }
             compose.waitUntil(5000) {
-                compose.onAllNodesWithText("Lila Glass", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Vista previa", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Tema").assertIsDisplayed()
         } finally {

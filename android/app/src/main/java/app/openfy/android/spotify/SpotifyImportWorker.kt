@@ -73,7 +73,15 @@ class SpotifyImportWorker(context: Context, params: WorkerParameters) : Coroutin
                 val decision = if (existing != null) existing else {
                     if (searched) delay(SearchSpacingMs)
                     searched = true
-                    search(track) ?: return if (runAttemptCount + 1 < MaxAttempts) Result.retry() else Result.failure()
+                    val found = search(track)
+                    if (found == null) {
+                        // Only consecutive failures count: WorkManager's runAttemptCount never resets.
+                        val failures = store.failures(plan) + 1
+                        store.setFailures(plan, failures)
+                        return if (failures < MaxAttempts) Result.retry() else Result.failure()
+                    }
+                    if (store.failures(plan) != 0) store.setFailures(plan, 0)
+                    found
                 }
                 store.setResult(plan, index, decision)
                 val outcome = if (decision.status == SpotifyTrackStatus.ACCEPTED) {
@@ -167,7 +175,10 @@ internal object SpotifyImportWork {
     suspend fun resume(app: OpenfyApplication, plan: SpotifyImportPlan) = withContext(Dispatchers.IO) {
         changes.withLock {
             val store = SpotifyImportStore(app)
-            if (store.plan()?.id == plan.id && !store.complete(plan)) enqueue(app, plan)
+            if (store.plan()?.id == plan.id && !store.complete(plan)) {
+                store.setFailures(plan, 0)
+                enqueue(app, plan)
+            }
         }
     }
 

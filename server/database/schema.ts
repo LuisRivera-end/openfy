@@ -1,7 +1,7 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCollection } from '../../shared/types/music'
+import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCollection, SavedAlbum } from '../../shared/types/music'
 import type { LyricsContent, LyricsResult } from '../../shared/types/lyrics'
-import type { ListeningSession } from '../../shared/types/telemetry'
+import type { StoredListeningSession } from '../../shared/types/telemetry'
 
 type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress' | 'loudness' | 'mixAnalysis'>
 
@@ -25,10 +25,19 @@ export const tracks = sqliteTable('tracks', {
   bpm: real('bpm'),
   beatOffsetMs: real('beat_offset_ms'),
   camelot: text('camelot'),
+  bpmConfidence: real('mix_bpm_confidence'),
+  keyConfidence: real('mix_key_confidence'),
   introEndMs: real('intro_end_ms'),
   introPeakMs: real('intro_peak_ms'),
   outroFadeStartMs: real('outro_fade_start_ms'),
   outroStartMs: real('outro_start_ms'),
+  audibleEndMs: real('audible_end_ms'),
+  introBpm: real('intro_bpm'),
+  introDownbeatMs: real('intro_downbeat_ms'),
+  introGridConfidence: real('intro_grid_confidence'),
+  outroBpm: real('outro_bpm'),
+  outroDownbeatMs: real('outro_downbeat_ms'),
+  outroGridConfidence: real('outro_grid_confidence'),
   mixAnalyzedAt: integer('mix_analyzed_at'),
   /** 0 pending, 1 measured, 2 unmeasurable (silence, too short, or unreadable file). */
   mixScanned: integer('mix_scanned').notNull().default(0),
@@ -103,7 +112,12 @@ export const imports = sqliteTable('imports', {
 export const listeningSessions = sqliteTable('listening_sessions', {
   id: text('id').primaryKey(),
   trackKey: text('track_key').notNull(),
-  snapshot: text('snapshot', { mode: 'json' }).$type<ListeningSession>().notNull(),
+  snapshot: text('snapshot', { mode: 'json' }).$type<StoredListeningSession>().notNull(),
+})
+export const listeningChanges = sqliteTable('listening_changes', {
+  cursor: integer('cursor').primaryKey({ autoIncrement: true }),
+  sessionId: text('session_id').notNull(),
+  deviceId: text('device_id').notNull(),
 })
 export const listeningDays = sqliteTable('listening_days', {
   key: text('key').primaryKey(), trackKey: text('track_key').notNull(), day: text('day').notNull(),
@@ -112,4 +126,31 @@ export const listeningDays = sqliteTable('listening_days', {
 })
 export const recommendationCache = sqliteTable('recommendation_cache', {
   key: text('key').primaryKey(), value: text('value', { mode: 'json' }).$type<import('../../shared/types/telemetry').Recommendations>().notNull(),
+})
+export const syncDevices = sqliteTable('sync_devices', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+  lastSeen: integer('last_seen').notNull().default(0),
+  lastSequence: integer('last_sequence').notNull().default(0),
+  revoked: integer('revoked', { mode: 'boolean' }).notNull().default(false),
+  syncLibrary: integer('sync_library', { mode: 'boolean' }).notNull().default(true),
+  syncTelemetry: integer('sync_telemetry', { mode: 'boolean' }).notNull().default(false),
+  telemetryConfirmedAt: integer('telemetry_confirmed_at').notNull().default(0),
+  preferencesUpdatedAt: integer('preferences_updated_at').notNull().default(0),
+  telemetryCursor: integer('telemetry_cursor').notNull().default(0),
+  listeningDeviceId: text('listening_device_id'),
+})
+export const savedAlbums = sqliteTable('saved_albums', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  artists: text('artists', { mode: 'json' }).$type<SavedAlbum['artists']>().notNull(),
+  artwork: text('artwork'),
+  year: integer('year'),
+  songs: text('songs', { mode: 'json' }).$type<YouTubeSong[]>().notNull(),
+  savedAt: integer('saved_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deleted: integer('deleted', { mode: 'boolean' }).notNull().default(false),
+  cursor: integer('cursor').notNull().unique(),
 })

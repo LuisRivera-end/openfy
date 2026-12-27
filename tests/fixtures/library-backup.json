@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "library": {
+    "favorites": ["youtube:backup00001"],
+    "playlists": [{"id": "922f5f3b-9d59-4536-b571-56fda2c0956a", "name": "Viaje", "trackIds": ["youtube:backup00002", "youtube:backup00001"]}],
+    "songs": [
+      {"videoId": "backup00001", "title": "Mar", "artists": ["Autor"], "album": null, "duration": null, "artwork": null},
+      {"videoId": "backup00002", "title": "Sol", "artists": ["Autor"], "album": null, "duration": null, "artwork": null}
+    ]
+  }
+}

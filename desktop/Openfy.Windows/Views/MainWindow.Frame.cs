@@ -137,8 +137,16 @@ public sealed partial class MainWindow
         playerPill.Background = PlaybackBackground(playerGlass);
         sidePanel.Background = SidePanelBackground();
         ApplySidebarBackground();
-        if (topbarScrollBackdrop != null && !Ui.IsClay)
-            topbarScrollBackdrop.Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill;
+        if (topbarScrollBackdrop != null)
+        {
+            if (Ui.IsClay)
+            {
+                topbarScrollBackdrop.Background = Ui.Brush(ClayVisuals.ActiveTint?.Slab ?? (artistTheme ?? PendingArtistTheme).Base);
+                topbarScrollBackdrop.BorderBrush = Ui.Brush("#FFFFFF26");
+            }
+            else
+                topbarScrollBackdrop.Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill;
+        }
         ApplyTopBarStyle();
     }
 
@@ -162,9 +170,7 @@ public sealed partial class MainWindow
         // Album and artist colours replace the theme atmosphere.
         if (atmosphere != null)
         {
-            if (!PageEffects) atmosphere.OpacityTransition = null;
-            else atmosphere.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(240) };
-            atmosphere.Opacity = tinted ? 0 : 1;
+            Ui.SetOpacity(atmosphere, tinted ? 0 : 1, PageEffects ? 240 : 0);
         }
         string? surfaceTag = tinted ? "dark-surface" : null;
         if (!Equals(catalog.Tag, surfaceTag)) { catalog.Tag = surfaceTag; TrackArtwork.RefreshIn(catalog); }
@@ -172,6 +178,7 @@ public sealed partial class MainWindow
         if (sidePanel != null && !Equals(sidePanel.Tag, surfaceTag)) { sidePanel.Tag = surfaceTag; TrackArtwork.RefreshIn(sidePanel); }
         updateEmptyPlayerBrushes?.Invoke(tinted);
         ApplySidebarBackground();
+        SyncBrandLogo(tinted ? tint.Background : null);
         if (frameTintTarget == (tint, tinted, clayTint) && !clayTintChanged)
         {
             if (!PageEffects && frameTintAnimating) EndFrameTint();
@@ -358,6 +365,8 @@ public sealed partial class MainWindow
         topbarScrollGlass.TintColor = topbarScrollGlass.FallbackColor = baseColor;
         topbarScrollFill.Color = Color.FromArgb(0xFF, baseColor.R, baseColor.G, baseColor.B);
         topbarArtistPlayInk.Color = deep;
+        if (Ui.IsClay && topbarScrollBackdrop != null && ArtistSurfacePage)
+            topbarScrollBackdrop.Background = Ui.Brush(ClayVisuals.ActiveTint?.Slab ?? (theme ?? PendingArtistTheme).Base);
         StateBrushes.Refresh();
     }
 
@@ -375,9 +384,7 @@ public sealed partial class MainWindow
         }
         if (topbarScrollBackdrop != null && !Ui.IsMinimal)
         {
-            if (!PageEffects) topbarScrollBackdrop.OpacityTransition = null;
-            else topbarScrollBackdrop.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
-            topbarScrollBackdrop.Opacity = show ? 1 : 0;
+            Ui.SetOpacity(topbarScrollBackdrop, show ? 1 : 0, PageEffects ? 180 : 0);
         }
         if (topbarArtistScrolled == show) return;
         topbarArtistScrolled = show;
@@ -517,6 +524,14 @@ public sealed partial class MainWindow
 
     private void ApplyTopBarStyle()
     {
+        bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+        UpdateClayTopbarChrome(tinted);
+        if (Ui.IsClay)
+        {
+            var mutedBrush = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted);
+            if (topbarSearchIcon != null) Ui.Tint(topbarSearchIcon, mutedBrush);
+            if (clearSearchButton?.Content is FrameworkElement clearIcon) Ui.Tint(clearIcon, mutedBrush);
+        }
         if (search != null) ApplySearchBoxStyle(search);
         if (topbarImport != null) ApplyTopBarButtonStyle(topbarImport);
         if (topbarAvatar != null) ApplyTopBarButtonStyle(topbarAvatar);

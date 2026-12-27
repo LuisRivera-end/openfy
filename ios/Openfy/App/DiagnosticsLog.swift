@@ -1,0 +1,102 @@
+import Foundation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Small persistent log of playback and download events that survives a crash and can be shared from
+/// Ajustes. Twin of Android's `DiagnosticsLog`: signed URLs, queries and tokens are removed before writing.
+enum DiagnosticsLog {
+    static let maxFileBytes = 256 * 1024
+    static let trimTargetBytes = 160 * 1024
+    static let maxMessageCharacters = 800
+    private static let queue = DispatchQueue(label: "app.openfy.diagnostics", qos: .utility)
+    private static let file = (try? LibraryDatabase.filesRoot())?.appendingPathComponent("diagnostics/events.log")
+
+    static func redact(_ raw: String) -> String {
+        var text = raw
+        for (pattern, replacement) in [
+            (#"https?://[^\s\])'"]*googlevideo\.com[^\s\])'"]*"#, "https://<redacted-googlevideo>"),
+            (#"(https?://[^\s\])'"?]+)\?[^\s\])'"]*"#, "$1?<redacted>"),
+            (#"Bearer\s+[A-Za-z0-9._~+/=-]+"#, "Bearer <redacted>"),
+            (#"(sig|signature|\bs|token|key)=[^&\s\])'"]+"#, "$1=<redacted>"),
+        ] {
+            text = text.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+        }
+        return String(text.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
+            .prefix(maxMessageCharacters))
+    }
+
+    static func info(_ tag: String, _ message: String) { record("I", tag, message) }
+    static func warn(_ tag: String, _ message: String) { record("W", tag, message) }
+
+    private static func record(_ level: String, _ tag: String, _ message: String) {
+        let line = "\(Date().formatted(.iso8601)) \(level)/\(tag): \(redact(message))\n"
+        queue.async { if let file { append(line, to: file) } }
+    }
+
+    /// A logging failure never reaches playback.
+    static func append(_ line: String, to file: URL) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var data = (try? Data(contentsOf: file)) ?? Data()
+        if data.count > maxFileBytes {
+            let tail = data.suffix(trimTargetBytes)
+            data = Data(tail.drop { $0 != UInt8(ascii: "\n") }.dropFirst())
+            try? data.write(to: file, options: .atomic)
+        }
+        if let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(line.utf8))
+        } else {
+            try? Data(line.utf8).write(to: file, options: .atomic)
+        }
+    }
+
+    /// Recorded events, after the pending writes.
+    static func events() async -> String {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "") }
+        }
+    }
+
+    /// Writes the report to a temporary file ready to share.
+    @MainActor
+    static func report(downloads: [DownloadRecord]) async throws -> URL {
+        let info = Bundle.main.infoDictionary
+        let states = Dictionary(grouping: downloads, by: \.state).map { "\($0.key)=\($0.value.count)" }.sorted()
+        #if os(macOS)
+        let device = ProcessInfo.processInfo.operatingSystemVersionString
+        let platform = "macOS"
+        #else
+        let device = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)"
+        let platform = "iOS"
+        #endif
+        let header = """
+        === Openfy \(platform) Diagnostics ===
+        Generated (UTC): \(Date().formatted(.iso8601))
+        App: \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))
+        Device: \(device)
+        Online: \(NetworkReachability.shared.isOnline) · Low power: \(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        Downloads: \(states.joined(separator: ", ")) · bytes=\(downloads.reduce(Int64(0)) { $0 + $1.bytes })
+
+        --- Recent events ---
+
+        """
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: Date())
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result {
+                    let events = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+                    let output = FileManager.default.temporaryDirectory.appendingPathComponent("openfy-ios-logs-\(stamp).txt")
+                    try Data((header + events).utf8).write(to: output, options: .atomic)
+                    return output
+                })
+            }
+        }
+    }
+}

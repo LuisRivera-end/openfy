@@ -17,6 +17,8 @@ output/
 **/bin/
 **/obj/
 desktop/artifacts/
+desktop/Openfy.Windows/Assets/RecapPlayer/
+desktop/Openfy.Windows/Assets/ScenesPlayer/
 .vs/
 
 # Android: source schemas and Gradle wrapper are kept; local SDK/signing/builds are not.
@@ -30,3 +32,12 @@ android/app/src/main/assets/provider/
 site/dist
 site/node_modules
 site/test-results
+
+# iOS: XcodeGen spec and Swift/C sources are kept; generated project, builds, icons and packages are not.
+ios/build/
+macos/build/
+ios/*.xcodeproj
+macos/*.xcodeproj
+macos/Openfy/Info.plist
+*.ipa
+ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png

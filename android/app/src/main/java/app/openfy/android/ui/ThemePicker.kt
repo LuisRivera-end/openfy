@@ -69,7 +69,6 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private data class ThemeOption(
@@ -363,8 +362,6 @@ internal fun ThemePicker(
                                 style = typography.labelLarge.copy(
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -413,8 +410,6 @@ internal fun ThemePicker(
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
                                     textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -533,9 +528,8 @@ internal fun ThemePicker(
                                 color = if (isSelected) colors.text else colors.textMuted,
                                 style = typography.bodyMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                ).minimalWrapping(strings.locale),
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -566,7 +560,7 @@ internal fun ThemePicker(
                         modifier = Modifier.heightIn(min = 48.dp).then(if (material) Modifier.fillMaxHeight() else Modifier)
                     ) {
                         if (material) Text(label, textAlign = TextAlign.Center)
-                        else Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        else Text(label, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -671,7 +665,7 @@ private fun StyleColorSection(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 strings.tColor("settings.personalization.color.title"),
@@ -679,13 +673,12 @@ private fun StyleColorSection(
                 color = colors.text,
                 style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
-            Spacer(Modifier.width(8.dp))
             Text(
                 activeHeaderLabel,
+                modifier = Modifier.weight(1f),
                 color = colors.textMuted,
                 style = typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
             )
         }
 
@@ -900,12 +893,11 @@ private fun ThemeOptionCard(
     val minimal = OpenfyTheme.isMinimal
     val clayTokens = OpenfyTheme.clay
     val strings = LocalStrings.current
-    val wrapText = material || clay || minimal || option.id == ThemeMaterial || option.id == ThemeClay || option.id == ThemeMinimal
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val localeTag = if (strings.locale.startsWith("en")) "en" else "es"
     // Wrapped words break at syllables instead of mid-letter (large fonts at 360 dp).
-    fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else this
+    fun TextStyle.wrapping() = copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag)))
     val shape = when {
         material -> MaterialTheme.shapes.large
         clay -> clayCardShape(clayTokens)
@@ -988,8 +980,6 @@ private fun ThemeOptionCard(
                         else -> colors.text
                     },
                     style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).wrapping(),
-                    maxLines = if (wrapText) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis
                 )
                 if (clay && selected) {
                     Icon(
@@ -1004,8 +994,6 @@ private fun ThemeOptionCard(
                 option.philosophy,
                 color = if (material && selected) scheme.onSecondaryContainer else colors.textMuted,
                 style = typography.bodySmall.wrapping(),
-                maxLines = if (wrapText) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis
             )
             if (colorTag != null) {
                 val (dotColor, dotLabel) = colorTag
@@ -1029,15 +1017,12 @@ private fun ThemeOptionCard(
                         dotLabel,
                         color = if (material && selected) scheme.onSecondaryContainer else colors.textMuted,
                         style = typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
         if (option.badge != null) {
-            // Material lets the badge wrap, so it needs a shape that still fits two lines.
-            val badgeShape = if (material) RoundedCornerShape(12.dp) else CircleShape
+            val badgeShape = RoundedCornerShape(12.dp)
             Box(
                 Modifier
                     .clip(badgeShape)
@@ -1049,8 +1034,6 @@ private fun ThemeOptionCard(
                     option.badge,
                     color = colors.textMuted,
                     style = typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    maxLines = if (material) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

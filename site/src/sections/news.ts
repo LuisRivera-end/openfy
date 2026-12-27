@@ -1,5 +1,6 @@
 import type { SectionModule } from '../types'
 import { escapeHtml, locale } from '../lib/i18n'
+import { since } from '../lib/since'
 import { icon } from '../lib/icons'
 import { RELEASES_URL } from '../lib/releases'
 import { CONDITIONS, EASE, gsap } from '../lib/motion'
@@ -22,7 +23,7 @@ export const news: SectionModule = {
         <h2 class="headline" id="news-title">${t('news.title')}</h2>
         ${note ? `<p class="body news-note">${note}</p>` : ''}
         <ol class="news-list">${releases.map(release => `<li class="news-item">
-          <div class="news-meta"><b>${escapeHtml(release.version)}</b><time datetime="${escapeHtml(release.date)}">${formatDay(release.date)}</time></div>
+          <div class="news-meta"><b>${escapeHtml(release.version)}</b>${since(escapeHtml(release.version))}<time datetime="${escapeHtml(release.date)}">${formatDay(release.date)}</time></div>
           <div class="news-body" lang="es">
             ${release.summary ? `<p class="news-summary">${escapeHtml(release.summary)}</p>` : ''}
             <ul>${release.items.slice(0, 3).map(item => `<li><span class="tag tag-${item.type}">${label[item.type]}</span>${escapeHtml(item.text)}</li>`).join('')}</ul>

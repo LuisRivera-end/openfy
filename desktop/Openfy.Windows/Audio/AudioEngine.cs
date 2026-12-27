@@ -20,8 +20,6 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     private long outgoingForGeneration;
     private DeckSession? preparedDeck;
     private DeckSession? volatileActiveDeck;
-    private TransitionPlan? preparedPlan;
-    private bool transitionTriggered;
     private long lastCompletedGeneration;
 
     private CancellationTokenSource? prepareCts;
@@ -41,6 +39,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     private long pausedPositionBits;
     private volatile bool playing;
     private volatile bool buffering;
+    internal volatile VideoStartGate? VideoStart;
     private volatile bool disposed;
 
     private long requestedGeneration, activeGeneration, presenceSequence;
@@ -96,7 +95,27 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Seconds between a sample counted by <see cref="Position"/> and the moment it leaves the
+    /// speakers: Position counts samples handed to the 100 ms shared-mode WASAPI buffer. The
+    /// requested buffer is used until a measured device figure replaces it (music videos need
+    /// the audible time to stay within 80 ms of the picture).
+    /// </summary>
+    public double OutputLatency => output != null && !outputFaulted ? OutputBufferMs / 1000.0 : 0;
+
+    /// <summary>The audible position: <see cref="Position"/> minus the output latency while playing, never negative.</summary>
+    public double AudiblePosition => Playing ? Math.Max(0, Position - OutputLatency) : Position;
+
+    private const int OutputBufferMs = 100;
+
     public bool IsTransitionActive => mixer?.IsTransitionActive ?? false;
+
+    /// <summary>Rendered progress (0..1) of the crossfade into <paramref name="generation"/>; false once it is gone.</summary>
+    public bool TryGetTransitionProgress(long generation, out double progress)
+    {
+        progress = 0;
+        return mixer?.TryGetTransitionProgress(generation, out progress) ?? false;
+    }
 
     public event Action? Ended;
     public event Action<string>? Failed;
@@ -117,7 +136,38 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     public Task PrepareNextAsync(string source, bool remote, double startPositionSec, double normalizationDb, long incomingGeneration, TransitionPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return Task.Run(() => PrepareNextCoreAsync(source, remote, startPositionSec, normalizationDb, incomingGeneration, plan));
+        // Register cancellation synchronously before yielding to the decoder worker.
+        return PrepareNextCoreAsync(source, remote, startPositionSec, normalizationDb, incomingGeneration, plan);
+    }
+
+    /// <summary>Seconds between the planned start of the last mix and the moment it sounded.</summary>
+    public double TransitionLateSeconds => mixer?.StartedLateSeconds ?? 0;
+
+    /// <summary>Linear level of the outgoing song when the last mix started.</summary>
+    public double TransitionOutgoingLevel => mixer?.StartedOutgoingLevel ?? 0;
+
+    /// <summary>Starts the prepared song with <paramref name="plan"/> instead of waiting for its cue. False when that song
+    /// is not the prepared one any more, or its mix already started.</summary>
+    public bool StartPreparedNow(long generation, TransitionPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        lock (stateLock)
+        {
+            return !disposed && preparedDeck is { } prepared && prepared.Generation == generation && activeDeck != null
+                && activeDeck.Generation == Volatile.Read(ref requestedGeneration)
+                && mixer != null && mixer.TryStartScheduledNow(plan);
+        }
+    }
+
+    /// <summary>Next level of the current song, one every <see cref="EndingWatch.SampleMs"/> of playback. One reader at a time.</summary>
+    public bool TryReadLevel(out long generation, out double positionSec, out double rms)
+    {
+        var active = Volatile.Read(ref volatileActiveDeck);
+        generation = active?.Generation ?? 0;
+        positionSec = rms = 0;
+        if (active == null || !active.Channel.TryReadLevel(out positionSec, out rms)) return false;
+        positionSec += active.Offset;
+        return true;
     }
 
     public void SetNextNormalizationGain(double db, long incomingGeneration)
@@ -158,21 +208,42 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
+    // Called under stateLock. A render-side handoff can precede monitor notification.
+    private DeckSession? DetachPreparedDeck(out DeckSession? promoted)
+    {
+        promoted = null;
+        var old = preparedDeck;
+        if (old != null && activeDeck != null)
+        {
+            if (mixer != null && !mixer.TryCancelScheduledTransition())
+            {
+                // The render claim is definitive, even before HasStarted is published.
+                // A superseding open/stop owns cleanup if promotion is no longer valid.
+                promoted = PromoteClaimedDeckLocked();
+                return null;
+            }
+            effects?.SetForceLimiter(Math.Abs(activeDeck.NormalizationDb) >= 0.005);
+        }
+        preparedDeck = null;
+        return old;
+    }
+
+    internal long ActiveGeneration => Volatile.Read(ref activeGeneration);
+
     public void CancelPreparedNext()
     {
         CancellationTokenSource? oldCts;
         DeckSession? oldPrepared;
+        DeckSession? promoted;
         lock (stateLock)
         {
             oldCts = prepareCts;
             prepareCts = null;
             hasPrepareInFlight = false;
-            oldPrepared = preparedDeck;
-            preparedDeck = null;
-            preparedPlan = null;
-            transitionTriggered = false;
+            oldPrepared = DetachPreparedDeck(out promoted);
         }
 
+        NotifyPromotion(promoted);
         try { oldCts?.Cancel(); }
         catch (ObjectDisposedException) { }
         if (oldPrepared != null) _ = Task.Run(() => DisposeDeckAsync(oldPrepared));
@@ -214,7 +285,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
             deckCts = new();
             var token = deckCts.Token;
-            (reader, net) = await OpenDecoderAsync(source, remote, token);
+            (reader, net) = await OpenDecoderAsync(source, remote, token, VideoStart?.Generation == generation);
 
             if (disposed || generation != Volatile.Read(ref requestedGeneration))
             {
@@ -241,7 +312,6 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             {
                 activeDeck = deck;
                 Volatile.Write(ref volatileActiveDeck, deck);
-                transitionTriggered = false;
             }
 
             effects!.SetForceLimiter(Math.Abs(openNormDb) >= 0.005);
@@ -255,11 +325,13 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
             deck.Producer = Task.Run(() => ProduceAsync(deck), deck.Cancellation.Token);
             Playing = autoplay;
+            if (!autoplay) Buffering = false;
             Report(autoplay ? PlaybackPresenceState.Buffering : PlaybackPresenceState.Paused);
             WakeMonitor();
         }
         catch (Exception error)
         {
+            Buffering = false;
             await DisposeRawDecoderAsync(reader, net, deckCts);
             await StopDecksAsync(keepOutput: true);
             if (generation == Volatile.Read(ref requestedGeneration)) Report(PlaybackPresenceState.Failed, error.Message);
@@ -277,6 +349,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
         CancellationTokenSource? oldCts;
         DeckSession? oldPrepared;
+        DeckSession? promoted;
         var myCts = new CancellationTokenSource();
         double initialNorm = DeckChannel.SanitizeNormDb(normDb);
 
@@ -284,10 +357,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         {
             if (disposed) { myCts.Dispose(); return; }
             oldCts = prepareCts;
-            oldPrepared = preparedDeck;
-            preparedDeck = null;
-            preparedPlan = null;
-            transitionTriggered = false;
+            oldPrepared = DetachPreparedDeck(out promoted);
             prepareCts = myCts;
             hasPrepareInFlight = true;
             prepareInFlightGen = incomingGeneration;
@@ -295,10 +365,12 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             pendingNextNormDb = initialNorm;
         }
 
+        NotifyPromotion(promoted);
         MediaFoundationReader? reader = null;
         HttpRangeStream? net = null;
         DeckSession? prepared = null;
         var token = myCts.Token;
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
         try
         {
@@ -314,7 +386,10 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             }
 
             double dur = reader.TotalTime.TotalSeconds;
-            double off = Math.Clamp(startPositionSec, 0, Math.Max(0, dur - .01));
+            // Seek past any delay already known at decoder open. The mixer compensates
+            // the remaining prebuffer and scheduling time against the actual source clock.
+            double late = plan.Kind == "none" ? 0 : Math.Max(0, Position - plan.OutgoingStartSec);
+            double off = Math.Clamp(startPositionSec + late * plan.InitialPlaybackRate, 0, Math.Max(0, dur - .01));
             if (off > 0) reader.CurrentTime = TimeSpan.FromSeconds(off);
 
             double resolvedNorm;
@@ -353,7 +428,9 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             bool installed = false;
             lock (stateLock)
             {
-                if (!disposed && !token.IsCancellationRequested && prepareCts == myCts)
+                if (!disposed && !token.IsCancellationRequested && prepareCts == myCts
+                    && activeDeck != null && mixer != null && !activeDeck.HasReportedEnd
+                    && activeDeck.Generation == Volatile.Read(ref requestedGeneration))
                 {
                     if (pendingNextNormGeneration == incomingGeneration)
                     {
@@ -361,8 +438,10 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                         prepared.Channel.SetNormalizationGain(pendingNextNormDb);
                     }
                     preparedDeck = prepared;
-                    preparedPlan = plan;
-                    transitionTriggered = false;
+                    effects?.SetForceLimiter(plan.Kind != "none" || Math.Abs(prepared.NormalizationDb) >= 0.005
+                        || Math.Abs(activeDeck.NormalizationDb) >= 0.005);
+                    mixer.ScheduleTransition(activeDeck.Channel, prepared.Channel, plan, activeDeck.Offset,
+                        Math.Max(0, off - startPositionSec));
                     hasPrepareInFlight = false;
                     prepareCts = null;
                     installed = true;
@@ -416,7 +495,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
-    private async Task<(MediaFoundationReader Reader, HttpRangeStream? Network)> OpenDecoderAsync(string source, bool remote, CancellationToken token)
+    private async Task<(MediaFoundationReader Reader, HttpRangeStream? Network)> OpenDecoderAsync(string source, bool remote, CancellationToken token, bool video = false)
     {
         return await Task.Run(() =>
         {
@@ -428,7 +507,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             using var cancelReg = token.Register(net.Cancel);
             try
             {
-                var streamReader = new StreamMediaFoundationReader(FragmentedMp4Stream.Open(net), options, "audio/mp4", "openfy.m4a");
+                var streamReader = new StreamMediaFoundationReader(FragmentedMp4Stream.Open(net, video), options, "audio/mp4", "openfy.m4a");
                 return (streamReader, (HttpRangeStream?)net);
             }
             catch
@@ -457,7 +536,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         var player = await new WasapiPlayerBuilder()
             .WithSharedMode()
             .WithDefaultDeviceStreamRouting()
-            .WithLatency(100)
+            .WithLatency(OutputBufferMs)
             .WithMmcssThreadPriority("Audio")
             .BuildAsync();
 
@@ -519,6 +598,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                 }
 
                 decoded += count;
+                bool firstBuffer = pending.BufferedSeconds < .15;
                 int offsetBytes = 0;
                 while (offsetBytes < count && !token.IsCancellationRequested)
                 {
@@ -526,6 +606,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                     offsetBytes += added;
                     if (offsetBytes < count) await Task.Delay(25, token);
                 }
+                if (firstBuffer && pending.BufferedSeconds >= .15 && VideoStart?.Generation == deck.Generation) WakeMonitor();
             }
         }
         catch (OperationCanceledException) { }
@@ -567,6 +648,8 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
         while (currentMixer.ConsumeTransitionCompleted(out long completedGen))
         {
+            // A gapless cut publishes both notifications in the same render callback.
+            PromoteRenderedDeck(currentMixer);
             DeckSession? retiring = null;
             bool forceLim;
             bool fireCompleted = false;
@@ -592,39 +675,77 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
+    private void PromoteRenderedDeck(DeckMixerProvider currentMixer)
+    {
+        DeckSession? promoted;
+        lock (stateLock)
+        {
+            if (preparedDeck == null || !currentMixer.HasStarted(preparedDeck.Channel)) return;
+            promoted = PromoteClaimedDeckLocked();
+        }
+        NotifyPromotion(promoted);
+    }
+
+    private DeckSession? PromoteClaimedDeckLocked()
+    {
+        if (preparedDeck == null || activeDeck == null
+            || !ReferenceEquals(activeDeck, Volatile.Read(ref volatileActiveDeck))
+            || activeDeck.Generation != Volatile.Read(ref requestedGeneration)) return null;
+
+        var incoming = preparedDeck;
+        preparedDeck = null;
+        var staleOutgoing = outgoingDeck;
+        outgoingDeck = activeDeck;
+        outgoingForGeneration = incoming.Generation;
+        activeDeck = incoming;
+        Volatile.Write(ref volatileActiveDeck, incoming);
+        Volatile.Write(ref activeGeneration, incoming.Generation);
+        InvalidateSelection(incoming.Generation);
+        Duration = incoming.Duration;
+        Volatile.Write(ref offsetBits, BitConverter.DoubleToInt64Bits(incoming.Offset));
+        double position = incoming.Offset + incoming.Channel.ConsumedSourceSeconds;
+        Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(position));
+        Buffering = false;
+        Analyzer.Reset(position);
+        lock (effectsLock) normalizationDb = incoming.NormalizationDb;
+        if (staleOutgoing != null) _ = Task.Run(() => DisposeDeckAsync(staleOutgoing));
+        return incoming;
+    }
+
+    private void NotifyPromotion(DeckSession? incoming)
+    {
+        if (incoming == null) return;
+        TransitionStarted?.Invoke(incoming.Generation);
+        Report(Playing ? PlaybackPresenceState.Playing : PlaybackPresenceState.Paused);
+    }
+
     private async Task TickMonitorAsync()
     {
         var currentOutput = output;
         var currentMixer = mixer;
         if (currentOutput == null || currentMixer == null) return;
 
+        PromoteRenderedDeck(currentMixer);
         DeckSession? active;
         DeckSession? prepared;
-        TransitionPlan? plan;
-        bool alreadyTriggered;
         lock (stateLock)
         {
             active = activeDeck;
             prepared = preparedDeck;
-            plan = preparedPlan;
-            alreadyTriggered = transitionTriggered;
         }
 
         if (prepared != null && prepared.ProducerFaulted)
         {
             bool detached = false;
+            DeckSession? promoted = null;
             lock (stateLock)
             {
                 if (ReferenceEquals(preparedDeck, prepared))
-                {
-                    preparedDeck = null;
-                    preparedPlan = null;
-                    detached = true;
-                }
+                    detached = DetachPreparedDeck(out promoted) != null;
             }
+            NotifyPromotion(promoted);
             if (detached) await DisposeDeckAsync(prepared);
             prepared = null;
-            plan = null;
         }
 
         if (active == null) return;
@@ -649,6 +770,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             }
             else if (bufferedSec >= .15 || active.Eof)
             {
+                if (VideoStart?.CanStart(active.Generation, Environment.TickCount64) == false) return;
                 if (!Playing || !ReferenceEquals(active, Volatile.Read(ref volatileActiveDeck))) return;
                 if (currentOutput.PlaybackState != PlaybackState.Playing) currentOutput.Play();
                 Buffering = false;
@@ -658,58 +780,6 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
 
         bool activeDrained = active.Eof && active.Buffer.BufferedBytes == 0 && !active.Channel.HasBufferedSamples;
-
-        // Trigger scheduled AutoMix / crossfade transition.
-        if (Playing && !Buffering && prepared != null && plan != null && !alreadyTriggered
-            && Volatile.Read(ref requestedGeneration) <= active.Generation)
-        {
-            double pos = Position;
-            bool due = pos >= plan.OutgoingStartSec || activeDrained;
-            bool preparedReady = prepared.Buffer.BufferedBytes > 0 || prepared.Eof;
-
-            if (due && preparedReady)
-            {
-                DeckSession? staleOutgoing = null;
-                bool promoted = false;
-                lock (stateLock)
-                {
-                    if (Playing && ReferenceEquals(activeDeck, active) && ReferenceEquals(preparedDeck, prepared)
-                        && ReferenceEquals(preparedPlan, plan) && !transitionTriggered
-                        && Volatile.Read(ref requestedGeneration) <= active.Generation)
-                    {
-                        transitionTriggered = true;
-                        staleOutgoing = outgoingDeck;
-                        outgoingDeck = active;
-                        outgoingForGeneration = prepared.Generation;
-                        activeDeck = prepared;
-                        Volatile.Write(ref volatileActiveDeck, prepared);
-                        preparedDeck = null;
-                        preparedPlan = null;
-
-                        Volatile.Write(ref activeGeneration, prepared.Generation);
-                        InvalidateSelection(prepared.Generation);
-                        Duration = prepared.Duration;
-                        Volatile.Write(ref offsetBits, BitConverter.DoubleToInt64Bits(prepared.Offset));
-                        Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(prepared.Offset));
-                        Buffering = false;
-                        Analyzer.Reset(prepared.Offset);
-
-                        lock (effectsLock) normalizationDb = prepared.NormalizationDb;
-                        effects?.SetForceLimiter(true);
-                        currentMixer.BeginTransition(prepared.Channel, plan);
-                        promoted = true;
-                    }
-                }
-
-                if (staleOutgoing != null) await DisposeDeckAsync(staleOutgoing);
-                if (promoted)
-                {
-                    TransitionStarted?.Invoke(prepared.Generation);
-                    Report(PlaybackPresenceState.Playing);
-                    return;
-                }
-            }
-        }
 
         // Natural end only when the active deck drains completely with no prepared transition taking over.
         if (Playing && activeDrained && !active.HasReportedEnd && prepared == null)
@@ -724,6 +794,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                     active.HasReportedEnd = true;
                     Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Duration));
                     Playing = false;
+                    Buffering = false;
                     currentOutput.Pause();
                     fireEnded = true;
                 }
@@ -759,6 +830,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
         Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Position));
         Playing = false;
+        Buffering = false;
         output?.Pause();
 
         DeckSession? active;
@@ -795,12 +867,17 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
     public void Pause()
     {
+        VideoStart?.Release();
         Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Position));
         Playing = false;
+        Buffering = false;
         output?.Pause();
-        if (IsTransitionActive) AbortActiveTransitionOnPause();
+        if (mixer != null) PromoteRenderedDeck(mixer);
+        AbortActiveTransitionOnPause();
         var state = Volatile.Read(ref presence).State;
-        Report(state is PlaybackPresenceState.Ended or PlaybackPresenceState.Failed or PlaybackPresenceState.Idle ? state : PlaybackPresenceState.Paused);
+        // Ended drives automatic advance. Pausing at the end of the queue must not trigger it again.
+        if (state == PlaybackPresenceState.Ended) return;
+        Report(state is PlaybackPresenceState.Failed or PlaybackPresenceState.Idle ? state : PlaybackPresenceState.Paused);
     }
 
     private void AbortActiveTransitionOnPause()
@@ -812,8 +889,10 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
         lock (stateLock)
         {
-            if (mixer == null || !mixer.IsTransitionActive) return;
-            mixer.AbortTransition();
+            if (mixer == null) return;
+            bool wasMixing = mixer.IsTransitionActive;
+            mixer.AbortTransition(); // Also reset tempo during post-overlap recovery.
+            if (!wasMixing) return;
             retiring = outgoingDeck;
             outgoingDeck = null;
             outgoingForGeneration = 0;
@@ -912,8 +991,6 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             outgoingDeck = null;
             outgoingForGeneration = 0;
             preparedDeck = null;
-            preparedPlan = null;
-            transitionTriggered = false;
             Volatile.Write(ref volatileActiveDeck, null);
         }
 
@@ -966,6 +1043,21 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    public async Task StopAsync()
+    {
+        if (disposed) return;
+        await transition.WaitAsync();
+        try
+        {
+            await StopDecksAsync(keepOutput: false);
+            Report(PlaybackPresenceState.Idle);
+        }
+        finally
+        {
+            transition.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         disposed = true;
@@ -1013,7 +1105,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     /// Lock-free single-producer/single-consumer ring buffer connecting <see cref="ProduceAsync"/>
     /// to <see cref="DeckChannel"/> on the WASAPI render thread. Zero locks, zero padding on underrun.
     /// </summary>
-    private sealed class LockFreeWaveBuffer : IWaveProvider
+    private sealed class LockFreeWaveBuffer : IWaveProvider, IDeckFrameBuffer
     {
         private readonly int frameSize;
         private readonly int capacityBytes;
@@ -1054,6 +1146,15 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
 
         public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public long SkipFrames(long frames)
+        {
+            long read = Volatile.Read(ref readTotalBytes);
+            long available = (Volatile.Read(ref writeTotalBytes) - read) / frameSize;
+            long skipped = Math.Min(frames, available);
+            Volatile.Write(ref readTotalBytes, read + skipped * frameSize);
+            return skipped;
+        }
 
         public int Read(Span<byte> dest)
         {

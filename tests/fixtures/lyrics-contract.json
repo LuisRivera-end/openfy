@@ -119,6 +119,16 @@
         "title": "Reflections - Live",
         "artists": ["The Neighbourhood"],
         "expected": { "base": "reflections", "searchTitle": "Reflections (Live)", "versions": ["live"], "feats": [] }
+      },
+      {
+        "title": "COLMILLO (con Jowell & Randy)",
+        "artists": ["Tainy", "J Balvin", "Young Miko"],
+        "expected": { "base": "colmillo", "searchTitle": "COLMILLO", "versions": [], "feats": ["jowell", "randy"] }
+      },
+      {
+        "title": "Horizonte (con letra)",
+        "artists": ["Openfy"],
+        "expected": { "base": "horizonte", "searchTitle": "Horizonte", "versions": [], "feats": [] }
       }
     ],
     "candidateMatching": [
@@ -175,6 +185,12 @@
         "signature": { "title": "Súbeme la Radio (feat. Descemer Bueno)", "artists": ["Enrique Iglesias"], "album": null, "duration": 208 },
         "record": { "id": 990004, "trackName": "Subeme la Radio (feat. Otro)", "artistName": "Enrique Iglesias", "albumName": "", "duration": 208 },
         "expected": false
+      },
+      {
+        "name": "matches localized Spanish con featuring against English feat record",
+        "signature": { "title": "COLMILLO (con Jowell & Randy)", "artists": ["Tainy", "J Balvin", "Young Miko"], "album": null, "duration": 266 },
+        "record": { "id": 38699149, "trackName": "COLMILLO (feat. Jowell & Randy)", "artistName": "Tainy, J Balvin, Young Miko", "albumName": "COLMILLO (feat. Jowell & Randy)", "duration": 266 },
+        "expected": true
       }
     ],
     "candidateRanking": [
@@ -199,6 +215,15 @@
           { "id": 7076517, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood", "duration": 244, "tier": 4 }
         ],
         "expectedId": 7076517
+      },
+      {
+        "name": "prefers synced feat record over exact-title instrumental when title uses localized con",
+        "signature": { "title": "COLMILLO (con Jowell & Randy)", "artists": ["Tainy", "J Balvin", "Young Miko"], "album": "DATA", "duration": 266 },
+        "records": [
+          { "id": 37608451, "trackName": "COLMILLO (con Jowell & Randy)", "artistName": "Tainy", "albumName": "DATA", "duration": 266, "tier": 1 },
+          { "id": 38699149, "trackName": "COLMILLO (feat. Jowell & Randy)", "artistName": "Tainy, J Balvin, Young Miko", "albumName": "COLMILLO (feat. Jowell & Randy)", "duration": 266, "tier": 3 }
+        ],
+        "expectedId": 38699149
       }
     ]
   }

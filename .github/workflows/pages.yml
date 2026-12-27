@@ -32,6 +32,11 @@ jobs:
       - name: Compilar la landing
         run: npm run build
         working-directory: site
+      - name: Generar la Source de AltStore
+        run: node scripts/build-altstore-source.mjs dist
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Preparar artefacto de Pages
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

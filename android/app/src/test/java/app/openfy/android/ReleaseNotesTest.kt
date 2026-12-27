@@ -1,6 +1,5 @@
 package app.openfy.android
 
-import app.openfy.android.ui.ColorfulIntroId
 import app.openfy.android.ui.ReleaseNote
 import app.openfy.android.ui.ReleaseNoteItem
 import app.openfy.android.ui.ReleaseNotes
@@ -18,6 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReleaseNotesTest {
+    private val testIntroId = "demo"
+
     private fun loadContract() = javaClass.classLoader!!
         .getResourceAsStream("release-notes-contract.json")!!
         .bufferedReader()
@@ -88,7 +89,7 @@ class ReleaseNotesTest {
                 version = "0.9.0",
                 date = "2026-12-04",
                 summary = "Colorful",
-                intro = ColorfulIntroId,
+                intro = testIntroId,
                 items = listOf(ReleaseNoteItem("new", "Colores por estilo")),
             ),
             ReleaseNote(
@@ -127,7 +128,7 @@ class ReleaseNotesTest {
         assertNotNull(introFirst)
         assertFalse(introFirst!!.persistSilently)
         assertEquals("0.9.0", introFirst.currentVersion)
-        assertEquals(ColorfulIntroId, introFirst.intro)
+        assertEquals(testIntroId, introFirst.intro)
         assertEquals("0.9.0", introFirst.introRelease?.version)
         assertEquals(listOf("0.9.0"), introFirst.releases.map { it.version })
         assertNull(introFirst.sinceVersion)
@@ -164,7 +165,7 @@ class ReleaseNotesTest {
         assertFalse(multiJump!!.persistSilently)
         assertEquals("0.8.5", multiJump.sinceVersion)
         assertEquals(listOf("0.9.0", "0.8.6"), multiJump.releases.map { it.version })
-        assertEquals(ColorfulIntroId, multiJump.intro)
+        assertEquals(testIntroId, multiJump.intro)
         assertEquals("0.9.0", multiJump.introRelease?.version)
     }
 

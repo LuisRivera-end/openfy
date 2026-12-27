@@ -45,7 +45,7 @@ export default defineNuxtConfig({
   ssr: false,
   spaLoadingTemplate: 'spa-loading-template.html',
   ...(process.env.OPENFY_BUILD_DIR ? { buildDir: process.env.OPENFY_BUILD_DIR } : {}),
-  runtimeConfig: { public: { release: { version: metadata.version, build: Number(process.env.OPENFY_BUILD || 1) } } },
+  runtimeConfig: { public: { release: { version: metadata.version, stage: 'openfyStage' in metadata && metadata.openfyStage === 'pre-release' ? 'pre-release' : '', channel: "openfyChannel" in metadata && metadata.openfyChannel === "beta" ? "beta" : "stable", build: Number(process.env.OPENFY_BUILD || 1) } } },
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
@@ -187,16 +187,23 @@ try {
     },
   },
   pwa: {
-    strategies: 'injectManifest',
-    srcDir: 'service-worker',
-    filename: 'sw.ts',
+    strategies: 'buildSW',
     registerType: 'prompt',
     client: { installPrompt: false },
     manifest: false,
-    injectManifest: {
-      buildPlugins: { vite: [{ name: 'openfy-sw-release', config: () => ({ define: { __OPENFY_RELEASE__: JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)) } }) }] },
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/audio/colorful-intro.m4a'],
-      maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+    buildSW: {
+      swSrc: '~/service-worker/sw.ts',
+      // workbox-build v2 ignores a `define` from plugin config, so the release id is substituted in the source.
+      // The lookbehind keeps the `declare const __OPENFY_RELEASE__` line intact for TypeScript.
+      plugins: () => [{
+        name: 'openfy-sw-release',
+        enforce: 'pre',
+        transform(code: string, id: string) {
+          if (!id.includes('service-worker')) return null
+          return code.replace(/(?<!const\s)__OPENFY_RELEASE__/g, JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)))
+        },
+      }],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/anton-latin-400-normal*.woff2', 'scenes/*.webp'],
     },
     devOptions: { enabled: false },
   },

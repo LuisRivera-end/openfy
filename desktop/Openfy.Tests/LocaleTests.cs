@@ -71,6 +71,7 @@ public class LocaleTests
             "settings.personalization.tabs.font",
             "settings.personalization.tabs.language",
             "settings.personalization.selectedState",
+            "settings.personalization.credit",
             "settings.hub.personalizationDesc",
             "settings.hub.desktopLibraryDesc",
             "settings.hub.desktopPlaybackDesc",

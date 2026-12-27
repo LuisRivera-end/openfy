@@ -15,6 +15,9 @@ case "$(uname -m)" in
   *) echo "Arquitectura no compatible: $(uname -m)" >&2; exit 1 ;;
 esac
 version="$(node -p "require('./package.json').version")"
+channel="$(node -p "require('./package.json').openfyChannel || 'stable'")"
+[[ "$channel" == stable ]] || { echo "Linux requiere el canal estable." >&2; exit 1; }
+[[ "$build" =~ ^[1-9][0-9]{0,14}$ ]] || { echo "Compilación no válida." >&2; exit 1; }
 name="Openfy-$version-$build-linux-$arch"
 stage="$(mktemp -d)/$name"
 mkdir -p "$stage/app/scripts" "$stage/node/bin"
@@ -38,18 +41,23 @@ node_root="$(dirname "$(dirname "$(command -v node)")")"
 
 cp packaging/linux/openfy packaging/linux/openfy.service packaging/linux/openfy.env.example "$stage/"
 cp packaging/linux/LEEME.txt LICENSE "$stage/"
-printf 'Openfy %s (compilación %s, linux-%s)\n' "$version" "$build" "$arch" > "$stage/VERSION"
+printf 'Openfy %s (compilación %s, linux-%s, %s)\n' "$version" "$build" "$arch" "$channel" > "$stage/VERSION"
 chmod 755 "$stage/openfy" "$stage/node/bin/node"
 ffmpeg="$stage/app/.output/server/node_modules/ffmpeg-static/ffmpeg"
 [[ -f "$ffmpeg" ]] || { echo "Falta FFmpeg en el paquete." >&2; exit 1; }
 chmod 755 "$ffmpeg"
 
 # Everything the server needs must load from the package alone, with the bundled Node.
+# Import as the server does: Nitro only traces the ES module files of sharp.
 for required in better-sqlite3/build/Release/better_sqlite3.node @jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm; do
   [[ -f "$stage/app/.output/server/node_modules/$required" ]] || { echo "Falta $required en el paquete." >&2; exit 1; }
 done
-(cd "$stage/app/.output/server" && "$stage/node/bin/node" -e "require('better-sqlite3'); require('sharp')")
+(cd "$stage/app/.output/server" && "$stage/node/bin/node" --input-type=module -e "import 'better-sqlite3'; import 'sharp'")
 "$ffmpeg" -hide_banner -version | head -1
 
 tar -C "$(dirname "$stage")" -czf "$out/$name.tar.gz" "$name"
-echo "$out/$name.tar.gz"
+archive="$out/$name.tar.gz"
+printf '{"version":"%s","build":%s,"channel":"%s","platform":"linux-%s","file":"%s.tar.gz","size":%s,"sha256":"%s"}\n' \
+  "$version" "$build" "$channel" "$arch" "$name" "$(stat -c %s "$archive")" "$(sha256sum "$archive" | cut -d' ' -f1)" \
+  > "$out/openfy-linux-$arch-update.json"
+echo "$archive"

@@ -10,10 +10,20 @@ public partial class App
         var report = Path.Combine(model!.Store.Root, "offline-smoke.json");
         try
         {
+            if (model.InternetAvailable || model.RecommendationsBusy || model.Page != "home" || main?.StartupRevealed != true)
+                throw new InvalidOperationException("Inicio no abrió en modo sin conexión.");
             var saved = model.Library.SavedSongs.FirstOrDefault(saved => saved.Song.VideoId == videoId)
                 ?? throw new InvalidOperationException("La canción no está guardada en la biblioteca de prueba.");
             if (saved.LocalAudio == null) throw new InvalidOperationException("La canción no tiene una copia local verificada.");
             var entry = model.Library.EntryForId("youtube:" + videoId)!;
+            model.Query = saved.Song.Title.Trim();
+            if (model.Query.Length is >= 2 and <= 200)
+            {
+                await model.SearchAsync();
+                if (model.Page != "localSearch" || !model.Songs.Any(row => row.Key == entry.Key)
+                    || model.Songs.Any(row => !model.IsDownloaded(row.Entry)))
+                    throw new InvalidOperationException("La búsqueda sin conexión no devolvió las copias locales.");
+            }
             model.Volume = 0;
             await model.PlayAsync(model.Describe(entry));
             await Task.Delay(700); model.Tick();

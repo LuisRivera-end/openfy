@@ -105,4 +105,15 @@ public static class BrandingCatalog
         string ico = $"{official.WindowsPrefix}.ico";
         return (png, ico, useLight ? $"{official.Id}-light" : official.Id);
     }
+
+    /// <summary>
+    /// Returns the normalised page tint seed for the in-app sidebar logo when a tinted artist/album page is open,
+    /// or null when the logo should keep its global variant (no tint, custom image, or explicit classic green).
+    /// </summary>
+    public static string? ResolvePageTintLogoSeed(string logoChoice, bool isCustom, string? pageTintHex)
+    {
+        if (isCustom) return null;
+        if (string.Equals(NormalizeLogoChoice(logoChoice), "classic", StringComparison.OrdinalIgnoreCase)) return null;
+        return Palette.NormalizeSeed(pageTintHex);
+    }
 }

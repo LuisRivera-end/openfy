@@ -226,6 +226,83 @@
       "expected": [
         {"text": "c", "time": 30, "end": 30.4}
       ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 1, "text": "«Stars!» Star's ¡Corazón! Relámpago,"},
+      "nextTime": 4,
+      "expected": [
+        {"text": "«Stars!»", "time": 1, "end": 1.605},
+        {"text": "Star's", "time": 1.605, "end": 2.209},
+        {"text": "¡Corazón!", "time": 2.209, "end": 3.008},
+        {"text": "Relámpago,", "time": 3.008, "end": 4}
+      ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 4, "text": "love love fire moon"},
+      "nextTime": 7,
+      "expected": [
+        {"text": "love", "time": 4, "end": 4.75},
+        {"text": "love", "time": 4.75, "end": 5.5},
+        {"text": "fire", "time": 5.5, "end": 6.25},
+        {"text": "moon", "time": 6.25, "end": 7}
+      ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 7, "text": "SPARKLE SUN cloud SNOW wave leaf flower"},
+      "nextTime": 10,
+      "expected": [
+        {"text": "SPARKLE", "time": 7, "end": 7.578},
+        {"text": "SUN", "time": 7.578, "end": 7.895},
+        {"text": "cloud", "time": 7.895, "end": 8.342},
+        {"text": "SNOW", "time": 8.342, "end": 8.724},
+        {"text": "wave", "time": 8.724, "end": 9.105},
+        {"text": "leaf", "time": 9.105, "end": 9.487},
+        {"text": "flower", "time": 9.487, "end": 10}
+      ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 10, "text": "butterfly planet globe wing eye lips ghost"},
+      "nextTime": 13,
+      "expected": [
+        {"text": "butterfly", "time": 10, "end": 10.66},
+        {"text": "planet", "time": 10.66, "end": 11.14},
+        {"text": "globe", "time": 11.14, "end": 11.56},
+        {"text": "wing", "time": 11.56, "end": 11.92},
+        {"text": "eye", "time": 11.92, "end": 12.22},
+        {"text": "lips", "time": 12.22, "end": 12.58},
+        {"text": "ghost", "time": 12.58, "end": 13}
+      ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 13, "text": "skull crown diamond infinity hourglass key lock"},
+      "nextTime": 16,
+      "expected": [
+        {"text": "skull", "time": 13, "end": 13.383},
+        {"text": "crown", "time": 13.383, "end": 13.767},
+        {"text": "diamond", "time": 13.767, "end": 14.256},
+        {"text": "infinity", "time": 14.256, "end": 14.797},
+        {"text": "hourglass", "time": 14.797, "end": 15.391},
+        {"text": "key", "time": 15.391, "end": 15.669},
+        {"text": "lock", "time": 15.669, "end": 16}
+      ]
+    },
+    {
+      "song": "semanticIcons",
+      "line": {"time": 16, "text": "music vinyl mic wine home heartbreak"},
+      "nextTime": null,
+      "expected": [
+        {"text": "music", "time": 16, "end": 16.391},
+        {"text": "vinyl", "time": 16.391, "end": 16.782},
+        {"text": "mic", "time": 16.782, "end": 17.065},
+        {"text": "wine", "time": 17.065, "end": 17.401},
+        {"text": "home", "time": 17.401, "end": 17.738},
+        {"text": "heartbreak", "time": 17.738, "end": 18.4}
+      ]
     }
   ],
   "songs": [
@@ -249,9 +326,9 @@
         {"text": "just", "time": 13.952, "end": 14.547, "line": 1, "word": 1, "style": "plain"},
         {"text": "as", "time": 14.547, "end": 14.905, "line": 1, "word": 2, "style": "plain"},
         {"text": "hard", "time": 14.905, "end": 15.5, "line": 1, "word": 3, "style": "plain"},
-        {"text": "to", "time": 22, "end": 22.288, "line": 3, "word": 0, "style": "star"},
+        {"text": "to", "time": 22, "end": 22.288, "line": 3, "word": 0, "style": "accent"},
         {"text": "the", "time": 22.288, "end": 22.66, "line": 3, "word": 1, "style": "box"},
-        {"text": "stars", "time": 22.66, "end": 23.2, "line": 3, "word": 2, "style": "accent"}
+        {"text": "stars", "time": 22.66, "end": 23.2, "line": 3, "word": 2, "style": "icon", "icon": "star"}
       ],
       "sections": [
         {"index": 0, "start": 0, "scene": "contours"},
@@ -699,7 +776,7 @@
         {"text": "close", "time": 5, "end": 5.6, "line": 0, "word": 0, "style": "plain"},
         {"text": "to", "time": 5.6, "end": 5.9, "line": 0, "word": 1, "style": "plain"},
         {"text": "the", "time": 6.2, "end": 7, "line": 0, "word": 2, "style": "plain"},
-        {"text": "stars", "time": 7.2, "end": 8, "line": 1, "word": 0, "style": "plain"},
+        {"text": "stars", "time": 7.2, "end": 8, "line": 1, "word": 0, "style": "icon", "icon": "star"},
         {"text": "too", "time": 8, "end": 9.5, "line": 1, "word": 1, "style": "plain"}
       ],
       "sections": [
@@ -970,13 +1047,13 @@
         {"text": "line", "time": 4, "end": 4.849, "line": 2, "word": 0, "style": "plain"},
         {"text": "2", "time": 4.849, "end": 5.151, "line": 2, "word": 1, "style": "box"},
         {"text": "word", "time": 5.151, "end": 6, "line": 2, "word": 2, "style": "accent"},
-        {"text": "line", "time": 6, "end": 6.849, "line": 3, "word": 0, "style": "star"},
+        {"text": "line", "time": 6, "end": 6.849, "line": 3, "word": 0, "style": "accent"},
         {"text": "3", "time": 6.849, "end": 7.151, "line": 3, "word": 1, "style": "box"},
         {"text": "word", "time": 7.151, "end": 8, "line": 3, "word": 2, "style": "accent"},
         {"text": "line", "time": 8, "end": 8.849, "line": 4, "word": 0, "style": "plain"},
         {"text": "4", "time": 8.849, "end": 9.151, "line": 4, "word": 1, "style": "box"},
         {"text": "word", "time": 9.151, "end": 10, "line": 4, "word": 2, "style": "plain"},
-        {"text": "line", "time": 10, "end": 10.849, "line": 5, "word": 0, "style": "star"},
+        {"text": "line", "time": 10, "end": 10.849, "line": 5, "word": 0, "style": "accent"},
         {"text": "5", "time": 10.849, "end": 11.151, "line": 5, "word": 1, "style": "box"},
         {"text": "word", "time": 11.151, "end": 12, "line": 5, "word": 2, "style": "accent"},
         {"text": "line", "time": 12, "end": 12.849, "line": 6, "word": 0, "style": "plain"},
@@ -991,7 +1068,7 @@
         {"text": "line", "time": 18, "end": 18.849, "line": 9, "word": 0, "style": "plain"},
         {"text": "9", "time": 18.849, "end": 19.151, "line": 9, "word": 1, "style": "plain"},
         {"text": "word", "time": 19.151, "end": 20, "line": 9, "word": 2, "style": "accent"},
-        {"text": "line", "time": 20, "end": 20.456, "line": 10, "word": 0, "style": "star"},
+        {"text": "line", "time": 20, "end": 20.456, "line": 10, "word": 0, "style": "accent"},
         {"text": "10", "time": 20.456, "end": 20.744, "line": 10, "word": 1, "style": "box"},
         {"text": "word", "time": 20.744, "end": 21.2, "line": 10, "word": 2, "style": "accent"}
       ],
@@ -2169,6 +2246,1180 @@
         {"position": 30.41, "section": 1},
         {"position": 32, "section": 1},
         {"position": 999, "section": 1}
+      ]
+    },
+    {
+      "name": "semanticIcons",
+      "trackId": "youtube:dQw4w9WgXcQ",
+      "lines": [
+        {"time": 1, "text": "«Stars!» Star's ¡Corazón! Relámpago,"},
+        {"time": 4, "text": "love love fire moon"},
+        {"time": 7, "text": "SPARKLE SUN cloud SNOW wave leaf flower"},
+        {"time": 10, "text": "butterfly planet globe wing eye lips ghost"},
+        {"time": 13, "text": "skull crown diamond infinity hourglass key lock"},
+        {"time": 16, "text": "music vinyl mic wine home heartbreak"}
+      ],
+      "words": [
+        {"text": "«Stars!»", "time": 1, "end": 1.605, "line": 0, "word": 0, "style": "icon", "icon": "star"},
+        {"text": "Star's", "time": 1.605, "end": 2.209, "line": 0, "word": 1, "style": "accent"},
+        {"text": "¡Corazón!", "time": 2.209, "end": 3.008, "line": 0, "word": 2, "style": "icon", "icon": "heart"},
+        {"text": "Relámpago,", "time": 3.008, "end": 4, "line": 0, "word": 3, "style": "accent"},
+        {"text": "love", "time": 4, "end": 4.75, "line": 1, "word": 0, "style": "icon", "icon": "heart"},
+        {"text": "love", "time": 4.75, "end": 5.5, "line": 1, "word": 1, "style": "accent"},
+        {"text": "fire", "time": 5.5, "end": 6.25, "line": 1, "word": 2, "style": "icon", "icon": "fire"},
+        {"text": "moon", "time": 6.25, "end": 7, "line": 1, "word": 3, "style": "accent"},
+        {"text": "SPARKLE", "time": 7, "end": 7.578, "line": 2, "word": 0, "style": "icon", "icon": "sparkle"},
+        {"text": "SUN", "time": 7.578, "end": 7.895, "line": 2, "word": 1, "style": "accent"},
+        {"text": "cloud", "time": 7.895, "end": 8.342, "line": 2, "word": 2, "style": "icon", "icon": "cloud"},
+        {"text": "SNOW", "time": 8.342, "end": 8.724, "line": 2, "word": 3, "style": "accent"},
+        {"text": "wave", "time": 8.724, "end": 9.105, "line": 2, "word": 4, "style": "icon", "icon": "wave"},
+        {"text": "leaf", "time": 9.105, "end": 9.487, "line": 2, "word": 5, "style": "accent"},
+        {"text": "flower", "time": 9.487, "end": 10, "line": 2, "word": 6, "style": "icon", "icon": "flower"},
+        {"text": "butterfly", "time": 10, "end": 10.66, "line": 3, "word": 0, "style": "accent"},
+        {"text": "planet", "time": 10.66, "end": 11.14, "line": 3, "word": 1, "style": "icon", "icon": "planet"},
+        {"text": "globe", "time": 11.14, "end": 11.56, "line": 3, "word": 2, "style": "accent"},
+        {"text": "wing", "time": 11.56, "end": 11.92, "line": 3, "word": 3, "style": "icon", "icon": "wing"},
+        {"text": "eye", "time": 11.92, "end": 12.22, "line": 3, "word": 4, "style": "accent"},
+        {"text": "lips", "time": 12.22, "end": 12.58, "line": 3, "word": 5, "style": "icon", "icon": "lips"},
+        {"text": "ghost", "time": 12.58, "end": 13, "line": 3, "word": 6, "style": "accent"},
+        {"text": "skull", "time": 13, "end": 13.383, "line": 4, "word": 0, "style": "icon", "icon": "skull"},
+        {"text": "crown", "time": 13.383, "end": 13.767, "line": 4, "word": 1, "style": "accent"},
+        {"text": "diamond", "time": 13.767, "end": 14.256, "line": 4, "word": 2, "style": "icon", "icon": "diamond"},
+        {"text": "infinity", "time": 14.256, "end": 14.797, "line": 4, "word": 3, "style": "accent"},
+        {"text": "hourglass", "time": 14.797, "end": 15.391, "line": 4, "word": 4, "style": "icon", "icon": "hourglass"},
+        {"text": "key", "time": 15.391, "end": 15.669, "line": 4, "word": 5, "style": "accent"},
+        {"text": "lock", "time": 15.669, "end": 16, "line": 4, "word": 6, "style": "icon", "icon": "lock"},
+        {"text": "music", "time": 16, "end": 16.391, "line": 5, "word": 0, "style": "accent"},
+        {"text": "vinyl", "time": 16.391, "end": 16.782, "line": 5, "word": 1, "style": "icon", "icon": "vinyl"},
+        {"text": "mic", "time": 16.782, "end": 17.065, "line": 5, "word": 2, "style": "accent"},
+        {"text": "wine", "time": 17.065, "end": 17.401, "line": 5, "word": 3, "style": "icon", "icon": "wine"},
+        {"text": "home", "time": 17.401, "end": 17.738, "line": 5, "word": 4, "style": "accent"},
+        {"text": "heartbreak", "time": 17.738, "end": 18.4, "line": 5, "word": 5, "style": "icon", "icon": "brokenHeart"}
+      ],
+      "sections": [
+        {"index": 0, "start": 0, "scene": "contours"}
+      ],
+      "stacks": [
+        {"position": -1, "prev": null, "current": null, "next": null, "progress": 0},
+        {
+          "position": 0,
+          "prev": null,
+          "current": null,
+          "next": {"line": 0, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 0.1,
+          "prev": null,
+          "current": null,
+          "next": {"line": 0, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 0.705,
+          "prev": null,
+          "current": null,
+          "next": {"line": 0, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 1,
+          "prev": null,
+          "current": {"line": 0, "word": 0},
+          "next": {"line": 0, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 1.309,
+          "prev": null,
+          "current": {"line": 0, "word": 0},
+          "next": {"line": 0, "word": 1},
+          "progress": 0.511
+        },
+        {
+          "position": 1.605,
+          "prev": {"line": 0, "word": 0},
+          "current": {"line": 0, "word": 1},
+          "next": {"line": 0, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 1.615,
+          "prev": {"line": 0, "word": 0},
+          "current": {"line": 0, "word": 1},
+          "next": {"line": 0, "word": 2},
+          "progress": 0.017
+        },
+        {
+          "position": 2.108,
+          "prev": {"line": 0, "word": 0},
+          "current": {"line": 0, "word": 1},
+          "next": {"line": 0, "word": 2},
+          "progress": 0.833
+        },
+        {
+          "position": 2.209,
+          "prev": {"line": 0, "word": 1},
+          "current": {"line": 0, "word": 2},
+          "next": {"line": 0, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 2.219,
+          "prev": {"line": 0, "word": 1},
+          "current": {"line": 0, "word": 2},
+          "next": {"line": 0, "word": 3},
+          "progress": 0.013
+        },
+        {
+          "position": 3.008,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 3.018,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0.01
+        },
+        {
+          "position": 3.1,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0.093
+        },
+        {
+          "position": 3.205,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0.199
+        },
+        {
+          "position": 3.809,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0.807
+        },
+        {
+          "position": 3.85,
+          "prev": {"line": 0, "word": 2},
+          "current": {"line": 0, "word": 3},
+          "next": {"line": 1, "word": 0},
+          "progress": 0.849
+        },
+        {
+          "position": 4,
+          "prev": {"line": 0, "word": 3},
+          "current": {"line": 1, "word": 0},
+          "next": {"line": 1, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 4.01,
+          "prev": {"line": 0, "word": 3},
+          "current": {"line": 1, "word": 0},
+          "next": {"line": 1, "word": 1},
+          "progress": 0.013
+        },
+        {
+          "position": 4.6,
+          "prev": {"line": 0, "word": 3},
+          "current": {"line": 1, "word": 0},
+          "next": {"line": 1, "word": 1},
+          "progress": 0.8
+        },
+        {
+          "position": 4.608,
+          "prev": {"line": 0, "word": 3},
+          "current": {"line": 1, "word": 0},
+          "next": {"line": 1, "word": 1},
+          "progress": 0.811
+        },
+        {
+          "position": 4.75,
+          "prev": {"line": 1, "word": 0},
+          "current": {"line": 1, "word": 1},
+          "next": {"line": 1, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 4.76,
+          "prev": {"line": 1, "word": 0},
+          "current": {"line": 1, "word": 1},
+          "next": {"line": 1, "word": 2},
+          "progress": 0.013
+        },
+        {
+          "position": 5.35,
+          "prev": {"line": 1, "word": 0},
+          "current": {"line": 1, "word": 1},
+          "next": {"line": 1, "word": 2},
+          "progress": 0.8
+        },
+        {
+          "position": 5.5,
+          "prev": {"line": 1, "word": 1},
+          "current": {"line": 1, "word": 2},
+          "next": {"line": 1, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 5.51,
+          "prev": {"line": 1, "word": 1},
+          "current": {"line": 1, "word": 2},
+          "next": {"line": 1, "word": 3},
+          "progress": 0.013
+        },
+        {
+          "position": 5.6,
+          "prev": {"line": 1, "word": 1},
+          "current": {"line": 1, "word": 2},
+          "next": {"line": 1, "word": 3},
+          "progress": 0.133
+        },
+        {
+          "position": 6.1,
+          "prev": {"line": 1, "word": 1},
+          "current": {"line": 1, "word": 2},
+          "next": {"line": 1, "word": 3},
+          "progress": 0.8
+        },
+        {
+          "position": 6.25,
+          "prev": {"line": 1, "word": 2},
+          "current": {"line": 1, "word": 3},
+          "next": {"line": 2, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 6.26,
+          "prev": {"line": 1, "word": 2},
+          "current": {"line": 1, "word": 3},
+          "next": {"line": 2, "word": 0},
+          "progress": 0.013
+        },
+        {
+          "position": 6.35,
+          "prev": {"line": 1, "word": 2},
+          "current": {"line": 1, "word": 3},
+          "next": {"line": 2, "word": 0},
+          "progress": 0.133
+        },
+        {
+          "position": 6.678,
+          "prev": {"line": 1, "word": 2},
+          "current": {"line": 1, "word": 3},
+          "next": {"line": 2, "word": 0},
+          "progress": 0.571
+        },
+        {
+          "position": 6.995,
+          "prev": {"line": 1, "word": 2},
+          "current": {"line": 1, "word": 3},
+          "next": {"line": 2, "word": 0},
+          "progress": 0.993
+        },
+        {
+          "position": 7,
+          "prev": {"line": 1, "word": 3},
+          "current": {"line": 2, "word": 0},
+          "next": {"line": 2, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 7.01,
+          "prev": {"line": 1, "word": 3},
+          "current": {"line": 2, "word": 0},
+          "next": {"line": 2, "word": 1},
+          "progress": 0.017
+        },
+        {
+          "position": 7.1,
+          "prev": {"line": 1, "word": 3},
+          "current": {"line": 2, "word": 0},
+          "next": {"line": 2, "word": 1},
+          "progress": 0.173
+        },
+        {
+          "position": 7.442,
+          "prev": {"line": 1, "word": 3},
+          "current": {"line": 2, "word": 0},
+          "next": {"line": 2, "word": 1},
+          "progress": 0.765
+        },
+        {
+          "position": 7.578,
+          "prev": {"line": 2, "word": 0},
+          "current": {"line": 2, "word": 1},
+          "next": {"line": 2, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 7.588,
+          "prev": {"line": 2, "word": 0},
+          "current": {"line": 2, "word": 1},
+          "next": {"line": 2, "word": 2},
+          "progress": 0.032
+        },
+        {
+          "position": 7.824,
+          "prev": {"line": 2, "word": 0},
+          "current": {"line": 2, "word": 1},
+          "next": {"line": 2, "word": 2},
+          "progress": 0.776
+        },
+        {
+          "position": 7.85,
+          "prev": {"line": 2, "word": 0},
+          "current": {"line": 2, "word": 1},
+          "next": {"line": 2, "word": 2},
+          "progress": 0.858
+        },
+        {
+          "position": 7.895,
+          "prev": {"line": 2, "word": 1},
+          "current": {"line": 2, "word": 2},
+          "next": {"line": 2, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 7.905,
+          "prev": {"line": 2, "word": 1},
+          "current": {"line": 2, "word": 2},
+          "next": {"line": 2, "word": 3},
+          "progress": 0.022
+        },
+        {
+          "position": 8.205,
+          "prev": {"line": 2, "word": 1},
+          "current": {"line": 2, "word": 2},
+          "next": {"line": 2, "word": 3},
+          "progress": 0.694
+        },
+        {
+          "position": 8.342,
+          "prev": {"line": 2, "word": 2},
+          "current": {"line": 2, "word": 3},
+          "next": {"line": 2, "word": 4},
+          "progress": 0
+        },
+        {
+          "position": 8.352,
+          "prev": {"line": 2, "word": 2},
+          "current": {"line": 2, "word": 3},
+          "next": {"line": 2, "word": 4},
+          "progress": 0.026
+        },
+        {
+          "position": 8.587,
+          "prev": {"line": 2, "word": 2},
+          "current": {"line": 2, "word": 3},
+          "next": {"line": 2, "word": 4},
+          "progress": 0.641
+        },
+        {
+          "position": 8.6,
+          "prev": {"line": 2, "word": 2},
+          "current": {"line": 2, "word": 3},
+          "next": {"line": 2, "word": 4},
+          "progress": 0.675
+        },
+        {
+          "position": 8.724,
+          "prev": {"line": 2, "word": 3},
+          "current": {"line": 2, "word": 4},
+          "next": {"line": 2, "word": 5},
+          "progress": 0
+        },
+        {
+          "position": 8.734,
+          "prev": {"line": 2, "word": 3},
+          "current": {"line": 2, "word": 4},
+          "next": {"line": 2, "word": 5},
+          "progress": 0.026
+        },
+        {
+          "position": 9.1,
+          "prev": {"line": 2, "word": 3},
+          "current": {"line": 2, "word": 4},
+          "next": {"line": 2, "word": 5},
+          "progress": 0.987
+        },
+        {
+          "position": 9.105,
+          "prev": {"line": 2, "word": 4},
+          "current": {"line": 2, "word": 5},
+          "next": {"line": 2, "word": 6},
+          "progress": 0
+        },
+        {
+          "position": 9.115,
+          "prev": {"line": 2, "word": 4},
+          "current": {"line": 2, "word": 5},
+          "next": {"line": 2, "word": 6},
+          "progress": 0.026
+        },
+        {
+          "position": 9.178,
+          "prev": {"line": 2, "word": 4},
+          "current": {"line": 2, "word": 5},
+          "next": {"line": 2, "word": 6},
+          "progress": 0.191
+        },
+        {
+          "position": 9.487,
+          "prev": {"line": 2, "word": 5},
+          "current": {"line": 2, "word": 6},
+          "next": {"line": 3, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 9.495,
+          "prev": {"line": 2, "word": 5},
+          "current": {"line": 2, "word": 6},
+          "next": {"line": 3, "word": 0},
+          "progress": 0.016
+        },
+        {
+          "position": 9.497,
+          "prev": {"line": 2, "word": 5},
+          "current": {"line": 2, "word": 6},
+          "next": {"line": 3, "word": 0},
+          "progress": 0.019
+        },
+        {
+          "position": 9.76,
+          "prev": {"line": 2, "word": 5},
+          "current": {"line": 2, "word": 6},
+          "next": {"line": 3, "word": 0},
+          "progress": 0.532
+        },
+        {
+          "position": 9.942,
+          "prev": {"line": 2, "word": 5},
+          "current": {"line": 2, "word": 6},
+          "next": {"line": 3, "word": 0},
+          "progress": 0.887
+        },
+        {
+          "position": 10,
+          "prev": {"line": 2, "word": 6},
+          "current": {"line": 3, "word": 0},
+          "next": {"line": 3, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 10.01,
+          "prev": {"line": 2, "word": 6},
+          "current": {"line": 3, "word": 0},
+          "next": {"line": 3, "word": 1},
+          "progress": 0.015
+        },
+        {
+          "position": 10.24,
+          "prev": {"line": 2, "word": 6},
+          "current": {"line": 3, "word": 0},
+          "next": {"line": 3, "word": 1},
+          "progress": 0.364
+        },
+        {
+          "position": 10.324,
+          "prev": {"line": 2, "word": 6},
+          "current": {"line": 3, "word": 0},
+          "next": {"line": 3, "word": 1},
+          "progress": 0.491
+        },
+        {
+          "position": 10.66,
+          "prev": {"line": 3, "word": 0},
+          "current": {"line": 3, "word": 1},
+          "next": {"line": 3, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 10.67,
+          "prev": {"line": 3, "word": 0},
+          "current": {"line": 3, "word": 1},
+          "next": {"line": 3, "word": 2},
+          "progress": 0.021
+        },
+        {
+          "position": 10.705,
+          "prev": {"line": 3, "word": 0},
+          "current": {"line": 3, "word": 1},
+          "next": {"line": 3, "word": 2},
+          "progress": 0.094
+        },
+        {
+          "position": 11.02,
+          "prev": {"line": 3, "word": 0},
+          "current": {"line": 3, "word": 1},
+          "next": {"line": 3, "word": 2},
+          "progress": 0.75
+        },
+        {
+          "position": 11.087,
+          "prev": {"line": 3, "word": 0},
+          "current": {"line": 3, "word": 1},
+          "next": {"line": 3, "word": 2},
+          "progress": 0.89
+        },
+        {
+          "position": 11.14,
+          "prev": {"line": 3, "word": 1},
+          "current": {"line": 3, "word": 2},
+          "next": {"line": 3, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 11.15,
+          "prev": {"line": 3, "word": 1},
+          "current": {"line": 3, "word": 2},
+          "next": {"line": 3, "word": 3},
+          "progress": 0.024
+        },
+        {
+          "position": 11.32,
+          "prev": {"line": 3, "word": 1},
+          "current": {"line": 3, "word": 2},
+          "next": {"line": 3, "word": 3},
+          "progress": 0.429
+        },
+        {
+          "position": 11.56,
+          "prev": {"line": 3, "word": 2},
+          "current": {"line": 3, "word": 3},
+          "next": {"line": 3, "word": 4},
+          "progress": 0
+        },
+        {
+          "position": 11.57,
+          "prev": {"line": 3, "word": 2},
+          "current": {"line": 3, "word": 3},
+          "next": {"line": 3, "word": 4},
+          "progress": 0.028
+        },
+        {
+          "position": 11.6,
+          "prev": {"line": 3, "word": 2},
+          "current": {"line": 3, "word": 3},
+          "next": {"line": 3, "word": 4},
+          "progress": 0.111
+        },
+        {
+          "position": 11.68,
+          "prev": {"line": 3, "word": 2},
+          "current": {"line": 3, "word": 3},
+          "next": {"line": 3, "word": 4},
+          "progress": 0.333
+        },
+        {
+          "position": 11.92,
+          "prev": {"line": 3, "word": 3},
+          "current": {"line": 3, "word": 4},
+          "next": {"line": 3, "word": 5},
+          "progress": 0
+        },
+        {
+          "position": 11.93,
+          "prev": {"line": 3, "word": 3},
+          "current": {"line": 3, "word": 4},
+          "next": {"line": 3, "word": 5},
+          "progress": 0.033
+        },
+        {
+          "position": 12.1,
+          "prev": {"line": 3, "word": 3},
+          "current": {"line": 3, "word": 4},
+          "next": {"line": 3, "word": 5},
+          "progress": 0.6
+        },
+        {
+          "position": 12.22,
+          "prev": {"line": 3, "word": 4},
+          "current": {"line": 3, "word": 5},
+          "next": {"line": 3, "word": 6},
+          "progress": 0
+        },
+        {
+          "position": 12.23,
+          "prev": {"line": 3, "word": 4},
+          "current": {"line": 3, "word": 5},
+          "next": {"line": 3, "word": 6},
+          "progress": 0.028
+        },
+        {
+          "position": 12.26,
+          "prev": {"line": 3, "word": 4},
+          "current": {"line": 3, "word": 5},
+          "next": {"line": 3, "word": 6},
+          "progress": 0.111
+        },
+        {
+          "position": 12.483,
+          "prev": {"line": 3, "word": 4},
+          "current": {"line": 3, "word": 5},
+          "next": {"line": 3, "word": 6},
+          "progress": 0.731
+        },
+        {
+          "position": 12.58,
+          "prev": {"line": 3, "word": 5},
+          "current": {"line": 3, "word": 6},
+          "next": {"line": 4, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 12.59,
+          "prev": {"line": 3, "word": 5},
+          "current": {"line": 3, "word": 6},
+          "next": {"line": 4, "word": 0},
+          "progress": 0.024
+        },
+        {
+          "position": 12.74,
+          "prev": {"line": 3, "word": 5},
+          "current": {"line": 3, "word": 6},
+          "next": {"line": 4, "word": 0},
+          "progress": 0.381
+        },
+        {
+          "position": 12.867,
+          "prev": {"line": 3, "word": 5},
+          "current": {"line": 3, "word": 6},
+          "next": {"line": 4, "word": 0},
+          "progress": 0.683
+        },
+        {
+          "position": 13,
+          "prev": {"line": 3, "word": 6},
+          "current": {"line": 4, "word": 0},
+          "next": {"line": 4, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 13.01,
+          "prev": {"line": 3, "word": 6},
+          "current": {"line": 4, "word": 0},
+          "next": {"line": 4, "word": 1},
+          "progress": 0.026
+        },
+        {
+          "position": 13.16,
+          "prev": {"line": 3, "word": 6},
+          "current": {"line": 4, "word": 0},
+          "next": {"line": 4, "word": 1},
+          "progress": 0.418
+        },
+        {
+          "position": 13.356,
+          "prev": {"line": 3, "word": 6},
+          "current": {"line": 4, "word": 0},
+          "next": {"line": 4, "word": 1},
+          "progress": 0.93
+        },
+        {
+          "position": 13.383,
+          "prev": {"line": 4, "word": 0},
+          "current": {"line": 4, "word": 1},
+          "next": {"line": 4, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 13.393,
+          "prev": {"line": 4, "word": 0},
+          "current": {"line": 4, "word": 1},
+          "next": {"line": 4, "word": 2},
+          "progress": 0.026
+        },
+        {
+          "position": 13.52,
+          "prev": {"line": 4, "word": 0},
+          "current": {"line": 4, "word": 1},
+          "next": {"line": 4, "word": 2},
+          "progress": 0.357
+        },
+        {
+          "position": 13.767,
+          "prev": {"line": 4, "word": 1},
+          "current": {"line": 4, "word": 2},
+          "next": {"line": 4, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 13.777,
+          "prev": {"line": 4, "word": 1},
+          "current": {"line": 4, "word": 2},
+          "next": {"line": 4, "word": 3},
+          "progress": 0.02
+        },
+        {
+          "position": 13.82,
+          "prev": {"line": 4, "word": 1},
+          "current": {"line": 4, "word": 2},
+          "next": {"line": 4, "word": 3},
+          "progress": 0.108
+        },
+        {
+          "position": 13.897,
+          "prev": {"line": 4, "word": 1},
+          "current": {"line": 4, "word": 2},
+          "next": {"line": 4, "word": 3},
+          "progress": 0.266
+        },
+        {
+          "position": 14.18,
+          "prev": {"line": 4, "word": 1},
+          "current": {"line": 4, "word": 2},
+          "next": {"line": 4, "word": 3},
+          "progress": 0.845
+        },
+        {
+          "position": 14.256,
+          "prev": {"line": 4, "word": 2},
+          "current": {"line": 4, "word": 3},
+          "next": {"line": 4, "word": 4},
+          "progress": 0
+        },
+        {
+          "position": 14.266,
+          "prev": {"line": 4, "word": 2},
+          "current": {"line": 4, "word": 3},
+          "next": {"line": 4, "word": 4},
+          "progress": 0.018
+        },
+        {
+          "position": 14.491,
+          "prev": {"line": 4, "word": 2},
+          "current": {"line": 4, "word": 3},
+          "next": {"line": 4, "word": 4},
+          "progress": 0.434
+        },
+        {
+          "position": 14.6,
+          "prev": {"line": 4, "word": 2},
+          "current": {"line": 4, "word": 3},
+          "next": {"line": 4, "word": 4},
+          "progress": 0.636
+        },
+        {
+          "position": 14.769,
+          "prev": {"line": 4, "word": 2},
+          "current": {"line": 4, "word": 3},
+          "next": {"line": 4, "word": 4},
+          "progress": 0.948
+        },
+        {
+          "position": 14.797,
+          "prev": {"line": 4, "word": 3},
+          "current": {"line": 4, "word": 4},
+          "next": {"line": 4, "word": 5},
+          "progress": 0
+        },
+        {
+          "position": 14.807,
+          "prev": {"line": 4, "word": 3},
+          "current": {"line": 4, "word": 4},
+          "next": {"line": 4, "word": 5},
+          "progress": 0.017
+        },
+        {
+          "position": 14.983,
+          "prev": {"line": 4, "word": 3},
+          "current": {"line": 4, "word": 4},
+          "next": {"line": 4, "word": 5},
+          "progress": 0.313
+        },
+        {
+          "position": 15.1,
+          "prev": {"line": 4, "word": 3},
+          "current": {"line": 4, "word": 4},
+          "next": {"line": 4, "word": 5},
+          "progress": 0.51
+        },
+        {
+          "position": 15.367,
+          "prev": {"line": 4, "word": 3},
+          "current": {"line": 4, "word": 4},
+          "next": {"line": 4, "word": 5},
+          "progress": 0.96
+        },
+        {
+          "position": 15.391,
+          "prev": {"line": 4, "word": 4},
+          "current": {"line": 4, "word": 5},
+          "next": {"line": 4, "word": 6},
+          "progress": 0
+        },
+        {
+          "position": 15.401,
+          "prev": {"line": 4, "word": 4},
+          "current": {"line": 4, "word": 5},
+          "next": {"line": 4, "word": 6},
+          "progress": 0.036
+        },
+        {
+          "position": 15.491,
+          "prev": {"line": 4, "word": 4},
+          "current": {"line": 4, "word": 5},
+          "next": {"line": 4, "word": 6},
+          "progress": 0.36
+        },
+        {
+          "position": 15.669,
+          "prev": {"line": 4, "word": 5},
+          "current": {"line": 4, "word": 6},
+          "next": {"line": 5, "word": 0},
+          "progress": 0
+        },
+        {
+          "position": 15.679,
+          "prev": {"line": 4, "word": 5},
+          "current": {"line": 4, "word": 6},
+          "next": {"line": 5, "word": 0},
+          "progress": 0.03
+        },
+        {
+          "position": 15.856,
+          "prev": {"line": 4, "word": 5},
+          "current": {"line": 4, "word": 6},
+          "next": {"line": 5, "word": 0},
+          "progress": 0.565
+        },
+        {
+          "position": 15.882,
+          "prev": {"line": 4, "word": 5},
+          "current": {"line": 4, "word": 6},
+          "next": {"line": 5, "word": 0},
+          "progress": 0.644
+        },
+        {
+          "position": 16,
+          "prev": {"line": 4, "word": 6},
+          "current": {"line": 5, "word": 0},
+          "next": {"line": 5, "word": 1},
+          "progress": 0
+        },
+        {
+          "position": 16.01,
+          "prev": {"line": 4, "word": 6},
+          "current": {"line": 5, "word": 0},
+          "next": {"line": 5, "word": 1},
+          "progress": 0.026
+        },
+        {
+          "position": 16.165,
+          "prev": {"line": 4, "word": 6},
+          "current": {"line": 5, "word": 0},
+          "next": {"line": 5, "word": 1},
+          "progress": 0.422
+        },
+        {
+          "position": 16.391,
+          "prev": {"line": 5, "word": 0},
+          "current": {"line": 5, "word": 1},
+          "next": {"line": 5, "word": 2},
+          "progress": 0
+        },
+        {
+          "position": 16.397,
+          "prev": {"line": 5, "word": 0},
+          "current": {"line": 5, "word": 1},
+          "next": {"line": 5, "word": 2},
+          "progress": 0.015
+        },
+        {
+          "position": 16.401,
+          "prev": {"line": 5, "word": 0},
+          "current": {"line": 5, "word": 1},
+          "next": {"line": 5, "word": 2},
+          "progress": 0.026
+        },
+        {
+          "position": 16.501,
+          "prev": {"line": 5, "word": 0},
+          "current": {"line": 5, "word": 1},
+          "next": {"line": 5, "word": 2},
+          "progress": 0.281
+        },
+        {
+          "position": 16.782,
+          "prev": {"line": 5, "word": 1},
+          "current": {"line": 5, "word": 2},
+          "next": {"line": 5, "word": 3},
+          "progress": 0
+        },
+        {
+          "position": 16.792,
+          "prev": {"line": 5, "word": 1},
+          "current": {"line": 5, "word": 2},
+          "next": {"line": 5, "word": 3},
+          "progress": 0.035
+        },
+        {
+          "position": 16.838,
+          "prev": {"line": 5, "word": 1},
+          "current": {"line": 5, "word": 2},
+          "next": {"line": 5, "word": 3},
+          "progress": 0.198
+        },
+        {
+          "position": 16.991,
+          "prev": {"line": 5, "word": 1},
+          "current": {"line": 5, "word": 2},
+          "next": {"line": 5, "word": 3},
+          "progress": 0.739
+        },
+        {
+          "position": 17.065,
+          "prev": {"line": 5, "word": 2},
+          "current": {"line": 5, "word": 3},
+          "next": {"line": 5, "word": 4},
+          "progress": 0
+        },
+        {
+          "position": 17.075,
+          "prev": {"line": 5, "word": 2},
+          "current": {"line": 5, "word": 3},
+          "next": {"line": 5, "word": 4},
+          "progress": 0.03
+        },
+        {
+          "position": 17.269,
+          "prev": {"line": 5, "word": 2},
+          "current": {"line": 5, "word": 3},
+          "next": {"line": 5, "word": 4},
+          "progress": 0.607
+        },
+        {
+          "position": 17.401,
+          "prev": {"line": 5, "word": 3},
+          "current": {"line": 5, "word": 4},
+          "next": {"line": 5, "word": 5},
+          "progress": 0
+        },
+        {
+          "position": 17.411,
+          "prev": {"line": 5, "word": 3},
+          "current": {"line": 5, "word": 4},
+          "next": {"line": 5, "word": 5},
+          "progress": 0.03
+        },
+        {
+          "position": 17.6,
+          "prev": {"line": 5, "word": 3},
+          "current": {"line": 5, "word": 4},
+          "next": {"line": 5, "word": 5},
+          "progress": 0.591
+        },
+        {
+          "position": 17.738,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 0
+        },
+        {
+          "position": 17.748,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 0.015
+        },
+        {
+          "position": 17.991,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 0.382
+        },
+        {
+          "position": 18.382,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 0.973
+        },
+        {
+          "position": 18.41,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 1
+        },
+        {
+          "position": 18.665,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 1
+        },
+        {
+          "position": 19.001,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 1
+        },
+        {
+          "position": 19.338,
+          "prev": {"line": 5, "word": 4},
+          "current": {"line": 5, "word": 5},
+          "next": null,
+          "progress": 1
+        },
+        {"position": 20, "prev": null, "current": null, "next": null, "progress": 0},
+        {"position": 999, "prev": null, "current": null, "next": null, "progress": 0}
+      ],
+      "scenes": [
+        {"position": -1, "section": 0},
+        {"position": 0, "section": 0},
+        {"position": 0.1, "section": 0},
+        {"position": 0.705, "section": 0},
+        {"position": 1, "section": 0},
+        {"position": 1.309, "section": 0},
+        {"position": 1.605, "section": 0},
+        {"position": 1.615, "section": 0},
+        {"position": 2.108, "section": 0},
+        {"position": 2.209, "section": 0},
+        {"position": 2.219, "section": 0},
+        {"position": 3.008, "section": 0},
+        {"position": 3.018, "section": 0},
+        {"position": 3.1, "section": 0},
+        {"position": 3.205, "section": 0},
+        {"position": 3.809, "section": 0},
+        {"position": 3.85, "section": 0},
+        {"position": 4, "section": 0},
+        {"position": 4.01, "section": 0},
+        {"position": 4.6, "section": 0},
+        {"position": 4.608, "section": 0},
+        {"position": 4.75, "section": 0},
+        {"position": 4.76, "section": 0},
+        {"position": 5.35, "section": 0},
+        {"position": 5.5, "section": 0},
+        {"position": 5.51, "section": 0},
+        {"position": 5.6, "section": 0},
+        {"position": 6.1, "section": 0},
+        {"position": 6.25, "section": 0},
+        {"position": 6.26, "section": 0},
+        {"position": 6.35, "section": 0},
+        {"position": 6.678, "section": 0},
+        {"position": 6.995, "section": 0},
+        {"position": 7, "section": 0},
+        {"position": 7.01, "section": 0},
+        {"position": 7.1, "section": 0},
+        {"position": 7.442, "section": 0},
+        {"position": 7.578, "section": 0},
+        {"position": 7.588, "section": 0},
+        {"position": 7.824, "section": 0},
+        {"position": 7.85, "section": 0},
+        {"position": 7.895, "section": 0},
+        {"position": 7.905, "section": 0},
+        {"position": 8.205, "section": 0},
+        {"position": 8.342, "section": 0},
+        {"position": 8.352, "section": 0},
+        {"position": 8.587, "section": 0},
+        {"position": 8.6, "section": 0},
+        {"position": 8.724, "section": 0},
+        {"position": 8.734, "section": 0},
+        {"position": 9.1, "section": 0},
+        {"position": 9.105, "section": 0},
+        {"position": 9.115, "section": 0},
+        {"position": 9.178, "section": 0},
+        {"position": 9.487, "section": 0},
+        {"position": 9.495, "section": 0},
+        {"position": 9.497, "section": 0},
+        {"position": 9.76, "section": 0},
+        {"position": 9.942, "section": 0},
+        {"position": 10, "section": 0},
+        {"position": 10.01, "section": 0},
+        {"position": 10.24, "section": 0},
+        {"position": 10.324, "section": 0},
+        {"position": 10.66, "section": 0},
+        {"position": 10.67, "section": 0},
+        {"position": 10.705, "section": 0},
+        {"position": 11.02, "section": 0},
+        {"position": 11.087, "section": 0},
+        {"position": 11.14, "section": 0},
+        {"position": 11.15, "section": 0},
+        {"position": 11.32, "section": 0},
+        {"position": 11.56, "section": 0},
+        {"position": 11.57, "section": 0},
+        {"position": 11.6, "section": 0},
+        {"position": 11.68, "section": 0},
+        {"position": 11.92, "section": 0},
+        {"position": 11.93, "section": 0},
+        {"position": 12.1, "section": 0},
+        {"position": 12.22, "section": 0},
+        {"position": 12.23, "section": 0},
+        {"position": 12.26, "section": 0},
+        {"position": 12.483, "section": 0},
+        {"position": 12.58, "section": 0},
+        {"position": 12.59, "section": 0},
+        {"position": 12.74, "section": 0},
+        {"position": 12.867, "section": 0},
+        {"position": 13, "section": 0},
+        {"position": 13.01, "section": 0},
+        {"position": 13.16, "section": 0},
+        {"position": 13.356, "section": 0},
+        {"position": 13.383, "section": 0},
+        {"position": 13.393, "section": 0},
+        {"position": 13.52, "section": 0},
+        {"position": 13.767, "section": 0},
+        {"position": 13.777, "section": 0},
+        {"position": 13.82, "section": 0},
+        {"position": 13.897, "section": 0},
+        {"position": 14.18, "section": 0},
+        {"position": 14.256, "section": 0},
+        {"position": 14.266, "section": 0},
+        {"position": 14.491, "section": 0},
+        {"position": 14.6, "section": 0},
+        {"position": 14.769, "section": 0},
+        {"position": 14.797, "section": 0},
+        {"position": 14.807, "section": 0},
+        {"position": 14.983, "section": 0},
+        {"position": 15.1, "section": 0},
+        {"position": 15.367, "section": 0},
+        {"position": 15.391, "section": 0},
+        {"position": 15.401, "section": 0},
+        {"position": 15.491, "section": 0},
+        {"position": 15.669, "section": 0},
+        {"position": 15.679, "section": 0},
+        {"position": 15.856, "section": 0},
+        {"position": 15.882, "section": 0},
+        {"position": 16, "section": 0},
+        {"position": 16.01, "section": 0},
+        {"position": 16.165, "section": 0},
+        {"position": 16.391, "section": 0},
+        {"position": 16.397, "section": 0},
+        {"position": 16.401, "section": 0},
+        {"position": 16.501, "section": 0},
+        {"position": 16.782, "section": 0},
+        {"position": 16.792, "section": 0},
+        {"position": 16.838, "section": 0},
+        {"position": 16.991, "section": 0},
+        {"position": 17.065, "section": 0},
+        {"position": 17.075, "section": 0},
+        {"position": 17.269, "section": 0},
+        {"position": 17.401, "section": 0},
+        {"position": 17.411, "section": 0},
+        {"position": 17.6, "section": 0},
+        {"position": 17.738, "section": 0},
+        {"position": 17.748, "section": 0},
+        {"position": 17.991, "section": 0},
+        {"position": 18.382, "section": 0},
+        {"position": 18.41, "section": 0},
+        {"position": 18.665, "section": 0},
+        {"position": 19.001, "section": 0},
+        {"position": 19.338, "section": 0},
+        {"position": 20, "section": 0},
+        {"position": 999, "section": 0}
       ]
     }
   ],

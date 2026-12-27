@@ -42,6 +42,12 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
+      # The app comes from the tag; the packaging scripts come from the branch that runs this
+      # workflow, so a packaging fix does not need to move a published tag.
+      - name: Usar los scripts de empaquetado de esta rama
+        run: |
+          git fetch --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- scripts/package-linux.sh scripts/check-linux-package.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.22.3
@@ -58,7 +64,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/openfy-linux-*-update.json
           if-no-files-found: error
 
   publish:
@@ -82,10 +90,17 @@ jobs:
           set -euo pipefail
           cd dist
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
-          for archive in *.tar.gz; do
+          test "$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq '.isPrerelease')" = false
+          for arch in x64 arm64; do
+            jq -e --arg channel stable --arg tag "$TAG" --arg arch "$arch" '
+              .channel == $channel and .platform == ("linux-" + $arch) and
+              ("v" + .version + "-build." + (.build | tostring)) == $tag
+            ' "openfy-linux-$arch-update.json"
+          done
+          for archive in *.tar.gz openfy-linux-*-update.json; do
             awk -v name="*$archive" '$2 != name' SHA256SUMS.txt > sums.tmp
             sha256sum -b "$archive" >> sums.tmp
             mv sums.tmp SHA256SUMS.txt
           done
           cat SHA256SUMS.txt
-          gh release upload "$TAG" -R "$REPO" --clobber *.tar.gz SHA256SUMS.txt
+          gh release upload "$TAG" -R "$REPO" --clobber *.tar.gz openfy-linux-*-update.json SHA256SUMS.txt

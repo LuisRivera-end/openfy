@@ -3,6 +3,7 @@ package app.openfy.android.playback
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Process
@@ -38,10 +39,22 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 const val MIX_SAMPLE_RATE = 22050
+const val MIX_ANALYZER_VERSION = 4
+/** Length of the first and last sections whose beat grid is measured. */
+private const val GRID_SECONDS = 45
+/** 15 dB under the song's normal level: below this 1 s average, the ending is no longer clearly heard. */
+private val AUDIBLE_RATIO = 10.0.pow(-15.0 / 20.0)
+/** 30 dB under the song's normal level: silence. */
+private val SILENT_RATIO = 10.0.pow(-30.0 / 20.0)
+private const val STREAM_WINDOW_SECONDS = 45
 private const val MIN_BPM = 65.0
 private const val MAX_BPM = 185.0
 private const val TEMPO_PRIOR_CENTER_BPM = 120.0
 private const val TEMPO_PRIOR_SIGMA_OCTAVES = 0.75
+private const val BPM_CONFIDENCE_ENERGY_REF = 0.25
+private const val KEY_CONFIDENCE_CV_FLOOR = 0.05
+private const val KEY_CONFIDENCE_CV_SPAN = 0.35
+private const val KEY_CONFIDENCE_MARGIN_SCALE = 0.15
 private const val HARD_MAX_PCM_SAMPLES = 64 * 1024 * 1024 // ~48 min @ 22050 Hz mono
 
 private val KRUMHANSL_MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
@@ -50,7 +63,7 @@ private val MAJOR_CAMELOT = arrayOf("8B", "3B", "10B", "5B", "12B", "7B", "2B", 
 private val MINOR_CAMELOT = arrayOf("5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A")
 
 /** In-place iterative radix-2 Cooley-Tukey FFT. */
-private fun fftInPlace(re: DoubleArray, im: DoubleArray, cosTable: DoubleArray, sinTable: DoubleArray) {
+internal fun fftInPlace(re: DoubleArray, im: DoubleArray, cosTable: DoubleArray, sinTable: DoubleArray) {
     val n = re.size
     var j = 0
     for (i in 1 until n) {
@@ -97,7 +110,76 @@ private data class IntroOutroResult(
     val introPeakMs: Int,
     val outroFadeStartMs: Int,
     val outroStartMs: Int?,
+    val audibleEndMs: Int?,
+    val activeEndMs: Int,
 )
+
+/**
+ * Follows the ending from the last moment at full level. A dip that comes back is not a fade: the fade starts after
+ * the music rises 6 dB for the last time to at least half its level. A quiet remainder after 3 s of silence is not
+ * part of the ending. `from` is where to start looking and `fadeWin` the fade found so far (-1 when there is none).
+ * Returns the fade window and the last audible one.
+ */
+private fun followEnding(smooth: DoubleArray, from: Int, fadeWin: Int, audibleWin: Int, bodyRms: Double): Pair<Int, Int> {
+    var fade = fadeWin
+    var audible = audibleWin
+    var low = Double.POSITIVE_INFINITY
+    var peak = Double.POSITIVE_INFINITY
+    var silent = 0
+    var gapWin = -1
+    for (w in max(0, from)..audibleWin) {
+        val value = smooth[w]
+        if (value >= low * 2.0 && value >= bodyRms * 0.5) {
+            fade = w
+            peak = value
+            low = value
+            gapWin = -1
+        } else if (value >= peak * 0.72) {
+            fade = w
+            peak = max(peak, value)
+        }
+        low = min(low, value)
+        silent = if (value < bodyRms * SILENT_RATIO) silent + 1 else 0
+        if (silent == 60 && gapWin < 0) gapWin = w - 60
+    }
+    if (gapWin >= 0) {
+        audible = gapWin
+        while (audible >= 0 && smooth[audible] < bodyRms * AUDIBLE_RATIO) audible--
+    }
+    return fade to audible
+}
+
+/** Keeps the audible end between the start of the fade and the end of the sound; none when it is implausibly early. */
+private fun audibleEnd(rawMs: Int, fadeStartMs: Int, outroEndMs: Int, durationMs: Double): Int? =
+    rawMs.coerceIn(min(fadeStartMs, outroEndMs), outroEndMs).takeIf { it >= durationMs * 0.6 }
+
+/** Adds the beat grids of the first and last sections. [lead] and [end] are the sounding limits, in samples of each buffer. */
+private fun TrackMixAnalysis.withGrids(
+    head: FloatArray, headSize: Int, lead: Int, tail: FloatArray, tailSize: Int, end: Int, tailStartSec: Double, sampleRate: Int,
+): TrackMixAnalysis {
+    val length = GRID_SECONDS * sampleRate
+    fun measure(source: FloatArray, from: Int, to: Int, atStart: Boolean): SectionGrid? {
+        val section = source.copyOfRange(from, to)
+        // Its own tempo: a song may start and end at different ones.
+        val bpm = detectTempoAndOffset(section, 0, section.size, bufferRms(section), sampleRate).bpm
+        return fitSectionGrid(section, sampleRate, bpm, atStart)
+    }
+    fun ms(offsetSec: Double, from: Int, grid: SectionGrid) =
+        jsRound((offsetSec + from.toDouble() / sampleRate + grid.downbeatSec) * 1000.0).toInt()
+    val introFrom = lead.coerceIn(0, headSize)
+    val outroTo = end.coerceIn(0, tailSize)
+    val outroFrom = max(0, outroTo - length)
+    val intro = measure(head, introFrom, min(headSize, introFrom + length), atStart = true)
+    val outro = measure(tail, outroFrom, outroTo, atStart = false)
+    return copy(
+        introBpm = intro?.bpm,
+        introDownbeatMs = intro?.let { ms(0.0, introFrom, it) },
+        introGridConfidence = intro?.confidence,
+        outroBpm = outro?.bpm,
+        outroDownbeatMs = outro?.let { ms(tailStartSec, outroFrom, it) },
+        outroGridConfidence = outro?.confidence,
+    )
+}
 
 private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate: Int): IntroOutroResult {
     val durationMs = (sampleCount.toDouble() / sampleRate) * 1000.0
@@ -241,6 +323,10 @@ private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate:
             streak = 0
         }
     }
+    var audibleWin = min(lastActive, numWindows - 1)
+    while (audibleWin >= 0 && smoothRms[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+    followEnding(smoothRms, if (outroFadeWin >= 0) outroFadeWin + 1 else outroScanStartWin, outroFadeWin, audibleWin, bodyRms)
+        .let { (fade, audible) -> outroFadeWin = fade; audibleWin = audible }
     val rawOutroFadeMs = if (outroFadeWin >= 0) {
         jsRound((min(sampleCount, (outroFadeWin + 1) * winSamples).toDouble() / sampleRate) * 1000.0).toInt()
     } else if (outroScanEndWin >= outroScanStartWin && smoothRms[outroScanStartWin] < energyThreshold) {
@@ -249,8 +335,12 @@ private fun analyzeIntroOutro(samples: FloatArray, sampleCount: Int, sampleRate:
         outroEndMs
     }
     val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
+    val audibleMs = jsRound(min(sampleCount, (audibleWin + 1) * winSamples).toDouble() / sampleRate * 1000.0).toInt()
 
-    return IntroOutroResult(windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs)
+    return IntroOutroResult(
+        windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs,
+        audibleEnd(audibleMs, outroFadeStartMs, outroEndMs, durationMs), outroEndMs,
+    )
 }
 
 private data class CentralSegment(val segStart: Int, val segLen: Int, val segRms: Double)
@@ -296,21 +386,24 @@ private fun selectCentralSegment(
     return CentralSegment(segStart, segLen, max(segRms, 1e-12))
 }
 
+private data class TempoResult(val bpm: Double, val beatOffsetMs: Int, val bpmConfidence: Double)
+
 private fun detectTempoAndOffset(
     samples: FloatArray,
     segStart: Int,
     segLen: Int,
     segRms: Double,
     sampleRate: Int,
-): Pair<Double, Int> {
+    baseTimeOffsetMs: Double = 0.0,
+): TempoResult {
     val pow = max(0, jsRound(log2(max(1.0, sampleRate.toDouble() / MIX_SAMPLE_RATE))).toInt())
     val fftSize = 1024 shl max(0, pow) // 1024 @ 22050 Hz, 2048 @ 44100/48000 Hz
     val hopSize = fftSize shr 2 // 256 @ 22050 Hz
-    if (segLen < fftSize + hopSize * 4) return 120.0 to 0
+    if (segLen < fftSize + hopSize * 4) return TempoResult(120.0, 0, 0.0)
 
     val fps = sampleRate.toDouble() / hopSize
     val numFrames = (segLen - fftSize) / hopSize + 1
-    if (numFrames < 16) return 120.0 to 0
+    if (numFrames < 16) return TempoResult(120.0, 0, 0.0)
 
     val hann = DoubleArray(fftSize) { i -> 0.5 * (1.0 - cos((2.0 * PI * i) / (fftSize - 1))) }
     val halfFft = fftSize shr 1
@@ -382,20 +475,26 @@ private fun detectTempoAndOffset(
     val prefix = DoubleArray(numFrames + 1)
     for (t in 0 until numFrames) prefix[t + 1] = prefix[t] + rawFlux[t]
     val onset = DoubleArray(numFrames)
+    var acf0Sum = 0.0
     for (t in 0 until numFrames) {
         val lo = max(0, t - halfWin)
         val hi = min(numFrames - 1, t + halfWin)
         val mean = (prefix[hi + 1] - prefix[lo]) / (hi - lo + 1)
         val value = rawFlux[t] - mean
-        onset[t] = if (value > 0.0) value else 0.0
+        val pos = if (value > 0.0) value else 0.0
+        onset[t] = pos
+        acf0Sum += pos * pos
     }
+    val acf0 = acf0Sum / numFrames
 
     val lagMin = max(2, floor((60.0 * fps) / MAX_BPM).toInt())
     val lagMax = min((numFrames / 2) - 1, ceil((60.0 * fps) / MIN_BPM).toInt())
-    if (lagMax <= lagMin + 2) return 120.0 to 0
+    if (lagMax <= lagMin + 2) return TempoResult(120.0, 0, 0.0)
 
     val acf = DoubleArray(lagMax + 2)
     var maxAcf = 0.0
+    var sumAcf = 0.0
+    var countAcf = 0
     for (l in max(1, lagMin - 1)..(lagMax + 1)) {
         val count = numFrames - l
         if (count <= 0) continue
@@ -403,9 +502,14 @@ private fun detectTempoAndOffset(
         for (t in l until numFrames) sum += onset[t] * onset[t - l]
         val value = sum / count
         acf[l] = value
-        if (l in lagMin..lagMax && value > maxAcf) maxAcf = value
+        if (l in lagMin..lagMax) {
+            if (value > maxAcf) maxAcf = value
+            sumAcf += value
+            countAcf++
+        }
     }
-    if (!maxAcf.isFinite() || maxAcf <= 1e-12) return 120.0 to 0
+    if (!maxAcf.isFinite() || maxAcf <= 1e-12) return TempoResult(120.0, 0, 0.0)
+    val meanAcf = if (countAcf > 0) sumAcf / countAcf else 0.0
 
     var bestLag = lagMin
     var bestScore = -1.0
@@ -427,6 +531,12 @@ private fun detectTempoAndOffset(
     } else if (peakLag < lagMax && acf[peakLag + 1] > acf[peakLag] && acf[peakLag + 1] >= acf[peakLag - 1]) {
         peakLag += 1
     }
+
+    val peakAcf = acf[peakLag]
+    val periodicity = ((peakAcf - meanAcf) / (acf0 + 1e-12)).coerceIn(0.0, 1.0)
+    val energyFactor = (acf0 / BPM_CONFIDENCE_ENERGY_REF).coerceIn(0.0, 1.0)
+    val rawBpmConfidence = (periodicity * energyFactor).coerceIn(0.0, 1.0)
+    val bpmConfidence = jsRound(rawBpmConfidence * 1000.0) / 1000.0
 
     var refinedLag = peakLag.toDouble()
     if (peakLag > 1 && peakLag <= lagMax) {
@@ -522,11 +632,16 @@ private fun detectTempoAndOffset(
 
     val localPhaseFrames = (((refinedBin % numBins) + numBins) % numBins) * (exactPeriodFrames / numBins)
     val localOffsetMs = ((localPhaseFrames * hopSize + fftSize * 0.4) / sampleRate) * 1000.0
-    val segStartMs = (segStart.toDouble() / sampleRate) * 1000.0
+    val segStartMs = baseTimeOffsetMs + (segStart.toDouble() / sampleRate) * 1000.0
     var beatOffsetMs = jsRound((((segStartMs + localOffsetMs) % beatPeriodMs) + beatPeriodMs) % beatPeriodMs).toInt()
     if (beatOffsetMs >= beatPeriodMs) beatOffsetMs = 0
 
-    return (if (bpm.isFinite()) bpm else 120.0) to beatOffsetMs
+    val validBpm = bpm.isFinite()
+    return TempoResult(
+        bpm = if (validBpm) bpm else 120.0,
+        beatOffsetMs = beatOffsetMs,
+        bpmConfidence = if (validBpm && bpmConfidence.isFinite()) bpmConfidence else 0.0,
+    )
 }
 
 private fun pearsonCorrelation(chroma: DoubleArray, tonic: Int, profile: DoubleArray): Double {
@@ -553,7 +668,9 @@ private fun pearsonCorrelation(chroma: DoubleArray, tonic: Int, profile: DoubleA
     return if (den > 1e-12) num / den else 0.0
 }
 
-private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sampleRate: Int): String {
+private data class KeyResult(val camelot: String, val keyConfidence: Double)
+
+private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sampleRate: Int): KeyResult {
     val chromaWin = min(segLen, max(1024, jsRound(sampleRate * 0.25).toInt()))
     val maxFrames = 140
     val maxStartOffset = max(0, segLen - chromaWin)
@@ -613,27 +730,56 @@ private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sa
 
     var totalNormSq = 0.0
     for (c in 0 until 12) totalNormSq += totalChroma[c] * totalChroma[c]
-    if (totalNormSq <= 1e-12) return "8B"
+    if (totalNormSq <= 1e-12) return KeyResult("8B", 0.0)
+
+    var meanChroma = 0.0
+    for (c in 0 until 12) meanChroma += totalChroma[c]
+    meanChroma /= 12.0
+    var varChroma = 0.0
+    for (c in 0 until 12) {
+        val d = totalChroma[c] - meanChroma
+        varChroma += d * d
+    }
+    val chromaCv = sqrt(varChroma / 12.0) / (meanChroma + 1e-12)
 
     var bestTonic = 0
     var bestMajor = true
     var bestCorr = Double.NEGATIVE_INFINITY
+    var secondCorr = Double.NEGATIVE_INFINITY
     for (tonic in 0 until 12) {
         val majorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MAJOR)
         if (majorCorr > bestCorr) {
+            secondCorr = bestCorr
             bestCorr = majorCorr
             bestTonic = tonic
             bestMajor = true
+        } else if (majorCorr > secondCorr) {
+            secondCorr = majorCorr
         }
         val minorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MINOR)
         if (minorCorr > bestCorr) {
+            secondCorr = bestCorr
             bestCorr = minorCorr
             bestTonic = tonic
             bestMajor = false
+        } else if (minorCorr > secondCorr) {
+            secondCorr = minorCorr
         }
     }
 
-    return if (bestMajor) MAJOR_CAMELOT[bestTonic] else MINOR_CAMELOT[bestTonic]
+    val tonalContrast = ((chromaCv - KEY_CONFIDENCE_CV_FLOOR) / KEY_CONFIDENCE_CV_SPAN).coerceIn(0.0, 1.0)
+    val margin = if (bestCorr.isFinite() && secondCorr.isFinite()) {
+        ((bestCorr - secondCorr) / KEY_CONFIDENCE_MARGIN_SCALE).coerceIn(0.0, 1.0)
+    } else 0.0
+    val rawKeyConfidence = if (bestCorr.isFinite()) {
+        (max(0.0, bestCorr) * tonalContrast * (0.4 + 0.6 * margin)).coerceIn(0.0, 1.0)
+    } else 0.0
+    val keyConfidence = jsRound(rawKeyConfidence * 1000.0) / 1000.0
+
+    return KeyResult(
+        camelot = if (bestMajor) MAJOR_CAMELOT[bestTonic] else MINOR_CAMELOT[bestTonic],
+        keyConfidence = if (keyConfidence.isFinite()) keyConfidence else 0.0,
+    )
 }
 
 /**
@@ -661,18 +807,195 @@ fun analyzePcmForMix(
 
     val io = analyzeIntroOutro(mono22k, sampleCount, sampleRate)
     val seg = selectCentralSegment(mono22k, sampleCount, sampleRate, io.windowRms, io.winSamples)
-    val (bpm, beatOffsetMs) = detectTempoAndOffset(mono22k, seg.segStart, seg.segLen, seg.segRms, sampleRate)
-    val camelot = detectCamelotKey(mono22k, seg.segStart, seg.segLen, sampleRate)
+    val tempo = detectTempoAndOffset(mono22k, seg.segStart, seg.segLen, seg.segRms, sampleRate)
+    val key = detectCamelotKey(mono22k, seg.segStart, seg.segLen, sampleRate)
 
     return TrackMixAnalysis(
-        bpm = bpm,
-        beatOffsetMs = beatOffsetMs,
-        camelot = camelot,
+        bpm = tempo.bpm,
+        beatOffsetMs = tempo.beatOffsetMs,
+        camelot = key.camelot,
         introEndMs = io.introEndMs,
         outroStartMs = io.outroStartMs,
         introPeakMs = io.introPeakMs,
         outroFadeStartMs = io.outroFadeStartMs,
         analyzedAt = now,
+        bpmConfidence = tempo.bpmConfidence,
+        keyConfidence = key.keyConfidence,
+        audibleEndMs = io.audibleEndMs,
+    ).withGrids(
+        head = mono22k, headSize = sampleCount, lead = jsRound((io.introEndMs ?: 0) * sampleRate / 1000.0).toInt(),
+        tail = mono22k, tailSize = sampleCount, end = jsRound(io.activeEndMs * (sampleRate / 1000.0)).toInt(),
+        tailStartSec = 0.0, sampleRate = sampleRate,
+    )
+}
+
+private fun bufferRms(samples: FloatArray, start: Int = 0, end: Int = samples.size): Double {
+    var sumSq = 0.0
+    for (i in start until end) {
+        val s = samples[i]
+        if (s.isFinite()) sumSq += s.toDouble() * s
+    }
+    return sqrt(sumSq / max(1, end - start))
+}
+
+private fun windowRms(samples: FloatArray, winSamples: Int) =
+    DoubleArray(ceil(samples.size.toDouble() / winSamples).toInt()) { w ->
+        bufferRms(samples, w * winSamples, min(samples.size, (w + 1) * winSamples))
+    }
+
+/** 1-second moving average (20 x 50 ms windows). */
+private fun smoothedRms(windows: DoubleArray): DoubleArray {
+    val prefix = DoubleArray(windows.size + 1)
+    for (w in windows.indices) prefix[w + 1] = prefix[w] + windows[w]
+    return DoubleArray(windows.size) { w ->
+        val lo = max(0, w - 9)
+        val hi = min(windows.size - 1, w + 10)
+        (prefix[hi + 1] - prefix[lo]) / (hi - lo + 1)
+    }
+}
+
+/**
+ * Analyzes the first ~45 s and the last ~45 s (from [tailStartSec]) of a stream without its middle.
+ * Port of `MixScan.analyzeHeadAndTailForMix` (iOS); server/utils/mix-scan.ts has the same function.
+ */
+fun analyzeHeadAndTailForMix(
+    head: FloatArray,
+    tail: FloatArray,
+    tailStartSec: Double,
+    totalDurationSec: Double,
+    sampleRate: Int = MIX_SAMPLE_RATE,
+    now: Long = System.currentTimeMillis(),
+): TrackMixAnalysis? {
+    if (sampleRate <= 0) return null
+    val headDurSec = head.size.toDouble() / sampleRate
+    if (tail.isEmpty() || tailStartSec <= 0.0) {
+        return MixScanner.finalizeMixAnalysis(analyzePcmForMix(head, sampleRate, now), totalDurationSec > headDurSec + 1.0)
+    }
+    if (tailStartSec <= headDurSec) {
+        // Overlapping slices: stitch them without the duplicate and run the full analysis.
+        val skip = jsRound((headDurSec - tailStartSec) * sampleRate).toInt().coerceIn(0, tail.size)
+        return analyzePcmForMix(head + tail.copyOfRange(skip, tail.size), sampleRate, now)
+    }
+    if (head.size + tail.size < sampleRate * 2) return null
+    val headRms = bufferRms(head)
+    val tailRms = bufferRms(tail)
+    val combinedRms = sqrt((headRms * headRms * head.size + tailRms * tailRms * tail.size) / (head.size + tail.size))
+    if (!combinedRms.isFinite() || combinedRms < 1e-4) return null
+
+    val durationMs = max(totalDurationSec, tailStartSec + tail.size.toDouble() / sampleRate) * 1000.0
+    val totalMs = max(0, jsRound(durationMs).toInt())
+    val winSamples = max(1, jsRound(sampleRate * 0.05).toInt())
+    val headWindows = windowRms(head, winSamples)
+    val tailWindows = windowRms(tail, winSamples)
+    val headSmooth = smoothedRms(headWindows)
+    val tailSmooth = smoothedRms(tailWindows)
+
+    val all = headWindows + tailWindows
+    val active = (all.filter { it > 1e-4 }.ifEmpty { all.filter { it > 0.0 } }).sorted()
+    val medianRms = when {
+        active.isEmpty() -> 0.0
+        active.size % 2 == 1 -> active[active.size shr 1]
+        else -> 0.5 * (active[(active.size shr 1) - 1] + active[active.size shr 1])
+    }
+    val body = (headSmooth.drop(floor(headSmooth.size * 0.2).toInt()) + tailSmooth.take(ceil(tailSmooth.size * 0.8).toInt()))
+        .filter { it > 1e-4 }.sorted()
+    val bodyRms = if (body.isEmpty()) medianRms else body[min(body.size - 1, floor(body.size * 0.7).toInt())]
+    val threshold = max(1e-3, medianRms * 0.15)
+    val energyThreshold = bodyRms * 0.72
+    fun windowMs(window: Int) = window.toDouble() * winSamples / sampleRate * 1000.0
+
+    // Intro boundaries from the head.
+    val firstActive = headWindows.indexOfFirst { it >= threshold }
+    val introEndMs = if (firstActive > 0) {
+        jsRound(min(jsRound(windowMs(firstActive)), durationMs * 0.25)).toInt().takeIf { it > 0 }
+    } else null
+    val introFloorMs = introEndMs ?: 0
+    val introMaxMs = min(durationMs * 0.3, introFloorMs + 25_000.0)
+    val introStartWin = max(0, firstActive)
+    val introEndWin = min(headSmooth.size - 1, floor(introMaxMs / 1000.0 * sampleRate / winSamples).toInt())
+    var introPeakWin = -1
+    var bestIntroWin = introStartWin
+    var bestIntroRms = -1.0
+    var streak = 0
+    for (w in introStartWin..introEndWin) {
+        if (headSmooth[w] > bestIntroRms) {
+            bestIntroRms = headSmooth[w]
+            bestIntroWin = w
+        }
+        if (headSmooth[w] >= energyThreshold) {
+            if (++streak >= 3) {
+                introPeakWin = w - 2
+                break
+            }
+        } else {
+            streak = 0
+        }
+    }
+    if (introPeakWin < 0) introPeakWin = bestIntroWin
+    val introPeakMs = jsRound(windowMs(introPeakWin)).toInt().coerceIn(introFloorMs, max(introFloorMs, totalMs))
+
+    // Outro boundaries from the tail, shifted to track time.
+    val tailStartMs = tailStartSec * 1000.0
+    fun tailEndMs(window: Int) =
+        jsRound(tailStartMs + min(tail.size, (window + 1) * winSamples).toDouble() / sampleRate * 1000.0).toInt()
+    val lastActive = tailWindows.indexOfLast { it >= threshold }
+    val outroStartMs = if (lastActive >= 0) {
+        tailEndMs(lastActive).takeIf { it < durationMs - 1000.0 && it >= durationMs * 0.65 }
+    } else null
+    val outroEndMs = outroStartMs ?: totalMs
+    val outroMinMs = max(durationMs * 0.6, outroEndMs - 25_000.0)
+    fun tailWindow(ms: Double) = max(0.0, (ms - tailStartMs) / 1000.0) * sampleRate / winSamples
+    val outroScanEndWin = if (lastActive >= 0) {
+        minOf(lastActive, tailSmooth.size - 1, floor(tailWindow(outroEndMs.toDouble())).toInt())
+    } else -1
+    val outroScanStartWin = max(0, ceil(tailWindow(outroMinMs)).toInt())
+    var outroFadeWin = -1
+    streak = 0
+    for (w in outroScanEndWin downTo outroScanStartWin) {
+        if (tailSmooth[w] >= energyThreshold) {
+            if (++streak >= 3) {
+                outroFadeWin = w + 2
+                break
+            }
+        } else {
+            streak = 0
+        }
+    }
+    var audibleWin = lastActive
+    while (audibleWin >= 0 && tailSmooth[audibleWin] < bodyRms * AUDIBLE_RATIO) audibleWin--
+    followEnding(tailSmooth, if (outroFadeWin >= 0) outroFadeWin + 1 else outroScanStartWin, outroFadeWin, audibleWin, bodyRms)
+        .let { (fade, audible) -> outroFadeWin = fade; audibleWin = audible }
+    val rawOutroFadeMs = when {
+        outroFadeWin >= 0 -> tailEndMs(outroFadeWin)
+        outroScanEndWin >= outroScanStartWin && tailSmooth[outroScanStartWin] < energyThreshold ->
+            jsRound(max(tailStartMs, outroMinMs)).toInt()
+        else -> outroEndMs
+    }
+
+    val outroFadeStartMs = rawOutroFadeMs.coerceIn(0, outroEndMs)
+
+    // Tempo, beat offset and key from the head unless it is silent.
+    val useHead = head.size >= sampleRate * 2 && headRms >= 1e-4
+    val samples = if (useHead) head else tail
+    val seg = selectCentralSegment(samples, samples.size, sampleRate, if (useHead) headWindows else tailWindows, winSamples)
+    val tempo = detectTempoAndOffset(samples, seg.segStart, seg.segLen, seg.segRms, sampleRate, if (useHead) 0.0 else tailStartMs)
+    val key = detectCamelotKey(samples, seg.segStart, seg.segLen, sampleRate)
+    return TrackMixAnalysis(
+        bpm = tempo.bpm,
+        beatOffsetMs = tempo.beatOffsetMs,
+        camelot = key.camelot,
+        introEndMs = introEndMs,
+        outroStartMs = outroStartMs,
+        introPeakMs = introPeakMs,
+        outroFadeStartMs = outroFadeStartMs,
+        analyzedAt = now,
+        bpmConfidence = tempo.bpmConfidence,
+        keyConfidence = key.keyConfidence,
+        audibleEndMs = audibleEnd(tailEndMs(audibleWin), outroFadeStartMs, outroEndMs, durationMs),
+    ).withGrids(
+        head = head, headSize = head.size, lead = jsRound(introFloorMs * (sampleRate / 1000.0)).toInt(),
+        tail = tail, tailSize = tail.size, end = jsRound((outroEndMs - tailStartMs) * (sampleRate / 1000.0)).toInt(),
+        tailStartSec = tailStartSec, sampleRate = sampleRate,
     )
 }
 
@@ -692,20 +1015,78 @@ object MixScanner {
     /** Strips outro boundaries when PCM decoding hit the memory cap, since the true tail was not analyzed. */
     internal fun finalizeMixAnalysis(analysis: TrackMixAnalysis?, capped: Boolean): TrackMixAnalysis? {
         if (analysis == null) return null
-        return if (capped) analysis.copy(outroStartMs = null, outroFadeStartMs = null) else analysis
+        return if (capped) analysis.copy(
+            outroStartMs = null, outroFadeStartMs = null, audibleEndMs = null,
+            outroBpm = null, outroDownbeatMs = null, outroGridConfidence = null,
+        ) else analysis
     }
 
-    fun analyze(path: String, shouldAbort: () -> Boolean): MixScanResult {
+    private class Stop(val result: MixScanResult) : Exception()
+    private class Pcm(val samples: FloatArray, val count: Int, val capped: Boolean) {
+        fun trimmed(): FloatArray = if (count == samples.size) samples else samples.copyOf(count)
+    }
+
+    fun analyze(path: String, shouldAbort: () -> Boolean): MixScanResult = scan(shouldAbort) { extractor ->
+        extractor.setDataSource(path)
+        val format = selectAudio(extractor)
+        val heapSamples = (Runtime.getRuntime().maxMemory() / 48L)
+            .coerceAtMost(HARD_MAX_PCM_SAMPLES.toLong())
+            .toInt()
+        val pcm = decode(extractor, format, min(HARD_MAX_PCM_SAMPLES, max(MIX_SAMPLE_RATE * 5 * 60, heapSamples)), shouldAbort)
+        finalizeMixAnalysis(analyzePcmForMix(pcm.samples, MIX_SAMPLE_RATE, System.currentTimeMillis(), pcm.count), pcm.capped)
+    }
+
+    /** Decodes only the first and the last ~45 s of a stream, in memory. */
+    fun analyzeStream(source: MediaDataSource, shouldAbort: () -> Boolean): MixScanResult = scan(shouldAbort) { extractor ->
+        extractor.setDataSource(source)
+        val format = selectAudio(extractor)
+        val durationSec = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1e6 else 0.0
+        if (durationSec <= STREAM_WINDOW_SECONDS * 2) {
+            val pcm = decode(extractor, format, MIX_SAMPLE_RATE * (STREAM_WINDOW_SECONDS * 2 + 5), shouldAbort)
+            finalizeMixAnalysis(analyzePcmForMix(pcm.samples, MIX_SAMPLE_RATE, System.currentTimeMillis(), pcm.count), pcm.capped)
+        } else {
+            val head = decode(extractor, format, MIX_SAMPLE_RATE * STREAM_WINDOW_SECONDS, shouldAbort).trimmed()
+            extractor.seekTo(((durationSec - STREAM_WINDOW_SECONDS) * 1e6).toLong(), MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val tailStartSec = extractor.sampleTime / 1e6
+            // A seek that did not move cannot provide the end of the song.
+            if (tailStartSec < durationSec / 2) {
+                finalizeMixAnalysis(analyzePcmForMix(head, MIX_SAMPLE_RATE), capped = true)
+            } else {
+                val tail = decode(extractor, format, MIX_SAMPLE_RATE * (STREAM_WINDOW_SECONDS + 15), shouldAbort)
+                if (tail.capped) finalizeMixAnalysis(analyzePcmForMix(head, MIX_SAMPLE_RATE), capped = true)
+                else analyzeHeadAndTailForMix(head, tail.trimmed(), tailStartSec, durationSec)
+            }
+        }
+    }
+
+    private fun scan(shouldAbort: () -> Boolean, analyze: (MediaExtractor) -> TrackMixAnalysis?): MixScanResult {
         val extractor = MediaExtractor()
+        return try {
+            analyze(extractor)?.let { MixScanResult.Measured(it) } ?: MixScanResult.Unsupported
+        } catch (stop: Stop) {
+            stop.result
+        } catch (_: OutOfMemoryError) {
+            MixScanResult.Unsupported
+        } catch (_: Exception) {
+            if (shouldAbort()) MixScanResult.Aborted else MixScanResult.Failed
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    private fun selectAudio(extractor: MediaExtractor): MediaFormat {
+        val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw Stop(MixScanResult.Unsupported)
+        extractor.selectTrack(track)
+        return extractor.getTrackFormat(track)
+    }
+
+    /** Decodes from the extractor's position to 22050 Hz mono until its end or [maxSamples]. */
+    private fun decode(extractor: MediaExtractor, format: MediaFormat, maxSamples: Int, shouldAbort: () -> Boolean): Pcm {
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(path)
-            val track = (0 until extractor.trackCount).firstOrNull {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return MixScanResult.Unsupported
-            extractor.selectTrack(track)
-            val format = extractor.getTrackFormat(track)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return MixScanResult.Unsupported
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: throw Stop(MixScanResult.Unsupported)
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, null, null, 0)
             codec.start()
@@ -718,11 +1099,7 @@ object MixScanner {
             var outputDone = false
             var iterations = 0
 
-            val heapSamples = (Runtime.getRuntime().maxMemory() / 48L)
-                .coerceAtMost(HARD_MAX_PCM_SAMPLES.toLong())
-                .toInt()
-            val maxSamples = min(HARD_MAX_PCM_SAMPLES, max(MIX_SAMPLE_RATE * 5 * 60, heapSamples))
-            var pcm = FloatArray(MIX_SAMPLE_RATE * 30)
+            var pcm = FloatArray(min(maxSamples, MIX_SAMPLE_RATE * 30))
             var pcmLen = 0
             var capped = false
 
@@ -789,7 +1166,7 @@ object MixScanner {
             }
 
             while (!outputDone && !capped) {
-                if (++iterations % 64 == 0 && shouldAbort()) return MixScanResult.Aborted
+                if (++iterations % 64 == 0 && shouldAbort()) throw Stop(MixScanResult.Aborted)
                 if (!inputDone) {
                     val index = codec.dequeueInputBuffer(10_000)
                     if (index >= 0) {
@@ -818,7 +1195,7 @@ object MixScanner {
                         if (channels <= 0 || sourceRate <= 0 ||
                             (encoding != AudioFormat.ENCODING_PCM_16BIT && encoding != AudioFormat.ENCODING_PCM_FLOAT)
                         ) {
-                            return MixScanResult.Unsupported
+                            throw Stop(MixScanResult.Unsupported)
                         }
                     }
                     out >= 0 -> {
@@ -833,7 +1210,7 @@ object MixScanner {
                                 } else {
                                     AudioFormat.ENCODING_PCM_16BIT
                                 }
-                                if (channels <= 0 || sourceRate <= 0) return MixScanResult.Unsupported
+                                if (channels <= 0 || sourceRate <= 0) throw Stop(MixScanResult.Unsupported)
                             }
                             buffer.order(ByteOrder.nativeOrder())
                             buffer.position(info.offset)
@@ -866,18 +1243,11 @@ object MixScanner {
                     }
                 }
             }
-            if (shouldAbort()) return MixScanResult.Aborted
-            val raw = analyzePcmForMix(pcm, MIX_SAMPLE_RATE, System.currentTimeMillis(), pcmLen)
-            val analysis = finalizeMixAnalysis(raw, capped) ?: return MixScanResult.Unsupported
-            return MixScanResult.Measured(analysis)
-        } catch (_: OutOfMemoryError) {
-            return MixScanResult.Unsupported
-        } catch (_: Exception) {
-            return MixScanResult.Failed
+            if (shouldAbort()) throw Stop(MixScanResult.Aborted)
+            return Pcm(pcm, pcmLen, capped)
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
-            runCatching { extractor.release() }
         }
     }
 }
@@ -898,7 +1268,7 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val target = dao.unscannedMix().firstOrNull { (attempts[it.id] ?: 0) < MAX_ATTEMPTS }
                 ?: return if (transientFailure && runAttemptCount < 5) Result.retry() else Result.success()
             if (!File(target.path).exists()) {
-                dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, 2)
+                dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, null, null, 2)
                 continue
             }
             if (app.nowPlaying.value.playing) {
@@ -924,17 +1294,26 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         bpm = a.bpm,
                         beatOffsetMs = a.beatOffsetMs,
                         camelot = a.camelot,
+                        bpmConfidence = a.bpmConfidence,
+                        keyConfidence = a.keyConfidence,
                         introEndMs = a.introEndMs,
                         outroStartMs = a.outroStartMs,
                         introPeakMs = a.introPeakMs,
                         outroFadeStartMs = a.outroFadeStartMs,
                         analyzedAt = a.analyzedAt,
                         state = 1,
+                        introBpm = a.introBpm,
+                        introDownbeatMs = a.introDownbeatMs,
+                        introGridConfidence = a.introGridConfidence,
+                        outroBpm = a.outroBpm,
+                        outroDownbeatMs = a.outroDownbeatMs,
+                        outroGridConfidence = a.outroGridConfidence,
+                        audibleEndMs = a.audibleEndMs,
                     )
                     app.notifyMixAnalyzed(target.id, a)
                 }
                 MixScanResult.Unsupported ->
-                    dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, 2)
+                    dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, null, null, 2)
                 MixScanResult.Failed -> {
                     attempts[target.id] = (attempts[target.id] ?: 0) + 1
                     transientFailure = true

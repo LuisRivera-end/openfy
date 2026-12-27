@@ -71,8 +71,14 @@ public sealed class KineticTests
             for (int i = 0; i < words.Count; i++)
             {
                 var e = expectedWords[i];
+                var expectedIcon = e.TryGetProperty("icon", out var iconProp) && iconProp.ValueKind == JsonValueKind.String ? iconProp.GetString() : null;
                 Assert.Equal(new KineticWord(e.GetProperty("text").GetString()!, e.GetProperty("time").GetDouble(), e.GetProperty("end").GetDouble(),
-                    e.GetProperty("line").GetInt32(), e.GetProperty("word").GetInt32(), e.GetProperty("style").GetString()!), words[i]);
+                    e.GetProperty("line").GetInt32(), e.GetProperty("word").GetInt32(), e.GetProperty("style").GetString()!, expectedIcon), words[i]);
+                if (i > 0)
+                {
+                    Assert.False(words[i].Style == "box" && words[i - 1].Style == "box");
+                    Assert.False(words[i].Style == "icon" && words[i - 1].Style == "icon");
+                }
             }
             var sections = Kinetic.Sections(words, trackId);
             var expectedSections = song.GetProperty("sections").EnumerateArray()
@@ -98,6 +104,21 @@ public sealed class KineticTests
         var section = Assert.Single(Kinetic.Sections([], empty.GetProperty("trackId").GetString()!));
         var expected = empty.GetProperty("sections")[0];
         Assert.Equal(new SceneSection(0, 0, expected.GetProperty("scene").GetString()!), section);
+    }
+
+    [Fact]
+    public void EmbedsEverySemanticLyricIconGeometry()
+    {
+        var icons = Kinetic.LyricIcons;
+        Assert.Equal(33, icons.Count);
+        foreach (var (name, glyph) in icons)
+        {
+            Assert.True(glyph.Paths.Length > 0, $"Missing paths for {name}");
+            foreach (var d in glyph.Paths) Assert.False(string.IsNullOrWhiteSpace(d));
+        }
+        Assert.Equal("star", Kinetic.LyricIcon("«Star's!»"));
+        Assert.Equal("heart", Kinetic.LyricIcon("¡Corazón!"));
+        Assert.Null(Kinetic.LyricIcon("missing"));
     }
 
     static void AssertWord(JsonElement expected, KineticWord? actual)

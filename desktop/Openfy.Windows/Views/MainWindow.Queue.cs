@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 using Openfy.Core;
 
@@ -27,6 +28,8 @@ public sealed partial class MainWindow
             Padding = new(0, 0, 14, 0)
         };
         QueueStates(rows);
+        var nextRound = NextRoundFooter(out var nextRoundTitle);
+        rows.Footer = nextRound;
         rows.ItemContainerStyle = (Style)XamlReader.Load("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem"><Setter Property="Padding" Value="8,0,4,0"/><Setter Property="Margin" Value="0,1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="MinHeight" Value="64"/></Style>
         """);
@@ -98,12 +101,54 @@ public sealed partial class MainWindow
             bool alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
             if (alt && rows.SelectedItem is SongRow row && args.Key is global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down) { model.MoveUpcoming(row.Entry.QueueId!, args.Key == global::Windows.System.VirtualKey.Up ? -1 : 1); args.Handled = true; }
         };
-        void Refresh() { if (draggedId != null) return; count.Text = model.Upcoming.Count == 0 ? "No hay más canciones en la cola." : model.Upcoming.Count + " canciones pendientes"; }
+        void Refresh() {
+            nextRound.Visibility = model.NextRound.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            nextRoundTitle.Text = I18n.Tp("player.nextRound", model.NextRound.Count);
+            if (draggedId != null) return;
+            count.Text = model.Upcoming.Count == 0 && model.NextRound.Count == 0 ? "No hay más canciones en la cola." : model.Upcoming.Count + " canciones pendientes";
+        }
         Subscribe(() => model.QueueChanged += Refresh, () => model.QueueChanged -= Refresh);
         Refresh();
         Grid.SetRow(rows, 1); panel.Children.Add(rows);
         queuePanel = panel; queueRefresh = Refresh;
         return panel;
+    }
+
+    /// <summary>
+    /// Repeat-all preview of the following round, below the pending songs. Read-only rows aligned with the
+    /// queue's cover column; the repeater virtualizes against the list's own scroll viewer.
+    /// </summary>
+    private StackPanel NextRoundFooter(out TextBlock title)
+    {
+        title = Ui.Text("", 12); title.Foreground = panelMuted; title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; title.Margin = new(8, 18, 0, 8);
+        var repeater = new ItemsRepeater { ItemsSource = model.NextRound, Layout = new StackLayout { Spacing = 2 }, Margin = new(0, 0, 14, 0) };
+        repeater.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
+        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="8" MinHeight="64" Padding="32,8,42,8"><Button.Resources><SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent"/><SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent"/></Button.Resources><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" IsTabStop="False"/>
+        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center"><TextBlock x:Name="NextTitle" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="NextArtist" Text="{Binding Artist}" FontSize="11" Foreground="{{Ui.Xaml(PanelMutedColor)}}" TextTrimming="CharacterEllipsis"/></StackPanel>
+        <TextBlock x:Name="NextLength" Grid.Column="2" Text="{Binding Length}" FontSize="10" Foreground="{{Ui.Xaml(PanelMutedColor)}}" VerticalAlignment="Center"/>
+        </Grid></Button></DataTemplate>
+        """);
+        repeater.ElementPrepared += (sender, args) => {
+            if (args.Element is not Button row || row.DataContext is not SongRow song) return;
+            Ui.ReleaseTree(row);
+            AutomationProperties.SetName(row, "Escuchar " + song.Title);
+            if (row.Content is Grid grid) {
+                if (grid.FindName("NextTitle") is TextBlock name) name.Foreground = frameText;
+                if (grid.FindName("NextArtist") is TextBlock artist) artist.Foreground = panelMuted;
+                if (grid.FindName("NextLength") is TextBlock length) length.Foreground = panelMuted;
+            }
+            StateBrushes.Adopt(row, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                .Follow(queueHover, "ButtonBackgroundPointerOver")
+                .Follow(queuePressed, "ButtonBackgroundPressed");
+            string? id = song.Entry.QueueId;
+            RoutedEventHandler click = (_, _) => { if (id != null) _ = model.RunAsync(() => model.JumpToNextRoundAsync(id)); };
+            row.Click += click; Ui.OnRelease(row, () => row.Click -= click);
+        };
+        repeater.ElementClearing += (_, args) => Ui.ReleaseTree(args.Element);
+        var footer = new StackPanel { Visibility = Visibility.Collapsed };
+        footer.Children.Add(title); footer.Children.Add(repeater);
+        return footer;
     }
 
     private static void StyleQueueGrip(SelectorItem container, TextBlock grip)

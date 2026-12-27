@@ -10,6 +10,23 @@ Los controles retirados de las colecciones no se restauran desde preferencias an
 
 En WinUI la plantilla predeterminada de TextBox no enlaza `VerticalContentAlignment` a su ScrollViewer ni al placeholder. `CollectionSearchBox` centra esas dos partes al aplicar la plantilla y conserva el botón nativo para borrar la búsqueda. La escritura actualiza los resultados sin reconstruir el campo. Los grupos de acciones se ajustan al ancho disponible.
 
+## Álbumes guardados
+
+> **Plataformas:** Web/PWA, Windows, Android, iOS
+
+La página de un álbum de YouTube Music tiene **Guardar en tu biblioteca**, que cambia a **Quitar de tu biblioteca**. Es independiente de descargar:
+
+- El álbum aparece completo en **Álbumes**. No descarga audio ni añade canciones a **Canciones**, **Favoritas** o **Artistas**.
+- Si ya había canciones sueltas de ese álbum, se muestra una sola tarjeta. El grupo solo se une si todas sus canciones son de YouTube y pertenecen al álbum guardado.
+- Con filtros o búsqueda, el álbum se ve mientras alguna de sus canciones cumpla.
+- Web y Windows ponen primero los guardados más recientes. Los teléfonos respetan el orden elegido en la Biblioteca.
+- Sin respuesta de YouTube Music, la página usa las canciones guardadas. Para escucharlas sin conexión hay que descargarlas.
+- Los cambios llegan a los demás dispositivos por la [sincronización LAN](../system/lan-sync.md#álbumes-guardados) y se incluyen en la copia de la biblioteca.
+
+Limitaciones: la lista guardada no se actualiza sola si el álbum cambia en YouTube Music, y la importación de Spotify sigue omitiendo los álbumes guardados.
+
+En Android, los álbumes de YouTube muestran **Aleatorio** solo como icono para que las acciones quepan en teléfonos estrechos. En Minimal es **Reproducir** el que pasa a icono cuando su texto no cabe.
+
 ## Validación
 
 - `npm run typecheck` y `npm run build`.

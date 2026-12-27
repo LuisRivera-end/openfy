@@ -242,43 +242,42 @@ internal fun MotionArtistArtwork(
 
 @Composable
 internal fun rememberMotionUnmetered(app: OpenfyApplication): Boolean {
-    val context = LocalContext.current
-    val network = remember(app) { app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
-    fun checkUnmetered(): Boolean {
-        if (app.isDebuggable && app.qaUnmetered) return true
-        if (network.isActiveNetworkMetered) return false
-        val caps = network.getNetworkCapabilities(network.activeNetwork)
-        if (caps != null) {
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
-            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return false
-        }
-        if (network.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) return false
-        return true
-    }
-    val changes = remember(network, context) {
-        callbackFlow {
-            fun refresh() { trySend(checkUnmetered()) }
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
-                override fun onLost(network: Network) = refresh()
-                override fun onAvailable(network: Network) = refresh()
-            }
-            val filter = android.content.IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
-            val receiver = object : android.content.BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: android.content.Intent?) = refresh()
-            }
-            network.registerDefaultNetworkCallback(callback)
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            refresh()
-            awaitClose {
-                network.unregisterNetworkCallback(callback)
-                context.unregisterReceiver(receiver)
-            }
-        }.distinctUntilChanged()
-    }
-    val unmetered by changes.collectAsStateWithLifecycle(initialValue = checkUnmetered())
+    val changes = remember(app) { motionNetworkChanges(app) }
+    val unmetered by changes.collectAsStateWithLifecycle(initialValue = motionUnmetered(app))
     return unmetered
 }
+
+private fun motionUnmetered(app: OpenfyApplication): Boolean {
+    val network = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    if (app.isDebuggable && app.qaUnmetered) return true
+    if (network.isActiveNetworkMetered) return false
+    val caps = network.getNetworkCapabilities(network.activeNetwork) ?: return false
+    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
+    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return false
+    if (network.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) return false
+    return true
+}
+
+internal fun motionNetworkChanges(context: OpenfyApplication) = callbackFlow {
+    val network = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    fun refresh() { trySend(motionUnmetered(context)) }
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+        override fun onLost(network: Network) = refresh()
+        override fun onAvailable(network: Network) = refresh()
+    }
+    val filter = android.content.IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
+    val receiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) = refresh()
+    }
+    network.registerDefaultNetworkCallback(callback)
+    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    refresh()
+    awaitClose {
+        network.unregisterNetworkCallback(callback)
+        context.unregisterReceiver(receiver)
+    }
+}.distinctUntilChanged()
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable

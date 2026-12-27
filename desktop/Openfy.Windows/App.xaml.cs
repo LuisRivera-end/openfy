@@ -112,7 +112,12 @@ public partial class App : Application
         launching = true;
         try {
         var dispatch = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        model ??= new(action => dispatch.TryEnqueue(() => action()));
+        if (model == null) {
+            model = new(action => dispatch.TryEnqueue(() => action()));
+            // Touching a music video (search, artist shelf) opens Big Picture in video mode.
+            model.VideoPlayerRequested += () => OpenPlayer("fullscreen");
+            if (MemoryTrace.Enabled) MemoryTrace.Attach(model, dispatch, () => fullscreen);
+        }
         splash?.Loading(false);
         bool verifying = Environment.GetCommandLineArgs().Contains("--verify-update");
         await startup.StartAsync(async cancellation => {
@@ -127,6 +132,8 @@ public partial class App : Application
         var host = new Window();
         hostAppWindow = host.AppWindow;
         main = new(host, hostAppWindow, model, OpenPlayer) { Title = "Openfy · Preparando" };
+        // Big Picture's Direct3D shaders compile (or load from disk) off the UI thread before it is first opened.
+        Graphics.ShaderCache.Warm();
         await main.RevealStartupAsync(placement, () => { splash?.Finish(); splash = null; }, applicationLifetime.Token);
         startup.Complete();
         SessionLog.Write("startup.window", "revealed", background ? "sign-in" : null);
@@ -134,10 +141,8 @@ public partial class App : Application
         media = new(main.Host, model);
         model.InitializeDiscord(CheckRun);
         timer = dispatch.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(100); timer.Tick += (_, _) => {
+            UpdatePlaybackWindows();
             model.Tick();
-            model.Engine.Analyzer.Enabled = model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled && (mini?.Visible == true || widget?.Visible == true || fullscreen?.Visible == true);
-            bool compact = mini?.Visible == true || widget?.Visible == true;
-            if (compact != model.CompactLyricsVisible) { model.CompactLyricsVisible = compact; if (model.WantsLyrics && model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
             // The ordinary transport displays seconds. Only visible synchronized lyrics need a faster UI
             // clock (line changes); Direct3D and the per-word fill read the audible clock every frame.
             timer.Interval = TimeSpan.FromMilliseconds(model.Playing && model.WantsLyrics ? 50 : 1000);
@@ -202,10 +207,24 @@ public partial class App : Application
             if (offline >= 0 && offline + 1 < arguments.Length) { await OfflineSmokeAsync(arguments[offline + 1]); return; }
             int players = Array.IndexOf(arguments, "--visual-players");
             if (players >= 0 && players + 1 < arguments.Length) { try { await PlayerVisualAsync(arguments[players + 1]); } finally { await ShutdownAsync(); } return; }
-            int introCheck = Array.IndexOf(arguments, "--intro-check");
-            if (introCheck >= 0 && introCheck + 1 < arguments.Length)
+            if (VideoBenchmark) { try { await MeasureVideosAsync(); } finally { await ShutdownAsync(); } return; }
+            int videoCheck = Array.IndexOf(arguments, "--video-check");
+            if (videoCheck >= 0 && videoCheck + 2 < arguments.Length) { try { await VideoCheckAsync(arguments[videoCheck + 1], arguments[videoCheck + 2]); } finally { await ShutdownAsync(); } return; }
+            int recapCheck = Array.IndexOf(arguments, "--recap-check");
+            if (recapCheck >= 0 && recapCheck + 1 < arguments.Length)
             {
-                try { await main.IntroCheckAsync(arguments[introCheck + 1]); }
+                try
+                {
+                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir"))
+                        throw new IOException("La prueba de Tu resumen requiere --state-dir y --data-dir aislados.");
+                    await main.RecapCheckAsync(arguments[recapCheck + 1]);
+                }
+                catch (Exception error)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(arguments[recapCheck + 1], "recap-check.json"),
+                        System.Text.Json.JsonSerializer.Serialize(new { passed = false, error = error.ToString() }, Contracts.Json));
+                }
                 finally { await ShutdownAsync(); }
                 return;
             }
@@ -234,8 +253,54 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test"];
-    internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
+    internal static bool CheckRun => VideoBenchmark || Environment.GetCommandLineArgs().Any(CheckModes.Contains);
+    private long? trimAfter;
+    private Task? restorePaint;
+    private static bool OnScreen(Window? window) => window is { Visible: true, AppWindow.IsVisible: true }
+        && window.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
+
+    private void UpdatePlaybackWindows()
+    {
+        if (main == null || model == null || exiting || switchingTheme) return;
+        bool primary = OnScreen(main.Host), full = OnScreen(fullscreen), compact = OnScreen(mini) || OnScreen(widget);
+        // The transport clock and listening checkpoints keep running. A coincident timer tick
+        // must not start the history, cover and lyrics refresh before the retained page renders.
+        if (primary && restorePaint != null) return;
+        bool wasVisible = model.MainWindowVisible;
+        model.SetPlaybackWindows(primary, full, compact);
+        if (primary != wasVisible) main.SetPlaybackVisible(primary);
+        model.Engine.Analyzer.Enabled = (compact || full) && model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
+
+        // Allow quick restores and window transitions without discarding reusable views.
+        if (primary || full || compact) { trimAfter = null; return; }
+        trimAfter ??= Environment.TickCount64 + 8000;
+        if (Environment.TickCount64 < trimAfter) return;
+        trimAfter = long.MaxValue;
+        main.ReleaseIdleViews();
+        // Minimized windows still belong to the user. Only discard closed players.
+        if (mini?.AppWindow.IsVisible == false) { mini.Destroy(); mini = null; }
+        if (widget?.AppWindow.IsVisible == false) { widget.Destroy(); widget = null; }
+        if (fullscreen?.AppWindow.IsVisible == false) { fullscreen.Destroy(); fullscreen = null; }
+        Ui.ClearBitmapCache();
+        // No synchronous collection or finalizer wait on the UI/audio threads.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+        _ = Task.Run(ReleaseUnusedHeapPages);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct HeapOptimization { public uint Version, Flags; }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool HeapSetInformation(nint heap, int kind, ref HeapOptimization info, nuint length);
+
+    private static void ReleaseUnusedHeapPages()
+    {
+        // Ask Windows to decommit unused native heap blocks. Keep the live working set warm.
+        const int HeapOptimizeResources = 3;
+        var info = new HeapOptimization { Version = 1 };
+        HeapSetInformation(0, HeapOptimizeResources, ref info, (nuint)System.Runtime.InteropServices.Marshal.SizeOf<HeapOptimization>());
+    }
     private void OpenPlayer(string kind)
     {
         if (model == null || main == null) return;
@@ -286,13 +351,28 @@ public partial class App : Application
         _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
     }
 
-    private async Task ShowMainAsync()
+    private async Task ShowMainAsync(bool activate = true)
     {
         if (exiting) return;
         if (splash != null || main == null) { var shown = Splash(); shown.AppWindow.Show(); shown.Activate(); return; }
         if (themePending) await ApplyThemeAsync(fromPersonalization: false);
         if (exiting || main == null) return;
-        main.AppWindow.Show(); main.Activate();
+        var window = main;
+        if (window.AppWindow.IsVisible) {
+            if (activate) { window.AppWindow.Show(); window.Activate(); }
+            return;
+        }
+        // Subscribe before Show, and keep only the newest pending restore on rapid hide/show.
+        var paint = restorePaint = MainWindow.YieldForPaintAsync(250);
+        try {
+            window.AppWindow.Show(activate);
+            await paint;
+        } finally {
+            if (ReferenceEquals(restorePaint, paint)) {
+                restorePaint = null;
+                if (!exiting && main == window && OnScreen(window.Host)) UpdatePlaybackWindows();
+            }
+        }
     }
 
     private void SystemColorsChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
@@ -592,7 +672,7 @@ public partial class App : Application
     }
     private async Task ShutdownAsync()
     {
-        if (exiting) return; exiting = true; ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
+        if (exiting) return; exiting = true; MemoryTrace.Stop(); ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
         systemColors.ColorValuesChanged -= SystemColorsChanged;
         model?.Updates?.Dispose();
         splash?.Finish(); splash = null;
@@ -602,6 +682,44 @@ public partial class App : Application
         hostAppWindow = null;
         activationRegistration?.Unregister(null); activationEvent?.Dispose();
         quitRegistration?.Unregister(null); quitEvent?.Dispose(); startup.Dispose(); instance?.ReleaseMutex(); instance?.Dispose(); Exit();
+    }
+    /// <summary>
+    /// Opt-in QA for the Big Picture video stage: <c>--video-check &lt;dir&gt; &lt;clip.mp4&gt; [--video-audio &lt;audio&gt;]</c>.
+    /// The clip is a local AVC file (never the server's video endpoints); with <c>--video-audio</c> (the same clip's audio,
+    /// imported into the isolated library and played muted) the stage reports the measured drift against the audible position.
+    /// </summary>
+    private async Task VideoCheckAsync(string directory, string clip)
+    {
+        directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
+        var arguments = Environment.GetCommandLineArgs();
+        try
+        {
+            bool isLoopbackUrl = clip.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase);
+            Uri source;
+            if (isLoopbackUrl) {
+                if (!Uri.TryCreate(clip, UriKind.Absolute, out var parsed) || parsed is null) throw new ArgumentException("La URL local de --video-check no es válida.");
+                source = parsed;
+            } else {
+                if (!File.Exists(clip)) throw new FileNotFoundException("Falta el MP4 de prueba de --video-check.");
+                source = new Uri(Path.GetFullPath(clip));
+            }
+            int audio = Array.IndexOf(arguments, "--video-audio");
+            if (audio >= 0 && audio + 1 < arguments.Length) {
+                await model!.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = new[] { Path.GetFullPath(arguments[audio + 1]) } });
+                for (int i = 0; i < 100; i++) { await model.RefreshAsync(); if (model.Library.Tracks.Count > 0) break; await Task.Delay(100); }
+                if (model.Library.Tracks.Count == 0) throw new InvalidOperationException("No se importó el audio de --video-audio.");
+                model.Volume = 0;
+                await model.PlayAsync(model.Describe(new("local", model.Library.Tracks[0].Id)));
+            }
+            model!.Settings.Effects = true;
+            OpenPlayer("fullscreen");
+            await fullscreen!.VerifyVideoAsync(directory, source);
+        }
+        catch (Exception error)
+        {
+            SessionLog.Write("video.check", "failed", error: error);
+            await File.WriteAllTextAsync(Path.Combine(directory, "video-check.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = false, error = error.Message }, Contracts.Json));
+        }
     }
     /// <summary>Opt-in QA for fullscreen (cover, split, stacked), mini and widget, background included.</summary>
     private async Task PlayerVisualAsync(string directory)
@@ -627,13 +745,22 @@ public partial class App : Application
             }
             if (arguments.Contains("--scenes-check")) {
                 OpenPlayer("fullscreen");
-                steps["scenes"] = await fullscreen!.VerifyScenesAsync(directory);
+                steps["scenes"] = await fullscreen!.VerifyScenesAsync(directory, main!);
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }
-            if (arguments.Contains("--big-picture-check")) {
+            if (arguments.Contains("--big-picture-check") || arguments.Contains("--big-picture-automix")) {
                 OpenPlayer("fullscreen");
-                steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);
+                if (arguments.Contains("--big-picture-check")) steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);
+                // The two-cover AutoMix/Crossfade scene; the window may have been reopened by the previous check.
+                if (arguments.Contains("--big-picture-automix")) {
+                    int layout = Array.IndexOf(arguments, "--visual-mix-layout");
+                    string key = layout < 0 ? model.Settings.MixLayout : arguments.ElementAtOrDefault(layout + 1) ?? "";
+                    var arrangement = MixScene.ParseArrangement(key);
+                    Require(key == MixScene.ArrangementKey(arrangement), "Usa --visual-mix-layout pair|diagonal|stacked.");
+                    if (fullscreen == null) OpenPlayer("fullscreen");
+                    steps["bigPictureAutomix"] = await fullscreen!.VerifyBigPictureAutomixAsync(directory, arrangement);
+                }
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }
@@ -741,6 +868,7 @@ public partial class App : Application
         {
             model!.Settings.Force24 = scenario == "limited"; model.Settings.Effects = true;
             model.Volume = 0;
+            if (scenario == "tray") { await BenchmarkTrayAsync(); return; }
             if (scenario != "idle" && model.Library.Tracks.Count > 0) await model.PlayAsync(model.Describe(new("local", model.Library.Tracks[0].Id)));
             if (scenario is "animated" or "limited") { OpenPlayer("mini"); OpenPlayer("widget"); OpenPlayer("fullscreen"); }
             await model.Store.WriteAsync("benchmark-ready", new { scenario, pid = Environment.ProcessId, node = model.Host.ProcessId, rendering = model.RenderDiagnostics() });

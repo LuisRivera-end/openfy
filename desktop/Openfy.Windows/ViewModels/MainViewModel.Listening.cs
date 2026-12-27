@@ -1,3 +1,4 @@
+using Openfy.Windows.Services;
 using Openfy.Core;
 
 namespace Openfy.Windows.ViewModels;
@@ -37,19 +38,19 @@ public sealed partial class MainViewModel
     private async Task SaveListeningAsync() { await Listening.CheckpointAsync(); await Listening.FlushAsync(); }
     private DateTime lastTelemetryRefresh = DateTime.MinValue;
     private bool telemetryRefreshQueued;
-    // Every listening checkpoint (about every 10 s while playing, from any device) emits telemetryChanged, and the refresh
-    // runs history-wide queries on the server: coalesce them to at most one a minute. UI thread only.
-    private void QueueTelemetryRefresh()
+    // Keep recording every checkpoint. Only the main window displays the history-wide queries.
+    private void QueueTelemetryRefresh() => telemetryRefreshQueued = true;
+    private void RefreshPendingTelemetry(bool restored = false)
     {
-        if (telemetryRefreshQueued) return;
-        var wait = TimeSpan.FromMinutes(1) - (DateTime.UtcNow - lastTelemetryRefresh);
-        if (wait <= TimeSpan.Zero) { lastTelemetryRefresh = DateTime.UtcNow; _ = RefreshListeningAsync(); return; }
-        telemetryRefreshQueued = true;
-        _ = Task.Delay(wait).ContinueWith(_ => ui(() => { telemetryRefreshQueued = false; lastTelemetryRefresh = DateTime.UtcNow; _ = RefreshListeningAsync(); }), TaskScheduler.Default);
+        if (!telemetryRefreshQueued || !MainWindowVisible || disposed || listeningRefreshTask is { IsCompleted: false }) return;
+        if (!restored && DateTime.UtcNow - lastTelemetryRefresh < TimeSpan.FromMinutes(1)) return;
+        _ = RefreshListeningAsync();
     }
     public Task RefreshListeningAsync(CancellationToken cancellation = default)
     {
         if (listeningRefreshTask is { IsCompleted: false }) return listeningRefreshTask;
+        telemetryRefreshQueued = false;
+        lastTelemetryRefresh = DateTime.UtcNow;
         return listeningRefreshTask = RefreshListeningCoreAsync(cancellation);
     }
     private async Task RefreshListeningCoreAsync(CancellationToken cancellation)
@@ -65,11 +66,12 @@ public sealed partial class MainViewModel
             PeriodStatistics = await Api.GetAsync<ListeningStats>("api/telemetry/stats?period=" + ListeningPeriod, cancellation);
             if (page == "most-played") await LoadRankingAsync();
             await Store.WriteAsync("listening-stats", Statistics);
+            await RefreshRecapAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             Notify(nameof(Statistics));
             if (page == "home" && Recommendations.Songs.Count(IsDiscoverySong) < 6 && (Statistics.ListenedMs > 0 || Library.SavedSongs.Any()) && DateTime.UtcNow - lastRecommendationsAttempt > TimeSpan.FromMinutes(1)) _ = LoadRecommendationsAsync(cancellation: cancellation);
             if (page is "home" or "most-played") ContentChanged?.Invoke();
-            else if (IsLocalPage && !ContentLoading) ShowLocal(page);
+            else if (IsLocalPage && page is not ("settings" or "downloads") && !ContentLoading) ShowLocal(page, CurrentLocalId);
         }
         catch when (!cancellation.IsCancellationRequested) { Statistics = await Store.ReadAsync<ListeningStats>("listening-stats") ?? Statistics; RecentListening = await Store.ReadAsync<RecentListening>("listening-recent-v2") ?? RecentListening; }
     }
@@ -77,6 +79,7 @@ public sealed partial class MainViewModel
     private Task? recommendationsTask;
     public Task LoadRecommendationsAsync(bool refresh = false, CancellationToken cancellation = default)
     {
+        if (!InternetAvailable) return Task.CompletedTask;
         if (recommendationsTask is { IsCompleted: false }) return recommendationsTask;
         return recommendationsTask = LoadRecommendationsCoreAsync(refresh, cancellation);
     }
@@ -93,7 +96,7 @@ public sealed partial class MainViewModel
             Recommendations = await Api.GetAsync<Recommendations>("api/music/recommendations" + (refresh ? "?refresh=true" : ""), cancellation);
             await Store.WriteAsync("listening-discovery-v2", Recommendations);
         }
-        catch when (!cancellation.IsCancellationRequested) { Recommendations = Recommendations with { Stale = true, Error = "No se pudieron actualizar las recomendaciones. Vuelve a intentarlo." }; }
+        catch (Exception failure) when (!cancellation.IsCancellationRequested) { Recommendations = Recommendations with { Stale = true, Error = I18n.Explain(failure, "suggestions") }; }
         finally { RecommendationsBusy = false; if (page == "home") ContentChanged?.Invoke(); }
     }
     public async Task ShowMostPlayedAsync()
@@ -104,7 +107,7 @@ public sealed partial class MainViewModel
         UseRemoteSongs(); Songs.Clear();
         try { await LoadRankingAsync(); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
+        catch (Exception failure) { if (own == contentGeneration) PageLoadError = I18n.T(Alerts.ReasonKey(Alerts.From(failure))); }
         finally { FinishContentNavigation(own); }
     }
     private int rankingGeneration;
@@ -129,16 +132,16 @@ public sealed partial class MainViewModel
     {
         change(Filters); libraryFilter = Filters.Query;
         if (page == "most-played") _ = RunAsync(() => LoadRankingAsync());
-        else if (IsLocalPage) ShowLocal(page);
+        else if (IsLocalPage) ShowLocal(page, CurrentLocalId);
         _ = PersistAsync();
     }
     public void SortLibrary(string sort) => UpdateFilters(filter => { filter.Direction = filter.Sort == sort && filter.Direction == "asc" ? "desc" : filter.Sort == sort ? "asc" : sort is "plays" or "minutes" or "addedAt" ? "desc" : "asc"; filter.Sort = sort; });
     public void ResetFilters() => UpdateFilters(filter => { filter.Query = filter.Artist = filter.Album = filter.Genre = ""; filter.Source = "all"; filter.Favorite = false; filter.Downloaded = false; filter.Sort = "default"; filter.Direction = "asc"; });
     public IEnumerable<SongRow> ApplyFilters(IEnumerable<SongRow> rows, LibraryFilters filter)
     {
-        var result = rows.Where(row => MatchesFilter(row.Title + " " + row.Artist + " " + row.Album, filter.Query)
-            && (filter.Artist.Length == 0 || row.Artist == filter.Artist) && (filter.Album.Length == 0 || row.Album == filter.Album)
-            && (filter.Genre.Length == 0 || (row.Genres.Length > 0 ? row.Genres : ["Sin género"]).Contains(filter.Genre))
+        var result = rows.Where(row => SearchText.Contains(row.Title + " " + row.Artist + " " + row.Album, filter.Query)
+            && (filter.Artist.Length == 0 || SearchText.Same(row.Artist, filter.Artist)) && (filter.Album.Length == 0 || SearchText.Same(row.Album, filter.Album))
+            && (filter.Genre.Length == 0 || (row.Genres.Length > 0 ? row.Genres : ["Sin género"]).Any(genre => SearchText.Same(genre, filter.Genre)))
             && (!filter.Favorite || row.Favorite) && (!filter.Downloaded || IsDownloaded(row.Entry)) && (filter.Source == "all" || row.Entry.Source == filter.Source));
         Func<SongRow, IComparable> value = filter.Sort switch {
             "title" => row => row.Title, "artist" => row => row.Artist, "album" => row => row.Album, "genre" => row => row.Genre,

@@ -7,50 +7,89 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.openfy.android.data.DownloadRow
+import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
 import java.util.Locale
 
-internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<DownloadRow>,songMap: Map<String,Song>,currentId: String?,
+/** Active transfers first and finished songs last, by title inside each group. */
+internal fun orderedDownloads(downloads: List<DownloadRow>, songMap: Map<String, Song>): List<DownloadRow> =
+    downloads.filter { it.state != "removed" && it.id in songMap }.sortedWith(
+        compareBy<DownloadRow> {
+            when (it.state) { "downloading", "verifying" -> 0; "queued" -> 1; "paused" -> 2; "error" -> 3; else -> 4 }
+        }.thenBy(String.CASE_INSENSITIVE_ORDER) { songMap.getValue(it.id).title }.thenBy { it.id }
+    )
+
+/** The download notification reports the same whole percentage. */
+internal fun downloadPercent(row: DownloadRow): Int? =
+    if (row.total > 0) ((row.bytes * 100) / row.total).toInt().coerceIn(0, 100) else null
+
+@OptIn(ExperimentalLayoutApi::class)
+internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<DownloadRow>,playlists: List<PlaylistRow>,
+    keptAlbums: Map<String,String>,songMap: Map<String,Song>,currentId: String?,strings: OpenfyStrings,
     download: (Song)->Unit,onRemove: (Song)->Unit,onSongActions: (Song)->Unit) {
-    val visible=downloads.filter { it.state!="removed" && it.id in songMap }
-    if(visible.isEmpty()) {
+    val visible=orderedDownloads(downloads,songMap)
+    val keptPlaylists=playlists.filter { it.keepDownloaded }
+    if(visible.isEmpty() && keptPlaylists.isEmpty() && keptAlbums.isEmpty()) {
         gutterItem("downloads:empty") {
             Column(Modifier.padding(top=SectionGap),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Aún no tienes descargas",style=MaterialTheme.typography.titleLarge)
-                Text("Descarga canciones para escucharlas sin conexión.",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
-                if (OpenfyTheme.isMinimal) {
-                    MinimalPrimaryButton(onClick={ vm.selectTab(2) }) { Text("Ir a biblioteca") }
-                } else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
-                    ClayPrimaryButton(onClick={ vm.selectTab(2) }) { Text("Ir a biblioteca") }
-                } else {
-                    Button(onClick={ vm.selectTab(2) },modifier=Modifier.heightIn(min=48.dp)) { Text("Ir a biblioteca") }
-                }
+                Text(strings.t("downloads.emptyTitle"),style=MaterialTheme.typography.titleLarge)
+                Text(strings.t("downloads.emptySubtitle"),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
+                PrimaryActionButton(strings.t("home.searchMusic"),icon=Icons.Default.Search) { vm.selectTab(1) }
             }
         }
         return
     }
-    val count=songCount(visible.count { it.state=="ready" })
+    val ready=visible.filter { it.state=="ready" }.map { songMap.getValue(it.id) }
     val megabytes=String.format(Locale.US,"%.1f",visible.sumOf { it.bytes }.toDouble()/1_048_576)
     gutterItem("downloads:summary") {
-        Text("$count · $megabytes MB",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodySmall,
-            modifier=Modifier.padding(top=8.dp,bottom=6.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text("${strings.tp("counts.song",ready.size)} · $megabytes MB",Modifier.weight(1f),
+                color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
+            if(ready.isNotEmpty()) PrimaryActionButton(strings.t("collection.play"),icon=Icons.Default.PlayArrow) { vm.play(ready.first(),ready) }
+        }
+    }
+    val active=visible.filter { it.state=="downloading" || it.state=="queued" }.map { it.id }
+    val paused=visible.filter { it.state=="paused" }.map { it.id }
+    val failed=visible.filter { it.state=="error" }
+    if(active.isNotEmpty() || paused.isNotEmpty() || failed.isNotEmpty()) gutterItem("downloads:controls") {
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(active.isNotEmpty()) SecondaryActionButton(strings.t("downloads.pauseAll"),icon=Icons.Default.Pause) { vm.setDownloadsPaused(active,true) }
+            if(paused.isNotEmpty()) SecondaryActionButton(strings.t("downloads.resumeAll"),icon=Icons.Default.PlayArrow) { vm.setDownloadsPaused(paused,false) }
+            if(failed.isNotEmpty()) SecondaryActionButton(strings.t("downloads.retryFailed"),icon=Icons.Default.Refresh) {
+                failed.forEach { download(songMap.getValue(it.id)) }
+            }
+        }
+    }
+    if(keptPlaylists.isNotEmpty() || keptAlbums.isNotEmpty()) {
+        gutterItem("downloads:kept") { SectionTitle(strings.t("downloads.keptDownloaded")) }
+        gutterItems(keptPlaylists,key={ "downloads:kept-playlist:${it.id}" }) { row ->
+            KeptRow(row.name,strings) { vm.stopKeepingPlaylist(row) }
+        }
+        gutterItems(keptAlbums.entries.toList(),key={ "downloads:kept-album:${it.key}" }) { (id,title) ->
+            KeptRow(title,strings) { vm.stopKeepingAlbum(id) }
+        }
+        if(visible.isNotEmpty()) gutterItem("downloads:songs") { SectionTitle(strings.t("library.tabs.songs")) }
     }
     gutterItems(visible,key={ "downloads:song:${it.id}" }) { row ->
         val song=songMap.getValue(row.id)
         var menuOpen by remember { mutableStateOf(false) }
         SongRow(
-            song,currentId,{ vm.play(song) },{ menuOpen=true },
+            song,currentId,{ if(row.state=="ready") vm.play(song,ready) else vm.play(song) },{ menuOpen=true },
             status={ if(row.state!="ready") DownloadStatus(row) },
             actions={
                 when(row.state) {
-                    "error" -> ActionIcon(Icons.Default.Refresh,"Reintentar descarga",action={ download(song) })
-                    "paused" -> ActionIcon(Icons.Default.PlayArrow,"Reanudar descarga") { vm.app.downloads.pause(row.id,false) }
-                    "downloading","queued" -> ActionIcon(Icons.Default.Pause,"Pausar descarga") { vm.app.downloads.pause(row.id,true) }
+                    "error" -> ActionIcon(Icons.Default.Refresh,strings.t("common.retry"),action={ download(song) })
+                    "paused" -> ActionIcon(Icons.Default.PlayArrow,strings.t("downloads.resume")) { vm.app.downloads.pause(row.id,false) }
+                    "downloading","queued" -> ActionIcon(Icons.Default.Pause,strings.t("downloads.pause")) { vm.app.downloads.pause(row.id,true) }
                 }
             },
             menu={
@@ -69,9 +108,9 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
                         else -> MenuDefaults.containerColor
                     }
                 ) {
-                    DropdownMenuItem(text={ Text(if(row.state=="ready") "Eliminar descarga" else "Cancelar descarga") },
+                    DropdownMenuItem(text={ Text(strings.t(if(row.state=="ready") "player.removeDownload" else "downloads.cancelDownload")) },
                         onClick={ menuOpen=false; onRemove(song) })
-                    DropdownMenuItem(text={ Text("Opciones de la canción") },
+                    DropdownMenuItem(text={ Text(strings.t("player.songOptions")) },
                         onClick={ menuOpen=false; onSongActions(song) })
                 }
             }
@@ -80,14 +119,27 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
 }
 
 @Composable
+private fun KeptRow(title: String,strings: OpenfyStrings,stop: ()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(title,Modifier.weight(1f),color=OpenfyTheme.colors.text,style=MaterialTheme.typography.titleSmall,
+            maxLines=2,overflow=TextOverflow.Ellipsis)
+        TextButton(onClick=stop,modifier=Modifier.heightIn(min=48.dp).semantics {
+            contentDescription="${strings.t("downloads.stopUpdating")}: $title"
+        }) { Text(strings.t("downloads.stopUpdating")) }
+    }
+}
+
+@Composable
 private fun DownloadStatus(row: DownloadRow) {
     val colors=OpenfyTheme.colors
+    val strings=LocalStrings.current
+    val percent=downloadPercent(row)
     val status=when(row.state) {
-        "verifying" -> "Verificando audio"
-        "paused" -> "En pausa"
-        "error" -> row.error ?: "Descarga interrumpida"
-        "downloading" -> "Descargando"
-        else -> "En cola"
+        "verifying" -> strings.t("downloads.verifying")
+        "paused" -> listOfNotNull(strings.t("player.pausedStatus"),percent?.let { "$it %" }).joinToString(" · ")
+        "error" -> strings.t("downloads.failed")
+        "downloading" -> percent?.let { strings.t("downloads.downloading","progress" to it) } ?: strings.t("downloads.preparing")
+        else -> strings.t("downloads.queued")
     }
     Text(status,color=colors.textMuted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
     val isMinimal = OpenfyTheme.isMinimal

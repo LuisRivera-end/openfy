@@ -1,0 +1,105 @@
+{
+  "description": "Recovery after a YouTube song fails to play. A track restriction skips forward, a transport failure retries the same song keeping its position, an access failure stops without skipping, and any other failure only reports the error. Every user action cancels the pending step. These rules never apply to local files.",
+  "timing": {
+    "skipDelayMs": 750,
+    "retryDelaysMs": [1000, 2000],
+    "confirmMs": 3000,
+    "maxConsecutiveRestrictions": 3
+  },
+  "classificationNotes": "restriction = one song cannot be played; access = YouTube asks this device to sign in or prove it is human (never skip); transport = network, timeout, 408 or 5xx. status null means that no HTTP answer arrived.",
+  "classification": [
+    { "code": "INVALID_ID", "status": 400, "availability": null, "accessReason": null, "kind": "restriction" },
+    { "code": "UNSUPPORTED_FORMAT", "status": 422, "availability": null, "accessReason": null, "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "UNPLAYABLE", "accessReason": "OTHER", "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "AGE_CHECK_REQUIRED", "accessReason": null, "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": "AGE_CHECK", "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": "PRIVATE", "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": "MEMBERS_ONLY", "kind": "restriction" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": "HUMAN_CHECK", "kind": "access" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": "SIGN_IN", "kind": "access" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "LOGIN_REQUIRED", "accessReason": null, "kind": "access" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "UNPLAYABLE", "accessReason": "HUMAN_CHECK", "kind": "access" },
+    { "code": "UNAVAILABLE", "status": 422, "availability": "UNKNOWN", "accessReason": "OTHER", "kind": "other" },
+    { "code": "AUDIO_UNAVAILABLE", "status": 503, "availability": null, "accessReason": null, "kind": "transport" },
+    { "code": "STREAM_REJECTED", "status": 503, "availability": null, "accessReason": null, "kind": "transport" },
+    { "code": null, "status": 408, "availability": null, "accessReason": null, "kind": "transport" },
+    { "code": null, "status": null, "availability": null, "accessReason": null, "kind": "transport" },
+    { "code": null, "status": 404, "availability": null, "accessReason": null, "kind": "other" }
+  ],
+  "sequencesNotes": "Each sequence starts with a new state. Operations: restricted(id, hasNext), transport(id, online), changedItem (another song is current: retries reset), confirmed (played confirmMs in a row: both counters reset, failed ids stay), newQueue (everything resets). number is the consecutive restriction or the retry; 0 when it does not apply. needsConfirmation is checked after the operation.",
+  "sequences": [
+    {
+      "name": "stops at the third consecutive restriction",
+      "steps": [
+        { "op": "restricted", "id": "a", "hasNext": true, "action": "skip", "number": 1, "needsConfirmation": true },
+        { "op": "changedItem", "needsConfirmation": true },
+        { "op": "restricted", "id": "b", "hasNext": true, "action": "skip", "number": 2 },
+        { "op": "changedItem" },
+        { "op": "restricted", "id": "c", "hasNext": true, "action": "limit", "number": 3 }
+      ]
+    },
+    {
+      "name": "the limit wins over the end of the queue",
+      "steps": [
+        { "op": "restricted", "id": "a", "hasNext": true, "action": "skip", "number": 1 },
+        { "op": "restricted", "id": "b", "hasNext": true, "action": "skip", "number": 2 },
+        { "op": "restricted", "id": "c", "hasNext": false, "action": "limit", "number": 3 }
+      ]
+    },
+    {
+      "name": "confirmed playback starts the count again",
+      "steps": [
+        { "op": "restricted", "id": "a", "hasNext": true, "action": "skip", "number": 1 },
+        { "op": "restricted", "id": "b", "hasNext": true, "action": "skip", "number": 2 },
+        { "op": "confirmed", "needsConfirmation": false },
+        { "op": "restricted", "id": "c", "hasNext": true, "action": "skip", "number": 1 }
+      ]
+    },
+    {
+      "name": "without a next song it ends",
+      "steps": [{ "op": "restricted", "id": "a", "hasNext": false, "action": "end", "number": 1 }]
+    },
+    {
+      "name": "transport retries twice and then stops",
+      "steps": [
+        { "op": "transport", "id": "a", "online": true, "action": "retry", "number": 1, "needsConfirmation": true },
+        { "op": "transport", "id": "a", "online": true, "action": "retry", "number": 2 },
+        { "op": "transport", "id": "a", "online": true, "action": "networkStopped", "number": 0 }
+      ]
+    },
+    {
+      "name": "another song gets its own retries",
+      "steps": [
+        { "op": "transport", "id": "a", "online": true, "action": "retry", "number": 1 },
+        { "op": "transport", "id": "a", "online": true, "action": "retry", "number": 2 },
+        { "op": "changedItem", "needsConfirmation": false },
+        { "op": "transport", "id": "b", "online": true, "action": "retry", "number": 1 }
+      ]
+    },
+    {
+      "name": "offline does not spend retries",
+      "steps": [
+        { "op": "transport", "id": "a", "online": false, "action": "offline", "number": 0, "needsConfirmation": false },
+        { "op": "transport", "id": "a", "online": true, "action": "retry", "number": 1 }
+      ]
+    },
+    {
+      "name": "a new queue clears everything",
+      "steps": [
+        { "op": "restricted", "id": "a", "hasNext": true, "action": "skip", "number": 1 },
+        { "op": "newQueue", "needsConfirmation": false },
+        { "op": "restricted", "id": "a", "hasNext": true, "action": "skip", "number": 1 }
+      ]
+    }
+  ],
+  "nextIndexNotes": "Next song to try after a restriction: the first later entry whose id is neither the current id nor in failed. ids is the queue in playback order (already shuffled). null means there is none: repeat-all never wraps and repeat-one is never overridden.",
+  "nextIndex": [
+    { "name": "takes the next song", "ids": ["a", "b", "c"], "failed": [], "index": 0, "repeatOne": false, "next": 1 },
+    { "name": "skips ids that already failed", "ids": ["a", "b", "c", "d"], "failed": ["a", "b"], "index": 0, "repeatOne": false, "next": 2 },
+    { "name": "skips repeats of the current song", "ids": ["a", "a", "b"], "failed": [], "index": 0, "repeatOne": false, "next": 2 },
+    { "name": "never wraps", "ids": ["a", "b"], "failed": [], "index": 1, "repeatOne": false, "next": null },
+    { "name": "never overrides repeat-one", "ids": ["a", "b"], "failed": [], "index": 0, "repeatOne": true, "next": null },
+    { "name": "every later song failed", "ids": ["a", "b", "c"], "failed": ["b", "c"], "index": 0, "repeatOne": false, "next": null },
+    { "name": "index outside the queue", "ids": ["a", "b"], "failed": [], "index": 2, "repeatOne": false, "next": null }
+  ]
+}

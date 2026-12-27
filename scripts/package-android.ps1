@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$Debug,
-    [ValidateRange(1,2100000000)][int]$BuildNumber = [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(),
+    [ValidateRange(1798313556,2100000000)][int]$BuildNumber = [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(),
     [string]$OutputRoot = '',
     [string]$SdkRoot = $env:ANDROID_HOME,
     [string]$JavaRoot = $env:JAVA_HOME,
@@ -14,7 +14,10 @@ if(-not (Test-Path -LiteralPath (Join-Path $SdkRoot 'platforms'))) { throw 'Conf
 if(-not (Test-Path -LiteralPath (Join-Path $JavaRoot 'bin\java.exe'))) { throw 'Configura JAVA_HOME o -JavaRoot con un JDK compatible.' }
 if(-not $OutputRoot) { $OutputRoot=Join-Path $projectRoot 'output\android' }
 $OutputRoot=[IO.Path]::GetFullPath($OutputRoot)
-$version=(Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+$metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
+$version = $metadata.version
+$channel = if ($metadata.openfyChannel) { $metadata.openfyChannel } else { 'stable' }
+if ($channel -cne 'stable') { throw 'Este paquete requiere el canal estable.' }
 $variant=if($Debug) { 'debug' } else { 'release' }
 $run=Join-Path $OutputRoot "$version-$BuildNumber-$variant-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $work=Join-Path $run '.work'
@@ -53,8 +56,11 @@ try {
     }
     $task=if($Debug) { ':app:assembleDebug' } else { ':app:assembleRelease' }
     $tasks=@(); if(-not $SkipTests) { $tasks+=@(':app:testDebugUnitTest',':app:lintDebug') }; $tasks+=$task
-    $arguments=@('-p',(Join-Path $projectRoot 'android'))+$tasks+@("-PopenfyBuild=$BuildNumber","-PopenfyVersion=$version","-PopenfyOutput=$work",'--console','plain')
-    & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ }
+    $arguments=@('-p',(Join-Path $projectRoot 'android'))+$tasks+@("-PopenfyBuild=$BuildNumber","-PopenfyOutput=$work",'--console','plain')
+    # Windows PowerShell 5.1 makes any redirected stderr line (Cargo progress) terminating under Stop; the exit code decides.
+    $previousPreference=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try { & (Join-Path $projectRoot 'android\gradlew.bat') @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $run 'build.log') | ForEach-Object { Write-Host $_ } }
+    finally { $ErrorActionPreference=$previousPreference }
     if($LASTEXITCODE -ne 0) { throw 'Falló la compilación Android. Consulta build.log.' }
     $apk=Get-ChildItem -LiteralPath (Join-Path $work "app\outputs\apk\$variant") -Filter '*.apk' | Select-Object -First 1
     if(-not $apk) { throw 'No se generó un APK.' }
@@ -70,13 +76,13 @@ try {
     $file="Openfy-$version-$BuildNumber-$variant.apk"
     $destination=Join-Path $run $file
     Copy-Item -LiteralPath $apk.FullName -Destination $destination
-    $manifest=[ordered]@{ version=$version; build=$BuildNumber; variant=$variant; applicationId=if($Debug) {'app.openfy.android.debug'} else {'app.openfy.android'}; minSdk=29; targetSdk=37; abis=@('arm64-v8a','x86_64'); file=$file; bytes=(Get-Item -LiteralPath $destination).Length; sha256=(Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant(); testsRun=(-not $SkipTests) }
+    $manifest=[ordered]@{ version=$version; channel=$channel; build=$BuildNumber; variant=$variant; applicationId=if($Debug) {'app.openfy.android.debug'} else {'app.openfy.android'}; minSdk=29; targetSdk=37; abis=@('arm64-v8a','x86_64'); file=$file; bytes=(Get-Item -LiteralPath $destination).Length; sha256=(Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant(); testsRun=(-not $SkipTests) }
     $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'manifest.json') -Encoding utf8
     if(-not $Debug) {
         $certificateLine=$verification | Where-Object { "$_" -match '^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$' } | Select-Object -First 1
         if(-not $certificateLine -or "$certificateLine" -notmatch 'digest: ([a-fA-F0-9]{64})$') { throw 'No se pudo obtener la huella del certificado.' }
         $certificateHash=$Matches[1].ToLowerInvariant()
-        $descriptor=[ordered]@{ schema=1; applicationId=$manifest.applicationId; version=$version; build=$BuildNumber; minSdk=29; abis=$manifest.abis; file=$file; bytes=$manifest.bytes; sha256=$manifest.sha256; certificateSha256=$certificateHash }
+        $descriptor=[ordered]@{ schema=1; applicationId=$manifest.applicationId; version=$version; channel=$channel; build=$BuildNumber; minSdk=29; abis=$manifest.abis; file=$file; bytes=$manifest.bytes; sha256=$manifest.sha256; certificateSha256=$certificateHash }
         # -Encoding utf8NoBOM only exists in PowerShell 7; write BOM-less UTF-8 on 5.1 too.
         [IO.File]::WriteAllText((Join-Path $run 'openfy-android-update.json'),($descriptor | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     }

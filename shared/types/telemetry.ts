@@ -1,4 +1,5 @@
 import type { LibraryItem, PlaybackEntry, YouTubeAlbum, YouTubeSong } from './music'
+import type { PortableLocalEntry } from './sync'
 
 export type ListeningPeriod = '7d' | '30d' | 'year' | 'all'
 export type ListeningContext =
@@ -6,11 +7,12 @@ export type ListeningContext =
   | { kind: 'favorites' }
   | { kind: 'playlist'; id: string }
   | { kind: 'album' | 'artist'; id: string; title: string; subtitle: string; artwork?: string | null }
-export interface ListeningSession {
+export type StoredListeningEntry = PlaybackEntry | PortableLocalEntry
+export interface ListeningSession<Entry = PlaybackEntry> {
   id: string
   deviceId: string
   sequence: number
-  entry: PlaybackEntry
+  entry: Entry
   startedAt: number
   updatedAt: number
   durationMs: number | null
@@ -19,6 +21,7 @@ export interface ListeningSession {
   qualifiedAt: number | null
   context?: ListeningContext
 }
+export type StoredListeningSession = ListeningSession<StoredListeningEntry>
 export interface TrackStatistics { listenedMs: number; plays: number; lastPlayedAt: number }
 export interface ListeningStats extends TrackStatistics {
   period: ListeningPeriod

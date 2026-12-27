@@ -10,7 +10,7 @@ let spectrum: Uint8Array<ArrayBuffer> | undefined, animation = 0, previous = 0, 
 
 /**
  * Dual-deck chain:
- *   deckA/deckB -> normGain (50 ms) -> bassFilter (220 Hz lowshelf) -> mixGain -> mixBus
+ *   deckA/deckB -> meter (level only) -> normGain (50 ms) -> bassFilter (220 Hz lowshelf) -> mixGain -> mixBus
  *   mixBus -> [preamp -> 10 biquads -> limiter (-1 dB) -> limiter trim -> safety clip] -> analyser -> destination
  * When the equalizer is flat, normalization is off/0 dB on the active deck, and no mix transition is active or
  * prepared, the effect nodes are disconnected and the graph is mixBus -> analyser -> destination.
@@ -25,6 +25,93 @@ const PARAM_SMOOTHING = 0.015
 const BASS_SWAP_FREQUENCY_HZ = 220
 const BASS_SWAP_CUT_DB = -18
 const CURVE_SAMPLES = 128
+export const DIRECT_CUT_MIN_SECONDS = 0.25
+
+/**
+ * M1: Computes the incoming deck playback rate at `elapsedSec` since transition start.
+ * Holds `initialRate` for `holdSec`, then linearly ramps to `targetRate` over `recoverSec`.
+ */
+export function computeBeatmatchRate(
+  elapsedSec: number,
+  initialRate: number,
+  targetRate: number,
+  holdSec: number,
+  recoverSec: number,
+): { rate: number; done: boolean } {
+  const safeHold = Number.isFinite(holdSec) ? Math.max(0, holdSec) : 0
+  const safeRecover = Number.isFinite(recoverSec) ? Math.max(0, recoverSec) : 0
+  if (safeHold <= 0 && safeRecover <= 0) return { rate: targetRate, done: true }
+  if (!Number.isFinite(elapsedSec) || elapsedSec < safeHold) {
+    return { rate: initialRate, done: false }
+  }
+  if (safeRecover <= 0) return { rate: targetRate, done: true }
+  const p = Math.min(1, Math.max(0, (elapsedSec - safeHold) / safeRecover))
+  if (p >= 1) return { rate: targetRate, done: true }
+  return { rate: initialRate + (targetRate - initialRate) * p, done: false }
+}
+
+/**
+ * M2 + M4: Downgrades a beatmatch plan to crossfade when the tab is hidden, then compensates
+ * for trigger latency `L = max(0, outgoingPositionSec - plan.outgoingStartSec)`.
+ */
+export function compensateTransitionLatency(
+  plan: TransitionPlan,
+  outgoingPositionSec: number,
+  outgoingDurationSec: number,
+  hidden: boolean,
+): {
+  effectivePlan: TransitionPlan
+  latencySec: number
+  incomingStartSec: number
+  remainingDurationSec: number
+  directCut: boolean
+} {
+  const basePlan: TransitionPlan = hidden && plan.kind === 'beatmatch'
+    ? {
+        ...plan,
+        kind: 'crossfade',
+        initialPlaybackRate: 1,
+        targetPlaybackRate: 1,
+        rateHoldSec: 0,
+        rateRecoverSec: 0,
+      }
+    : plan
+
+  const safeOutPos = Number.isFinite(outgoingPositionSec) ? Math.max(0, outgoingPositionSec) : 0
+  const safeOutDur = Number.isFinite(outgoingDurationSec) ? Math.max(0, outgoingDurationSec) : 0
+  const latencySec = Math.max(0, safeOutPos - basePlan.outgoingStartSec)
+  const initialRate = Number.isFinite(basePlan.initialPlaybackRate) && basePlan.initialPlaybackRate > 0
+    ? basePlan.initialPlaybackRate
+    : 1
+  const incomingStartSec = Math.max(0, basePlan.incomingStartSec + latencySec * initialRate)
+  const remainingOutgoing = Math.max(0, safeOutDur - safeOutPos)
+  const remainingDurationSec = Math.max(0, Math.min(basePlan.durationSec - latencySec, remainingOutgoing))
+  const directCut = remainingDurationSec < DIRECT_CUT_MIN_SECONDS
+
+  const effectivePlan: TransitionPlan = directCut
+    ? {
+        ...basePlan,
+        durationSec: 0,
+        incomingStartSec,
+        initialPlaybackRate: 1,
+        targetPlaybackRate: 1,
+        rateHoldSec: 0,
+        rateRecoverSec: 0,
+      }
+    : {
+        ...basePlan,
+        durationSec: remainingDurationSec,
+        incomingStartSec,
+        rateHoldSec: basePlan.kind === 'beatmatch' ? Math.min(basePlan.rateHoldSec, remainingDurationSec) : 0,
+      }
+
+  return { effectivePlan, latencySec, incomingStartSec, remainingDurationSec, directCut }
+}
+
+/** Monotonic clock in seconds backed by `AudioContext.currentTime` when running, else `null`. */
+export function audioClockTime(): number | null {
+  return context && context.state === 'running' ? context.currentTime : null
+}
 /**
  * The compressor (ratio 20) is not a brick wall, so a final WaveShaper holds the ceiling: its curve is the identity up to
  * +-CEILING (the limiter threshold) and flat beyond it; inputs outside [-1, 1] take the end values, which are +-CEILING.
@@ -39,6 +126,7 @@ function clipCurve() {
 interface DeckNodes {
   element: HTMLAudioElement
   source: MediaElementAudioSourceNode
+  meter: AnalyserNode
   normGain: GainNode
   bassFilter: BiquadFilterNode
   mixGain: GainNode
@@ -52,6 +140,8 @@ let effects: AudioEffectsSettings = DEFAULT_AUDIO_EFFECTS
 let activeDeck: AudioDeckId = 'a'
 let mixActive = false
 let mixPrepared = false
+let mixStartTime: number | null = null
+let mixDurationSec = 0
 const deckNormDb: Record<AudioDeckId, number> = { a: 0, b: 0 }
 const deckNormOn: Record<AudioDeckId, boolean> = { a: false, b: false }
 let wired = false, bypassTimer: ReturnType<typeof setTimeout> | undefined, rewireTimer: ReturnType<typeof setTimeout> | undefined
@@ -164,6 +254,12 @@ export function setAudioEffects(settings: AudioEffectsSettings) {
   applyEffects()
 }
 
+/** Gain of the whole mix, for the sleep timer fade; false without a running graph (iOS ignores the element volume). */
+export function setMixVolume(gain: number): boolean {
+  if (!context || !mixBus || context.state !== 'running') return false
+  try { ramp(mixBus.gain, gain, gain < 1 ? 60 : 0, gain >= 1); return true } catch { return false }
+}
+
 /** Per-deck normalization gain in dB (`enabled`: the setting is on), applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
 export function setDeckNormalizationGain(deck: AudioDeckId, db: number, enabled = db !== 0) {
   const on = !!enabled
@@ -183,6 +279,8 @@ export function setActiveAudioDeck(deck: AudioDeckId) {
   activeDeck = deck
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[standby] = false
   deckNormDb[standby] = 0
   media = decks[deck]?.element ?? media
@@ -238,6 +336,8 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
     return
   }
   mixActive = true
+  mixStartTime = null
+  mixDurationSec = 0
   try {
     if (!context) return
     if (context.state === 'suspended') void context.resume().catch(() => {})
@@ -254,7 +354,7 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
     const inCurve = new Float32Array(CURVE_SAMPLES)
     for (let i = 0; i < CURVE_SAMPLES; i++) {
       const p = i / (CURVE_SAMPLES - 1)
-      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower)
+      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower, plan.outHold)
       outCurve[i] = i === 0 ? 1 : i === CURVE_SAMPLES - 1 ? 0 : Math.max(0, Math.min(1, gains.outGain))
       inCurve[i] = i === 0 ? 0 : i === CURVE_SAMPLES - 1 ? 1 : Math.max(0, Math.min(1, gains.inGain))
     }
@@ -279,6 +379,9 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
       outDeck.bassFilter.gain.setValueAtTime(0, now)
       inDeck.bassFilter.gain.setValueAtTime(0, now)
     }
+
+    mixStartTime = now
+    mixDurationSec = durationSec
   } catch { /* Playback remains the primary capability. */ }
 }
 
@@ -288,6 +391,8 @@ export function finishMixTransition(active: AudioDeckId, recoveryMs = FADE_SECON
   activeDeck = active
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[standby] = false
   deckNormDb[standby] = 0
   media = decks[active]?.element ?? media
@@ -329,6 +434,8 @@ export function cancelMixTransition(keepDeck: AudioDeckId) {
   activeDeck = keepDeck
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[other] = false
   deckNormDb[other] = 0
   media = decks[keepDeck]?.element ?? media
@@ -350,6 +457,43 @@ export function cancelMixTransition(keepDeck: AudioDeckId) {
     }
     applyEffects()
   } catch { /* Playback remains the primary capability. */ }
+}
+
+let meterSamples: Float32Array<ArrayBuffer> | undefined
+/**
+ * RMS of what a deck played in the last ~90 ms, before gains; null without a running graph. The browser applies the
+ * element volume before the graph, so it is undone here: turning the volume down is not the end of a song.
+ */
+export function deckLevel(deck: AudioDeckId): number | null {
+  const meter = decks[deck]?.meter
+  const volume = decks[deck]?.element.volume ?? 1
+  if (!meter || context?.state !== 'running' || volume < 0.01) return null
+  if (meterSamples?.length !== meter.fftSize) meterSamples = new Float32Array(meter.fftSize)
+  meter.getFloatTimeDomainData(meterSamples)
+  let sum = 0
+  for (const sample of meterSamples) sum += sample * sample
+  return Math.sqrt(sum / meterSamples.length) / volume
+}
+
+/** Ends the current overlap early: both decks reach their final level in `seconds`. */
+export function shortenMixTransition(outgoing: AudioDeckId, incoming: AudioDeckId, seconds: number) {
+  try {
+    const out = decks[outgoing], into = decks[incoming]
+    if (out) ramp(out.mixGain.gain, 0, seconds * 1000)
+    if (into) { ramp(into.mixGain.gain, 1, seconds * 1000); ramp(into.bassFilter.gain, 0, seconds * 1000) }
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Clamps an elapsed mix time (in seconds) to `[0, durationSec]`. */
+export function clampMixElapsed(elapsedSec: number, durationSec: number): number {
+  if (!Number.isFinite(elapsedSec) || !Number.isFinite(durationSec) || durationSec <= 0) return 0
+  return Math.max(0, Math.min(durationSec, elapsedSec))
+}
+
+/** Elapsed seconds since the scheduled Web Audio mix curve started, or null when no curve is active. */
+export function mixElapsedSec(): number | null {
+  if (!context || !mixActive || mixStartTime === null || mixDurationSec <= 0) return null
+  return clampMixElapsed(context.currentTime - mixStartTime, mixDurationSec)
 }
 
 /** Read-only diagnostic of the real graph (AudioParam values), for tests and support. */
@@ -402,6 +546,9 @@ function attachDeck(id: AudioDeckId, audio: HTMLAudioElement): boolean {
   connectedElements.add(audio)
   audio.addEventListener('pause', () => applyEffects(), { passive: true } as AddEventListenerOptions)
   const source = context.createMediaElementSource(audio)
+  // An analyser passes its input through untouched.
+  const meter = context.createAnalyser()
+  meter.fftSize = 4096
   const normGain = context.createGain()
   normGain.gain.value = dbToGain(deckNormDb[id])
   const bassFilter = context.createBiquadFilter()
@@ -411,11 +558,12 @@ function attachDeck(id: AudioDeckId, audio: HTMLAudioElement): boolean {
   bassFilter.gain.value = 0
   const mixGain = context.createGain()
   mixGain.gain.value = id === activeDeck ? 1 : 0
-  source.connect(normGain)
+  source.connect(meter)
+  meter.connect(normGain)
   normGain.connect(bassFilter)
   bassFilter.connect(mixGain)
   mixGain.connect(mixBus)
-  decks[id] = { element: audio, source, normGain, bassFilter, mixGain }
+  decks[id] = { element: audio, source, meter, normGain, bassFilter, mixGain }
   return true
 }
 

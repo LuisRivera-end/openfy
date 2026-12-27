@@ -1,6 +1,6 @@
 # Descargas de YouTube Music
 
-> **Categoría:** Sistema general · Descargas | **Plataformas:** Backend, Windows, Web/PWA | **Tipo:** Arquitectura, API y uso | **Estado:** Vigente | **Código:** `server/utils/audio-downloads.ts`, `app/stores/downloads.ts`, `app/service-worker/`
+> **Categoría:** Sistema general · Descargas | **Plataformas:** Backend, Windows, Web/PWA; Android en «Mantener descargado» | **Tipo:** Arquitectura, API y uso | **Estado:** Vigente | **Código:** `server/utils/audio-downloads.ts`, `app/stores/downloads.ts`, `app/service-worker/`
 
 Openfy obtiene el audio con YouTube.js en el PC, guarda AAC en un M4A normalizado y lo asocia a la clave `youtube:<videoId>`. Favoritos, playlists, cola, letras y estadísticas conservan esa identidad. La descarga no crea otra pista importada.
 
@@ -9,9 +9,11 @@ Openfy obtiene el audio con YouTube.js en el PC, guarda AAC en un M4A normalizad
 - Las opciones de una canción permiten descargarla en el dispositivo actual.
 - Las filas de canciones en playlists, biblioteca y búsquedas muestran una flecha dentro de un círculo verde cuando están descargadas. En Windows indica «Descargada en este PC» e incluye los archivos importados; en la PWA aparece solo al terminar y verificar la copia del dispositivo. Se actualiza al descargar o eliminar una copia y sigue visible en pantallas móviles.
 - En un álbum o playlist, **Descargar** activa **Mantener descargado**. Al añadir canciones a una playlist marcada, Openfy descarga las nuevas automáticamente.
+- Android ofrece **Mantener descargado** en playlists y en álbumes de YouTube Music; la marca se guarda en el teléfono.
 - La cabecera de Favoritas incluye **Descargar favoritas** en Windows y web. Solicita todas las favoritas actuales, aunque la búsqueda o «Solo descargadas» oculten parte de la colección. Windows conserva los archivos locales y solicita el audio de YouTube que falta en lotes de hasta cien canciones; la web verifica su copia en el dispositivo.
 - La preferencia pertenece a cada dispositivo: marcar una playlist en Windows no la marca también en el iPhone.
 - Quitar canciones, borrar una playlist o dejar de actualizarla conserva los archivos. Descargas permite eliminarlos explícitamente.
+- En **Descargas → Eliminar todas las descargas**, al confirmar se quitan las copias de audio, se cancelan las transferencias pendientes y se desactiva **Mantener descargado** para álbumes y playlists. La web y la PWA actúan sobre el almacenamiento de su navegador y funcionan sin conexión. Windows usa el comando privado `removeAllDownloads` para quitar las descargas del PC. Si un archivo está en uso, se puede reintentar. Se conservan la biblioteca, los originales importados, los favoritos y las playlists.
 - Una eliminación o cancelación manual crea una exclusión local. La sincronización de una playlist no vuelve a descargar esa canción hasta solicitarla de nuevo.
 - Las copias compartidas por varias referencias no se eliminan mientras otra descarga las necesite. Los originales importados no se borran al eliminar una copia de YouTube.
 

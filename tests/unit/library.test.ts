@@ -9,7 +9,7 @@ import { dataPaths, getDatabase, closeDatabase } from '../../server/database'
 import { assets, imports, playlists, tracks, youtubeAudio, youtubeSongs } from '../../server/database/schema'
 import { importFile } from '../../server/utils/importer'
 import { convertTrack, setPlaybackActivity, resumeConversions } from '../../server/utils/workers'
-import { readLibrary, readLibraryAsync } from '../../server/utils/library'
+import { deleteLocalTrack, readLibrary, readLibraryAsync } from '../../server/utils/library'
 import { generateAudio } from '../helpers/audio'
 import sharp from 'sharp'
 import { scanTrackGenres } from '../../server/utils/genres'
@@ -129,6 +129,30 @@ describe('local library and conversion', () => {
     await convertTrack(track.id)
     expect(readLibrary().tracks.find(t => t.id === track.id)?.conversion).toBe('pending')
     resumeConversions()
+  })
+  it('deletes a local track, cleans playlists, assets and unreferenced artwork, and rejects youtube ids', async () => {
+    const cover = join(root, 'delete-cover.png')
+    await sharp({ create: { width: 48, height: 48, channels: 3, background: '#22aa88' } }).png().toFile(cover)
+    const path = join(root, 'Para borrar.mp3')
+    generateAudio(path, { artwork: cover, frequency: 511 })
+    const job = await importFixture(path, 'Para borrar.mp3')
+    const track = readLibrary().tracks.find(t => t.id === job.trackId)!
+    const db = getDatabase()
+    const originalAsset = db.select().from(assets).where(eq(assets.id, track.original.id)).get()!
+    const audioFile = join(dataPaths().originals, originalAsset.filename)
+    const artworkFile = join(dataPaths().artwork, track.artwork!.split('/').pop()!)
+    const playlistId = randomUUID()
+    db.insert(playlists).values({ id: playlistId, name: 'Con local', trackIds: [track.id, 'youtube:aaaaaaaaaaa'], revision: 1, updatedAt: Date.now() }).run()
+
+    expect(await deleteLocalTrack('youtube:aaaaaaaaaaa')).toBe(false)
+    expect(await deleteLocalTrack('missing-id')).toBe(false)
+    expect(await deleteLocalTrack(track.id)).toBe(true)
+
+    expect(readLibrary().tracks.some(t => t.id === track.id)).toBe(false)
+    expect(db.select().from(assets).where(eq(assets.id, track.original.id)).get()).toBeUndefined()
+    expect(db.select().from(playlists).where(eq(playlists.id, playlistId)).get()?.trackIds).toEqual(['youtube:aaaaaaaaaaa'])
+    await expect(access(audioFile)).rejects.toThrow()
+    await expect(access(artworkFile)).rejects.toThrow()
   })
 })
 

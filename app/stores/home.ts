@@ -29,7 +29,7 @@ export const useHomeStore = defineStore('home', () => {
       try {
         const result = await $fetch<Recommendations>('/api/music/recommendations', { query: { refresh }, timeout: 60000, retry: 0 })
         recommendations.value = result; await writeLocal('listening-discovery-v2', result).catch(() => {})
-      } catch { error.value = 'No se pudieron actualizar las sugerencias. Vuelve a intentarlo.' }
+      } catch (failure) { error.value = useAlertsStore().explain(failure, 'suggestions') }
       finally { busy.value = false; recommendationRequest = undefined }
     })()
   }

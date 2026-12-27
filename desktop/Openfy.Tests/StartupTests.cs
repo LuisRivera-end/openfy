@@ -19,6 +19,18 @@ public class StartupTests
         startup.Complete(); Assert.Equal(StartupPhase.Ready, startup.Phase);
     }
     [Fact]
+    public async Task DefaultBudgetDoesNotHoldTheWindowForSlowContent()
+    {
+        using var startup = new StartupCoordinator();
+        var content = new TaskCompletionSource();
+        try {
+            await startup.StartAsync(_ => Task.CompletedTask, _ => content.Task).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(StartupPhase.Revealing, startup.Phase);
+            Assert.False(content.Task.IsCompleted);
+        }
+        finally { content.TrySetResult(); }
+    }
+    [Fact]
     public async Task OptionalContentContinuesAfterBudgetExpires()
     {
         using var startup = new StartupCoordinator();

@@ -239,8 +239,12 @@ public sealed partial class MainWindow
             {
                 var localAlbums = model.Library.Tracks.ToDictionary(track => track.Id, track => track.AlbumId);
                 var albums = model.Songs.GroupBy(row => row.Entry.Source == "local" ? localAlbums.GetValueOrDefault(row.Key, row.Key) : MainViewModel.SavedAlbumKey(row.Entry.Song!)).ToArray();
-                results.Children.Add(CatalogCards(albums.Select(album => new CatalogTile(album.First().Album, album.First().Artist, album.FirstOrDefault(track => track.Artwork != null)?.Artwork, () => LocalAlbum(album.Key)))));
-                if (albums.Length == 0) results.Children.Add(CatalogEmptyState("music", "No hay álbumes aquí todavía.", "Importa tus archivos o prueba con otra búsqueda."));
+                var saved = (model.Library.SavedAlbums ?? []).Select(album => (album.Id, Videos: album.Songs.Select(song => song.VideoId).ToHashSet())).ToArray();
+                albums = albums.Where(group => !saved.Any(album => SavedAlbums.CoversGroup(album.Id, album.Videos, group.Select(row => row.Entry)))).ToArray();
+                var whole = model.VisibleSavedAlbums();
+                results.Children.Add(CatalogCards(whole.Select(album => new CatalogTile(album.Title, string.Join(", ", album.Artists.Select(artist => artist.Name)), album.Artwork,
+                    () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)))).Concat(albums.Select(album => new CatalogTile(album.First().Album, album.First().Artist, album.FirstOrDefault(track => track.Artwork != null)?.Artwork, () => LocalAlbum(album.Key))))));
+                if (albums.Length + whole.Length == 0) results.Children.Add(CatalogEmptyState("music", "No hay álbumes aquí todavía.", "Importa tus archivos o prueba con otra búsqueda."));
             }
             else if (libraryTab == "artists")
             {
@@ -373,6 +377,21 @@ public sealed partial class MainWindow
             StyleAlbumButton(download);
             actions.Children.Add(download);
         }
+        if (model.CanSaveAlbum)
+        {
+            var save = Ui.AsyncButton(I18n.T(model.AlbumSaved ? "collection.removeFromLibrary" : "collection.saveToLibrary"), model, model.ToggleSavedAlbumAsync);
+            StyleAlbumButton(save);
+            actions.Children.Add(save);
+        }
+        var options = Ui.IconButton("more", I18n.T("collection.albumOptions"), () => { }, 48);
+        StyleAlbumButton(options);
+        options.Padding = new(0);
+        options.CornerRadius = new(24);
+        Ui.Tint((FrameworkElement)options.Content, options.Foreground);
+        RoutedEventHandler openOptions = (_, _) => AlbumMenu(title, options).ShowAt(options);
+        options.Click += openOptions;
+        Ui.OnRelease(options, () => options.Click -= openOptions);
+        actions.Children.Add(options);
         header.Children.Add(actions);
         var songs = model.UnfilteredSongs;
         string time = songs.All(song => double.IsFinite(song.Duration) && song.Duration > 0) ? CatalogDuration(songs.Sum(song => song.Duration)) : "";
@@ -398,6 +417,70 @@ public sealed partial class MainWindow
         refreshAlbumDescription?.Invoke();
         albumHeaderTimer?.Start();
         SyncAlbumVideo();
+    }
+
+    private MenuFlyout AlbumMenu(string title, Button trigger)
+    {
+        var menu = new MenuFlyout();
+        var songs = model.Songs.ToArray();
+        var context = model.PageContext;
+        void Item(string key, Func<Task> action, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = I18n.T(key), IsEnabled = enabled };
+            item.Click += (_, _) => _ = model.RunAsync(action);
+            menu.Items.Add(item);
+        }
+        Item("collection.play", () => model.PlayCollectionAsync(songs, context: context), songs.Length > 0);
+        if (songs.Length > 1) Item("collection.shuffle", () => model.PlayCollectionAsync(songs, true, context));
+        Item("collection.playNext", () => {
+            model.PlayNext(songs, context);
+            ShowNotice(I18n.T("collection.addedNext", ("count", songs.Length)));
+            return Task.CompletedTask;
+        }, songs.Length > 0);
+        Item("collection.addToQueue", () => {
+            model.EnqueueAll(songs, context);
+            ShowNotice(I18n.T("collection.addedToQueue", ("count", songs.Length)));
+            return Task.CompletedTask;
+        }, songs.Length > 0);
+        if (model.CurrentOfflineKey != null)
+        {
+            var toggle = new ToggleMenuFlyoutItem {
+                Text = I18n.T("collection.keepDownloaded"), IsChecked = model.CurrentOfflineCollection?.Enabled == true
+            };
+            toggle.Click += (_, _) => _ = model.RunAsync(model.ToggleCollectionDownloadAsync);
+            menu.Items.Add(toggle);
+        }
+        if (model.CanSaveAlbum) Item(model.AlbumSaved ? "collection.removeFromLibrary" : "collection.saveToLibrary", model.ToggleSavedAlbumAsync);
+        if (!string.IsNullOrWhiteSpace(model.CatalogAlbumDescription?.Text))
+            Item("collection.aboutAlbum", () => ShowAlbumDescriptionAsync(title, trigger));
+        return menu;
+    }
+
+    private async Task ShowAlbumDescriptionAsync(string title, Control trigger)
+    {
+        if (model.CatalogAlbumDescription is not { } description || albumDialogOpen) return;
+        double offset = pageScroll.VerticalOffset;
+        albumDialogOpen = true;
+        SyncAlbumVideo();
+        try {
+            var full = Ui.Text(description.Text, 14);
+            full.LineHeight = 21; full.IsTextSelectionEnabled = true;
+            var source = Ui.Muted(description.Source == "apple" ? "Texto de Apple Music" : "Texto de YouTube Music", 13);
+            var text = new StackPanel { Spacing = 16, Children = { full, source } };
+            var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = Math.Clamp(root.ActualHeight - 220, 120, 440) };
+            var dialog = new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
+            ClayVisuals.StyleDialog(dialog, tinted: AlbumSurfacePage);
+            await dialog.ShowAsync();
+        }
+        finally {
+            albumDialogOpen = false;
+            if (trigger.IsLoaded) {
+                trigger.Focus(FocusState.Programmatic);
+                pageScroll.ChangeView(null, offset, null, true);
+            }
+            SyncAlbumVideo();
+        }
     }
 
     private FrameworkElement BuildAlbumDescription(string title)
@@ -431,31 +514,7 @@ public sealed partial class MainWindow
         Ui.OnRelease(block, () => { block.Loaded -= blockLoaded; WindowsIntegration.TextScaleFactorChanged -= TextScaleChanged; });
         MeasureWidth();
 
-        RoutedEventHandler moreClick = async (_, _) => {
-            if (model.CatalogAlbumDescription is not { } description || albumDialogOpen) return;
-            double offset = pageScroll.VerticalOffset;
-            albumDialogOpen = true;
-            SyncAlbumVideo();
-            try {
-                var full = Ui.Text(description.Text, 14);
-                full.LineHeight = 21; full.IsTextSelectionEnabled = true;
-                var source = Ui.Muted(description.Source == "apple" ? "Texto de Apple Music" : "Texto de YouTube Music", 13);
-                var text = new StackPanel { Spacing = 16, Children = { full, source } };
-                var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = Math.Clamp(root.ActualHeight - 220, 120, 440) };
-                var dialog = new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
-                ClayVisuals.StyleDialog(dialog, tinted: AlbumSurfacePage);
-                await dialog.ShowAsync();
-            }
-            finally {
-                albumDialogOpen = false;
-                if (more.IsLoaded) {
-                    more.Focus(FocusState.Programmatic);
-                    pageScroll.ChangeView(null, offset, null, true);
-                }
-                SyncAlbumVideo();
-            }
-        };
+        RoutedEventHandler moreClick = async (_, _) => await ShowAlbumDescriptionAsync(title, more);
         more.Click += moreClick;
         Ui.OnRelease(more, () => more.Click -= moreClick);
 
@@ -751,7 +810,7 @@ public sealed partial class MainWindow
     // Thresholds assume 150 % scaling, the common Windows default; the server never upscales.
     private static int ArtworkRequest(double logical) => logical <= 85 ? 128 : logical <= 341 ? 512 : logical <= 682 ? 1024 : 2048;
 
-    private Border CatalogArtworkView(string? url, double size, bool round = false, bool favorite = false, double height = 0, Action<string[]>? palette = null, Action<ArtworkResult>? opened = null)
+    private Border CatalogArtworkView(string? url, double size, bool round = false, bool favorite = false, double height = 0, Action<string[]>? palette = null, Action<ArtworkResult>? opened = null, bool shelf = false)
     {
         var artwork = new Grid(); var placeholder = Ui.Icon(favorite ? "heart" : "music", Math.Min(46, size * .4)); placeholder.HorizontalAlignment = HorizontalAlignment.Center; placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.Opacity = favorite ? 1 : .55; artwork.Children.Add(placeholder);
         if (favorite && placeholder is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) { shape.Fill = Ui.Brush("#FFFFFF"); shape.Stroke = Ui.Brush("#FFFFFF"); }
@@ -790,7 +849,21 @@ public sealed partial class MainWindow
                 }
                 catch { if (!released) placeholder.Visibility = Visibility.Visible; }
             }
-            _ = Load();
+            if (shelf)
+            {
+                // Home builds whole horizontal shelves. Decode only the viewport and one card
+                // ahead, after the image has its real display scale. Keep loaded cards on restore.
+                void NearViewport(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+                {
+                    if (released || Math.Abs(args.BringIntoViewDistanceX) > size + 32
+                        || Math.Abs(args.BringIntoViewDistanceY) > size + 32) return;
+                    border.EffectiveViewportChanged -= NearViewport;
+                    _ = Load();
+                }
+                border.EffectiveViewportChanged += NearViewport;
+                Ui.OnRelease(border, () => border.EffectiveViewportChanged -= NearViewport);
+            }
+            else _ = Load();
         }
         return border;
     }

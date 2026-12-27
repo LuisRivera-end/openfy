@@ -70,7 +70,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -492,15 +491,11 @@ private fun LogoOptionCard(
                         hyphens = Hyphens.Auto,
                         localeList = LocaleList(Locale(localeTag)),
                     ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     subtitle,
                     color = colors.textMuted,
                     style = if (minimal) typography.bodySmall.minimalWrapping(strings.locale) else typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -871,8 +866,6 @@ private fun FontChoiceRow(
                     fontFamily = fontFamily,
                     fontWeight = if (minimal) (if (selected) FontWeight.SemiBold else FontWeight.Normal) else if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(badge, color = colors.textMuted, style = MaterialTheme.typography.labelSmall)
         }
@@ -1001,16 +994,12 @@ private fun FontPresetCard(
                     clay && selected -> colors.accent
                     else -> colors.text
                 },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!supported) {
                 Text(
                     strings.t("settings.personalization.font.unavailable"),
                     color = if (clay || minimal) colors.textMuted else colors.textMuted.copy(alpha = 0.6f),
                     style = typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

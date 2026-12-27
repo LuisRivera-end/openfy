@@ -54,10 +54,15 @@ public sealed partial class MainWindow
             UpdatePlaybackTransparency();
             CheckPlaybackBrushes(glass);
         }
-        async Task SelectTransparency(ComboBox selector, string mode, bool glass)
+        async Task SelectTransparency(string mode, bool glass)
         {
             int operations = model.Operations;
-            selector.SelectedIndex = Array.IndexOf(TransparencyModes, mode);
+            var chip = Elements(catalog).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "transparency-choice-" + mode);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(chip);
+            var invoke = peer?.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
+            Require(invoke != null, $"El chip de transparencia '{mode}' no expone Invoke.");
+            invoke!.Invoke();
             Require(model.Settings.Transparency == mode, "El selector no aplicó la opción de transparencia.");
             CheckPlaybackBrushes(glass);
             for (int attempt = 0; attempt < 40 && model.Operations > operations; attempt++)
@@ -327,7 +332,7 @@ public sealed partial class MainWindow
                 last.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
                 await Task.Delay(300);
                 double bottom = last.TransformToVisual(pageScroll).TransformPoint(new(0, last.ActualHeight)).Y;
-                Require(bottom <= pageScroll.ViewportHeight - (Ui.IsClay ? 0 : PlayerInset) + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - PlayerInset:0}).");
+                Require(bottom <= pageScroll.ViewportHeight - ActivePlayerInset + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - ActivePlayerInset:0}).");
                 steps[slug + "-focus-inset"] = true;
                 pageScroll.ChangeView(null, 0, null, true);
             }
@@ -377,6 +382,32 @@ public sealed partial class MainWindow
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, dpi = WindowsIntegration.Dpi(this), steps }, Contracts.Json));
                 return;
             }
+            if (arguments.Contains("--visual-alerts-only")) {
+                AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("403 Forbidden", null, System.Net.HttpStatusCode.Forbidden)); await Capture("alert-forbidden");
+                Require(model.Error.Length > 0 && !model.Error.Contains("403") && !model.CanRetryError, "La alerta muestra el código o un reintento inútil.");
+                await model.RunAsync(() => throw new System.Net.Http.HttpRequestException("502", null, System.Net.HttpStatusCode.BadGateway)); await Capture("alert-retry");
+                Require(!model.Error.Contains("502") && model.CanRetryError, "La alerta no ofrece reintentar.");
+                model.ShowAlert(AlertSeverity.Success, I18n.T("settings.contact.copied")); await Capture("alert-success");
+                await WaitForAsync(() => model.Error.Length == 0, "La confirmación no desapareció.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
+            if (arguments.Contains("--visual-contact-only")) {
+                AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("settings"); await Task.Delay(300);
+                pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(300); await Capture("contact-hub");
+                model.ShowLocal("settings", "suggest"); await Capture("contact-suggest");
+                model.ShowLocal("settings", "report"); await Capture("contact-report");
+                pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(300); await Capture("contact-report-end");
+                var preview = Elements(catalog).OfType<Button>().First(button => AutomationProperties.GetName(button) == I18n.T("settings.contact.preview") || button.Content as string == I18n.T("settings.contact.preview"));
+                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(preview)).Invoke();
+                TextBox? shown = null;
+                await WaitForAsync(() => (shown = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(popup => Elements(popup.Child)).OfType<TextBox>().FirstOrDefault()) != null, "La vista previa del reporte no se abrió.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "contact-report.txt"), shown.Text);
+                Require(shown!.Text.StartsWith("[Openfy] Error · Otro · Windows ") && shown.Text.Contains("--- "), "La vista previa no contiene el reporte.");
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
             if (arguments.Contains("--visual-home-only"))
             {
                 for (int i = 0; i < 300 && model.RecommendationsBusy; i++) await Task.Delay(100);
@@ -415,13 +446,13 @@ public sealed partial class MainWindow
                 await CheckShadowRecycling();
             }
             if (Ui.IsMinimal) VerifyOpaqueAppearance();
-            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 32),
+            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ContainerRadius : 32),
                 "El reproductor sin canción no es una cápsula compacta.");
             bool systemTransparency = transparencySettings.AdvancedEffectsEnabled;
             string originalTransparency = model.Settings.Transparency;
             SetTransparency("default", systemTransparency);
             steps["transparency-default"] = new { advancedEffectsEnabled = systemTransparency, glass = systemTransparency };
-            Require(Ui.IsClay ? pageScroll.Margin.Bottom == PlayerInset : pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : PlayerInset),
+            Require(pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : ActivePlayerInset) && pageScroll.Margin.Bottom == 0,
                 "Falta el espacio inferior de la página.");
             int fixture = Array.IndexOf(arguments, "--visual-fixtures");
             if (fixture >= 0 && fixture + 1 < arguments.Length)
@@ -569,8 +600,8 @@ public sealed partial class MainWindow
                 if (Ui.IsMinimal)
                     Require(Math.Abs(beforeQueueWidth - pageScroll.ActualWidth - sidePanel.ActualWidth) < 2,
                         "El panel de cola no redujo el ancho del contenido.");
-                else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == PlayerHeight &&
-                    playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 36) && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == PlayerInset &&
+                else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == ActivePlayerHeight &&
+                    playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ContainerRadius : 36) && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == ActivePlayerInset &&
                     Grid.GetColumn(playerPill) == 1, "El reproductor o la cola invaden el espacio de la otra columna.");
                 if (Ui.Find<ListView>(side) is { Items.Count: > 1 } queueRows)
                 {
@@ -717,16 +748,18 @@ public sealed partial class MainWindow
             model.ShowLocal("settings", "playback");
             if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false, checkPlayback: true);
-            var transparencySelector = Elements(catalog).OfType<ComboBox>()
-                .Single(combo => AutomationProperties.GetName(combo) == TransparencyLabel);
-            Require(transparencySelector.SelectedIndex == Array.IndexOf(TransparencyModes, originalTransparency),
+            var transparencyGroup = Elements(catalog).OfType<FrameworkElement>()
+                .Single(el => AutomationProperties.GetAutomationId(el) == "transparency-choice");
+            var initialTransparencyChip = Elements(catalog).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "transparency-choice-" + originalTransparency);
+            Require(AutomationProperties.GetItemStatus(initialTransparencyChip) == I18n.T("settings.personalization.selectedState"),
                 "El selector no muestra la opción de transparencia guardada.");
-            await SelectTransparency(transparencySelector, "on", true);
-            await SelectTransparency(transparencySelector, "off", false);
-            await SelectTransparency(transparencySelector, "default", systemTransparency);
-            await SelectTransparency(transparencySelector, originalTransparency,
+            await SelectTransparency("on", true);
+            await SelectTransparency("off", false);
+            await SelectTransparency("default", systemTransparency);
+            await SelectTransparency(originalTransparency,
                 originalTransparency == "on" || (originalTransparency == "default" && systemTransparency));
-            transparencySelector.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            transparencyGroup.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
             await Capture("13-settings-transparency");
             steps["transparency-settings"] = true;
             AppWindow.Resize(WindowsIntegration.Scaled(this, 960, 760)); model.ShowLocal("home"); await Capture("14-home-compact"); model.ShowLocal("library"); await Capture("15-library-compact"); model.ShowLocal("settings"); await Capture("16-settings-compact");
@@ -840,7 +873,7 @@ public sealed partial class MainWindow
         nint CreateForWindow(nint window, in Guid iid);
     }
 
-    private static GraphicsCaptureItem CaptureItemForWindow(nint window)
+    internal static GraphicsCaptureItem CaptureItemForWindow(nint window)
     {
         var interop = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>();
         var item = interop.CreateForWindow(window, new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760"));

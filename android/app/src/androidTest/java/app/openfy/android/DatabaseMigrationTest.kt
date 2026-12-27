@@ -100,4 +100,145 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate5To6CreatesListeningSessionsTableAndPreservesListeningRows() {
+        val dbName = "migration-5-to-6-test"
+        helper.createDatabase(dbName, 5).apply {
+            execSQL(
+                """
+                INSERT INTO listening (id, songId, day, listenedMs, plays, lastPlayedAt)
+                VALUES ('2026-12-07:youtube:abc12345678', 'youtube:abc12345678', '2026-12-07', 180000, 1, 1765100000000)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 6, true, LibraryDatabase.MIGRATION_5_6)
+        migrated.query("SELECT songId, day, listenedMs, plays, lastPlayedAt FROM listening WHERE id = '2026-12-07:youtube:abc12345678'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("youtube:abc12345678", cursor.getString(0))
+            assertEquals("2026-12-07", cursor.getString(1))
+            assertEquals(180000L, cursor.getLong(2))
+            assertEquals(1, cursor.getInt(3))
+            assertEquals(1765100000000L, cursor.getLong(4))
+        }
+        migrated.execSQL(
+            """
+            INSERT INTO listening_sessions (
+                id, deviceId, sequence, trackKey, entryJson, startedAt, updatedAt,
+                durationMs, listenedMs, daysJson, qualifiedAt, contextJson, synthetic, remote, syncedSequence
+            ) VALUES (
+                '11111111-1111-4111-8111-111111111111',
+                '22222222-2222-4222-8222-222222222222',
+                1,
+                'youtube:abc12345678',
+                '{"source":"youtube","song":{"videoId":"abc12345678","title":"Tema","artists":["Artista"],"album":null,"artwork":null,"duration":200}}',
+                1765100000000,
+                1765100180000,
+                200000,
+                180000,
+                '{"2026-12-07":180000}',
+                1765100180000,
+                NULL,
+                0,
+                0,
+                0
+            )
+            """.trimIndent()
+        )
+        migrated.query("SELECT trackKey, sequence, synthetic, remote, syncedSequence FROM listening_sessions WHERE id = '11111111-1111-4111-8111-111111111111'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("youtube:abc12345678", cursor.getString(0))
+            assertEquals(1, cursor.getInt(1))
+            assertEquals(0, cursor.getInt(2))
+            assertEquals(0, cursor.getInt(3))
+            assertEquals(0, cursor.getInt(4))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate6To7AddsConfidenceTrackDiscAndRequeuesLocalMixScan() {
+        val dbName = "migration-6-to-7-test"
+        helper.createDatabase(dbName, 6).apply {
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned)
+                VALUES ('local:legacyMix', 'Pista local', 'Artista', 'Album', 200000, 'local', '{}', 0, 3000, 1, 1, 124.0, 50, '8A', 3000, 1)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned)
+                VALUES ('youtube:remoteMix01', 'Pista remota', 'Artista', 'Album', 200000, 'youtube', '{}', 0, 3000, 0, 1, 128.0, 10, '9A', 3000, 1)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 7, true, LibraryDatabase.MIGRATION_6_7)
+        migrated.query(
+            "SELECT bpmConfidence, keyConfidence, trackNumber, disc, mixScanned FROM songs WHERE id = 'local:legacyMix'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+            assertEquals(0, cursor.getInt(4))
+        }
+        migrated.query(
+            "SELECT bpmConfidence, keyConfidence, trackNumber, disc, mixScanned FROM songs WHERE id = 'youtube:remoteMix01'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+            assertEquals(1, cursor.getInt(4))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate8To9AddsBeatGridsAndRequeuesLocalMixScan() {
+        val dbName = "migration-8-to-9-test"
+        helper.createDatabase(dbName, 8).apply {
+            for ((id, source) in listOf("local:old" to "local", "youtube:remoteMix01" to "youtube")) {
+                execSQL(
+                    "INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned) " +
+                        "VALUES ('$id', 'Pista', 'Artista', 'Album', 200000, '$source', '{}', 0, 3000, 1, 1, 124.0, 50, '8A', 3000, 1)"
+                )
+            }
+            close()
+        }
+        val migrated = helper.runMigrationsAndValidate(dbName, 9, true, LibraryDatabase.MIGRATION_8_9)
+        migrated.query("SELECT bpm, outroGridConfidence, audibleEndMs, mixScanned FROM songs ORDER BY id").use { cursor ->
+            for (scanned in listOf(0, 1)) {
+                assertTrue(cursor.moveToNext())
+                assertEquals(124.0, cursor.getDouble(0), 0.0)
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals(scanned, cursor.getInt(3))
+            }
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate7To8AddsSavedAlbumsAndKeepsTheLibrary() {
+        val dbName = "migration-7-to-8-test"
+        helper.createDatabase(dbName, 7).apply {
+            execSQL("INSERT INTO playlists (id, name, entries, revision, syncRevision, keepDownloaded, localOnly) VALUES ('list', 'Lista', '[]', 1, 1, 0, 0)")
+            close()
+        }
+        val migrated = helper.runMigrationsAndValidate(dbName, 8, true, LibraryDatabase.MIGRATION_7_8)
+        migrated.query("SELECT (SELECT COUNT(*) FROM playlists), (SELECT COUNT(*) FROM saved_albums)").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+            assertEquals(0, cursor.getInt(1))
+        }
+        migrated.close()
+    }
 }

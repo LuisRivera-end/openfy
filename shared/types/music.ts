@@ -16,10 +16,23 @@ export interface TrackMixAnalysis {
   bpm: number
   beatOffsetMs: number
   camelot: string
+  /** 0..1 reliability of `bpm`/`beatOffsetMs`; absent on older analyses (treated as reliable). */
+  bpmConfidence?: number
+  /** 0..1 reliability of `camelot`; absent on older analyses (treated as reliable). */
+  keyConfidence?: number
   introEndMs?: number
   introPeakMs?: number
   outroFadeStartMs?: number
   outroStartMs?: number
+  /** Last moment the song is clearly heard: its 1 s level is within 15 dB of its normal level. */
+  audibleEndMs?: number
+  /** Beat grid of the first and the last ~45 s: tempo, the first beat of one bar, and its 0..1 reliability. */
+  introBpm?: number
+  introDownbeatMs?: number
+  introGridConfidence?: number
+  outroBpm?: number
+  outroDownbeatMs?: number
+  outroGridConfidence?: number
   analyzedAt: number
 }
 
@@ -70,7 +83,22 @@ export interface Library {
   tracks: Track[]
   playlists: Playlist[]
   youtubeSongs?: SavedYouTubeSong[]
+  savedAlbums?: SavedAlbum[]
 }
+
+/** A YouTube Music album kept in the library with its full track list, without downloading audio. */
+export interface SavedAlbum {
+  id: string
+  title: string
+  artists: YouTubeArtistRef[]
+  artwork: string | null
+  year: number | null
+  songs: YouTubeSong[]
+  savedAt: number
+}
+
+/** Synchronized form. A removed album stays as a mark without songs. */
+export interface SavedAlbumRecord extends SavedAlbum { updatedAt: number; deleted: boolean }
 
 export interface SavedYouTubeSong {
   song: YouTubeSong
@@ -176,7 +204,17 @@ export interface YouTubeSong {
   duration: number | null
   artistRefs?: YouTubeArtistRef[]
   albumId?: string | null
+  /** YouTube Music's musicVideoType: ATV is a song (static cover), OMV an official music video, UGC an uploaded video. */
+  videoType?: MusicVideoType
 }
+
+export type MusicVideoType = 'ATV' | 'OMV' | 'UGC'
+/** A video result: `artwork` is its 16:9 thumbnail and `videoType` is always OMV or UGC. */
+export interface YouTubeVideo extends YouTubeSong { views: string | null }
+export interface VideoSearchResults { videos: YouTubeVideo[]; nextCursor: string | null }
+export interface ArtistVideoResults { videos: YouTubeVideo[]; nextCursor: string | null }
+/** Body of POST /api/music/video/resolve's answer: the music video to show for a song, if any. */
+export interface MusicVideoResult { videoId: string | null; duration: number | null; kind: 'self' | 'counterpart' | null }
 
 export interface MusicSearchResults { songs: YouTubeSong[]; nextCursor: string | null }
 
@@ -199,7 +237,9 @@ export interface YouTubeArtistProfile extends YouTubeArtist {
   topSongs: YouTubeSong[]
   albums: YouTubeAlbum[]
   singles: YouTubeAlbum[]
-  expandable: { songs: boolean; albums: boolean; singles: boolean }
+  /** Optional: older servers and cached profiles have none. */
+  videos?: YouTubeVideo[]
+  expandable: { songs: boolean; albums: boolean; singles: boolean; videos?: boolean }
 }
 export interface YouTubeAlbumDetail extends YouTubeAlbum { songs: YouTubeSong[]; description?: string | null }
 export interface ArtistReleaseResults { albums: YouTubeAlbum[]; nextCursor: string | null }

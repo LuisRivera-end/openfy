@@ -4,13 +4,15 @@
 
 Documentación de la arquitectura compartida, el servidor central Node/Nitro, las bases de datos y los subsistemas funcionales transversales (arranque, diagnóstico, YouTube Music, descargas, letras, portadas animadas y telemetría).
 
+[Canales de actualización y compatibilidad desde 0.9.0](release-channels.md)
+
 ## Arquitectura del núcleo del sistema
 
 ### 1. Servidor central (`server/`)
 
 | Pieza | Ubicación | Función en el sistema |
 |---|---|---|
-| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 8`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
+| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 13`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
 | **Control de acceso** | `server/middleware/private.ts` | Única barrera de acceso: restringe a loopback (`127.0.0.1`) o al origen privado explícito `OPENFY_ORIGIN` (Tailscale Serve); verifica origen en mutaciones |
 | **Plugins y diagnóstico** | `server/plugins/library.ts`, `diagnostics.ts` | Inicia worker serial y puente de escritorio, emite `libraryChanged` y registra `backend.jsonl` |
 | **Worker serial** | `server/utils/workers.ts` | Cola dirigida por eventos (`wakeWorkers()`): importaciones → descargas YouTube → conversiones FLAC→AAC (pausadas durante reproducción activa vía `POST /api/activity`) → escaneo de géneros/loudness/mix (`mix-scan.ts`)/letras/motion |
@@ -42,8 +44,13 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | `album-tint-contract.json` | `utils/album-tint.ts` | `AlbumTint.cs` | `ui/AlbumTint.kt` |
 | `artist-theme-contract.json` | `utils/artist-theme.ts` | `ArtistTheme.cs` | `ui/ArtistTheme.kt` |
 | `immersive-layout-contract.json` | `utils/immersive.ts` | `Immersive.cs` | — |
-| `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | — |
+| `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | `ui/ReleaseNotes.kt` |
+| `song-length-contract.json` | `utils/song-length.ts` | — | — |
+| `queue-recovery-contract.json` | `utils/queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` |
+| `recent-searches-contract.json` | `utils/recent-searches.ts` | `RecentSearches.cs` | `ui/RecentSearches.kt` |
 | `shortcuts-contract.json` | `utils/shortcuts.ts` | `Shortcuts.cs` | — |
+| `music-video-contract.json` | `utils/music-video.ts`, `utils/queue-drawer.ts` | `MusicVideo.cs` | `playback/MusicVideoSync.kt` |
+| `video-scroll-contract.json` | `utils/video-scroll.ts` | `VideoScroll.cs` | `playback/VideoScroll.kt` |
 | `appearance-session.json` | `app/stores/player.ts` (sesión v1) | `Contracts.cs` | — |
 
 ---
@@ -61,6 +68,7 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 
 | Documento | Tipo | Qué explica |
 |---|---|---|
+| [music-recognition.md](music-recognition.md) | Android e iOS | Huella Rust, micrófono, privacidad y búsqueda en YouTube Music |
 | [youtube-validation.md](youtube-validation.md) | Arquitectura y validación | Cliente SDK + VISIONOS, sandbox QuickJS, proxy HTTP Range, scroll continuo con cursores, listas canónicas de álbum y duraciones |
 | [youtube-native-fix.md](youtube-native-fix.md) | Corrección y verificación | Caso «Bad Romance»: renovación tras 503/fallos de red en el proxy y `FragmentedMp4Stream` en Windows |
 
@@ -85,11 +93,29 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|
 | [motion-art.md](motion-art.md) | Arquitectura, API y verificación | Resolución no oficial de portadas animadas, vídeo de cabecera de artista, presentación de álbum (`/api/albums/presentation`), `motion-cache/` y clientes Web/Windows/Android |
 
+### Videos musicales
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [music-videos.md](music-videos.md) | Arquitectura, API y validación | Interruptor «Canción \| Vídeo», pestaña Vídeos, vídeos del artista y cola de vídeo en Big Picture («Resolver visibles», contrato `queueCard`, Web/PWA, Windows y Android) |
+
 ### Telemetría, recientes y descubrimiento
 
 | Documento | Tipo | Qué explica |
 |---|---|---|
 | [telemetry.md](telemetry.md) | Arquitectura, API y validación | Regla del 90 %, checkpoints cada 10 s, escuchado recientemente por contexto (`listening-recent-v2`), relleno de géneros iTunes, recomendaciones y ranking |
+
+### Tu resumen
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [recap.md](recap.md) | Reglas, API y validación | Resumen mensual y anual de escucha, umbral de disponibilidad, API `/api/recap`, historias, imagen para compartir y estado visto offline |
+
+### Contacto
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [contact-reports.md](contact-reports.md) | Funcionalidad y reglas | Formularios de error y sugerencia, datos y registros que incluyen, envío por plataforma y limpieza de datos privados |
 
 ### Mixup / AutoMix y Aleatorio Inteligente
 
