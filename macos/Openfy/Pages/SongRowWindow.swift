@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Draws only the rows near the visible area. Every row has the same height, so the rest is empty space. A lazy
 /// stack visits each earlier row on every scroll step, and with thousands of songs that blocks the main thread.
+/// Scrolling hands the views that leave to the rows that enter, so a row must not keep state of its own song.
 struct SongRowWindow<Row: View>: View {
     let rows: [SongTableRowItem]
     let rowHeight: CGFloat
@@ -11,30 +12,96 @@ struct SongRowWindow<Row: View>: View {
     var body: some View {
         let count = rows.count
         let height = rowHeight
-        let shown = window.clamped(to: 0..<count)
-        VStack(spacing: 0) {
-            ForEach(rows[shown]) { content($0) }
+        let shown = SongRowRange.fitted(window, count: count)
+        SongRowStack(rowHeight: height, total: count) {
+            ForEach(SongRowRange.slots(shown), id: \.id) { slot in
+                content(rows[slot.row]).layoutValue(key: SongRowIndex.self, value: slot.row)
+            }
         }
-        .padding(.top, CGFloat(shown.lowerBound) * height)
-        .frame(height: CGFloat(count) * height, alignment: .top)
         .onGeometryChange(for: Range<Int>.self) { proxy in
             SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
         } action: { window = $0 }
     }
 }
 
+private struct SongRowIndex: LayoutValueKey {
+    static let defaultValue = 0
+}
+
+/// Places rows by their index without measuring them.
+private struct SongRowStack: Layout {
+    let rowHeight: CGFloat
+    let total: Int
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: CGFloat(total) * rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let size = ProposedViewSize(width: bounds.width, height: rowHeight)
+        for view in subviews {
+            view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(view[SongRowIndex.self]) * rowHeight),
+                       anchor: .topLeading, proposal: size)
+        }
+    }
+}
+
+/// The columns of a row. Their widths are known, so no cell is measured: a stack would ask each one several times.
+struct SongRowColumns: Layout {
+    static let spacing: CGFloat = 12
+    static let minimumTitle: CGFloat = 160
+    let widths: [CGFloat?]
+    let height: CGFloat
+
+    /// The column without a width takes what the others leave.
+    static func resolved(_ widths: [CGFloat?], available: CGFloat) -> [CGFloat] {
+        let fixed: CGFloat = widths.reduce(0) { $0 + ($1 ?? 0) } + spacing * CGFloat(max(0, widths.count - 1))
+        let flexible = max(minimumTitle, available - fixed)
+        return widths.map { $0 ?? flexible }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, Self.resolved(widths, available: bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: width, height: height))
+            x += width + Self.spacing
+        }
+    }
+}
+
 enum SongRowRange {
+    struct Slot: Equatable {
+        let id: Int
+        let row: Int
+    }
+
     static let block = 12
     static let initial = 36
 
-    /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing.
+    /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing. Its length
+    /// depends only on the visible height, which lets `slots` reuse every view.
     static func visible(in bounds: CGRect?, count: Int, rowHeight: CGFloat) -> Range<Int> {
         guard let bounds, bounds.minY.isFinite, bounds.maxY.isFinite, rowHeight > 0 else { return 0..<count }
-        func clamp(_ row: CGFloat) -> Int { Int(max(0, min(CGFloat(count), row))) }
-        let first = clamp((bounds.minY / rowHeight).rounded(.down))
-        let last = clamp((bounds.maxY / rowHeight).rounded(.up))
+        let visibleRows = Int((max(0, bounds.height) / rowHeight).rounded(.up)) + 1
+        let length = ((visibleRows + block - 1) / block + 3) * block
+        let first = Int(max(0, min(CGFloat(count), (bounds.minY / rowHeight).rounded(.down))))
         let lower = max(0, (first / block - 1) * block)
-        let upper = min(count, ((last + block - 1) / block + 1) * block)
-        return lower..<max(lower, upper)
+        return fitted(lower..<(lower + length), count: count)
+    }
+
+    /// Keeps the length when the end of the list is reached.
+    static func fitted(_ range: Range<Int>, count: Int) -> Range<Int> {
+        let lower = max(0, min(range.lowerBound, count - range.count))
+        return lower..<min(count, lower + range.count)
+    }
+
+    /// Two ranges of the same length share all their ids.
+    static func slots(_ range: Range<Int>) -> [Slot] {
+        range.map { Slot(id: $0 % max(1, range.count), row: $0) }
     }
 }

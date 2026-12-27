@@ -36,6 +36,20 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The title has none: it takes the remaining space.
+    var width: CGFloat? {
+        switch self {
+        case .number: return 28
+        case .title: return nil
+        case .artist, .album: return 124
+        case .genre: return 78
+        case .duration: return 56
+        case .favorite: return 30
+        case .plays: return 96
+        case .minutes, .more: return 54
+        }
+    }
+
     var isSortable: Bool {
         self != .more
     }
@@ -1511,7 +1525,7 @@ private struct SongTableHeaderBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: SongRowColumns.spacing) {
                 ForEach(columns) { column in
                     headerCell(column)
                 }
@@ -1597,8 +1611,10 @@ private struct SongTableRowCell<MenuContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.locale) private var locale
-    @State private var isHovered = false
+    // The view is reused for other rows while scrolling.
+    @State private var hoveredId: String?
 
+    private var isHovered: Bool { hoveredId == row.id }
     private var isSelected: Bool { selectionTracker[row.id] }
     private var isFavorite: Bool { library.favoriteIds.contains(row.songId) }
     private var isDownloaded: Bool {
@@ -1609,7 +1625,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
         let isCurrent = playback.isCurrent(songId: row.songId)
         let isPlaying = playback.isPlaying(songId: row.songId)
 
-        HStack(spacing: 12) {
+        SongRowColumns(widths: columns.map(\.width), height: rowHeight) {
             ForEach(columns) { column in
                 cellView(for: column, isCurrent: isCurrent, isPlaying: isPlaying)
             }
@@ -1635,12 +1651,11 @@ private struct SongTableRowCell<MenuContent: View>: View {
         .gesture(TapGesture(count: 2).onEnded { onDoubleClick() })
         .simultaneousGesture(TapGesture(count: 1).onEnded { onSingleClick() })
         .onHover { hovering in
+            let next = hovering ? row.id : nil
             if reduceMotion {
-                isHovered = hovering
+                hoveredId = next
             } else {
-                withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) {
-                    isHovered = hovering
-                }
+                withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) { hoveredId = next }
             }
         }
         .accessibilityElement(children: .combine)
@@ -1935,27 +1950,18 @@ private struct SongTableColumnFrame: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        if let width = column.width {
+            content.frame(width: width, alignment: alignment)
+        } else {
+            content.frame(minWidth: SongRowColumns.minimumTitle, maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var alignment: Alignment {
         switch column {
-        case .number:
-            content.frame(width: 28, alignment: .center)
-        case .title:
-            content.frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
-        case .artist:
-            content.frame(width: 124, alignment: .leading)
-        case .album:
-            content.frame(width: 124, alignment: .leading)
-        case .genre:
-            content.frame(width: 78, alignment: .leading)
-        case .duration:
-            content.frame(width: 56, alignment: .trailing)
-        case .favorite:
-            content.frame(width: 30, alignment: .center)
-        case .plays:
-            content.frame(width: 96, alignment: .trailing)
-        case .minutes:
-            content.frame(width: 54, alignment: .trailing)
-        case .more:
-            content.frame(width: 54, alignment: .trailing)
+        case .number, .favorite: return .center
+        case .duration, .plays, .minutes, .more: return .trailing
+        case .title, .artist, .album, .genre: return .leading
         }
     }
 }

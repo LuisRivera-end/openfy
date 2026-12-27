@@ -23,6 +23,8 @@ OPENFY_DIAGNOSTICS_OUT="$out" "$app/Contents/MacOS/Openfy" \
   -openfyScreenshots YES -openfyStress "$group" "$@" > "$out/app.log" 2>&1 &
 pid=$!
 unset MallocStackLogging
+# What the main thread does until the window is ready. Only here: sampling slows the start down.
+if [ "$group" = acelerada ]; then sample "$pid" 15 -mayDie -file "$out/arranque.txt" > /dev/null 2>&1 & fi
 status=0
 deadline=$((SECONDS + ${LIMIT:-2400}))
 inicio=$SECONDS
@@ -35,6 +37,8 @@ while kill -0 "$pid" 2> /dev/null; do
     [ -e "$out/ack-$name" ] && continue
     # Regions outside the heap (graphics surfaces, media buffers).
     vmmap -summary "$pid" > "$out/regiones-$name.txt" 2>&1
+    # Their sizes tell which surface they belong to.
+    vmmap "$pid" 2> /dev/null | grep -E '^(owned unmapped|IOSurface|IOAccelerator)' > "$out/graficos-$name.txt"
     if [ "$LEAKS" != 0 ]; then
       leaks "$pid" > "$out/leaks-$name.txt" 2>&1
       heap "$pid" > "$out/heap-$name.txt" 2>&1

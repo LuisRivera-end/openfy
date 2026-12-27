@@ -121,7 +121,11 @@ private struct AmbientSurface: PlatformViewRepresentable {
     let lyrics: Bool
 
     func makePlatformView(context: Context) -> AmbientCanvas {
+        #if os(macOS)
+        AmbientCanvas.make()
+        #else
         AmbientCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        #endif
     }
 
     func updatePlatformView(_ view: AmbientCanvas, context: Context) {
@@ -179,6 +183,16 @@ private final class AmbientCanvas: MTKView {
     override func layout() { super.layout(); resizeCanvas() }
     private func setNeedsDisplay() { needsDisplay = true }
 
+    /// The last canvas that closed. A window keeps the drawables of every canvas it has shown until it closes, and
+    /// each new canvas compiles its pipeline on the main thread, so opening the player again reuses this one.
+    private static var idle: AmbientCanvas?
+
+    static func make() -> AmbientCanvas {
+        defer { idle = nil }
+        if let idle, idle.superview == nil { return idle }
+        return AmbientCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    }
+
     func stop() {
         active = false
         isPaused = true
@@ -187,7 +201,12 @@ private final class AmbientCanvas: MTKView {
         previous = nil
         cover = nil
         lastFrame = nil
-        releaseDrawables()
+        phase = 0
+        elapsed = 0
+        previousScrim = 0
+        // The layer still holds the last frame. Nothing shows until the next one.
+        alphaValue = 0
+        Self.idle = self
     }
     #else
     override func layoutSubviews() { super.layoutSubviews(); resizeCanvas() }
@@ -301,6 +320,9 @@ private final class AmbientCanvas: MTKView {
         encoder.endEncoding()
         command.present(drawable)
         command.commit()
+        #if os(macOS)
+        if alphaValue == 0 { alphaValue = 1 }
+        #endif
         if fade >= 1 { previous = nil }
     }
 }

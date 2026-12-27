@@ -23,9 +23,28 @@ final class SongRowRangeTests: XCTestCase {
         XCTAssertEqual(range(-300).lowerBound, 0)
         XCTAssertEqual(range(5_000 * 52).upperBound, 5_000)
         XCTAssertEqual(range(0, count: 3), 0..<3)
+        XCTAssertEqual(range(5_000 * 52).count, range(0).count)
         XCTAssertEqual(range(0, count: 0), 0..<0)
         // A list that shrank while scrolled down.
         XCTAssertLessThanOrEqual(range(9_000, count: 10).upperBound, 10)
+    }
+
+    func testScrollingReusesEveryView() {
+        let ids = { (range: Range<Int>) in Set(SongRowRange.slots(range).map(\.id)) }
+        let start = range(0)
+        for y in stride(from: CGFloat(0), through: 5_000 * 52, by: 1_234) {
+            let shown = range(y)
+            XCTAssertEqual(ids(shown), ids(start))
+            XCTAssertEqual(SongRowRange.slots(shown).map(\.row), Array(shown))
+        }
+        XCTAssertEqual(ids(0..<3).count, 3)
+        XCTAssertTrue(SongRowRange.slots(0..<0).isEmpty)
+    }
+
+    func testTheTitleTakesTheRemainingWidth() {
+        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 500), [28, 394, 54])
+        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 200), [28, 160, 54])
+        XCTAssertEqual(SongRowColumns.resolved([], available: 200), [])
     }
 
     func testWithoutAScrollViewEveryRowIsShown() {

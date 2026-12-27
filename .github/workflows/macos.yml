@@ -294,7 +294,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { grupo: paginas, leaks: '1', args: '-openfyLibrarySize 50' }
+          - { grupo: paginas, leaks: '1', args: '-openfyLibrarySize 50 -openfyWarmup 10' }
           - { grupo: expandido, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: paneles, leaks: '1', args: '-openfyLibrarySize 50' }
           - { grupo: mini, leaks: '1', args: '-openfyLibrarySize 50' }
