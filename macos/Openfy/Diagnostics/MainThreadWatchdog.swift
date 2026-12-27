@@ -10,6 +10,8 @@ struct HangRecord: Codable, Equatable, Sendable {
     var cpu: Int?
     /// Run loop mode of the main thread after a second without an answer. Pings only run in the common ones.
     var mode: String?
+    /// Measurement runs only: the main thread at each of `MainThreadWatchdog.stackMs`, as addresses.
+    var stacks: [String]?
 }
 
 /// Pure bookkeeping of one outstanding ping. No clock and no threads, so it is tested directly.
@@ -69,7 +71,11 @@ final class MainThreadWatchdog: @unchecked Sendable {
     static let measuring: DispatchTimeInterval = .milliseconds(50)
     static let everyday: DispatchTimeInterval = .milliseconds(250)
 
+    /// How long a ping has waited when the stack is read.
+    static let stackMs: [UInt64] = [150, 300, 600, 1_000, 3_000]
+
     private let interval: DispatchTimeInterval
+    private let readsStacks: Bool
 
     private let queue = DispatchQueue(label: "app.openfy.watchdog", qos: .utility)
     private let screen: @MainActor () -> String
@@ -79,12 +85,15 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var lastScreen = "launch"
     private var lastCpuNs: UInt64 = 0
     private var mode: String?
+    private var mainThread: thread_t?
+    private var stacks: [String] = []
     /// Discards the answer of a ping that was posted before a stop.
     private var generation = 0
 
-    init(interval: DispatchTimeInterval = MainThreadWatchdog.measuring,
+    init(interval: DispatchTimeInterval = MainThreadWatchdog.measuring, readsStacks: Bool = false,
          screen: @escaping @MainActor () -> String, sink: @escaping @Sendable (HangRecord) -> Void) {
         self.interval = interval
+        self.readsStacks = readsStacks
         self.screen = screen
         self.sink = sink
     }
@@ -117,6 +126,10 @@ final class MainThreadWatchdog: @unchecked Sendable {
         if let sent = detector.sentNs, now > sent, now - sent > 1_000_000_000, mode == nil {
             mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain()).map { $0.rawValue as String } ?? "none"
         }
+        if readsStacks, let mainThread, let sent = detector.sentNs, now > sent, stacks.count < Self.stackMs.count,
+           now - sent >= Self.stackMs[stacks.count] * 1_000_000 {
+            stacks.append(MainThreadStack.capture(mainThread).map { String($0, radix: 16) }.joined(separator: " "))
+        }
         switch detector.tick(nowNs: now) {
         case .ping: ping(generation)
         case .waiting: break
@@ -131,12 +144,15 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             // The main queue is the main actor.
             let name = MainActor.assumeIsolated { screen() }
-            self?.queue.async { self?.answered(current, at: now, cpuNs: cpu, screen: name) }
+            let thread = pthread_mach_thread_np(pthread_self())
+            self?.queue.async { self?.answered(current, at: now, cpuNs: cpu, screen: name, thread: thread) }
         }
     }
 
-    private func answered(_ current: Int, at now: UInt64, cpuNs: UInt64, screen: String) {
+    private func answered(_ current: Int, at now: UInt64, cpuNs: UInt64, screen: String, thread: thread_t) {
         defer {
+            mainThread = thread
+            stacks.removeAll(keepingCapacity: true)
             lastCpuNs = cpuNs
             mode = nil
         }
@@ -144,7 +160,8 @@ final class MainThreadWatchdog: @unchecked Sendable {
         // The screen seen by the previous ping is the one that was showing when the block began.
         if let hang = detector.answer(nowNs: now) {
             sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level,
-                            cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0, mode: mode))
+                            cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0, mode: mode,
+                            stacks: hang.ms >= HangDetector.blockMs && !stacks.isEmpty ? stacks : nil))
         }
         lastScreen = screen
     }

@@ -41,7 +41,10 @@ final class MacWatchdogTests: XCTestCase {
     func testARealBlockIsMeasuredFromAnotherThread() async throws {
         let blocked = expectation(description: "block reported")
         blocked.assertForOverFulfill = false
-        let watchdog = MainThreadWatchdog(screen: { "test" }, sink: { record in
+        let watchdog = MainThreadWatchdog(readsStacks: true, screen: { "test" }, sink: { record in
+            #if arch(arm64)
+            guard (record.stacks?.first?.split(separator: " ").count ?? 0) > 3 else { return }
+            #endif
             if record.level == "block" && record.screen == "test" { blocked.fulfill() }
         })
         watchdog.start()

@@ -94,6 +94,7 @@ final class MacDiagnostics {
     private func startWatchdog() {
         guard let sink else { return }
         let watchdog = MainThreadWatchdog(interval: output == nil ? MainThreadWatchdog.everyday : MainThreadWatchdog.measuring,
+                                          readsStacks: output != nil,
                                           screen: { MacDiagnostics.screenName() },
                                           sink: { sink.append($0, to: "hangs.jsonl") })
         self.watchdog = watchdog

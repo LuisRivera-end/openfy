@@ -57,6 +57,11 @@ while kill -0 "$pid" 2> /dev/null; do
         done > "$out/transiciones.txt"
       fi
     fi
+    # The stacks of the blocks are addresses, and only the live process can name those of the system.
+    if [ "$LEAKS" = 0 ] && [ "$name" = end ]; then
+      grep -o '"stacks":\[[^]]*\]' "$out/hangs.jsonl" | grep -oE '[0-9a-f]{9,12}' | sort -u | sed 's/^/0x/' > "$out/direcciones.txt"
+      atos -p "$pid" -f "$out/direcciones.txt" > "$out/simbolos.txt" 2>&1
+    fi
     touch "$out/ack-$name"
   done
   if [ -e "$out/idle-start" ] && [ ! -e "$out/cpu-start" ]; then ps -o time= -p "$pid" > "$out/cpu-start"; fi
