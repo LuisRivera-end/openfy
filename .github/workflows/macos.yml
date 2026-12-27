@@ -3,7 +3,7 @@ name: macOS
 # The Mac app shares its engine with iOS and can only be compiled and tested on macOS.
 on:
   push:
-    branches: [dev, 'codex/macos-1.0']
+    branches: [dev, 'codex/macos-1.0', 'codex/macos-1.0-link']
     paths: &paths
       - 'macos/**'
       - 'ios/Openfy/**'
