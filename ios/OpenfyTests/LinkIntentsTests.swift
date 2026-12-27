@@ -5,6 +5,13 @@ import XCTest
 
 @MainActor
 final class LinkIntentsTests: XCTestCase {
+    func testSearchResolvesTopSongAndRefusesEmptyResults() throws {
+        let song = YouTubeSong(videoId: "abcdefghijk", title: "Horizonte", artists: ["A"],
+                               album: nil, artwork: nil, duration: 90)
+        XCTAssertEqual(try PhoneIntents.selection(query: "Horizonte", songs: [song], artists: [], albums: []), .song(song))
+        XCTAssertThrowsError(try PhoneIntents.selection(query: "Horizonte", songs: [], artists: [], albums: []))
+    }
+
     func testNeverChoosesPCOrAnAmbiguousMac() throws {
         let driver = SimulatedLinkDriver()
         let model = LinkModel(driver: driver)

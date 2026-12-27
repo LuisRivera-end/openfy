@@ -29,11 +29,12 @@ final class PhoneLinkDriver: LinkDriver {
     private var recoveryRevision: Int?
     private var invitation: PairURL?
     private var attempt: PhonePairing?
+    private var favoriteWrite: (key: UUID, task: Task<CommandResult, Never>)?
     private var pairing: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private(set) var requestedParts: Set<ImportPart>?
     private var copyDeadline: Task<Void, Never>?
-    private var copyPeer: String?
+    private(set) var copyPeer: String?
     private var copyTask: Task<Void, Never>?
     private var copy: PhoneImport?
     private var batch = UUID()
@@ -52,9 +53,15 @@ final class PhoneLinkDriver: LinkDriver {
         running = true
         handoffs.privateLists = { [weak self] in Set(self?.library.playlists.filter(\.localOnly).map(\.id) ?? []) }
         sync.onChange = { [weak self] in self?.reconcile() }
+        sync.onExchange = { [weak self] id in
+            guard let self, let peer = self.peers[id] else { return }
+            self.sendPlaylists(peer)
+            self.applyPlaylists(peer)
+        }
         sync.onOneTap = { [weak self] in self?.pair($0) }
         sync.onLocalEdit = { [weak self] id in
             guard let self, let peer = self.peers[id], peer.online else { return }
+            peer.needsPages = true
             peer.libraryChanged = true
             self.publish(peer)
         }
@@ -87,6 +94,7 @@ final class PhoneLinkDriver: LinkDriver {
         running = false
         PhoneIntents.unbind(self)
         sync.onChange = nil
+        sync.onExchange = nil
         sync.onOneTap = nil
         sync.onMacPaired = nil
         sync.onLocalEdit = nil
@@ -130,6 +138,11 @@ final class PhoneLinkDriver: LinkDriver {
                 if self.copyPeer == link.serviceId, self.copy?.current?.hash == hash { self.pauseCopy() }
             }
         }
+        for link in macs {
+            guard let peer = peers[link.serviceId], peer.shareLibrary != link.syncLibrary else { continue }
+            peer.shareLibrary = link.syncLibrary
+            if !link.syncLibrary { peer.stopPages(discard: true) }
+        }
         if macs.isEmpty { stopWatching() }
         else if !watching { watch() }
         maintain()
@@ -168,6 +181,10 @@ final class PhoneLinkDriver: LinkDriver {
                 self.changed()
             }.store(in: &observers)
         }
+        library.$songsById.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            for peer in self.peers.values where !peer.pages.complete.isEmpty { self.applyPlaylists(peer) }
+        }.store(in: &observers)
         services.lyrics.$state.receive(on: RunLoop.main).sink { [weak self] _ in
             guard let self else { return }
             for peer in self.peers.values { self.publish(peer) }
@@ -249,10 +266,11 @@ final class PhoneLinkDriver: LinkDriver {
         guard watching else { return }
         for peer in peers.values {
             if foreground || player.isPlaying {
-                if peer.loop == nil { connect(peer) }
+                if peer.loop == nil { peer.reader.resume(); connect(peer) }
             } else if peer.loop != nil {
                 peer.loop?.cancel()
                 peer.loop = nil
+                peer.reader.suspend()
                 disconnect(peer)
             }
         }
@@ -378,6 +396,7 @@ final class PhoneLinkDriver: LinkDriver {
             guard !peer.online, body.os == "mac", (body.capabilities?.count ?? 0) <= 64 else { throw LinkFailure.invalid }
             peer.capabilities = Set(body.capabilities ?? [])
             peer.online = true
+            peer.needsPages = true
             let hash = player.current.flatMap { library.songsById[$0.songId]?.hash?.lowercased() ?? $0.portableHash }
             peer.uploader.prioritize(player.isPlaying ? hash : nil)
             peer.uploader.resume(peer.link)
@@ -434,7 +453,15 @@ final class PhoneLinkDriver: LinkDriver {
                 if id == copyPeer && copy?.current?.hash == hash { pauseCopy() }
             }
         case .libraryChanged:
-            if let requested = body.capabilities {
+            if body.trackId != nil {
+                guard peer.shareLibrary, peer.capabilities.contains("localTracks") else { return }
+                do {
+                    if try peer.pages.accept(body) { applyPlaylists(peer) }
+                } catch {
+                    peer.pages.resetPartial()
+                    onEvent?(.failure(.invalid))
+                }
+            } else if let requested = body.capabilities {
                 guard requested.count <= ImportPart.allCases.count else { throw LinkFailure.invalid }
                 let parts = Set(requested.compactMap(ImportPart.init(rawValue:)))
                 guard parts.count == requested.count else { throw LinkFailure.invalid }
@@ -442,7 +469,7 @@ final class PhoneLinkDriver: LinkDriver {
                     if id == copyPeer { cancelImport() }
                 } else if copyPeer == id, copy?.parts == parts {
                     resumeCopy()
-                } else if copy == nil, copyTask == nil, foreground {
+                } else if copy == nil, copyTask == nil, foreground, copyPeer == nil || copyPeer == id {
                     // A remote request opens the same local choice; only the phone grants consent.
                     copyPeer = id
                     requestedParts = parts
@@ -476,12 +503,7 @@ final class PhoneLinkDriver: LinkDriver {
         if case .seek(let value) = command, value > 86_400 { return .invalid }
         if case .favorite(let wanted) = command {
             guard let track = player.current else { return .unavailable }
-            do {
-                let changed = try await PhonePlayback.favorite(wanted, track: track, database: services.database,
-                                                               root: services.filesRoot)
-                if changed { library.localChanges.send() }
-                return .accepted
-            } catch { return .failed }
+            return await writeFavorite(wanted, track: track).value
         }
         let resolved = await PhonePlayback.resolve(command, songs: library.songs)
         guard !Task.isCancelled, peer.channel === socket else { return .unavailable }
@@ -494,6 +516,33 @@ final class PhoneLinkDriver: LinkDriver {
         default: break
         }
         return local.perform(resolved)
+    }
+
+    func performLocal(_ command: RemoteCommand) {
+        guard case .favorite(let wanted) = command else { local.perform(command); return }
+        guard let track = player.current else { return }
+        _ = writeFavorite(wanted, track: track)
+    }
+
+    private func writeFavorite(_ wanted: Bool, track: Track) -> Task<CommandResult, Never> {
+        let previous = favoriteWrite?.task
+        let key = UUID()
+        let task = Task { [weak self, services] () -> CommandResult in
+            _ = await previous?.value
+            defer { if self?.favoriteWrite?.key == key { self?.favoriteWrite = nil } }
+            do {
+                let changed = try await PhonePlayback.favorite(wanted, track: track, database: services.database,
+                                                               root: services.filesRoot)
+                if changed { services.library.localChanges.send() }
+                return .accepted
+            } catch {
+                self?.onEvent?(.failure(.unavailable))
+                return .failed
+            }
+        }
+        // A committed favorite must survive view dismissal. The finite writer task drains on shutdown.
+        favoriteWrite = (key, task)
+        return task
     }
 
     func send(_ command: RemoteCommand, to peer: LinkPeer) async -> CommandResult {
@@ -639,6 +688,8 @@ extension PhoneLinkDriver {
                 try Task.checkCancellation()
                 try await PhoneImport.select(parts, link: link, database: database)
                 guard self?.batch == epoch, !Task.isCancelled else { return }
+                await sync.reloadPreferences(for: id)
+                guard self?.batch == epoch, !Task.isCancelled else { return }
                 await sync.syncNow(for: id)
                 guard let self, self.batch == epoch, !Task.isCancelled else { return }
                 self.copyTask = nil
@@ -711,7 +762,7 @@ extension PhoneLinkDriver {
                 self.copyTask = nil
                 if self.copy?.index != copy.index { self.resumeCopy(); return }
                 if let current = self.copy { self.onEvent?(.transfer(current.progress(paused: false))) }
-                if copy.current == nil { self.copy = nil }
+                if copy.current == nil { self.copy = nil; self.copyPeer = nil }
             } catch {
                 guard !Task.isCancelled, self?.batch == epoch else { return }
                 self?.pauseCopy()
@@ -731,7 +782,7 @@ extension PhoneLinkDriver {
         }
         copy = plan
         onEvent?(.transfer(plan.progress(paused: paused)))
-        if plan.index == plan.files.count { copy = nil }
+        if plan.index == plan.files.count { copy = nil; copyPeer = nil }
         else if plan.offset == 0 && !paused { resumeCopy() }
     }
 
@@ -747,6 +798,51 @@ extension PhoneLinkDriver {
             peer.cancelFile(hash)
         }
         copy = nil
+        copyPeer = nil
         onEvent?(.transfer(nil))
+    }
+}
+
+extension PhoneLinkDriver {
+    private func sendPlaylists(_ peer: PhonePeer) {
+        guard peer.online, peer.shareLibrary, peer.needsPages, peer.capabilities.contains("localTracks"),
+              let socket = peer.channel else { return }
+        peer.playlistSend?.cancel()
+        peer.needsPages = false
+        let database = services.database
+        let records = library.songsById
+        peer.playlistSend = Task { [weak self, weak peer, link = peer.link] in
+            do {
+                let lists = try await PhonePlaylistPages.shared(database: database, link: link)
+                try await PhonePlaylistPages.send(lists, records: records, socket: socket)
+            } catch {
+                guard !Task.isCancelled else { return }
+                peer?.needsPages = true
+                self?.onEvent?(.failure(.unavailable))
+            }
+            if !Task.isCancelled { peer?.playlistSend = nil }
+        }
+    }
+
+    private func applyPlaylists(_ peer: PhonePeer) {
+        guard peer.shareLibrary, !peer.pages.complete.isEmpty else { return }
+        if peer.playlistApply != nil { peer.applyAgain = true; return }
+        let database = services.database
+        peer.playlistApply = Task { [weak self, weak peer] in
+            guard let peer else { return }
+            defer { if !Task.isCancelled { peer.playlistApply = nil } }
+            repeat {
+                peer.applyAgain = false
+                for page in peer.pages.complete.values {
+                    guard !Task.isCancelled, peer.shareLibrary else { return }
+                    do {
+                        let applied = try await PhonePlaylistPages.apply(page, database: database, link: peer.link)
+                        if applied && !Task.isCancelled { peer.pages.applied(page) }
+                    } catch {
+                        if !Task.isCancelled { self?.onEvent?(.failure(.unavailable)) }
+                    }
+                }
+            } while peer.applyAgain
+        }
     }
 }

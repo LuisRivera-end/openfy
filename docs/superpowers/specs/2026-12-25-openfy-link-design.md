@@ -187,6 +187,7 @@ El origen cierra su sesión con el tiempo que él midió. El destino abre la suy
 
 - `carriedMs` se suma **solo** para decidir el 90 %. No se guarda como tiempo del destino, así que los minutos no se duplican.
 - Si el origen ya contó la canción, el destino no la vuelve a contar.
+- La reproducción repartida cuenta en el equipo que la termina. Al sincronizar viaja solo con sus minutos: la 1.0.0 de Windows, Android e iOS rechaza el intercambio entero si una escucha contada no alcanza el 90 % por sí sola.
 - `ListeningClock` recibe esos dos valores al reiniciarse; con cero y falso se comporta igual que hoy. `listening-contract.json` añade los casos.
 
 ## Interfaz

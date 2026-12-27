@@ -70,6 +70,7 @@ final class SyncCoordinator: ObservableObject {
     @Published private(set) var syncing = Set<String>()
     @Published private(set) var errors: [String: SyncClientError] = [:]
     @Published private(set) var lastSync: [String: Date] = [:]
+    var onExchange: ((String) -> Void)?
     var onChange: (() -> Void)?
     var onLocalEdit: ((String) -> Void)?
     var onMacPaired: ((SyncLink) -> Void)?
@@ -323,6 +324,11 @@ final class SyncCoordinator: ObservableObject {
         for task in tasks { await task.value }
     }
 
+    func reloadPreferences(for id: String) async {
+        guard let session = sessions[id], let saved = await store.link(id), sessions[id] === session else { return }
+        update(saved)
+    }
+
     func syncNow(for id: String) async {
         sessions[id]?.awaitingImport = false
         await schedule(id)?.value
@@ -355,6 +361,7 @@ final class SyncCoordinator: ObservableObject {
                     self?.errors[id] = nil
                     if self?.link?.serviceId == id { self?.lastError = nil }
                     self?.update(current)
+                    self?.onExchange?(id)
                 } catch {
                     guard !Task.isCancelled, self?.sessions[id] === session else { break }
                     self?.failed(error as? SyncClientError ?? .unreachable, id)
@@ -552,6 +559,7 @@ final class SyncCoordinator: ObservableObject {
         sessions.removeAll()
         connected.removeAll()
         syncing.removeAll()
+        onExchange = nil
         onChange = nil
         onMacPaired = nil
         onLocalEdit = nil

@@ -1,15 +1,11 @@
 import AppIntents
 import Foundation
 
-extension Notification.Name {
-    static let openfyLinkShowSearch = Notification.Name("Openfy.Link.ShowSearch")
-}
-
 extension PhoneLinkDriver {
     func makeIntent(link: LinkModel) -> PlaybackIntent {
         let intent = PlaybackIntent(link: link, localState: { [local] in local.state },
                                     localPosition: { [local] in local.position },
-                                    localAction: { [local] in local.perform($0) })
+                                    localAction: { [weak self] in self?.performLocal($0) })
         PhoneIntents.bind(self, link: link)
         return intent
     }
@@ -34,9 +30,14 @@ enum PhoneIntents {
     }
 
     enum Failure: Error, LocalizedError {
-        case inactive, missing, choose, failed
+        case inactive, missing, choose, failed, empty, control, search, noResults, changed
         var errorDescription: String? {
             switch self {
+            case .empty: return String(localized: "No hay ninguna canción en la cola.")
+            case .control: return String(localized: "No se pudo controlar la reproducción.")
+            case .search: return String(localized: "No se pudo buscar música. Revisa tu conexión.")
+            case .noResults: return String(localized: "No encontramos música para esa búsqueda.")
+            case .changed: return String(localized: "Cambió el equipo seleccionado. Vuelve a intentarlo.")
             case .inactive: return String(localized: "Abre Openfy y vuelve a intentarlo.")
             case .missing: return String(localized: "No hay una Mac disponible.")
             case .choose: return String(localized: "Elige una Mac en Openfy.")
@@ -66,17 +67,50 @@ enum PhoneIntents {
 
     static func control(_ command: RemoteCommand) async throws {
         let (owner, link) = try await context()
+        let hasTrack = link.target == nil ? owner.local.state.track != nil : link.remote?.track != nil
+        guard hasTrack else { throw Failure.empty }
+        try await perform(command, owner: owner, link: link)
+    }
+
+    private static func perform(_ command: RemoteCommand, owner: PhoneLinkDriver, link: LinkModel) async throws {
         let result: CommandResult
         if link.target == nil { result = owner.local.perform(command) }
         else { result = await link.send(command) }
-        guard result == .accepted else { throw Failure.failed }
+        guard result == .accepted else { throw Failure.control }
     }
 
-    static func search(_ query: String) async throws {
-        let (owner, _) = try await context()
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.failed }
-        owner.services.search.applyTerm(query)
-        NotificationCenter.default.post(name: .openfyLinkShowSearch, object: nil)
+    static func selection(query: String, songs: [YouTubeSong], artists: [YouTubeArtist],
+                          albums: [YouTubeAlbum]) throws -> TopSearchResult {
+        guard let best = SearchCatalogLogic.selectTopResult(query: query, artists: artists, songs: songs, albums: albums)
+        else { throw Failure.noResults }
+        return best
+    }
+
+    static func search(_ text: String) async throws {
+        let (owner, link) = try await context()
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { throw Failure.noResults }
+        let target = link.selection
+        let catalog = owner.services.catalog
+        async let songs = try? catalog.searchSongs(query)
+        async let artists = try? catalog.searchArtists(query)
+        async let albums = try? catalog.searchAlbums(query)
+        let (s, a, b) = await (songs, artists, albums)
+        guard s != nil || a != nil || b != nil else { throw Failure.search }
+        let matches = SearchCatalogLogic.deduplicateSongs(s?.songs ?? [])
+        let best = try selection(query: query, songs: matches, artists: a?.artists ?? [], albums: b?.albums ?? [])
+        let result: [YouTubeSong]
+        if case .song(let song) = best, let index = matches.firstIndex(where: { $0.videoId == song.videoId }) {
+            result = Array(matches[index...])
+        } else {
+            do { result = try await owner.services.search.loadTracksForTopResult(best) }
+            catch { throw Failure.search }
+        }
+        try Task.checkCancellation()
+        guard driver === owner, target == link.selection else { throw Failure.changed }
+        guard !result.isEmpty else { throw Failure.noResults }
+        let tracks = result.prefix(link.target == nil ? result.count : LinkLimits.tracks).map { Track(song: $0) }
+        try await perform(.playTracks(tracks, startAt: 0), owner: owner, link: link)
     }
 
     static func continueOnMac() async throws {
@@ -86,6 +120,7 @@ enum PhoneIntents {
             try await Task.sleep(for: .milliseconds(100))
             guard driver === owner else { throw Failure.inactive }
         }
+        guard owner.local.state.track != nil else { throw Failure.empty }
         let mac = try destination(link)
         do { try await link.play(on: mac) } catch { throw Failure.failed }
     }
@@ -136,7 +171,7 @@ struct PhonePreviousIntent: AppIntent {
 }
 
 struct PhoneSearchIntent: AppIntent {
-    static var title: LocalizedStringResource = "Buscar en Openfy"
+    static var title: LocalizedStringResource = "Buscar y reproducir"
     static var openAppWhenRun: Bool { true }
     @Parameter(title: "Búsqueda") var query: String
 

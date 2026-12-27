@@ -298,4 +298,26 @@ final class SyncHubStoreTests: XCTestCase {
         XCTAssertEqual(second.savedAlbums?.hasMore, false)
         XCTAssertEqual(second.savedAlbums?.cursor, 22)
     }
+
+    /// 60 s on one device and 30 s on the other count a 100 s song once, but the wire only accepts plays heard whole.
+    func testPlaySharedByTwoDevicesTravelsWithoutItsCount() throws {
+        let song = YouTubeSong(videoId: "abcdefghijk", title: "A", artists: ["A"])
+        let entry = String(decoding: try JSONEncoder().encode(ListeningEntryWire.youtube(song)), as: UTF8.self)
+        let start: Int64 = 1_798_329_600_000
+        func sent(_ listened: Int64) throws -> ListeningSessionWire {
+            let day = SyncHistory.listeningDay(epochMs: start)
+            let row = ListeningSessionRecord(id: UUID().uuidString, deviceId: UUID().uuidString, sequence: 1,
+                                             trackKey: "youtube:abcdefghijk", entryJson: entry, startedAt: start,
+                                             updatedAt: start + listened, durationMs: 100_000, listenedMs: listened,
+                                             daysJson: "{\"\(day)\":\(listened)}", qualifiedAt: start + listened)
+            return try XCTUnwrap(SyncHistory.toWireSession(row, localOnlyPlaylistIds: []))
+        }
+        let shared = try sent(30_000)
+        XCTAssertNil(shared.qualifiedAt)
+        XCTAssertEqual(shared.listenedMs, 30_000)
+        XCTAssertTrue(SyncValidation.session(shared, now: start + 60_000))
+        let whole = try sent(90_000)
+        XCTAssertEqual(whole.qualifiedAt, start + 90_000)
+        XCTAssertTrue(SyncValidation.session(whole, now: start + 90_000))
+    }
 }
