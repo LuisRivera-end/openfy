@@ -158,7 +158,7 @@ final class PhoneLinkViewTests: XCTestCase {
         defer { intent.stop(); link.stop() }
         link.select(try XCTUnwrap(link.peers.first))
 
-        let songs = (0..<300).map { Track(song: SongRecord(id: "youtube:\($0)", title: "\($0)", source: "youtube")) }
+        let songs = (0..<300).map { Track(song: YouTubeSong(videoId: "video-\($0)", title: "\($0)", artists: ["Openfy"])) }
         stack.playback.play(songs, startAt: 250)
         for _ in 0..<100 where driver.lastCommand == nil { await Task.yield() }
         XCTAssertNil(stack.playback.current)
