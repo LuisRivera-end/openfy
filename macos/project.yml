@@ -66,6 +66,7 @@ targets:
           - Link/Phone
           - UI/Link
           - App/OpenfyApp.swift
+          - App/PhoneServices.swift
           - App/OrientationLock.swift
           - CarPlay/CarPlayLibrary.swift
           - CarPlay/CarPlaySceneDelegate.swift

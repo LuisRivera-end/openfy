@@ -124,6 +124,10 @@ struct RootView: View {
                 .tint(colors.accentText)
         }
         .onChange(of: musicVideo.presentationID) { _, _ in isPlayerPresented = true }
+        .onReceive(NotificationCenter.default.publisher(for: .openfyLinkShowSearch)) { _ in
+            isPlayerPresented = false
+            selectedTab = .search
+        }
         .onChange(of: selectedTab) { _, _ in
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }

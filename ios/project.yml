@@ -88,6 +88,9 @@ targets:
         OpenfyStage: $(OPENFY_STAGE)
         CFBundleDevelopmentRegion: es
         LSRequiresIPhoneOS: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.openfy.link
+            CFBundleURLSchemes: [openfy]
         LSApplicationQueriesSchemes: [altstore-classic, sidestore]
         UIBackgroundModes: [audio]
         NSAppTransportSecurity:
@@ -112,11 +115,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.
-        NSLocalNetworkUsageDescription: Openfy busca tu PC con Openfy en la red local para sincronizar favoritos y listas.
+        NSLocalNetworkUsageDescription: Openfy busca tu PC o tu Mac con Openfy en la red local para sincronizar tu biblioteca y pasar la música de un equipo a otro.
         NSBonjourServices: [_openfy._tcp]
         NSPhotoLibraryAddUsageDescription: Openfy guarda las imágenes, los GIF y los vídeos de tu Recap en Fotos cuando tú lo eliges.
         NSMicrophoneUsageDescription: Openfy escucha hasta 12 segundos para reconocer música. Solo envía una huella a Shazam. El audio se descarta en el iPhone.
-        NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
+        NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC o tu Mac.
     scheme:
       testTargets: [OpenfyTests]
   OpenfyTests:

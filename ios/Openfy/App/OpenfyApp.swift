@@ -10,6 +10,7 @@ struct OpenfyApp: App {
         CrashDiagnostics.shared.start()
         NetworkReachability.shared.start()
         services = .shared
+        PhoneServices.shared.start()
         let runtime = services.runtime
         // Evaluates the provider bundle ahead of the first search; makes no network request.
         Task.detached(priority: .utility) { try? await runtime.warm() }
@@ -30,6 +31,9 @@ struct OpenfyApp: App {
                     .environmentObject(services.home)
                     .environmentObject(services.sync)
                     .environmentObject(services.spotifyImporter)
+                    .environment(PhoneServices.shared.link)
+                    .environment(PhoneServices.shared.intent)
+                    .onOpenURL { PhoneServices.shared.open($0) }
                     .task(id: scenePhase) {
                         guard scenePhase == .active, !ScreenshotFixtures.active,
                               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
