@@ -26,14 +26,13 @@ struct OpenfyMacApp: App {
         }
         .defaultSize(width: 1180, height: 760)
         .commands { MacCommands() }
-
-        MacMenuBarExtra()
     }
 }
 
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     private var terminating = false
+    private lazy var menuBar = MenuBarController(services: .shared)
     private var coordinator: MacWindowCoordinator? { MacServices.shared.windows as? MacWindowCoordinator }
 
     // The login event is only readable before launch finishes.
@@ -43,6 +42,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MacServices.shared.start()
+        if NSClassFromString("XCTestCase") == nil { menuBar.start() }
         DiscordPresence.shared.start(services: .shared)
         MacUpdates.shared.start(services: .shared)
     }
@@ -77,6 +77,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        menuBar.stop()
         DiscordPresence.shared.stop()
         MacUpdates.shared.stop()
         coordinator?.close()
