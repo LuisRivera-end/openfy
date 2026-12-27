@@ -116,6 +116,10 @@ struct RootView: View {
             .noticeOverlay(inset: dockHeight + Theme.Spacing.xs, failures: !isPlayerPresented)
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .confirmsDownloadRemoval()
+        .environment(\.openSocialPlaylist, { social.open(source: $0) })
+        .onOpenURL { url in
+            if SocialWire.socialLink(url.absoluteString) { social.open(source: url.absoluteString) }
+        }
         .onChange(of: scenePhase) { _, phase in social.update(colors, active: phase == .active) }
         .onChange(of: colors) { _, palette in social.update(palette, active: scenePhase == .active) }
         .sheet(isPresented: $social.presented) {

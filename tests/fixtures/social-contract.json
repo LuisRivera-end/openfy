@@ -26,6 +26,19 @@
   },
   "expectedTrackIds": ["youtube:cat22222222","youtube:cat11111111"],
   "invite": "openfy-social:v1:0123456789abcdef0123456789abcdef",
+  "links": [
+    "openfy-social://profile/0123456789abcdef0123456789abcdef",
+    "openfy-social://playlist/fedcba9876543210fedcba9876543210"
+  ],
+  "invalidLinks": [
+    "openfy-social://profile/fedcba9876543210fedcba9876543210?server=https://example.org",
+    "openfy-social://profile/0123456789abcdef0123456789abcdef#ignored",
+    "openfy-social://profile/0123456789abcdef0123456789abcde",
+    "openfy-social://profile/0123456789abcdef0123456789abcdeg",
+    "openfy-social://login/0123456789abcdef0123456789abcdef",
+    "openfy-social:v1:0123456789abcdef0123456789abcdef",
+    "openfy://pair/0123456789abcdef0123456789abcdef"
+  ],
   "bluetooth": {
     "service": "e8c70319-bc3b-458c-bfc8-1d580e7ffa14",
     "value": "f56f102a-de51-4d88-9746-3b2fba8729f0",

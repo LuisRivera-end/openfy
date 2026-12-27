@@ -28,6 +28,7 @@ async function read(ctx: Identified, m: Manifest): Promise<LibraryCopy> {
 export async function library(ctx: Identified) {
   const { tx, body, account: a, action, now, device } = ctx
   const m = await tx.get<Manifest>(head(a.id))
+  const slot = 'preparing:' + device.id
   if ((m?.rev ?? 0) !== a.libraryRev || m && m.mode !== a.mode) throw conflict()
   if (action === 'library/read' && !body.candidate) {
     return { rev: a.libraryRev, mode: a.mode, copy: m ? await read(ctx, m) : undefined }
@@ -57,6 +58,13 @@ export async function library(ctx: Identified) {
     requireThat(chunks.length <= 24, 'capacity', 'La copia excede el límite actual. La versión anterior sigue protegida.', 413)
     const candidate: Manifest = { owner: a.id, id, rev: a.libraryRev + 1, mode: copy.mode, count: chunks.length, expires,
       authorization: copy.mode === 'advanced' ? copy.data.authorization : undefined, proof: await digest(raw), device: device.id }
+    // Only one unfinished copy per device. A failed replacement rolls this cleanup back as well.
+    const previous = await tx.get<string>(slot)
+    if (previous && previous !== m?.id) {
+      tx.remove('draft:' + previous)
+      tx.sql('DELETE FROM social_docs WHERE owner=? AND id >= ? AND id < ? AND expires>0', a.id, 'part:' + previous + ':', 'part:' + previous + ':\uffff')
+    }
+    tx.put(slot, id, { owner: a.id, expires })
     tx.put('draft:' + id, candidate, { owner: a.id, expires })
     chunks.forEach((chunk, n) => tx.put(block(id, n), { chunk }, { owner: a.id, expires }))
     return { candidate: id, rev: candidate.rev }
@@ -72,6 +80,7 @@ export async function library(ctx: Identified) {
   // This batch is atomic. Failed uploads and expired drafts never replace the live manifest.
   if (m) for (let n = 0; n < m.count; n++) tx.remove(block(m.id, n))
   tx.remove('draft:' + id)
+  if (await tx.get<string>(slot) === id) tx.remove(slot)
   tx.sql('UPDATE social_docs SET expires=0 WHERE owner=? AND id >= ? AND id < ?', a.id, 'part:' + id + ':', 'part:' + id + ':\uffff')
   tx.put(head(a.id), { ...candidate, expires: 0 }, { owner: a.id })
   a.libraryRev = candidate.rev

@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS social_docs (
 CREATE INDEX IF NOT EXISTS social_owner ON social_docs(owner, id) WHERE owner IS NOT NULL;
 CREATE INDEX IF NOT EXISTS social_expiry ON social_docs(expires) WHERE expires > 0;
 CREATE INDEX IF NOT EXISTS social_search ON social_docs(search) WHERE search IS NOT NULL;
+-- Index only large transferable documents. The guard sums byte counts without reading the media blobs.
+CREATE INDEX IF NOT EXISTS social_payload ON social_docs(length(CAST(data AS BLOB)))
+  WHERE substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:');
+CREATE TABLE IF NOT EXISTS social_capacity (ok INTEGER PRIMARY KEY CONSTRAINT social_space CHECK (ok = 2));
 -- A stale read fails this check and rolls back the entire batch, including revocations.
 CREATE TABLE IF NOT EXISTS social_guard (ok INTEGER PRIMARY KEY CONSTRAINT social_fresh CHECK (ok = 1));
 CREATE TABLE IF NOT EXISTS social_limits (

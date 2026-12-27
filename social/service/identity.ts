@@ -65,7 +65,9 @@ async function identify(ctx: Context) {
   let authTime = 0
   try {
     const claim = JSON.parse(atob(idToken.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
-    if (claim.sub === user.localId && claim.aud && typeof claim.auth_time === 'number') authTime = claim.auth_time * 1000
+    if (claim.sub === user.localId && claim.aud === ctx.settings.firebaseProject &&
+      claim.iss === 'https://securetoken.google.com/' + ctx.settings.firebaseProject &&
+      Number.isSafeInteger(claim.auth_time)) authTime = claim.auth_time * 1000
   } catch { /* Invalid tokens cannot create a session. */ }
   requireThat(authTime > ctx.now - 300_000 && authTime <= ctx.now + 60_000, 'reauth', 'Vuelve a confirmar tu identidad.', 403)
   return { uid: 'firebase:' + user.localId, verified: true }
@@ -78,6 +80,11 @@ export async function openSession(ctx: Context) {
   const id = await tx.get<string>(key)
   let a: Account
   if (!id) {
+    if (!ctx.settings.local) {
+      const pending = await tx.get<{ expires: number }>(await removalKey(identity.uid))
+      if (pending && pending.expires > now)
+        throw new ApiError(409, 'deleting', 'Tu perfil ya se eliminó. Completa la baja de este acceso antes de volver a registrarte.')
+    }
     if (!body.handle) {
       requireThat(!ctx.settings.local, 'credentials', 'El correo o la contraseña no coinciden.', 403)
       return { needsProfile: true }
@@ -140,6 +147,8 @@ export async function link(ctx: Identified) {
   const id = await identify(ctx)
   const key = 'uid:' + id.uid
   const owner = await ctx.tx.get<string>(key)
+  const pending = await ctx.tx.get<{expires: number}>(await removalKey(id.uid))
+  if (pending && pending.expires > ctx.now) throw new ApiError(409, 'deleting', 'Completa primero la baja del acceso anterior.')
   if (owner && owner !== ctx.account.id) throw conflict()
   if (!owner) {
     requireThat(ctx.account.identities.length < 2)
@@ -170,12 +179,37 @@ export async function deviceAction(ctx: Identified) {
   save(tx, a)
   return { ok: true }
 }
+const removalKey = async (uid: string) => 'removal:' + await digest(uid)
+// A provider call cannot participate in a D1 transaction. Revoke the account
+// atomically, then clean up the credential. Never persist a token for retries.
+function afterRemoval(ctx: Context, key: string, others: number) {
+  ctx.afterCommit = async () => {
+    try {
+      await firebase(ctx.settings, 'delete', { idToken: ctx.body.idToken })
+      await ctx.tx.db.batch([['DELETE FROM social_docs WHERE id=?', key]])
+      return { deleted: true, pendingIdentities: others }
+    } catch {
+      return { deleted: true, pendingIdentities: others + 1 }
+    }
+  }
+}
+export async function completeRemoval(ctx: Context) {
+  requireThat(!ctx.settings.local && ctx.body.confirm === true)
+  const identity = await identify(ctx)
+  const key = await removalKey(identity.uid)
+  const pending = await ctx.tx.get<{ expires: number }>(key)
+  requireThat(pending && pending.expires > ctx.now && !await ctx.tx.get('uid:' + identity.uid),
+    'credentials', 'No hay ninguna baja pendiente para este acceso.', 403)
+  afterRemoval(ctx, key, 0)
+}
 export async function removeIdentity(ctx: Identified) {
   const identity = await identify(ctx)
   requireThat(ctx.account.identities.includes(identity.uid), 'credentials', 'Confirma la cuenta que quieres eliminar.', 403)
   if (ctx.settings.local) {
     for (const uid of ctx.account.identities) ctx.tx.remove('local:' + uid)
   } else {
-    await firebase(ctx.settings, 'delete', { idToken: ctx.body.idToken })
+    const expires = ctx.now + 30 * DAY
+    for (const uid of ctx.account.identities) ctx.tx.put(await removalKey(uid), { expires }, { expires })
+    afterRemoval(ctx, await removalKey(identity.uid), ctx.account.identities.length - 1)
   }
 }

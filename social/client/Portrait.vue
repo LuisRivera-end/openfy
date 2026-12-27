@@ -6,19 +6,23 @@ import type { SocialController } from './controller'
 import { dataUrl, fetchFrames, type Frames } from './media'
 const props = defineProps<{ client: SocialController, owner: string, name: string, media?: MediaRef, banner?: boolean, mood?: Mood, preview?: Frames }>()
 const file = ref<Frames>()
-const playing = ref(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const lowData = () => (navigator as Navigator & { connection?: {saveData?: boolean} }).connection?.saveData === true
+const playing = ref(!motion.matches && !lowData())
 const frame = ref(0)
 const failed = ref(false)
 const color = computed(() => props.mood?.color || '#29976e')
 const image = computed(() => file.value?.parts[frame.value] || file.value?.parts[0])
 const animate = computed(() => (props.media?.frames || file.value?.parts.length || 0) > 1 || props.banner && props.mood?.effect && props.mood.effect !== 'still')
+function reduced() { if (motion.matches || lowData()) playing.value = false }
+motion.addEventListener?.('change', reduced)
 let request = 0, timer: ReturnType<typeof setInterval> | undefined
 async function load(force = false) {
   const id = ++request
   failed.value = false
   file.value = props.preview
   frame.value = 0
-  if (props.preview || !props.media) return
+  if (props.preview || !props.media || !props.client.state.foreground || !props.client.state.online) return
   try {
     const next = await fetchFrames(props.client, props.owner, props.media.id, props.banner ? 'banner' : 'avatar', force)
     if (id !== request) return
@@ -30,7 +34,8 @@ function toggle() {
   playing.value = !playing.value
   if (playing.value && file.value?.still) void load(true)
 }
-watch(() => [props.owner, props.media?.id, props.preview, props.client.state.generation, props.client.state.online], () => void load(), { immediate: true })
+watch([() => props.owner, () => props.media?.id, () => props.preview, () => props.client.state.generation,
+  () => props.client.state.online, () => props.client.state.foreground], () => void load(), { immediate: true })
 watch(() => [file.value, playing.value, props.client.state.foreground, props.mood?.speed], () => {
   clearInterval(timer)
   const data = file.value
@@ -38,7 +43,7 @@ watch(() => [file.value, playing.value, props.client.state.foreground, props.moo
     timer = setInterval(() => { frame.value = (frame.value + 1) % data.parts.length }, 1000 / data.fps / (props.mood?.speed || 1))
   }
 }, { immediate: true })
-onBeforeUnmount(() => { request++; clearInterval(timer) })
+onBeforeUnmount(() => { request++; clearInterval(timer); motion.removeEventListener?.('change', reduced) })
 </script>
 <template>
   <div class="of-portrait" :class="[banner ? 'of-art' : 'of-avatar', banner && 'of-' + (mood?.effect || 'still'), { 'of-paused': !playing }]"

@@ -71,7 +71,7 @@ export type VisibleProfile = ProfileBase & {
 }
 export type PublicationSummary = {
   id: string, name: string, owner: string, version: number, count: number,
-  following: boolean, canCopy: boolean, canFollow: boolean, source?: string, fingerprint?: string
+  following: boolean, canCopy: boolean, canFollow: boolean, source?: string, fingerprint?: string, rule?: ListPolicy
 }
 export type Publication = PublicationSummary & { songs: YouTubeSong[], rule?: ListPolicy, source?: string }
 export type PrivateSession = { origin: string, boot: string, until: number }
@@ -80,6 +80,7 @@ export type SelfProfile = VisibleProfile & {
   incoming: string[], following: string[], followers: string[], blocked: { id: string, handle: string }[],
   subscriptions: string[], privateUntil: number, device: string, activityEnabled: boolean,
   pendingMedia: MediaKind[], mode: Protection, libraryRev: number, epoch: number,
+  audienceNames?: Record<string, string>
 }
 export type Protection = 'automatic'|'advanced'
 export type MediaBudget = {

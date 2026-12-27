@@ -4,6 +4,7 @@ import { SocialController } from '../client/controller'
 import type { Host, Playback } from '../client/host'
 import { catalog, record, type Catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
+import { parseReference } from '../shared/links'
 
 type Sender = { postMessage: (message: string) => void }
 type BridgeWindow = Window & {
@@ -91,7 +92,11 @@ function receive(input: unknown) {
 window.addEventListener('pagehide', () => { client.state.foreground = false; host.near?.('') })
 shell.openfyReceiveSocial = receive
 shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
-createApp({ setup: () => () => visible.value ? h(SocialPanel, { client, source: source.value }) : null }).mount('#social')
+createApp({ setup: () => () => {
+  if (!visible.value) return null
+  const target = parseReference(source.value)
+  return h(SocialPanel, { key: source.value, client, target, source: target ? undefined : source.value })
+} }).mount('#social')
 if (android) {
   window.addEventListener('message', e => {
     if (bridge || e.data !== 'openfy-social' || e.ports.length !== 1) return

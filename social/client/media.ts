@@ -1,4 +1,7 @@
 import { cachePut, readSecure, erase } from './storage'
+import { openGif } from './gif'
+import { inspectJpeg } from '../shared/jpeg'
+import { base64, decode } from '../shared/vault'
 import type { MediaKind, MediaMode } from '../shared/policy'
 import type { SocialController } from './controller'
 
@@ -6,16 +9,23 @@ export interface Frames { id: string, parts: string[], fps: number, mode?: Media
 export function dataUrl(bytes: string) { return 'data:image/jpeg;base64,' + bytes }
 export async function fetchFrames(client: SocialController, owner: string, id: string, kind: MediaKind, play = false) {
   const key = client.state.origin + '/' + (client.state.me?.id || 'guest') + '/' + owner + '/' + id
+  const session = client.transport.auth
+  const origin = client.transport.origin
   const cache = await readSecure<Frames>('media:' + key).catch(() => undefined)
+  if (session !== client.transport.auth || origin !== client.transport.origin) return
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
   const cached = !!cache?.parts?.length && (!cache.still || reduce && !play)
   try {
     const result = await client.request<Frames>('media', { owner, id, kind, cached, poster: reduce && !play, play })
     if (result.id !== id) throw new Error('La versión ha cambiado.')
-    if (result.cached && cache) return cache
+    if (result.cached && cache) return reduce && !play ? { ...cache, still: true, parts: cache.parts.slice(0, 1) } : cache
     if (!result.parts?.length) return
     await cachePut(key, result).catch(() => undefined)
+    if (session !== client.transport.auth || origin !== client.transport.origin) {
+      await erase('media:' + key).catch(() => undefined)
+      return
+    }
     return result
   } catch (err) {
     await erase('media:' + key).catch(() => undefined)
@@ -36,9 +46,9 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
   if (!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$|^video\/(mp4|quicktime|webm|ogg)$/.test(file.type) || file.size > 65_000_000)
     throw new Error('Elige una foto, GIF o vídeo compatible de hasta 65 MB.')
   const video = file.type.startsWith('video/')
-  const gif = file.type === 'image/gif'
+  const gif = file.type === 'image/gif' && kind === 'banner' ? await openGif(file) : undefined
   const url = URL.createObjectURL(file)
-  const source = video ? document.createElement('video') : new Image()
+  const source = gif?.surface ?? (video ? document.createElement('video') : new Image())
   const banner = kind === 'banner'
   try {
     if (source instanceof HTMLVideoElement) {
@@ -48,17 +58,17 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
       const ready = waitEvent(source, 'loadeddata')
       source.src = url
       await ready
-    } else {
+    } else if (source instanceof HTMLImageElement) {
       const ready = waitEvent(source, 'load')
       source.src = url
       await ready
     }
-    const w = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth
-    const h = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight
+    const w = source instanceof HTMLVideoElement ? source.videoWidth : source instanceof HTMLImageElement ? source.naturalWidth : source.width
+    const h = source instanceof HTMLVideoElement ? source.videoHeight : source instanceof HTMLImageElement ? source.naturalHeight : source.height
     if (!w || !h || w * h > 50e6) throw new Error('Esta imagen es demasiado grande.')
-    const animated = banner && (video || gif)
+    const animated = banner && (video || gif?.animated)
     const fps = animated ? 10 : 1
-    const length = source instanceof HTMLVideoElement ? Math.min(6, source.duration || 1) : gif ? 3 : 1
+    const length = source instanceof HTMLVideoElement ? Math.min(6, source.duration || 1) : gif ? gif.duration / 1000 : 1
     const count = animated ? Math.max(1, Math.ceil(length * fps)) : 1
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d', { alpha: false })!
@@ -69,7 +79,11 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
       ctx.drawImage(source, (size - scale * w) * crop.x / 100, (canvas.height - scale * h) * crop.y / 100, w * scale, h * scale)
       for (const quality of [.86,.70,.56,.42,.32,.22]) {
         const base = canvas.toDataURL('image/jpeg', quality).split(',')[1]!
-        if (base.length * .75 <= budget) return base
+        if (base.length * .75 <= budget + 2048) {
+          const bytes = decode(base)
+          const clean = inspectJpeg(bytes, true)
+          if (clean.bytes <= budget) return base64(bytes.subarray(0, clean.bytes))
+        }
       }
       throw new Error('Demasiado detalle para este clip. Prueba con un recorte más corto.')
     }
@@ -80,7 +94,7 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
         const ready = waitEvent(source, 'seeked')
         source.currentTime = i / fps
         await ready
-      } else if (i && gif) await new Promise(r => setTimeout(r, 1000 / fps))
+      } else if (i && gif) await gif.seek(i * 1000 / fps)
       if (animated && document.visibilityState === 'hidden') throw new Error('Vuelve a abrir el editor para preparar el clip.')
       parts.push(frame(animated ? 480 : banner ? 1200 : 256, banner ? Math.min(160_000, Math.floor(895_000 / count)) : 34_000))
     }

@@ -14,9 +14,9 @@ const { db, storage } = openLocal(process.argv.includes('--memory') ? ':memory:'
 const operator = 'test:' + await digest('moderador@example.test')
 const service = createServer(async (req, res) => {
   try {
-    if (req.headers.host !== '127.0.0.1:' + port || !req.url?.startsWith('/v1/')) { res.writeHead(404).end(); return }
+    if (req.headers.host !== '127.0.0.1:' + port || (!req.url?.startsWith('/v1/') && req.url !== '/open')) { res.writeHead(404).end(); return }
     const site = req.headers.origin
-    if (site && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(site) && site !== 'null' && !['https://friends.openfy.invalid','https://social.openfy.invalid'].includes(site)) {
+    if (site && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(site) && !['null','file://','https://friends.openfy.invalid','https://social.openfy.invalid'].includes(site)) {
       res.writeHead(403).end()
       return
     }
@@ -29,6 +29,9 @@ const service = createServer(async (req, res) => {
     }
     const request = new Request(origin + req.url, { method: req.method, headers: req.headers, body: parts.length ? Buffer.concat(parts) : undefined })
     const response = await serveSocial(request, storage, { origin, local: localIdentity, operator, ip: 'loopback' })
+    if (process.env.OPENFY_SOCIAL_TEST_TRACE === '1' && /^\/v1\/[a-z/]+$/.test(req.url)) {
+      console.log('social-local', req.method, req.url, response.status)
+    }
     res.writeHead(response.status, { ...Object.fromEntries(response.headers), 'Access-Control-Allow-Private-Network': 'true' })
     res.end(Buffer.from(await response.arrayBuffer()))
   } catch { res.writeHead(400).end() }

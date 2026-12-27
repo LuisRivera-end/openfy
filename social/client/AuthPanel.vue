@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, computed } from 'vue'
 import { ArrowRight, LockKeyhole, Globe, ArrowLeft, Mail, Server } from '@lucide/vue'
 import type { SocialController } from './controller'
-import type { Credential } from './transport'
+import { SocialError, type Credential } from './transport'
 const props = defineProps<{ client: SocialController, setup?: boolean }>()
 const emit = defineEmits<{ done: [], back: [] }>()
 const c = props.client, s = c.state
@@ -18,6 +18,7 @@ const visibility = ref<'private'|'public'>('private')
 const mode = ref<'advanced'|'automatic'>('automatic')
 const accepted = ref(false)
 const googlePending = ref(false)
+const removal = ref(false)
 let cancelled = false, identity: Credential | undefined
 const creating = computed(() => action.value === 'register' || profile.value)
 const title = computed(() => server.value ? 'Servicio de Openfy' : profile.value ? 'Crea tu perfil' :
@@ -26,11 +27,29 @@ function configure() {
   void c.run(async () => { await c.configure(address.value); server.value = false })
 }
 async function finish(credentials: Credential) {
-  const signedIn = await c.signIn({ ...credentials,
-    ...(creating.value && { handle: handle.value, name: name.value, visibility: visibility.value, mode: mode.value, terms: accepted.value }),
-    register: action.value === 'register' && s.config?.local === true })
+  let signedIn: boolean
+  try {
+    signedIn = await c.signIn({ ...credentials,
+      ...(creating.value && { handle: handle.value, name: name.value, visibility: visibility.value, mode: mode.value, terms: accepted.value }),
+      register: action.value === 'register' && s.config?.local === true })
+  } catch (error) {
+    if (error instanceof SocialError && error.code === 'deleting') {
+      identity = credentials
+      password.value = ''
+      removal.value = true
+    }
+    throw error
+  }
   if (signedIn) { password.value = ''; identity = undefined; emit('done') }
   else { identity = credentials; profile.value = true }
+}
+function completeRemoval() {
+  void c.run(async () => {
+    const result = await c.request<{pendingIdentities: number}>('identity/cleanup', { ...identity, confirm: true })
+    removal.value = false
+    identity = undefined
+    s.notice = result.pendingIdentities ? 'La baja sigue pendiente. Vuelve a acceder para reintentarlo.' : 'Se eliminó el acceso de Openfy.'
+  })
 }
 function submit() {
   void c.run(async () => {
@@ -71,6 +90,11 @@ onBeforeUnmount(() => { cancelled = true; identity = undefined; password.value =
       <p class="of-hint">Usa solo un servidor de confianza. Gestionará el perfil y la copia del catálogo que decidas guardar.</p>
       <button class="of-primary" :disabled="s.busy">Conectar <ArrowRight :size="17" /></button>
     </form>
+    <div v-else-if="removal" class="of-stack">
+      <p>Confirma que quieres eliminar esta credencial de Openfy. Tu cuenta personal de Google se conservará.</p>
+      <button class="of-primary" :disabled="s.busy" @click="completeRemoval">Completar baja del acceso</button>
+      <button class="of-link" :disabled="s.busy" @click="emit('back')">Cancelar</button>
+    </div>
     <template v-else-if="s.config">
       <p v-if="s.config.local" class="of-note">Entorno local de pruebas. Usa datos ficticios.</p>
       <button v-if="s.config.google && !profile && action === 'login'" class="of-outline of-wide" :disabled="s.busy" @click="google">Continuar con Google</button>

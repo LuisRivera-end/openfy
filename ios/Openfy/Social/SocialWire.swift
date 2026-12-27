@@ -6,6 +6,13 @@ enum SocialWire {
     static let characteristic = "f56f102a-de51-4d88-9746-3b2fba8729f0"
     static let prefix = "openfy-social:v1:"
 
+    static func socialLink(_ raw: String) -> Bool {
+        for prefix in ["openfy-social://profile/", "openfy-social://playlist/"] where raw.hasPrefix(prefix) {
+            return token(String(raw.dropFirst(prefix.count))) != nil
+        }
+        return false
+    }
+
     static func token(_ value: String) -> Data? {
         let bytes = Array(value.utf8)
         guard bytes.count == 32, bytes.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }

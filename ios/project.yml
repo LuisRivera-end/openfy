@@ -84,6 +84,10 @@ targets:
       properties:
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleDisplayName: Openfy
+        CFBundleURLTypes:
+          - CFBundleURLName: app.openfy.social
+            CFBundleURLSchemes:
+              - openfy-social
         CFBundleName: Openfy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

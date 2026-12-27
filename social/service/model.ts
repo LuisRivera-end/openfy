@@ -20,6 +20,7 @@ export interface Activity {
 export interface SharedList {
   owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, songs: YouTubeSong[], fingerprint: string
 }
+export type ListMetadata = Omit<SharedList, 'songs'> & { count: number }
 export interface Invitation {
   owner: string, id: string, type: 'near'|'invite', expires: number, opened: number, redeemed?: boolean
 }
@@ -37,13 +38,13 @@ export interface Provider {
 }
 export interface Settings {
   operator?: string, origin: string, local?: Provider,
-  firebaseKey?: string, googleId?: string, googleSecret?: string,
-  transferBytes?: number, disable?: string[], ip?: string, now?: number
+  firebaseKey?: string, firebaseProject?: string, googleId?: string, googleSecret?: string,
+  transferBytes?: number, storageBytes?: number, disable?: string[], ip?: string, now?: number
 }
 export type Body = Record<string, unknown>
 export interface Context {
   tx: Transaction, settings: Settings, account?: Account, device?: Device, admin: boolean,
-  now: number, body: Body, action: string
+  now: number, body: Body, action: string, afterCommit?: () => Promise<unknown>
 }
 export type Identified = Context & { account: Account, device: Device }
 export function signed(ctx: Context): asserts ctx is Identified {

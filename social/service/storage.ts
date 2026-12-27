@@ -1,3 +1,5 @@
+import type { ListMetadata } from './model'
+
 export type Arg = string | number | null
 export type Query = [string, ...Arg[]]
 export interface Storage {
@@ -16,6 +18,8 @@ type Row = { id: string, rev: number, data: string }
 type Options = { expires?: number, owner?: string, search?: string }
 type Change = Options & { value: unknown, dataOnly?: boolean }
 const CHUNK = 75
+export const MAX_PAYLOAD_BYTES = 350_000_000
+const payload = "substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:')"
 
 // D1 and local SQLite run the same statements. Read versions cover permission checks as
 // well as the changed keys, so a concurrent block can invalidate a pending copy.
@@ -23,8 +27,10 @@ export class Transaction {
   private versions = new Map<string, number>()
   private values = new Map<string, unknown>()
   private changes = new Map<string, Change>()
+  private metadata = new Map<string, ListMetadata>()
+  private removedSelections: [string | null, string][] = []
   private extra: Query[] = []
-  constructor(public db: Storage, public now: number) {}
+  constructor(public db: Storage, public now: number, private capacity = MAX_PAYLOAD_BYTES) {}
   private remember(row: Row) {
     if (this.versions.has(row.id)) return
     this.versions.set(row.id, row.rev)
@@ -46,6 +52,32 @@ export class Transaction {
   async many<T>(ids: string[]): Promise<T[]> {
     await this.load(ids)
     return ids.map(id => this.values.get(id) as T).filter(Boolean)
+  }
+  // An account may own hundreds of playlists. Keep their track arrays in SQLite while
+  // listing profiles, subscriptions or reviewing a transition to a public account.
+  async listMetadata(ids: string[]) {
+    const missing = [...new Set(ids)].filter(id => !this.metadata.has(id))
+    while (missing.length) {
+      const batch = missing.splice(0, CHUNK).map(id => 'list:' + id)
+      const sql = "SELECT id,rev,json_set(json_remove(data,'$.songs'),'$.count',json_array_length(data,'$.songs')) AS data FROM social_docs WHERE id IN (SELECT value FROM json_each(?))"
+      for (const row of await this.db.query<Row>(sql, JSON.stringify(batch))) {
+        if (this.versions.has(row.id) && this.versions.get(row.id) !== row.rev) throw conflict()
+        this.versions.set(row.id, row.rev)
+        const p = JSON.parse(row.data) as ListMetadata
+        this.metadata.set(p.id, p)
+      }
+    }
+    return ids.map(id => this.metadata.get(id)).filter((p): p is ListMetadata => !!p)
+  }
+  updateListRules(rows: ListMetadata[]) {
+    // Use one bound update per small batch, even when the owner reviewed many lists.
+    for (let start = 0; start < rows.length; start += CHUNK) {
+      const changes = rows.slice(start, start + CHUNK).map(p => ['list:' + p.id, p.rule, p.version])
+      this.sql("UPDATE social_docs AS d SET rev=d.rev+1,data=json_set(d.data,'$.rule',json_extract(r.value,'$[1]'),'$.version',json_extract(r.value,'$[2]')) FROM json_each(?) AS r WHERE d.id=json_extract(r.value,'$[0]')", JSON.stringify(changes))
+    }
+  }
+  clearSelection(owner: string | undefined, person: string) {
+    this.removedSelections.push([owner ?? null, person])
   }
   async list<T>(prefix: string, owner?: string, limit = 100, after = ''): Promise<T[]> {
     const params: Arg[] = [prefix, prefix + '\uffff', after]
@@ -77,7 +109,7 @@ export class Transaction {
   }
   sql(...q: Query) { this.extra.push(q) }
   async commit() {
-    if (!this.changes.size && !this.extra.length) return
+    if (!this.changes.size && !this.extra.length && !this.removedSelections.length) return
     const queries: Query[] = [
       ['INSERT INTO social_guard(ok) SELECT 0 WHERE EXISTS (SELECT 1 FROM json_each(?) AS expected LEFT JOIN social_docs AS d ON d.id=json_extract(expected.value, \'$[0]\') WHERE COALESCE(d.rev,0) <> json_extract(expected.value, \'$[1]\'))',
         JSON.stringify([...this.versions])],
@@ -116,8 +148,29 @@ export class Transaction {
     flush()
     if (removes.length) queries.push(['DELETE FROM social_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(removes)])
     queries.push(...this.extra)
+    if (this.removedSelections.length) {
+      // Blocks must take precedence even over an audience edited in this same review.
+      queries.push([`WITH removed(owner,person) AS (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))
+        UPDATE social_docs AS d SET rev=rev+1,data=json_set(data,'$.version',json_extract(data,'$.version')+1,
+          '$.rule.selected',json((SELECT json_group_array(value) FROM json_each(d.data,'$.rule.selected')
+            WHERE value NOT IN (SELECT person FROM removed WHERE owner IS NULL OR owner=d.owner))))
+        WHERE d.id >= 'list:' AND d.id < 'list;' AND EXISTS(
+          SELECT 1 FROM json_each(d.data,'$.rule.selected') WHERE value IN
+          (SELECT person FROM removed WHERE owner IS NULL OR owner=d.owner))`, JSON.stringify(this.removedSelections)])
+    }
+    // Leave headroom under the physical database ceiling for indexes, consent and account removal.
+    // The final check and the upload are atomic, including simultaneous uploads from different devices.
+    const bulky = [...this.changes].filter(([id, row]) => row.value !== undefined && /^(?:part|list|media|evidence):/.test(id))
+    if (bulky.length) {
+      const available = Math.min(MAX_PAYLOAD_BYTES, Math.max(0, this.capacity))
+      const limit = bulky.some(([id]) => id.startsWith('media:')) ? available * .8 :
+        bulky.some(([id]) => id.startsWith('list:')) ? available * .9 : available
+      queries.push(['INSERT INTO social_capacity(ok) SELECT 0 WHERE (SELECT COALESCE(SUM(length(CAST(data AS BLOB))),0) FROM social_docs INDEXED BY social_payload WHERE ' + payload + ') > ?', Math.floor(limit)])
+    }
     try { await this.db.batch(queries) }
     catch (err) {
+      if (String(err).includes('social_space') || String(err).includes('ok = 2') || String(err).includes('SQLITE_FULL'))
+        throw new ApiError(429, 'capacity', 'No queda espacio para esta subida. Los datos de este equipo y la versión anterior se conservan.')
       if (String(err).includes('social_fresh') || String(err).includes('ok = 1')) throw conflict()
       throw err
     }

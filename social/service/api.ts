@@ -1,14 +1,15 @@
 import { record } from '../shared/catalog'
 import { DAY } from '../shared/policy'
+import { landing } from './landing'
 import { activity, changePrivate, status } from './activity'
 import { encounter } from './encounters'
-import { deviceAction, devices, googlePoll, googleReturn, googleStart, link, openSession, readSession, reauthenticate, removeIdentity } from './identity'
+import { completeRemoval, deviceAction, devices, googlePoll, googleReturn, googleStart, link, openSession, readSession, reauthenticate, removeIdentity } from './identity'
 import { library } from './library'
 import { getMedia, moderation, report, upload } from './media'
 import { digest, getAccount, signed, strictId, type Context, type Settings } from './model'
 import { people, profileUpdate, relationshipUpdate, removeAccountData, self, visibleProfile } from './people'
 import { playlist, publish, subscribe, subscriptions, withdraw } from './playlists'
-import { ApiError, quota, requireThat, Transaction, unavailable, type Storage } from './storage'
+import { ApiError, conflict, quota, requireThat, Transaction, unavailable, type Storage } from './storage'
 
 async function execute(c: Context): Promise<unknown> {
   const { tx, action, settings, body } = c
@@ -19,6 +20,7 @@ async function execute(c: Context): Promise<unknown> {
     case 'google/start': return googleStart(c)
     case 'google/poll': return googlePoll(c)
     case 'login': return openSession(c)
+    case 'identity/cleanup': return completeRemoval(c)
     case 'people': return people(c)
     case 'profile': return visibleProfile(c, await getAccount(tx, body.id), true)
     case 'playlist':
@@ -62,6 +64,7 @@ async function execute(c: Context): Promise<unknown> {
     case 'moderation/resolve': return moderation(c)
     case 'delete':
       requireThat(body.confirm === c.account.handle, 'confirm', 'Escribe tu nombre de usuario para eliminar tu cuenta.')
+      if (body.libraryRev !== undefined && body.libraryRev !== c.account.libraryRev) throw conflict()
       await removeIdentity(c)
       return removeAccountData(c)
     default: throw unavailable()
@@ -77,8 +80,9 @@ const headers = {
 const result = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers })
 const limited: Record<string, number> = { login: 15, 'google/start': 20, reauth: 15, people: 160, report: 10,
   'near/start': 10, 'library/prepare': 12, 'media/upload': 6, 'invite/create': 10, relationship: 70, 'playlist/publish': 50,
-  'invite/register': 12, 'invite/mutual': 40, 'invite/redeem': 20, 'near/resolve': 50, 'link': 10, 'delete': 5 }
+  'invite/register': 12, 'invite/mutual': 40, 'invite/redeem': 20, 'near/resolve': 50, link: 10, delete: 5, 'identity/cleanup': 5 }
 const maxBytes = (action: string) => action === 'library/prepare' ? 9_000_000 :
+  action === 'profile/update' ? 3_000_000 :
   action === 'media/upload' || action === 'playlist/publish' ? 1_900_000 : 160_000
 
 async function readBody(request: Request, maximum: number) {
@@ -109,9 +113,10 @@ async function readBody(request: Request, maximum: number) {
 export async function serveSocial(request: Request, db: Storage, settings: Settings) {
   const url = new URL(request.url)
   const now = settings.now ?? Date.now()
-  const tx = new Transaction(db, now)
+  const tx = new Transaction(db, now, settings.storageBytes)
   try {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
+    if (request.method === 'GET' && url.pathname === '/open' && !url.search) return landing()
     if (request.method === 'GET' && url.pathname === '/v1/google/return') {
       await googleReturn(tx, settings, url.searchParams)
       await tx.commit()
@@ -135,17 +140,17 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
     const opKey = idempotent ? 'op:' + c.device!.id + ':' + strictId(op) : ''
     const hash = opKey ? await digest(action + '\n' + raw) : ''
     if (opKey) {
-      const previous = await tx.get<{hash: string, result: unknown}>(opKey)
-      if (previous) {
+      const previous = await tx.get<{hash: string, result: unknown, expires?: number}>(opKey)
+      if (previous && (previous.expires ?? Infinity) > now) {
         requireThat(previous.hash === hash, 'reused', 'La operación ya se utilizó.', 409)
         if (action === 'private') { signed(c); return result(status(c)) }
         return result(previous.result)
       }
     }
     const data = await execute(c)
-    if (opKey) tx.put(opKey, { hash, result: data }, { owner: c.account!.id, expires: now + DAY })
+    if (opKey) tx.put(opKey, { hash, result: data, expires: now + DAY }, { owner: c.account!.id, expires: now + DAY })
     await tx.commit()
-    return result(data)
+    return result(c.afterCommit ? await c.afterCommit() : data)
   } catch (error) {
     if (error instanceof ApiError) return result({ error: error.code, message: error.message }, error.status)
     if (error instanceof SyntaxError || error instanceof DOMException && error.name === 'InvalidCharacterError')

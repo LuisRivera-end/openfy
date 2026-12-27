@@ -41,7 +41,7 @@ function toggle(id: string) {
     </label>
     <div v-if="picker === 'selected'" class="of-picker">
       <div class="of-actions">
-        <button v-for="(id, i) of modelValue.selected" :key="id" type="button" class="of-chip" @click="toggle(id)">{{ known[id] || 'Persona ' + (i + 1) }} <X :size="14"/></button>
+        <button v-for="id of modelValue.selected" :key="id" type="button" class="of-chip" @click="toggle(id)">{{ known[id] || (client.state.me?.audienceNames?.[id] ? '@' + client.state.me.audienceNames[id] : 'Cuenta no disponible') }} <X :size="14"/></button>
       </div>
       <div class="of-actions">
         <input v-model="search" placeholder="Buscar entre personas" aria-label="Elegir personas" @keydown.enter.prevent="find">

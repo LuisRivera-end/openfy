@@ -10,6 +10,8 @@ final class SocialTests: XCTestCase {
         let contract = try XCTUnwrap(try SocialWire.object(data) as? [String: Any])
         let qr = try XCTUnwrap(contract["invite"] as? String)
         XCTAssertTrue(SocialWire.invitation(qr))
+        for link in try XCTUnwrap(contract["links"] as? [String]) { XCTAssertTrue(SocialWire.socialLink(link)) }
+        for link in try XCTUnwrap(contract["invalidLinks"] as? [String]) { XCTAssertFalse(SocialWire.socialLink(link)) }
         for bad in try XCTUnwrap(contract["reject"] as? [String]) { XCTAssertFalse(SocialWire.invitation(bad)) }
         let ble = try XCTUnwrap(contract["bluetooth"] as? [String: Any])
         XCTAssertEqual(ble["service"] as? String, SocialWire.service)
@@ -27,15 +29,21 @@ final class SocialTests: XCTestCase {
     }
 
     @MainActor
-    private func waitFor(_ expression: String, in web: WKWebView) async throws {
-        for _ in 0..<80 {
+    private func waitFor(_ expression: String, in web: WKWebView, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<160 {
             if (try? await web.evaluateJavaScript("!!(" + expression + ")")) as? Bool == true { return }
             try await Task.sleep(for: .milliseconds(125))
         }
-        let alert = try? await web.evaluateJavaScript("document.querySelector('[role=alert]')?.innerText || ''")
-        throw NSError(domain: "OpenfySocial", code: 1, userInfo: [
-            NSLocalizedDescriptionKey: expression + " " + (alert as? String ?? "")
-        ])
+        let status = try? await web.evaluateJavaScript("""
+            JSON.stringify({screen:document.querySelector('.of-social h2')?.innerText,
+              alert: document.querySelector('[role=alert]')?.innerText,
+              invalid: [...document.querySelectorAll('.of-social input:invalid')].map(e => e.type),
+              buttons:[...document.querySelectorAll('.of-social button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()),
+              event:window.lastSocialTestError})
+            """)
+        let message = expression + " " + (status as? String ?? "No se recibió el estado de WebKit")
+        XCTFail(message, file: file, line: line)
+        throw NSError(domain: "OpenfySocial", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     @MainActor
@@ -84,9 +92,17 @@ final class SocialTests: XCTestCase {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let previous = scene?.keyWindow
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 720))
-        window.rootViewController = UIHostingController(rootView: SocialPanel(session: session))
+        let host = UIHostingController(rootView: SocialPanel(session: session))
+        window.rootViewController = host
         window.makeKeyAndVisible()
-        defer { session.presented = false; window.isHidden = true; previous?.makeKeyAndVisible(); web.stopLoading() }
+        host.view.layoutIfNeeded()
+        defer {
+            session.presented = false
+            web.stopLoading()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
         var ready = false
         for _ in 0..<625 {
             try await Task.sleep(for: .milliseconds(120))
@@ -113,17 +129,22 @@ final class SocialTests: XCTestCase {
         try await capture(web, name: "Amigos-iOS")
         #if OPENFY_SOCIAL_LOOPBACK
         _ = try await web.evaluateJavaScript("""
+            window.addEventListener('error', event => { window.lastSocialTestError = event.message; });
+            window.addEventListener('unhandledrejection', event => { window.lastSocialTestError = event.reason?.message; });
             window.field = (selector,value) => {
                 const input = document.querySelector(selector);
                 input.value = value;
                 input.dispatchEvent(new Event('input',{bubbles:true}));
+                input.dispatchEvent(new Event('change',{bubbles:true}));
             };
             window.button = label => [...document.querySelectorAll('.of-social button')]
                 .find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
             button('Conectar Openfy').click(); true
             """)
         try await waitFor("document.querySelector('.of-login input[type=url]')", in: web)
-        _ = try await web.evaluateJavaScript("field('.of-login input[type=url]', 'http://127.0.0.1:4188');button('Conectar').click();true")
+        _ = try await web.evaluateJavaScript("field('.of-login input[type=url]', 'http://127.0.0.1:4188');true")
+        try await waitFor("button('Conectar') && !button('Conectar').disabled && document.querySelector('.of-login form').checkValidity()", in: web)
+        _ = try await web.evaluateJavaScript("button('Conectar').click();true")
         try await waitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", in: web)
         _ = try await web.evaluateJavaScript("button('Crear cuenta de Openfy').click();true")
         try await waitFor("document.querySelector('input[autocomplete=username]')", in: web)
@@ -134,6 +155,7 @@ final class SocialTests: XCTestCase {
             field('input[autocomplete=username]',handle);
             document.querySelector('.of-login input[type=checkbox]').click(); true
             """)
+        try await waitFor("button('Crear perfil') && !button('Crear perfil').disabled && document.querySelector('.of-login form').checkValidity()", in: web)
         _ = try await web.evaluateJavaScript("button('Crear perfil').click();true")
         try await waitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", in: web)
         try await capture(web, name: "Amigos-iOS-perfil")

@@ -1,6 +1,7 @@
 import { checksum, randomId } from '../shared/vault'
 import { readSecure, writeSecure } from './storage'
 import type { SocialController } from './controller'
+import { accountScope } from './transport'
 import { DAY, type VisibleProfile } from '../shared/policy'
 
 export interface SavedEncounter { id: string, type: 'invitation'|'proximity', created: number, own?: string }
@@ -12,7 +13,7 @@ interface Offline {
 const key = (c: SocialController) => {
   const owner = c.transport.auth?.owner
   if (!owner) throw new Error('Inicia sesión para conectar con otra persona.')
-  return 'pending:' + owner
+  return 'pending:' + accountScope(c.transport.origin, owner)
 }
 async function load(c: SocialController) {
   const state = await readSecure<Offline>(key(c)) ?? { pending: [] } as Offline

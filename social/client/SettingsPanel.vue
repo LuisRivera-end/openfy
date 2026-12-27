@@ -2,7 +2,7 @@
 import { onMounted, ref, computed, reactive, onBeforeUnmount } from 'vue'
 import { ArrowLeft, Check, LockKeyhole, ShieldCheck, Globe, Camera, Trash2, ChevronRight, LogOut, ShieldAlert, Eye, EyeOff, ArrowDownToLine } from '@lucide/vue'
 import type { DeviceItem, SocialController } from './controller'
-import type { SelfProfile, ListPolicy, VisibleProfile, Publication, MediaKind, Protection } from '../shared/policy'
+import type { SelfProfile, ListPolicy, VisibleProfile, MediaKind, Protection } from '../shared/policy'
 import { signals, hidden } from '../shared/policy'
 import { randomId, recoveryCode, validRecovery } from '../shared/vault'
 import { encodeFile, type Frames } from './media'
@@ -29,9 +29,14 @@ const showKey = ref(false)
 const existingCode = computed(() => me.value?.mode === 'advanced' && me.value?.libraryRev > 0)
 const email = ref(''), password = ref(''), confirmation = ref('')
 const choice = ref<'keep'|'export'|'delete'>('keep')
+const exported = ref<number>()
+const verifiedExport = ref(false)
+const canDelete = computed(() => confirmation.value === me.value?.handle &&
+  (choice.value !== 'export' || verifiedExport.value && exported.value === me.value.libraryRev))
 const requiresAuth = ref(false)
 const newMode = ref<Protection>()
 const choices = ref<Record<string, ConflictChoice>>({})
+const confirmCombine = ref(false)
 const undecided = computed(() => s.conflicts.some(item => !choices.value[item.key]))
 const picked = ref<MediaKind>('avatar')
 const selected = ref<File>()
@@ -65,9 +70,8 @@ function privacy() {
       requests.value = await c.group('incoming')
       decisions.value = {}
       const lists: typeof rules.value = {}
-      for (const item of me.value.lists || []) {
-        const p = await c.request<Publication>('playlist', { id: item.id })
-        if (p.rule) lists[p.id] = { version: p.version, name: p.name, rule: p.rule }
+      for (const p of me.value.lists || []) {
+        if (p.rule) lists[p.id] = { version: p.version, name: p.name, rule: { ...p.rule, selected: [...p.rule.selected] } }
       }
       rules.value = lists
       page.value = 'review'
@@ -78,22 +82,27 @@ function privacy() {
   })
 }
 function pick(kind: MediaKind) {
-  picked.value = kind
   if (c.host.pick) c.host.pick(kind)
   else (kind === 'avatar' ? avatarInput.value : bannerInput.value)?.click()
 }
 function fileChanged(event: Event, kind: MediaKind) {
-  picked.value = kind
   const input = event.target as HTMLInputElement
-  selected.value = input.files?.[0]
+  const file = input.files?.[0]
   input.value = ''
+  if (!file) return
+  preview.value = undefined
+  picked.value = kind
+  selected.value = file
   Object.assign(crop, { x: 50, y: 50, zoom: 1 })
   if (selected.value) makePreview()
 }
 function makePreview() {
+  preview.value = undefined
   void c.run(async () => {
-    if (!selected.value) return
-    preview.value = { ...await encodeFile(selected.value, picked.value, crop), id: randomId() }
+    const file = selected.value
+    if (!file) return
+    const result = await encodeFile(file, picked.value, { ...crop })
+    if (selected.value === file) preview.value = { ...result, id: randomId() }
   })
 }
 function media(remove?: MediaKind) {
@@ -122,19 +131,35 @@ async function identity(google: boolean) {
   }
   return c.transport.email(s.config!, email.value, password.value, 'login')
 }
+function exportBeforeRemoval() {
+  void c.run(async () => {
+    verifiedExport.value = false
+    exported.value = undefined
+    await c.synchronize({ force: true })
+    await c.refresh()
+    if (s.locked || s.sync || s.conflicts.length) throw new Error('Desbloquea y sincroniza tu biblioteca antes de exportarla.')
+    const revision = me.value.libraryRev
+    await c.host.exportFile(s.cloud)
+    exported.value = revision
+  })
+}
 function confirmAccess(google = false, link = false) {
   void c.run(async () => {
     const credentials = await identity(google)
     password.value = ''
     if (page.value === 'delete') {
+      if (!canDelete.value) throw new Error('Revisa tus opciones antes de borrar la cuenta.')
       if (choice.value !== 'delete') {
-        if (s.locked || s.sync) throw new Error('Desbloquea y sincroniza la copia antes de conservarla.')
+        await c.refresh()
+        if (s.locked || s.sync || s.conflicts.length || c.backup.rev !== me.value.libraryRev || !canDelete.value)
+          throw new Error('Tu copia cambió. Sincronízala y comprueba que tienes la última versión antes de continuar.')
         if (choice.value === 'keep') await c.host.save(s.cloud)
-        else await c.host.exportFile(s.cloud)
       }
-      await c.request('delete', { ...credentials, confirm: confirmation.value })
+      const result = await c.request<{pendingIdentities?: number}>('delete', { ...credentials, confirm: confirmation.value,
+        ...(choice.value !== 'delete' && { libraryRev: c.backup.rev }) })
       await c.forget()
       emit('signout')
+      s.notice = result.pendingIdentities ? 'Perfil y biblioteca eliminados. Vuelve a entrar con cada acceso pendiente para completar su baja.' : 'Se ha eliminado tu cuenta de Openfy.'
       return
     }
     await c.request(link ? 'link' : 'reauth', credentials)
@@ -180,7 +205,12 @@ function unblock(id: string) {
 }
 function back() {
   if (page.value === 'review') page.value = 'privacy'
-  else if (page.value === 'delete') page.value = 'account'
+  else if (page.value === 'delete') {
+    confirmation.value = password.value = ''
+    exported.value = undefined
+    verifiedExport.value = false
+    page.value = 'account'
+  }
   else emit('back')
 }
 </script>
@@ -206,9 +236,9 @@ function back() {
       <p class="of-hint">El banner admite fotos, GIF y vídeos. Se prepara un clip de hasta seis segundos sin audio. Tu original permanece en el dispositivo.</p>
       <p v-if="me.pendingMedia.length" class="of-note">Hay contenido pendiente de revisión.</p>
       <div v-if="selected" class="of-stack">
-        <label class="of-line">Acercamiento<input v-model.number="crop.zoom" type="range" min="1" max="3" step="0.05" @change="makePreview"></label>
-        <label class="of-line">Horizontal<input v-model.number="crop.x" type="range" min="0" max="100" @change="makePreview"></label>
-        <label class="of-line">Vertical<input v-model.number="crop.y" type="range" min="0" max="100" @change="makePreview"></label>
+        <label class="of-line">Acercamiento<input v-model.number="crop.zoom" :disabled="s.busy" type="range" min="1" max="3" step="0.05" @change="makePreview"></label>
+        <label class="of-line">Horizontal<input v-model.number="crop.x" :disabled="s.busy" type="range" min="0" max="100" @change="makePreview"></label>
+        <label class="of-line">Vertical<input v-model.number="crop.y" :disabled="s.busy" type="range" min="0" max="100" @change="makePreview"></label>
         <div class="of-actions">
           <button class="of-primary" :disabled="!preview || s.busy" @click="media()">Enviar a revisión</button>
           <button class="of-link" @click="selected = undefined; preview = undefined">Cancelar</button>
@@ -245,9 +275,10 @@ function back() {
       <template v-if="page === 'review'">
         <h3>Listas compartidas</h3>
         <p v-if="!Object.keys(rules).length">No hay listas compartidas.</p>
-        <div v-for="item in rules" :key="item.name">
+        <div v-for="(item, id) in rules" :key="id">
           <AudiencePicker v-model="item.rule" :client="c" :label="item.name" playlist />
           <label class="of-toggle"><input v-model="item.rule.listed" type="checkbox"> Mostrar en el perfil</label>
+          <label class="of-toggle"><input v-model="item.rule.follow" type="checkbox"> Permitir que la sigan</label>
           <label class="of-line">Quién puede copiar<select v-model="item.rule.copy"><option value="readers">Todos con acceso</option><option value="members">Con cuenta y acceso</option><option value="none">Nadie</option></select></label>
         </div>
         <h3>Solicitudes pendientes</h3>
@@ -265,6 +296,11 @@ function back() {
     </template>
     <template v-else-if="page === 'backup'">
       <p>Sincroniza los favoritos, álbumes y listas del catálogo. El audio, los archivos importados y el historial permanecen en el dispositivo.</p>
+      <div v-if="s.otherLibrary && !s.locked" class="of-note of-stack">
+        <p>La biblioteca de este dispositivo está vinculada a otra cuenta. Tu música se mantiene separada.</p>
+        <label class="of-toggle"><input v-model="confirmCombine" type="checkbox"> Tengo permiso para añadir esta biblioteca a mi cuenta y sincronizar aquí los próximos cambios.</label>
+        <button class="of-outline" :disabled="!confirmCombine || s.busy" @click="c.run(() => c.synchronize({ combine: true, force: true }))">Combinar bibliotecas</button>
+      </div>
       <div class="of-note"><ShieldCheck :size="20"/> {{ me.mode === 'advanced' ? 'Cifrado de extremo a extremo' : 'Recuperación automática' }} · {{ s.locked ? 'Bloqueada' : 'Versión ' + me.libraryRev }}</div>
       <template v-if="s.locked && existingCode">
         <label>Código de recuperación<input v-model.trim="code" type="password" autocomplete="off" placeholder="Código de otro dispositivo"></label>
@@ -315,15 +351,20 @@ function back() {
     </template>
     <template v-else-if="page === 'delete'">
       <p class="of-note"><ShieldAlert :size="20"/> Se eliminarán el perfil, el respaldo, tus relaciones y tus publicaciones. Los archivos musicales originales y las copias ya autorizadas de otras personas no se borrarán.</p>
-      <label>En este dispositivo<select v-model="choice"><option value="keep">Conservar una copia como invitado</option><option value="export">Exportar antes de borrar</option><option value="delete">Eliminar sin conservar el respaldo</option></select></label>
+      <label>En este dispositivo<select v-model="choice" aria-label="En este dispositivo"><option value="keep">Conservar una copia como invitado</option><option value="export">Exportar antes de borrar</option><option value="delete">Eliminar sin conservar el respaldo</option></select></label>
+      <template v-if="choice === 'export'">
+        <button type="button" class="of-outline" :disabled="s.busy" @click="exportBeforeRemoval"><ArrowDownToLine :size="16"/> Exportar biblioteca</button>
+        <p class="of-hint">El archivo contiene los metadatos de tu biblioteca sin cifrar. Guárdalo en un lugar privado.</p>
+        <label v-if="exported === me.libraryRev" class="of-toggle"><input v-model="verifiedExport" type="checkbox"> Comprobé que se guardó el archivo</label>
+      </template>
       <label>Escribe {{ me.handle }} para confirmar<input v-model="confirmation" autocomplete="off"></label>
     </template>
     <form v-if="requiresAuth || page === 'delete'" class="of-stack" @submit.prevent="confirmAccess()">
       <h3>Confirma tu identidad</h3>
       <label>Correo<input v-model.trim="email" type="email" required autocomplete="email"></label>
       <label>Contraseña<input v-model="password" type="password" required autocomplete="current-password"></label>
-      <button :class="page === 'delete' ? 'of-danger of-outline' : 'of-primary'" :disabled="s.busy || page === 'delete' && confirmation !== me.handle">{{ page === 'delete' ? 'Eliminar definitivamente' : 'Verificar' }}</button>
-      <button v-if="s.config?.google" type="button" class="of-chip" :disabled="s.busy || page === 'delete' && confirmation !== me.handle" @click="confirmAccess(true)">{{ page === 'delete' ? 'Confirmar eliminación con Google' : 'Confirmar con Google' }}</button>
+      <button :class="page === 'delete' ? 'of-danger of-outline' : 'of-primary'" :disabled="s.busy || page === 'delete' && !canDelete">{{ page === 'delete' ? 'Eliminar definitivamente' : 'Verificar' }}</button>
+      <button v-if="s.config?.google" type="button" class="of-chip" :disabled="s.busy || page === 'delete' && !canDelete" @click="confirmAccess(true)">{{ page === 'delete' ? 'Confirmar eliminación con Google' : 'Confirmar con Google' }}</button>
     </form>
   </div>
 </template>

@@ -156,7 +156,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          OPENFY_SOCIAL_PORT=4188 node scripts/social-local.mjs --test --memory &
+          OPENFY_SOCIAL_TEST_TRACE=1 OPENFY_SOCIAL_PORT=4188 node scripts/social-local.mjs --test --memory &
           social_pid=$!
           trap 'kill "$social_pid" 2>/dev/null || true' EXIT
           curl --silent --show-error --fail --retry 8 --retry-connrefused --retry-delay 1 \
@@ -172,7 +172,7 @@ jobs:
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs
       - name: Extraer captura del estudio
-        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.tag == '' && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
         run: |
           xcrun xcresulttool export attachments --path ios/build/TestResults.xcresult --output-path ios/build/studio-attachments
           mkdir -p ios/build/studio-check
@@ -193,7 +193,7 @@ jobs:
           }
           NODE
       - name: Guardar captura del estudio
-        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.tag == '' && hashFiles('ios/build/studio-check/*.png') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: estudio-ios

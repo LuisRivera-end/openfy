@@ -1,7 +1,8 @@
 import { array, cleanText, record } from '../shared/catalog'
 import { DAY, mediaMode, relationship, type MediaKind, type MediaRef } from '../shared/policy'
-import { base64, decode } from '../shared/vault'
-import { getAccount, save, strictId, token, type Account, type Context, type Identified, type Report, type SharedList } from './model'
+import { decode } from '../shared/vault'
+import { inspectJpeg } from '../shared/jpeg'
+import { digest, getAccount, save, strictId, token, type Account, type Context, type Identified, type Report, type SharedList } from './model'
 import { conflict, quota, requireThat, unavailable } from './storage'
 import { unpublish, playlist } from './playlists'
 
@@ -10,25 +11,8 @@ const KB = 1000
 // Only accept the subset written by the client's canvas encoder. No metadata, URLs, SVG, or scripts.
 export function jpeg(data: string) {
   requireThat(typeof data === 'string' && data.length <= 240_000 && /^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(data), 'media', 'El formato de la imagen no es válido.')
-  const bytes = decode(data)
-  const n = bytes.length
-  requireThat(n >= 64 && bytes[n - 2] === 255 && bytes[n - 1] === 217)
-  let i = 2, width = 0, height = 0
-  while (i + 4 < n && bytes[i] === 255) {
-    const type = bytes[i+1]!, length = bytes[i+2]! * 256 + bytes[i+3]!
-    requireThat(length >= 2 && i + 2 + length <= n)
-    if (type === 218) break
-    requireThat([224,219,196,192,194,221].includes(type), 'metadata', 'Vuelve a guardar la imagen sin metadatos.')
-    if (type === 224) requireThat(length <= 16)
-    if (type === 192 || type === 194) {
-      requireThat(length >= 8)
-      height = bytes[i+5]! * 256 + bytes[i+6]!
-      width = bytes[i+7]! * 256 + bytes[i+8]!
-    }
-    i += 2 + length
-  }
-  requireThat(width > 0 && height > 0 && width <= 1280 && height <= 720 && bytes[i+1] === 218)
-  return { width, height, bytes: n }
+  try { return inspectJpeg(decode(data)) }
+  catch { requireThat(false, 'metadata', 'Vuelve a guardar la imagen sin metadatos.') }
 }
 function ref(m: Media): MediaRef {
   return { id: m.id, width: m.width, height: m.height, bytes: m.bytes, frames: m.frames, fps: m.fps }
@@ -124,8 +108,7 @@ export async function report(ctx: Context) {
   if (!relationship(owner, me?.id).available) throw unavailable()
   const reason = cleanText(body.reason, 400)
   requireThat(reason.length >= 3)
-  const id = token()
-  const r: Report = { id, owner: owner.id, reporter: me?.id, created: now, kind: 'profile', target: owner.id,
+  const r: Report = { id: '', owner: owner.id, reporter: me?.id, created: now, kind: 'profile', target: owner.id,
     version: String(owner.version), text: '@' + owner.handle + ' · ' + owner.name + ' · ' + owner.bio, reason,
     status: 'open', priority: /menor|amenaz|violencia|acoso|abuso/i.test(reason) ? 2 : 1 }
   if (body.kind === 'playlist') {
@@ -137,23 +120,33 @@ export async function report(ctx: Context) {
     if (!m || m.id !== body.id || body.kind === 'banner' && !relationship(owner, me?.id).approved) throw unavailable()
     r.kind = body.kind
     r.version = m.id
-    const media = await tx.get<Media>('media:' + m.id)
-    if (media) tx.put('evidence:' + id, media, { owner: owner.id, expires: now + DAY * 7 })
   }
-  tx.put(reportKey(id), r, { owner: owner.id, expires: now + DAY * 30 })
+  // Repeated submissions do not create a second ticket or extend retention.
+  r.id = (await digest(JSON.stringify(['report-v1', r.owner, r.reporter, r.kind, r.target, r.version, r.reason]))).slice(0, 32)
+  const prior = await tx.get<Report>(reportKey(r.id))
+  if (prior && prior.created + DAY * 30 > now) return { ok: true }
+  if (r.kind === 'avatar' || r.kind === 'banner') {
+    const key = 'evidence:' + r.version
+    if (!await tx.get<Media>(key)) {
+      const media = await tx.get<Media>('media:' + r.version)
+      if (media) tx.put(key, { ...media, captured: now }, { owner: owner.id, expires: now + DAY * 7 })
+    }
+  }
+  tx.put(reportKey(r.id), r, { owner: owner.id, expires: now + DAY * 30 })
   return { ok: true }
 }
 export async function moderation(ctx: Identified) {
   if (!ctx.admin) throw unavailable()
   const { tx, body, action } = ctx
   if (action === 'moderation') {
-    const rows = await tx.db.query<{data: string}>("SELECT data FROM social_docs WHERE id LIKE 'report:%' AND json_extract(data,'$.status')='open' ORDER BY json_extract(data,'$.priority') DESC, json_extract(data,'$.created') LIMIT 100")
+    const rows = await tx.db.query<{data: string}>("SELECT data FROM social_docs WHERE id >= 'report:' AND id < 'report;' AND (expires=0 OR expires>?) AND json_extract(data,'$.status')='open' ORDER BY json_extract(data,'$.priority') DESC, json_extract(data,'$.created') LIMIT 100", ctx.now)
     return rows.map(row => { const { reporter, ...safe } = JSON.parse(row.data) as Report; return safe })
   }
   const r = await tx.get<Report>(reportKey(strictId(body.id)))
-  if (!r || r.status !== 'open') throw unavailable()
+  if (!r || r.status !== 'open' || (!r.automatic && r.created + DAY * 30 <= ctx.now)) throw unavailable()
   if (action === 'moderation/evidence') {
-    const m = await tx.get<Media>('evidence:' + r.id) ?? await tx.get<Media>('media:' + r.version)
+    const evidence = await tx.get<Media & { captured: number }>('evidence:' + r.version)
+    const m = evidence && evidence.captured + DAY * 7 > ctx.now ? evidence : await tx.get<Media>('media:' + r.version)
     if (!m || m.owner !== r.owner || m.kind !== r.kind) throw unavailable()
     return { parts: m.parts, fps: m.fps }
   }
@@ -191,7 +184,9 @@ export async function moderation(ctx: Identified) {
     } else throw conflict()
   }
   save(tx, a)
-  tx.remove('evidence:' + r.id)
+  if (!r.automatic && (r.kind === 'banner' || r.kind === 'avatar')) {
+    tx.sql("DELETE FROM social_docs WHERE id=? AND NOT EXISTS(SELECT 1 FROM social_docs WHERE id >= 'report:' AND id < 'report;' AND json_extract(data,'$.version')=? AND json_extract(data,'$.status')='open')", 'evidence:' + r.version, r.version)
+  }
   tx.put(reportKey(r.id), { ...r, status: choice, decision }, { owner: a.id, expires: ctx.now + DAY * 30 })
   return { ok: true }
 }

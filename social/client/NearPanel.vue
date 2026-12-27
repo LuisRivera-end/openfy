@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, Copy, QrCode, ScanLine, Radio, UserRound, X, Share2 } from '@lucide/vue'
+import { ArrowLeft, QrCode, ScanLine, Radio, X, Share2 } from '@lucide/vue'
 import QRCode from 'qrcode'
 import type { SocialController } from './controller'
 import type { VisibleProfile } from '../shared/policy'
-import { formatInvite, parseInvite, errorMessage } from './host'
+import { formatInvite, parseInvite, errorMessage, shareOrCopy } from './host'
+import { SocialError } from './transport'
 import { getInvite, offlineHandle, pendingFor, rememberInvite, resolveInvite, updateInvites, type SavedEncounter } from './near'
 import Portrait from './Portrait.vue'
 const props = defineProps<{ client: SocialController }>()
@@ -14,36 +15,40 @@ const image = ref(''), code = ref(''), text = ref('')
 const listening = ref(false)
 const people = ref<VisibleProfile[]>([])
 const pending = ref<SavedEncounter[]>([])
+const unresolved = ref<SavedEncounter>()
 const unknown = ref<string[]>([])
 const offline = ref(false)
 const permission = ref('')
 let current = '', own = '', serial = 0
+let mounted = false
 let timer: ReturnType<typeof setTimeout> | undefined
 const shown = computed(() => c.host.near && (s.me?.discover ?? s.offlineDiscovery))
 async function start() {
-  if (!shown.value || !s.foreground) return
+  if (!mounted || !shown.value || !s.foreground) return
   const id = ++serial
+  permission.value = ''
   try {
     let next: string
+    let local = false
     const handle = await offlineHandle()
     try {
       next = (await c.request<{ id: string }>('near/start', { secret: handle.secret })).id
-      offline.value = false
     } catch (e) {
-      if (navigator.onLine && s.online && !(e && typeof e === 'object' && 'code' in e && e.code === 'offline')) throw e
+      if (!(e instanceof SocialError && e.code === 'offline')) throw e
       next = handle.id
-      offline.value = true
+      local = true
     }
-    if (serial !== id || !s.foreground) {
-      if (!offline.value) void c.request('near/stop', { id: next }).catch(() => undefined)
+    if (serial !== id || !mounted || !s.foreground || !shown.value) {
+      if (!local) void c.request('near/stop', { id: next }).catch(() => undefined)
       return
     }
+    offline.value = local
     own = handle.secret
     current = next
     listening.value = true
     c.host.near?.(next)
     timer = setTimeout(() => { stop(); void start() }, 75000)
-  } catch (e) { permission.value = errorMessage(e) }
+  } catch (e) { if (serial === id) permission.value = errorMessage(e) }
 }
 function stop() {
   serial++
@@ -57,20 +62,24 @@ function stop() {
   people.value = []
   unknown.value = []
 }
-watch(() => s.foreground, visible => { if (visible) void start(); else stop() })
+watch(() => !!shown.value && s.foreground, visible => { if (visible) void start(); else stop() })
+function anonymous(id: string) {
+  if (!unknown.value.includes(id) && !pending.value.some(row => row.id === id))
+    unknown.value = [...unknown.value.slice(-9), id]
+}
 watch(() => s.near, async id => {
   if (!listening.value || !id) return
   if (!/^[0-9a-f]{32}$/.test(id)) { permission.value = id; return }
   if (id === current) return
-  if (offline.value) {
-    if (!unknown.value.includes(id)) unknown.value = [...unknown.value.slice(-9), id]
-    return
-  }
+  if (offline.value) return anonymous(id)
   const before = serial
   try {
     const profile = await c.request<VisibleProfile>('near/resolve', { id, self: current })
     if (before === serial && listening.value && !people.value.find(p => p.id === profile.id)) people.value.push(profile)
-  } catch { /* Discard expired discoveries, blocked accounts and late messages. */ }
+  } catch (e) {
+    // A peer may be offline. Never distinguish an expired or blocked peer from an unknown ID.
+    if (before === serial && listening.value && e instanceof SocialError && (e.code === 'offline' || e.status === 404)) anonymous(id)
+  }
 })
 async function invite() {
   await c.run(async () => {
@@ -79,9 +88,13 @@ async function invite() {
   })
 }
 async function remember(id: string, type: SavedEncounter['type']) {
-  pending.value = await rememberInvite(c, { id, type, created: Date.now(), own: type === 'proximity' ? own : undefined })
+  if (type === 'proximity' && (!own || !listening.value || !unknown.value.includes(id))) return
+  const row = { id, type, created: Date.now(), own: type === 'proximity' ? own : undefined }
+  pending.value = await rememberInvite(c, row)
+  unresolved.value = undefined
   unknown.value = unknown.value.filter(value => value !== id)
   s.notice = 'Encuentro guardado. Comprobaremos el acceso al recuperar la conexión.'
+  if (type === 'proximity' && s.online) await updateInvites(c).catch(() => undefined)
 }
 async function redeem(item: SavedEncounter) {
   try {
@@ -89,7 +102,9 @@ async function redeem(item: SavedEncounter) {
     await rememberInvite(c, item, true)
     emit('open', p.id)
   } catch (e) {
-    if (!navigator.onLine || (e && typeof e === 'object' && 'code' in e && e.code === 'offline')) {
+    if (e instanceof SocialError && e.status === 404 && item.type === 'invitation' && !pending.value.some(p => p.id === item.id)) {
+      unresolved.value = item
+    } else if (!navigator.onLine || e instanceof SocialError && e.code === 'offline') {
       pending.value = await rememberInvite(c, item)
       s.notice = 'Encuentro guardado. Se comprobará el acceso al recuperar la conexión.'
     }
@@ -97,14 +112,16 @@ async function redeem(item: SavedEncounter) {
   }
 }
 function visit() {
+  unresolved.value = undefined
   const id = parseInvite(text.value)
   if (!id) { s.error = 'Usa una invitación social de Openfy. Los códigos para sincronizar la biblioteca se abren en Ajustes.'; return }
   void c.run(() => redeem({ id, type: 'invitation', created: Date.now() }))
 }
 watch(() => s.scan, raw => { if (raw) { text.value = raw; s.scan = ''; visit() } })
 async function share() {
-  if (navigator.share) await navigator.share({ text: code.value })
-  else { await navigator.clipboard.writeText(code.value); s.notice = 'Invitación copiada.' }
+  const done = await shareOrCopy(code.value)
+  if (done === 'copied') s.notice = 'Invitación copiada.'
+  if (done === 'manual') s.notice = 'Selecciona y copia el código que aparece debajo del QR.'
 }
 async function reconnect() {
   await c.pulse(true)
@@ -112,11 +129,14 @@ async function reconnect() {
   if (offline.value) { stop(); void start() }
 }
 onMounted(async () => {
+  mounted = true
   window.addEventListener('online', reconnect)
-  pending.value = await pendingFor(c)
-  await start()
+  try {
+    pending.value = await pendingFor(c)
+    if (mounted && !listening.value) await start()
+  } catch (e) { if (mounted) s.error = errorMessage(e) }
 })
-onBeforeUnmount(() => { stop(); window.removeEventListener('online', reconnect) })
+onBeforeUnmount(() => { mounted = false; stop(); window.removeEventListener('online', reconnect) })
 </script>
 <template>
   <div class="of-form">
@@ -128,6 +148,7 @@ onBeforeUnmount(() => { stop(); window.removeEventListener('online', reconnect) 
       <button v-for="p in people" :key="p.id" class="of-row" @click="emit('open', p.id)">
         <Portrait :client="c" :name="p.name" :media="p.avatar" :owner="p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>@{{ p.handle }}</small></span>
       </button>
+      <p v-if="unknown.length && !offline" class="of-hint">Hay teléfonos sin identificar. Si alguno está sin conexión, ambos pueden guardar el encuentro durante 24 horas.</p>
       <button v-for="(id, i) in unknown" :key="id" class="of-line" @click="c.run(() => remember(id, 'proximity'))">Teléfono cercano {{ i + 1 }} <span>Guardar encuentro</span></button>
     </template>
     <p v-else class="of-hint">{{ c.host.near ? 'Activa la detección en Privacidad para encontrar teléfonos cercanos.' : 'Comparte una invitación o pega la que te enviaron. En teléfonos compatibles también puedes detectar a personas cercanas.' }}</p>
@@ -145,6 +166,13 @@ onBeforeUnmount(() => { stop(); window.removeEventListener('online', reconnect) 
       <label>Invitación<input v-model.trim="text" required placeholder="Pega aquí el código de Openfy"></label>
       <button class="of-outline" :disabled="s.busy">Abrir invitación</button>
     </form>
+    <div v-if="unresolved" class="of-note of-stack">
+      <p>La invitación no está disponible. Si se creó sin conexión, puedes guardarla durante 24 horas para comprobarla más tarde.</p>
+      <div class="of-actions">
+        <button class="of-chip" @click="c.run(() => remember(unresolved!.id, 'invitation'))">Guardar invitación</button>
+        <button class="of-link" @click="unresolved = undefined">Descartar</button>
+      </div>
+    </div>
     <template v-if="pending.length">
       <h3>Encuentros pendientes</h3>
       <div v-for="p in pending" :key="p.id" class="of-line">

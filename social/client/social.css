@@ -161,7 +161,12 @@
   .of-social .of-row {gap:10px}
   .of-social .of-feed-head {margin-top:20px}
   .of-social label.of-line {flex-wrap:wrap}
-  .of-social .of-line select {max-width:100%;flex:1 1 155px}
+  .of-social .of-line select {max-width:100%;flex:1 1 205px}
+}
+@media(max-width:520px){
+  .of-social .of-welcome h2 {font-size:34px;max-width:100%}
+  .of-social .of-line select {width:100%;flex-basis:100%}
+  .of-social .of-id .of-grow {min-width:0}
 }
 @media(max-width:370px){.of-social .of-head .of-title{font-size:22px}.of-social .of-head .of-actions{gap:3px}.of-social .of-head .of-icon{width:33px}.of-social .of-chip{padding:9px 12px;font-size:13px}}
 /* The Android 10 system WebView predates flex gaps, clamp() and selector lists in :is(). */

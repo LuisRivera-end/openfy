@@ -18,6 +18,14 @@ export interface Host {
 }
 export const parseInvite = (text: string) => /^openfy-social:v1:([a-f0-9]{32})$/.exec(text.trim())?.[1]
 export const formatInvite = (id: string) => 'openfy-social:v1:' + id
+export async function shareOrCopy(text: string, title = 'Openfy'): Promise<'shared'|'copied'|'manual'> {
+  if (navigator.share) {
+    try { await navigator.share({ title, text }); return 'shared' }
+    catch (e) { if (e instanceof DOMException && e.name === 'AbortError') return 'shared' }
+  }
+  try { await navigator.clipboard.writeText(text); return 'copied' }
+  catch { return 'manual' }
+}
 export const errorMessage = (err: unknown) => err instanceof Error ? err.message : 'No se pudo completar la acción.'
 export function saveFile(c: Catalog) {
   const blob = new Blob([JSON.stringify({ version: 1, library: c })], { type: 'application/json' })

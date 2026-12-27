@@ -7,7 +7,7 @@ import { BrowserRun } from './browser-run'
 import { updateInvites } from './near'
 import { errorMessage, type Host, type Playback } from './host'
 import { erase, purge, readSecure, writeSecure } from './storage'
-import { serviceOrigin, SocialError, Transport, type Configuration, type Login } from './transport'
+import { accountScope, serviceOrigin, SocialError, Transport, type Configuration, type Login } from './transport'
 
 export type Status = { version: number, libraryRev: number, epoch: number, privateUntil: number, enabled: boolean,
   mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number,
@@ -23,6 +23,7 @@ export class SocialController {
     config: undefined as Configuration | undefined, origin: '', now: Date.now(), home: false, generation: 0,
     scan: '', near: '', online: true, deviceEnabled: false, foreground: true, authorized: false,
     offlineDiscovery: false, returning: false, activityPaused: false, conflicts: [] as ListConflict[],
+    cachedLibrary: false, otherLibrary: false,
   })
   transport = new Transport('')
   backup: Backup
@@ -47,6 +48,7 @@ export class SocialController {
   private lastBeat = 0
   private lastFriends = 0
   private lastStatus = 0
+  private nextBackup = 0
   private heartbeatMs = HEARTBEAT_MS
   private friendsMs = FRIENDS_MS
   private budgetReset = 0
@@ -129,6 +131,12 @@ export class SocialController {
         this.lastBoot = saved.boot
         this.boot = await this.launch(saved.boot)
         this.publishStatus()
+        const cache = await this.backup.saved(saved.login.owner).catch(() => undefined)
+        if (cache && this.transport.auth === saved.login) {
+          this.state.cloud = cache
+          this.state.cachedLibrary = true
+        }
+        if (!navigator.onLine) { this.state.online = false; return }
         await this.start()
       } else this.state.config = await this.request<Configuration>('config')
     } catch (e) { await this.handle(e) }
@@ -178,6 +186,8 @@ export class SocialController {
     const s = this.state
     if (!this.transport.auth) return
     const me = await this.request<SelfProfile>('me')
+    if (me.id !== this.transport.auth?.owner || me.device !== this.transport.auth.device)
+      throw new SocialError('session', 'La cuenta no coincide con este dispositivo.', 401)
     if (s.me && (me.version < s.me.version || me.epoch < this.epoch)) return
     s.me = me
     s.authorized = true
@@ -198,7 +208,9 @@ export class SocialController {
   }
   private async assignedCatalog(id: string) {
     const owner = await readSecure<string>('library-owner')
-    if (owner && owner !== id) return emptyCatalog()
+    const other = !!owner && owner !== accountScope(this.transport.origin, id)
+    if (this.state.me?.id === id) this.state.otherLibrary = other
+    if (other) return emptyCatalog()
     return catalog(await this.host.export())
   }
   async group(group: 'incoming'|'followers'|'following'|'friends') {
@@ -220,6 +232,7 @@ export class SocialController {
   async synchronize(options: Parameters<Backup['run']>[1] = {}) {
     const s = this.state
     if (!s.me) return
+    if (!Object.keys(options).length && Date.now() < this.nextBackup) return
     try {
       const user = s.me
       const before = user.libraryRev
@@ -227,15 +240,18 @@ export class SocialController {
       if (s.me?.id !== user.id) return
       s.cloud = this.backup.cloud
       s.locked = this.backup.locked
+      s.cachedLibrary = !s.locked
       s.conflicts = this.backup.conflicts
       s.sync = ''
-      if (before !== user.libraryRev) await this.refresh()
+      this.nextBackup = 0
+      if (before !== user.libraryRev || options.combine) await this.refresh()
     } catch (e) {
       s.locked = this.backup.locked
       s.conflicts = this.backup.conflicts
-      if (s.locked) s.cloud = emptyCatalog()
+      if (s.locked) { s.cloud = emptyCatalog(); s.cachedLibrary = false }
       s.sync = errorMessage(e)
-      if (options.code || options.mode || options.edit || options.resolve) throw e
+      if (e instanceof SocialError && (e.status === 429 || e.status === 413)) this.nextBackup = Date.now() + 30 * 60_000
+      if (options.code || options.mode || options.edit || options.resolve || options.combine) throw e
     }
   }
   libraryChanged(edited?: string) {
@@ -385,6 +401,7 @@ export class SocialController {
     this.lastBoot = ''
     this.boot = ''
     this.edits.clear()
+    this.nextBackup = 0
     this.clockOffset = this.lastStatus = this.lastBeat = this.lastPoll = this.lastFriends = this.pausedUntil = this.budgetReset = 0
     this.manual = false
     clearTimeout(this.playTimer)
@@ -394,7 +411,8 @@ export class SocialController {
     this.expires = 0
     Object.assign(this.state, { me: undefined, friends: [], locked: false, pending: false, privateUntil: 0,
       local: emptyCatalog(), cloud: emptyCatalog(), home: false, authorized: false, error: '', notice: '', sync: '',
-      offlineDiscovery: false, returning: false, scan: '', near: '', activityPaused: false, conflicts: [] })
+      offlineDiscovery: false, returning: false, scan: '', near: '', activityPaused: false, conflicts: [],
+      cachedLibrary: false, otherLibrary: false })
     this.state.generation++
     this.publishStatus()
     if (!removeSaved || !device) return
@@ -402,7 +420,10 @@ export class SocialController {
     if (saved && saved.login.device !== device) return
     await erase(sessionKey)
     this.tabs?.notify()
-    if (owner) await Promise.all([erase('account:' + owner), erase('unlock:' + owner), erase('pending:' + owner), purge('media:')])
+    if (owner) {
+      const scope = accountScope(this.transport.origin, owner)
+      await Promise.all([erase('account:' + scope), erase('unlock:' + scope), erase('pending:' + scope), purge('media:')])
+    }
   }
   async logout() {
     try { await this.request('logout') }

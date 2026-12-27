@@ -4,13 +4,13 @@ import type { Protection, Publication, SelfProfile } from '../shared/policy'
 import { checksum, playlistId, randomId, seal, unlock, type LibraryCopy, type Revision } from '../shared/vault'
 import type { Host } from './host'
 import { erase, readSecure, writeSecure } from './storage'
-import type { Transport } from './transport'
+import { accountScope, type Transport } from './transport'
 
 type Pending = Record<string, { id: string, version: number, target: string }>
-interface Index { rev: number, last: Catalog, cloud: Catalog, pending: Pending }
+interface Index { rev: number, mode: Protection, last: Catalog, cloud: Catalog, pending: Pending }
 interface Changes {
   code?: string, mode?: Protection, force?: boolean, edited?: string[], resolve?: Record<string, ConflictChoice>,
-  source?: CatalogList, edit?: (c: Catalog) => Catalog
+  source?: CatalogList, edit?: (c: Catalog) => Catalog, combine?: boolean
 }
 const find = (c: Catalog, id: string) => c.playlists.find(p => p.id === id)
 const fingerprint = (p?: CatalogList) => p ? checksum(listSnapshot(p)) : ''
@@ -24,6 +24,12 @@ export class Backup {
   private queue: Promise<unknown> = Promise.resolve()
   private generation = 0
   constructor(private transport: Transport, private host: Host) {}
+  async saved(owner: string) {
+    const scope = accountScope(this.transport.origin, owner)
+    const cached = await readSecure<Index>('account:' + scope)
+    if (!cached || cached.mode === 'advanced' && !await readSecure('unlock:' + scope)) return
+    return catalog(cached.cloud)
+  }
   reset() {
     this.generation++
     this.code = ''
@@ -59,28 +65,28 @@ export class Backup {
     const generation = this.generation
     const task = this.queue.then(async () => {
       if (generation !== this.generation || this.transport.auth?.owner !== me.id) return
-      const key = 'account:' + me.id
+      const scope = accountScope(this.transport.origin, me.id)
+      const key = 'account:' + scope
       const stored = await readSecure<Index>(key)
       const assignment = await readSecure<string>('library-owner')
-      const incoming = await this.host.export()
-      const first = !assignment
-      const local = first || assignment === me.id ? catalog(incoming) : emptyCatalog()
+      const first = !assignment || !!options.combine && assignment !== scope
+      const local = first || assignment === scope ? catalog(await this.host.export()) : emptyCatalog()
       if (generation !== this.generation) return
       const pending = stored?.pending ?? {}
       // Record the exact intended revision before going online. Restores, backups and
       // LAN sync have no edit event and can never generate a publishing instruction.
-      if (stored && assignment === me.id && options.edited?.length) {
+      if (stored && assignment === scope && options.edited?.length) {
         for (const source of options.edited) await this.enqueue(me, pending, source, stored.last, local)
         if (generation !== this.generation) return
         await writeSecure(key, { ...stored, pending })
       }
-      if (!options.force && !options.edit && !options.mode && !options.resolve && !Object.keys(pending).length &&
+      if (!first && !options.force && !options.edit && !options.mode && !options.resolve && !Object.keys(pending).length &&
         stored && stored.rev === me.libraryRev &&
         this.rev === me.libraryRev && same(stored.last, local)) return
       const live = await this.transport.send<Revision>('library/read')
       if (generation !== this.generation) return
       if (stored && live.rev < stored.rev) throw new Error('La versión remota es anterior. La copia local sigue protegida.')
-      if (!this.code && live.mode === 'advanced') this.code = await readSecure<string>('unlock:' + me.id) || ''
+      if (!this.code && live.mode === 'advanced') this.code = await readSecure<string>('unlock:' + scope) || ''
       if (options.code && !options.mode) this.code = options.code
       if (live.mode === 'advanced') this.locked = true
       const opened = await this.open(live, me.id)
@@ -119,10 +125,11 @@ export class Backup {
       this.rev = rev
       me.mode = target
       me.libraryRev = rev
-      if (newCode) await writeSecure('unlock:' + me.id, newCode)
-      else await erase('unlock:' + me.id)
-      if (first) await writeSecure('library-owner', me.id)
-      const index: Index = { rev, last: local, cloud: merged, pending }
+      if (newCode) await writeSecure('unlock:' + scope, newCode)
+      else await erase('unlock:' + scope)
+      if (generation !== this.generation) return
+      if (first) await writeSecure('library-owner', scope)
+      const index: Index = { rev, mode: target, last: local, cloud: merged, pending }
       await writeSecure(key, index)
       await this.updatePublications(me, index, key, generation)
     })

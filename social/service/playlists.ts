@@ -1,11 +1,11 @@
 import { array, isUuid, listSnapshot, portableSong, trackKey, unique } from '../shared/catalog'
 import { canCopy, permits, type Publication, type PublicationSummary } from '../shared/policy'
-import { checkName, digest, getAccount, listPolicy, save, strictId, token, type Account, type Context, type Identified, type SharedList } from './model'
+import { checkName, digest, getAccount, listPolicy, save, strictId, token, type Account, type Context, type Identified, type ListMetadata, type SharedList } from './model'
 import { conflict, requireThat, unavailable } from './storage'
 
-export function summary(p: SharedList, owner: Account, viewer?: Account): PublicationSummary {
-  return { id: p.id, name: p.name, owner: owner.id, version: p.version, count: p.songs.length,
-    ...(viewer?.id === owner.id && { source: p.source, fingerprint: p.fingerprint }),
+export function summary(p: SharedList | ListMetadata, owner: Account, viewer?: Account): PublicationSummary {
+  return { id: p.id, name: p.name, owner: owner.id, version: p.version, count: 'count' in p ? p.count : p.songs.length,
+    ...(viewer?.id === owner.id && { source: p.source, fingerprint: p.fingerprint, rule: p.rule }),
     following: viewer?.subscriptions.includes(p.id) ?? false, canCopy: canCopy(owner, viewer?.id, p.rule),
     canFollow: !!viewer && viewer.id !== p.owner && p.rule.follow }
 }
@@ -51,7 +51,21 @@ export function unpublish(ctx: Context, a: Account, p: SharedList) {
   ctx.tx.remove('list:' + p.id)
   ctx.tx.remove('published:' + a.id + ':' + p.source)
   a.publications = a.publications.filter(x => x !== p.id)
+  forgetSubscriptions(ctx, [p.id])
   save(ctx.tx, a)
+}
+// A playlist can have subscribers who do not follow its owner. Remove dangling
+// references atomically, including subscriptions confirmed just before this batch.
+export function forgetSubscriptions(ctx: Context, ids: string[]) {
+  if (!ids.length) return
+  const encoded = JSON.stringify(ids)
+  ctx.tx.sql(`
+    UPDATE social_docs AS d SET rev = rev + 1, data = json_set(data,
+      '$.version', json_extract(data,'$.version') + 1,
+      '$.subscriptions', json((SELECT json_group_array(s.value) FROM json_each(d.data, '$.subscriptions') s
+                              WHERE s.value NOT IN (SELECT value FROM json_each(?)))))
+    WHERE d.id >= 'user:' AND d.id < 'user;' AND EXISTS(
+      SELECT 1 FROM json_each(d.data,'$.subscriptions') s WHERE s.value IN (SELECT value FROM json_each(?)))`, encoded, encoded)
 }
 export async function playlist(ctx: Context): Promise<Publication> {
   const { tx, account: viewer, body, action } = ctx
@@ -80,7 +94,7 @@ export async function subscribe(ctx: Identified) {
   return { ok: true }
 }
 export async function subscriptions(ctx: Identified) {
-  const rows = await ctx.tx.many<SharedList>(ctx.account.subscriptions.map(id => 'list:' + id))
+  const rows = await ctx.tx.listMetadata(ctx.account.subscriptions)
   const authors = await ctx.tx.many<Account>(unique(rows.map(p => 'user:' + p.owner)))
   const people = new Map(authors.map(a => [a.id, a]))
   const allowed: PublicationSummary[] = []
