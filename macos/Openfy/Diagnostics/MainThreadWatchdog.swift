@@ -8,6 +8,8 @@ struct HangRecord: Codable, Equatable, Sendable {
     let level: String
     /// Processor time the main thread used meanwhile. Far below `ms`, it was waiting or not being scheduled.
     var cpu: Int?
+    /// Run loop mode of the main thread after a second without an answer. Pings only run in the common ones.
+    var mode: String?
 }
 
 /// Pure bookkeeping of one outstanding ping. No clock and no threads, so it is tested directly.
@@ -76,6 +78,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var lastScreen = "launch"
     private var lastCpuNs: UInt64 = 0
+    private var mode: String?
     /// Discards the answer of a ping that was posted before a stop.
     private var generation = 0
 
@@ -110,10 +113,14 @@ final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     private func tick() {
-        switch detector.tick(nowNs: DispatchTime.now().uptimeNanoseconds) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        if let sent = detector.sentNs, now > sent, now - sent > 1_000_000_000, mode == nil {
+            mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain()).map { $0.rawValue as String } ?? "none"
+        }
+        switch detector.tick(nowNs: now) {
         case .ping: ping(generation)
         case .waiting: break
-        case .stuck(let ms): sink(HangRecord(at: Self.epochMs, ms: ms, screen: lastScreen, level: "stuck"))
+        case .stuck(let ms): sink(HangRecord(at: Self.epochMs, ms: ms, screen: lastScreen, level: "stuck", mode: mode))
         }
     }
 
@@ -129,12 +136,15 @@ final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     private func answered(_ current: Int, at now: UInt64, cpuNs: UInt64, screen: String) {
-        defer { lastCpuNs = cpuNs }
+        defer {
+            lastCpuNs = cpuNs
+            mode = nil
+        }
         guard current == generation else { return }
         // The screen seen by the previous ping is the one that was showing when the block began.
         if let hang = detector.answer(nowNs: now) {
             sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level,
-                            cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0))
+                            cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0, mode: mode))
         }
         lastScreen = screen
     }
