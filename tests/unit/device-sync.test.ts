@@ -678,6 +678,7 @@ describe('Android private synchronization', () => {
       })
 
       const body = chunks.join('')
+      expect(body.startsWith(': ping\n\n')).toBe(true)
       const matches = body.match(/event: syncAvailable\ndata: \{"type":"syncAvailable","revision":\d+\}\n\n/g)
       expect(matches).toHaveLength(1)
     } finally {

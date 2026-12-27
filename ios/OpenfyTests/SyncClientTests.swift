@@ -480,6 +480,12 @@ final class SyncClientTests: XCTestCase {
         XCTAssertEqual(link.name, "PC-OFICINA")
     }
 
+    /// Streamed requests get the server trust at task level: without this method the pin is never checked.
+    func testPinIsAlsoCheckedForStreamedRequests() {
+        let selector = #selector(URLSessionTaskDelegate.urlSession(_:task:didReceive:completionHandler:))
+        XCTAssertTrue(PinnedSessionDelegate(expectedPin: validPin).responds(to: selector))
+    }
+
     func testPinnedSessionDelegatePinnedAndTofuBehavior() {
         // Pinned mode
         let pinned = PinnedSessionDelegate(expectedPin: validPin)
