@@ -109,12 +109,13 @@ final class StressDriver {
         // Windows are released a moment after closing.
         try await pause(3_000)
         var alive: [String: Int] = [:]
-        for entry in closedWindows where entry.window != nil && entry.window?.isVisible == false {
+        for entry in closedWindows where entry.window != nil {
             alive[entry.kind, default: 0] += 1
         }
         write(Done(group: group, iterations: iterations, audioErrors: audioErrors, aliveWindows: alive,
                    notes: notes), to: "done.json")
-        NSApplication.shared.terminate(nil)
+        // Quitting waits for a main actor task. From inside another one that task could never run.
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApplication.shared.terminate(nil) } }
     }
 
     // MARK: - Groups
@@ -200,7 +201,7 @@ final class StressDriver {
         mac.windows?.closeBigPicture()
         remember(windows, kind: "bigPicture")
         // Leaving full screen is animated.
-        try await pause(1_500)
+        try await pause(2_500)
     }
 
     static func setSpatialScenes(_ spatial: Bool) {

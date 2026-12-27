@@ -58,6 +58,8 @@ enum MemorySampler {
         }
         guard found > 0 else { return [] }
         let own = getpid()
+        // Launched from a shell, macOS holds that shell responsible for the app and for its WebKit processes.
+        let owners = [own, responsiblePid(own)]
         var path = [CChar](repeating: 0, count: 4_096)
         return pids.prefix(Int(found)).filter { pid in
             guard pid > 0, pid != own,
@@ -65,7 +67,7 @@ enum MemorySampler {
             else { return false }
             let name = String(cString: path)
             return (name.contains("com.apple.WebKit.WebContent") || name.contains("com.apple.WebKit.GPU"))
-                && responsiblePid(pid) == own
+                && owners.contains(responsiblePid(pid))
         }
     }
 }

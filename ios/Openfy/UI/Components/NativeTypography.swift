@@ -1,22 +1,47 @@
 import SwiftUI
 #if os(macOS)
+import AppKit
+
 struct NavigationTitleFont: View {
     var body: some View { EmptyView() }
 }
 
-struct FontAwareSegments<Value: Hashable>: View {
+/// A segmented Picker leaks its selection storage every time its window closes and ignores the chosen font.
+struct FontAwareSegments<Value: Hashable>: NSViewRepresentable {
     @Binding var selection: Value
     let values: [Value]
     let title: (Value) -> String
 
-    var body: some View {
-        Picker("", selection: $selection) {
-            ForEach(values, id: \.self) { value in
-                Text(LocalizedStringKey(title(value))).tag(value)
-            }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: values.map(title), trackingMode: .selectOne,
+                                         target: context.coordinator, action: #selector(Coordinator.changed(_:)))
+        control.segmentDistribution = .fillEqually
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        for (index, value) in values.enumerated() {
+            let label = String(localized: String.LocalizationValue(title(value)), locale: context.environment.locale)
+            if control.label(forSegment: index) != label { control.setLabel(label, forSegment: index) }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        let font = AppearancePreferences.uiFont(context.environment.openfyFontChoice, size: 13, weight: .regular)
+        if control.font != font { control.font = font }
+        control.isEnabled = context.environment.isEnabled
+        control.selectedSegment = values.firstIndex(of: selection) ?? -1
+    }
+
+    final class Coordinator: NSObject {
+        var parent: FontAwareSegments
+        init(_ parent: FontAwareSegments) { self.parent = parent }
+
+        @MainActor @objc func changed(_ sender: NSSegmentedControl) {
+            let index = sender.selectedSegment
+            if parent.values.indices.contains(index) { parent.selection = parent.values[index] }
+        }
     }
 }
 #else

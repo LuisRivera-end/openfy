@@ -169,7 +169,10 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
 
     private func settle(full: Bool) {
         let action = transition.settled(full: full)
-        if closing { finishClose(); return }
+        if closing {
+            if full, show { leaveBeforeClosing() } else { finishClose() }
+            return
+        }
         perform(action)
         moveIfNeeded()
     }
@@ -198,15 +201,29 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     func close() {
         guard isOpen else { return }
         releaseContent()
-        if transition.phase == .entering || transition.phase == .exiting {
-            // A display disconnection can interrupt a transition without a completion.
-            deadline = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled else { return }
-                self?.finishClose()
-            }
-        } else {
-            finishClose()
+        switch transition.phase {
+        case .windowed: finishClose()
+        case .full where show: leaveBeforeClosing()
+        case .full: finishClose()
+        case .entering, .exiting: finishLater()
+        }
+    }
+
+    /// AppKit keeps a window that is closed while it still owns a full screen Space.
+    private func leaveBeforeClosing() {
+        transition.phase = .exiting
+        window?.alphaValue = 0
+        window?.toggleFullScreen(nil)
+        finishLater()
+    }
+
+    /// A display disconnection can interrupt a transition without a completion.
+    private func finishLater() {
+        deadline?.cancel()
+        deadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.finishClose()
         }
     }
 

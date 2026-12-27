@@ -111,7 +111,8 @@ final class MacDiagnostics {
     private func startMemorySampling() {
         guard let sink else { return }
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "app.openfy.memory", qos: .utility))
-        timer.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(100))
+        timer.schedule(deadline: .now(), repeating: .seconds(5), leeway: .milliseconds(500))
+        // Listing every process costs processor time that the check at rest would charge to the app.
         timer.setEventHandler { sink.append(MemorySampler.sample(), to: "memory.jsonl") }
         memoryTimer = timer
         timer.resume()

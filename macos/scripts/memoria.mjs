@@ -57,6 +57,8 @@ for (const name of ['mid', 'end']) {
   }
   const leaked = new Set()
   for (const match of report.matchAll(/<(?:\w+\.)*?([A-Z]\w*)(?=[ >])/g)) if (ours.has(match[1])) leaked.add(match[1])
+  // Openfy types also leak inside generic system storage.
+  for (const match of report.matchAll(/ROOT (?:LEAK|CYCLE): <[^\n]*?\bOpenfy\.((?:\w+\.)*\w+)/g)) leaked.add(match[1])
   lines.push(`- leaks ${name}: ${total[1]} fugas en total (${total[2]} bytes), ${leaked.size} clases de Openfy`)
   if (leaked.size) failures.push(`leaks (${name}) muestra objetos de Openfy: ${[...leaked].sort().join(', ')}.`)
 }
@@ -73,6 +75,8 @@ function instances(name) {
   }
   return counts
 }
+// One tiny marker for each song shown: the library is its limit.
+const perSong = new Set(['SongMarker'])
 const warmHeap = instances('warm')
 const endHeap = instances('end')
 const grown = []
@@ -80,7 +84,7 @@ if (warmHeap && endHeap) {
   for (const [type, count] of endHeap) {
     const growth = count - (warmHeap.get(type) ?? 0)
     if (growth > 0) grown.push({ type, before: warmHeap.get(type) ?? 0, after: count })
-    if (growth > 5 && group !== 'larga' && group !== 'acelerada') failures.push(`${type} creció de ${warmHeap.get(type) ?? 0} a ${count} objetos.`)
+    if (growth > 5 && !perSong.has(type) && group !== 'larga' && group !== 'acelerada') failures.push(`${type} creció de ${warmHeap.get(type) ?? 0} a ${count} objetos.`)
   }
   for (const item of grown) lines.push(`- heap: ${item.type} ${item.before} → ${item.after}`)
 }

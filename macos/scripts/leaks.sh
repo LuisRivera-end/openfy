@@ -25,6 +25,8 @@ pid=$!
 unset MallocStackLogging
 status=0
 deadline=$((SECONDS + ${LIMIT:-2400}))
+inicio=$SECONDS
+muestras=0
 
 while kill -0 "$pid" 2> /dev/null; do
   for file in "$out"/checkpoint-*; do
@@ -39,6 +41,11 @@ while kill -0 "$pid" 2> /dev/null; do
   done
   if [ -e "$out/idle-start" ] && [ ! -e "$out/cpu-start" ]; then ps -o time= -p "$pid" > "$out/cpu-start"; fi
   if [ -e "$out/idle-end" ] && [ ! -e "$out/cpu-end" ]; then ps -o time= -p "$pid" > "$out/cpu-end"; fi
+  # Stacks of the main thread, to tell where blocks and processor use come from.
+  if [ "$LEAKS" = 0 ] && [ "$muestras" -lt 3 ] && [ "$SECONDS" -gt $((inicio + 40 + muestras * 60)) ]; then
+    muestras=$((muestras + 1))
+    sample "$pid" 20 -mayDie -file "$out/uso-$muestras.txt" > /dev/null 2>&1 &
+  fi
   if [ "$SECONDS" -gt "$deadline" ]; then
     echo "error: el grupo $group superó el límite de tiempo"
     sample "$pid" 2 -mayDie > "$out/sample.txt" 2>&1
