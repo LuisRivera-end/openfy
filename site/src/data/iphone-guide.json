@@ -1,0 +1,16 @@
+{
+  "altstore-pc-itunes-signin": {
+    "file": "itunes-cuenta.webp",
+    "width": 720,
+    "height": 216,
+    "altKey": "iphoneGuide.figures.itunesSignin.alt",
+    "captionKey": "iphoneGuide.figures.itunesSignin.caption"
+  },
+  "sideloadly-pc-drag-ipa": {
+    "file": "sideloadly-ipa.webp",
+    "width": 597,
+    "height": 229,
+    "altKey": "iphoneGuide.figures.sideloadlyIpa.alt",
+    "captionKey": "iphoneGuide.figures.sideloadlyIpa.caption"
+  }
+}

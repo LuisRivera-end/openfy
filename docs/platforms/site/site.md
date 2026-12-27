@@ -18,7 +18,7 @@ npm --prefix site test           # Playwright (requiere build; usa la API de Git
 node site/tests/capture.mjs <dir> # capturas de revisión a 375/768/1024/1440 px (con `vite preview` en 5181)
 ```
 
-Las pruebas cubren ambos idiomas, que ninguna tarjeta de descarga corte su contenido entre 320 y 1920 px, el menú de pantallas pequeñas, las etiquetas de «Próxima versión», la resolución de descargas (incluida una release solo de Android), la caída a `/releases/latest`, movimiento reducido, ausencia de scroll horizontal y errores de consola, y que al cambiar de tamaño o de preferencia de movimiento a mitad de la secuencia fijada no se pierda la posición de lectura.
+Las pruebas cubren ambos idiomas, las rutas `/iphone/` y `/en/iphone/` (lectura completa sin JavaScript, anclas `#comparar`/`#altstore`/`#sidestore`/`#sideloadly`, figuras opcionales y pasos sin imagen), que ninguna tarjeta de descarga corte su contenido entre 320 y 1920 px, el selector de métodos en una fila a 375 px, el menú de pantallas pequeñas, las etiquetas de «Próxima versión», la resolución de descargas (incluido el `.ipa` de iPhone y una release solo de Android), el cambio por teclado de los métodos de instalación de iPhone y la copia de la Source, el diagrama de arquitectura de tres piezas con Tailscale opcional, la caída a `/releases/latest`, movimiento reducido, ausencia de scroll horizontal y errores de consola, y que al cambiar de tamaño o de preferencia de movimiento a mitad de la secuencia fijada no se pierda la posición de lectura.
 
 `site/dist` contiene la landing compilada. Vite genera rutas relativas (`base: './'`) para que el HTML, los scripts y los medios funcionen bajo `/openfy/`.
 
@@ -26,17 +26,19 @@ Las pruebas cubren ambos idiomas, que ninguna tarjeta de descarga corte su conte
 
 En **Settings → Pages**, la fuente es **GitHub Actions**. El [workflow](../../../.github/workflows/pages.yml) compila `site/` tanto en `dev` como en `main` y prepara `site/dist` como artefacto. La fusión del PR de `dev` a `main` publica el sitio. El entorno `github-pages` permite despliegues desde `main`.
 
-La dirección pública es [luisrivera-end.github.io/openfy](https://luisrivera-end.github.io/openfy/). La versión en inglés está en [/openfy/en/](https://luisrivera-end.github.io/openfy/en/).
+La dirección pública es [luisrivera-end.github.io/openfy](https://luisrivera-end.github.io/openfy/). La versión en inglés está en [/openfy/en/](https://luisrivera-end.github.io/openfy/en/). La guía paso a paso para iPhone vive en [/openfy/iphone/](https://luisrivera-end.github.io/openfy/iphone/) y [/openfy/en/iphone/](https://luisrivera-end.github.io/openfy/en/iphone/).
 
 ## Idiomas
 
-`/` es español y `/en/` inglés. Cada idioma tiene su propio HTML (título, descripción y `hreflang`) y comparte el mismo script, que toma el idioma de `<html lang>`. Todos los textos visibles están en `site/src/i18n/es.json` y `en.json`, con las mismas claves. Las «Novedades» se leen de `shared/release-notes.json` y se muestran en español en ambos idiomas, con un aviso en inglés.
+`/` es español y `/en/` inglés (igual para `/iphone/` y `/en/iphone/`). Cada ruta tiene su propio HTML (título, descripción, `canonical` y `hreflang`) y comparte diccionarios en `site/src/i18n/es.json` y `en.json`, con las mismas claves. Las «Novedades» se leen de `shared/release-notes.json` y se muestran en español en ambos idiomas, con un aviso en inglés.
 
-## Descargas
+## Descargas y guía de iPhone
 
-`site/src/lib/releases.ts` consulta `GET /repos/LuisRivera-end/openfy/releases/latest` y busca `Openfy-Setup-*-x64.exe`, `Openfy-*-release.apk` y `SHA256SUMS.txt`. Si GitHub no responde en 6 s, los botones conservan el enlace a `/releases/latest`. La versión web/PWA no es un enlace: es una guía, porque cada persona sirve su propia biblioteca desde su PC con Tailscale.
+`site/src/lib/releases.ts` consulta `GET /repos/LuisRivera-end/openfy/releases/latest` y busca `Openfy-Setup-*-x64.exe`, `Openfy-*-release.apk`, `Openfy-ios.ipa`, los paquetes de Linux y `SHA256SUMS.txt`. Si GitHub no responde en 6 s, los botones conservan el enlace a `/releases/latest`.
 
-La app nativa de iPhone todavía no se ofrece como descarga: su tarjeta indica que está en camino, sin fecha, y conserva la guía de la web app. Al publicar el primer `.ipa` hay que actualizar esa tarjeta, la pregunta frecuente y los textos de `how` y `hero`.
+La tarjeta de iPhone ofrece la descarga directa de `Openfy-ios.ipa` junto con un selector accesible para instalarla con AltStore Classic, SideStore o Sideloadly, enlaces a los tutoriales completos (`/iphone/#altstore`, `#sidestore` y `#sideloadly`) y a las guías oficiales de Windows y Mac, la dirección de la Source (`source.json`) con botón de copiar, el aviso de caducidad de 7 días para cuentas gratuitas de Apple y un enlace opcional a la web app de la PC con Tailscale. La arquitectura muestra tres piezas independientes (iPhone, Tu PC al centro y Android) unidas por líneas discontinuas de sincronización por red local, con una línea discreta al pie que aclara que Tailscale es opcional y solo hace falta para abrir la web app de la PC desde otro dispositivo.
+
+La página dedicada `/iphone/` (`/en/iphone/` en inglés) se pre-renderiza en HTML durante la compilación de Vite (`src/iphone/render.ts`) para que todo el contenido, la comparativa, los tutoriales y los desplegables de problemas frecuentes funcionen incluso sin JavaScript; `src/iphone.ts` añade la resolución en vivo del `.ipa`, la copia de la Source y el menú móvil. Las capturas propias de cada paso se declaran por identificador en `site/src/data/iphone-guide.json` y se sirven en WebP desde `site/public/guide/`; los pasos sin captura no muestran huecos y enlazan a las guías oficiales.
 
 `site/src/lib/since.ts` compara la versión en la que llegó cada función con la última release. Si la release es anterior, muestra «Próxima versión» junto a la función o la entrada de Novedades. La etiqueta desaparece sola al publicar una release que la incluya, y no se muestra si GitHub no responde.
 

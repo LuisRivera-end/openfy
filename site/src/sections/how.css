@@ -4,6 +4,7 @@
   background: var(--bg);
   color: var(--fg);
   overflow: clip;
+  --how-gap: clamp(16px, 2vw, 24px);
 }
 
 .how-header {
@@ -25,36 +26,28 @@
   margin-inline: auto;
 }
 
-/* SVG Line and Packet styling */
-.how-line-base {
-  stroke: var(--line);
-  stroke-width: 2.5;
-  fill: none;
-  stroke-linecap: round;
-}
-
-.how-line-active {
-  stroke: var(--accent);
-  stroke-width: 2.5;
-  fill: none;
-  stroke-linecap: round;
-}
-
-.how-line-dashed {
-  stroke: var(--muted);
-  stroke-width: 2;
-  fill: none;
-  stroke-dasharray: 6 6;
-  stroke-linecap: round;
-}
-
+/* Travelling sync dot & label */
 .how-packet {
-  filter: drop-shadow(0 0 6px var(--accent));
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 75%, transparent);
   pointer-events: none;
+  will-change: transform;
+}
+
+.how-sync-label {
+  font-size: 12.5px;
+  line-height: 1.2;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 /* ==========================================================================
-   Desktop Diagram (Horizontal)
+   Desktop Diagram (Horizontal, 3 pieces)
    ========================================================================== */
 @media (min-width: 1024px) {
   .how-mobile {
@@ -63,29 +56,70 @@
 
   .how-desktop {
     display: block;
-    max-width: 1140px;
+    max-width: 1040px;
     margin-inline: auto;
   }
 
   .how-track-wrap {
     position: relative;
-    height: 80px;
+    height: 68px;
     margin-bottom: 24px;
   }
 
-  .how-svg-canvas {
+  .how-connectors {
     position: absolute;
-    inset: 0;
+    top: 0;
+    bottom: 0;
+    left: calc((100% - 2 * var(--how-gap)) / 6);
+    right: calc((100% - 2 * var(--how-gap)) / 6);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    z-index: 1;
+  }
+
+  .how-connector {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding-inline: 40px;
+  }
+
+  .how-connector .how-sync-label {
+    position: absolute;
+    left: 50%;
+    bottom: calc(50% + 12px);
+    transform: translateX(-50%);
+  }
+
+  .how-sync-track {
+    position: relative;
     width: 100%;
-    height: 100%;
-    overflow: visible;
+    height: 16px;
+  }
+
+  .how-sync-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 0;
+    border-top: 2px dashed var(--muted);
+    opacity: 0.72;
+    transform: translateY(-50%);
+  }
+
+  .how-sync-track .how-packet {
+    left: 0;
+    top: 50%;
+    margin-top: -4px;
   }
 
   .how-badges-row {
     position: relative;
     z-index: 2;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--how-gap);
     height: 100%;
   }
 
@@ -106,54 +140,40 @@
     place-items: center;
     color: var(--fg);
     box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.4);
-    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s;
   }
 
   .how-badge.is-pc {
-    border-color: rgba(30, 215, 96, 0.45);
+    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
     background: var(--surface-2);
     color: var(--accent);
-    box-shadow: 0 0 30px -6px rgba(30, 215, 96, 0.35);
+    box-shadow: 0 0 30px -6px color-mix(in srgb, var(--accent) 40%, transparent);
   }
 
   .how-cards-row {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-  }
-
-  .how-card-col {
-    display: flex;
-    padding-inline: clamp(6px, 1vw, 12px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--how-gap);
   }
 
   .how-card {
-    flex: 1;
     display: flex;
     flex-direction: column;
-    padding: clamp(22px, 2.5vw, 32px) clamp(18px, 2vw, 24px);
+    min-width: 0;
+    padding: clamp(24px, 2.6vw, 32px) clamp(20px, 2.2vw, 28px);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     text-align: left;
-    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.35s;
   }
 
   .how-card.is-pc {
-    border-color: rgba(30, 215, 96, 0.3);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
     background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  }
-
-  @media (hover: hover) {
-    .how-card:hover {
-      transform: translateY(-2px);
-      border-color: rgba(30, 215, 96, 0.3);
-      box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.45);
-    }
   }
 }
 
 /* ==========================================================================
-   Mobile Stack (Vertical)
+   Mobile Stack (Vertical, 3 pieces)
    ========================================================================== */
 @media (max-width: 1023px) {
   .how-desktop {
@@ -176,7 +196,7 @@
   .how-m-card {
     display: flex;
     align-items: flex-start;
-    gap: 18px;
+    gap: 16px;
     padding: clamp(20px, 5vw, 26px);
     background: var(--surface);
     border: 1px solid var(--line);
@@ -185,7 +205,7 @@
   }
 
   .how-m-card.is-pc {
-    border-color: rgba(30, 215, 96, 0.35);
+    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
     background: linear-gradient(180deg, var(--surface-2), var(--surface));
   }
 
@@ -203,9 +223,9 @@
   }
 
   .how-m-badge.is-pc {
-    border-color: rgba(30, 215, 96, 0.45);
+    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
     color: var(--accent);
-    box-shadow: 0 0 20px -4px rgba(30, 215, 96, 0.35);
+    box-shadow: 0 0 20px -4px color-mix(in srgb, var(--accent) 40%, transparent);
   }
 
   .how-m-content {
@@ -214,21 +234,46 @@
   }
 
   .how-m-connector {
-    width: 24px;
-    height: 48px;
+    position: relative;
+    width: 100%;
+    height: 56px;
     display: flex;
     justify-content: center;
     align-items: center;
   }
 
-  .how-m-svg {
-    width: 100%;
-    height: 100%;
-    overflow: visible;
+  .how-m-track {
+    position: relative;
+    width: 16px;
+    height: 44px;
+  }
+
+  .how-m-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 0;
+    border-left: 2px dashed var(--muted);
+    opacity: 0.72;
+    transform: translateX(-50%);
+  }
+
+  .how-m-track .how-packet {
+    top: 0;
+    left: 50%;
+    margin-left: -4px;
+  }
+
+  .how-m-connector .how-sync-label {
+    position: absolute;
+    left: calc(50% + 16px);
+    top: 50%;
+    transform: translateY(-50%);
   }
 }
 
-/* Common text & chip styling */
+/* Common text styling */
 .how-card-title {
   font-size: clamp(18px, 1.6vw, 21px);
   line-height: 1.25;
@@ -246,20 +291,42 @@
   text-wrap: pretty;
 }
 
-.how-host-tag {
-  position: absolute;
-  bottom: -9px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10px;
-  font-weight: 750;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--green);
-  color: var(--green-ink);
+/* Discrete optional Tailscale footnote (not a card) */
+.how-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  max-width: 1040px;
+  margin: clamp(24px, 3.2vw, 34px) auto 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.how-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.how-note-link .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) {
+  .how-note-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 
 /* Reduced motion */
@@ -268,17 +335,12 @@
     display: none !important;
   }
 
-  .how-line-active {
-    stroke-dashoffset: 0 !important;
-  }
-
   .how-card,
   .how-badge,
-  .how-m-card,
-  .how-header {
+  .how-m-node,
+  .how-header,
+  .how-note {
     opacity: 1 !important;
     transform: none !important;
   }
 }
-
-.how-sync { margin-top: 8px; }
