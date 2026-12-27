@@ -50,6 +50,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     /// finishes strands its transition overlay, with a screen-sized surface, until the app quits.
     private static var retiring: [PlaybackWindowHost] = []
     private static var afterRetiring: (() -> Void)?
+    private static let settling = Duration.milliseconds(250)
 
     init(show: Bool = true) { self.show = show }
 
@@ -156,7 +157,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         case .full:
             if window.screen != main {
                 transition.phase = .exiting
-                window.toggleFullScreen(nil)
+                leaveFullScreen(settling: true)
                 return
             }
         case .windowed:
@@ -174,10 +175,10 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         perform(action)
     }
 
-    private func perform(_ action: PresentationTransition.Action) {
+    private func perform(_ action: PresentationTransition.Action, settling: Bool = false) {
         switch action {
         case .close: close()
-        case .leaveFullScreen: window?.toggleFullScreen(nil)
+        case .leaveFullScreen: leaveFullScreen(settling: settling)
         case .wait: break
         }
     }
@@ -196,17 +197,31 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         let action = transition.settled(full: full)
         if closing {
             if full, show {
-                leaveBeforeClosing()
+                leaveBeforeClosing(settling: true)
             } else if show {
-                // AppKit calls this before it removes its own transition windows.
-                finishLater(after: .milliseconds(250))
+                finishLater(after: Self.settling)
             } else {
                 finishClose()
             }
             return
         }
-        perform(action)
+        perform(action, settling: true)
         moveIfNeeded()
+    }
+
+    /// AppKit announces the end of a transition before it removes the windows it animated with. Leaving from
+    /// inside that call strands them, so the request waits for them to go. It belongs to the window and not to
+    /// this host, which may already be presenting another one.
+    private func leaveFullScreen(settling: Bool) {
+        guard settling, show else {
+            window?.toggleFullScreen(nil)
+            return
+        }
+        Task { @MainActor [weak window] in
+            try? await Task.sleep(for: Self.settling)
+            guard let window, window.isVisible, window.styleMask.contains(.fullScreen) else { return }
+            window.toggleFullScreen(nil)
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -244,10 +259,10 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     }
 
     /// AppKit keeps a window that is closed while it still owns a full screen Space.
-    private func leaveBeforeClosing() {
+    private func leaveBeforeClosing(settling: Bool = false) {
         transition.phase = .exiting
         window?.alphaValue = 0
-        window?.toggleFullScreen(nil)
+        leaveFullScreen(settling: settling)
         finishLater()
     }
 

@@ -357,6 +357,12 @@ final class StressDriver {
         try await pause(2_500)
         controlHost.close()
         try await pause(2_500)
+        // Closed while it is still entering, as the Big Picture group does.
+        MacDiagnostics.step = "control-early-close"
+        controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
+        try await pause(800)
+        controlHost.close()
+        try await pause(2_500)
         MacDiagnostics.step = "control-resize"
         let grid = VStack(spacing: 0) {
             ForEach(0..<36, id: \.self) { row in
@@ -375,6 +381,16 @@ final class StressDriver {
             window.setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width - delta,
                                    height: frame.height - delta / 2), display: true)
             try await pause(16)
+        }
+        MacDiagnostics.step = "control-theme"
+        for name in [NSAppearance.Name.aqua, .darkAqua, .aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: name)
+            try await pause(400)
+        }
+        MacDiagnostics.step = "control-open"
+        for _ in 0..<4 {
+            window.contentView = NSHostingView(rootView: grid)
+            try await pause(400)
         }
         window.close()
     }
@@ -584,7 +600,11 @@ final class StressDriver {
     private func checkpoint(_ name: String) async throws {
         try await pause(3_000)
         guard let output else { return }
-        let sample = await Task.detached(priority: .utility) { MemorySampler.sample() }.value
+        let sample = await Task.detached(priority: .utility) {
+            // Freed pages that the allocator still holds are not growth, and their amount varies between runs.
+            malloc_zone_pressure_relief(nil, 0)
+            return MemorySampler.sample()
+        }.value
         MacDiagnostics.shared.pauseWatchdog()
         defer { MacDiagnostics.shared.resumeWatchdog() }
         write(Checkpoint(name: name, memory: sample), to: "checkpoint-\(name)")
