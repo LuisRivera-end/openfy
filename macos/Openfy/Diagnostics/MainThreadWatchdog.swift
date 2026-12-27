@@ -6,6 +6,8 @@ struct HangRecord: Codable, Equatable, Sendable {
     let ms: Int
     let screen: String
     let level: String
+    /// Processor time the main thread used meanwhile. Far below `ms`, it was waiting or not being scheduled.
+    var cpu: Int?
 }
 
 /// Pure bookkeeping of one outstanding ping. No clock and no threads, so it is tested directly.
@@ -73,6 +75,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var detector = HangDetector()
     private var timer: DispatchSourceTimer?
     private var lastScreen = "launch"
+    private var lastCpuNs: UInt64 = 0
     /// Discards the answer of a ping that was posted before a stop.
     private var generation = 0
 
@@ -118,17 +121,20 @@ final class MainThreadWatchdog: @unchecked Sendable {
         let screen = self.screen
         DispatchQueue.main.async { [weak self] in
             let now = DispatchTime.now().uptimeNanoseconds
+            let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             // The main queue is the main actor.
             let name = MainActor.assumeIsolated { screen() }
-            self?.queue.async { self?.answered(current, at: now, screen: name) }
+            self?.queue.async { self?.answered(current, at: now, cpuNs: cpu, screen: name) }
         }
     }
 
-    private func answered(_ current: Int, at now: UInt64, screen: String) {
+    private func answered(_ current: Int, at now: UInt64, cpuNs: UInt64, screen: String) {
+        defer { lastCpuNs = cpuNs }
         guard current == generation else { return }
         // The screen seen by the previous ping is the one that was showing when the block began.
         if let hang = detector.answer(nowNs: now) {
-            sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level))
+            sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level,
+                            cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0))
         }
         lastScreen = screen
     }

@@ -102,8 +102,12 @@ final class StressDriver {
         case "mezcla": try await mix()
         case "enlace": try await link()
         case "biblioteca": try await importAndDelete(index)
-        case "bloqueos": try await blocks(index)
-        case "control": try await control()
+        case "bloqueos":
+            try await blocks(index)
+            try await control()
+        case "control":
+            try await systemFullScreen()
+            try await control()
         case "corto":
             try await pages()
             try await expandedPlayer()
@@ -351,8 +355,10 @@ final class StressDriver {
 
     private let controlHost = PlaybackWindowHost()
 
-    /// What the machine itself costs: an empty full screen window and a plain grid, with the app hidden.
+    /// What the machine itself costs: an empty full screen window, a plain grid and a plain list, with the app
+    /// hidden. Runs judged by their blocks do it too, and `bloqueos.mjs` compares each action with its twin here.
     private func control() async throws {
+        mark("control")
         let main = MacDiagnostics.mainWindow
         MacDiagnostics.step = "control-over-app"
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
@@ -364,7 +370,6 @@ final class StressDriver {
         controlHost.close()
         try await pause(1_000)
         countTransitions("sobre la app")
-        try await systemFullScreen()
         main?.orderOut(nil)
         defer {
             MacDiagnostics.step = nil
@@ -405,6 +410,18 @@ final class StressDriver {
             window.contentView = NSHostingView(rootView: grid)
             try await pause(400)
         }
+        MacDiagnostics.step = "control-scroll"
+        window.contentView = NSHostingView(rootView: ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(0..<5_000, id: \.self) { row in
+                    HStack { ForEach(0..<6, id: \.self) { column in
+                        Text(verbatim: "\(row) · \(column)").lineLimit(1).frame(maxWidth: .infinity)
+                    } }.frame(height: 44)
+                }
+            }
+        })
+        try await pause(700)
+        try await scrollThrough(window)
         window.close()
     }
 
@@ -429,8 +446,8 @@ final class StressDriver {
         countTransitions("tras cerrarlas")
     }
 
-    private func scrollThrough() async throws {
-        guard let content = MacDiagnostics.mainWindow?.contentView,
+    private func scrollThrough(_ window: NSWindow? = MacDiagnostics.mainWindow) async throws {
+        guard let content = window?.contentView,
               let scroll = Self.scrollViews(in: content)
                 .max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
               let document = scroll.documentView else { return }
@@ -492,13 +509,17 @@ final class StressDriver {
                 try await checkpoint("warm")
                 warm = true
             }
+            MacDiagnostics.step = "open"
             mac.navigation.expanded = true
             try await pause(5_000)
             mac.navigation.expanded = false
             mac.navigation.togglePanel(.lyrics)
             try await pause(3_000)
             mac.navigation.closePanel()
+            MacDiagnostics.step = "fullscreen"
             try await bigPicture(round)
+            MacDiagnostics.step = nil
+            if round % 6 == 0 { try await control() }
             countAudioErrors()
             round += 1
         }
@@ -518,6 +539,7 @@ final class StressDriver {
             countAudioErrors()
         }
         try await checkpoint("end")
+        try await control()
     }
 
     /// Paused with the window closed. The script measures the processor between both marks.
@@ -542,6 +564,7 @@ final class StressDriver {
         mark("idle-end")
         MacDiagnostics.shared.resumeWatchdog()
         try await checkpoint("end")
+        try await control()
     }
 
     private static func processorSeconds() -> Double {
@@ -567,7 +590,8 @@ final class StressDriver {
                 second.next = first
             }
         case "bloqueo":
-            Thread.sleep(forTimeInterval: 0.6)
+            // Longer than what the slowest machine takes for the control window.
+            Thread.sleep(forTimeInterval: 4)
         default:
             break
         }

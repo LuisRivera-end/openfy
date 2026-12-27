@@ -61,7 +61,7 @@ Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen 
 
 Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba abajo, filtrar, ordenar, buscar escribiendo rápido, redimensionar sin parar, cambiar de tema, mezclar con el ampliado abierto y sincronizar 5000 canciones a la vez.
 
-**Pasa si:** cero bloqueos de 250 ms o más. Los de 100 a 250 ms se explican uno a uno. Arranque hasta ventana utilizable por debajo de 2 s en el runner; si el runner no lo permite, se registra el valor y se compara entre commits.
+**Pasa si:** ningún bloqueo supera claramente al control. El runner es una máquina virtual y una ventana vacía llega a pararse más de un segundo, así que cada ejecución mide también, en el mismo proceso, una ventana sencilla (`control-*`): pantalla completa, redimensionar, cambiar de tema, abrir contenido y desplazar una lista. Falla un bloqueo de 250 ms o más que además pase de 1,5 veces el más largo de su acción equivalente, y siempre uno de 5 s o más. Lo decidió el dueño el 27/12/2026. El límite sigue al peor caso del control: una sola parada larga de la máquina lo sube, por lo que el resumen conserva también cuántos hubo y el más largo de cada acción. Los de 100 a 250 ms se listan para explicarlos. Arranque hasta ventana utilizable por debajo de 2 s en el runner; si el runner no lo permite, se registra el valor y se compara entre commits.
 
 ### Sesiones
 
