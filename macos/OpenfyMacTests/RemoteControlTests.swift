@@ -3,10 +3,10 @@ import XCTest
 @testable import Openfy
 
 final class RemoteControlTests: XCTestCase {
-    private let hash = String(repeating: "a", count: 64)
+    private let digest = String(repeating: "a", count: 64)
     private var record: SongRecord {
         .init(id: "local-row", title: "One", artist: "Artist", artwork: "openfy-art://private",
-              source: "local", path: "originals/one.mp3", hash: hash)
+              source: "local", path: "originals/one.mp3", hash: digest)
     }
 
     func testQueueUsesSongIdAndDistinctEntryKeysForDuplicates() throws {
@@ -16,7 +16,7 @@ final class RemoteControlTests: XCTestCase {
         let bytes = try envelope.encoded()
         let decoded = try XCTUnwrap(LinkEnvelope.decode(bytes))
         let entries = try XCTUnwrap(decoded.body.entries)
-        XCTAssertEqual(entries.map(\.id), ["portable:" + hash, "portable:" + hash])
+        XCTAssertEqual(entries.map(\.id), ["portable:" + digest, "portable:" + digest])
         XCTAssertEqual(entries.compactMap(\.entry), ["k1","k2"])
         XCTAssertTrue(entries.allSatisfy { $0.artwork == nil })
         for command in [RemoteCommand.jump("k2"), .queueMove(id: "k2", before: "k1"), .queueRemove("k2")] {
@@ -44,7 +44,7 @@ final class RemoteControlTests: XCTestCase {
 
     func testMixedPlaylistPagesUseOnlyContentKeysAndContiguousOffsets() throws {
         let id = UUID().uuidString
-        let local = RemoteTrack(id: "portable:" + hash, title: "A", artist: "B", hash: hash)
+        let local = RemoteTrack(id: "portable:" + digest, title: "A", artist: "B", hash: digest)
         let online = RemoteTrack(id: "youtube:abcdefghijk", title: "C", artist: "D")
         let start = LinkBody(entries: [local], index: 0, revision: 4, trackId: id, total: 2)
         let end = LinkBody(entries: [online], index: 1, revision: 4, trackId: id, total: 2)
@@ -56,7 +56,7 @@ final class RemoteControlTests: XCTestCase {
         XCTAssertEqual(page.keys, [local.id, online.id])
         pages.applied(page)
         XCTAssertTrue(pages.complete.isEmpty)
-        let malicious = RemoteTrack(id: "file:///private", title: "A", artist: "B", hash: hash)
+        let malicious = RemoteTrack(id: "file:///private", title: "A", artist: "B", hash: digest)
         XCTAssertThrowsError(try pages.accept(.init(entries: [malicious], index: 0, revision: 1, trackId: id, total: 1)))
     }
 
@@ -84,7 +84,7 @@ final class RemoteControlTests: XCTestCase {
         let limits = try XCTUnwrap(root["limits"] as? [String: Int])
         XCTAssertEqual(limits["perSecond"], LinkLimits.perSecond)
         XCTAssertEqual(limits["tracks"], LinkLimits.tracks)
-        let track = try XCTUnwrap(record.track).forLink(hash: hash)
+        let track = try XCTUnwrap(record.track).forLink(hash: digest)
         let songs = Array(repeating: track, count: 500)
         XCTAssertTrue(RemoteCommand.playTracks(songs, startAt: 499).valid)
         XCTAssertTrue(RemoteCommand.queueAdd(songs).valid)
