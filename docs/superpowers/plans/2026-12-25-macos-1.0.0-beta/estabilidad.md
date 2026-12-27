@@ -57,6 +57,8 @@ Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen 
 
 `leaks` no ve la memoria de WebKit. `MemorySampler` suma los procesos `com.apple.WebKit.WebContent` y `GPU` que pertenecen a la app. Mismo límite.
 
+La huella que se compara descuenta «Performance tool data» (`vmmap`): son los registros de `MallocStackLogging`, que viven dentro de la app y crecen a saltos de unos 190 MB.
+
 ### Bloqueos
 
 Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba abajo, filtrar, ordenar, buscar escribiendo rápido, redimensionar sin parar, cambiar de tema, mezclar con el ampliado abierto y sincronizar 5000 canciones a la vez.
