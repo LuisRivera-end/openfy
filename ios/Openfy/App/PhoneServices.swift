@@ -8,7 +8,7 @@ final class PhoneServices {
 
     let link: LinkModel
     let intent: PlaybackIntent
-    private let driver: PhoneLinkDriver
+    let driver: PhoneLinkDriver
 
     init(services: AppServices) {
         let driver = PhoneLinkDriver(services: services)
