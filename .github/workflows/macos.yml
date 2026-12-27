@@ -192,7 +192,8 @@ jobs:
           retention-days: 7
 
   test-intel:
-    # Intel runners have no WebGL and cannot drive the interface: compile and unit tests only.
+    # Intel runners have no WebGL, their audio output does not start and they cannot drive the interface: compile
+    # and unit tests only, without the ones that need a playing deck. Those run on Apple silicon.
     name: Compilar y probar en Intel
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.intel }}
     # The window of the test host aborts inside Metal on macos-15-intel: that machine has no known graphics device.
@@ -219,6 +220,14 @@ jobs:
           xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS,arch=x86_64 \
             -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult \
             -skip-testing:OpenfyMacTests/MixGridTests -skip-testing:OpenfyMacTests/MixScanTests \
+            -skip-testing:OpenfyMacTests/AudioTapSignalTests/testProcessedSignalAndCrossfade \
+            -skip-testing:OpenfyMacTests/MusicVideoContractTests/testPendingPlaybackCanBePausedAndMissingStageDoesNotBlockAudio \
+            -skip-testing:OpenfyMacTests/MusicVideoContractTests/testSwitchChangesAudioResourceAndPreservesSongQueueAndPausedPosition \
+            -skip-testing:OpenfyMacTests/PlaybackHandoffTests/testExpiredSleepTimerRestoresPaused \
+            -skip-testing:OpenfyMacTests/PlaybackHandoffTests/testSilentPreparationCancellationCommitAndRelease \
+            -skip-testing:OpenfyMacTests/TempoHandoffTests/testAutomixReturnsToNormalSpeedOnAnotherDeck \
+            -skip-testing:OpenfyMacTests/TempoHandoffTests/testRealDecksHandOffWithoutRetimingTheAudibleOne \
+            -skip-testing:OpenfyMacTests/SceneStudioTests/testLocalStudioOpensAndPersistsAnEdit \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 > test.log 2>&1 || status=$?
           grep -E "error:|Test Case .* failed|Executed|Restarting|crashed" test.log | head -200 || true
           exit "${status:-0}"

@@ -41,6 +41,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     private var transition = PresentationTransition()
     private var screenID: NSNumber?
     private var relocate = false
+    private var windowedFrame: NSRect?
     private var closing = false
     private(set) var terminating = false
     private var deadline: Task<Void, Never>?
@@ -183,16 +184,28 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
-    /// A window that is closing is already invisible: with nothing to animate, AppKit does not make the
-    /// screen-sized window it would otherwise keep when another window of the app is behind.
-    func customWindowsToExitFullScreen(for window: NSWindow) -> [NSWindow]? { closing ? [window] : nil }
+    /// AppKit's own exit keeps a screen-sized window until the app quits whenever another window is behind; the
+    /// control group of the stability runs shows it with a plain NSWindow. Animating the exit here avoids it.
+    func customWindowsToExitFullScreen(for window: NSWindow) -> [NSWindow]? { [window] }
 
     func window(_ window: NSWindow, startCustomAnimationToExitFullScreenWithDuration duration: TimeInterval) {
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let frame = windowedFrame ?? Self.frame(on: screen)
         window.styleMask.remove(.fullScreen)
-        window.setFrame(Self.frame(on: (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame), display: false)
+        guard !closing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(frame, display: !closing)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            window.animator().setFrame(frame, display: true)
+        }
     }
 
-    func windowWillEnterFullScreen(_ notification: Notification) { transition.phase = .entering }
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        windowedFrame = window?.frame
+        transition.phase = .entering
+    }
     func windowWillExitFullScreen(_ notification: Notification) { transition.phase = .exiting }
     func windowDidEnterFullScreen(_ notification: Notification) { settle(full: true) }
     func windowDidExitFullScreen(_ notification: Notification) { settle(full: false) }
@@ -313,6 +326,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         window = nil
         transition = PresentationTransition()
         screenID = nil
+        windowedFrame = nil
         relocate = false
         closing = false
     }

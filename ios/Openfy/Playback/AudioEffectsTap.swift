@@ -3,7 +3,8 @@ import MediaToolbox
 import Darwin
 
 /// One producer (main actor), one renderer per tap. The renderer never waits for a write.
-/// The system prepares on another thread, sometimes while a buffer is being rendered: `gate` keeps them apart.
+/// The system prepares and unprepares on another thread, sometimes while a buffer is being rendered: `gate` keeps
+/// them apart.
 /// Slots 0...9 are bands, 10 preamp, 11 normalization, 12 limiter wetness and 13 bass shelf dB.
 final class AudioEffectsTap {
     // Single-producer/single-consumer triple buffer. Bit 2 flags a pending snapshot.
@@ -128,8 +129,7 @@ final class AudioEffectsTap {
             prepare: { tap, _, format in
                 AudioEffectsTap.context(tap).takeUnretainedValue().prepare(format.pointee)
             },
-            // It can arrive while the last buffer is rendered, or after the next `prepare`. That one starts afresh.
-            unprepare: nil,
+            unprepare: { tap in AudioEffectsTap.context(tap).takeUnretainedValue().unprepare() },
             process: { tap, requested, _, buffers, count, flags in
                 count.pointee = 0
                 var range = CMTimeRange.invalid
@@ -163,6 +163,14 @@ final class AudioEffectsTap {
         end = level
         target = .zero
         position = 0
+    }
+
+    /// The samples are unmapped as soon as this returns, so it waits for the buffer being rendered. Later ones see
+    /// no channels and are left alone.
+    func unprepare() {
+        os_unfair_lock_lock(gate)
+        reset()
+        os_unfair_lock_unlock(gate)
     }
 
     func prepare(_ format: AudioStreamBasicDescription) {

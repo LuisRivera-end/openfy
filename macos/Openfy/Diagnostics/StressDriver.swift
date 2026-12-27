@@ -357,8 +357,12 @@ final class StressDriver {
         MacDiagnostics.step = "control-over-app"
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
         try await pause(2_500)
-        controlHost.close()
+        // Escape goes back to a window; the second one closes it.
+        controlHost.escape()
         try await pause(2_500)
+        if controlHost.inFullScreen { notes.append("control window stayed in full screen") }
+        controlHost.close()
+        try await pause(1_000)
         countTransitions("sobre la app")
         try await systemFullScreen()
         main?.orderOut(nil)

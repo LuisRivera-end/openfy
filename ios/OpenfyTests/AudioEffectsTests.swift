@@ -254,7 +254,10 @@ final class AudioEffectsTests: XCTestCase {
         tap.prepare(format.streamDescription.pointee)
         DispatchQueue.concurrentPerform(iterations: 2) { side in
             for _ in 0..<400 {
-                if side == 0 { tap.prepare(format.streamDescription.pointee) } else {
+                if side == 0 {
+                    tap.unprepare()
+                    tap.prepare(format.streamDescription.pointee)
+                } else {
                     tap.process(buffer.mutableAudioBufferList, frames: 512)
                 }
             }
