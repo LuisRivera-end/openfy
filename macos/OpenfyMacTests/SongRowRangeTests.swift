@@ -11,7 +11,8 @@ final class SongRowRangeTests: XCTestCase {
             let shown = range(y)
             XCTAssertLessThanOrEqual(shown.lowerBound, Int(y / 52))
             XCTAssertGreaterThanOrEqual(shown.upperBound, min(5_000, Int(((y + 520) / 52).rounded(.up))))
-            XCTAssertLessThanOrEqual(shown.count, 60)
+            // 10 visible rows: every extra one is paid when a page opens and when the theme changes.
+            XCTAssertLessThanOrEqual(shown.count, 24)
         }
     }
 

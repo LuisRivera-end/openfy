@@ -98,8 +98,8 @@ enum SongRowRange {
         let row: Int
     }
 
-    static let block = 6
-    static let initial = 36
+    static let block = 3
+    static let initial = 24
 
     /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing. Its length
     /// depends only on the visible height, which lets `slots` reuse every view.
