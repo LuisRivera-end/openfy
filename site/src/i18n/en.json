@@ -18,7 +18,7 @@
     "eyebrow": "Personal music library",
     "titleLine1": "All your music.",
     "titleLine2": "Truly your own.",
-    "subtitle": "Bring your files and YouTube Music into one library, with no accounts or tracking. Listen on Windows, on Android and, for now through Safari, on your iPhone.",
+    "subtitle": "Bring your files and YouTube Music into one library, with no accounts or tracking. Listen on Windows, Android, iPhone, and Linux.",
     "ctaPrimary": "Download free",
     "ctaSecondary": "How it works",
     "scrollHint": "Scroll to explore"
@@ -101,28 +101,27 @@
       "No accounts, logins, or passwords.",
       "Your listening stats are stored on your own devices.",
       "Outside services are only used for music, lyrics, covers or recognizing a song.",
-      "Your PC and iPhone connect over a private network, with no open ports."
+      "The server only listens on your PC; if you want to open the web app from another device, Tailscale is optional and opens no ports."
     ]
   },
   "how": {
     "kicker": "Architecture",
     "title": "Private, distributed, and simple",
-    "body": "Your PC stores the library and shares it over your private network. The Android app works on its own, and the iPhone app will too.",
+    "body": "Each app works on its own on your device. If you use Windows, your iPhone and Android phone can sync with your PC over the local network.",
+    "syncLabel": "Local network",
+    "iphone": "iPhone",
+    "iphoneCaption": "Works on its own: searches, plays, and downloads without a PC. Can sync favorites, playlists, and albums with Windows over your local network.",
     "pc": "Your PC",
-    "pcCaption": "Stores your library and shares it with your devices. Windows has a native app; Linux uses the web app.",
-    "tailscale": "Tailscale Private Serve",
-    "tailscaleCaption": "Tailscale Serve publishes a private HTTPS origin for your devices only, opening zero router ports and keeping your music secure.",
-    "phone": "iPhone and browsers",
-    "phoneCaption": "Today they use the web app your PC opens, with downloads for offline listening. The native iPhone app is on its way.",
-    "android": "Android on its own",
-    "androidCaption": "Searches, plays and downloads without the PC.",
-    "hostTag": "Host",
-    "androidSync": "It can sync favorites and playlists with Windows."
+    "pcCaption": "Stores its library and works on its own. Windows has a native app; Linux runs the web app in that computer's browser.",
+    "android": "Android",
+    "androidCaption": "Works on its own: searches, plays, and downloads without a PC. Can sync favorites, playlists, and albums with Windows over your local network.",
+    "tailscaleNote": "Tailscale is optional: you only need it to open your PC's web app from another device.",
+    "tailscaleLink": "Read the README guide"
   },
   "download": {
     "kicker": "Downloads",
     "title": "Start listening today",
-    "body": "Download the official, free and open-source builds for Windows, Linux and Android. The iPhone app will come later.",
+    "body": "Download the official, free and open-source builds for Windows, Linux, Android, and iPhone.",
     "latest": "Version {version}",
     "published": "Released on {date}",
     "checksums": "SHA-256 checksums",
@@ -141,17 +140,71 @@
     "androidReq": "Android 10 or later · ARM64",
     "androidCta": "Download package (.apk)",
     "androidNote": "Native app that searches, plays and downloads music without your PC.",
-    "webName": "Openfy for iPhone",
-    "webReq": "Native app on its way, no date yet",
-    "webCta": "See the full guide",
-    "webSteps": [
-      "Install and launch Openfy on your Windows or Linux PC.",
-      "Install Tailscale on the PC and the iPhone, and turn on Tailscale Serve on the PC.",
-      "Open that private address in Safari on your iPhone.",
-      "Tap Share and select 'Add to Home Screen'."
+    "iosName": "Openfy for iPhone",
+    "iosReq": "iOS 17 or later",
+    "iosCta": "Download package (.ipa)",
+    "iosNote": "Native app that searches, plays and downloads music without your PC. Can sync favorites, playlists and albums with Windows over your local network. Not on the App Store.",
+    "iosGuideTitle": "Choose how to install it",
+    "iosTabsLabel": "iPhone installation methods",
+    "iosSourceLabel": "Source for AltStore Classic and SideStore",
+    "iosCopy": "Copy",
+    "iosCopied": "Copied",
+    "iosCopiedStatus": "Source address copied.",
+    "iosCopyError": "Couldn't copy automatically; select and copy the address manually.",
+    "iosSevenDays": "With a free Apple ID the signature expires after 7 days and you can keep up to 3 sideloaded apps. Refresh it before then.",
+    "iosTailscaleAlt": "Prefer not to sideload? Open your PC's web app with Tailscale (optional)",
+    "iosMethods": [
+      {
+        "id": "altstore",
+        "name": "AltStore Classic",
+        "bestFor": "Best if your PC or Mac is usually nearby and you want updates to appear inside the app.",
+        "steps": [
+          "Install AltServer on your PC or Mac and use it to install AltStore Classic on your iPhone. AltStore PAL doesn't support this Source.",
+          "Turn on Developer Mode in Settings › Privacy & Security, then trust your Apple ID in Settings › General › VPN & Device Management.",
+          "Open Sources in AltStore Classic, paste the Source below, and install Openfy.",
+          "With AltServer running on your computer, refresh the signature over Wi-Fi and update when new versions arrive."
+        ],
+        "tutorialLabel": "Full step-by-step guide",
+        "links": [
+          { "label": "AltStore Classic website", "url": "https://altstore.io" },
+          { "label": "Windows guide", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" },
+          { "label": "Mac guide", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" }
+        ]
+      },
+      {
+        "id": "sidestore",
+        "name": "SideStore",
+        "bestFor": "Best if you want to refresh the signature right on your iPhone without needing a computer every week.",
+        "steps": [
+          "Install SideStore once on your iPhone using iloader from a computer.",
+          "Turn on Developer Mode in Settings › Privacy & Security, then trust your Apple ID in Settings › General › VPN & Device Management.",
+          "Open Sources in SideStore, paste the Source below, and install Openfy.",
+          "To refresh the signature or update without a computer, turn on the local VPN (LocalDevVPN or WireGuard) and refresh in SideStore."
+        ],
+        "tutorialLabel": "Full step-by-step guide",
+        "links": [
+          { "label": "SideStore website", "url": "https://sidestore.io" },
+          { "label": "Official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+        ]
+      },
+      {
+        "id": "sideloadly",
+        "name": "Sideloadly",
+        "bestFor": "Best if you want to install the .ipa straight over USB without another store app.",
+        "steps": [
+          "Download Openfy-ios.ipa and open Sideloadly on Windows or macOS.",
+          "Connect your iPhone over USB, drag in the .ipa, enter your Apple ID, and install the app.",
+          "Turn on Developer Mode in Settings › Privacy & Security, then trust your Apple ID in Settings › General › VPN & Device Management.",
+          "It can auto-refresh only while your computer is on. It doesn't use the Source, so download the new .ipa to update."
+        ],
+        "tutorialLabel": "Full step-by-step guide",
+        "links": [
+          { "label": "Sideloadly website", "url": "https://sideloadly.io" },
+          { "label": "Sideloadly FAQ", "url": "https://sideloadly.io/faq" }
+        ]
+      }
     ],
-    "missing": "This release does not include this installer; find it in an earlier release.",
-    "webNote": "It will search, play and download music without your PC. Until then, you can use the web app in Safari:"
+    "missing": "This release does not include this installer; find it in an earlier release."
   },
   "faq": {
     "kicker": "Frequently Asked Questions",
@@ -164,15 +217,15 @@
       },
       {
         "q": "Which devices and platforms are supported?",
-        "a": "There's a native app for Windows 11 and another for Android 10 or later. On Linux, Openfy stores your library and opens the web app in your browser. On iPhone you use it through Safari for now, while we prepare the native app."
+        "a": "There are native apps for Windows 11, Android 10 or later, and iPhone with iOS 17 or later. On Linux, Openfy stores your library and opens the web app in that PC's browser; opening it from another device requires Tailscale."
       },
       {
-        "q": "When is the iPhone app coming out?",
-        "a": "There's no date yet. The app exists and we're testing it before release. It will search, play and download music without relying on your PC. When it's ready, you'll be able to get it from this page."
+        "q": "How do I install Openfy on iPhone and what happens after 7 days?",
+        "a": "Openfy isn't on the App Store. You can install the .ipa file with AltStore Classic (AltStore PAL doesn't support this Source), SideStore, or Sideloadly. On iOS 16 or later, turn on Developer Mode and trust your Apple ID in Settings. With a free Apple ID the signature expires after 7 days and allows up to 3 sideloaded apps; refresh it before then via AltStore Classic over Wi-Fi, SideStore with a local VPN on iPhone, or Sideloadly on your computer."
       },
       {
         "q": "Does it work with Android Auto and CarPlay?",
-        "a": "Android Auto works with the Android app from version 0.19.2. CarPlay is ready in the iPhone app, but Apple has to authorize it before it can be turned on."
+        "a": "Android Auto works with the Android app from version 0.19.2. CarPlay is in the iPhone app, but without Apple's authorization it cannot be activated."
       },
       {
         "q": "Do I need an account or sign-up?",
@@ -180,11 +233,11 @@
       },
       {
         "q": "Where are my music and listening data stored?",
-        "a": "On your own devices. The PC keeps its library and stats, and the Android app keeps its own. Openfy doesn't send them to any server of its own. It does use outside services to work: YouTube Music, LRCLIB for lyrics, Apple Music for animated covers, and Shazam if you recognize a song."
+        "a": "On your own devices. The PC keeps its library and stats, and the Android and iPhone apps keep theirs. Openfy doesn't send them to any server of its own. It does use outside services to work: YouTube Music, LRCLIB for lyrics, Apple Music for animated covers, and Shazam if you recognize a song."
       },
       {
-        "q": "How does remote access work away from home?",
-        "a": "The Android app doesn't need the PC. To use the web app on iPhone away from home, Openfy relies on Tailscale, a private, encrypted network between your devices. You don't have to open router ports, but the PC must be on to play anything you haven't downloaded."
+        "q": "How does remote access work? Do I need Tailscale?",
+        "a": "The iPhone and Android apps don't need anything else: they search, play, and download on their own without your PC or Tailscale. Tailscale is optional and only needed if you want to open your PC's web app from another device, since the server only listens on the PC itself. It opens no router ports, though your PC must stay on for anything you haven't downloaded."
       },
       {
         "q": "How do offline downloads work?",
@@ -196,7 +249,7 @@
       },
       {
         "q": "Is Openfy free and open source? How does it update?",
-        "a": "Yes, Openfy is completely free and open source. The Android and iOS apps are distributed under GPLv3 and the rest of the project under MIT. Windows installers and Android APK packages are published directly on GitHub Releases along with verified SHA-256 checksums."
+        "a": "Yes, Openfy is completely free and open source. The Android and iOS apps are distributed under GPLv3 and the rest of the project under MIT. Windows installers, Linux and Android packages, and the iPhone .ipa are published on GitHub Releases with SHA-256 checksums. On iPhone you can also receive new versions from the Source in AltStore Classic or SideStore."
       }
     ]
   },
@@ -249,7 +302,7 @@
       {
         "icon": "phone",
         "title": "CarPlay",
-        "body": "It's ready in the iPhone app that will come later. Turning it on requires authorization from Apple, so it won't be in the first version you can download."
+        "body": "Built into the iPhone app, but without Apple's authorization it cannot be activated."
       }
     ]
   },
@@ -290,6 +343,515 @@
         "title": "Your Recap",
         "since": "0.19.0",
         "body": "Your year in music, told in stories you can save and share."
+      }
+    ]
+  },
+  "iphoneGuide": {
+    "meta": {
+      "title": "Install Openfy on iPhone · Step-by-step guide",
+      "description": "Step-by-step tutorials to install Openfy on iPhone with AltStore Classic, SideStore, or Sideloadly, including requirements, 7-day refresh, and official sources."
+    },
+    "nav": {
+      "back": "Back to Openfy",
+      "home": "Home",
+      "compare": "Which to choose",
+      "altstore": "AltStore Classic",
+      "sidestore": "SideStore",
+      "sideloadly": "Sideloadly",
+      "tocLabel": "On this guide"
+    },
+    "hero": {
+      "eyebrow": "Installation guide for iOS 17+",
+      "title": "Install Openfy on iPhone",
+      "lead": "Openfy isn't on the App Store. You can install the native app for free with AltStore Classic, SideStore, or Sideloadly using your own Apple ID.",
+      "privacyNote": "Openfy never asks for or receives your Apple ID. Only the installer tool uses it to sign the app with Apple.",
+      "downloadTitle": "App package",
+      "sourceTitle": "Source for AltStore Classic and SideStore"
+    },
+    "common": {
+      "title": "What all three methods require",
+      "items": [
+        {
+          "label": "Devices and cable",
+          "text": "An iPhone running iOS 17 or later, a computer, and a USB cable for the first setup."
+        },
+        {
+          "label": "Free Apple ID",
+          "text": "Any free Apple account works. Signatures last 7 days with a limit of 3 active sideloaded apps (AltStore Classic and SideStore count as one)."
+        },
+        {
+          "label": "Trust your certificate",
+          "text": "After installing, go to Settings › General › VPN & Device Management to trust your Apple ID."
+        },
+        {
+          "label": "Developer Mode",
+          "text": "Required on iOS 16 or later: turn it on in Settings › Privacy & Security › Developer Mode. Your iPhone will restart to enable it."
+        }
+      ]
+    },
+    "compare": {
+      "title": "Which one to choose",
+      "lead": "All three install the exact same Openfy app. The difference is how you refresh every 7 days and whether you need a VPN or computer.",
+      "columns": {
+        "method": "Method",
+        "computer": "Computer",
+        "vpn": "VPN",
+        "refresh": "7-day refresh",
+        "updates": "Updates",
+        "action": "Tutorial"
+      },
+      "windowsConflictTitle": "Note for Windows users",
+      "windowsConflictBody": "AltStore Classic uses iTunes from the Microsoft Store, while Sideloadly requires iTunes and iCloud from Apple's website (and removing the Microsoft Store versions). Since those conflict, pick one of the two on the same PC.",
+      "rows": [
+        {
+          "id": "altstore",
+          "name": "AltStore Classic",
+          "tagline": "In-app updates when your PC or Mac is nearby.",
+          "computer": "Windows or Mac (macOS 11+; 10.14/10.15 with AltServer 1.6.2). Needed to install and refresh.",
+          "vpn": "No",
+          "refresh": "Over Wi-Fi or USB with AltServer running on your PC or Mac (also tries automatically).",
+          "updates": "From My Apps via the Source.",
+          "jumpLabel": "Go to AltStore Classic"
+        },
+        {
+          "id": "sidestore",
+          "name": "SideStore",
+          "tagline": "Refresh directly on iPhone without a computer.",
+          "computer": "First time only (64-bit Windows 8+, macOS High Sierra+, Linux, or Chromebook).",
+          "vpn": "Yes, a local VPN is required to install, refresh, or update (LocalDevVPN or WireGuard).",
+          "refresh": "Directly on iPhone over Wi-Fi with the local VPN on, no computer needed.",
+          "updates": "From My Apps via the Source.",
+          "jumpLabel": "Go to SideStore"
+        },
+        {
+          "id": "sideloadly",
+          "name": "Sideloadly",
+          "tagline": "Direct over USB with no extra store app on iPhone.",
+          "computer": "Windows 7+ or macOS 10.12+. Needed to install, refresh, and update.",
+          "vpn": "No",
+          "refresh": "Auto-refresh while your computer is on (over USB or Wi-Fi).",
+          "updates": "Download the new .ipa and install it over the existing app without deleting it.",
+          "jumpLabel": "Go to Sideloadly"
+        }
+      ]
+    },
+    "labels": {
+      "requirements": "What you need",
+      "onIphone": "On your iPhone",
+      "refresh": "Refresh every 7 days",
+      "update": "Update Openfy",
+      "troubleshooting": "Common issues",
+      "sources": "Official sources",
+      "sourcesChecked": "Checked on December 26, 2026.",
+      "officialStepLink": "See this step in the official guide",
+      "officialStepWindows": "See this step in the official guide (Windows)",
+      "officialStepMac": "See this step in the official guide (Mac)"
+    },
+    "figures": {
+      "itunesSignin": {
+        "alt": "iTunes menu bar on Windows with the Account menu open highlighting the Sign In option.",
+        "caption": "Account › Sign In menu in iTunes for Windows."
+      },
+      "sideloadlyIpa": {
+        "alt": "Sideloadly 0.80 window on Windows with Openfy-ios.ipa loaded on the left and the iDevice dropdown showing no devices detected.",
+        "caption": "Sideloadly 0.80 on Windows with Openfy-ios.ipa loaded. Once your iPhone is connected via USB, it will appear in the iDevice field."
+      }
+    },
+    "methods": [
+      {
+        "id": "altstore",
+        "name": "AltStore Classic",
+        "summary": "Install Openfy from the Source and receive updates right inside My Apps. No VPN needed; uses AltServer on your PC or Mac to refresh over Wi-Fi.",
+        "badges": ["Windows or Mac", "No VPN", "Uses Source"],
+        "usesSource": true,
+        "usesIpa": false,
+        "requirements": [
+          "iPhone running iOS 17 or later and a USB cable for the first setup.",
+          "Windows PC or Mac running macOS 11 or later (macOS 10.14/10.15 use AltServer 1.6.2).",
+          "On Windows: iTunes from the Microsoft Store. iCloud is no longer required.",
+          "Apple ID (free account works; AltStore Classic uses 1 of your 3 sideloaded app slots).",
+          "AltStore Classic (AltStore PAL does not support this Source). No VPN required."
+        ],
+        "computerTitle": "On your computer (Windows / Mac)",
+        "computerSteps": [
+          {
+            "id": "altstore-pc-itunes",
+            "title": "Install iTunes (Windows only)",
+            "badge": "Windows",
+            "text": "Install iTunes from the Microsoft Store. On Mac, skip this step since Finder handles your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide (Windows)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" }
+            ]
+          },
+          {
+            "id": "altstore-pc-altserver",
+            "title": "Download and install AltServer",
+            "badge": "Windows / Mac",
+            "text": "Download AltServer from altstore.io. On Windows, extract AltInstaller.zip and run Setup.exe. On Mac, copy AltServer to your Applications folder.",
+            "officialLinks": [
+              { "label": "Official AltStore website", "url": "https://altstore.io" },
+              { "label": "See this step in the official guide (Windows)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" },
+              { "label": "See this step in the official guide (Mac)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" }
+            ]
+          },
+          {
+            "id": "altstore-pc-open",
+            "title": "Open AltServer",
+            "badge": "Windows / Mac",
+            "text": "Launch AltServer. On Windows, run it as administrator and allow access on private networks if the firewall asks.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/altserver" }
+            ]
+          },
+          {
+            "id": "altstore-pc-usb",
+            "title": "Connect your iPhone and trust the computer",
+            "text": "Plug in your unlocked iPhone over USB and tap Trust when prompted on your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide (Windows)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" },
+              { "label": "See this step in the official guide (Mac)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" }
+            ]
+          },
+          {
+            "id": "altstore-pc-itunes-signin",
+            "title": "Sign in to iTunes (Windows only)",
+            "badge": "Windows",
+            "text": "Open iTunes, go to Account › Sign In, and sign in with your account. On Mac, skip this step.",
+            "officialLinks": []
+          },
+          {
+            "id": "altstore-pc-wifi",
+            "title": "Turn on Wi-Fi sync",
+            "badge": "Windows / Mac",
+            "text": "On Windows, enable Wi-Fi syncing for your iPhone in iTunes. On Mac, open Finder, select your iPhone, and check \"Show this iPhone when on Wi-Fi\".",
+            "officialLinks": [
+              { "label": "See this step in the official guide (Windows)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" },
+              { "label": "See this step in the official guide (Mac)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" }
+            ]
+          },
+          {
+            "id": "altstore-pc-install",
+            "title": "Install AltStore Classic on your iPhone",
+            "text": "Click the AltServer icon in the system tray (Windows) or menu bar (Mac), choose Install AltStore, and select your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/altserver" }
+            ]
+          },
+          {
+            "id": "altstore-pc-appleid",
+            "title": "Enter your Apple ID",
+            "text": "Enter your Apple ID and password when AltServer asks to sign AltStore Classic. Wait until the app appears on your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide (Windows)", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" }
+            ]
+          }
+        ],
+        "iphoneSteps": [
+          {
+            "id": "altstore-ios-trust",
+            "title": "Trust your Apple ID",
+            "text": "On your iPhone, open Settings › General › VPN & Device Management, select your Apple ID, and tap Trust.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" }
+            ]
+          },
+          {
+            "id": "altstore-ios-devmode",
+            "title": "Turn on Developer Mode",
+            "text": "Go to Settings › Privacy & Security › Developer Mode and turn it on. Your iPhone will restart to apply it (required on iOS 16 or later).",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" }
+            ]
+          },
+          {
+            "id": "altstore-ios-source",
+            "title": "Add the Openfy Source",
+            "text": "Open AltStore Classic, go to Sources, tap +, and paste the Openfy Source URL.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/your-altstore" }
+            ]
+          },
+          {
+            "id": "altstore-ios-install",
+            "title": "Install Openfy",
+            "text": "Open the Openfy Source inside AltStore Classic and tap to install the app.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://faq.altstore.io/altstore-classic/your-altstore" }
+            ]
+          }
+        ],
+        "refresh": "Open AltStore Classic › My Apps › Refresh All while AltServer is running on your PC or Mac on the same Wi-Fi network (or over USB). AltStore also tries to refresh automatically in the background.",
+        "update": "When a new version is released, open My Apps in AltStore Classic and tap Update next to Openfy.",
+        "issues": [
+          {
+            "q": "AltServer can't find my iPhone over Wi-Fi",
+            "a": "Make sure your computer and iPhone are on the same Wi-Fi network, Wi-Fi sync is turned on in iTunes or Finder, and AltServer is allowed on private networks in the Windows firewall. If it still fails, plug in over USB once."
+          },
+          {
+            "q": "iOS says Untrusted Developer or Developer Mode Required",
+            "a": "Trust your Apple ID in Settings › General › VPN & Device Management, then turn on Settings › Privacy & Security › Developer Mode and let your iPhone restart."
+          },
+          {
+            "q": "Can't add the Source or hit the 3-app limit",
+            "a": "Make sure you installed AltStore Classic (AltStore PAL does not support this Source). With a free Apple ID you can keep up to 3 active sideloaded apps, and AltStore Classic counts as one."
+          }
+        ],
+        "sources": [
+          { "label": "AltStore Classic: Windows installation", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" },
+          { "label": "AltStore Classic: macOS installation", "url": "https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" },
+          { "label": "AltServer guide", "url": "https://faq.altstore.io/altstore-classic/altserver" },
+          { "label": "Using AltStore (Sources and My Apps)", "url": "https://faq.altstore.io/altstore-classic/your-altstore" }
+        ]
+      },
+      {
+        "id": "sidestore",
+        "name": "SideStore",
+        "summary": "Needs a computer only for the first installation. After that, refresh and update Openfy directly on your iPhone over Wi-Fi using a local VPN.",
+        "badges": ["Computer first time only", "Requires local VPN", "Uses Source"],
+        "usesSource": true,
+        "usesIpa": false,
+        "requirements": [
+          "iPhone running iOS 17 or later, with a device passcode set and Wi-Fi connected (cellular data does not work).",
+          "USB cable and a computer for the first setup only: 64-bit Windows 8 or later, macOS High Sierra or later, Linux, or Chromebook.",
+          "Apple ID (free account works; SideStore counts as 1 of your 3 active app slots).",
+          "Local VPN required when installing, refreshing, or updating: LocalDevVPN if you already have it, or WireGuard with the SideStore.conf file from the official guide. This VPN only connects to your own iPhone, not external servers.",
+          "iOS allows only one active VPN at a time: if you use Tailscale, turn it off while using SideStore."
+        ],
+        "computerTitle": "On your computer (first time only)",
+        "computerSteps": [
+          {
+            "id": "sidestore-pc-drivers",
+            "title": "Prepare iPhone drivers (Windows / Linux)",
+            "badge": "Windows / Linux",
+            "text": "On Windows, install iTunes (SideStore's guide recommends the version from Apple's website). On Linux, install usbmuxd. On Mac or Chromebook, move to the next step.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/prerequisites" }
+            ]
+          },
+          {
+            "id": "sidestore-pc-iloader",
+            "title": "Download and open iloader",
+            "text": "Download iloader from iloader.app and launch it on your computer.",
+            "officialLinks": [
+              { "label": "iloader website", "url": "https://iloader.app" },
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-pc-usb",
+            "title": "Connect your iPhone and trust the computer",
+            "text": "Connect your unlocked iPhone over USB and tap Trust on your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-pc-install",
+            "title": "Install SideStore (Stable)",
+            "text": "Sign in to iloader with your Apple ID, select your iPhone, and choose Install SideStore (Stable).",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          }
+        ],
+        "iphoneSteps": [
+          {
+            "id": "sidestore-ios-vpn",
+            "title": "Set up the local VPN",
+            "text": "Use LocalDevVPN if you already have it; otherwise install WireGuard on your iPhone and import the SideStore.conf tunnel from SideStore's official guide.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/prerequisites" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-trust",
+            "title": "Trust your Apple ID",
+            "text": "Open Settings › General › VPN & Device Management and trust your Apple ID.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-devmode",
+            "title": "Turn on Developer Mode",
+            "text": "Open Settings › Privacy & Security › Developer Mode and turn it on. Your iPhone will restart (required on iOS 16 or later).",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-open",
+            "title": "Turn on the VPN and open SideStore",
+            "text": "On Wi-Fi (with Tailscale or any other VPN turned off), switch on your local VPN, open SideStore, and allow local network access.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-emproxy",
+            "title": "Enable EMProxy if using WireGuard",
+            "text": "If you use WireGuard, go inside SideStore to Settings › User Customizations, enable \"EMProxy (WireGuard) Server\", and tap Restart Now. Skip this step if you use LocalDevVPN.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-signin",
+            "title": "Sign in with the same Apple ID",
+            "text": "Sign in inside SideStore using the exact same Apple ID you used in iloader.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-refresh-first",
+            "title": "Refresh SideStore first",
+            "text": "Go to My Apps and tap \"7 DAYS\" next to SideStore to refresh SideStore itself on your iPhone first.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-source",
+            "title": "Add the Openfy Source",
+            "text": "Open Sources in SideStore, tap +, and paste the Openfy Source URL.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          },
+          {
+            "id": "sidestore-ios-install",
+            "title": "Install Openfy",
+            "text": "Open the Openfy Source and tap to install the app. From here on, you no longer need a computer.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://docs.sidestore.io/docs/installation/install" }
+            ]
+          }
+        ],
+        "refresh": "Connect to Wi-Fi, turn on the local VPN (LocalDevVPN or WireGuard), open SideStore › My Apps, and tap the remaining days next to your apps.",
+        "update": "With Wi-Fi and the local VPN on, open My Apps in SideStore and update Openfy from there.",
+        "issues": [
+          {
+            "q": "Refresh fails or can't connect",
+            "a": "SideStore requires Wi-Fi (cellular data will not work) and the local VPN turned on. iOS allows only one active VPN at a time, so turn off Tailscale while refreshing."
+          },
+          {
+            "q": "WireGuard won't refresh or install Openfy",
+            "a": "Confirm you imported SideStore.conf from the official guide and enabled Settings › User Customizations › \"EMProxy (WireGuard) Server\" inside SideStore, then tapped Restart Now."
+          },
+          {
+            "q": "Installing Openfy fails right after setting up SideStore",
+            "a": "Make sure you signed in with the same Apple ID used in iloader, allowed local network access, and tapped \"7 DAYS\" in My Apps to refresh SideStore itself first."
+          }
+        ],
+        "sources": [
+          { "label": "SideStore: prerequisites", "url": "https://docs.sidestore.io/docs/installation/prerequisites" },
+          { "label": "SideStore: installation guide", "url": "https://docs.sidestore.io/docs/installation/install" },
+          { "label": "SideStore: FAQ", "url": "https://docs.sidestore.io/docs/faq" },
+          { "label": "SideStore: common issues", "url": "https://docs.sidestore.io/docs/troubleshooting/common-issues" }
+        ]
+      },
+      {
+        "id": "sideloadly",
+        "name": "Sideloadly",
+        "summary": "Install Openfy-ios.ipa straight from your computer over USB, without adding another store app on your iPhone or setting up a VPN.",
+        "badges": ["Windows or Mac", "No VPN", "Uses .ipa file"],
+        "usesSource": false,
+        "usesIpa": true,
+        "requirements": [
+          "iPhone running iOS 17 or later and a USB cable.",
+          "Windows 7 or later, or macOS 10.12 or later.",
+          "On Windows: iTunes and iCloud downloaded from Apple's website. If you have the Microsoft Store versions, uninstall them first.",
+          "Windows note: this conflicts with AltStore Classic (which requires Microsoft Store iTunes), so choose one of the two on the same PC.",
+          "Openfy-ios.ipa file and your Apple ID (free account works). No VPN required."
+        ],
+        "computerTitle": "On your computer (Windows / Mac)",
+        "computerSteps": [
+          {
+            "id": "sideloadly-pc-apple",
+            "title": "Install iTunes and iCloud from Apple's website (Windows only)",
+            "badge": "Windows",
+            "text": "Uninstall iTunes and iCloud if they came from the Microsoft Store, then install iTunes and iCloud from Apple's website. Skip this step on Mac.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://sideloadly.io" }
+            ]
+          },
+          {
+            "id": "sideloadly-pc-install",
+            "title": "Install Sideloadly",
+            "badge": "Windows / Mac",
+            "text": "Download and install Sideloadly from sideloadly.io.",
+            "officialLinks": [
+              { "label": "Official Sideloadly website", "url": "https://sideloadly.io" }
+            ]
+          },
+          {
+            "id": "sideloadly-pc-ipa",
+            "title": "Download Openfy-ios.ipa",
+            "text": "Download Openfy-ios.ipa using the button in this section or at the top of the page.",
+            "officialLinks": []
+          },
+          {
+            "id": "sideloadly-pc-usb",
+            "title": "Connect your iPhone over USB and trust",
+            "text": "Connect your unlocked iPhone to your computer with a USB cable and tap Trust on your iPhone.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://sideloadly.io/faq" }
+            ]
+          },
+          {
+            "id": "sideloadly-pc-drag-ipa",
+            "title": "Drag the .ipa into Sideloadly",
+            "text": "Open Sideloadly and drag Openfy-ios.ipa onto the IPA box. Check that your iPhone appears in the iDevice field.",
+            "officialLinks": []
+          },
+          {
+            "id": "sideloadly-pc-start",
+            "title": "Enter your Apple ID and click Start",
+            "text": "Type your Apple ID, click Start, and complete Apple's verification prompt if asked.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://sideloadly.io/faq" }
+            ]
+          }
+        ],
+        "iphoneSteps": [
+          {
+            "id": "sideloadly-ios-trust",
+            "title": "Trust your Apple ID",
+            "text": "On your iPhone, open Settings › General › VPN & Device Management, select your Apple ID, and tap Trust.",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://sideloadly.io/faq" }
+            ]
+          },
+          {
+            "id": "sideloadly-ios-devmode",
+            "title": "Turn on Developer Mode",
+            "text": "Go to Settings › Privacy & Security › Developer Mode and turn it on. Your iPhone will restart to apply it (required on iOS 16 or later).",
+            "officialLinks": [
+              { "label": "See this step in the official guide", "url": "https://sideloadly.io/faq" }
+            ]
+          }
+        ],
+        "refresh": "Turn on automatic refresh in Sideloadly. It refreshes the signature while your computer is on and your iPhone is reachable over USB or Wi-Fi.",
+        "update": "Sideloadly does not use the Source. To update, download the new Openfy-ios.ipa and install it using the same Apple ID and the same bundle ID, without deleting Openfy from your iPhone.",
+        "issues": [
+          {
+            "q": "Sideloadly shows \"no devices detected\" on Windows",
+            "a": "Make sure you installed iTunes and iCloud from Apple's website and uninstalled the Microsoft Store versions. Reconnect the USB cable with your iPhone unlocked and tap Trust."
+          },
+          {
+            "q": "Openfy stops opening after 7 days",
+            "a": "With a free Apple ID the signature expires every 7 days. Enable automatic refresh in Sideloadly or reinstall the .ipa with the same Apple ID without deleting the app so your data stays intact."
+          },
+          {
+            "q": "3-app limit or keeping downloads when updating",
+            "a": "A free Apple account allows up to 3 active sideloaded apps at once. When updating, do not uninstall Openfy: install the new Openfy-ios.ipa over it using the same Apple ID and bundle ID."
+          }
+        ],
+        "sources": [
+          { "label": "Official Sideloadly website", "url": "https://sideloadly.io" },
+          { "label": "Sideloadly FAQ", "url": "https://sideloadly.io/faq" }
+        ]
       }
     ]
   }

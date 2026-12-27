@@ -1,35 +1,78 @@
 import type { SectionModule } from '../types'
 import { t, locale, escapeHtml } from '../lib/i18n'
 import { icon } from '../lib/icons'
-import { CONDITIONS, EASE, gsap } from '../lib/motion'
+import { CONDITIONS, EASE, gsap, ScrollTrigger } from '../lib/motion'
 import { loadRelease, formatDate, formatSize, LATEST_URL, RELEASES_URL, type ReleaseInfo } from '../lib/releases'
 import './download.css'
 
-export type Platform = 'windows' | 'linux' | 'android' | 'web' | null
+export type Platform = 'windows' | 'linux' | 'android' | 'ios' | null
+
+export const IOS_SOURCE_URL = 'https://luisrivera-end.github.io/openfy/source.json'
+const TAILSCALE_GUIDE_URL = 'https://github.com/LuisRivera-end/openfy#iphone-fuera-de-casa-con-tailscale'
+
+interface IosMethodLink {
+  label: string
+  url: string
+}
+
+interface IosMethod {
+  id: string
+  name: string
+  bestFor: string
+  steps: string[]
+  tutorialLabel: string
+  links: IosMethodLink[]
+}
 
 /**
  * Detects visitor platform to provide a highlighted state on the corresponding card.
- * /Android/ -> android; iPhone/iPad/iPod or macOS with touch -> web; /Windows/ -> windows; /Linux/ -> linux.
+ * /Android/ -> android; iPhone/iPad/iPod or macOS with touch -> ios; /Windows/ -> windows; /Linux/ -> linux.
  */
 export function detectPlatform(): Platform {
   if (typeof navigator === 'undefined') return null
   const ua = navigator.userAgent
   if (/Android/i.test(ua)) return 'android'
-  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1)) return 'web'
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1)) return 'ios'
   if (/Windows/i.test(ua)) return 'windows'
   if (/Linux/i.test(ua)) return 'linux'
   return null
 }
 
+async function copyText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to legacy copy command when clipboard permission or context fails.
+    }
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    area.style.pointerEvents = 'none'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
 export const download: SectionModule = {
   render(t) {
     const platform = detectPlatform()
-    const webSteps = t.list<string>('download.webSteps')
+    const iosMethods = t.list<IosMethod>('download.iosMethods')
 
     // The detected platform comes first in the DOM, so reading, focus and visual order agree.
     const cards = {
       windows: `          <!-- Windows Card -->
-          <div class="download-card download-card-windows${platform === 'windows' ? ' is-highlighted' : ''}">
+          <div class="download-card download-card-standard download-card-windows${platform === 'windows' ? ' is-highlighted' : ''}">
             <div class="download-card-header">
               <div class="download-card-icon" aria-hidden="true">${icon('windows')}</div>
               <h3 class="download-card-title">${t('download.windowsName')}</h3>
@@ -47,7 +90,7 @@ export const download: SectionModule = {
 
 `,
       linux: `          <!-- Linux Card -->
-          <div class="download-card download-card-linux${platform === 'linux' ? ' is-highlighted' : ''}">
+          <div class="download-card download-card-standard download-card-linux${platform === 'linux' ? ' is-highlighted' : ''}">
             <div class="download-card-header">
               <div class="download-card-icon" aria-hidden="true">${icon('linux')}</div>
               <h3 class="download-card-title">${t('download.linuxName')}</h3>
@@ -65,7 +108,7 @@ export const download: SectionModule = {
 
 `,
       android: `          <!-- Android Card -->
-          <div class="download-card download-card-android${platform === 'android' ? ' is-highlighted' : ''}">
+          <div class="download-card download-card-standard download-card-android${platform === 'android' ? ' is-highlighted' : ''}">
             <div class="download-card-header">
               <div class="download-card-icon" aria-hidden="true">${icon('android')}</div>
               <h3 class="download-card-title">${t('download.androidName')}</h3>
@@ -82,23 +125,60 @@ export const download: SectionModule = {
           </div>
 
 `,
-      web: `          <!-- iPhone / Web PWA Card -->
-          <div class="download-card download-card-web${platform === 'web' ? ' is-highlighted' : ''}">
-            <div class="download-card-header">
-              <div class="download-card-icon" aria-hidden="true">${icon('phone')}</div>
-              <h3 class="download-card-title">${t('download.webName')}</h3>
-              <p class="download-card-req">${t('download.webReq')}</p>
-            </div>
-            <div class="download-web">
-              <p class="download-card-note">${t('download.webNote')}</p>
-              <ol class="download-steps">
-              ${webSteps.map((step, i) => `<li class="download-step"><span class="download-step-num" aria-hidden="true">${i + 1}</span><span class="download-step-text">${step}</span></li>`).join('')}
-              </ol>
-            </div>
-            <div class="download-card-action">
-              <a class="btn btn-ghost download-btn download-btn-web" href="https://github.com/LuisRivera-end/openfy#iphone-fuera-de-casa-con-tailscale" rel="noopener" target="_blank">
-                <span>${t('download.webCta')}</span>
+      ios: `          <!-- iPhone Card -->
+          <div class="download-card download-card-ios${platform === 'ios' ? ' is-highlighted' : ''}">
+            <div class="download-ios-summary">
+              <div class="download-card-header">
+                <div class="download-card-icon" aria-hidden="true">${icon('phone')}</div>
+                <h3 class="download-card-title">${t('download.iosName')}</h3>
+                <p class="download-card-req">${t('download.iosReq')}</p>
+              </div>
+              <p class="download-card-note">${t('download.iosNote')}</p>
+              <div class="download-card-action">
+                <a class="btn btn-primary download-btn download-btn-ios" href="${LATEST_URL}" rel="noopener">
+                  ${icon('download')}
+                  <span>${t('download.iosCta')}</span>
+                </a>
+                <div class="download-card-meta download-card-meta-ios" aria-live="polite"></div>
+              </div>
+              <a class="btn-link download-ios-alt" href="${TAILSCALE_GUIDE_URL}" rel="noopener" target="_blank">
+                <span>${t('download.iosTailscaleAlt')}</span>
               </a>
+            </div>
+
+            <div class="download-ios-guide">
+              <p class="download-ios-guide-title">${t('download.iosGuideTitle')}</p>
+              <div class="download-ios-tabs" role="tablist" aria-label="${t('download.iosTabsLabel')}">
+                ${iosMethods.map((method, index) => `<button type="button" class="download-ios-tab" role="tab" id="ios-tab-${method.id}" aria-controls="ios-panel-${method.id}" aria-selected="${index === 0 ? 'true' : 'false'}" tabindex="${index === 0 ? '0' : '-1'}" data-ios-method="${method.id}">${method.name}</button>`).join('')}
+              </div>
+
+              <div class="download-ios-panels">
+                ${iosMethods.map(method => `<div class="download-ios-panel" role="tabpanel" id="ios-panel-${method.id}" aria-labelledby="ios-tab-${method.id}" data-ios-panel="${method.id}">
+                  <h4 class="download-ios-panel-heading">${method.name}</h4>
+                  <p class="download-ios-best">${method.bestFor}</p>
+                  <ol class="download-steps">
+                    ${method.steps.map((step, stepIndex) => `<li class="download-step"><span class="download-step-num" aria-hidden="true">${stepIndex + 1}</span><span class="download-step-text">${step}</span></li>`).join('')}
+                  </ol>
+                  <div class="download-ios-links">
+                    <a class="download-ios-link download-ios-tutorial" href="./iphone/#${method.id}"><span>${method.tutorialLabel}</span>${icon('arrowRight')}</a>
+                    ${method.links.map(link => `<a class="download-ios-link" href="${link.url}" rel="noopener" target="_blank"><span>${link.label}</span>${icon('external')}</a>`).join('')}
+                  </div>
+                </div>`).join('')}
+              </div>
+
+              <div class="download-ios-source">
+                <span class="download-ios-source-label" id="ios-source-label">${t('download.iosSourceLabel')}</span>
+                <div class="download-ios-source-row">
+                  <code class="download-ios-source-url" aria-labelledby="ios-source-label">${IOS_SOURCE_URL}</code>
+                  <button type="button" class="download-ios-copy" data-copy-source>
+                    ${icon('copy')}
+                    <span>${t('download.iosCopy')}</span>
+                  </button>
+                </div>
+                <p class="download-ios-copy-status sr-only" role="status" aria-live="polite"></p>
+              </div>
+
+              <p class="download-ios-days">${t('download.iosSevenDays')}</p>
             </div>
           </div>
 `
@@ -113,7 +193,7 @@ export const download: SectionModule = {
         </div>
 
         <div class="download-grid">
-${(['windows', 'linux', 'android', 'web'] as const).slice().sort((x, y) => Number(y === platform) - Number(x === platform)).map(id => cards[id]).join('')}
+${(['windows', 'linux', 'android', 'ios'] as const).slice().sort((x, y) => Number(y === platform) - Number(x === platform)).map(id => cards[id]).join('')}
         </div>
 
         <div class="download-footer center">
@@ -127,11 +207,96 @@ ${(['windows', 'linux', 'android', 'web'] as const).slice().sort((x, y) => Numbe
   },
 
   animate(root, { mm }) {
+    // Interactive iOS method tabs & Source copy run outside mm.add so they work with reduced motion too.
+    const guide = root.querySelector<HTMLElement>('.download-ios-guide')
+    if (guide) {
+      const tabs = [...guide.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      const panels = [...guide.querySelectorAll<HTMLElement>('[role="tabpanel"]')]
+      if (tabs.length > 0 && panels.length === tabs.length) {
+        guide.dataset.tabsReady = 'true'
+        let activeIndex = 0
+
+        const activate = (nextIndex: number, moveFocus: boolean) => {
+          activeIndex = (nextIndex + tabs.length) % tabs.length
+          tabs.forEach((tab, index) => {
+            const selected = index === activeIndex
+            tab.setAttribute('aria-selected', selected ? 'true' : 'false')
+            tab.tabIndex = selected ? 0 : -1
+          })
+          panels.forEach((panel, index) => {
+            panel.hidden = index !== activeIndex
+          })
+          if (moveFocus) tabs[activeIndex]?.focus()
+          ScrollTrigger.refresh()
+        }
+
+        activate(0, false)
+
+        tabs.forEach((tab, index) => {
+          tab.addEventListener('click', () => activate(index, false))
+          tab.addEventListener('keydown', event => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+              event.preventDefault()
+              activate(activeIndex + 1, true)
+            } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              activate(activeIndex - 1, true)
+            } else if (event.key === 'Home') {
+              event.preventDefault()
+              activate(0, true)
+            } else if (event.key === 'End') {
+              event.preventDefault()
+              activate(tabs.length - 1, true)
+            }
+          })
+        })
+      }
+
+      const copyBtn = guide.querySelector<HTMLButtonElement>('[data-copy-source]')
+      const sourceEl = guide.querySelector<HTMLElement>('.download-ios-source-url')
+      const statusEl = guide.querySelector<HTMLElement>('.download-ios-copy-status')
+      if (copyBtn && statusEl) {
+        let resetTimer = 0
+        const defaultMarkup = `${icon('copy')}<span>${t('download.iosCopy')}</span>`
+        const copiedMarkup = `${icon('check')}<span>${t('download.iosCopied')}</span>`
+
+        copyBtn.addEventListener('click', async () => {
+          window.clearTimeout(resetTimer)
+          const ok = await copyText(IOS_SOURCE_URL)
+          if (ok) {
+            copyBtn.classList.add('is-copied')
+            copyBtn.innerHTML = copiedMarkup
+            statusEl.className = 'download-ios-copy-status sr-only'
+            statusEl.textContent = ''
+            requestAnimationFrame(() => {
+              statusEl.textContent = t('download.iosCopiedStatus')
+            })
+            resetTimer = window.setTimeout(() => {
+              copyBtn.classList.remove('is-copied')
+              copyBtn.innerHTML = defaultMarkup
+            }, 2500)
+          } else {
+            copyBtn.classList.remove('is-copied')
+            copyBtn.innerHTML = defaultMarkup
+            statusEl.className = 'download-ios-copy-status is-error'
+            statusEl.textContent = t('download.iosCopyError')
+            if (sourceEl && typeof window.getSelection === 'function') {
+              const selection = window.getSelection()
+              const range = document.createRange()
+              range.selectNodeContents(sourceEl)
+              selection?.removeAllRanges()
+              selection?.addRange(range)
+            }
+          }
+        })
+      }
+    }
+
     // Asynchronously resolve latest release data outside mm.add so it runs with reduced motion too.
     const unavailable = `<p class="download-unavailable">${t('download.unavailable')}</p>`
     const apply = (release: ReleaseInfo | null) => {
       if (!root.isConnected) return
-      for (const id of ['windows', 'linux', 'android'] as const) {
+      for (const id of ['windows', 'linux', 'android', 'ios'] as const) {
         const button = root.querySelector<HTMLAnchorElement>(`.download-btn-${id}`)
         const meta = root.querySelector<HTMLElement>(`.download-card-meta-${id}`)
         if (!button || !meta) continue
@@ -157,6 +322,7 @@ ${(['windows', 'linux', 'android', 'web'] as const).slice().sort((x, y) => Numbe
           ${id === 'linux' && release.linuxArm64 ? `<a class="download-checksums download-arm64" href="${escapeHtml(release.linuxArm64.url)}" rel="noopener">${t('download.linuxArm64', { size: escapeHtml(formatSize(release.linuxArm64.size, locale)) })}</a>` : ''}
           ${checksums}`
       }
+      ScrollTrigger.refresh()
     }
     // Runs outside mm.add so it also happens with reduced motion; never blocks rendering.
     loadRelease().then(apply, () => apply(null))

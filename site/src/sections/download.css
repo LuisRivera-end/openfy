@@ -15,12 +15,14 @@
   max-width: 46ch;
 }
 
-/* Four cards: 2×2 from tablets up, stacked on phones */
+/* Stacked on mobile/portrait tablets; 3 equal cards + full-width iPhone card from 900px up */
 .download-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(18px, 2.4vw, 28px);
+  grid-template-columns: 1fr;
+  gap: clamp(18px, 2.4vw, 24px);
   align-items: stretch;
+  max-width: 640px;
+  margin-inline: auto;
 }
 
 /* Card Surface */
@@ -28,7 +30,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: clamp(28px, 3.5vw, 40px);
+  padding: clamp(24px, 3.2vw, 36px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -92,7 +94,7 @@
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
   }
   .download-card:hover {
-    transform: translateY(-6px);
+    transform: translateY(-4px);
     border-color: rgba(255, 255, 255, 0.2);
     box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
   }
@@ -100,7 +102,7 @@
     opacity: 1;
   }
   .download-card.is-highlighted:hover {
-    transform: translateY(-6px);
+    transform: translateY(-4px);
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent), 0 24px 50px -10px rgba(30, 215, 96, 0.3);
   }
@@ -127,10 +129,12 @@
 /* Card Content Elements (above radial ::before) */
 .download-card-header,
 .download-card-note,
-.download-web,
-.download-card-action {
+.download-card-action,
+.download-ios-summary,
+.download-ios-guide {
   position: relative;
   z-index: 1;
+  min-width: 0;
 }
 
 /* Card Icon Badge */
@@ -144,7 +148,7 @@
   align-items: center;
   justify-content: center;
   color: var(--fg);
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .download-card.is-highlighted .download-card-icon {
@@ -160,11 +164,12 @@
 
 /* Card Typography */
 .download-card-title {
-  font-size: clamp(21px, 2.1vw, 25px);
+  font-size: clamp(20px, 2vw, 24px);
   line-height: 1.15;
   letter-spacing: -0.025em;
   font-weight: 700;
   color: var(--fg);
+  text-wrap: balance;
 }
 
 .download-card-req {
@@ -178,18 +183,18 @@
   font-size: 15px;
   line-height: 1.5;
   color: var(--muted);
-  margin-top: 18px;
-  margin-bottom: 28px;
+  margin-top: 16px;
+  margin-bottom: 24px;
   text-wrap: pretty;
 }
 
-/* Web / PWA Ordered Steps */
+/* Ordered Installation Steps */
 .download-steps {
   display: flex;
   flex-direction: column;
-  gap: 13px;
-  margin-top: 20px;
-  margin-bottom: 28px;
+  gap: 11px;
+  margin-top: 14px;
+  margin-bottom: 16px;
   padding: 0;
   list-style: none;
 }
@@ -197,9 +202,9 @@
 .download-step {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 11px;
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--fg);
 }
 
@@ -209,7 +214,7 @@
   height: 22px;
   border-radius: 50%;
   background: var(--surface-2);
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   color: var(--muted);
   font-size: 11px;
   font-weight: 700;
@@ -220,12 +225,14 @@
 }
 
 .download-card.is-highlighted .download-step-num {
-  border-color: rgba(30, 215, 96, 0.35);
+  border-color: rgba(30, 215, 96, 0.4);
   color: var(--accent);
 }
 
 .download-step-text {
   text-wrap: pretty;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 /* Card Action Area (anchored to bottom) */
@@ -237,9 +244,9 @@
 
 .download-btn {
   width: 100%;
-  font-size: clamp(15px, 1.2vw, 17px);
+  font-size: clamp(15px, 1.15vw, 16px);
   min-height: 48px;
-  padding: 8px 16px;
+  padding: 10px 16px;
   white-space: normal;
   text-align: center;
 }
@@ -287,7 +294,7 @@
 }
 
 .download-checksums {
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--accent);
   font-size: 12.5px;
   font-weight: 500;
@@ -311,6 +318,249 @@
   font-size: 13px;
   margin: 12px 0 0;
   line-height: 1.4;
+}
+
+/* iPhone Card Internal Layout & Sideload Guide */
+.download-card-ios {
+  gap: clamp(24px, 3vw, 36px);
+}
+
+.download-ios-summary {
+  display: flex;
+  flex-direction: column;
+}
+
+.download-ios-summary .download-card-action {
+  margin-top: 0;
+}
+
+.download-ios-alt {
+  margin-top: 8px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  width: fit-content;
+  padding: 0;
+  text-wrap: pretty;
+  line-height: 1.35;
+}
+
+@media (hover: hover) {
+  .download-ios-alt:hover {
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+.download-ios-guide {
+  display: flex;
+  flex-direction: column;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.download-ios-guide-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--fg);
+  margin-bottom: 12px;
+}
+
+/* Accessible Method Selector (WAI-ARIA Tabs) */
+.download-ios-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  margin-bottom: 16px;
+}
+
+.download-ios-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.download-ios-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .download-ios-tab:hover:not([aria-selected="true"]) {
+    color: var(--fg);
+  }
+}
+
+.download-ios-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.download-ios-panel[hidden] {
+  display: none;
+}
+
+.download-ios-panel-heading {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fg);
+  margin: 0 0 6px;
+}
+
+/* Hide redundant panel heading once tablist JS is active */
+.download-ios-guide[data-tabs-ready="true"] .download-ios-panel-heading {
+  display: none;
+}
+
+.download-ios-best {
+  font-size: 14px;
+  line-height: 1.48;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.download-ios-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-bottom: 16px;
+}
+
+.download-ios-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.download-ios-link .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.download-ios-tutorial {
+  color: var(--fg);
+}
+
+@media (hover: hover) {
+  .download-ios-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .download-ios-tutorial:hover {
+    color: var(--accent);
+  }
+}
+
+/* Source URL Box + Copy Control */
+.download-ios-source {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  min-width: 0;
+}
+
+.download-ios-source-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.download-ios-source-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.download-ios-source-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  user-select: all;
+}
+
+.download-ios-copy {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.download-ios-copy .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.download-ios-copy.is-copied {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .download-ios-copy:hover {
+    border-color: var(--accent);
+  }
+}
+
+.download-ios-copy-status.is-error {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+.download-ios-days {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--muted);
+  text-wrap: pretty;
 }
 
 /* Footer Link to All Releases */
@@ -338,26 +588,52 @@
   }
 }
 
-/* Responsive Breakpoints */
+/* Mobile Adjustments */
 @media (max-width: 767px) {
-  .download-grid {
-    grid-template-columns: 1fr;
-    max-width: 520px;
-    margin-inline: auto;
+  .download-card {
+    padding: clamp(20px, 5vw, 28px);
+    border-radius: 24px;
+  }
+
+  .download-ios-tabs {
+    grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.96fr) minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .download-ios-tab {
+    padding: 8px 4px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .download-ios-source-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .download-ios-copy {
+    width: 100%;
   }
 }
 
-@media (max-width: 767px) {
-  .download-card {
-    padding: clamp(24px, 5vw, 32px);
-    border-radius: 24px;
+@media (max-width: 359px) {
+  .download-ios-tabs {
+    grid-template-columns: 1fr;
+  }
+
+  .download-ios-tab {
+    padding: 10px 12px;
+    font-size: 13.5px;
+    white-space: normal;
   }
 }
 
 /* Accessibility: Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   .download-card,
-  .download-card:hover {
+  .download-card:hover,
+  .download-ios-tab,
+  .download-ios-copy {
     transform: none !important;
     transition: none !important;
   }
@@ -369,15 +645,60 @@
   }
 }
 
-/* Wide screens: the cards of a row share rows (header, body, button, release info), so every
-   call to action sits on the same line whatever the length of the text above it. */
-@media (min-width: 768px) {
-  .download-grid { grid-template-rows: auto; row-gap: 0; }
-  .download-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: clamp(18px, 2.4vw, 28px); }
-  .download-card-action { display: contents; }
-  .download-card-note, .download-web { align-self: start; margin-bottom: 28px; }
-  .download-web > * { margin-bottom: 0; }
-  .download-btn { align-self: end; position: relative; z-index: 1; }
-  .download-card-meta { position: relative; z-index: 1; }
+/* Wide screens: Windows, Linux and Android share a 3-column aligned row via subgrid;
+   iPhone spans full width as a balanced two-column card, leaving zero empty gaps. */
+@media (min-width: 900px) {
+  .download-grid {
+    max-width: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto;
+    column-gap: clamp(18px, 2vw, 24px);
+    row-gap: 0;
+  }
+
+  .download-card-standard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-content: start;
+    margin-bottom: clamp(18px, 2.2vw, 26px);
+  }
+
+  .download-card-standard .download-card-action {
+    display: contents;
+  }
+
+  .download-card-standard .download-card-note {
+    align-self: start;
+    margin-bottom: 24px;
+  }
+
+  .download-card-standard .download-btn {
+    align-self: end;
+    position: relative;
+    z-index: 1;
+  }
+
+  .download-card-standard .download-card-meta {
+    position: relative;
+    z-index: 1;
+  }
+
+  .download-card-ios {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(260px, 0.88fr) minmax(0, 1.32fr);
+    gap: clamp(28px, 3.6vw, 48px);
+    align-items: start;
+    margin-bottom: clamp(18px, 2.2vw, 26px);
+  }
+
+  .download-ios-guide {
+    padding-top: 0;
+    padding-left: clamp(28px, 3.4vw, 44px);
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
 }
-.download-card-title { text-wrap: balance; }
