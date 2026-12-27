@@ -1,7 +1,7 @@
 {
   "tolerance": 1E-09,
   "constants": {
-    "minPresentSeconds": 1.5,
+    "minPresentSeconds": 1,
     "maxPhaseSeconds": 1,
     "phaseShare": 0.3,
     "stageMargin": 0.06,
@@ -38,6 +38,18 @@
     {
       "durationSec": 0.001,
       "expected": 0.0003
+    },
+    {
+      "durationSec": 0.999,
+      "expected": 0.29969999999999997
+    },
+    {
+      "durationSec": 1,
+      "expected": 0.3
+    },
+    {
+      "durationSec": 1.19,
+      "expected": 0.357
     },
     {
       "durationSec": 1.49,
@@ -78,8 +90,20 @@
       "expected": false
     },
     {
-      "durationSec": 1.49,
+      "durationSec": 0.999,
       "expected": false
+    },
+    {
+      "durationSec": 1,
+      "expected": true
+    },
+    {
+      "durationSec": 1.19,
+      "expected": true
+    },
+    {
+      "durationSec": 1.49,
+      "expected": true
     },
     {
       "durationSec": 1.5,
@@ -3203,6 +3227,162 @@
       }
     },
     {
+      "name": "one-second mix at 0.15s",
+      "elapsedSec": 0.15,
+      "durationSec": 1,
+      "slot": {
+        "x": 40,
+        "y": 60,
+        "width": 280,
+        "height": 280
+      },
+      "stage": {
+        "x": 0,
+        "y": 24,
+        "width": 915,
+        "height": 340
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "outgoing": {
+          "x": 146.9187283272347,
+          "y": 44.54117730682654,
+          "width": 224.97012352045772,
+          "height": 224.97012352045772
+        },
+        "outgoingOpacity": 0.9878564591835269,
+        "incoming": {
+          "x": 659.4295163259198,
+          "y": 54.12089162104409,
+          "width": 203.7582167579118,
+          "height": 203.7582167579118
+        },
+        "incomingOpacity": 0.2829857159261574,
+        "beams": 0.5,
+        "captions": 0.16666666666666666,
+        "fader": 0.2142857142857143,
+        "outgoingGain": 0.9723699203976766,
+        "incomingGain": 0.2334453638559054
+      }
+    },
+    {
+      "name": "one-second mix at 0.5s",
+      "elapsedSec": 0.5,
+      "durationSec": 1,
+      "slot": {
+        "x": 40,
+        "y": 60,
+        "width": 280,
+        "height": 280
+      },
+      "stage": {
+        "x": 0,
+        "y": 24,
+        "width": 915,
+        "height": 340
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "outgoing": {
+          "x": 153.04351429810433,
+          "y": 47.743514298104316,
+          "width": 216.51297140379137,
+          "height": 216.51297140379137
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 545.4435142981043,
+          "y": 47.743514298104316,
+          "width": 216.51297140379137,
+          "height": 216.51297140379137
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.7142857142857143,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "one-second mix at 0.895s",
+      "elapsedSec": 0.895,
+      "durationSec": 1,
+      "slot": {
+        "x": 40,
+        "y": 60,
+        "width": 280,
+        "height": 280
+      },
+      "stage": {
+        "x": 0,
+        "y": 24,
+        "width": 915,
+        "height": 340
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "outgoing": {
+          "x": 110.24281334734532,
+          "y": 61.519268936564764,
+          "width": 188.96146212687046,
+          "height": 188.96146212687046
+        },
+        "outgoingOpacity": 0.009094520130553726,
+        "incoming": {
+          "x": 290.84135824068784,
+          "y": 51.99135824068783,
+          "width": 252.01728351862434,
+          "height": 252.01728351862434
+        },
+        "incomingOpacity": 0.9969465828647115,
+        "beams": 0.28174999999999994,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.16418684656886295,
+        "incomingGain": 0.9864292571764954
+      }
+    },
+    {
+      "name": "one-second mix at 1s",
+      "elapsedSec": 1,
+      "durationSec": 1,
+      "slot": {
+        "x": 40,
+        "y": 60,
+        "width": 280,
+        "height": 280
+      },
+      "stage": {
+        "x": 0,
+        "y": 24,
+        "width": 915,
+        "height": 340
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "outgoing": {
+          "x": 101.34767999999998,
+          "y": 65.16287999999999,
+          "width": 181.67424000000003,
+          "height": 181.67424000000003
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 40,
+          "y": 60,
+          "width": 280,
+          "height": 280
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
       "name": "degenerate duration 0",
       "elapsedSec": 0.5,
       "durationSec": 0,
@@ -3284,12 +3464,12 @@
       "expected": 2.15
     },
     {
-      "name": "non-presenting duration 1.0 returns 0",
+      "name": "clock advances on a one-second mix",
       "previous": 0.3,
       "estimate": 0.5,
       "durationSec": 1,
       "dt": 0.016,
-      "expected": 0
+      "expected": 0.33350991508138345
     },
     {
       "name": "non-presenting duration 0 returns 0",
@@ -3300,10 +3480,10 @@
       "expected": 0
     },
     {
-      "name": "non-presenting duration 1.49 returns 0",
+      "name": "non-presenting duration 0.999 returns 0",
       "previous": 0.5,
       "estimate": 0.6,
-      "durationSec": 1.49,
+      "durationSec": 0.999,
       "dt": 0.016,
       "expected": 0
     },

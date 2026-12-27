@@ -22,7 +22,8 @@ export default defineEventHandler(event => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   })
-  res.flushHeaders?.()
+  // URLSession may hold the response until the first body byte: do not make it wait for the 25 s ping.
+  res.write(': ping\n\n')
 
   return new Promise<void>((resolve) => {
     let closed = false

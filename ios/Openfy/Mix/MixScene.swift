@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure geometry in viewport points, shared with Openfy.Core.MixScene.
 enum MixScene {
-    static let minPresentSeconds: Double = 1.5
+    static let minPresentSeconds: Double = 1.0
     static let maxPhaseSeconds: Double = 1
     static let phaseShare: Double = 0.3
     static let stageMargin: Double = 0.06

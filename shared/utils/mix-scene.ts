@@ -6,10 +6,11 @@
 
 export const MIX_SCENE = {
   /** Shorter mixes keep the existing scene fade. */
-  minPresentSeconds: 1.5,
+  minPresentSeconds: 1.0,
   /** Enter and exit last min(cap, share of the mix) each. */
   maxPhaseSeconds: 1.0,
   phaseShare: 0.3,
+  clockPullTauSeconds: 0.16,
   /** The pair is centred on the viewport, keeping at least 6% of its width on each side. */
   stageMargin: 0.06,
   /** The crossfader between the covers takes half a cover side, never less than 168 px. */
@@ -184,7 +185,8 @@ export function mixStepClock(previous: number | null, estimate: number, duration
   const ceiling = clamp(target + 0.05, t, duration)
   // Recover larger delays only while the pair rests. Never spend that extra step in the exit.
   const speed = t < phase ? 1.6 : t < exit ? 3 : 1.35
-  let step = clamp(clampedDt + 0.15 * (target - t - clampedDt), 0, speed * clampedDt)
+  const pull = 1 - Math.exp(-clampedDt / MIX_SCENE.clockPullTauSeconds)
+  let step = clamp(clampedDt + pull * (target - t - clampedDt), 0, speed * clampedDt)
   if (t < exit && t + step > exit) step = Math.min(step, 1.35 * clampedDt)
   // Sample the flat end of the cubic even on short mixes with a slow final frame.
   const settle = duration - 0.06 * 0.7 * phase
