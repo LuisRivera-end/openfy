@@ -251,6 +251,50 @@ struct OpenfyColors: Equatable, Sendable {
     /// Original hex/RGBA strings for every core and derived token, exposed for unit tests.
     let rawHex: [String: String]
 
+    /// Copies of one palette share it. SwiftUI compares the environment's palette in every view it updates, and
+    /// comparing each colour and the whole dictionary there showed up while themes and pages changed.
+    private final class Identity: Sendable {}
+    private let identity = Identity()
+
+    static func == (lhs: OpenfyColors, rhs: OpenfyColors) -> Bool {
+        if lhs.identity === rhs.identity { return true }
+        return lhs.style == rhs.style
+            && lhs.isDark == rhs.isDark
+            && lhs.seed == rhs.seed
+            && lhs.adjusted == rhs.adjusted
+            && lhs.isLiquid == rhs.isLiquid
+            && lhs.bg == rhs.bg
+            && lhs.surface == rhs.surface
+            && lhs.raised == rhs.raised
+            && lhs.line == rhs.line
+            && lhs.text == rhs.text
+            && lhs.textMuted == rhs.textMuted
+            && lhs.accent == rhs.accent
+            && lhs.accentText == rhs.accentText
+            && lhs.onAccent == rhs.onAccent
+            && lhs.focus == rhs.focus
+            && lhs.overlay == rhs.overlay
+            && lhs.scrim == rhs.scrim
+            && lhs.glass == rhs.glass
+            && lhs.glassSolid == rhs.glassSolid
+            && lhs.glassBorder == rhs.glassBorder
+            && lhs.cardBorder == rhs.cardBorder
+            && lhs.glassShadow == rhs.glassShadow
+            && lhs.tile == rhs.tile
+            && lhs.accentSoft == rhs.accentSoft
+            && lhs.accentHover == rhs.accentHover
+            && lhs.accentPressed == rhs.accentPressed
+            && lhs.artworkFallback == rhs.artworkFallback
+            && lhs.frameEdge == rhs.frameEdge
+            && lhs.favoritesTint == rhs.favoritesTint
+            && lhs.atmosphereGlow == rhs.atmosphereGlow
+            && lhs.danger == rhs.danger
+            && lhs.statusOffline == rhs.statusOffline
+            && lhs.radii == rhs.radii
+            && lhs.clay == rhs.clay
+            && lhs.rawHex == rhs.rawHex
+    }
+
     /// Default Classic dark palette (used as the `EnvironmentValues.openfyColors` default).
     static let classicDark: OpenfyColors = resolve(
         style: .classic,

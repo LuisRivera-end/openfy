@@ -60,6 +60,8 @@ struct MostPlayedPage: View {
     @State private var selectedFacet: RankingFacet = .songs
     @State private var sortMetric: RankingSort = .plays
     @State private var visibleLimit = MostPlayedPage.pageSize
+    /// The header, the filters and the ranking are built in separate frames: together they block for half a second.
+    @State private var stage = 0
     @State private var ranking: RecapRanking = .empty
     @State private var annualRecap: RecapAnnual?
     @State private var filterState = CollectionFilterState()
@@ -114,9 +116,11 @@ struct MostPlayedPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
                 totalsAndRecapRow
-                filtersPanel
+                if stage > 0 { filtersPanel }
 
-                if !hasAnyHistoryInPeriod {
+                if stage < 2 {
+                    EmptyView()
+                } else if !hasAnyHistoryInPeriod {
                     emptyPeriodView
                 } else if !hasFilteredData {
                     SongRowsSkeleton(count: 6, label: "Cargando canciones…")
@@ -130,6 +134,12 @@ struct MostPlayedPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .remembersFilters($filterState, stats: $filterStats, key: "most-played")
+        .task {
+            while stage < 2 {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                stage += 1
+            }
+        }
         .task(id: ReloadKey(
             period: selectedPeriod,
             byMinutes: sortMetric == .minutes,
