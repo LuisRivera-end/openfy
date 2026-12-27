@@ -34,7 +34,7 @@ struct QueueView: View {
         let items = playback.upcoming
         let upcomingRound = playback.nextRound
 
-        List {
+        return List {
             if let track = playback.current {
                 sectionHeading("Ahora suena")
                     .listRowSeparator(.hidden)
