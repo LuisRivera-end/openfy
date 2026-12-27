@@ -21,18 +21,22 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
     animations.set(element, animation)
     void animation.finished.then(() => { if (animations.get(element) === animation) animations.delete(element) }).catch(() => {})
   }
+  function resetPositioned() {
+    for (const element of positioned) {
+      animations.get(element)?.cancel()
+      for (const name of ['position', 'left', 'top', 'width', 'max-width', 'margin', 'transform-origin', 'transform', 'height']) element.style.removeProperty(name)
+    }
+    animations.clear()
+    positioned.clear()
+    avoid.value = null
+    lyricsAnchorOffset.value = undefined
+  }
   /** `duration`: the idle change (compactMs) or the split ↔ cover slide when the lyrics column comes or goes (layoutMs). */
   function layout(animate = false, duration: number = BIG_PICTURE.compactMs) {
     const dialog = root.value
     for (const element of positioned) if (!element.isConnected) { animations.get(element)?.cancel(); animations.delete(element); positioned.delete(element) }
     if (!dialog || !enabled.value) {
-      for (const element of positioned) {
-        animations.get(element)?.cancel()
-        for (const name of ['position', 'left', 'top', 'width', 'max-width', 'margin', 'transform-origin', 'transform', 'height']) element.style.removeProperty(name)
-      }
-      positioned.clear()
-      avoid.value = null
-      lyricsAnchorOffset.value = undefined
+      resetPositioned()
       return
     }
     const art = dialog.querySelector<HTMLElement>('.immersive-artwork'), info = dialog.querySelector<HTMLElement>('.immersive-info')
@@ -47,8 +51,8 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
     // The slots can settle after the layout change that placed the song (the stacked cover at entry measures 56 px),
     // so their own size changes re-place it too. observe() ignores elements it already watches.
     for (const slot of dialog.querySelectorAll<HTMLElement>('.immersive-artwork-slot, .immersive-info-slot, .immersive-lyrics-slot, .immersive-content')) observer?.observe(slot)
-    if (!art || !info || !artSlot?.width || !infoSlot || !content || !header || !dock) {
-      avoid.value = null
+    if (dialog.querySelector('.is-scenes-lyrics') !== null || !art || !info || !artSlot?.width || !infoSlot || !content || !header || !dock) {
+      resetPositioned()
       return
     }
     // The dock fades down by 8px. Its reserved layout position remains the card's anchor.

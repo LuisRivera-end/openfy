@@ -199,6 +199,9 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.add(column: "audibleEndMs", .integer)
             }
         }
+        migrator.registerMigration("v9-sync-links") { db in
+            try SyncJournal.migrate(db)
+        }
         return migrator
     }
 }

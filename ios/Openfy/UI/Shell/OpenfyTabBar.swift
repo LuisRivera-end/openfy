@@ -77,12 +77,29 @@ struct TabStripGeometry {
     }
 }
 
+/// Follow the capsule's actual width, including mid-animation reversals.
+/// The four labels always lay out at full width, even during the reveal.
+struct TabBarReveal {
+    let stripWidth: CGFloat
+    let tabsOpacity: Double
+    let iconOpacity: Double
+
+    init(width: CGFloat, expandedWidth: CGFloat) {
+        let compact = OpenfyShellMetrics.tabBarHeight
+        stripWidth = max(width, expandedWidth)
+        let progress = Double(min(1, max(0, (width - compact) / max(1, stripWidth - compact))))
+        tabsOpacity = max(0, (progress - 0.5) * 2)
+        iconOpacity = max(0, 1 - progress * 2)
+    }
+}
+
 /// Floating four-destination Openfy navigation capsule identical across iOS 17-26 and all themes.
 /// Classic and Glass render with glass material; Clay renders an opaque molded capsule with a
 /// recessed selection pill and clay shadow; Minimal renders a flat capsule with a crisp hairline.
 struct OpenfyTabBar: View {
     @Binding var selectedTab: OpenfyTab
     let isCompact: Bool
+    let expandedWidth: CGFloat
     let onExpand: () -> Void
     let onReselect: (OpenfyTab) -> Void
 
@@ -100,30 +117,51 @@ struct OpenfyTabBar: View {
     private var showsLabels: Bool { !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        ZStack {
-            if isCompact {
-                Button(action: onExpand) {
-                    Image(systemName: selectedTab.selectedIcon)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(selectedForeground)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Capsule())
-                }
+        GeometryReader { proxy in
+            let reveal = TabBarReveal(width: proxy.size.width, expandedWidth: expandedWidth)
+            ZStack(alignment: .leading) {
+                expandedTabs
+                    .padding(4)
+                    .frame(width: reveal.stripWidth)
+                    .opacity(reveal.tabsOpacity)
+                    .allowsHitTesting(!isCompact)
+
+                expandControl
+                    .opacity(reveal.iconOpacity)
+                    .allowsHitTesting(isCompact)
+            }
+            .frame(width: proxy.size.width, alignment: .leading)
+            .transaction(value: proxy.size.width) { $0.animation = nil }
+        }
+        .frame(height: OpenfyShellMetrics.tabBarHeight)
+        .clipShape(Capsule())
+        .contentShape(Capsule())
+        .openfyShellChrome(Capsule(), interactive: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(OpenfyShellIdentifiers.tabBar)
+    }
+
+    // Both layers stay on screen to cross-fade with the width, but only the active one
+    // may be a control: `accessibilityHidden` does not remove these buttons from the tree.
+    @ViewBuilder
+    private var expandControl: some View {
+        let icon = Image(systemName: selectedTab.selectedIcon)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(selectedForeground)
+            .frame(width: OpenfyShellMetrics.tabBarHeight, height: OpenfyShellMetrics.tabBarHeight)
+            .contentShape(Capsule())
+        if isCompact {
+            Button(action: onExpand) { icon }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mostrar pestañas")
                 .accessibilityValue(Text(LocalizedStringKey(selectedTab.title)))
                 .accessibilityIdentifier(OpenfyShellIdentifiers.expandTabs)
-            } else {
-                expandedTabs
-                .padding(4)
-            }
+                .transition(.identity)
+        } else {
+            icon
+                .accessibilityRepresentation { EmptyView() }
+                .transition(.identity)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: OpenfyShellMetrics.tabBarHeight)
-        .clipShape(Capsule())
-        .openfyShellChrome(Capsule(), interactive: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(OpenfyShellIdentifiers.tabBar)
     }
 
     private var expandedTabs: some View {
@@ -175,35 +213,44 @@ struct OpenfyTabBar: View {
         }
     }
 
+    @ViewBuilder
     private func tabButton(for tab: OpenfyTab, highlighted: Bool) -> some View {
         let isSelected = selectedTab == tab
         let foreground = highlighted ? selectedForeground : colors.tabInactiveForeground
+        let label = VStack(spacing: showsLabels ? 3 : 0) {
+            Image(systemName: highlighted ? tab.selectedIcon : tab.icon)
+                .font(.system(size: showsLabels ? 18 : 20, weight: highlighted ? .semibold : .regular))
+                .imageScale(.medium)
 
-        return Button {
-            select(tab)
-        } label: {
-            VStack(spacing: showsLabels ? 3 : 0) {
-                Image(systemName: highlighted ? tab.selectedIcon : tab.icon)
-                    .font(.system(size: showsLabels ? 18 : 20, weight: highlighted ? .semibold : .regular))
-                    .imageScale(.medium)
-
-                if showsLabels {
-                    Text(LocalizedStringKey(tab.title))
-                        .appFont(.caption2.weight(highlighted ? .semibold : .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+            if showsLabels {
+                Text(LocalizedStringKey(tab.title))
+                    .appFont(.caption2.weight(highlighted ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(foreground)
-            .padding(.horizontal, Theme.Spacing.xxs)
-            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, maxHeight: .infinity)
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(LocalizedStringKey(tab.title)))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(tab.accessibilityIdentifier)
+        .foregroundStyle(foreground)
+        .padding(.horizontal, Theme.Spacing.xxs)
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, maxHeight: .infinity)
+        .contentShape(Capsule())
+
+        if isCompact {
+            label
+                .accessibilityRepresentation { EmptyView() }
+                .transition(.identity)
+        } else {
+            Button {
+                select(tab)
+            } label: {
+                label
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(LocalizedStringKey(tab.title)))
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier(tab.accessibilityIdentifier)
+            .transition(.identity)
+        }
     }
 
     private var selectedForeground: Color {

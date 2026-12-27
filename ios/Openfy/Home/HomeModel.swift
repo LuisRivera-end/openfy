@@ -42,7 +42,24 @@ final class HomeModel: ObservableObject {
     private let catalog: any RecommendationsProviding
     private let library: LibraryRepository
     private let recents: RecentContextStore
-    private let defaults: UserDefaults
+    // UserDefaults is thread-safe. Keep the complete payload and its codec off the main actor.
+    private struct CacheStore: @unchecked Sendable {
+        let defaults: UserDefaults
+        let key: String
+
+        func load() async -> DiscoveryCache? {
+            guard let data = defaults.data(forKey: key) else { return nil }
+            return try? JSONDecoder().decode(DiscoveryCache.self, from: data)
+        }
+
+        func save(_ cache: DiscoveryCache) async {
+            if let encoded = try? JSONEncoder().encode(cache) { defaults.set(encoded, forKey: key) }
+        }
+    }
+
+    private let cacheStore: CacheStore
+    private var restoreTask: Task<Void, Never>?
+    private var closed = false
     private let now: @Sendable () -> Date
 
     private var cachedDiscovery: DiscoveryCache?
@@ -65,17 +82,27 @@ final class HomeModel: ObservableObject {
         self.catalog = catalog
         self.library = library
         self.recents = recents
-        self.defaults = defaults
+        let store = CacheStore(defaults: defaults, key: Self.cacheKey)
+        self.cacheStore = store
         self.now = now
 
-        if let data = defaults.data(forKey: Self.cacheKey),
-           let decoded = try? JSONDecoder().decode(DiscoveryCache.self, from: data),
-           decoded.algorithmVersion == Discovery.version {
+        bindObservations()
+        restoreTask = Task { [weak self] in
+            guard let decoded = await store.load(), decoded.algorithmVersion == Discovery.version,
+                  !Task.isCancelled, let self, !self.closed else { return }
             self.cachedDiscovery = decoded
             self.discoveryState = .loaded
+            self.recompute()
         }
+    }
 
-        bindObservations()
+    func close() {
+        closed = true
+        restoreTask?.cancel()
+        restoreTask = nil
+        listeningObservation?.cancel()
+        recentSongsObservation?.cancel()
+        cancellables.removeAll()
     }
 
     /// Calendar year in `America/Mexico_City` used for "Lanzamientos de <año>".
@@ -104,31 +131,29 @@ final class HomeModel: ObservableObject {
     /// Fetches discovery suggestions and current-year releases from up to 3 distinct artist seeds.
     /// Uses the 1-hour `UserDefaults` cache unless `force == true`, and skips network when no seeds exist.
     func discover(force: Bool = false) async {
-        guard !isDiscovering else { return }
+        guard !closed, !isDiscovering else { return }
+        isDiscovering = true
+        defer { isDiscovering = false }
+        await restoreTask?.value
+        restoreTask = nil
+        guard !closed, !Task.isCancelled else { return }
 
         let nowMs = Int64((now().timeIntervalSince1970 * 1000.0).rounded())
         if !force, let cache = cachedDiscovery, cache.algorithmVersion == Discovery.version {
-            let ageMs = nowMs - cache.fetchedAtMs
+            let (ageMs, overflow) = nowMs.subtractingReportingOverflow(cache.fetchedAtMs)
             let ttlMs = Int64(Self.cacheTTL * 1000.0)
-            if ageMs >= 0 && ageMs <= ttlMs {
+            if !overflow && ageMs >= 0 && ageMs <= ttlMs {
                 recompute()
                 discoveryState = .loaded
                 return
             }
         }
 
-        isDiscovering = true
-        defer { isDiscovering = false }
-
         await refreshListeningFromDatabase()
+        guard !closed, !Task.isCancelled else { return }
 
-        let seedRecords = Discovery.seeds(
-            songs: Array(library.songsById.values),
-            listening: listeningRows
-        )
-        let seedSongs = seedRecords
-            .compactMap { Discovery.youtubeSong(from: $0) }
-            .filter { Discovery.hasNamedArtist($0) }
+        let seedSongs = await Self.seedSongs(songs: library.songsById, listening: listeningRows)
+        guard !closed, !Task.isCancelled else { return }
         guard !seedSongs.isEmpty else {
             recompute()
             return
@@ -153,6 +178,7 @@ final class HomeModel: ObservableObject {
                     excluded: excludedVideoIds,
                     year: year
                 )
+                guard !closed else { return }
                 songGroups.append(response.songs)
                 albumGroups.append(response.albums)
             }
@@ -177,10 +203,11 @@ final class HomeModel: ObservableObject {
                 albums: filteredAlbums,
                 fetchedAtMs: Int64((now().timeIntervalSince1970 * 1000.0).rounded())
             )
+            guard !closed else { return }
+            try Task.checkCancellation()
             cachedDiscovery = freshCache
-            if let encoded = try? JSONEncoder().encode(freshCache) {
-                defaults.set(encoded, forKey: Self.cacheKey)
-            }
+            await cacheStore.save(freshCache)
+            guard !closed else { return }
             recompute()
             discoveryState = .loaded
         } catch is CancellationError {
@@ -192,11 +219,18 @@ final class HomeModel: ObservableObject {
 
     // MARK: - Reactive derivation
 
+    private nonisolated static func seedSongs(songs: [String: SongRecord], listening: [ListeningRecord]) async -> [YouTubeSong] {
+        Discovery.seeds(songs: Array(songs.values), listening: listening)
+            .compactMap { Discovery.youtubeSong(from: $0) }
+            .filter { Discovery.hasNamedArtist($0) }
+    }
+
     private func refreshListeningFromDatabase() async {
         let writer = recents.database.writer
         if let rows = try? await writer.read({ db in
             try ListeningRecord.fetchAll(db, sql: "SELECT * FROM listening")
         }) {
+            guard !closed, !Task.isCancelled else { return }
             updateListening(rows)
         }
     }
@@ -237,11 +271,11 @@ final class HomeModel: ObservableObject {
         }.removeDuplicates()
         listeningObservation = observation.start(
             in: recents.database.writer,
-            scheduling: .immediate,
+            scheduling: .async(onQueue: .main),
             onError: { _ in },
             onChange: { [weak self] ids in
                 MainActor.assumeIsolated {
-                    guard let self, self.listenedIds != ids else { return }
+                    guard let self, !self.closed, self.listenedIds != ids else { return }
                     self.listenedIds = ids
                     self.cachedExclusions = nil
                     self.recompute()
@@ -254,11 +288,11 @@ final class HomeModel: ObservableObject {
         }
         recentSongsObservation = recentSongsQuery.start(
             in: recents.database.writer,
-            scheduling: .immediate,
+            scheduling: .async(onQueue: .main),
             onError: { _ in },
             onChange: { [weak self] songs in
                 MainActor.assumeIsolated {
-                    guard let self, self.recentSongs != songs else { return }
+                    guard let self, !self.closed, self.recentSongs != songs else { return }
                     self.recentSongs = songs
                 }
             }

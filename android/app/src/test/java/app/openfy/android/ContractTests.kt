@@ -121,13 +121,16 @@ class ContractTests {
             val name=item.getValue("name").jsonPrimitive.content
             val samples=item.getValue("samples").jsonArray.map { it.jsonArray }
             val clock=ListeningClock()
+            var dailyTotal=0L
             for((index,sample) in samples.withIndex()) {
                 val position=(sample[0].jsonPrimitive.double*1000).toLong()
                 val elapsed=sample[1].jsonPrimitive.long
                 val playing=sample[2].jsonPrimitive.boolean
-                if(index==0) clock.reset(position,elapsed,start+elapsed,playing)
-                else clock.sample(position,100000,elapsed,start+elapsed,playing)
+                val wallElapsed=sample.getOrNull(3)?.jsonPrimitive?.long ?: elapsed
+                if(index==0) clock.reset(position,elapsed,start+wallElapsed,playing)
+                else dailyTotal += clock.sample(position,100000,elapsed,start+wallElapsed,playing).first.values.sum()
             }
+            assertEquals(name,dailyTotal,clock.listenedMs)
             assertEquals(name,item.getValue("listenedMs").jsonPrimitive.long,clock.listenedMs)
             assertEquals(name,item.getValue("qualified").jsonPrimitive.boolean,clock.qualified)
         }

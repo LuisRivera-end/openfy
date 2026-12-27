@@ -13,7 +13,11 @@ let directory: string, playlistId: string
 test.beforeAll(async ({ request }) => {
   directory = await mkdtemp(join(tmpdir(), 'openfy-queue-position-'))
   const audio = join(directory, 'queue.m4a'); generateAudio(audio, { duration: 30, format: 'aac', frequency: 337 })
-  expect((await request.post('/__test/youtube-audio', { data: await readFile(audio) })).ok()).toBe(true)
+  // These favorites can also be shuffled by later specs sharing the server.
+  const data = await readFile(audio)
+  for (const { videoId } of [first, second, added]) {
+    expect((await request.post('/__test/youtube-audio?videoId=' + videoId, { data })).ok()).toBe(true)
+  }
   for (const song of [first, second]) expect((await request.put('/api/music/saved', { data: { song, favorite: true } })).ok()).toBe(true)
   const playlist = await (await request.post('/api/playlists', { data: { name: 'Cola de prueba' } })).json()
   playlistId = playlist.id

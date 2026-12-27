@@ -212,6 +212,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public bool CompactLyricsVisible { get; private set; }
     internal bool MainWindowVisible { get; private set; } = true;
     private bool fullPlayerVisible;
+    public bool FullPlayerVisible => fullPlayerVisible;
+    public event Action<bool>? FullPlayerChanged;
     private bool AnyWindowVisible => MainWindowVisible || fullPlayerVisible || CompactLyricsVisible;
     public bool WantsLyrics => (MainWindowVisible || fullPlayerVisible) && (LyricsVisible || VideoMode && VideoCaptions)
         || CompactLyricsVisible && Settings.CompactLyrics;
@@ -220,7 +222,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (main == MainWindowVisible && full == fullPlayerVisible && compact == CompactLyricsVisible) return;
         bool hadLyrics = WantsLyrics, wasVisible = AnyWindowVisible, restored = main && !MainWindowVisible;
         MainWindowVisible = main;
-        fullPlayerVisible = full;
+        if (fullPlayerVisible != full)
+        {
+            fullPlayerVisible = full;
+            FullPlayerChanged?.Invoke(full);
+        }
         CompactLyricsVisible = compact;
         if (restored) RefreshPendingTelemetry(restored: true);
         if (!hadLyrics && WantsLyrics && NeedsLyricsRefresh) _ = RunAsync(() => LoadLyricsAsync());

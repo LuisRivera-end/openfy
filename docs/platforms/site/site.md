@@ -1,6 +1,8 @@
 # Página principal (sitio público)
 
-> **Categoría:** Plataforma · Sitio público | **Tipo:** Arquitectura, comandos y publicación | **Estado:** Vigente | **Código:** `site/`, `.github/workflows/pages.yml`
+> **Categoría:** Plataforma · Sitio público | **Plataformas:** Sitio público e iOS | **Tipo:** Arquitectura, comandos y publicación | **Estado:** Vigente para 1.0.0 pre-release | **Código:** `site/`, `.github/workflows/pages.yml`
+
+La descarga principal ofrece publicaciones normales, incluida 1.0.0 pre-release. Pages genera la única Source de iPhone con `node site/scripts/build-altstore-source.mjs site/dist` desde la raíz. Consulta los [canales de actualización](../../system/release-channels.md).
 
 `site/` contiene la página informativa y de descargas de Openfy. Es un sitio estático independiente (Vite + TypeScript, sin framework) con GSAP (ScrollTrigger y SplitText) y Lenis para el movimiento. Tiene su propio `package.json`, así que no participa en `npm run build`, `npm test` ni `npm run typecheck` de la raíz.
 

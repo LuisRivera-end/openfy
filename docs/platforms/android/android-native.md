@@ -1,6 +1,8 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente (actualizado con Motion UI) | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas | **Código:** `android/`, `scripts/package-android.ps1`
+
+Gradle lee `versionName`, `BuildConfig.OPENFY_STAGE` y `BuildConfig.OPENFY_CHANNEL` de `package.json`. El APK usa como `versionCode` el número de compilación de la etiqueta (`-PopenfyBuild`), con mínimo 1798313556 y máximo 2100000000. El empaquetador usa segundos Unix por defecto y añade el canal a ambos manifiestos. Elige un número superior al último distribuido, también para la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Abrir `android/` en Android Studio. Producción usa `app.openfy.android` y debug `app.openfy.android.debug`, con datos separados. Se admiten Android 10 (API 29), ARM64 y x86_64; compilación/destino API 37.
 
@@ -17,7 +19,11 @@ $env:ANDROID_HOME='D:\SDK'
 .\scripts\package-android.ps1
 ```
 
-La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose nativo). YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node ni el PC en el teléfono, y solo la experiencia de historias de «Tu resumen» usa un `WebView` acelerado por hardware con el bundle local `assets/recap-player/` (generado por `:app:buildRecapPlayer`, servido en `https://recap.openfy.local/` por `recap/RecapWebAssetHandler.kt`, sin acceso a red externa directa; ver [Tu resumen](../../system/recap.md)). Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
+La interfaz, importación, datos, servicios y audio son Kotlin (Jetpack Compose nativo). YouTube.js y los adaptadores existentes se empaquetan dentro del APK y se ejecutan en QuickJS-KT; no se necesita Node ni el PC en el teléfono, y la experiencia de historias de «Tu resumen» usa un `WebView` acelerado por hardware con el bundle local `assets/recap-player/` (generado por `:app:buildRecapPlayer`, servido en `https://recap.openfy.local/` por `recap/RecapWebAssetHandler.kt`, sin acceso a red externa directa; ver [Tu resumen](../../system/recap.md)). Kotlin proporciona HTTP y las APIs necesarias. Los bytes de audio no atraviesan JavaScript.
+
+El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android) usa un WebView independiente. `:app:buildScenesPlayer` empaqueta `assets/scenes-player/` antes de compilar. Requiere Node y las dependencias de npm en el equipo de desarrollo. `ui/SceneStudio.kt` sirve recursos locales desde `https://scenes.openfy.invalid` y conecta el editor y el escenario mediante un canal de mensajes. Las preferencias se conservan en `SharedPreferences`. `playback/SceneSpectrum.kt` recibe las muestras de Media3 y entrega tres valores al reloj del reproductor. Con un WebView sin WebGL2 se mantiene la imagen de la variante.
+
+Ejecuta `android/gradlew.bat -p android :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`. Con los dos APK de depuración instalados en el emulador, ejecuta `adb -s <serie> shell am instrument -w -e class app.openfy.android.SceneStudioDeviceTest,app.openfy.android.ScenesIconsUiTest app.openfy.android.debug.test/androidx.test.runner.AndroidJUnitRunner`. Las capturas de las pruebas se guardan en `files/qa/` de la aplicación de depuración.
 
 Catálogo y audio utilizan máquinas independientes para que una búsqueda no bloquee la renovación de audio. Una cancelación descarta la máquina afectada; una continuación caducada ofrece actualizar. El evaluador de firmas usa otra máquina, con límite de un segundo y sin acceso a red o archivos. Las respuestas de metadatos tienen tamaño limitado. La prueba JVM de búsqueda/rangos no sustituye la decodificación real en Android.
 
@@ -197,7 +203,7 @@ La primera compilación puede generar la clave en `%LOCALAPPDATA%\Openfy\develop
 
 ## Actualizaciones por GitHub
 
-Producción comprueba una vez al día las últimas 30 releases estables de `LuisRivera-end/openfy`, el mismo repositorio de Windows. Ajustes permite comprobar manualmente, descargar y abrir el instalador de Android. Una versión nueva aparece también en la pantalla principal. La comprobación no depende de Windows ni de la vinculación. Debug conserva su identificador independiente y se actualiza mediante herramientas de desarrollo.
+Producción comprueba una vez al día las últimas 30 publicaciones (solo publicaciones normales, incluida 1.0.0 pre-release) de `LuisRivera-end/openfy`, el mismo repositorio de Windows. Ajustes permite comprobar manualmente, descargar y abrir el instalador de Android. Una versión nueva aparece también en la pantalla principal. La comprobación no depende de Windows ni de la vinculación. Debug conserva su identificador independiente y se actualiza mediante herramientas de desarrollo.
 
 Cada release debe adjuntar el APK de producción y `openfy-android-update.json`, ambos generados por `package-android.ps1`, junto a los artefactos de Windows/PWA. Publicar los archivos en GitHub es un paso de distribución; el script local no publica una release. Se exige el digest SHA-256 de los assets de GitHub, tamaño y hash del APK, versión creciente, ABI/API compatibles, identidad del paquete y el mismo certificado que la instalación existente. El instalador del sistema vuelve a verificar el APK y pide confirmación. Si Android solicita autorizar Openfy como origen, el usuario puede hacerlo en Ajustes y regresar al botón Instalar. No se desinstala la versión anterior.
 

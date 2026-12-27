@@ -31,7 +31,6 @@ class GitHubUpdates(private val app: OpenfyApplication) {
     private val mutex=Mutex()
     private val prefs=app.getSharedPreferences("github-updates",Context.MODE_PRIVATE)
     private val directory=File(app.filesDir,"updates")
-    private val json=Json { ignoreUnknownKeys=true }
     private var assetUrl: String?=null
     private val client=OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS)
         .followSslRedirects(false).addNetworkInterceptor { chain ->
@@ -58,26 +57,9 @@ class GitHubUpdates(private val app: OpenfyApplication) {
             state.value=state.value.copy(busy=true,message="Comprobando GitHub…")
             val certificate=installedCertificate()
             val releases=Json.parseToJsonElement(bytes("https://api.github.com/repos/${AndroidRelease.REPOSITORY}/releases?per_page=30",2*1024*1024).decodeToString()).jsonArray
-            val options=mutableListOf<Pair<AndroidRelease,String>>()
-            for(release in releases.map { it.jsonObject }) {
-                if(release["draft"]?.jsonPrimitive?.boolean!=false || release["prerelease"]?.jsonPrimitive?.boolean!=false) continue
-                val assets=release["assets"]?.jsonArray?.map { it.jsonObject } ?: continue
-                val descriptor=assets.find { it["name"]?.jsonPrimitive?.content==AndroidRelease.DESCRIPTOR } ?: continue
-                val descriptorUrl=descriptor["browser_download_url"]?.jsonPrimitive?.content ?: continue
-                if(!AndroidRelease.officialAsset(descriptorUrl,AndroidRelease.DESCRIPTOR) || descriptor["size"]?.jsonPrimitive?.long !in 1L..32768L) continue
-                // A malformed asset in an unrelated release must not hide a valid newer build.
-                val candidate=try {
-                    val raw=bytes(descriptorUrl,32768)
-                    if(!matchesDigest(descriptor,AndroidRelease.hex(MessageDigest.getInstance("SHA-256").digest(raw)))) continue
-                    json.decodeFromString<AndroidRelease>(raw.decodeToString().removePrefix("\uFEFF")).also { it.validate() }
-                } catch(error: CancellationException) { throw error } catch(_: Exception) { continue }
-                if(!candidate.compatible(BuildConfig.VERSION_CODE.toLong(),Build.VERSION.SDK_INT,Build.SUPPORTED_ABIS.toList(),certificate)) continue
-                val apk=assets.find { it["name"]?.jsonPrimitive?.content==candidate.file } ?: continue
-                val url=apk["browser_download_url"]?.jsonPrimitive?.content ?: continue
-                if(apk["size"]?.jsonPrimitive?.long!=candidate.bytes || !matchesDigest(apk,candidate.sha256) || !AndroidRelease.officialAsset(url,candidate.file)) continue
-                options+=candidate to url
-            }
-            val latest=options.maxByOrNull { it.first.build }
+            val installed = UpdateChannel.Installed(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.OPENFY_CHANNEL)
+            val latest = selectAndroidUpdate(releases, installed, Build.VERSION.SDK_INT,
+                Build.SUPPORTED_ABIS.toList(), certificate, ::bytes)
             prefs.edit().putLong("checkedAt",System.currentTimeMillis()).apply()
             assetUrl=latest?.second
             if(latest==null) state.value=UpdateState(message="Openfy está actualizado.")
@@ -157,5 +139,41 @@ class GitHubUpdates(private val app: OpenfyApplication) {
             override fun onResponse(call: Call,response: Response) { continuation.resume(response) { _,value,_ -> value.close() } }
         })
     }
-    private fun matchesDigest(asset: JsonObject,hash: String)=asset["digest"]?.jsonPrimitive?.content?.equals("sha256:$hash",true)==true
+}
+
+/** Select from the GitHub index using the same descriptor checks in production and JVM tests. */
+internal suspend fun selectAndroidUpdate(
+    releases: JsonArray,
+    installed: UpdateChannel.Installed,
+    sdk: Int,
+    abis: List<String>,
+    certificate: String,
+    bytes: suspend (String, Int) -> ByteArray
+): Pair<AndroidRelease, String>? {
+    val json = Json { ignoreUnknownKeys = true }
+    fun matchesDigest(asset: JsonObject,hash: String)=asset["digest"]?.jsonPrimitive?.content?.equals("sha256:$hash",true)==true
+    val options=mutableListOf<Pair<AndroidRelease,String>>()
+    for(release in releases.map { it.jsonObject }) {
+        val tag = UpdateChannel.offeredTag(installed, release) ?: continue
+        val assets=release["assets"]?.jsonArray?.map { it.jsonObject } ?: continue
+        val descriptor=assets.find { it["name"]?.jsonPrimitive?.content==AndroidRelease.DESCRIPTOR } ?: continue
+        val descriptorUrl=descriptor["browser_download_url"]?.jsonPrimitive?.content ?: continue
+        if(!descriptorUrl.endsWith("/$tag/${AndroidRelease.DESCRIPTOR}") || !AndroidRelease.officialAsset(descriptorUrl,AndroidRelease.DESCRIPTOR) || descriptor["size"]?.jsonPrimitive?.long !in 1L..32768L) continue
+        // A malformed asset in an unrelated release must not hide a valid newer build.
+        val candidate=try {
+            val raw=bytes(descriptorUrl,32768)
+            if(raw.size.toLong() != descriptor["size"]?.jsonPrimitive?.long || !matchesDigest(descriptor,AndroidRelease.hex(MessageDigest.getInstance("SHA-256").digest(raw)))) continue
+            json.decodeFromString<AndroidRelease>(raw.decodeToString().removePrefix("\uFEFF")).also { it.validate() }
+        } catch(error: CancellationException) { throw error } catch(_: Exception) { continue }
+        if (tag != "v${candidate.version}-build.${candidate.build}") continue
+        if(!candidate.compatible(installed.build, sdk, abis, certificate)) continue
+        val apk=assets.find { it["name"]?.jsonPrimitive?.content==candidate.file } ?: continue
+        val url=apk["browser_download_url"]?.jsonPrimitive?.content ?: continue
+        if(!url.endsWith("/$tag/${candidate.file}") || apk["size"]?.jsonPrimitive?.long!=candidate.bytes || !matchesDigest(apk,candidate.sha256) || !AndroidRelease.officialAsset(url,candidate.file)) continue
+        options+=candidate to url
+    }
+    return options.maxWithOrNull { a, b ->
+        val order = UpdateChannel.compare(a.first.version, b.first.version)
+        if (order != 0) order else a.first.build.compareTo(b.first.build)
+    }
 }

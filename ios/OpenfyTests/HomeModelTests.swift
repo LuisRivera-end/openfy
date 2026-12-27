@@ -86,7 +86,7 @@ final class HomeModelTests: XCTestCase {
     }
 
     @MainActor
-    func testQuickAccessHiddenWithFewerThanTwoItems() throws {
+    func testQuickAccessHiddenWithFewerThanTwoItems() async throws {
         let catalog = FakeRecommendationsCatalog { _, _, _ in
             RecommendationsResponse(songs: [], albums: [])
         }
@@ -115,6 +115,7 @@ final class HomeModelTests: XCTestCase {
             subtitle: "Artista",
             lastPlayedAt: 500
         ))
+        try await waitForRecents { recents.contexts.first?.id == "MPREb_1" }
         XCTAssertEqual(
             model.quickAccess.map(\.homeKey),
             ["favorites:favorites", "album:MPREb_1", "playlist:\(playlist.id)"]
@@ -122,7 +123,16 @@ final class HomeModelTests: XCTestCase {
     }
 
     @MainActor
-    func testRecentContextStoreOrdersDescendingAndTrimsToTen() throws {
+    private func waitForRecents(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !ready(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(ready())
+    }
+
+    @MainActor
+    func testRecentContextStoreOrdersDescendingAndTrimsToTen() async throws {
         let db = try LibraryDatabase.inMemory()
         let store = RecentContextStore(database: db)
 
@@ -135,6 +145,7 @@ final class HomeModelTests: XCTestCase {
             ))
         }
 
+        try await waitForRecents { store.contexts.first?.id == "alb-12" }
         XCTAssertEqual(store.contexts.count, 10)
         XCTAssertEqual(store.contexts.first?.id, "alb-12")
         XCTAssertEqual(store.contexts.last?.id, "alb-3")
@@ -196,8 +207,8 @@ final class HomeModelTests: XCTestCase {
             defaults: defaults,
             now: { halfHourLater }
         )
-        XCTAssertEqual(secondModel.suggestions.map(\.videoId), ["sugSong0001"])
         await secondModel.discover(force: false)
+        XCTAssertEqual(secondModel.suggestions.map(\.videoId), ["sugSong0001"])
         calls = await catalog.callCount()
         XCTAssertEqual(calls, 1)
 
@@ -291,7 +302,7 @@ final class HomeModelTests: XCTestCase {
         try library.recordListening(songId: first.id, day: "2026-05-20", deltaMs: 30_000, counted: true, at: t1)
         try library.recordListening(songId: second.id, day: "2026-05-20", deltaMs: 30_000, counted: true, at: t2)
 
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await waitForRecents { model.recentSongs.count == 2 }
         XCTAssertEqual(model.recentSongs.map(\.id), [second.id, first.id])
     }
 }

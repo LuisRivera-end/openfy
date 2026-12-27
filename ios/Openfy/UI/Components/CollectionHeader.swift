@@ -400,7 +400,9 @@ struct CollectionSearchField: View {
             .openfyFont(.bodyLarge)
             .foregroundStyle(colors.text)
             .tint(colors.accent)
+            #if os(iOS)
             .textInputAutocapitalization(.never)
+            #endif
             .autocorrectionDisabled(true)
             .submitLabel(.search)
             .focused($isFocused)

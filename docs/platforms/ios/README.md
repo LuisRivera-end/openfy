@@ -1,6 +1,6 @@
 # Plataforma · iOS nativo
 
-> **Categoría:** Índice de plataforma · iOS | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Índice de plataforma · iOS | **Plataformas:** iOS | **Estado:** Vigente con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 Aplicación nativa independiente para iPhone en Swift y SwiftUI (`app.openfy.ios`, iOS 17+). Reutiliza el mismo paquete JavaScript del proveedor de YouTube Music que Android (`android/provider-js`) ejecutado en `JavaScriptCore` con un sandbox QuickJS-ng v0.18.0 vendorizado para `__decipher`, sin requerir PC ni servidor Node. Incluye biblioteca local SQLite con GRDB, favoritas y listas, descargas sin conexión en M4A sin límite, importación de archivos locales (`mp3`, `m4a`, `aac`, `flac`), telemetría de escucha, letras sincronizadas palabra a palabra, los cuatro temas Colorful (Clásico, Glass, Clay y Minimal), pantalla de Inicio, vinculación con Openfy en Windows por red local, importación desde Spotify (`ZIPFoundation`) y Mixup (fundido, AutoMix también en streaming con análisis en memoria y aleatorio inteligente). Se distribuye mediante una Source de AltStore compatible con AltStore Classic, SideStore y LiveContainer.
 
@@ -8,6 +8,7 @@ Aplicación nativa independiente para iPhone en Swift y SwiftUI (`app.openfy.ios
 
 | Elemento | Ubicación | Qué contiene |
 |---|---|---|
+| **[Estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android)** | `UI/BigPicture/SceneStudio.swift`, `Playback/SceneSpectrum.swift` | Editor y fondos 2D/3D locales, letra y análisis del audio nativo |
 | **Proyecto y entrada** | `ios/project.yml`, `ios/Openfy/App/` | Especificación XcodeGen (GRDB y ZIPFoundation por SPM; el `.xcodeproj` no se versiona) y `OpenfyApp.swift` |
 | **Proveedor JS y sandbox** | `ios/Openfy/Provider/`, `ios/Native/`, `ios/third-party/quickjs-ng/` | `ProviderRuntime.swift` (`JavaScriptCore`), `ProviderHTTP.swift`, `DecipherSandbox.swift`, `Catalog.swift`, puente C `OpenfyQuickJS.c` y QuickJS-ng v0.18.0 (MIT) |
 | **Empaquetado del proveedor** | `scripts/build-ios-provider.mjs` | Empaqueta `android/provider-js` (sin modificarlo) en `ios/build/provider/` |

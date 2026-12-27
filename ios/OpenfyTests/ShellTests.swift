@@ -1,5 +1,7 @@
 import Observation
+#if os(iOS)
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -12,6 +14,7 @@ final class ShellTests: XCTestCase {
         XCTAssertFalse(BackSwipe.committed(CGSize(width: 90, height: 0), rtl: true))
     }
 
+    #if os(iOS)
     func testTabStripTracksGrabPointAndCancelsVerticalEscapes() {
         let strip = TabStripGeometry(width: 360, rtl: false)
         let start = CGPoint(x: 30, y: 27)
@@ -110,6 +113,25 @@ final class ShellTests: XCTestCase {
             XCTAssertEqual(player.midY, row.tabs.midY)
             XCTAssertEqual(compact.frames(width: available, playerHeight: nil).tabs, row.tabs)
             XCTAssertEqual(compact.frames(width: available, playerHeight: 80).tabs.maxY, 80)
+        }
+    }
+
+    func testTabLabelsKeepTheirWidthAndNeverOverlapTheCompactIcon() {
+        for width: CGFloat in [296, 366, 406, 820] {
+            for playerHeight: CGFloat? in [nil, 62] {
+                for step in 0...100 {
+                    let layout = OpenfyDockLayout(progress: CGFloat(step) / 100)
+                    let capsule = layout.frames(width: width, playerHeight: playerHeight).tabs
+                    let reveal = TabBarReveal(width: capsule.width, expandedWidth: width)
+                    XCTAssertEqual(reveal.stripWidth, width, accuracy: 0.01)
+                    XCTAssertEqual(reveal.tabsOpacity * reveal.iconOpacity, 0)
+                    if capsule.width <= OpenfyShellMetrics.tabBarHeight * 2 {
+                        XCTAssertEqual(reveal.tabsOpacity, 0)
+                    }
+                    if step == 0 { XCTAssertEqual(reveal.tabsOpacity, 1) }
+                    if step == 100 { XCTAssertEqual(reveal.iconOpacity, 1) }
+                }
+            }
         }
     }
 
@@ -348,6 +370,8 @@ final class ShellTests: XCTestCase {
         XCTAssertFalse(state.isTabBarCompact)
         XCTAssertFalse(state.isHeaderCompact)
     }
+
+    #endif
 
     @MainActor
     func testWideArtistFixtureLoadsOfflineWithoutNetwork() async throws {

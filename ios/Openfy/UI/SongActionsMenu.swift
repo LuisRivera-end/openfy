@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 private struct SongDetailKey: EnvironmentKey {
     static let defaultValue: (DetailModel.Target) -> Void = { _ in }
@@ -402,10 +406,18 @@ struct SongMoreButton: View {
                 onShare: { sharedSong = SharedSong(url: $0) },
                 onDeleteLocal: target.isLocal ? { confirmDeleteLocal = true } : nil
             )
+            #if os(iOS)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
+            #endif
         }
+        #if os(macOS)
+        .onChange(of: sharedSong?.url) { _, url in
+            if let url { PlatformActions.share([url]); sharedSong = nil }
+        }
+        #else
         .sheet(item: $sharedSong) { song in SongShareView(url: song.url) }
+        #endif
         .alert("Eliminar «\(target.title)»", isPresented: $confirmDeleteLocal) {
             Button("Cancelar", role: .cancel) {}
             Button("Eliminar", role: .destructive) {
@@ -434,6 +446,7 @@ struct SongMoreButton: View {
     }
 }
 
+#if os(iOS)
 private struct SongShareView: UIViewControllerRepresentable {
     let url: URL
 
@@ -443,6 +456,7 @@ private struct SongShareView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+#endif
 
 /// Status badges shown on song rows for favorite and download state, with VoiceOver labels.
 struct SongStatusIndicators: View {
@@ -608,7 +622,7 @@ struct AddToPlaylistSheet: View {
             .background(colors.bg.ignoresSafeArea())
             .navigationTitle("Añadir a una playlist")
             .background(NavigationTitleFont().frame(width: 0, height: 0))
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") {

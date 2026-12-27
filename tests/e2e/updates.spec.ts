@@ -16,6 +16,12 @@ test('a waiting service worker waits for the other tab to save its form and relo
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('volume',.75)
   const other = await page.context().newPage()
   await other.goto('/library')
+  // A service worker can control the page before the player restores its IndexedDB snapshot.
+  // Let both mounted views finish starting before writing a different volume for the third tab.
+  await expect(page.getByRole('button', { name: 'Buscar actualizaciones' })).toBeVisible()
+  await expect(other.getByRole('main').getByRole('button', { name: 'Crear playlist', exact: true })).toBeVisible()
+  const originalVolume = await page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.volume)
+  expect(originalVolume).not.toBe(.21)
   // Different playback settings prove that each tab restores its own session.
   await other.evaluate(async () => {
     const open = indexedDB.open('openfy')
@@ -28,8 +34,7 @@ test('a waiting service worker waits for the other tab to save its form and relo
   const perTab = await page.context().newPage()
   await perTab.goto('/settings')
   await expect(perTab.getByTestId('audio-engine')).toHaveJSProperty('volume',.21)
-  const originalVolume = await page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.volume)
-  expect(originalVolume).not.toBe(.21)
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('volume', originalVolume)
   await other.getByRole('main').getByRole('button',{name:'Crear playlist',exact:true}).click()
   await other.getByRole('textbox',{name:'Nombre',exact:true}).fill('Borrador')
   await request.post('/__test/update')

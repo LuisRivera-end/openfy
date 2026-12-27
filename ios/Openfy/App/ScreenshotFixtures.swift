@@ -1,6 +1,10 @@
 import Foundation
 import GRDB
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 /// Isolated data for simulator screenshots; never enabled in a normal launch.
 @MainActor
@@ -178,7 +182,12 @@ final class ScreenshotFixtures {
                         artwork: wideBannerURL, duration: 214, videoType: "OMV"),
         ]
         let searchJSON = String(decoding: (try? JSONEncoder().encode(searchVideos)) ?? Data("[]".utf8), as: UTF8.self)
-        let credits = [
+        let testAlbumHeader = ProcessInfo.processInfo.arguments.contains("-openfyAlbumHeaderTest")
+        let credits = testAlbumHeader ? [
+            YouTubeArtistRef(id: wideArtistId, name: "Caminantes"),
+            YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
+            YouTubeArtistRef(id: "fixture-ensemble", name: wideArtistName),
+        ] : [
             YouTubeArtistRef(id: wideArtistId, name: wideArtistName),
             YouTubeArtistRef(id: "fixture-guest", name: "Valeria del Mar"),
             YouTubeArtistRef(id: "fixture-orchestra", name: "Orquesta de la Sierra Madre Occidental"),
@@ -186,7 +195,7 @@ final class ScreenshotFixtures {
         let album = YouTubeAlbumDetail(
             id: albumId, title: albumTitle, artists: credits,
             artwork: wideAlbumCoverURL, year: 2026,
-            songs: profile.topSongs.filter { $0.albumId == albumId },
+            songs: testAlbumHeader ? profile.topSongs : profile.topSongs.filter { $0.albumId == albumId },
             description: "Una grabación en vivo entre el mar y la sierra. Las canciones reúnen voces de la costa del Pacífico, arreglos de cuerdas y las historias de quienes vuelven a casa después de una larga temporada lejos del puerto."
         )
         let albumJSON = String(decoding: (try? JSONEncoder().encode(album)) ?? Data("{}".utf8), as: UTF8.self)
@@ -233,12 +242,13 @@ final class ScreenshotFixtures {
 
     let defaults: UserDefaults
     let filesRoot: URL
-    var sessionStore: PlaybackSessionStore { PlaybackSessionStore(defaults: defaults) }
+    let sessionStore: PlaybackSessionStore
 
     init() {
         ScreenshotFixtureImages.registerIfNeeded()
         let suite = "app.openfy.screenshots.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
+        sessionStore = PlaybackSessionStore(defaults: defaults)
         filesRoot = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
         try? FileManager.default.createDirectory(at: filesRoot, withIntermediateDirectories: true)
         let args = ProcessInfo.processInfo.arguments
@@ -419,21 +429,21 @@ private enum ScreenshotFixtureImages {
     static let payloads: [String: Data] = [
         wideBannerPath: renderPNG(
             size: CGSize(width: 1600, height: 480),
-            startColor: UIColor(red: 0.10, green: 0.24, blue: 0.36, alpha: 1.0),
-            endColor: UIColor(red: 0.38, green: 0.18, blue: 0.44, alpha: 1.0),
-            accentColor: UIColor(red: 0.90, green: 0.68, blue: 0.36, alpha: 0.42)
+            startColor: PlatformColor(red: 0.10, green: 0.24, blue: 0.36, alpha: 1.0),
+            endColor: PlatformColor(red: 0.38, green: 0.18, blue: 0.44, alpha: 1.0),
+            accentColor: PlatformColor(red: 0.90, green: 0.68, blue: 0.36, alpha: 0.42)
         ),
         avatarPath: renderPNG(
             size: CGSize(width: 512, height: 512),
-            startColor: UIColor(red: 0.16, green: 0.30, blue: 0.42, alpha: 1.0),
-            endColor: UIColor(red: 0.28, green: 0.16, blue: 0.38, alpha: 1.0),
-            accentColor: UIColor(red: 0.72, green: 0.85, blue: 0.95, alpha: 0.35)
+            startColor: PlatformColor(red: 0.16, green: 0.30, blue: 0.42, alpha: 1.0),
+            endColor: PlatformColor(red: 0.28, green: 0.16, blue: 0.38, alpha: 1.0),
+            accentColor: PlatformColor(red: 0.72, green: 0.85, blue: 0.95, alpha: 0.35)
         ),
         albumPath: renderPNG(
             size: CGSize(width: 512, height: 512),
-            startColor: UIColor(red: 0.18, green: 0.20, blue: 0.32, alpha: 1.0),
-            endColor: UIColor(red: 0.42, green: 0.24, blue: 0.28, alpha: 1.0),
-            accentColor: UIColor(red: 0.96, green: 0.76, blue: 0.46, alpha: 0.35)
+            startColor: PlatformColor(red: 0.18, green: 0.20, blue: 0.32, alpha: 1.0),
+            endColor: PlatformColor(red: 0.42, green: 0.24, blue: 0.28, alpha: 1.0),
+            accentColor: PlatformColor(red: 0.96, green: 0.76, blue: 0.46, alpha: 0.35)
         ),
     ]
 
@@ -462,7 +472,7 @@ private enum ScreenshotFixtureImages {
             }
             let cached = CachedURLResponse(response: response, data: data)
             URLCache.shared.storeCachedResponse(cached, for: URLRequest(url: url))
-            if let image = UIImage(data: data) {
+            if let image = PlatformImage(data: data) {
                 ArtworkImageCache.shared.insert(image, forKey: url.absoluteString)
             }
         }
@@ -474,16 +484,27 @@ private enum ScreenshotFixtureImages {
 
     private static func renderPNG(
         size: CGSize,
-        startColor: UIColor,
-        endColor: UIColor,
-        accentColor: UIColor
+        startColor: PlatformColor,
+        endColor: PlatformColor,
+        accentColor: PlatformColor
     ) -> Data {
+        #if os(macOS)
+        guard let cgContext = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return Data() }
+        cgContext.translateBy(x: 0, y: size.height)
+        cgContext.scaleBy(x: 1, y: -1)
+        draw(cgContext)
+        guard let image = cgContext.makeImage() else { return Data() }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) ?? Data()
+        #else
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
-        let image = renderer.image { context in
-            let cgContext = context.cgContext
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { draw($0.cgContext) }
+        #endif
+
+        func draw(_ cgContext: CGContext) {
             let rect = CGRect(origin: .zero, size: size)
             let colors = [startColor.cgColor, endColor.cgColor] as CFArray
             if let gradient = CGGradient(
@@ -498,11 +519,11 @@ private enum ScreenshotFixtureImages {
                     options: []
                 )
             } else {
-                startColor.setFill()
+                cgContext.setFillColor(startColor.cgColor)
                 cgContext.fill(rect)
             }
 
-            accentColor.setFill()
+            cgContext.setFillColor(accentColor.cgColor)
             let bandHeight = size.height * 0.45
             let bandRect = CGRect(
                 x: size.width * 0.12,
@@ -510,10 +531,10 @@ private enum ScreenshotFixtureImages {
                 width: size.width * 0.76,
                 height: bandHeight
             )
-            let path = UIBezierPath(roundedRect: bandRect, cornerRadius: bandHeight * 0.45)
-            path.fill()
+            let radius = bandHeight * 0.45
+            cgContext.addPath(CGPath(roundedRect: bandRect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            cgContext.fillPath()
         }
-        return image.pngData() ?? Data()
     }
 }
 

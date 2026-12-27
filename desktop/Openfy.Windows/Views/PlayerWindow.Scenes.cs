@@ -15,14 +15,58 @@ using Openfy.Windows.Services;
 namespace Openfy.Windows.Views;
 
 /// <summary>
-/// «Escenas» Big Picture (docs/superpowers/specs/2026-11-27-big-picture-escenas-design.md; web twin BigPictureScenes.vue).
-/// The surface draws the generative scene; with synced lyrics the cover, title and lyrics column give way to the
-/// kinetic stack (Openfy.Core.Kinetic) over the docked controls.
+/// The local studio draws the scene and its kinetic stack. The original Direct3D surface
+/// and native lyric stack remain available if the studio cannot load.
 /// </summary>
 public sealed partial class PlayerWindow
 {
     private static readonly FontFamily ScenesFont = new("ms-appx:///Assets/Fonts/Nunito-Black.ttf#Nunito Black");
     private Button? scenesToggle;
+    private SceneStudioHost? sceneStudio;
+    private bool studioFailed;
+    private bool StudioVisible => sceneStudio?.Painted == true && ScenesOn && !hidden && !VideoStageOn;
+    private bool StudioEditing => StudioVisible && sceneStudio?.MenuOpen == true;
+
+    private void UpdateStudio()
+    {
+        if (!ScenesOn || hidden || VideoStageOn || released)
+        {
+            ReleaseStudio();
+            studioFailed = false;
+            return;
+        }
+        if (sceneStudio == null && !studioFailed && layer.Content is Grid page)
+        {
+            var host = sceneStudio = new SceneStudioHost(model, settings: false);
+            host.Activity += PictureActivity;
+            host.Escape += () => DispatcherQueue.TryEnqueue(Close);
+            host.Changed += RefreshScenes;
+            host.Failed += () => {
+                if (sceneStudio != host) return;
+                studioFailed = true;
+                ReleaseStudio();
+                RefreshScenes();
+            };
+            // Inside the scroll content so the HUD and picker receive input through
+            // the empty cells of the native stage. Transport and close stay above it.
+            host.Root.VerticalAlignment = VerticalAlignment.Top;
+            host.Root.Height = Math.Max(1, rootElement.ActualHeight);
+            page.Children.Insert(0, host.Root);
+        }
+        sceneStudio?.SetStage(true, ScenesLyrics, pictureIdle);
+        sceneStudio?.Track();
+        if (StudioVisible) surface?.Suspend();
+    }
+
+    private void ReleaseStudio()
+    {
+        if (sceneStudio == null) return;
+        var old = sceneStudio;
+        sceneStudio = null;
+        if (layer.Content is Grid page) page.Children.Remove(old.Root);
+        old.Dispose();
+        if (!released && !hidden && !VideoStageOn) surface?.Resume();
+    }
     private Grid? scenesHost;
     private StackPanel? scenesStack;
     private readonly TextBlock scenesPrev = new(), scenesNext = new();
@@ -80,7 +124,7 @@ public sealed partial class PlayerWindow
         model.LyricsChanged += RefreshScenes; model.ArtworkChanged += RefreshScenes; model.PropertyChanged += ScenesPropertyChanged;
         Ui.OnRelease(root, () => {
             model.LyricsChanged -= RefreshScenes; model.ArtworkChanged -= RefreshScenes; model.PropertyChanged -= ScenesPropertyChanged;
-            StopScenesRendering();
+            StopScenesRendering(); ReleaseStudio();
         });
         RefreshScenes();
     }
@@ -95,7 +139,7 @@ public sealed partial class PlayerWindow
     private void RefreshScenes()
     {
         if (!Full || released || scenesHost == null) return;
-        if (VideoStageOn) { StopScenesRendering(); return; }
+        if (VideoStageOn || hidden) { StopScenesRendering(); ReleaseStudio(); return; }
         bool on = ScenesOn;
         if (scenesToggle != null)
         {
@@ -103,7 +147,16 @@ public sealed partial class PlayerWindow
             // Colour alone is not the state: Narrator reads the current style as the item status.
             AutomationProperties.SetItemStatus(scenesToggle, I18n.T(on ? "settings.playbackAndAppearance.bigPictureStyleScenes" : "settings.playbackAndAppearance.bigPictureStyleClassic"));
         }
-        surface?.SetSceneMode(on);
+        UpdateStudio();
+        // Keep the previous native scene renderer as recovery for an unavailable WebView2 runtime.
+        surface?.SetSceneMode(on && studioFailed);
+        if (StudioVisible)
+        {
+            StopScenesRendering();
+            scenesHost.Visibility = Visibility.Collapsed;
+            if (layoutWidth > 0) ApplyLayout(layoutWidth, layoutHeight);
+            return;
+        }
         string track = model.Current?.Key ?? "";
         scenesWords = ScenesLyrics ? Kinetic.Words(model.Lyrics!.Lines, track) : [];
         scenesSections = Kinetic.Sections(scenesWords, track);
@@ -118,7 +171,7 @@ public sealed partial class PlayerWindow
 
     private void UpdateScenesRendering()
     {
-        bool want = ScenesLyrics && model.Playing && !hidden && !released;
+        bool want = !StudioVisible && ScenesLyrics && model.Playing && !hidden && !released;
         if (want == scenesRendering) return;
         scenesRendering = want;
         if (want) CompositionTarget.Rendering += OnScenesRendering; else CompositionTarget.Rendering -= OnScenesRendering;
@@ -133,7 +186,7 @@ public sealed partial class PlayerWindow
     /// <summary>Applies the scene for the playing section and the three words on screen at the audible position.</summary>
     private void UpdateScenesFrame(bool force = false)
     {
-        if (!Full || released || scenesHost == null || !ScenesOn) return;
+        if (!Full || released || scenesHost == null || !ScenesOn || StudioVisible || hidden || VideoStageOn) return;
         double position = model.LivePosition;
         var section = Kinetic.SceneAt(scenesSections, position);
         if (force || section.Scene != scenesShownScene)
@@ -267,8 +320,8 @@ public sealed partial class PlayerWindow
         visual.StartAnimation("Translation", rise); visual.StartAnimation("Scale", scale);
     }
 
-    /// <summary>--scenes-check: «Escenas» with synced lyrics, a section change and the switch back to classic.</summary>
-    internal async Task<object> VerifyScenesAsync(string directory)
+    /// <summary>Exercise the previous three-background D3D recovery path after checking the shared studio.</summary>
+    private async Task<object> VerifyFallbackScenesAsync(string directory)
     {
         void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         async Task Until(Func<bool> condition, string message, int milliseconds = 10000) {
@@ -278,11 +331,11 @@ public sealed partial class PlayerWindow
         }
         var steps = new Dictionary<string, object?>();
         Require(Full, "La comprobación de Escenas necesita la pantalla completa.");
+        studioFailed = true;
+        surface?.SetSceneMode(true);
         // Without a cached bytecode the scene shader compiles in the background for 10–15 s.
         await Until(() => ReactiveSurface.ScenesAvailable || ReactiveSurface.ScenesFailure != null, "La superficie Direct3D no se inicializó.", 60000);
         Require(ReactiveSurface.ScenesAvailable, "El shader de escenas no compiló: " + ReactiveSurface.ScenesFailure);
-        var song = model.Library.Tracks.OrderBy(track => track.Title).First();
-        await model.PlayAsync(model.Describe(new("local", song.Id)));
         model.Settings.BigPictureStyle = "scenes"; model.NotifySettingsChanged();
         await Until(() => !model.LyricsPending, "La letra de la prueba no terminó de cargarse.");
         Require(model.Lyrics is { Status: "synced" }, "La canción de prueba no tiene letra sincronizada.");

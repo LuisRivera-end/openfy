@@ -10,6 +10,7 @@ struct PlaybackAppearanceView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var showQueueMenu = false
     @State private var showBigPictureMenu = false
+    @State private var showStudio = false
 
     static let queueOptions: [(value: String, title: String)] = [
         ("end", "Al final"), ("next", "Después de la actual")
@@ -35,11 +36,15 @@ struct PlaybackAppearanceView: View {
                 .accessibilityIdentifier("openfy.settings.ambientMotion")
 
                 Toggle(isOn: $animatedArtwork) {
-                    if #available(iOS 26.0, *) {
+                    #if os(macOS)
+                        toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                    #else
+                    if #available(iOS 26.0, macOS 26.0, *) {
                         toggleLabel("Portada animada", detail: "Descarga vídeos con Wi-Fi. En la pantalla de bloqueo, usa el movimiento ambiente si la portada es fija.")
                     } else {
                         toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
                     }
+                    #endif
                 }
                 .accessibilityIdentifier("openfy.settings.animatedArtwork")
 
@@ -51,6 +56,14 @@ struct PlaybackAppearanceView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("openfy.settings.bigPictureStyle")
 
+                if bigPictureStyle == "scenes" {
+                    Button { showStudio = true } label: {
+                        row("Personalizar escenas", detail: "Fondos, color y estilo de la letra")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("openfy.settings.editScenes")
+                }
+
                 Toggle(isOn: $interfaceAnimations) {
                     toggleLabel("Animaciones de interfaz", detail: "Anima las transiciones de la aplicación")
                 }
@@ -60,9 +73,10 @@ struct PlaybackAppearanceView: View {
             .padding(Theme.Spacing.md)
         }
         .background(OpenfyScreenBackground())
+        .sheet(isPresented: $showStudio) { SceneStudioSettings() }
         .navigationTitle("Reproducción y apariencia")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .openfySheetMenu(
             isPresented: $showQueueMenu,

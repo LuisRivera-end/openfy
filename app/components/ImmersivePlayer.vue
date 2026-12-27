@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BigPictureScenes from './BigPictureScenes.vue'
 import type { LibraryItem } from '../../shared/types/music'
 import { formatTime } from '../../shared/utils/media'
 import { AMBIENT } from '../../shared/utils/ambient'
@@ -7,6 +8,7 @@ import { nextQueueDrawerState, type QueueDrawerState } from '../../shared/utils/
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
 import { wasQueueDragEscape } from '../composables/useQueueDrawerGestures'
 import { MOTION_EASE_SPRING, morphCoverClone } from '../lib/motion'
+import { SCENE_SWATCHES, type WebSceneName } from '../lib/scenes-palette'
 import type { MixCrossVisibility } from './MixCrossScene.vue'
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
@@ -29,6 +31,7 @@ const shuffleLabel = computed(() => t('player.shuffleState', {
 }))
 let heartTimer: ReturnType<typeof setTimeout> | undefined
 let repeatTimer: ReturnType<typeof setTimeout> | undefined
+let scenePulseTimer: ReturnType<typeof setTimeout> | undefined
 let cleanupCoverMorph: (() => void) | undefined
 watch(() => player.repeat, () => {
   if (!appearance.effectiveMotionUi) return
@@ -76,6 +79,25 @@ const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && 
 const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cover') : immersiveLayout(viewport.value.width, viewport.value.height, showLyrics.value))
 const docked = computed(() => bigPicture.value && wide.value && layout.value === 'cover')
 const menu = ref<LibraryItem | null>(null)
+const sceneView = ref<InstanceType<typeof BigPictureScenes>>()
+const sceneMenuOpen = ref(false)
+const activeSceneName = ref<WebSceneName>('aurora')
+const sceneSwatchPulsing = ref(false)
+const scenePickerRef = ref<HTMLElement>()
+const scenePickerButtonRef = ref<HTMLButtonElement>()
+const scenePickerLabel = computed(() => {
+  const variant = appearance.activeSceneVariant
+  if (variant) return t('player.scenesStudio.presets.' + variant.id + '.name')
+  if (appearance.bigPictureSceneMode === 'auto') return t('player.sceneAuto')
+  if (appearance.bigPictureSceneMode === 'custom') return t('player.sceneCustomShort', { count: appearance.bigPictureScenePool.length })
+  return t(`player.scenes.${appearance.bigPictureSingleScene}`)
+})
+watch(activeSceneName, (_, previous) => {
+  if (!previous || !appearance.effectiveMotionUi || prefersReducedMotion()) return
+  sceneSwatchPulsing.value = true
+  clearTimeout(scenePulseTimer)
+  scenePulseTimer = setTimeout(() => { sceneSwatchPulsing.value = false }, 650)
+})
 const queueDrawer = ref<QueueDrawerState>('closed')
 const queueDrawerOpen = computed(() => !videoStage.value && queueDrawer.value !== 'closed')
 const videoQueueRevealed = ref(false)
@@ -83,7 +105,7 @@ const videoStageRef = ref<{ queueRevealed: boolean; toggleQueueScroll: () => voi
 const drawerComp = ref<{ drawerRef?: HTMLElement; chevronRef?: HTMLButtonElement }>()
 const drawerEl = computed(() => drawerComp.value?.drawerRef)
 const columnBounds = ref<{ right: number, bottom: number } | null>(null)
-const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueDrawerOpen.value || videoQueueRevealed.value), { root: stage, active: mobile, turned }, columnBounds)
+const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueDrawerOpen.value || videoQueueRevealed.value || sceneMenuOpen.value), { root: stage, active: mobile, turned }, columnBounds)
 const { dragOffset: drawerDragOffset, dragging: drawerDragging, stageHandlers: drawerStageHandlers } = useQueueDrawerGestures({
   state: queueDrawer,
   disabled: computed(() => !!menu.value || videoStage.value),
@@ -171,13 +193,36 @@ function closeQueueDrawer() {
   queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'close')
 }
 function toggleBigPictureStyle() { appearance.bigPictureStyle = appearance.bigPictureStyle === 'scenes' ? 'classic' : 'scenes' }
+function closeScenePicker() {
+  sceneMenuOpen.value = false
+  void nextTick(() => scenePickerButtonRef.value?.focus({ preventScroll: true }))
+}
+function onOutsideScenePointer(event: PointerEvent) {
+  const target = event.target
+  if (target instanceof Node && scenePickerRef.value?.contains(target)) return
+  sceneMenuOpen.value = false
+}
+watch(sceneMenuOpen, (open) => {
+  if (!import.meta.client) return
+  if (open) document.addEventListener('pointerdown', onOutsideScenePointer, true)
+  else document.removeEventListener('pointerdown', onOutsideScenePointer, true)
+})
+watch(scenes, (value) => { if (!value) sceneMenuOpen.value = false })
+watch(() => player.expanded, (open) => { if (!open) sceneMenuOpen.value = false })
 function openMenu() { if (entry.value) menu.value = { ...current.value, entry: entry.value } }
-function close() { player.expanded = false }
+function close() {
+  sceneMenuOpen.value = false
+  player.expanded = false
+}
 function onNativeClose() { if (!dialog.value?.open) close() }
 function cancel(event: Event) {
   if (event.target !== dialog.value) return
   event.preventDefault()
   if (wasQueueDragEscape()) return
+  if (sceneMenuOpen.value) {
+    closeScenePicker()
+    return
+  }
   if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
     videoStageRef.value?.scrollToTop()
     return
@@ -188,6 +233,11 @@ function cancel(event: Event) {
 }
 function escape(event: KeyboardEvent) {
   if (menu.value || wasQueueDragEscape()) return
+  if (sceneMenuOpen.value) {
+    event.preventDefault()
+    closeScenePicker()
+    return
+  }
   if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
     event.preventDefault()
     videoStageRef.value?.scrollToTop()
@@ -289,10 +339,12 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(heartTimer)
   clearTimeout(repeatTimer)
+  clearTimeout(scenePulseTimer)
   clearFlipAnimations()
   isSeeking.value = false
   seekPointerId = null
   cleanupCoverMorph?.()
+  document.removeEventListener('pointerdown', onOutsideScenePointer, true)
   window.removeEventListener('resize', measure)
   if (!mobileAvailable.value && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
 })
@@ -300,22 +352,86 @@ onBeforeUnmount(() => {
 
 <template>
   <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage, 'has-queue-drawer': queueDrawerOpen, 'is-mix-scene': mixVis.active, 'is-mix-cover-hidden': mixVis.hideCover, 'is-mix-info-hidden': mixVis.hideInfo, 'is-mix-lyrics-hidden': mixVis.hideLyrics, 'is-mix-landed': mixVis.landed }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
-  <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
+  <div ref="stage" class="picture-stage" :class="{ 'editing-scenes': sceneMenuOpen }" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
-    <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
+    <BigPictureScenes v-if="scenes" ref="sceneView" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" :scene-mode="appearance.bigPictureSceneMode" :single-scene="appearance.bigPictureSingleScene" :scene-pool="appearance.bigPictureScenePool" :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography" :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed" :show-context-line="appearance.scenesContextLine" @scene-change="activeSceneName = $event" />
     <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :restricted="musicVideo.restricted.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
-    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
-      <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
-        <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
-        <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
+    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines, 'is-scenes-stage': scenes && !scenesLines }]" :data-layout="layout" :data-hud-style="scenes ? appearance.scenesHudStyle : undefined" :style="scenes ? sceneView?.paletteStyle : undefined">
+      <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle && !scenesLines">
+        <button v-if="!mobile" class="icon-button" :inert="bigPicture && idle" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
+        <button v-else class="icon-button picture-toggle" :inert="bigPicture && idle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
         <span class="immersive-handle" aria-hidden="true" />
-        <div v-if="modeSwitch" class="playback-mode" role="radiogroup" :aria-label="t('player.playbackMode')" @keydown="onModeKey">
+        <div v-if="modeSwitch" class="playback-mode" role="radiogroup" :inert="bigPicture && idle" :aria-label="t('player.playbackMode')" @keydown="onModeKey">
           <button type="button" role="radio" :aria-checked="!player.videoMode" :tabindex="player.videoMode ? -1 : 0" @click="chooseMode(false)">{{ t('player.modeSong') }}</button>
           <button type="button" role="radio" :aria-checked="player.videoMode" :tabindex="player.videoMode ? 0 : -1"
             @pointerenter="preparation.schedule(player.currentVideoMatch?.videoId, $event)" @pointerleave="preparation.cancel"
             @click="chooseMode(true)">{{ t('player.modeVideo') }}</button>
         </div>
-        <div class="immersive-header-tools">
+        <div
+          v-if="scenesLines"
+          class="scenes-header-track"
+          :class="[`is-hud-${appearance.scenesHudStyle}`, { 'is-hide-idle': !appearance.scenesHudInIdle, 'is-seeking': isSeeking && appearance.effectiveMotionUi }]"
+          :data-hud-style="appearance.scenesHudStyle"
+          :inert="bigPicture && idle && !appearance.scenesHudInIdle"
+          data-testid="scenes-header-track"
+          @pointerdown.stop
+        >
+          <div class="scenes-header-track-main">
+            <AlbumCover class="scenes-mini-cover" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" :size="128" aria-hidden="true" />
+            <div class="scenes-header-track-copy">
+              <h1>{{ displayed.title }}</h1>
+              <p>{{ displayed.artist }}</p>
+            </div>
+            <button
+              class="icon-button scenes-header-heart"
+              :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }"
+              :disabled="!library.connected"
+              :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')"
+              :aria-pressed="current.favorite"
+              @click="favoriteCurrent"
+            ><OIcon name="heart" :size="20" /></button>
+          </div>
+          <div class="scenes-header-progress" :style="{ '--progress': progress / 100 }">
+            <div class="scenes-header-progress-track" aria-hidden="true">
+              <span class="scenes-header-progress-fill" />
+            </div>
+            <input
+              type="range"
+              class="scenes-header-progress-input"
+              :aria-label="t('player.songProgress')"
+              :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })"
+              min="0"
+              :max="Number.isFinite(player.duration) ? player.duration : 0"
+              :value="player.position"
+              step="0.1"
+              @pointerdown.stop="onSeekPointerDown"
+              @pointermove="turnedSeek"
+              @pointerup="onSeekPointerEnd"
+              @pointercancel="onSeekPointerEnd"
+              @lostpointercapture="onSeekPointerEnd"
+              @input="player.seek(Number(($event.target as HTMLInputElement).value))"
+            >
+          </div>
+        </div>
+        <div class="immersive-header-tools" :inert="bigPicture && idle">
+          <div v-if="scenes" ref="scenePickerRef" class="scenes-picker">
+            <button
+              ref="scenePickerButtonRef"
+              type="button"
+              class="scenes-picker-button"
+              :aria-label="t('player.chooseScene')"
+              aria-haspopup="dialog"
+              :aria-expanded="sceneMenuOpen"
+              @click.stop="sceneMenuOpen = !sceneMenuOpen"
+            >
+              <span class="scenes-swatch" aria-hidden="true" :class="{ 'is-pulsing': sceneSwatchPulsing }" :style="{ background: SCENE_SWATCHES[activeSceneName] }" />
+              <span class="scene-picker-label">{{ scenePickerLabel }}</span>
+              <OIcon name="down" :size="14" />
+            </button>
+            <div v-if="sceneMenuOpen" class="scenes-menu" role="dialog" :aria-label="t('player.chooseScene')" @pointerdown.stop>
+              <ScenesStudio live @close="closeScenePicker" />
+            </div>
+          </div>
           <button v-if="bigPicture" class="icon-button toggle big-picture-style-toggle" :class="{ active: scenes }" :aria-label="t('player.toggleBigPictureStyle')" :aria-pressed="scenes" @click="toggleBigPictureStyle"><OIcon name="scenes" /></button>
           <button v-if="mobileAvailable && !mobile" class="icon-button picture-toggle" :aria-label="t('player.enterBigPicture')" @click="enter"><OIcon name="expand" /></button>
           <button v-else-if="!mobileAvailable && fullscreenAvailable" class="icon-button fullscreen-button" :aria-label="t('player.fullscreen')" @click="fullscreen"><OIcon name="expand" /></button>
@@ -326,7 +442,7 @@ onBeforeUnmount(() => {
         <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
       </AlbumCover>
       </div>
-      <div ref="infoSlotRef" class="immersive-info-slot" :inert="mixVis.hideInfo" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
+      <div v-if="!scenesLines" ref="infoSlotRef" class="immersive-info-slot" :inert="mixVis.hideInfo" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>
       <Transition name="lyrics-pane" :css="lyricsPaneMotion()" :duration="{ enter: BIG_PICTURE.layoutMs, leave: 250 }">

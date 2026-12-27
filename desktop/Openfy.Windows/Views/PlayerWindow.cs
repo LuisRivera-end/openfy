@@ -283,7 +283,7 @@ public sealed partial class PlayerWindow : Window
             else if (!mini) { double side = Math.Clamp(Math.Min(root.ActualWidth - 56, root.ActualHeight * (model.Settings.CompactLyrics ? .3 : .36)), 110, 250); artwork.Width = artwork.Height = side; }
         };
         root.SizeChanged += resize; Ui.OnRelease(root, () => root.SizeChanged -= resize);
-        KeyEventHandler keyboard = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) Close(); };
+        KeyEventHandler keyboard = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { if (StudioEditing) sceneStudio?.Dismiss(); else Close(); } };
         root.KeyDown += keyboard; Ui.OnRelease(root, () => root.KeyDown -= keyboard);
         AttachShortcuts(root);
         surface = new(background, this, model);
@@ -362,6 +362,7 @@ public sealed partial class PlayerWindow : Window
     {
         if (stage == null || header == null || info == null || seekBlock == null || transportRow == null || footerRow == null || lyricsHost == null) return false;
         layoutWidth = width; layoutHeight = height;
+        if (sceneStudio != null) sceneStudio.Root.Height = Math.Max(1, height);
         // «Escenas» with synced lyrics keeps the docked cover rows, with the kinetic stack in place of the song.
         bool scenesLyrics = ScenesLyrics;
         string next = Immersive.Layout(width, height, lyricsPane && !scenesLyrics);
@@ -441,7 +442,11 @@ public sealed partial class PlayerWindow : Window
         // «Escenas» with synced lyrics (Puerta 2): the cover gives way and the song stays as a compact line (title, artist,
         // favourite) just above the seek bar, left-aligned under the stack; the presentation layer follows the moved slot
         // and keeps the idle mini timeline under it.
-        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
+        bool sharedHud = StudioVisible && scenesLyrics;
+        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (pictureInfoView != null) pictureInfoView.Visibility = sharedHud || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (pictureMiniView != null) pictureMiniView.Visibility = sharedHud || StudioEditing ? Visibility.Collapsed : Visibility.Visible;
+        if (songModeHost != null) songModeHost.HorizontalAlignment = sharedHud ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         if (scenesLyrics && cover)
         {
             At(infoPlace, 4); infoPlace.HorizontalAlignment = HorizontalAlignment.Left; infoPlace.VerticalAlignment = VerticalAlignment.Bottom;
@@ -456,7 +461,7 @@ public sealed partial class PlayerWindow : Window
             // The first fullscreen resize can stay in split after rows were built at the initial width.
             if (split && model.Lyrics is { Status: "synced" } && lyricLineSize != LineSize) BuildLyrics();
         }
-        if (scenesLyrics) LayoutScenesStack();
+        if (scenesLyrics && !sharedHud) LayoutScenesStack();
         QueuePresentation();
         return changed;
     }
@@ -588,7 +593,7 @@ public sealed partial class PlayerWindow : Window
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
     public new void Close()
     {
-        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering(); if (Full) ReleaseVideo();
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering(); ReleaseStudio(); if (Full) ReleaseVideo();
         CancelWindowVisibilityBatch();
         int own = ++windowVisibilityGeneration;
         var visual = ElementCompositionPreview.GetElementVisual(rootElement);
@@ -669,7 +674,7 @@ public sealed partial class PlayerWindow : Window
     private void ReleaseResources()
     {
         if (released) return; released = true; alertBar.Detach();
-        StopSweep(); ReleaseMotion(); if (Full) { model.VideoChanged -= SyncVideoStage; DisposeVideo(); }
+        StopSweep(); ReleaseMotion(); ReleaseStudio(); if (Full) { model.VideoChanged -= SyncVideoStage; DisposeVideo(); }
         AppWindow.Changed -= SavePlacement; AppWindow.Closing -= OnClosing;
         if (sleepButton?.Flyout is MenuFlyout sleepMenu)
         {
@@ -697,7 +702,7 @@ public sealed partial class PlayerWindow : Window
             layer.Visibility = shown;
             if (picturePresentation != null) picturePresentation.Visibility = shown;
             if (pictureOverlay != null) pictureOverlay.Visibility = shown;
-            if (on) { StopBigPicture(); StopScenesRendering(); RefreshMotion(); surface?.Suspend(); }
+            if (on) { StopBigPicture(); StopScenesRendering(); ReleaseStudio(); RefreshMotion(); surface?.Suspend(); }
             else if (!hidden) { surface?.Resume(); ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); RefreshMotion(); }
         }
         UpdateSongModeSwitch();

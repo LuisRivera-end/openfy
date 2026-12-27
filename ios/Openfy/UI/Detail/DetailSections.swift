@@ -5,7 +5,7 @@ import UIKit
 
 // MARK: - Wrapping Flow Layout (Prevents Horizontal Page Overflow)
 
-/// Left-aligned wrapping flow layout used for album artist links so long or multiple
+/// Centered wrapping flow layout used for album artist links so long or multiple
 /// artist names wrap cleanly across lines and never widen the parent container.
 struct WrappingFlowLayout: Layout {
     let horizontalSpacing: CGFloat
@@ -37,7 +37,7 @@ struct WrappingFlowLayout: Layout {
         var currentY = bounds.minY
 
         for row in rows {
-            var currentX = bounds.minX
+            var currentX = bounds.midX - row.width / 2
             for item in row.items {
                 let subview = subviews[item.index]
                 let itemProposal = ProposedViewSize(
@@ -69,11 +69,12 @@ struct WrappingFlowLayout: Layout {
         var current = Row()
 
         for index in subviews.indices {
-            let constrainedProposal = ProposedViewSize(
-                width: effectiveMax.isFinite ? effectiveMax : nil,
-                height: nil
-            )
-            let rawSize = subviews[index].sizeThatFits(constrainedProposal)
+            // Measure at the natural width first. Only a name wider than a whole
+            // row should wrap internally, and its measured height must include every line.
+            let ideal = subviews[index].sizeThatFits(.unspecified)
+            let rawSize = ideal.width > effectiveMax
+                ? subviews[index].sizeThatFits(ProposedViewSize(width: effectiveMax, height: nil))
+                : ideal
             let itemSize = CGSize(
                 width: min(rawSize.width, effectiveMax),
                 height: rawSize.height
@@ -338,7 +339,7 @@ struct DetailDescriptionSheet: View {
                 .padding(.bottom, Theme.Spacing.xl)
             }
             .background(sheetBackground.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Cerrar") {
@@ -347,10 +348,12 @@ struct DetailDescriptionSheet: View {
                 }
             }
         }
+        #if os(iOS)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)
         .presentationBackground(sheetBackground)
+        #endif
     }
 }
 
@@ -363,8 +366,16 @@ struct DetailOptionsToolbar: ToolbarContent {
     let isLoading: Bool
     @Binding var isPresented: Bool
 
+    private var placement: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
+    }
+
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: placement) {
             Button {
                 isPresented = true
             } label: {
@@ -392,9 +403,11 @@ struct DetailNavigationBarChrome: ViewModifier {
     func body(content: Content) -> some View {
         // Keep the scroll view alive when a hero moves behind the navigation bar.
         content
+            #if os(iOS)
             .toolbarBackground(isTransparentHero ? Color.clear : colors.bg, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(isAlwaysDark || colors.isDark ? .dark : .light, for: .navigationBar)
+            #endif
     }
 }
 
@@ -404,7 +417,9 @@ struct DetailNavigationBarChrome: ViewModifier {
 @MainActor
 enum DetailSharePresenter {
     static func present(url: URL) {
-#if canImport(UIKit)
+#if os(macOS)
+        PlatformActions.share([url])
+#else
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
         guard let root = activeScene?.windows.first(where: \.isKeyWindow)?.rootViewController

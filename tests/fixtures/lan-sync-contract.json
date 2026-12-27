@@ -147,5 +147,331 @@
   "events": {
     "rule": "text/event-stream. Each change: 'event: syncAvailable' then 'data: {\"type\":\"syncAvailable\",\"revision\":<integer>}'. Keep-alive comment ': ping' every 25 s. revision only grows within one server process.",
     "example": "event: syncAvailable\ndata: {\"type\":\"syncAvailable\",\"revision\":7}\n\n"
-  }
+  },
+  "txt": {
+    "v": "1",
+    "id": "22222222-2222-4222-8222-222222222222",
+    "name": "Mac",
+    "os": "mac",
+    "link": "1"
+  },
+  "stampOptional": true,
+  "pair": {
+    "request": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "code": "ABCDEFGH",
+      "name": "Openfy"
+    },
+    "response": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "protocol": 1,
+      "serviceId": "22222222-2222-4222-8222-222222222222",
+      "name": "Mac"
+    }
+  },
+  "exchanges": [
+    {
+      "request": {
+        "deviceId": "11111111-1111-4111-8111-111111111111",
+        "cursor": 0,
+        "operations": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444441",
+            "sequence": 1,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "baseRevision": 0,
+            "payload": {
+              "name": "Dos",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 2
+              },
+              "editedAt": 12,
+              "by": "a"
+            }
+          }
+        ],
+        "telemetryCursor": 0,
+        "savedAlbums": [],
+        "savedAlbumsCursor": 0
+      },
+      "response": {
+        "acknowledgements": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444441",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1
+          }
+        ],
+        "changes": [
+          {
+            "cursor": 1,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1,
+            "deleted": false,
+            "payload": {
+              "name": "Dos",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 2
+              },
+              "editedAt": 12,
+              "by": "a"
+            }
+          }
+        ],
+        "cursor": 1,
+        "hasMore": false,
+        "preferences": {
+          "syncLibrary": true,
+          "syncTelemetry": false,
+          "telemetryConfirmedAt": 0,
+          "preferencesUpdatedAt": 0
+        },
+        "telemetry": {
+          "accepted": [],
+          "sessions": [],
+          "cursor": 0,
+          "hasMore": false
+        },
+        "savedAlbums": {
+          "accepted": [],
+          "changes": [],
+          "cursor": 0,
+          "hasMore": false
+        }
+      }
+    },
+    {
+      "request": {
+        "deviceId": "11111111-1111-4111-8111-111111111111",
+        "cursor": 1,
+        "operations": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444441",
+            "sequence": 1,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "baseRevision": 0,
+            "payload": {
+              "name": "Dos",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 2
+              },
+              "editedAt": 12,
+              "by": "a"
+            }
+          }
+        ],
+        "telemetryCursor": 0,
+        "savedAlbums": [],
+        "savedAlbumsCursor": 0
+      },
+      "response": {
+        "acknowledgements": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444441",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1
+          }
+        ],
+        "changes": [],
+        "cursor": 1,
+        "hasMore": false,
+        "preferences": {
+          "syncLibrary": true,
+          "syncTelemetry": false,
+          "telemetryConfirmedAt": 0,
+          "preferencesUpdatedAt": 0
+        },
+        "telemetry": {
+          "accepted": [],
+          "sessions": [],
+          "cursor": 0,
+          "hasMore": false
+        },
+        "savedAlbums": {
+          "accepted": [],
+          "changes": [],
+          "cursor": 0,
+          "hasMore": false
+        }
+      }
+    },
+    {
+      "request": {
+        "deviceId": "11111111-1111-4111-8111-111111111111",
+        "cursor": 1,
+        "operations": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444442",
+            "sequence": 2,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "baseRevision": 0,
+            "payload": {
+              "name": "Uno",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 1
+              },
+              "editedAt": 10,
+              "by": "a"
+            }
+          }
+        ],
+        "telemetryCursor": 0,
+        "savedAlbums": [],
+        "savedAlbumsCursor": 0
+      },
+      "response": {
+        "acknowledgements": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444442",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1
+          }
+        ],
+        "changes": [],
+        "cursor": 1,
+        "hasMore": false,
+        "preferences": {
+          "syncLibrary": true,
+          "syncTelemetry": false,
+          "telemetryConfirmedAt": 0,
+          "preferencesUpdatedAt": 0
+        },
+        "telemetry": {
+          "accepted": [],
+          "sessions": [],
+          "cursor": 0,
+          "hasMore": false
+        },
+        "savedAlbums": {
+          "accepted": [],
+          "changes": [],
+          "cursor": 0,
+          "hasMore": false
+        }
+      }
+    },
+    {
+      "request": {
+        "deviceId": "11111111-1111-4111-8111-111111111111",
+        "cursor": 1,
+        "operations": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444443",
+            "sequence": 3,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "baseRevision": 0,
+            "payload": {
+              "name": "Tres",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "b": 1
+              },
+              "editedAt": 10,
+              "by": "b"
+            }
+          }
+        ],
+        "telemetryCursor": 0,
+        "savedAlbums": [],
+        "savedAlbumsCursor": 0
+      },
+      "response": {
+        "acknowledgements": [
+          {
+            "operationId": "44444444-4444-4444-8444-444444444443",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 2,
+            "conflictId": "71f3710b-1a89-5162-819b-ae98034ed0b6"
+          }
+        ],
+        "changes": [
+          {
+            "cursor": 2,
+            "kind": "playlist",
+            "entityId": "71f3710b-1a89-5162-819b-ae98034ed0b6",
+            "revision": 1,
+            "deleted": false,
+            "payload": {
+              "name": "Tres (conflicto b)",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 2,
+                "b": 1
+              },
+              "editedAt": 12,
+              "by": "a"
+            }
+          },
+          {
+            "cursor": 3,
+            "kind": "playlist",
+            "entityId": "33333333-3333-4333-8333-333333333333",
+            "revision": 2,
+            "deleted": false,
+            "payload": {
+              "name": "Dos",
+              "trackIds": [],
+              "songs": []
+            },
+            "stamp": {
+              "clock": {
+                "a": 2,
+                "b": 1
+              },
+              "editedAt": 12,
+              "by": "a"
+            }
+          }
+        ],
+        "cursor": 3,
+        "hasMore": false,
+        "preferences": {
+          "syncLibrary": true,
+          "syncTelemetry": false,
+          "telemetryConfirmedAt": 0,
+          "preferencesUpdatedAt": 0
+        },
+        "telemetry": {
+          "accepted": [],
+          "sessions": [],
+          "cursor": 0,
+          "hasMore": false
+        },
+        "savedAlbums": {
+          "accepted": [],
+          "changes": [],
+          "cursor": 0,
+          "hasMore": false
+        }
+      }
+    }
+  ]
 }

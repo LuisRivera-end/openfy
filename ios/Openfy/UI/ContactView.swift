@@ -1,6 +1,10 @@
-import MessageUI
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+import MessageUI
+#endif
 
 /// Form that prepares an email to report a bug or suggest an improvement.
 struct ContactView: View {
@@ -110,7 +114,7 @@ struct ContactView: View {
                     Text(verbatim: t("preview")).frame(minHeight: 44)
                 }
                 Button {
-                    UIPasteboard.general.string = ContactReport.address
+                    PlatformActions.copy(ContactReport.address)
                     announce(t("copied"))
                 } label: {
                     Text(verbatim: t("copyAddress")).frame(minHeight: 44)
@@ -126,19 +130,23 @@ struct ContactView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .background(colors.bg)
         .foregroundStyle(colors.text)
         .tint(colors.accentText)
         .navigationTitle(Text(verbatim: t(bug ? "reportTitle" : "ideaTitle")))
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: opaque)
         .sheet(item: $preview) { content in previewSheet(content.lines) }
+        #if os(iOS)
         .sheet(item: $mail) { draft in
             MailComposer(draft: draft) { mail = nil }.ignoresSafeArea()
         }
         .sheet(item: $shared) { ActivitySheet(items: [$0.url]) }
+        #endif
     }
 
     private func question(_ text: String) -> some View {
@@ -170,7 +178,7 @@ struct ContactView: View {
             .background(colors.bg)
             .foregroundStyle(colors.text)
             .navigationTitle(Text(verbatim: t("previewTitle")))
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { preview = nil } }
             }
@@ -179,7 +187,7 @@ struct ContactView: View {
 
     private func announce(_ text: String) {
         status = text
-        UIAccessibility.post(notification: .announcement, argument: text)
+        PlatformFeedback.announce(text)
     }
 
     private func run(_ action: @escaping @MainActor () async throws -> Void) {
@@ -198,17 +206,41 @@ struct ContactView: View {
         guard !main.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             missing = true
             mainFocused = true
-            UIAccessibility.post(notification: .announcement, argument: t("required"))
+            PlatformFeedback.announce(t("required"))
             return
         }
         run {
             let contact = await prepare()
-            let file = contact.attach ? try Self.write(contact.report) : nil
+            let file = contact.attach ? try await Self.write(contact.report) : nil
+            #if os(macOS)
+            let body = ContactReport.body(message: contact.message, technical: contact.technical, errors: contact.errors)
+            let items: [Any] = file.map { [body, $0] } ?? [body]
+            if let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: items) {
+                service.recipients = [ContactReport.address]
+                service.subject = contact.subject
+                service.perform(withItems: items)
+                announce(t("prepared"))
+            } else {
+                if let file {
+                    do {
+                        let saved = try await Self.saveCopy(file)
+                        NSWorkspace.shared.activateFileViewerSelecting([saved])
+                    } catch {
+                        PlatformActions.share([file])
+                        announce(t("shareHint", ContactReport.address))
+                        return
+                    }
+                }
+                let link = ContactReport.mailto(subject: contact.subject, message: contact.message, technical: contact.technical, errors: contact.errors)
+                guard let url = URL(string: link.url) else { return }
+                openURL(url) { accepted in announce(accepted ? t("prepared") : t("openFailed", ContactReport.address)) }
+            }
+            #else
             if MFMailComposeViewController.canSendMail() {
                 mail = MailDraft(
                     subject: contact.subject,
                     body: ContactReport.body(message: contact.message, technical: contact.technical, errors: contact.errors),
-                    file: file
+                    file: file, attachment: file == nil ? nil : Data(contact.report.utf8)
                 )
                 announce(t("prepared"))
             } else if let file {
@@ -220,10 +252,19 @@ struct ContactView: View {
                 guard let url = URL(string: link.url) else { return }
                 openURL(url) { accepted in announce(accepted ? t("prepared") : t("openFailed", ContactReport.address)) }
             }
+            #endif
         }
     }
 
-    private static func write(_ report: String) throws -> URL {
+    #if os(macOS)
+    private nonisolated static func saveCopy(_ url: URL) async throws -> URL {
+        let saved = URL.downloadsDirectory.appendingPathComponent(url.lastPathComponent)
+        try FileManager.default.copyItem(at: url, to: saved)
+        return saved
+    }
+    #endif
+
+    private nonisolated static func write(_ report: String) async throws -> URL {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
@@ -236,18 +277,25 @@ struct ContactView: View {
     @MainActor
     private func prepare() async -> Prepared {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let version = ReleaseNotes.displayVersion(info?["CFBundleShortVersionString"] as? String ?? "?", locale: locale)
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        let subject = ContactReport.subject(bug: bug, area: area, platform: "iOS", version: version, build: build)
+        #if os(macOS)
+        let platform = "macOS"
+        let canSend = NSSharingService(named: .composeEmail) != nil
+        #else
+        let platform = "iOS"
+        let canSend = MFMailComposeViewController.canSendMail()
+        #endif
+        let subject = ContactReport.subject(bug: bug, area: area, platform: platform, version: version, build: build)
         let message = ContactReport.message(bug
             ? [(t("what"), main), (t("steps"), detail), (t("frequency"), frequency.isEmpty ? "" : t("frequencies.\(frequency)"))]
             : [(t("idea"), main), (t("purpose"), detail)])
-        var technical: [ContactLine] = [(t("tech.app"), "\(version) (\(build))"), (t("tech.platform"), "iOS")]
-        if bug { technical += deviceLines() }
+        var technical: [ContactLine] = [(t("tech.app"), "\(version) (\(build))"), (t("tech.platform"), platform)]
+        if bug { technical += await deviceLines() }
         var logs: [ContactLine] = []
         if bug && includeLogs {
             let events = await DiagnosticsLog.events()
-            let crash = CrashDiagnostics.last()
+            let crash = await Task.detached(priority: .utility) { CrashDiagnostics.last() }.value
             let titles = (t("logTitles.events"), t("logTitles.crash"))
             // Cleaning a full log takes long enough to be noticed on the main thread.
             logs = await Task.detached(priority: .userInitiated) { () -> [ContactLine] in
@@ -256,7 +304,7 @@ struct ContactView: View {
         }
         let errors = logs.first.map { ContactReport.recentErrors($0.value) } ?? []
         // Mail accepts any length; only the link used without Mail needs the file when it does not fit.
-        let long = !MFMailComposeViewController.canSendMail()
+        let long = !canSend
             && ContactReport.mailto(subject: subject, message: message, technical: technical, errors: []).truncated
         return Prepared(subject: subject, message: message,
                         report: ContactReport.report(subject: subject, message: message, technical: technical, logs: logs),
@@ -264,22 +312,34 @@ struct ContactView: View {
     }
 
     @MainActor
-    private func deviceLines() -> [ContactLine] {
+    private func deviceLines() async -> [ContactLine] {
         var system = utsname()
         uname(&system)
         let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let free = (try? URL(fileURLWithPath: NSHomeDirectory())
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        let free = await Task.detached(priority: .utility) {
+            (try? URL(fileURLWithPath: NSHomeDirectory())
+                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        }.value
         let process = ProcessInfo.processInfo
-        let screen = UIScreen.main
+        #if os(macOS)
+        let version = "macOS \(process.operatingSystemVersionString)"
+        let bounds = NSScreen.main?.frame ?? .zero
+        let scale = NSScreen.main?.backingScaleFactor ?? 1
+        let cpu = model
+        #else
+        let version = "iOS \(UIDevice.current.systemVersion)"
+        let bounds = UIScreen.main.bounds
+        let scale = UIScreen.main.scale
+        let cpu = "arm64"
+        #endif
         let downloads = Dictionary(grouping: library.downloads.values, by: \.state).map { "\($0.key)=\($0.value.count)" }.sorted()
         return [
-            (t("tech.system"), "iOS \(UIDevice.current.systemVersion)"),
+            (t("tech.system"), version),
             (t("tech.device"), model),
-            (t("tech.processor"), "\(process.processorCount) × arm64"),
+            (t("tech.processor"), "\(process.processorCount) × \(cpu)"),
             (t("tech.memory"), ByteCountFormatter.string(fromByteCount: Int64(process.physicalMemory), countStyle: .memory)),
             (t("tech.storage"), free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? ""),
-            (t("tech.screen"), "\(Int(screen.bounds.width)) × \(Int(screen.bounds.height)) @\(Int(screen.scale))"),
+            (t("tech.screen"), "\(Int(bounds.width)) × \(Int(bounds.height)) @\(Int(scale))"),
             (t("tech.theme"), "\(themeStore.style.rawValue) · \(themeStore.mode.rawValue)"),
             (t("tech.language"), locale.identifier),
             (t("tech.network"), t(NetworkReachability.shared.isOnline ? "network.online" : "network.offline")),
@@ -292,8 +352,10 @@ struct MailDraft: Identifiable {
     let id = UUID()
     let subject, body: String
     let file: URL?
+    let attachment: Data?
 }
 
+#if os(iOS)
 private struct MailComposer: UIViewControllerRepresentable {
     let draft: MailDraft
     let finish: () -> Void
@@ -306,7 +368,7 @@ private struct MailComposer: UIViewControllerRepresentable {
         controller.setToRecipients([ContactReport.address])
         controller.setSubject(draft.subject)
         controller.setMessageBody(draft.body, isHTML: false)
-        if let file = draft.file, let data = try? Data(contentsOf: file) {
+        if let file = draft.file, let data = draft.attachment {
             controller.addAttachmentData(data, mimeType: "text/plain", fileName: file.lastPathComponent)
         }
         return controller
@@ -323,3 +385,4 @@ private struct MailComposer: UIViewControllerRepresentable {
         }
     }
 }
+#endif

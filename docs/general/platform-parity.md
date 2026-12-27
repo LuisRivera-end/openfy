@@ -1,6 +1,8 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (iOS auditado leyendo el código el 2026-12-24) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas compartido en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+
+Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
 Todas las plataformas deben usar la misma lógica funcional. La regla completa está en [AGENTS.md](../../AGENTS.md). Esta página registra en qué se diferencian y por qué.
 
@@ -42,6 +44,19 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
 | «Reintentar» en errores que no son de reproducción | iOS explica el motivo en una alerta del sistema, pero no repite la operación. Las demás sí. Ver [Alertas](alerts.md) |
 | Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
+
+### Estudio de Escenas en iOS y Android
+
+El [estudio de Big Picture](big-picture.md#estilo-escenas) comparte los nueve fondos, las 22 variantes fijas, las pestañas Escenas, Color y Estilo, el menú en vivo y la selección 2D/3D. El contrato `tests/fixtures/scenes-studio-contract.json` cubre el catálogo y los mensajes admitidos por vista. `kinetic-lyrics-contract.json` sigue cubriendo la sincronización y el motor nativo de respaldo.
+
+| Plataforma | Contenedor y preferencias | Audio |
+|---|---|---|
+| iOS 17 o posterior | `WKWebView` local sin almacenamiento persistente del navegador. [Lectura del directorio del paquete](https://developer.apple.com/documentation/webkit/wkwebview/loadfileurl(_:allowingreadaccessto:)), mensajes de la página principal y preferencias en `UserDefaults`. | `MTAudioProcessingTap` en el elemento de AVPlayer y FFT de Accelerate. |
+| Android | `WebView` con rutas de recursos permitidas en el origen virtual `https://scenes.openfy.invalid`, [canal de mensajes de WebView](https://developer.android.com/reference/android/webkit/WebView) y preferencias en `SharedPreferences`. | PCM de Media3 en `EffectsAudioProcessor`. Usa el [desplazamiento temporal de cada flujo](https://developer.android.com/reference/androidx/media3/common/audio/AudioProcessor.StreamMetadata) y la FFT de Mix. |
+
+El audio, la sesión, la cola y el transporte siguen en la aplicación. En las rutas que no entregan PCM al analizador se conserva la letra sincronizada sin pulsos de audio. El límite táctil es de 30 fps. En dispositivos sin WebGL2 se presenta el fondo estático de la variante elegida. La caída del proceso web activa el motor nativo anterior de tres escenas hasta el siguiente intento.
+
+Queda pendiente medir el consumo, la cadencia sostenida y la sincronización audible en teléfonos físicos. Las pruebas de la PWA, el simulador de Xcode y los emuladores de Android no miden esas condiciones.
 
 ## Reglas acordadas
 

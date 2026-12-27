@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
@@ -52,7 +53,7 @@ public sealed partial class MainWindow
     {
         var section = new StackPanel { Spacing = 6, Padding = new(0, 16, 0, 16), BorderBrush = Ui.Brush(Ui.P.Line), BorderThickness = new(0, separated ? 1 : 0, 0, 0) };
         var heading = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        heading.Inlines.Add(new Run { Text = $"Versión {release.Version} ", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush(Ui.P.Text) });
+        heading.Inlines.Add(new Run { Text = $"Versión {I18n.ReleaseLabel(release.Version)} ", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush(Ui.P.Text) });
         heading.Inlines.Add(new Run { Text = "· " + ReleaseNotes.FormatDate(release.Date), FontSize = 12, Foreground = Ui.Brush(Ui.P.TextMeta) });
         section.Children.Add(heading);
         if (!string.IsNullOrWhiteSpace(release.Summary)) { var summary = Ui.Text(release.Summary, 13); summary.Foreground = Ui.Brush(Ui.P.TextSecondary); summary.LineHeight = 21; section.Children.Add(summary); }

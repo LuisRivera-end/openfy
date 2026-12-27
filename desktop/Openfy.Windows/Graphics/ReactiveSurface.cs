@@ -100,7 +100,12 @@ public sealed class ReactiveSurface : IDisposable
     public bool SceneMode => sceneMode;
     public void SetSceneMode(bool value)
     {
-        lock (GraphicsGate) { if (sceneMode == value) return; sceneMode = value; dirty = true; }
+        lock (GraphicsGate)
+        {
+            if (sceneMode == value) return;
+            sceneMode = value; dirty = true;
+            if (value && device != null) RequestSceneShader();
+        }
         wake.Set();
     }
     /// <summary>Cross-fades to the scene over Kinetic.SceneFadeMs unless instant (seeks within a fade start from the dominant scene).</summary>
@@ -216,7 +221,7 @@ public sealed class ReactiveSurface : IDisposable
                 }
             }
             // «Escenas» falls back to the ambient background until its shader arrives (DrawsScene checks scenePixel).
-            if (!sceneRequested) { sceneRequested = true; ShaderCache.SceneShaderBytecode.ContinueWith(CreateScenePixel, TaskScheduler.Default); }
+            if (sceneMode) RequestSceneShader();
             sceneConstants = device.CreateBuffer((uint)Marshal.SizeOf<SceneConstants>(), BindFlags.ConstantBuffer, ResourceUsage.Default);
             for (int i = 0; i < 3; i++)
             {
@@ -243,7 +248,16 @@ public sealed class ReactiveSurface : IDisposable
         vertex?.Dispose(); vertex = null; pixel?.Dispose(); pixel = null;
         vertex = device!.CreateVertexShader(vs); pixel = device.CreatePixelShader(ps);
     }
-    private static void CreateScenePixel(Task<byte[]> bytecode)
+    // Caller holds GraphicsGate. Other players share the same device and shader.
+    private static void RequestSceneShader()
+    {
+        if (sceneRequested) return;
+        sceneRequested = true;
+        var timer = Stopwatch.StartNew();
+        ShaderCache.SceneShaderBytecode.ContinueWith(result => CreateScenePixel(result, timer), TaskScheduler.Default);
+    }
+
+    private static void CreateScenePixel(Task<byte[]> bytecode, Stopwatch timer)
     {
         byte[]? bytes = null; Exception? error = null;
         try { bytes = bytecode.GetAwaiter().GetResult(); } catch (Exception compile) { error = compile; }
@@ -263,9 +277,9 @@ public sealed class ReactiveSurface : IDisposable
         if (error != null) {
             lock (GraphicsGate) sceneFailure = error.Message;
             Debug.WriteLine("Scenes shader: " + error);
-            SessionLog.Write("graphics.scenes-shader", "failed", elapsedMs: ShaderCache.ElapsedMs, error: error);
+            SessionLog.Write("graphics.scenes-shader", "failed", elapsedMs: timer.Elapsed.TotalMilliseconds, error: error);
         }
-        else SessionLog.Write("graphics.scenes-shader", "ready", elapsedMs: ShaderCache.ElapsedMs);
+        else SessionLog.Write("graphics.scenes-shader", "ready", elapsedMs: timer.Elapsed.TotalMilliseconds);
         ScenesReady?.Invoke();
     }
     private void OnScenesReady() { if (disposed) return; dirty = true; try { wake.Set(); } catch (ObjectDisposedException) { } }
@@ -281,6 +295,7 @@ public sealed class ReactiveSurface : IDisposable
     }
     private void UpdatePolicy()
     {
+        if (disposed || suspended) return;
         try
         {
             var display = WindowsIntegration.Display(WindowsIntegration.Handle(window));

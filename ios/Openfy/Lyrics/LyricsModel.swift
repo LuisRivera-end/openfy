@@ -141,7 +141,7 @@ final class LyricsModel: ObservableObject {
     }
 
     private func makeQuery(for track: Track) -> LyricsQuery {
-        let songRecord = library.song(id: track.songId)
+        let songRecord = library.songsById[track.songId]
         let localFileURL: URL?
         if track.isLocal {
             if let songRecord {

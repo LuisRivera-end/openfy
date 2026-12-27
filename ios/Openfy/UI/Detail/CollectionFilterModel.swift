@@ -659,7 +659,7 @@ struct CollectionFilterSheet: View {
             .background(sheetBackground.ignoresSafeArea())
             .navigationTitle("Filtros y orden")
             .background(NavigationTitleFont().frame(width: 0, height: 0))
-            .navigationBarTitleDisplayMode(.inline)
+            .platformTitleMode(.inline)
             .toolbar {
                 if state.hasActiveFilters {
                     ToolbarItem(placement: .cancellationAction) {
@@ -678,10 +678,12 @@ struct CollectionFilterSheet: View {
             }
         }
         .loadsFilterOptions(from: songs, into: $options)
+        #if os(iOS)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(colors.radii.shell)
         .presentationBackground(sheetBackground)
+        #endif
     }
 
     private func optionRow(

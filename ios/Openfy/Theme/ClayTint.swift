@@ -1,8 +1,6 @@
 import Foundation
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
+import CoreGraphics
 
 /// Deterministic tinted clay palette derived in plain sRGB from a page tint hex.
 /// Literal port of `shared/utils/clay-tint.ts` and `android/.../ui/ClayTint.kt`.
@@ -39,7 +37,7 @@ struct ClayTint: Equatable, Sendable {
         clayTint(tintHex)
     }
 
-#if canImport(UIKit)
+#if os(iOS) || os(macOS)
     /// Extracts a representative `#RRGGBB` colour from remote or local artwork for Clay page tinting.
     static func extractHex(fromArtwork source: String?) async -> String? {
         guard let source, !source.isEmpty else { return nil }
@@ -65,7 +63,7 @@ struct ClayTint: Equatable, Sendable {
             if source.hasPrefix("/") {
                 return URL(fileURLWithPath: source)
             }
-            return (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source)
+            return PlatformArtwork.root.appendingPathComponent(source)
         }()
         guard let fileURL else { return nil }
         return await Task.detached(priority: .utility) {
@@ -76,7 +74,7 @@ struct ClayTint: Equatable, Sendable {
 
     /// Computes a chroma-weighted average `#RRGGBB` from encoded image bytes using a 16x16 RGBA sample.
     static func dominantHex(fromImageData data: Data) -> String? {
-        guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
+        guard let image = PlatformImage(data: data), let cgImage = image.cgImage else { return nil }
         let size = 16
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()

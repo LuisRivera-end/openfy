@@ -1,5 +1,9 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 /// Small persistent log of playback and download events that survives a crash and can be shared from
 /// Ajustes. Twin of Android's `DiagnosticsLog`: signed URLs, queries and tokens are removed before writing.
@@ -28,9 +32,8 @@ enum DiagnosticsLog {
     static func warn(_ tag: String, _ message: String) { record("W", tag, message) }
 
     private static func record(_ level: String, _ tag: String, _ message: String) {
-        guard let file else { return }
         let line = "\(Date().formatted(.iso8601)) \(level)/\(tag): \(redact(message))\n"
-        queue.async { append(line, to: file) }
+        queue.async { if let file { append(line, to: file) } }
     }
 
     /// A logging failure never reaches playback.
@@ -63,11 +66,18 @@ enum DiagnosticsLog {
     static func report(downloads: [DownloadRecord]) async throws -> URL {
         let info = Bundle.main.infoDictionary
         let states = Dictionary(grouping: downloads, by: \.state).map { "\($0.key)=\($0.value.count)" }.sorted()
+        #if os(macOS)
+        let device = ProcessInfo.processInfo.operatingSystemVersionString
+        let platform = "macOS"
+        #else
+        let device = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)"
+        let platform = "iOS"
+        #endif
         let header = """
-        === Openfy iOS Diagnostics ===
+        === Openfy \(platform) Diagnostics ===
         Generated (UTC): \(Date().formatted(.iso8601))
         App: \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))
-        Device: \(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)
+        Device: \(device)
         Online: \(NetworkReachability.shared.isOnline) · Low power: \(ProcessInfo.processInfo.isLowPowerModeEnabled)
         Downloads: \(states.joined(separator: ", ")) · bytes=\(downloads.reduce(Int64(0)) { $0 + $1.bytes })
 

@@ -79,25 +79,15 @@ final class SQLiteSyncStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testLinkStoredInSyncMetaWithoutToken() async throws {
+    func testLinkStoredInSyncLinksWithoutToken() async throws {
         let (db, _, store, tokenStore) = try makeFixture()
         let expected = sampleLink()
 
         await store.saveLink(expected)
 
-        // Token must live only in the token store, never in SQLite sync_meta.
         XCTAssertEqual(try tokenStore.load(), secretToken)
-        let rawMeta: String? = try await db.writer.read { db in
-            try String.fetchOne(
-                db,
-                sql: "SELECT value FROM sync_meta WHERE key = ?",
-                arguments: [SQLiteSyncStore.linkMetaKey]
-            )
-        }
-        let metaJson = try XCTUnwrap(rawMeta)
-        XCTAssertFalse(metaJson.contains(secretToken))
-        XCTAssertFalse(metaJson.contains("\"token\""))
-
+        let columns = try await db.writer.read { try $0.columns(in: "sync_links").map(\.name) }
+        XCTAssertFalse(columns.contains("token"))
         let loaded = await store.link()
         XCTAssertEqual(loaded, expected)
 
@@ -161,6 +151,7 @@ final class SQLiteSyncStoreTests: XCTestCase {
             ),
         ]
 
+        await store.saveLink(sampleLink())
         await store.apply(changes)
 
         let pending = await store.pendingOperations(limit: 50)
@@ -208,7 +199,7 @@ final class SQLiteSyncStoreTests: XCTestCase {
             updatedAt: 1_700_000_200_000,
             durationMs: 213_000,
             listenedMs: 200_000,
-            days: ["2026-12-10": 200_000],
+            days: ["2023-11-14": 200_000],
             qualifiedAt: 1_700_000_195_000,
             context: .song
         )
@@ -229,7 +220,7 @@ final class SQLiteSyncStoreTests: XCTestCase {
             try String.fetchAll(
                 db,
                 sql: "SELECT key FROM sync_meta WHERE key = ? OR key = 'cursor' OR key LIKE 'revision:%'",
-                arguments: [SQLiteSyncStore.linkMetaKey]
+                arguments: ["sync:link"]
             )
         }
         XCTAssertTrue(remainingMetaKeys.isEmpty)
@@ -286,7 +277,7 @@ final class SQLiteSyncStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testOrphanedKeychainTokenIsDeletedOnInitAndSyncLinkExcludesTokenFromJSON() async throws {
+    func testOrphanedKeychainTokenIsDeletedOnLoadAndSyncLinkExcludesTokenFromJSON() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("openfy-sync-orphan-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -297,7 +288,8 @@ final class SQLiteSyncStoreTests: XCTestCase {
         let repo = LibraryRepository(database: db, filesRoot: root)
         let tokenStore = FakeTokenStore(initialToken: "orphaned-token-after-reinstall")
 
-        _ = SQLiteSyncStore(database: db, library: repo, tokenStore: tokenStore)
+        let store = SQLiteSyncStore(database: db, library: repo, tokenStore: tokenStore, tokenFactory: { _ in FakeTokenStore() })
+        _ = await store.links()
         XCTAssertNil(try tokenStore.load())
 
         let encoded = try JSONEncoder().encode(sampleLink())

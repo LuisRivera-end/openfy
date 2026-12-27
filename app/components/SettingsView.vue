@@ -44,6 +44,7 @@ const props = withDefaults(defineProps<{ subpage?: string }>(), { subpage: '' })
 
 const route = useRoute()
 const router = useRouter()
+const releaseLabel = useReleaseLabel()
 const { t, tp, preference: localePreference, options: localeOptions, setLocale } = useI18n()
 const release = useRuntimeConfig().public.release
 const library = useLibraryStore()
@@ -283,6 +284,16 @@ const queuePositionChoices = computed(() => [
   { value: 'next', label: t('settings.playbackAndAppearance.queuePositionNext') },
 ])
 
+const scenesSettings = ref<HTMLElement>()
+async function selectPictureStyle(value: string) {
+  appearance.bigPictureStyle = value as BigPictureStyle
+  if (value !== 'scenes') return
+  await nextTick()
+  const editor = scenesSettings.value
+  if (editor && editor.getBoundingClientRect().top > window.innerHeight * .35) {
+    editor.scrollIntoView({ block: 'start', behavior: appearance.effectiveMotionUi ? 'smooth' : 'instant' })
+  }
+}
 const bigPictureStyleChoices = computed(() => [
   { value: 'classic', label: t('settings.playbackAndAppearance.bigPictureStyleClassic') },
   { value: 'scenes', label: t('settings.playbackAndAppearance.bigPictureStyleScenes') },
@@ -324,7 +335,7 @@ function moveTab(event: KeyboardEvent) {
       <div>
         <p class="greeting">{{ t('settings.greeting') }}</p>
         <h1>{{ t('settings.title') }}</h1>
-        <p class="settings-version">Openfy {{ release.version }} · {{ release.build }}</p>
+        <p class="settings-version">Openfy {{ releaseLabel() }} · {{ release.build }}</p>
       </div>
     </div>
 
@@ -332,7 +343,7 @@ function moveTab(event: KeyboardEvent) {
       <h2>{{ t('settings.updates.title') }}</h2>
       <div class="setting-row">
         <div>
-          <h3>Openfy {{ release.version }} · {{ release.build }}</h3>
+          <h3>Openfy {{ releaseLabel() }} · {{ release.build }}</h3>
           <p role="status">{{ updates.status }}</p>
         </div>
         <div class="setting-actions">
@@ -534,8 +545,11 @@ function moveTab(event: KeyboardEvent) {
             :aria-label="t('settings.playbackAndAppearance.bigPictureStyle')"
             aria-describedby="playback-bp-style-desc"
             test-id="big-picture-style"
-            @update:model-value="appearance.bigPictureStyle = $event as BigPictureStyle"
+            @update:model-value="selectPictureStyle"
           />
+        </div>
+        <div v-if="appearance.bigPictureStyle === 'scenes'" ref="scenesSettings" class="scenes-settings-block">
+          <ScenesStudio />
         </div>
         <div class="setting-row setting-row-choice">
           <div class="setting-choice-copy">
@@ -611,7 +625,7 @@ function moveTab(event: KeyboardEvent) {
       <p>{{ t('settings.diagnostics.p1') }}</p>
       <p>{{ t('settings.diagnostics.p2') }}</p>
       <button type="button" class="button subtle" @click="player.exportDiagnostics"><OIcon name="download" :size="18" />{{ t('settings.diagnostics.export') }}</button>
-      <p class="small muted">{{ t('settings.diagnostics.footer', { version: release.version, offlineState: downloads.available ? t('settings.diagnostics.offlineReady') : t('settings.diagnostics.offlineProdOnly') }) }}</p>
+      <p class="small muted">{{ t('settings.diagnostics.footer', { version: releaseLabel(), offlineState: downloads.available ? t('settings.diagnostics.offlineReady') : t('settings.diagnostics.offlineProdOnly') }) }}</p>
     </section>
   </template>
 </template>

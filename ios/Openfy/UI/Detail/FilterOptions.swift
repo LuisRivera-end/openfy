@@ -182,7 +182,7 @@ private struct FilterOptionList: View {
         .scrollContentBackground(.hidden)
         .background(OpenfyScreenBackground())
         .navigationTitle(LocalizedStringKey(title))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
         .modifier(FilterOptionSearch(text: $search, isEnabled: values.count > Self.searchableCount))
     }
 
@@ -221,7 +221,11 @@ private struct FilterOptionSearch: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if isEnabled {
+            #if os(macOS)
+            content.searchable(text: $text, prompt: "Buscar")
+            #else
             content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar")
+            #endif
         } else {
             content
         }

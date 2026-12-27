@@ -104,7 +104,7 @@ struct ComponentsGallery: View {
         )
         .navigationTitle("Componentes")
         .background(NavigationTitleFont().frame(width: 0, height: 0))
-        .navigationBarTitleDisplayMode(.inline)
+        .platformTitleMode(.inline)
     }
 
     // MARK: - Sections

@@ -104,7 +104,14 @@ public sealed partial class PlayerWindow
         pictureTimer = DispatcherQueue.CreateTimer(); pictureTimer.Interval = TimeSpan.FromMilliseconds(100); pictureTimer.Tick += PictureTick;
         model.PropertyChanged += PictureChanged; model.QueueChanged += PictureQueueChanged;
         PointerEventHandler moved = (_, args) => { var point = args.GetCurrentPoint(root).Position; if (lastPointer == point) return; lastPointer = point; pointerAway = false; keyboardInput = false; if (!pictureIdle) { lastInteraction = Environment.TickCount64; return; } PictureActivity(); };
-        PointerEventHandler pressed = (_, args) => { pointerHeld = true; mouseHeld = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse; pointerAway = false; keyboardInput = false; PictureActivity(); };
+        PointerEventHandler pressed = (_, args) => {
+            pointerHeld = true; mouseHeld = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
+            pointerAway = false; keyboardInput = false; PictureActivity();
+            if (!StudioEditing || sceneStudio == null) return;
+            for (var node = args.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node))
+                if (node == sceneStudio.Root) return;
+            sceneStudio.Dismiss();
+        };
         PointerEventHandler releasedPointer = (_, _) => { pointerHeld = false; mouseHeld = false; PictureActivity(); };
         PointerEventHandler exited = (_, args) => {
             var point = args.GetCurrentPoint(root).Position;
@@ -215,6 +222,7 @@ public sealed partial class PlayerWindow
     {
         if (miniProgress == null || pictureIdle == idle || VideoStageOn && idle) return;
         pictureIdle = idle;
+        sceneStudio?.SetStage(true, ScenesLyrics, idle);
         int own = ++idleGeneration;
         CancelIdleBatch();
         bool motion = PictureMotion;
@@ -270,7 +278,7 @@ public sealed partial class PlayerWindow
         if (!Visible || VideoStageOn) { StopBigPicture(); return; }
         // A release outside this window may not be routed back to the pressed control.
         if (pointerHeld && mouseHeld && !WindowsIntegration.PointerButtonsDown) { pointerHeld = false; mouseHeld = false; }
-        if (!pointerHeld && !DockKeyboardFocus() && Environment.TickCount64 - lastInteraction >= Immersive.IdleMilliseconds) SetPictureIdle(true);
+        if (!StudioEditing && !pointerHeld && !DockKeyboardFocus() && Environment.TickCount64 - lastInteraction >= Immersive.IdleMilliseconds) SetPictureIdle(true);
         UpdatePicture();
     }
     private void PositionPicture()
@@ -369,7 +377,7 @@ public sealed partial class PlayerWindow
         UpdateMiniProgress();
         // The mix scene places the covers each frame and restores the picture when the audio mix ends.
         if (mixScene != null) return;
-        if (nextCard != null) nextCard.Background = surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
+        if (nextCard != null) nextCard.Background = StudioVisible || surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
         string? currentId = model.Current?.Entry.QueueId;
         if (promoting) { if (previewSong?.Entry.QueueId != currentId || model.Error.Length > 0) { CancelPreview(immediate: true); BeginSceneFade(); } return; }
         if (currentId != visualQueueId) {
@@ -396,7 +404,7 @@ public sealed partial class PlayerWindow
             nextCover!.Source = null;
             previewPalette = ["#28483e", "#18212e", "#111113"];
             PositionPicture(); surface?.SetPreview(Ambient.PaletteTexture(previewPalette));
-            nextCard!.Background = surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
+            nextCard!.Background = StudioVisible || surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
             nextCard.OpacityTransition = null; nextCard.Opacity = 1; nextCard.Visibility = Visibility.Visible;
             AutomationProperties.SetName(nextCard, $"A continuación: {next.Title}, {next.Artist}");
             FrameworkElementAutomationPeer.FromElement(nextCard)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

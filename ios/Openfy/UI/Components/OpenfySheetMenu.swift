@@ -309,10 +309,12 @@ private struct OpenfySheetMenuPresentationModifier: ViewModifier {
         content.sheet(isPresented: $isPresented) {
             OpenfySheetMenu(header: header, items: items(), dismissesSheet: true, scrollable: true)
                 .environment(\.openfyColors, colors)
+                #if os(iOS)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(colors.radii.shell)
                 .presentationBackground(sheetBackground)
+                #endif
         }
     }
 }

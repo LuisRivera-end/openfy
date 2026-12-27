@@ -1,8 +1,6 @@
 import Foundation
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
+import CoreGraphics
 
 /// Deterministic artist page palette derived from a 16x16 artwork sample.
 /// Literal port of `shared/utils/artist-theme.ts` and `android/.../ui/ArtistTheme.kt`,
@@ -220,7 +218,7 @@ enum ArtistTheme {
         )
     }
 
-#if canImport(UIKit)
+#if os(iOS) || os(macOS)
     @MainActor
     private static var cache: [String: ArtistThemeColors] = [:]
 
@@ -232,7 +230,7 @@ enum ArtistTheme {
 
     /// Computes an artist theme from encoded image data using a 16x16 sRGB sample.
     static func compute(fromImageData data: Data) -> ArtistThemeColors {
-        guard let image = UIImage(data: data), let cgImage = image.cgImage else {
+        guard let image = PlatformImage(data: data), let cgImage = image.cgImage else {
             return neutral
         }
         return compute(from: cgImage)
@@ -511,7 +509,7 @@ enum AlbumTint {
         return ((value >> 16) & 255, (value >> 8) & 255, value & 255)
     }
 
-#if canImport(UIKit)
+#if os(iOS) || os(macOS)
     @MainActor
     private static var dominantCache: [String: String] = [:]
 
@@ -522,7 +520,7 @@ enum AlbumTint {
     }
 
     static func dominantHex(fromImageData data: Data) -> String? {
-        guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
+        guard let image = PlatformImage(data: data), let cgImage = image.cgImage else { return nil }
         return dominantHex(from: cgImage)
     }
 
@@ -621,7 +619,7 @@ private enum DetailArtworkLoader {
             if source.hasPrefix("/") {
                 return URL(fileURLWithPath: source)
             }
-            return (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source)
+            return PlatformArtwork.root.appendingPathComponent(source)
         }()
         guard let fileURL else { return nil }
         return await Task.detached(priority: .utility) {

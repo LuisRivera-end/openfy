@@ -7,7 +7,7 @@
 | Carpeta | Qué contiene | Índice |
 |---|---|---|
 | `docs/platforms/` | Documentación específica por cliente o plataforma (`windows`, `android`, `ios`, `web-pwa`, `linux`, `site`) | [platforms/README.md](platforms/README.md) |
-| `docs/system/` | Sistema general: servidor Node/Nitro, SQLite v8, arranque, diagnósticos, streaming YouTube, descargas, letras, motion art, Mixup/AutoMix y telemetría | [system/README.md](system/README.md) |
+| `docs/system/` | Sistema general: servidor Node/Nitro, SQLite v14, arranque, diagnósticos, streaming YouTube, descargas, letras, motion art, Mixup/AutoMix y telemetría | [system/README.md](system/README.md) |
 | `docs/general/` | Elementos generales transversales: dirección visual, temas, pantallas comunes, iconos, novedades, auditorías e historial | [general/README.md](general/README.md) |
 | `docs/superpowers/` | Especificaciones de diseño (`specs/`) y planes de implementación (`plans/`) fechados | [superpowers/README.md](superpowers/README.md) |
 
@@ -17,6 +17,7 @@
 
 | Si necesitas investigar o cambiar… | Empieza por | Código / rutas principales |
 |---|---|---|
+| Canales estable y beta, actualización desde 0.9.0 | [system/release-channels.md](system/release-channels.md) | `tests/fixtures/update-channel-contract.json` |
 | Errores de peticiones, portadas, puente nativo↔Node o arranque | [system/session-diagnostics.md](system/session-diagnostics.md) | `server/plugins/diagnostics.ts`, `desktop/Openfy.Core/SessionLog.cs` |
 | Reportes de error, sugerencias y qué registros incluyen | [system/contact-reports.md](system/contact-reports.md) | `shared/utils/contact-report.ts`, `app/components/ContactForm.vue` |
 | Ciclo de apertura, timeouts y reintentos | [system/startup.md](system/startup.md) | `shared/utils/startup.ts`, `app/stores/startup.ts`, `desktop/Openfy.Core/StartupCoordinator.cs` |

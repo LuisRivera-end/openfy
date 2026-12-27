@@ -3,16 +3,8 @@ import Foundation
 
 /// Owns the `.playback` audio session and reports interruptions and lost outputs.
 @MainActor
-final class AudioSessionCoordinator {
-    enum Event: Equatable {
-        case interruptionBegan
-        /// iOS says whether resuming is appropriate; playback resumes only when it does.
-        case interruptionEnded(shouldResume: Bool)
-        /// Headphones or Bluetooth disconnected: pause, never continue on the speaker.
-        case outputLost
-    }
-
-    var onEvent: ((Event) -> Void)?
+final class AudioSessionCoordinator: AudioRoute {
+    var onEvent: ((AudioRouteEvent) -> Void)?
     private var isActivated = false
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
@@ -23,7 +15,7 @@ final class AudioSessionCoordinator {
             let info = note.userInfo ?? [:]
             guard let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-            let event: Event
+            let event: AudioRouteEvent
             switch type {
             case .began:
                 event = .interruptionBegan
@@ -54,6 +46,13 @@ final class AudioSessionCoordinator {
 
     deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func deactivate() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+        if isActivated { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        isActivated = false
     }
 
     func beginRecognition() throws {

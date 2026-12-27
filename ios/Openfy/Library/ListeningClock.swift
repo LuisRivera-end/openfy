@@ -4,7 +4,7 @@ import Foundation
 /// Splits accumulated milliseconds across local midnight in `America/Mexico_City` and marks a play
 /// counted at the 90 % threshold with a 250 ms position-advance grace window.
 struct ListeningClock: Sendable {
-    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600)!
+    static let timeZone = TimeZone(identifier: "America/Mexico_City") ?? TimeZone(secondsFromGMT: -6 * 3600) ?? .current
 
     private var hasAnchor = false
     private var position: Int64 = 0
@@ -13,6 +13,7 @@ struct ListeningClock: Sendable {
     private var audible = false
     private(set) var listenedMs: Int64 = 0
     private(set) var days: [String: Int64] = [:]
+    private(set) var carriedMs: Int64 = 0
     private(set) var qualified = false
 
     init() {}
@@ -28,11 +29,12 @@ struct ListeningClock: Sendable {
     }
 
     /// Full reset for a new track, clearing both the anchor and all accumulated state.
-    mutating func reset() {
+    mutating func reset(carriedMs: Int64 = 0, carriedQualified: Bool = false) {
+        self.carriedMs = max(0, carriedMs)
         rebase()
         listenedMs = 0
         days = [:]
-        qualified = false
+        qualified = carriedQualified
     }
 
     /// Records a playback sample. Returns `true` only at the instant the play crosses 90 %.
@@ -84,15 +86,15 @@ struct ListeningClock: Sendable {
                 let slice = end - start
                 if slice > 0 {
                     days[dayKey, default: 0] += slice
-                    listenedMs += slice
                     start = end
                 } else {
                     break
                 }
             }
+            listenedMs = days.values.reduce(0, +)
         }
 
-        let counted = !qualified && durationMs > 0 && Double(listenedMs) >= Double(durationMs) * 0.9
+        let counted = !qualified && durationMs > 0 && Double(listenedMs) + Double(carriedMs) >= Double(durationMs) * 0.9
         if counted {
             qualified = true
         }

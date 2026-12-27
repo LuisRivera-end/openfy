@@ -30,6 +30,15 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val metadata = groovy.json.JsonSlurper().parseText(providers.fileContents(
+    rootProject.layout.projectDirectory.file("../package.json")
+).asText.get()) as Map<*, *>
+val releaseStage = if (metadata["openfyStage"] == "pre-release") "pre-release" else ""
+val releaseChannel = if (metadata["openfyChannel"] == "beta") "beta" else "stable"
+
+// Before android {}: getDefaultProguardFile resolves its path from the build directory right away.
+providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
+
 android {
     namespace = "app.openfy.android"
     compileSdk = 37
@@ -38,8 +47,11 @@ android {
         applicationId = "app.openfy.android"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("openfyBuild").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("openfyVersion").orElse("0.5.5").get()
+        versionCode = providers.gradleProperty("openfyBuild").orElse("1798313556").get().toInt()
+        require(versionCode!! in 1798313556..2100000000)
+        versionName = metadata["version"] as String
+        buildConfigField("String", "OPENFY_CHANNEL", "\"$releaseChannel\"")
+        buildConfigField("String", "OPENFY_STAGE", "\"$releaseStage\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -52,7 +64,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -64,7 +76,6 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { resources.excludes += listOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/INDEX.LIST") }
     testOptions { unitTests.isReturnDefaultValues = true }
-    providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
     sourceSets["test"].resources.directories.add("../../shared/locales")
@@ -136,6 +147,15 @@ val syncLyricIcons by tasks.registering(SyncSharedAssetTask::class) {
     fileName.set("lyric-icons.json")
     assetsDir.set(layout.buildDirectory.dir("generated/lyric-icons-assets"))
 }
+val buildScenesPlayer by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/scenes-player-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/build-scenes-player.mjs",
+        layout.buildDirectory.dir("generated/scenes-player-assets/scenes-player").get().asFile.absolutePath, "--mobile")
+    inputs.files(fileTree("../../scenes-player"), fileTree("../../app"), fileTree("../../shared"),
+        fileTree("../../public/scenes"), file("../../scripts/build-scenes-player.mjs"),
+        file("../../tests/fixtures/scenes-studio-contract.json"), file("../../package-lock.json"))
+}
 val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/recap-player-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -160,7 +180,7 @@ val buildRecapPlayer by tasks.registering(AndroidAssetsTask::class) {
         file("../../scripts/build-recap-player.mjs"),
     )
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer) }
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons, buildRecapPlayer, buildScenesPlayer) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -174,6 +194,7 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncLyricIcons) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildScenesPlayer) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildRecapPlayer) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

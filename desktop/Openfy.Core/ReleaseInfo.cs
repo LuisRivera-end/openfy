@@ -5,15 +5,24 @@ using System.Text.RegularExpressions;
 
 namespace Openfy.Core;
 
-public record ReleaseInfo(string Version, long Build)
+public record ReleaseInfo(string Version, long Build, string Channel = "stable")
 {
     public static ReleaseInfo Current { get; } = ReadCurrent();
+    public static string Stage { get; } = typeof(ReleaseInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(item => item.Key == "OpenfyStage")?.Value ?? "";
+
     private static ReleaseInfo ReadCurrent()
     {
         var text = typeof(ReleaseInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0+0";
         var parts = text.Split('+', 2);
-        return new(parts[0], parts.Length == 2 && long.TryParse(parts[1], out var build) ? build : 0);
+        var channel = typeof(ReleaseInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(item => item.Key == "OpenfyChannel")?.Value;
+        return new(parts[0], parts.Length == 2 && long.TryParse(parts[1], out var build) ? build : 0,
+            channel == "beta" ? "beta" : "stable");
     }
+    // Older clients forward only the version and build in their update request.
+    public bool MatchesPackage(ReleaseInfo other) => Version == other.Version && Build == other.Build;
+
     public int CompareTo(ReleaseInfo other)
     {
         int comparison = System.Version.Parse(Version).CompareTo(System.Version.Parse(other.Version));

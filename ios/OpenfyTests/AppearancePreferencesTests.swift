@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import XCTest
 @testable import Openfy
 
@@ -31,7 +35,11 @@ final class AppearancePreferencesTests: XCTestCase {
             .fixedSize()
             .environment(\.openfyFontChoice, choice)
             .environment(\.dynamicTypeSize, type)
+            #if os(macOS)
+            return NSHostingView(rootView: sample).fittingSize
+            #else
             return UIHostingController(rootView: sample).sizeThatFits(in: CGSize(width: 1024, height: 1024))
+            #endif
         }
         let regular = size(.system, .large)
         let mono = size(.mono, .large)

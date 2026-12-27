@@ -18,7 +18,7 @@ export interface ReleaseInfo {
 }
 
 interface GitHubAsset { name: string; size: number; browser_download_url: string }
-interface GitHubRelease { tag_name: string; html_url: string; published_at: string; assets: GitHubAsset[] }
+interface GitHubRelease { draft?: boolean; prerelease?: boolean; tag_name: string; html_url: string; published_at: string; assets: GitHubAsset[] }
 
 const WINDOWS = /^Openfy-Setup-.+-x64\.exe$/i
 const ANDROID = /^Openfy-.+-release\.apk$/i
@@ -56,7 +56,8 @@ export function loadRelease(timeoutMs = 6000): Promise<ReleaseInfo | null> {
     try {
       const response = await fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' }, signal: controller.signal })
       if (!response.ok) return null
-      return parseRelease(await response.json() as GitHubRelease)
+      const release = await response.json() as GitHubRelease
+      return release.draft || release.prerelease ? null : parseRelease(release)
     } catch {
       return null
     } finally {

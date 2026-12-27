@@ -235,7 +235,7 @@ final class RecapAudioPlayer {
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
-        remoteLoader?.retain(only: [])
+        remoteLoader?.close()
         remoteLoader = nil
 
         pathMonitor?.cancel()
@@ -316,11 +316,8 @@ final class RecapAudioPlayer {
 
     private func resolveAsset(trackKey: String, song: SongRecord?) -> AVURLAsset? {
         if let song, song.isLocal {
-            guard let localURL = library.localFileURL(for: song),
-                  FileManager.default.fileExists(atPath: localURL.path) else {
-                return nil
-            }
-            return AVURLAsset(url: URL(fileURLWithPath: localURL.path))
+            guard let localURL = library.localFileURL(for: song) else { return nil }
+            return AVURLAsset(url: localURL)
         }
 
         let songId = song?.id ?? trackKey
@@ -339,9 +336,9 @@ final class RecapAudioPlayer {
             return nil
         }()
 
-        guard let videoId else { return nil }
+        guard let videoId, let url = YouTubeResourceLoader.checkedURL(for: videoId) else { return nil }
         let loader = ensureRemoteLoader()
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: videoId))
+        let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return asset
     }
@@ -357,6 +354,10 @@ final class RecapAudioPlayer {
         let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48000),
                                 duration: CMTime(seconds: length, preferredTimescale: 48000))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        return try await Self.exportData(asset, to: url, range: range)
+    }
+
+    private nonisolated static func exportData(_ asset: AVURLAsset, to url: URL, range: CMTimeRange) async throws -> Data {
         defer { try? FileManager.default.removeItem(at: url) }
         try await RecapMovieExport.export(asset, to: url, type: .m4a, preset: AVAssetExportPresetAppleM4A, range: range)
         return try Data(contentsOf: url)
@@ -475,6 +476,7 @@ final class RecapAudioPlayer {
     }
 
     private func activateAudioSession() {
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default)
@@ -482,6 +484,7 @@ final class RecapAudioPlayer {
         } catch {
             // Preview audio still attempts foreground playback even if session configuration fails.
         }
+        #endif
     }
 
     // MARK: - Gain & timers

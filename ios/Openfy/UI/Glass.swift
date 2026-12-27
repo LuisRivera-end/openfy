@@ -20,7 +20,7 @@ struct OpenfyGlassModifier<S: Shape>: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if colors.usesSystemGlass {
-            if #available(iOS 26.0, *), !reduceTransparency {
+            if #available(iOS 26.0, macOS 26.0, *), !reduceTransparency {
                 content
                     .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
             } else if reduceTransparency {
@@ -72,7 +72,7 @@ struct OpenfyGlassGroup<Content: View>: View {
 
     @ViewBuilder
     var body: some View {
-        if #available(iOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
+        if #available(iOS 26.0, macOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
             GlassEffectContainer(spacing: spacing) {
                 content
             }
@@ -102,7 +102,7 @@ struct OpenfyShellChromeModifier<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         switch colors.style {
         case .classic, .glass:
-            if #available(iOS 26.0, *), !reduceTransparency {
+            if #available(iOS 26.0, macOS 26.0, *), !reduceTransparency {
                 content
                     .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
             } else if reduceTransparency {

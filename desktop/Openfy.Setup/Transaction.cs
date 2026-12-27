@@ -150,7 +150,7 @@ internal static partial class Program
             id = Guid.ParseExact(request.Transaction, "D");
             if (!string.Equals(path, Path.Combine(Control, "requests", id + ".json"), StringComparison.OrdinalIgnoreCase)) throw new IOException("Solicitud no reconocida.");
             var manifest = UpdateManifest.Parse(JsonSerializer.Serialize(request.Manifest, Contracts.Json));
-            if (manifest.Release != release) throw new IOException("El paquete difiere del solicitado.");
+            if (!manifest.Release.MatchesPackage(release)) throw new IOException("El paquete difiere del solicitado.");
             manifest.VerifyAsync(Environment.ProcessPath!).GetAwaiter().GetResult();
             profile = new(request.DataRoot, request.StateRoot, request.Port);
         }
@@ -181,7 +181,7 @@ internal static partial class Program
             if (existing) {
                 InspectLibrary(tx, tx.Stage, "snapshot");
                 int schema = Read<JsonElement>(Path.Combine(tx.Backup, "collection.json")).GetProperty("schema").GetInt32();
-                if (schema < (request?.Manifest.MinLibrarySchema ?? 1) || schema > (request?.Manifest.MaxLibrarySchema ?? 13)) throw new IOException("La versión de la biblioteca no es compatible.");
+                if (schema < (request?.Manifest.MinLibrarySchema ?? 1) || schema > (request?.Manifest.MaxLibrarySchema ?? 14)) throw new IOException("La versión de la biblioteca no es compatible.");
             }
             CopyState(profile.StateRoot, Path.Combine(tx.Backup, "desktop"));
             if (File.Exists(Config)) File.Copy(Config, Path.Combine(tx.Backup, "configuration.env"));

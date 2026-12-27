@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 import WebKit
 
 /// Imperative bridge handle for sending host-to-player messages to the hosted `WKWebView`
@@ -11,15 +15,19 @@ final class RecapWebController: ObservableObject {
     private var isPlayerReady = false
     private var pendingMessages: [RecapHostToPlayerMessage] = []
 
+    private var delivery: Task<Void, Never>?
+
     fileprivate func attach(_ webView: WKWebView) {
+        if let previous = self.webView, previous !== webView { detach(previous) }
         self.webView = webView
     }
 
     fileprivate func detach(_ webView: WKWebView) {
-        if self.webView === webView {
-            self.webView = nil
-            soundtrack.reset()
-        }
+        guard self.webView === webView else { return }
+        delivery?.cancel()
+        delivery = nil
+        self.webView = nil
+        soundtrack.reset()
         isPlayerReady = false
         pendingMessages.removeAll()
     }
@@ -30,11 +38,9 @@ final class RecapWebController: ObservableObject {
     }
 
     func send(_ message: RecapHostToPlayerMessage) {
-        guard isPlayerReady, webView != nil else {
-            pendingMessages.append(message)
-            return
-        }
-        evaluateHostMessage(message)
+        if pendingMessages.count >= 64 { pendingMessages.removeFirst() }
+        pendingMessages.append(message)
+        flushPending()
     }
 
     func sendCommand(_ command: RecapCommand) {
@@ -51,21 +57,21 @@ final class RecapWebController: ObservableObject {
     }
 
     private func flushPending() {
-        guard webView != nil, !pendingMessages.isEmpty else { return }
-        let queued = pendingMessages
-        pendingMessages.removeAll()
-        for message in queued {
-            evaluateHostMessage(message)
+        guard isPlayerReady, let webView, delivery == nil, !pendingMessages.isEmpty else { return }
+        let message = pendingMessages.removeFirst()
+        delivery = Task { @MainActor [weak self, weak webView] in
+            let script = await Self.script(for: message)
+            guard !Task.isCancelled, let self, let webView, self.webView === webView else { return }
+            if let script { _ = try? await webView.evaluateJavaScript(script) }
+            guard !Task.isCancelled, self.webView === webView else { return }
+            self.delivery = nil
+            self.flushPending()
         }
     }
 
-    private func evaluateHostMessage(_ message: RecapHostToPlayerMessage) {
-        guard let webView,
-              let json = try? RecapBridge.encodeForJavaScript(message) else {
-            return
-        }
-        let script = "window.__OPENFY_RECAP__ && window.__OPENFY_RECAP__.receive(\(json));"
-        webView.evaluateJavaScript(script, completionHandler: nil)
+    private nonisolated static func script(for message: RecapHostToPlayerMessage) async -> String? {
+        guard let json = try? RecapBridge.encodeForJavaScript(message) else { return nil }
+        return "window.__OPENFY_RECAP__ && window.__OPENFY_RECAP__.receive(\(json));"
     }
 }
 
@@ -88,7 +94,13 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 }
 
 /// Hosts the bundled `recap-player` web engine inside a locked-down `WKWebView`.
-struct RecapWebView: UIViewRepresentable {
+struct RecapWebView: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = WKWebView
+    #else
+    typealias UIViewType = WKWebView
+    #endif
+
     let controller: RecapWebController
     let safeAreaInsets: RecapSafeAreaInsets
     let isPaused: Bool
@@ -106,28 +118,32 @@ struct RecapWebView: UIViewRepresentable {
         )
     }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
         let userContentController = WKUserContentController()
         let weakHandler = WeakScriptMessageHandler(delegate: coordinator)
         userContentController.add(weakHandler, name: RecapBridgeConstants.messageHandlerName)
 
         let schemeHandler = RecapSchemeHandler(allowFixtureHost: allowFixtureArtwork)
+        coordinator.schemeHandler = schemeHandler
         schemeHandler.exportAudio = exportAudio
         schemeHandler.soundtrack = controller.soundtrack
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = userContentController
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: RecapBridgeConstants.scheme)
+        #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
+        #endif
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        let background = UIColor(red: 9.0 / 255.0, green: 9.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
         webView.navigationDelegate = coordinator
+        webView.allowsBackForwardNavigationGestures = false
+        #if os(iOS)
+        let background = UIColor(red: 9.0 / 255.0, green: 9.0 / 255.0, blue: 11.0 / 255.0, alpha: 1.0)
         webView.isOpaque = false
         webView.backgroundColor = background
-        webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
@@ -138,8 +154,9 @@ struct RecapWebView: UIViewRepresentable {
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.scrollView.backgroundColor = background
+        #endif
         #if DEBUG
-        if #available(iOS 16.4, *) {
+        if #available(iOS 16.4, macOS 13.3, *) {
             webView.isInspectable = true
         }
         #endif
@@ -152,7 +169,7 @@ struct RecapWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func updatePlatformView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onMessage = onMessage
         coordinator.onFailure = onFailure
@@ -180,8 +197,10 @@ struct RecapWebView: UIViewRepresentable {
         }
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantlePlatformView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.startup?.cancel()
+        coordinator.schemeHandler?.close()
+        coordinator.schemeHandler = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
@@ -201,6 +220,7 @@ struct RecapWebView: UIViewRepresentable {
         var hasReceivedReady = false
         var currentSlideIndex = 0
         var startup: Task<Void, Never>?
+        weak var schemeHandler: RecapSchemeHandler?
 
         func loadPlayer(in webView: WKWebView) {
             startup?.cancel()

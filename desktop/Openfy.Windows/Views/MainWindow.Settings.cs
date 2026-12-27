@@ -140,12 +140,12 @@ public sealed partial class MainWindow
     {
         catalog.Children.Add(CatalogPageHeading(I18n.T("settings.greeting"), I18n.T("settings.title")));
         var version = ReleaseInfo.Current;
-        var versionLabel = Ui.Muted($"Openfy v{version.Version} · #{version.Build}", 13);
+        var versionLabel = Ui.Muted($"Openfy v{I18n.ReleaseLabel(version.Version)} · #{version.Build}", 13);
         versionLabel.Margin = new(0, -14, 0, 16);
         catalog.Children.Add(versionLabel);
 
         var updatesSection = SettingsSection(I18n.T("settings.updates.title"));
-        var updateStatus = Ui.Muted(model.Updates?.Status ?? $"Openfy v{version.Version} · #{version.Build}", 13);
+        var updateStatus = Ui.Muted(model.Updates?.Status ?? $"Openfy v{I18n.ReleaseLabel(version.Version)} · #{version.Build}", 13);
         updateStatus.Margin = new(0, 0, 0, 12);
         if (model.Updates is { } activeUpdates)
         {
@@ -570,6 +570,8 @@ public sealed partial class MainWindow
         AddSettingRow(conversions, SettingRow(I18n.T("desktop.settings.iphoneVersions"), pending == 0 ? I18n.T("desktop.settings.iphoneReady") : I18n.T("desktop.settings.iphonePending", ("count", pending)), Ui.AsyncButton(I18n.T("settings.conversions.resumeRetry"), model, async () => { await model.Api.SendAsync<System.Text.Json.JsonElement>("api/conversions", HttpMethod.Post); })));
     }
 
+    internal SceneStudioHost? SceneEditor { get; private set; }
+
     private void BuildPlaybackSettings()
     {
         var appearance = SettingsSection();
@@ -601,7 +603,7 @@ public sealed partial class MainWindow
         motionArt.Toggled += (_, _) => { model.Settings.MotionArt = motionArt.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         AddSettingRow(appearance, SettingRow(I18n.T("settings.playbackAndAppearance.motionArt"), I18n.T("desktop.settings.motionArtDesc"), motionArt));
 
-        var (bpRow, _) = SettingsChoiceRow(
+        var (bpRow, updateStyle) = SettingsChoiceRow(
             I18n.T("settings.playbackAndAppearance.bigPictureStyle"),
             I18n.T("settings.playbackAndAppearance.bigPictureStyleDesc"),
             [
@@ -617,6 +619,41 @@ public sealed partial class MainWindow
             },
             automationPrefix: "big-picture-style");
         AddSettingRow(appearance, bpRow);
+        var studioSlot = new Grid { Margin = new Thickness(0, 6, 0, 16) };
+        appearance.Children.Add(studioSlot);
+        SceneStudioHost? studio = null;
+        void ReleaseStudio()
+        {
+            if (SceneEditor == studio) SceneEditor = null;
+            studio?.Dispose();
+            studio = null;
+            studioSlot.Children.Clear();
+        }
+        void RefreshStudio()
+        {
+            updateStyle(model.Settings.BigPictureStyle);
+            bool enabled = model.Settings.BigPictureStyle == "scenes";
+            studioSlot.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (!enabled) { ReleaseStudio(); return; }
+            if (studio != null) return;
+            var host = SceneEditor = studio = new SceneStudioHost(model, settings: true);
+            host.SetExpanded(model.FullPlayerVisible);
+            host.Failed += () => {
+                if (host != studio) return;
+                ReleaseStudio();
+                studioSlot.Children.Add(Ui.Button(I18n.T("common.retry"), RefreshStudio));
+            };
+            studioSlot.Children.Add(host.Root);
+        }
+        void OnPlayerChanged(bool expanded) => studio?.SetExpanded(expanded);
+        model.SettingsChanged += RefreshStudio;
+        model.FullPlayerChanged += OnPlayerChanged;
+        Ui.OnRelease(studioSlot, () => {
+            model.SettingsChanged -= RefreshStudio;
+            model.FullPlayerChanged -= OnPlayerChanged;
+            ReleaseStudio();
+        });
+        RefreshStudio();
 
         var (mixRow, _) = SettingsChoiceRow(
             I18n.T("settings.playbackAndAppearance.mixLayout"),

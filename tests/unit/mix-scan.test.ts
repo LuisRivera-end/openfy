@@ -426,7 +426,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     previous.close()
 
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -446,7 +446,7 @@ describe('migration 8, 9 and 11', () => {
     const half = new Database(filename)
     half.pragma('user_version = 7')
     half.close()
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
   })
 
   it('migrates v8 -> v13 idempotently, adds contour and confidence columns, and resets scanned v8 tracks', () => {
@@ -474,7 +474,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v8.close()
 
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     const rows = getDatabase().select().from(tracks).all()
     const scannedAfter = rows.find(r => r.id === scannedId)!
     const unmeasurableAfter = rows.find(r => r.id === unmeasurableId)!
@@ -505,7 +505,7 @@ describe('migration 8, 9 and 11', () => {
     const halfV8 = new Database(filename)
     halfV8.pragma('user_version = 8')
     halfV8.close()
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
   })
 
@@ -532,7 +532,7 @@ describe('migration 8, 9 and 11', () => {
     `)
     v10.close()
 
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     const scannedRow = getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!
     const unmeasurableRow = getDatabase().select().from(tracks).where(eq(tracks.id, unmeasurableId)).get()!
     expect(scannedRow.mixScanned).toBe(0)
@@ -562,7 +562,7 @@ describe('migration 8, 9 and 11', () => {
     const halfV10 = new Database(filename)
     halfV10.pragma('user_version = 10')
     halfV10.close()
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
     expect(readLibrary().tracks.find(t => t.id === scannedId)?.mixAnalysis).toMatchObject({
       bpmConfidence: 0.92,
@@ -588,7 +588,7 @@ describe('migration 13', () => {
     v11.exec(gridColumns.map(column => `ALTER TABLE tracks DROP COLUMN ${column};`).join('') + 'PRAGMA user_version = 11;')
     v11.close()
 
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     expect(row(scannedId)).toMatchObject({ mixScanned: 0, bpm: 124.4, outroGridConfidence: null })
     expect(row(silentId).mixScanned).toBe(2)
     const legacy = readLibrary().tracks.find(track => track.id === scannedId)!.mixAnalysis!
@@ -600,7 +600,7 @@ describe('migration 13', () => {
     const half = new Database(filename)
     half.pragma('user_version = 11')
     half.close()
-    expect(librarySchema()).toBe(13)
+    expect(librarySchema()).toBe(14)
     expect(row(scannedId).mixScanned).toBe(1)
     expect(readLibrary().tracks.find(track => track.id === scannedId)!.mixAnalysis).toMatchObject(grid)
     expect(readTracks([scannedId])[0]!.mixAnalysis).toMatchObject(grid)

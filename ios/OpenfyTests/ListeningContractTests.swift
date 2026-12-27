@@ -15,12 +15,15 @@ final class ListeningContractTests: XCTestCase {
             let positionSeconds: Double
             let elapsedMs: Int64
             let playing: Bool
+            let wallElapsedMs: Int64
 
             init(from decoder: Decoder) throws {
                 var container = try decoder.unkeyedContainer()
                 positionSeconds = try container.decode(Double.self)
                 elapsedMs = try container.decode(Int64.self)
                 playing = try container.decode(Bool.self)
+                if container.isAtEnd { wallElapsedMs = elapsedMs }
+                else { wallElapsedMs = try container.decode(Int64.self) }
             }
         }
 
@@ -29,11 +32,14 @@ final class ListeningContractTests: XCTestCase {
             let samples: [Sample]
             let listenedMs: Int64
             let qualified: Bool
+            let carriedMs: Int64?
+            let carriedQualified: Bool?
         }
 
         let startedAt: Int64
         let entry: Entry
         let cases: [Case]
+        let handoffCases: [Case]
     }
 
     func testListeningMatchesSharedContractFixture() throws {
@@ -48,13 +54,14 @@ final class ListeningContractTests: XCTestCase {
         XCTAssertFalse(fixture.cases.isEmpty)
 
         let durationMs = Int64((fixture.entry.song.duration * 1000.0).rounded())
-        for item in fixture.cases {
+        for item in fixture.cases + fixture.handoffCases {
             var clock = ListeningClock()
+            clock.reset(carriedMs: item.carriedMs ?? 0, carriedQualified: item.carriedQualified ?? false)
             var countedTriggers = 0
 
             for sample in item.samples {
                 let positionMs = Int64((sample.positionSeconds * 1000.0).rounded())
-                let at = Date(timeIntervalSince1970: Double(fixture.startedAt + sample.elapsedMs) / 1000.0)
+                let at = Date(timeIntervalSince1970: Double(fixture.startedAt + sample.wallElapsedMs) / 1000.0)
                 if clock.sample(
                     positionMs: positionMs,
                     durationMs: durationMs,
@@ -66,6 +73,8 @@ final class ListeningContractTests: XCTestCase {
                 }
             }
 
+            XCTAssertEqual(clock.days.values.reduce(0, +), item.listenedMs)
+            XCTAssertEqual(clock.qualified, item.qualified || item.carriedQualified == true)
             XCTAssertEqual(clock.listenedMs, item.listenedMs, item.name)
             XCTAssertEqual(countedTriggers == 1, item.qualified, item.name)
             XCTAssertLessThanOrEqual(countedTriggers, 1, item.name)

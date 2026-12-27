@@ -9,6 +9,8 @@ on:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'package.json'
+      - 'tests/fixtures/update-channel-contract.json'
       - 'mobile/**'
       - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
@@ -16,6 +18,15 @@ on:
       - 'server/utils/music-*'
       - 'shared/**'
       - 'recap-player/**'
+      - 'scenes-player/**'
+      - 'scripts/build-scenes-player.mjs'
+      - 'app/components/*Scenes*.vue'
+      - 'app/lib/scenes*'
+      - 'app/lib/scenes-*/**'
+      - 'app/stores/appearance.ts'
+      - 'app/assets/*css'
+      - 'public/scenes/**'
+      - 'tests/fixtures/scenes-studio-contract.json'
       - 'scripts/build-ios-provider.mjs'
       - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
@@ -26,6 +37,8 @@ on:
     branches: [dev]
     paths:
       - 'ios/**'
+      - 'package.json'
+      - 'tests/fixtures/update-channel-contract.json'
       - 'mobile/**'
       - 'tests/fixtures/recognition-*'
       - 'android/provider-js/**'
@@ -33,6 +46,15 @@ on:
       - 'server/utils/music-*'
       - 'shared/**'
       - 'recap-player/**'
+      - 'scenes-player/**'
+      - 'scripts/build-scenes-player.mjs'
+      - 'app/components/*Scenes*.vue'
+      - 'app/lib/scenes*'
+      - 'app/lib/scenes-*/**'
+      - 'app/stores/appearance.ts'
+      - 'app/assets/*css'
+      - 'public/scenes/**'
+      - 'tests/fixtures/scenes-studio-contract.json'
       - 'scripts/build-ios-provider.mjs'
       - 'scripts/build-recap-player.mjs'
       - 'tests/fixtures/artwork-contract.json'
@@ -89,10 +111,15 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Paquete de Escenas
+        run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_STAGE=$(node -p "require('./package.json').openfyStage === 'pre-release' ? 'pre-release' : ''")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cd ios && xcodegen generate
@@ -119,7 +146,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" OPENFY_STAGE="$OPENFY_STAGE" -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
@@ -128,13 +155,36 @@ jobs:
       - name: Resumen de las pruebas
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs
+      - name: Extraer captura del estudio
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        run: |
+          xcrun xcresulttool export attachments --path ios/build/TestResults.xcresult --output-path ios/build/studio-attachments
+          mkdir -p ios/build/studio-check
+          node --input-type=module <<'NODE'
+          import { readFileSync, copyFileSync } from 'node:fs'
+          const dir = 'ios/build/studio-attachments/'
+          for (const test of JSON.parse(readFileSync(dir + 'manifest.json', 'utf8'))) {
+            for (const item of test.attachments ?? []) {
+              if (item.suggestedHumanReadableName?.startsWith('Escenas-iOS')) {
+                const name = item.suggestedHumanReadableName.startsWith('Escenas-iOS-menu') ? 'Escenas-iOS-menu' : 'Escenas-iOS'
+                copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/' + name + '.png')
+              }
+            }
+          }
+          NODE
+      - name: Guardar captura del estudio
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: estudio-ios
+          path: ios/build/studio-check
       - name: Pruebas del detector de compases
         # They analyse minutes of synthetic audio, too slow without the optimizer that the released app uses.
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" OPENFY_STAGE="$OPENFY_STAGE" -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-optimized -resultBundlePath ios/build/MixGrid.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
@@ -172,10 +222,15 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Paquete de Escenas
+        run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_STAGE=$(node -p "require('./package.json').openfyStage === 'pre-release' ? 'pre-release' : ''")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cp ios/UITestAssets/ScreenshotVideo.mp4 ios/Openfy/Resources/
@@ -205,7 +260,7 @@ jobs:
           if [[ "${{ inputs.recognition_screenshots }}" = true ]]; then
             filter=(-only-testing:OpenfyUITests/ScreenshotTests/testRecognition)
           fi
-          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots "${filter[@]}" \
+          xcodebuild test OPENFY_VERSION="$OPENFY_VERSION" OPENFY_CHANNEL="$OPENFY_CHANNEL" OPENFY_STAGE="$OPENFY_STAGE" -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots ${filter[@]+"${filter[@]}"} \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -324,10 +379,15 @@ jobs:
         run: node scripts/build-ios-provider.mjs ios/build/provider
       - name: Paquete de Recap
         run: node scripts/build-recap-player.mjs ios/build/recap-player
+      - name: Paquete de Escenas
+        run: node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
       - name: Compilar el reconocimiento de música
         run: bash ios/scripts/build-recognition.sh ${{ github.job == 'package' && 'device' || 'simulator' }}
       - name: Generar el proyecto
         run: |
+          echo "OPENFY_CHANNEL=$(node -p "require('./package.json').openfyChannel === 'beta' ? 'beta' : 'stable'")" >> "$GITHUB_ENV"
+          echo "OPENFY_STAGE=$(node -p "require('./package.json').openfyStage === 'pre-release' ? 'pre-release' : ''")" >> "$GITHUB_ENV"
+          echo "OPENFY_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
           brew install xcodegen
           cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           cd ios && xcodegen generate
@@ -339,7 +399,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project ios/Openfy.xcodeproj -scheme Openfy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build/dd \
-            OPENFY_VERSION="$VERSION" OPENFY_BUILD="$BUILD" \
+            OPENFY_VERSION="$VERSION" OPENFY_BUILD="$BUILD" OPENFY_CHANNEL="$OPENFY_CHANNEL" OPENFY_STAGE="$OPENFY_STAGE" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
           rm -rf Payload && mkdir Payload
           cp -R ios/build/dd/Build/Products/Release-iphoneos/Openfy.app Payload/
@@ -358,6 +418,8 @@ jobs:
           check() { if [ "$2" != "$3" ]; then echo "$1: esperado «$3», obtenido «$2»" >&2; exit 1; fi; }
           check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios
           check CFBundleShortVersionString "$(plutil -extract CFBundleShortVersionString raw "$plist")" "$VERSION"
+          check OpenfyStage "$(plutil -extract OpenfyStage raw "$plist")" "$OPENFY_STAGE"
+          check OpenfyChannel "$(plutil -extract OpenfyChannel raw "$plist")" "$OPENFY_CHANNEL"
           check CFBundleVersion "$(plutil -extract CFBundleVersion raw "$plist")" "$BUILD"
           plutil -extract UIBackgroundModes json -o - "$plist" | grep -q '"audio"' || { echo "UIBackgroundModes no incluye audio" >&2; exit 1; }
           lipo -archs "$app/Openfy" | grep -qw arm64 || { echo "El binario no es arm64" >&2; exit 1; }
@@ -372,6 +434,9 @@ jobs:
           done
           for file in index.html recap-player.js recap-player.css "fonts/Rubik[wght].ttf"; do
             [ -s "$app/recap-player/$file" ] || { echo "Falta recap-player/$file" >&2; exit 1; }
+          done
+          for file in index.html NOTICE.txt scenes/aurora.webp scenes/3d-spiral-galaxy.webp; do
+            [ -s "$app/scenes-player/$file" ] || { echo "Falta scenes-player/$file" >&2; exit 1; }
           done
           plutil -convert json -o Info.json "$plist"
       - name: Generar la entrada de la Source
@@ -405,6 +470,8 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
+          test "$(node -p "require('./openfy-ios-source-entry.json').channel || 'stable'")" = stable
+          test "$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq '.isPrerelease')" = false
           gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
           for file in Openfy-ios.ipa openfy-ios-source-entry.json; do
             awk -v name="*$file" '$2 != name' SHA256SUMS.txt > sums.tmp

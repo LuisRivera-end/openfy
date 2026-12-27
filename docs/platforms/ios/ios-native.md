@@ -1,8 +1,12 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+
+El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
 Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
+
+El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android) se abre desde Reproducción y apariencia y desde Big Picture. Usa un `WKWebView` con acceso al directorio local `scenes-player` y preferencias en `UserDefaults`. Antes de generar el proyecto con XcodeGen ejecuta `node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile` en la raíz del repositorio con las dependencias de npm instaladas. `ios/project.yml` conserva el directorio completo como recurso. El flujo de GitHub Actions genera el paquete en las tareas de pruebas, capturas e IPA. Una ejecución manual sin etiqueta con `publish=false` y `screenshots=false` ejecuta las pruebas y exporta solo las capturas del estudio en `estudio-ios`. La aplicación activa la alternativa si el estudio tarda más de 15 segundos en responder. La prueba de integración permite hasta 75 segundos para el arranque en frío de WebKit en el simulador. Antes de las capturas comprueba el primer fotograma WebGL de Galaxia espiral en 3D en la vista previa y en el reproductor, además de la decodificación de las tres miniaturas de Nebulosa y las nueve del selector.
 
 El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; compilado y probado en CI, con la validación en iPhone físico pendiente; ver [Tu resumen](../../system/recap.md)).
 
@@ -18,6 +22,14 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
   - Límite de **16 MiB** por respuesta HTTP.
   - Tiempo máximo de **60 segundos** por llamada al proveedor (**15 segundos** para `resolveMusicVideo` y para resolver el audio de una pista).
   - Conjunto de métodos permitidos idéntico al del proveedor de Android.
+
+### Espaciado en artista, álbum y Descargas
+
+En el perfil del artista, cada título de sección visible deja **28 pt** por encima, igual que en Inicio. Los títulos, las tarjetas y las portadas de canciones populares empiezan a **20 pt** del borde. Las canciones conservan su propia fila para los gestos laterales. Si no hay vídeos, el carrusel desaparece sin dejar un hueco antes de «Fans también escuchan».
+
+En los álbumes del catálogo, los créditos se centran por filas bajo el título. Cada artista conserva su enlace si tiene identificador y un área táctil mínima de 44 × 44 pt. Los nombres pasan a otra fila si no caben juntos y pueden ocupar varias líneas. El título aparece en la barra solo cuando el título grande sale por arriba. Al deslizar para volver, el título compacto se oculta para dejar libre el botón de opciones y se recupera si se cancela el gesto.
+
+En Descargas, la fila de acciones de la cola deja **12 pt** arriba y abajo dentro del desplazamiento horizontal para que se vean completas las sombras de los botones.
 
 ### Vídeos musicales
 
@@ -65,7 +77,7 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 
 ## Diseño iOS 26/27 (Liquid Glass)
 
-- **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación.
+- **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación. Durante la transición, las cuatro pestañas conservan su ancho y aparecen cuando el icono compacto ya se ha desvanecido.
 - **Minimal** mantiene la barra fija de borde a borde y el mini reproductor encima.
 - **Avisos:** al añadir a la cola o a una playlist, o al quitar de una playlist, aparece un aviso breve encima de la barra inferior, o arriba en el reproductor y en Big Picture (`Shell/Notices.swift`). No bloquea los toques y VoiceOver lo lee. Los cambios automáticos de la cola no avisan.
 - **Reproductor completo:**
@@ -118,6 +130,8 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 | `ios/Openfy/Playback/AudioSessionCoordinator.swift` | Categoría de audio en segundo plano, interrupciones y rutas |
 | `ios/Openfy/Playback/NowPlaying.swift` | Metadatos de pantalla de bloqueo y comandos remotos |
 | `ios/Openfy/Shared/ArtworkUrls.swift` | Normalización de portadas alineada con `tests/fixtures/artwork-contract.json` |
+| `ios/Openfy/UI/BigPicture/SceneStudio.swift` | Editor y escenario del paquete local. El coordinador envía las preferencias, el tema, la pista y el reloj y comprueba los mensajes de la página |
+| `ios/Openfy/Playback/SceneSpectrum.swift` | Análisis de la señal del tap de audio por bandas, sincronizado con el tiempo del elemento de AVPlayer |
 | `scripts/build-recap-player.mjs` | Empaquetado de `recap-player/` hacia `ios/build/recap-player/` en CI |
 | `ios/Openfy/Recap/RecapBridge.swift` | Protocolo `RecapBridge` v1 (`RECAP_BRIDGE_PROTOCOL = 1`) y codificación canónica |
 | `ios/Openfy/Recap/RecapSchemeHandler.swift` | `WKURLSchemeHandler` (`openfy-recap://app/`), assets locales y proxy `/artwork` de mismo origen |
@@ -161,9 +175,11 @@ https://luisrivera-end.github.io/openfy/source.json
 
 `site/scripts/build-altstore-source.mjs` genera `source.json` dentro de `.github/workflows/pages.yml` (la Source permanece vacía hasta que exista la primera release con un `.ipa` publicado). Cada entrada declara `entitlements: []` y extrae la sección `privacy` directamente del `Info.plist` del `.ipa`.
 
+Tanto 1.0.0 pre-release como la final se distribuyen por esta misma Source estable.
+
 ### Pasos de publicación de una versión
 
-1. Crear y publicar la release del proyecto (por ejemplo `v0.13.0`) siguiendo el flujo habitual de versiones.
+1. Crear y publicar la release del proyecto con etiqueta `vM.m.p-build.N` como publicación normal siguiendo el flujo habitual de versiones.
 2. Lanzar el workflow de iOS en GitHub Actions para compilar, validar y adjuntar el `.ipa` a esa release:
 
 ```bash
@@ -176,7 +192,7 @@ Al ejecutarse con `workflow_dispatch`, `tag` y `publish=true`, el workflow:
 2. Valida el paquete: bundle id (`app.openfy.ios`), versiones (`MARKETING_VERSION` y `CURRENT_PROJECT_VERSION`), `UIBackgroundModes: audio`, arquitectura `arm64`, firma ad-hoc válida sin certificado, entitlements legibles y ausencia de perfil de aprovisionamiento.
 3. Crea `openfy-ios-source-entry.json` con `ios/scripts/source-entry.mjs`.
 4. Sube el `.ipa`, `openfy-ios-source-entry.json` y `SHA256SUMS.txt` a la release de GitHub indicada por `tag`.
-5. Relanza `pages.yml` para actualizar `source.json` en GitHub Pages.
+5. Relanza `pages.yml` en `main` para regenerar `source.json`.
 
 ## Instalación paso a paso
 
@@ -212,9 +228,9 @@ La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible co
 - **Audio en segundo plano dentro de LiveContainer:** el soporte de audio con pantalla bloqueada dentro de LiveContainer depende de las claves declaradas en el `Info.plist` de LiveContainer. Si el audio se detiene al bloquear el iPhone dentro de LiveContainer, instala Openfy directamente con **SideStore**.
 - **Correcciones de paridad sin probar en un iPhone:** lo descrito sobre recuperación de errores, cola, filtros, descargas con letra y portada, análisis de la biblioteca, Novedades y diagnóstico se escribió el 2026-12-24. Compila y pasa las pruebas del simulador en GitHub Actions; falta probarlo en un iPhone.
 - **Gestos del reproductor, avisos, confirmación de descargas y selectores de filtro sin probar en un iPhone.** La lista está en la [validación](ios-validation.md).
-- **Validación física pendiente:** los vídeos musicales y el reproductor de «Tu resumen» sobre `WKWebView` se compilan y prueban en CI, pero falta validarlos en un iPhone.
+- **Validación física pendiente:** el estudio de Escenas, los vídeos musicales y el reproductor de «Tu resumen» sobre `WKWebView` se compilan y prueban en CI, pero falta validarlos en un iPhone.
 
 ## Fases futuras
 
 - Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
-- **Pendiente para fases posteriores:** validación en un iPhone físico de los vídeos musicales y del reproductor de «Tu resumen» sobre `WKWebView`.
+- **Pendiente para fases posteriores:** validación en un iPhone físico del estudio de Escenas, los vídeos musicales y del reproductor de «Tu resumen» sobre `WKWebView`.

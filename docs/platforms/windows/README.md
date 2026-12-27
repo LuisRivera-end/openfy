@@ -1,8 +1,8 @@
 # Plataforma · Windows nativo
 
-> **Categoría:** Índice de plataforma · Windows | **Código:** `desktop/`, `scripts/*-desktop.ps1`, `scripts/check-desktop-performance.ps1`, `scripts/check-discord-presence.ps1`
+> **Categoría:** Índice de plataforma · Windows | **Plataformas:** Windows | **Estado:** Vigente con el estudio de Escenas | **Código:** `desktop/`, `scripts/*-desktop.ps1`, `scripts/check-desktop-performance.ps1`, `scripts/check-discord-presence.ps1`
 
-Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3 (sin WebView), con audio NAudio/WASAPI y fondos reactivos Direct3D 11. Arranca y supervisa su propio servidor Node/Nitro mediante un `Job Object` y una named pipe de usuario único.
+Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3, con audio NAudio/WASAPI y fondos reactivos Direct3D 11. [Escenas](../../general/big-picture.md#integración-con-windows) y [Tu resumen](../../system/recap.md) usan vistas WebView2 locales que se liberan al salir de cada experiencia. Arranca y supervisa su propio servidor Node/Nitro mediante un `Job Object` y una named pipe de usuario único.
 
 ## Elementos principales en el código
 
@@ -11,6 +11,7 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 | **Solución .NET** | `desktop/Openfy.slnx` | Punto de entrada de la solución desktop (`Directory.Build.props` lee `package.json`) |
 | **Núcleo compartido** | `desktop/Openfy.Core/` | Contratos HTTP/pipe (`Contracts.cs`), cliente HTTP (`BackendClient.cs`), `FragmentedMp4Stream`, reglas compartidas (`Listening`, `LyricsMatching`, `Ambient`, `AlbumTint`, `ArtistTheme`, `Immersive`, `ReleaseNotes`, `ThemePalette`, `Themes`, `Shortcuts`), `DiscordPresence`, `SessionLog` |
 | **Interfaz y servicios** | `desktop/Openfy.Windows/` | Vistas en código C# (`Views/MainWindow.*.cs`, `Views/PlayerWindow.*.cs`, `Views/Motion/*`, `Views/LyricGlow.cs`, `Views/LyricWords.cs`, `Views/StateBrushes.cs`, `Views/PlayerDetailsBlur.cs`, `Views/ThemePicker.cs`), audio (`Audio/`), Direct3D (`Graphics/`), `Services/` (`BackendHost`, `TrayIcon`, `MediaControls`, `DesktopUpdates`, `StartupEntry`, `DiscordRpcTransport`) |
+| **Escenas** | `scenes-player/`, `desktop/Openfy.Windows/Views/SceneStudioHost.cs`, `desktop/Openfy.Core/SceneStudio.cs` | Editor y escenario compartidos con la web. [Compilación y comparación](performance-and-builds.md#estudio-de-escenas) |
 | **Instalador / actualizador** | `desktop/Openfy.Setup/` | Ejecutable de instalación transaccional (`Transaction.cs`, `Program.cs`) con respaldo de SQLite y estado |
 | **Pruebas automatizadas** | `desktop/Openfy.Tests/`, `desktop/Openfy.Audio.Tests/` | Pruebas xUnit de contratos/lógica y pruebas WASAPI/host con salida de audio real |
 | **Scripts Windows** | `scripts/setup-desktop.ps1`, `start-desktop.ps1`, `package-desktop.ps1`, `cleanup-builds.ps1`, `measure-desktop.ps1` | Preparación de SDK privado, ejecución `--workspace`, empaquetado/instalación local y benchmarks |

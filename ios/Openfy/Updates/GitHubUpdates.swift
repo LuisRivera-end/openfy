@@ -141,6 +141,7 @@ enum GitHubUpdates {
     }
 
     static func latest(
+        installed: UpdateChannel.Installed = UpdateChannel.current,
         os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion,
         read: (URL, Int) async throws -> Data = fetch
     ) async throws -> IOSRelease? {
@@ -150,7 +151,9 @@ enum GitHubUpdates {
             let data = try await read(url, 4_194_304)
             let releases = try JSONDecoder().decode([Release].self, from: data)
             let candidates = releases.filter {
-                !$0.draft && !$0.prerelease && IOSRelease.validTag($0.tag_name)
+                UpdateChannel.offers(installed: installed, candidate: .init(
+                    tag: $0.tag_name, draft: $0.draft, prerelease: $0.prerelease))
+                    && IOSRelease.validTag($0.tag_name)
                     && $0.assets.contains { $0.name == IOSRelease.ipaName }
             }.sorted { $0.tag_name.compare($1.tag_name, options: .numeric) == .orderedDescending }
             for release in candidates {

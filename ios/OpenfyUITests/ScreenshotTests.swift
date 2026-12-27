@@ -29,6 +29,126 @@ final class ScreenshotTests: XCTestCase {
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
     func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
+    func testAlbumHeaderCreditsAndBackGesture() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-openfyScreenshots", "YES", "-openfyScreenshotAlbum", "-openfyAlbumHeaderTest",
+                               "-openfyTheme", "clay", "-openfyMode", "light",
+                               "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        app.launch()
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        let title = app.staticTexts["openfy.album.loadedTitle"]
+        let compact = app.staticTexts["openfy.album.compactTitle"]
+        let options = app.buttons["openfy.album.options"]
+        let first = app.buttons["Artista: Caminantes"]
+        let second = app.buttons["Artista: Valeria del Mar"]
+        let long = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Artista: Los Internacionales")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        capture("71-album-creditos")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Horizontes del Norte")
+        XCTAssertTrue(title.isHittable, "The large title is visible before scrolling")
+        XCTAssertTrue(first.isHittable, "First credit")
+        XCTAssertTrue(second.isHittable, "Second credit")
+        XCTAssertTrue(long.isHittable, "Wrapped credit")
+        XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 1)
+        XCTAssertLessThan(first.frame.maxX, second.frame.minX)
+        XCTAssertGreaterThanOrEqual(first.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(long.frame.minY, first.frame.maxY)
+        XCTAssertEqual(long.frame.midX, app.frame.midX, accuracy: 2)
+        first.tap()
+        let artist = app.staticTexts["openfy.artist.loadedTitle"]
+        XCTAssertTrue(artist.waitForExistence(timeout: 15), "Open the first credited artist")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        app.swipeUp()
+        capture("72-album-barra")
+        XCTAssertTrue(compact.waitForExistence(timeout: 6), "Title after scrolling")
+        XCTAssertEqual(compact.label, "Horizontes del Norte")
+        XCTAssertLessThan(compact.frame.maxX, options.frame.minX)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 65, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.6)
+        XCTAssertTrue(compact.waitForExistence(timeout: 6), "Title after cancelling back")
+        capture("74-album-cancelado")
+        XCTAssertTrue(options.isHittable, "Options after cancelling back")
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.8, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        capture("73-album-regreso")
+        XCTAssertTrue(app.buttons[ShellID.homeSettings].waitForExistence(timeout: 8), "Back to Home")
+        XCTAssertFalse(options.exists, "No remaining album options")
+    }
+
+    func testArtistAndDownloadSpacing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        let arguments = ["-openfyScreenshots", "YES", "-openfyTheme", "clay", "-openfyMode", "light",
+                         "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name + "-clay-light"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        app.launchArguments = arguments + ["-openfyScreenshotCollections"]
+        app.launch()
+        let downloads = app.buttons[ShellID.tabDownloads]
+        XCTAssertTrue(downloads.waitForExistence(timeout: 15))
+        downloads.tap()
+        let pause = app.buttons["Pausar todo"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        capture("67-descargas-acciones")
+        XCTAssertTrue(pause.isHittable)
+        let play = app.buttons["Reproducir descargas"]
+        XCTAssertTrue(play.exists)
+        XCTAssertGreaterThanOrEqual(pause.frame.minY - play.frame.maxY, 20)
+        app.terminate()
+
+        app.launchArguments = arguments + ["-openfyScreenshotArtist"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["openfy.artist.loadedTitle"].waitForExistence(timeout: 15))
+        capture("68-artista-lanzamiento")
+        let singles = app.staticTexts["Singles y EPs"]
+        let fans = app.staticTexts["Fans también escuchan"]
+        let clip = app.buttons["openfy.artist.video.fixtureW001"]
+        var checkedReleases = false
+        for _ in 0..<10 {
+            if !checkedReleases, singles.exists, singles.isHittable {
+                let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Horizontes del Norte")).firstMatch
+                if album.exists, album.isHittable {
+                    capture("69-artista-discografia")
+                    XCTAssertGreaterThanOrEqual(singles.frame.minY - album.frame.maxY, 26)
+                    let expand = app.buttons[ShellID.expandTabs]
+                    XCTAssertTrue(expand.waitForExistence(timeout: 3))
+                    expand.tap()
+                    let home = app.buttons[ShellID.tabHome]
+                    XCTAssertTrue(home.waitForExistence(timeout: 3))
+                    XCTAssertTrue(home.isSelected && home.isHittable)
+                    XCTAssertTrue(singles.isHittable)
+                    checkedReleases = true
+                }
+            }
+            if fans.exists && fans.isHittable && clip.exists && clip.isHittable { break }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.74))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        capture("70-artista-videos")
+        XCTAssertTrue(checkedReleases)
+        XCTAssertTrue(clip.waitForExistence(timeout: 5))
+        XCTAssertTrue(fans.exists)
+        XCTAssertGreaterThanOrEqual(fans.frame.minY - clip.frame.maxY, 26)
+    }
+
     func testRecognition() {
         continueAfterFailure = false
         captureRecognition(english: false)
@@ -153,7 +273,16 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(mini.isHittable, line: line)
             XCTAssertEqual(mini.label, originalSong, line: line)
             XCTAssertTrue(app.buttons["\(ShellID.miniPlayer).playPause"].isHittable, line: line)
-            XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            // A scrolled page compacts the dock (and expands it again at either end),
+            // so the active tab is reported by whichever control is on screen.
+            let expand = app.buttons[ShellID.expandTabs]
+            if expand.exists {
+                XCTAssertTrue(expand.isHittable, line: line)
+                XCTAssertEqual(expand.value as? String, "Buscar", line: line)
+                XCTAssertFalse(search.exists, line: line)
+            } else {
+                XCTAssertTrue(search.isSelected && search.isHittable, line: line)
+            }
             XCTAssertFalse(close.exists, line: line)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = name + "-clay-light"
@@ -171,10 +300,12 @@ final class ScreenshotTests: XCTestCase {
         checkDock("61-artista-discografia")
         tap(mini)
         tap(close)
-        XCTAssertTrue(artist.waitForExistence(timeout: 8))
+        // The page comes back still scrolled, with its title recycled by the list.
+        let artistPage = app.descendants(matching: .any).matching(identifier: "openfy.artist.content").firstMatch
+        XCTAssertTrue(artistPage.waitForExistence(timeout: 8))
         tap(app.navigationBars.buttons.firstMatch)
         XCTAssertTrue(app.searchFields["openfy.search.field"].waitForExistence(timeout: 8))
-        XCTAssertFalse(artist.exists)
+        XCTAssertFalse(artistPage.exists)
         XCTAssertTrue(search.isSelected)
 
         tap(mini)
@@ -812,9 +943,13 @@ final class ScreenshotTests: XCTestCase {
         }
         // Vary the starting point to avoid repeating a drag on the same swipeable song row.
         let starts: [CGFloat] = [0.80, 0.41, 0.72, 0.53, 0.76, 0.36]
+        let artistMini = app.buttons[ShellID.miniPlayer]
         for attempt in 0..<12 {
             if visibleArtistClip() { break }
-            let fromY = starts[attempt % starts.count]
+            // Dragging up from the mini player opens the full player, and it sits higher
+            // when the dock does not compact (Minimal). Start every drag above it.
+            let ceiling = artistMini.exists ? (artistMini.frame.minY - 40) / viewport.height : 1
+            let fromY = min(starts[attempt % starts.count], ceiling)
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: fromY))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: max(0.16, fromY - 0.48)))
             start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.1)

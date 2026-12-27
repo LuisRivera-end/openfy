@@ -36,6 +36,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
     @Volatile private var latestTransition = TransitionCommand(0L, null, isClear = true, clearRampMs = 0.0)
     private var engine: EffectsEngine? = null
     private val levels = LevelMeter()
+    internal val spectrum = SceneSpectrum()
     private var appliedEqualizer: EqParams? = null
     private var appliedGain = Double.NaN
     private var appliedForceLimiter = false
@@ -75,6 +76,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush(streamMetadata: StreamMetadata) {
+        spectrum.flush(streamMetadata.positionOffsetUs)
         val format = inputAudioFormat
         isFloat = format.encoding == C.ENCODING_PCM_FLOAT
         frameSize = format.channelCount * (if (isFloat) 4 else 2)
@@ -113,6 +115,8 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
                 appliedTransitionSeq = trans.seq
             }
             val produced = current.process(scratchIn, frames, scratchOut)
+            spectrum.add(scratchOut, produced, current.channels, current.sampleRate,
+                SceneSpectrum.enabled && SceneSpectrum.active === spectrum)
             if (produced > 0) encode(replaceOutputBuffer(produced * frameSize), scratchOut, produced * current.channels).flip()
         } catch (error: Throwable) {
             // The audio must keep playing: stop processing and copy from here on. Nothing about the track is logged.

@@ -13,6 +13,10 @@ internal static class I18n
         CurrentLocale = Locales.Resolve(Preference);
     }
 
+    public static string ReleaseLabel(string version) =>
+        ReleaseInfo.Stage == "pre-release" && version == ReleaseInfo.Current.Version
+            ? T("releaseNotes.preReleaseVersion", ("version", version)) : version;
+
     public static string T(string key, params (string Key, object? Value)[] args) =>
         Locales.T(CurrentLocale, key, args);
 

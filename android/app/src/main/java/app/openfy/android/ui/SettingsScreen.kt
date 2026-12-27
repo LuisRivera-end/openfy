@@ -443,7 +443,7 @@ private fun SettingsHubPage(
     SettingsLazyPage(title = strings.t("settings.title"), onBack = onDismiss) {
         item(key = "version") {
             Text(
-                "Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
+                "Openfy ${strings.releaseLabel()} · ${BuildConfig.VERSION_CODE}",
                 color = colors.textMuted,
                 style = typography.bodyMedium,
             )
@@ -1080,6 +1080,18 @@ private fun PlaybackSettingsPage(
     val colors = OpenfyTheme.colors
     val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
     val currentBigPictureStyle = bigPictureStyle(devicePrefs[BigPictureStylePref])
+    var studio by rememberSaveable { mutableStateOf(false) }
+    if (studio && currentBigPictureStyle == BigPictureStyle.Scenes) {
+        androidx.activity.compose.BackHandler { studio = false }
+        val library by vm.library.collectAsStateWithLifecycle()
+        val player by vm.player.collectAsStateWithLifecycle()
+        Column(Modifier.fillMaxSize()) {
+            SettingsTopBar(strings.t("player.chooseScene")) { studio = false }
+            SceneStudio(vm, library.songs.firstOrNull { it.id == player.id }, Modifier.weight(1f).fillMaxWidth(),
+                effects = effects, motion = motionUi, settings = true)
+        }
+        return
+    }
     val currentQueuePosition = QueuePosition.from(devicePrefs[QueuePositionPref])
     val currentMixLayout by vm.mixLayout.collectAsStateWithLifecycle()
 
@@ -1106,6 +1118,10 @@ private fun PlaybackSettingsPage(
                     selected = currentBigPictureStyle,
                     onSelect = { chosen -> vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = chosen.value } } },
                 )
+                if (currentBigPictureStyle == BigPictureStyle.Scenes) {
+                    SettingsCategoryRow(Icons.Rounded.Tune, strings.t("player.chooseScene"),
+                        strings.t("settings.playbackAndAppearance.bigPictureStyleDesc")) { studio = true }
+                }
                 MixLayoutSetting(
                     selected = currentMixLayout,
                     onSelect = vm::setMixLayout,

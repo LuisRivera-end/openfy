@@ -76,7 +76,7 @@ final class LibraryRepository: ObservableObject {
     private let listeningChanges = ListeningChanges()
     var listeningRevision: Int { listeningChanges.revision }
 
-    /// Emits whenever a local library outbox operation (favorites or shared playlists) is committed.
+    /// Emits whenever a local library journal entry (favorites or shared playlists) is committed.
     let localChanges = PassthroughSubject<Void, Never>()
     /// One notification after a coherent update, excluding offline changes
     /// for tracks already present in the user's collection.
@@ -90,7 +90,7 @@ final class LibraryRepository: ObservableObject {
     private let defaults: UserDefaults
     private static let keepFavoritesKey = "openfy.keepFavoritesDownloaded"
     let database: LibraryDatabase
-    private let filesRoot: URL
+    nonisolated let filesRoot: URL
     private var observationCancellable: (any DatabaseCancellable)?
     private var listeningObservationCancellable: (any DatabaseCancellable)?
     private var lastSnapshot: LibrarySnapshot?
@@ -408,6 +408,10 @@ final class LibraryRepository: ObservableObject {
                 playlist.revision += 1
                 playlist.updatedAt = now
                 try playlist.save(db)
+                if !playlist.localOnly {
+                    try Self.enqueueOperation(db: db, kind: .playlist, entityId: playlist.id, baseRevision: playlist.syncRevision,
+                                              payload: Self.playlistPayload(db: db, playlist: playlist))
+                }
             }
             var removeArtwork = false
             if let artwork = song.artwork, !artwork.isEmpty {
@@ -437,6 +441,7 @@ final class LibraryRepository: ObservableObject {
             removeOwnedFile(artURL)
         }
         reloadSnapshot()
+        localChanges.send(())
         return true
     }
 
@@ -478,7 +483,7 @@ final class LibraryRepository: ObservableObject {
 
     /// Idempotent bulk playlist creation for importers (e.g. Spotify): if a playlist with `id` already exists
     /// it is returned untouched. Otherwise inserts the playlist with all `songIds` (songs must already be saved)
-    /// and enqueues a single outbox operation in one write transaction, reloading the snapshot once.
+    /// and enqueues a single journal entry in one write transaction, reloading the snapshot once.
     @discardableResult
     func createPlaylist(id: String, name: String, songIds: [String]) throws -> PlaylistRecord {
         let clamped = Self.clampedName(name)
@@ -703,7 +708,7 @@ final class LibraryRepository: ObservableObject {
                 if !locals.isEmpty {
                     let preserved = PlaylistRecord(
                         id: UUID().uuidString.lowercased(),
-                        name: "\(existing.name) (local)",
+                        name: Self.clampedName(existing.name, maxUTF16: 92) + " (local)",
                         entries: CollectionRules.encode(locals),
                         revision: 1,
                         syncRevision: 0,
@@ -1308,234 +1313,47 @@ final class LibraryRepository: ObservableObject {
         return result
     }
 
-    // MARK: - Sync outbox & remote changes
+    // MARK: - Journal
 
+    /// Unlinked library projection. A real peer always uses SyncJournal.pending, with its own immutable retries.
     nonisolated func pendingOperations(limit: Int = SyncProtocol.maxOperationsPerExchange) throws -> [SyncOperation] {
-        let safeLimit = max(1, limit)
-        let rows: [OutboxRecord] = try database.writer.read { db in
-            try OutboxRecord.fetchAll(
-                db,
-                sql: "SELECT * FROM outbox ORDER BY sequence ASC LIMIT ?",
-                arguments: [safeLimit]
-            )
+        try database.writer.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT j.*,COALESCE(r.revision,p.syncRevision,0) AS base FROM sync_journal j
+                JOIN sync_entities e ON e.cursor=j.cursor LEFT JOIN playlists p ON p.id=j.entityId
+                LEFT JOIN sync_revisions r ON r.serviceId='@local' AND r.entityId=j.entityId
+                WHERE j.origin IS NULL AND j.cursor>COALESCE((SELECT value+0 FROM sync_meta WHERE key='ack:'||j.entityId),0)
+                ORDER BY j.cursor LIMIT ?
+                """, arguments: [max(1, limit)]).map { row in
+                try SyncJournal.operation(SyncJournal.change(row), id: row["operationId"], sequence: row["cursor"], base: row["base"])
+            }
         }
-        return rows.compactMap(Self.decodeSyncOperation(from:))
     }
 
     nonisolated func acknowledge(_ acks: [SyncAcknowledgement], sentOperations: [SyncOperation]) throws {
-        guard !acks.isEmpty, !sentOperations.isEmpty else { return }
-        var sentById: [String: SyncOperation] = [:]
-        sentById.reserveCapacity(sentOperations.count)
-        for op in sentOperations {
-            sentById[op.operationId] = op
-        }
         try database.writer.write { db in
             for ack in acks {
-                guard let sentOp = sentById[ack.operationId] else { continue }
-                try db.execute(
-                    sql: "DELETE FROM outbox WHERE operationId = ?",
-                    arguments: [ack.operationId]
-                )
-                try db.execute(
-                    sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
-                    arguments: ["revision:\(sentOp.entityId)", String(ack.revision)]
-                )
-                try db.execute(
-                    sql: "UPDATE outbox SET baseRevision = ? WHERE entityId = ? AND sequence > ?",
-                    arguments: [ack.revision, sentOp.entityId, sentOp.sequence]
-                )
-                try db.execute(
-                    sql: "UPDATE playlists SET syncRevision = ? WHERE id = ?",
-                    arguments: [ack.revision, sentOp.entityId]
-                )
+                guard let op = sentOperations.first(where: { $0.operationId == ack.operationId && $0.entityId == ack.entityId })
+                else { continue }
+                try db.execute(sql: "INSERT OR REPLACE INTO sync_meta VALUES(?,?)",
+                               arguments: ["ack:" + op.entityId, String(op.sequence)])
+                try SyncJournal.remember(db, service: "@local", id: op.entityId, revision: ack.revision)
+                try db.execute(sql: "UPDATE playlists SET syncRevision=MAX(syncRevision,?) WHERE id=?",
+                               arguments: [ack.revision,op.entityId])
             }
-        }
-    }
-
-    /// Applies remote changes from Windows without enqueuing any outbox operations.
-    nonisolated func applyRemote(_ changes: [SyncChange]) throws {
-        guard !changes.isEmpty else { return }
-        let root = filesRoot
-        let now = Self.nowMs()
-        try database.writer.write { db in
-            for change in changes {
-                let pendingCount = try Int.fetchOne(
-                    db,
-                    sql: "SELECT COUNT(*) FROM outbox WHERE entityId = ?",
-                    arguments: [change.entityId]
-                ) ?? 0
-                if pendingCount > 0 { continue }
-
-                let metaRev = (try String.fetchOne(
-                    db,
-                    sql: "SELECT value FROM sync_meta WHERE key = ?",
-                    arguments: ["revision:\(change.entityId)"]
-                )).flatMap(Int64.init) ?? 0
-                let existingPlaylist = try PlaylistRecord.fetchOne(
-                    db,
-                    sql: "SELECT * FROM playlists WHERE id = ?",
-                    arguments: [change.entityId]
-                )
-                let known = max(metaRev, existingPlaylist?.syncRevision ?? 0)
-                if change.revision < known { continue }
-
-                try db.execute(
-                    sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
-                    arguments: ["revision:\(change.entityId)", String(change.revision)]
-                )
-
-                switch change.kind {
-                case .favorite:
-                    guard case .favorite(let favPayload) = change.payload else { continue }
-                    _ = try Self.upsertRemoteSong(
-                        favPayload.song,
-                        in: db,
-                        filesRoot: root,
-                        forceSaved: favPayload.favorite,
-                        favoriteOverride: favPayload.favorite
-                    )
-
-                case .playlist:
-                    if change.deleted {
-                        if let existingPlaylist {
-                            let locals = CollectionRules.entries(existingPlaylist.entries).filter { !$0.hasPrefix("youtube:") }
-                            if !locals.isEmpty {
-                                let preserved = PlaylistRecord(
-                                    id: UUID().uuidString.lowercased(),
-                                    name: "\(existingPlaylist.name) (local)",
-                                    entries: CollectionRules.encode(locals),
-                                    revision: 1,
-                                    syncRevision: 0,
-                                    keepDownloaded: false,
-                                    localOnly: true,
-                                    createdAt: now,
-                                    updatedAt: now
-                                )
-                                try preserved.save(db)
-                            }
-                        }
-                        try db.execute(
-                            sql: "DELETE FROM playlists WHERE id = ?",
-                            arguments: [change.entityId]
-                        )
-                    } else {
-                        guard case .playlist(let plPayload) = change.payload else { continue }
-                        for song in plPayload.songs {
-                            _ = try Self.upsertRemoteSong(
-                                song,
-                                in: db,
-                                filesRoot: root,
-                                forceSaved: true
-                            )
-                        }
-                        let existingEntries = existingPlaylist.map { CollectionRules.entries($0.entries) } ?? []
-                        let combined = CollectionRules.applyPortable(
-                            existing: existingEntries,
-                            incoming: plPayload.trackIds
-                        )
-                        let updated = PlaylistRecord(
-                            id: change.entityId,
-                            name: plPayload.name,
-                            entries: CollectionRules.encode(combined),
-                            revision: existingPlaylist?.revision ?? 1,
-                            syncRevision: change.revision,
-                            keepDownloaded: existingPlaylist?.keepDownloaded ?? false,
-                            localOnly: existingPlaylist?.localOnly ?? false,
-                            createdAt: existingPlaylist?.createdAt ?? now,
-                            updatedAt: now
-                        )
-                        try updated.save(db)
-                    }
-                }
-            }
-        }
-    }
-
-    nonisolated func clearPendingOperations() throws {
-        try database.writer.write { db in
-            try db.execute(sql: "DELETE FROM outbox")
         }
     }
 
     nonisolated func resetAndSeedLibrary() throws {
         try database.writer.write { db in
-            try db.execute(sql: "DELETE FROM sync_meta WHERE key LIKE 'revision:%'")
+            try db.execute(sql: "DELETE FROM sync_meta WHERE key LIKE 'ack:%'")
             try SavedAlbums.reset(db)
-            var sequence = (try String.fetchOne(
-                db,
-                sql: "SELECT value FROM sync_meta WHERE key = 'sequence'"
-            )).flatMap(Int64.init) ?? 0
-
-            let favoriteSongs = try SongRecord.fetchAll(
-                db,
-                sql: "SELECT * FROM songs WHERE source = 'youtube' AND favorite = 1"
-            )
-            for song in favoriteSongs {
-                let pendingCount = try Int.fetchOne(
-                    db,
-                    sql: "SELECT COUNT(*) FROM outbox WHERE entityId = ?",
-                    arguments: [song.id]
-                ) ?? 0
-                if pendingCount == 0, let ytSong = Self.youtubeSong(from: song) {
-                    sequence += 1
-                    let payload = SyncFavoritePayload(song: ytSong, favorite: true)
-                    let payloadJson = try Self.encodeJSONString(payload)
-                    let row = OutboxRecord(
-                        operationId: UUID().uuidString.lowercased(),
-                        sequence: sequence,
-                        kind: SyncOperationKind.favorite.rawValue,
-                        entityId: song.id,
-                        baseRevision: 0,
-                        payload: payloadJson
-                    )
-                    try row.save(db)
-                }
-            }
-
-            let sharedPlaylists = try PlaylistRecord.fetchAll(
-                db,
-                sql: "SELECT * FROM playlists WHERE localOnly = 0"
-            )
-            for playlist in sharedPlaylists {
-                try db.execute(
-                    sql: "UPDATE playlists SET syncRevision = 0 WHERE id = ?",
-                    arguments: [playlist.id]
-                )
-                try db.execute(
-                    sql: "UPDATE outbox SET baseRevision = 0 WHERE entityId = ? AND sequence > 0",
-                    arguments: [playlist.id]
-                )
-                let pendingCount = try Int.fetchOne(
-                    db,
-                    sql: "SELECT COUNT(*) FROM outbox WHERE entityId = ?",
-                    arguments: [playlist.id]
-                ) ?? 0
-                if pendingCount == 0 {
-                    sequence += 1
-                    let payload = try Self.playlistPayload(db: db, playlist: playlist)
-                    let payloadJson = try Self.encodeJSONString(payload)
-                    let row = OutboxRecord(
-                        operationId: UUID().uuidString.lowercased(),
-                        sequence: sequence,
-                        kind: SyncOperationKind.playlist.rawValue,
-                        entityId: playlist.id,
-                        baseRevision: 0,
-                        payload: payloadJson
-                    )
-                    try row.save(db)
-                }
-            }
-
-            try db.execute(
-                sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('sequence', ?)",
-                arguments: [String(sequence)]
-            )
         }
     }
 
     // MARK: - Helpers
 
-    nonisolated private static func upsertRemoteSong(
+    nonisolated static func upsertRemoteSong(
         _ song: YouTubeSong,
         in db: Database,
         filesRoot: URL,
@@ -1549,7 +1367,7 @@ final class LibraryRepository: ObservableObject {
         let metadataData = try JSONEncoder().encode(song)
         let metadata = String(data: metadataData, encoding: .utf8) ?? "{}"
         let durationMs: Int64
-        if let duration = song.duration, duration.isFinite, duration > 0 {
+        if let duration = song.duration, duration.isFinite, duration > 0, duration <= 86400 {
             durationMs = Int64((duration * 1000.0).rounded())
         } else {
             durationMs = 0
@@ -1599,32 +1417,10 @@ final class LibraryRepository: ObservableObject {
         baseRevision: Int64,
         payload: P
     ) throws {
-        let currentSequence = (try String.fetchOne(
-            db,
-            sql: "SELECT value FROM sync_meta WHERE key = 'sequence'"
-        )).flatMap(Int64.init) ?? 0
-        let nextSequence = currentSequence + 1
-        try db.execute(
-            sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('sequence', ?)",
-            arguments: [String(nextSequence)]
-        )
-        try db.execute(
-            sql: "DELETE FROM outbox WHERE entityId = ?",
-            arguments: [entityId]
-        )
-        let payloadJson = try encodeJSONString(payload)
-        let row = OutboxRecord(
-            operationId: UUID().uuidString.lowercased(),
-            sequence: nextSequence,
-            kind: kind.rawValue,
-            entityId: entityId,
-            baseRevision: baseRevision,
-            payload: payloadJson
-        )
-        try row.save(db)
+        try SyncJournal.append(db, kind: kind, id: entityId, payload: SyncJournal.encode(payload), now: nowMs())
     }
 
-    nonisolated private static func playlistPayload(db: Database, playlist: PlaylistRecord) throws -> SyncPlaylistPayload {
+    nonisolated static func playlistPayload(db: Database, playlist: PlaylistRecord) throws -> SyncPlaylistPayload {
         let portableIds = CollectionRules.portable(CollectionRules.entries(playlist.entries))
         let rows = portableIds.isEmpty ? [] : try SongRecord.fetchAll(db, keys: portableIds)
         var byId: [String: SongRecord] = [:]
@@ -1643,7 +1439,7 @@ final class LibraryRepository: ObservableObject {
         )
     }
 
-    nonisolated private static func youtubeSong(from record: SongRecord) -> YouTubeSong? {
+    nonisolated static func youtubeSong(from record: SongRecord) -> YouTubeSong? {
         if let data = record.metadata.data(using: .utf8),
            let decoded = try? JSONDecoder().decode(YouTubeSong.self, from: data),
            !decoded.videoId.isEmpty {
@@ -1660,38 +1456,6 @@ final class LibraryRepository: ObservableObject {
             artistRefs: nil,
             albumId: record.albumId
         )
-    }
-
-    nonisolated private static func decodeSyncOperation(from row: OutboxRecord) -> SyncOperation? {
-        guard let kind = SyncOperationKind(rawValue: row.kind),
-              let data = row.payload.data(using: .utf8)
-        else {
-            return nil
-        }
-        let payload: SyncOperationPayload
-        switch kind {
-        case .favorite:
-            guard let decoded = try? JSONDecoder().decode(SyncFavoritePayload.self, from: data) else { return nil }
-            payload = .favorite(decoded)
-        case .playlist:
-            guard let decoded = try? JSONDecoder().decode(SyncPlaylistPayload.self, from: data) else { return nil }
-            payload = .playlist(decoded)
-        case .deletePlaylist:
-            payload = .deletePlaylist
-        }
-        return SyncOperation(
-            operationId: row.operationId,
-            sequence: row.sequence,
-            kind: kind,
-            entityId: row.entityId,
-            baseRevision: row.baseRevision,
-            payload: payload
-        )
-    }
-
-    nonisolated private static func encodeJSONString<T: Encodable>(_ value: T) throws -> String {
-        let data = try JSONEncoder().encode(value)
-        return String(data: data, encoding: .utf8) ?? "{}"
     }
 
     private func apply(_ snapshot: LibrarySnapshot) {

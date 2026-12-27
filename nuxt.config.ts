@@ -45,7 +45,7 @@ export default defineNuxtConfig({
   ssr: false,
   spaLoadingTemplate: 'spa-loading-template.html',
   ...(process.env.OPENFY_BUILD_DIR ? { buildDir: process.env.OPENFY_BUILD_DIR } : {}),
-  runtimeConfig: { public: { release: { version: metadata.version, build: Number(process.env.OPENFY_BUILD || 1) } } },
+  runtimeConfig: { public: { release: { version: metadata.version, stage: 'openfyStage' in metadata && metadata.openfyStage === 'pre-release' ? 'pre-release' : '', channel: "openfyChannel" in metadata && metadata.openfyChannel === "beta" ? "beta" : "stable", build: Number(process.env.OPENFY_BUILD || 1) } } },
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
@@ -203,7 +203,7 @@ try {
           return code.replace(/(?<!const\s)__OPENFY_RELEASE__/g, JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)))
         },
       }],
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/anton-latin-400-normal*.woff2', 'scenes/*.webp'],
     },
     devOptions: { enabled: false },
   },

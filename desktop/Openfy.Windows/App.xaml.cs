@@ -745,7 +745,7 @@ public partial class App : Application
             }
             if (arguments.Contains("--scenes-check")) {
                 OpenPlayer("fullscreen");
-                steps["scenes"] = await fullscreen!.VerifyScenesAsync(directory);
+                steps["scenes"] = await fullscreen!.VerifyScenesAsync(directory, main!);
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }

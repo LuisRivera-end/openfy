@@ -63,7 +63,7 @@ private val MAJOR_CAMELOT = arrayOf("8B", "3B", "10B", "5B", "12B", "7B", "2B", 
 private val MINOR_CAMELOT = arrayOf("5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A")
 
 /** In-place iterative radix-2 Cooley-Tukey FFT. */
-private fun fftInPlace(re: DoubleArray, im: DoubleArray, cosTable: DoubleArray, sinTable: DoubleArray) {
+internal fun fftInPlace(re: DoubleArray, im: DoubleArray, cosTable: DoubleArray, sinTable: DoubleArray) {
     val n = re.size
     var j = 0
     for (i in 1 until n) {

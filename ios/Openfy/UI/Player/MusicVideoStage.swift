@@ -229,23 +229,6 @@ private struct VideoSurface: UIViewRepresentable {
 }
 
 
-struct VideoCardMetadata {
-    let subtitle: String
-    let duration: String?
-
-    init(_ song: YouTubeSong, artistShelf: Bool) {
-        let artists = song.artists.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }.joined(separator: ", ")
-        let views = song.views?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        subtitle = artistShelf && !views.isEmpty ? views
-            : [artists, views].filter { !$0.isEmpty }.joined(separator: " · ")
-        duration = song.duration.flatMap { seconds in
-            guard seconds >= 1, seconds < Double(Int.max) else { return nil }
-            return Theme.TimeFormat.mmss(seconds)
-        }
-    }
-}
-
 /// Identity is tied to the query or artist by the parent. Pagination never replaces existing rows.
 struct MusicVideoResults: View {
     enum Source {
@@ -287,8 +270,7 @@ struct MusicVideoResults: View {
             case .artist(_, let width):
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     if loading || !clips.isEmpty || error != nil {
-                        OpenfySectionHeader("Vídeos musicales")
-                            .padding(.horizontal, OpenfyLayout.gutter)
+                        ArtistSectionHeader(title: "Vídeos musicales")
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: Theme.Spacing.sm) {
                                 ForEach(clips) { song in

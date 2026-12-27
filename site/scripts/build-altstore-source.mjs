@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildAltStoreSource } from './altstore-source.mjs'
 
 const DEFAULT_REPO = 'LuisRivera-end/openfy'
@@ -105,9 +106,8 @@ async function fetchSourceEntry(downloadUrl, releaseLabel) {
   }
 }
 
-async function main() {
-  const outputDir = process.argv[2]?.trim()
-  if (!outputDir || process.argv.length > 3) {
+export async function generateSources(outputDir) {
+  if (!outputDir) {
     throw new Error('Uso: node scripts/build-altstore-source.mjs <directorio-salida>')
   }
 
@@ -119,7 +119,7 @@ async function main() {
   const entries = []
 
   for (const release of releases) {
-    if (release.draft || release.prerelease) continue
+    if (release.draft !== false || release.prerelease !== false) continue
     if (!Array.isArray(release.assets)) continue
 
     const asset = release.assets.find(
@@ -136,7 +136,10 @@ async function main() {
     }
 
     const entry = await fetchSourceEntry(asset.browser_download_url, releaseLabel)
-    entries.push(entry)
+    if (releaseLabel !== 'v' + entry.version + '-build.' + entry.buildVersion) {
+      throw new Error('La etiqueta no coincide con la entrada de AltStore')
+    }
+    if ((entry.channel ?? 'stable') === 'stable') entries.push(entry)
   }
 
   const source = buildAltStoreSource(entries)
@@ -148,10 +151,9 @@ async function main() {
   console.log(`Source de AltStore: ${versionCount} versiones → ${outputPath}`)
 }
 
-try {
-  await main()
-} catch (error) {
-  const message = error instanceof Error ? error.message : 'Error inesperado al generar la Source de AltStore.'
-  console.error(message)
-  process.exitCode = 1
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await generateSources(process.argv[2]?.trim()).catch(error => {
+    console.error(error instanceof Error ? error.message : 'Error al generar las Sources de AltStore.')
+    process.exitCode = 1
+  })
 }

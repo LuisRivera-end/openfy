@@ -12,7 +12,10 @@ $workRoot = Join-Path $env:TEMP 'Openfy\builds'
 $work = Join-Path $workRoot ("build-" + $BuildNumber + "-" + [Guid]::NewGuid().ToString("N"))
 $webWork = Join-Path $projectRoot ("output/web-build-" + $BuildNumber + "-" + [Guid]::NewGuid().ToString("N"))
 $stage = Join-Path $work 'app'
-$version = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+$metadata = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json)
+$version = $metadata.version
+$channel = if ($metadata.openfyChannel) { $metadata.openfyChannel } else { 'stable' }
+if ($channel -cne 'stable') { throw 'Este paquete requiere el canal estable.' }
 if ($BuildNumber -lt 1) { throw 'Número de compilación no válido.' }
 $releaseNotes = (Get-Content -LiteralPath (Join-Path $projectRoot 'shared/release-notes.json') -Raw -Encoding UTF8 | ConvertFrom-Json).releases
 if (-not ($releaseNotes | Where-Object { $_.version -eq $version -and @($_.items).Count -gt 0 })) { throw "Falta la entrada de Novedades de la versión $version en shared/release-notes.json." }
@@ -36,6 +39,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación web.' }
   & $openfyNode scripts/build-recap-player.mjs desktop/Openfy.Windows/Assets/RecapPlayer
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del reproductor de Tu resumen.' }
+  & $openfyNode scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del estudio de escenas.' }
   & $sdk publish desktop/Openfy.Windows/Openfy.Windows.csproj -c Release --artifacts-path (Join-Path $work 'dotnet') -o $stage "-p:OpenfyBuild=$BuildNumber"
   if ($LASTEXITCODE -ne 0) { throw 'Falló la publicación nativa.' }
   $backend = Join-Path $stage 'backend'
@@ -49,7 +54,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt') -Force
   & $openfyNode scripts/collect-desktop-notices.mjs $stage
   if ($LASTEXITCODE -ne 0) { throw 'No se pudieron recopilar los avisos de terceros.' }
-  $required = @('App.xbf','Openfy.pri','Assets\RecapPlayer\index.html','Assets\RecapPlayer\recap-player.js','Microsoft.Graphics.Canvas.dll','Microsoft.Graphics.Canvas.Interop.dll','runtime\node.exe','backend\.output\server\node_modules\better-sqlite3\build\Release\better_sqlite3.node','backend\.output\server\node_modules\ffmpeg-static\ffmpeg.exe','backend\.output\server\node_modules\@jitl\quickjs-wasmfile-release-sync\dist\emscripten-module.wasm')
+  $required = @('App.xbf','Openfy.pri','Assets\ScenesPlayer\index.html','Assets\ScenesPlayer\scenes\3d-midnight-beacon.webp','Assets\RecapPlayer\index.html','Assets\RecapPlayer\recap-player.js','Microsoft.Graphics.Canvas.dll','Microsoft.Graphics.Canvas.Interop.dll','runtime\node.exe','backend\.output\server\node_modules\better-sqlite3\build\Release\better_sqlite3.node','backend\.output\server\node_modules\ffmpeg-static\ffmpeg.exe','backend\.output\server\node_modules\@jitl\quickjs-wasmfile-release-sync\dist\emscripten-module.wasm')
   foreach ($file in $required) { if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) { throw "El paquete está incompleto: $file" } }
   # Exercise the published executable from another working directory. A build
   # tree can hide missing XBF/PRI resources that make the installed app crash.
@@ -82,9 +87,9 @@ try {
   if (Test-Path -LiteralPath $installer) { throw 'La compilación ya existe. Usa un número nuevo.' }
   Copy-Item -LiteralPath (Join-Path $setup 'Openfy.Setup.exe') -Destination $installer -ErrorAction Stop
   $manifest = [ordered]@{
-    version=$version; build=$BuildNumber; platform='win-x64'; file=$file; size=(Get-Item -LiteralPath $installer).Length
+    version=$version; channel=$channel; build=$BuildNumber; platform='win-x64'; file=$file; size=(Get-Item -LiteralPath $installer).Length
     sha256=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-    protocol=1; minLibrarySchema=1; maxLibrarySchema=13
+    protocol=1; minLibrarySchema=1; maxLibrarySchema=14
   }
   $json = $manifest | ConvertTo-Json
   $utf8 = New-Object System.Text.UTF8Encoding($false)

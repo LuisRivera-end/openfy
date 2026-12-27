@@ -14,6 +14,7 @@ struct SongRowView: View {
 
     let target: SongActionTarget
     let leading: Leading
+    private let leadingInset: CGFloat
     let playlistContext: PlaylistActionContext?
     let swipeActionsMode: SwipeActionsMode
     let onSelect: () -> Void
@@ -32,11 +33,13 @@ struct SongRowView: View {
     init(
         song: YouTubeSong,
         leading: Leading = .artwork,
+        leadingInset: CGFloat = Theme.Spacing.md,
         playlistContext: PlaylistActionContext? = nil,
         swipeActions: SwipeActionsMode = .default,
         onSelect: @escaping () -> Void
     ) {
         self.target = .youtube(song)
+        self.leadingInset = leadingInset
         self.leading = leading
         self.playlistContext = playlistContext
         self.swipeActionsMode = swipeActions
@@ -51,6 +54,7 @@ struct SongRowView: View {
         onSelect: @escaping () -> Void
     ) {
         self.target = .record(record)
+        self.leadingInset = Theme.Spacing.md
         self.leading = leading
         self.playlistContext = playlistContext
         self.swipeActionsMode = swipeActions
@@ -149,7 +153,7 @@ struct SongRowView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .padding(.leading, Theme.Spacing.md)
+                .padding(.leading, leadingInset)
                 .padding(.vertical, Theme.Spacing.xs)
                 .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
                 .contentShape(Rectangle())

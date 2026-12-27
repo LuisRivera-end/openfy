@@ -2,7 +2,11 @@ import CoreGraphics
 import Foundation
 import MetalKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 // MARK: - Palette & Cover Tint (twin of app/lib/scenes-palette.ts and BigPictureScenes.kt)
 
@@ -233,6 +237,16 @@ final class ScenesTintCache {
         guard let source, !source.isEmpty else { return nil }
         if let hit = entries[source] { return hit }
 
+        guard let cgImage = await image(source: source) else { return nil }
+        let tint = await Task.detached(priority: .utility) {
+            ScenesPaletteEngine.sampleTint(from: cgImage)
+        }.value
+        guard !Task.isCancelled, let tint else { return nil }
+        remember(tint, for: source)
+        return tint
+    }
+
+    nonisolated func image(source: String) async -> CGImage? {
         let cache = ArtworkImageCache.shared
         let cgImage: CGImage?
         if source.hasPrefix("https://") || source.hasPrefix("http://") {
@@ -247,7 +261,7 @@ final class ScenesTintCache {
                     guard !Task.isCancelled, let url = URL(string: candidate) else { break }
                     if let (data, response) = try? await URLSession.shared.data(from: url),
                        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                       let image = UIImage(data: data), let cg = image.cgImage {
+                       let image = PlatformImage(data: data), let cg = image.cgImage {
                         cache.insert(image, forKey: candidate)
                         fetched = cg
                         break
@@ -262,23 +276,17 @@ final class ScenesTintCache {
             } else if source.hasPrefix("/") {
                 fileURL = URL(fileURLWithPath: source)
             } else {
-                fileURL = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source)
+                fileURL = PlatformArtwork.root.appendingPathComponent(source)
             }
             if let fileURL {
-                let image = cache.image(forKey: "file:\(fileURL.path)") ?? UIImage(contentsOfFile: fileURL.path)
+                let image = cache.image(forKey: "file:\(fileURL.path)") ?? PlatformImage(contentsOfFile: fileURL.path)
                 cgImage = image?.cgImage
             } else {
                 cgImage = nil
             }
         }
 
-        guard !Task.isCancelled, let cgImage else { return nil }
-        let tint = await Task.detached(priority: .utility) {
-            ScenesPaletteEngine.sampleTint(from: cgImage)
-        }.value
-        guard !Task.isCancelled, let tint else { return nil }
-        remember(tint, for: source)
-        return tint
+        return Task.isCancelled ? nil : cgImage
     }
 
     private func remember(_ tint: SceneRgb, for key: String) {
@@ -298,13 +306,13 @@ final class ScenesTintCache {
 enum ScenesTypography {
     static let postScriptName = "Nunito-Black"
 
-    static func uiFont(size: CGFloat, choice: AppearancePreferences.FontChoice) -> UIFont {
+    static func uiFont(size: CGFloat, choice: AppearancePreferences.FontChoice) -> PlatformFont {
         let clamped = max(1, size)
         if choice != .openfy {
             return AppearancePreferences.uiFont(choice, size: clamped, weight: .bold)
         }
-        return UIFont(name: postScriptName, size: clamped)
-            ?? UIFont.systemFont(ofSize: clamped, weight: .black)
+        return PlatformFont(name: postScriptName, size: clamped)
+            ?? PlatformFont.systemFont(ofSize: clamped, weight: .black)
     }
 }
 
@@ -424,7 +432,13 @@ struct BigPictureScenesBackground: View {
     }
 }
 
-private struct ScenesMetalSurface: UIViewRepresentable {
+private struct ScenesMetalSurface: PlatformViewRepresentable {
+    #if os(macOS)
+    typealias NSViewType = ScenesMetalCanvas
+    #else
+    typealias UIViewType = ScenesMetalCanvas
+    #endif
+
     let scene: SceneName
     let vignette: SceneRgb
     let hasWords: Bool
@@ -433,11 +447,11 @@ private struct ScenesMetalSurface: UIViewRepresentable {
     let trackId: String
     let runtime: ScenesShaderRuntime
 
-    func makeUIView(context: Context) -> ScenesMetalCanvas {
+    func makePlatformView(context: Context) -> ScenesMetalCanvas {
         ScenesMetalCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
     }
 
-    func updateUIView(_ view: ScenesMetalCanvas, context: Context) {
+    func updatePlatformView(_ view: ScenesMetalCanvas, context: Context) {
         view.update(
             scene: scene,
             vignette: vignette,
@@ -449,7 +463,7 @@ private struct ScenesMetalSurface: UIViewRepresentable {
         )
     }
 
-    static func dismantleUIView(_ view: ScenesMetalCanvas, coordinator: ()) {
+    static func dismantlePlatformView(_ view: ScenesMetalCanvas, coordinator: ()) {
         view.isPaused = true
     }
 }
@@ -869,8 +883,10 @@ private final class ScenesMetalCanvas: MTKView {
         enableSetNeedsDisplay = true
         preferredFramesPerSecond = 30
         autoResizeDrawable = false
+        #if os(iOS)
         isUserInteractionEnabled = false
         isOpaque = true
+        #endif
         clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.03, alpha: 1.0)
         if let device {
             pipeline = ScenesMetalShader.pipeline(for: device, pixelFormat: colorPixelFormat)
@@ -882,8 +898,14 @@ private final class ScenesMetalCanvas: MTKView {
         fatalError("ScenesMetalCanvas is created programmatically")
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    #if os(macOS)
+    override func layout() { super.layout(); resizeCanvas() }
+    private func setNeedsDisplay() { needsDisplay = true }
+    #else
+    override func layoutSubviews() { super.layoutSubviews(); resizeCanvas() }
+    #endif
+
+    private func resizeCanvas() {
         let target = CGSize(
             width: max(1, (bounds.width * 0.75).rounded()),
             height: max(1, (bounds.height * 0.75).rounded())

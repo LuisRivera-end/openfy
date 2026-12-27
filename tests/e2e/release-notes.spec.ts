@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
-const metadata = read('../../package.json') as { version: string }
+const metadata = read('../../package.json') as { version: string, openfyStage?: string }
+const label = metadata.version + (metadata.openfyStage === 'pre-release' ? ' pre-release' : '')
 const notes = read('../../shared/release-notes.json') as { releases: { version: string, intro?: string, items: { text: string }[] }[] }
 
 const current = notes.releases.find(release => release.version === metadata.version)!
@@ -15,7 +16,7 @@ test.describe('a device without a recorded version', () => {
     await page.goto('/')
     const dialog = novedades(page)
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('heading', { name: `Versión ${metadata.version}` })).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: `Versión ${label}` })).toBeVisible()
     await expect(dialog.getByRole('listitem')).toHaveCount(current.items.length)
     await expect(dialog.getByText(current.items[0]!.text)).toBeVisible()
     await expect(dialog.getByText('Esto es lo nuevo desde')).toHaveCount(0)
@@ -38,11 +39,12 @@ test('an older recorded version shows the new notes and Ajustes reopens the hist
   await page.reload()
   const dialog = novedades(page)
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('heading', { name: `Versión ${metadata.version}` })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: `Versión ${label}` })).toBeVisible()
   await dialog.getByRole('button', { name: 'Cerrar diálogo' }).click()
   await expect(dialog).toBeHidden()
   expect(await page.evaluate(() => localStorage.getItem('openfy-release-seen'))).toBe(metadata.version)
   await page.goto('/settings')
+  await expect(page.locator('.settings-version')).toContainText(label)
   await page.getByRole('button', { name: 'Novedades', exact: true }).click()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(notes.releases.length)

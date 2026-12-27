@@ -55,6 +55,9 @@ struct BigPictureView: View {
     @State private var cachedSections: [SceneSection] = [SceneSection(index: 0, start: 0, scene: .aurora)]
     @State private var sampledCoverTint: SceneRgb?
     @State private var scenesRuntime = ScenesShaderRuntime()
+    @State private var studioFailed = false
+    @State private var editingScenes = false
+    private var usesStudio: Bool { isScenes && !studioFailed && !isVideoMode }
 
     // Modal overlays & sheets.
     @State private var showQueueSheet = false
@@ -117,7 +120,7 @@ struct BigPictureView: View {
     }
 
     private var hasPresentedOverlay: Bool {
-        showQueueSheet || showOptionsMenu || playlistTarget != nil || shareTarget != nil || showEqualizer
+        editingScenes || showQueueSheet || showOptionsMenu || playlistTarget != nil || shareTarget != nil || showEqualizer
             || downloadRemoval != nil
     }
 
@@ -202,7 +205,7 @@ struct BigPictureView: View {
             syncClockAnchor(position: newPosition)
         }
         .onChange(of: playback.status) { _, _ in
-            if isVideoMode { bumpControlsActivity() }
+            if isVideoMode { editingScenes = false; bumpControlsActivity() }
             syncClockAnchor(position: playback.position)
             updateScreenAwake()
         }
@@ -218,6 +221,7 @@ struct BigPictureView: View {
         }
         .task(id: playback.current?.artwork ?? "") {
             let source = playback.current?.artwork
+            if usesStudio { return }
             if let cached = ScenesTintCache.shared.cached(for: source) {
                 sampledCoverTint = cached
                 return
@@ -343,11 +347,11 @@ struct BigPictureView: View {
                 let scenesAnimating = playingNow && ambientMotion && !reduceMotion && scenePhase == .active
                 let scenesReducedWords = reduceMotion || !ambientMotion || !interfaceAnimations
 
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !(isScenes && playingNow && hasSynced))) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !(isScenes && !usesStudio && playingNow && hasSynced))) { timeline in
                     let livePos = livePosition(at: timeline.date)
                     let currentSection = KineticLyrics.sceneAt(sections: cachedSections, position: livePos)
                     let scenesPalette = ScenesPaletteEngine.resolve(scene: currentSection.scene, cover: sampledCoverTint)
-                    let currentStack: KineticStack = (isScenes && hasSynced)
+                    let currentStack: KineticStack = (isScenes && !usesStudio && hasSynced)
                         ? KineticLyrics.kineticStack(words: cachedKineticWords, position: livePos)
                         : KineticStack(prev: nil, current: nil, next: nil, progress: 0)
                     let fullLine: String? = {
@@ -358,20 +362,27 @@ struct BigPictureView: View {
                     }()
 
                     ZStack {
-                        backgroundLayer(
-                            track: track,
-                            hasSynced: hasSynced,
-                            currentSection: currentSection,
-                            palette: scenesPalette,
-                            scenesAnimating: scenesAnimating
-                        )
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            toggleIdleControls()
+                        if usesStudio {
+                            SceneStudio(lines: lines, favorite: library.favoriteIds.contains(track.songId),
+                                        idle: idle, editing: editingScenes, insets: proxy.safeAreaInsets,
+                                        onMenu: { editingScenes = $0; bumpControlsActivity() },
+                                        onActivity: { if !isIdle { bumpControlsActivity() } },
+                                        onTap: toggleIdleControls,
+                                        onFavorite: { bumpControlsActivity(); toggleFavorite(target) },
+                                        onFailure: { editingScenes = false; studioFailed = true })
+                                .ignoresSafeArea()
+                                .simultaneousGesture(dismissDragGesture)
+                        } else {
+                            backgroundLayer(
+                                track: track, hasSynced: hasSynced, currentSection: currentSection,
+                                palette: scenesPalette, scenesAnimating: scenesAnimating
+                            )
+                            .ignoresSafeArea()
+                            .onTapGesture { toggleIdleControls() }
+                            .gesture(dismissDragGesture)
                         }
-                        .gesture(dismissDragGesture)
 
-                        if isScenes && !idle {
+                        if isScenes && !idle && !usesStudio {
                             VStack(spacing: 0) {
                                 LinearGradient(
                                     colors: [.black.opacity(0.88), .black.opacity(0.72), .clear],
@@ -423,8 +434,11 @@ struct BigPictureView: View {
                             )
                         }
                         .padding(.bottom, isLandscape ? 6 : 12)
+                        .opacity(editingScenes ? 0 : 1)
+                        .allowsHitTesting(!editingScenes)
+                        .accessibilityHidden(editingScenes)
 
-                        if let nextItem = previewNextItem(livePos: livePos) {
+                        if !editingScenes, let nextItem = previewNextItem(livePos: livePos) {
                             VStack {
                                 Spacer(minLength: 0)
                                 HStack {
@@ -578,13 +592,25 @@ struct BigPictureView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if playback.current?.source == "youtube" || musicVideo.isEnabled {
-                        MusicVideoToggle(compact: isVideoMode && !videoLandscape)
+                        MusicVideoToggle(compact: (isVideoMode && !videoLandscape) || usesStudio)
                             .onChange(of: musicVideo.isEnabled) { _, _ in bumpControlsActivity() }
                     }
                     Spacer(minLength: 0)
 
                     HStack(spacing: 4) {
                         if !isVideoMode {
+                            if usesStudio {
+                                Button {
+                                    bumpControlsActivity()
+                                    editingScenes = true
+                                } label: {
+                                    Image(systemName: "slider.horizontal.3")
+                                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                                        .contentShape(Circle())
+                                }
+                                .accessibilityLabel("Elegir escena")
+                                .accessibilityIdentifier("openfy.bigPicture.scenePicker")
+                            }
                             styleToggleButton
                         } else if !videoLandscape {
                             VideoCaptionsButton()
@@ -732,7 +758,10 @@ struct BigPictureView: View {
         scenesReducedWords: Bool,
         size: CGSize
     ) -> some View {
-        if isScenes, (lines != nil || isLyricsLoading) {
+        if usesStudio, lines != nil || isLyricsLoading {
+            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if isScenes, (lines != nil || isLyricsLoading) {
             // Scenes style with synced lyrics (or while lyrics are resolving): kinetic stack + compact song block.
             VStack(spacing: 6) {
                 if lines != nil {
@@ -1256,6 +1285,8 @@ struct BigPictureView: View {
 
     private func toggleBigPictureStyle() {
         let next: BigPictureStyle = isScenes ? .classic : .scenes
+        studioFailed = false
+        editingScenes = false
         activeStyleOverride = next
         storedStyleRaw = next.rawValue
         rebuildKineticCacheIfNeeded()
@@ -1671,17 +1702,9 @@ struct BigPictureView: View {
 
     // MARK: - Track Action Helpers
 
-    static func localActionTarget(_ track: Track) -> SongActionTarget? {
-        guard track.isLocal else { return nil }
-        return .record(SongRecord(
-            id: track.songId, title: track.title, artist: track.artistLine, album: track.album,
-            artwork: track.artwork, source: track.source, path: track.localPath
-        ))
-    }
-
     private func actionTarget(_ track: Track) -> SongActionTarget {
         if let record = library.songsById[track.songId] { return .record(record) }
-        if let local = Self.localActionTarget(track) { return local }
+        if let local = SongActionTarget.localActionTarget(track) { return local }
         if let song = search.songs.first(where: { $0.videoId == track.videoId }) {
             return .youtube(song)
         }

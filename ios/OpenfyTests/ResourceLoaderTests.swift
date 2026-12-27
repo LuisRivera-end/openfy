@@ -401,8 +401,11 @@ final class ResourceLoaderTests: XCTestCase {
         XCTAssertEqual(received, 2)
     }
 
-    func testCustomSchemeURLCarriesTheVideoID() {
-        let url = YouTubeResourceLoader.url(for: "abc_DEF-123")
+    func testCustomSchemeURLCarriesTheVideoID() throws {
+        XCTAssertNil(YouTubeResourceLoader.checkedURL(for: "invalid/path"))
+        XCTAssertNil(YouTubeResourceLoader.checkedURL(for: ""))
+        let url = try XCTUnwrap(YouTubeResourceLoader.checkedURL(for: "abc_DEF-123"))
+        XCTAssertEqual(url, YouTubeResourceLoader.url(for: "abc_DEF-123"))
         XCTAssertEqual(url.scheme, "openfy-yt")
         XCTAssertEqual(url.host, "abc_DEF-123")
     }

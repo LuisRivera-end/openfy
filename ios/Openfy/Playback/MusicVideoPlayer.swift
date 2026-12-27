@@ -38,8 +38,18 @@ final class MusicVideoPlayer: ObservableObject {
     }
 
     func attach(_ stage: MusicVideoRenderer) {
+        stage.applyVolume(playback?.outputVolume ?? 1)
         renderer = stage
         expectsStage = true
+    }
+
+    func close() {
+        selection?.cancel()
+        for request in requests.values { request.cancel() }
+        requests.removeAll()
+        monitor.cancel()
+        renderer?.stop()
+        playback = nil
     }
 
     func detach(_ stage: MusicVideoRenderer) {
@@ -169,6 +179,11 @@ final class MusicVideoPlayer: ObservableObject {
 
     private func eligible(_ track: Track) -> Bool {
         track.source == "youtube" && track.videoType != "UGC" && ListeningEntryCodec.isValidYouTubeVideoId(track.videoId)
+    }
+
+    func preparedMatch(for track: Track) -> MusicVideoMatch? {
+        guard eligible(track), case .stream = access else { return nil }
+        return match(for: track)
     }
 
     private func match(for track: Track) -> MusicVideoMatch? {
@@ -342,10 +357,17 @@ final class MusicVideoRenderer: ObservableObject {
         layer.player = deck
     }
 
+    // Only the matching recording on the audio deck can be heard.
+    func applyVolume(_ value: Float) {
+        deck.volume = value
+        deck.isMuted = true
+    }
+
     private func clear() {
         deck.pause()
         deck.currentItem?.cancelPendingSeeks()
         deck.replaceCurrentItem(with: nil)
+        loader?.close()
         loader = nil
         seeking = false
         updateAfterSeek = false
@@ -365,14 +387,15 @@ final class MusicVideoRenderer: ObservableObject {
     }
 
     private func remoteItem(id: String, catalog: Catalog, cellular: Bool, low: Bool, renew: Bool)
-        -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        throws -> (item: AVPlayerItem, loader: YouTubeResourceLoader) {
+        guard let url = YouTubeResourceLoader.checkedURL(for: id) else { throw AudioStreamError.resolveFailed }
         let transport = cellular ? VideoRangeTransport.mobile : VideoRangeTransport.wifi
         let loader = YouTubeResourceLoader { _ in
             YouTubeAudioStream(videoId: id, resolve: { _, expired in
                 try await catalog.resolveVideo(id, cellular: low, renew: expired || renew)
             }, videoChunks: { url, range in try transport.chunks(url, range: range) })
         }
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: id))
+        let asset = AVURLAsset(url: url)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         return (AVPlayerItem(asset: asset), loader)
     }
@@ -404,8 +427,9 @@ final class MusicVideoRenderer: ObservableObject {
                 if let clipURL {
                     item = AVPlayerItem(url: clipURL)
                 } else {
-                    let remote = remoteItem(id: id, catalog: catalog, cellular: cellular,
+                    let remote = try remoteItem(id: id, catalog: catalog, cellular: cellular,
                                             low: cellular || attempt > 0, renew: attempt > 0)
+                    loader?.close()
                     loader = remote.loader
                     item = remote.item
                 }
@@ -416,6 +440,7 @@ final class MusicVideoRenderer: ObservableObject {
                 var alternate: (layer: AVPlayerLayer, loader: YouTubeResourceLoader)?
                 @MainActor func discardAlternate() {
                     alternate?.layer.player?.replaceCurrentItem(with: nil)
+                    alternate?.loader.close()
                     alternate?.layer.removeFromSuperlayer()
                     alternate = nil
                 }
@@ -439,9 +464,10 @@ final class MusicVideoRenderer: ObservableObject {
                        MusicVideoSync.shouldRaceVideo(waiting: playback.waitingForVideo,
                            ready: layer.isReadyForDisplay, elapsed: began.duration(to: .now)) {
                         attemptedAlternate = true
-                        let low = remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
+                        let low = try remoteItem(id: id, catalog: catalog, cellular: false, low: true, renew: false)
                         low.item.preferredForwardBufferDuration = 2
                         let player = AVPlayer(playerItem: low.item)
+                        player.volume = deck.volume
                         player.isMuted = true
                         player.allowsExternalPlayback = false
                         player.preventsDisplaySleepDuringVideoPlayback = false
@@ -462,7 +488,9 @@ final class MusicVideoRenderer: ObservableObject {
                             alternate = nil
                             deck.replaceCurrentItem(with: nil)
                             deck = player
+                            applyVolume(playback.outputVolume)
                             layer.player = player
+                            loader?.close()
                             loader = low.loader
                             item = readyItem
                             usedFallback = true

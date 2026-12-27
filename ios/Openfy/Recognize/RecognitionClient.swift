@@ -1,15 +1,7 @@
 import Foundation
 import OpenfyRecognition
 
-struct RecognizedTrack: Equatable, Sendable {
-    let title: String
-    let artist: String
-    let album: String?
-    let isrc: String?
-    let durationMs: Int?
-
-    var query: String { "\(title) \(artist)" }
-
+extension RecognizedTrack {
     static func parse(_ data: Data) throws -> Self? {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw RecognitionError.service

@@ -10,6 +10,8 @@ settings:
     # CI passes OPENFY_VERSION (package.json) and OPENFY_BUILD (tag build number) on the xcodebuild command line.
     OPENFY_VERSION: "0.0.0"
     OPENFY_BUILD: "1"
+    OPENFY_CHANNEL: stable
+    OPENFY_STAGE: ""
     MARKETING_VERSION: "$(OPENFY_VERSION)"
     CURRENT_PROJECT_VERSION: "$(OPENFY_BUILD)"
     # Swift 5 language mode: JSContext/JSValue are not Sendable and there is no local compiler to iterate on Swift 6 isolation errors.
@@ -48,6 +50,9 @@ targets:
       - path: build/provider
         type: folder
         buildPhase: resources
+      - path: build/scenes-player
+        type: folder
+        buildPhase: resources
       - path: build/recap-player
         type: folder
         buildPhase: resources
@@ -79,6 +84,8 @@ targets:
         CFBundleName: Openfy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OpenfyChannel: $(OPENFY_CHANNEL)
+        OpenfyStage: $(OPENFY_STAGE)
         CFBundleDevelopmentRegion: es
         LSRequiresIPhoneOS: true
         LSApplicationQueriesSchemes: [altstore-classic, sidestore]
