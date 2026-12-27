@@ -21,10 +21,12 @@ enum AppearancePreferences {
     }
 
     // UIKit and controls with String parameters do not resolve SwiftUI environment keys.
+    private static let languageBundles: [String: Bundle] = Bundle.main.localizations.reduce(into: [:]) { found, name in
+        found[name] = Bundle.main.url(forResource: name, withExtension: "lproj").flatMap { Bundle(url: $0) }
+    }
+
     static func localized(_ key: String, locale: Locale) -> String {
-        let language = locale.language.languageCode?.identifier
-        let bundle = language.flatMap { Bundle.main.url(forResource: $0, withExtension: "lproj") }
-            .flatMap { Bundle(url: $0) } ?? .main
+        let bundle = locale.language.languageCode.flatMap { languageBundles[$0.identifier] } ?? .main
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
 

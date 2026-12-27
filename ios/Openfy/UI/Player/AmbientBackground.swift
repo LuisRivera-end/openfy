@@ -179,6 +179,8 @@ private final class AmbientCanvas: MTKView {
     required init(coder: NSCoder) { fatalError("AmbientCanvas is created programmatically") }
 
     #if os(macOS)
+    private var drawnBounds = CGSize.zero
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func layout() { super.layout(); resizeCanvas() }
     private func setNeedsDisplay() { needsDisplay = true }
@@ -213,9 +215,16 @@ private final class AmbientCanvas: MTKView {
     #endif
 
     private func resizeCanvas() {
+        #if os(macOS)
+        // Each size change leaves the previous drawables in the window until it closes, and full screen changes it
+        // twice. The image is blurry, so one size stretched by the layer looks the same.
+        let target = CGSize(width: 960, height: 600)
+        if isPaused && active && drawnBounds != bounds.size { setNeedsDisplay() }
+        #else
         // One pixel per point keeps soft edges without paying the full Retina cost.
         let target = CGSize(width: max(1, bounds.width.rounded()),
                             height: max(1, bounds.height.rounded()))
+        #endif
         if drawableSize != target {
             drawableSize = target
             if isPaused && active { setNeedsDisplay() }
@@ -307,7 +316,10 @@ private final class AmbientCanvas: MTKView {
         }
         let fade = previous == nil ? 1 : Ambient.fade(elapsed)
         let scrim = previousScrim + ((cover?.scrim ?? previousScrim) - previousScrim) * fade
-        var look = SIMD4<Float>(Float(drawableSize.width / max(1, drawableSize.height)),
+        #if os(macOS)
+        drawnBounds = bounds.size
+        #endif
+        var look = SIMD4<Float>(Float(bounds.width / max(1, bounds.height)),
                                 Float(phase), Float(fade), Float(scrim))
         var grading = SIMD4<Float>(Float(Ambient.lumaFloor), Float(Ambient.lumaCeiling),
                                    Float(Ambient.saturation), lyrics ? Float(Ambient.lyricsScrim) : 0)

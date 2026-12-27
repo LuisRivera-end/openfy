@@ -73,7 +73,11 @@ final class StressDriver {
         case "larga": try await longSession()
         case "reposo": try await idle()
         default:
-            for index in 0..<warmup { try await iterate(index) }
+            // The first inspection of leaks and heap adds memory of its own to the process: it happens before the
+            // reference is taken.
+            for index in 0..<(warmup / 2) { try await iterate(index) }
+            try await checkpoint("previo")
+            for index in (warmup / 2)..<warmup { try await iterate(index) }
             try await checkpoint("warm")
             try provokeFailure()
             for index in 0..<(iterations / 2) { try await iterate(index) }

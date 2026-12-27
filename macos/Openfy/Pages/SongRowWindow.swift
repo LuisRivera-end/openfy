@@ -37,6 +37,13 @@ private struct SongRowStack: Layout {
         CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: CGFloat(total) * rowHeight)
     }
 
+    // Without an answer the default asks every child.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let size = ProposedViewSize(width: bounds.width, height: rowHeight)
         for view in subviews {
@@ -64,6 +71,13 @@ struct SongRowColumns: Layout {
         CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: height)
     }
 
+    // Without an answer the default asks every child.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX
         for (view, width) in zip(subviews, Self.resolved(widths, available: bounds.width)) {
@@ -80,7 +94,7 @@ enum SongRowRange {
         let row: Int
     }
 
-    static let block = 12
+    static let block = 6
     static let initial = 36
 
     /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing. Its length

@@ -162,11 +162,16 @@ enum RecapStoryFormat {
         return Int((Double(ms) / 60_000.0).rounded())
     }
 
-    static func integer(_ value: Int) -> String {
+    // Song rows format their play count on every scroll step.
+    private static let integerFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = mexicoLocale
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        return formatter
+    }()
+
+    static func integer(_ value: Int) -> String {
+        integerFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     static func minutes(_ ms: Int64) -> String {
