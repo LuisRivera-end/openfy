@@ -19,8 +19,10 @@ struct LinkIdentity: Codable, Sendable {
     static func generate() throws -> Self {
         let key = P256.Signing.PrivateKey()
         let name = try DistinguishedName { CommonName("Openfy") }
+        // Twenty random bytes, positive as RFC 5280 asks. The library's own generator cannot run under Thread Sanitizer.
+        let serial = [UInt8.random(in: 1...127)] + (1..<20).map { _ in UInt8.random(in: 0...255) }
         let certificate = try Certificate(
-            version: .v3, serialNumber: .init(), publicKey: .init(key.publicKey),
+            version: .v3, serialNumber: .init(bytes: serial), publicKey: .init(key.publicKey),
             notValidBefore: Date().addingTimeInterval(-86400),
             notValidAfter: Date().addingTimeInterval(20 * 365.25 * 86400),
             issuer: name, subject: name, signatureAlgorithm: .ecdsaWithSHA256,

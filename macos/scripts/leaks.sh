@@ -49,6 +49,12 @@ while kill -0 "$pid" 2> /dev/null; do
           # shellcheck disable=SC2086
           [ -z "$addresses" ] || malloc_history "$pid" $addresses > "$out/origen-$class.txt" 2>&1
         done
+        # Full screen transition windows must not outlive their transition: who holds them and who made them.
+        overlays=$(heap -addresses _NSFullScreenTransitionOverlayWindow "$pid" 2> /dev/null | grep -oE '^ *0x[0-9a-f]+' | tail -2)
+        for address in $overlays; do
+          leaks --traceTree="$address" "$pid" 2>&1 | head -400
+          malloc_history "$pid" "$address" 2>&1 | head -40
+        done > "$out/transiciones.txt"
       fi
     fi
     touch "$out/ack-$name"

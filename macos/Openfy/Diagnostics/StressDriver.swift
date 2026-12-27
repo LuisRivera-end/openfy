@@ -226,6 +226,13 @@ final class StressDriver {
         remember(windows, kind: "bigPicture")
         // Leaving full screen is animated.
         try await pause(2_500)
+        countTransitions("bigPicture")
+    }
+
+    /// AppKit windows that animate full screen. They must go with their transition.
+    private func countTransitions(_ step: String) {
+        let left = NSApplication.shared.windows.filter { NSStringFromClass(type(of: $0)).contains("FullScreenTransition") }
+        FileHandle.standardError.write(Data("transiciones \(step): \(left.count)\n".utf8))
     }
 
     static func setSpatialScenes(_ spatial: Bool) {
@@ -347,6 +354,12 @@ final class StressDriver {
     /// What the machine itself costs: an empty full screen window and a plain grid, with the app hidden.
     private func control() async throws {
         let main = MacDiagnostics.mainWindow
+        MacDiagnostics.step = "control-over-app"
+        controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
+        try await pause(2_500)
+        controlHost.close()
+        try await pause(2_500)
+        countTransitions("sobre la app")
         main?.orderOut(nil)
         defer {
             MacDiagnostics.step = nil
@@ -357,12 +370,14 @@ final class StressDriver {
         try await pause(2_500)
         controlHost.close()
         try await pause(2_500)
+        countTransitions("sola")
         // Closed while it is still entering, as the Big Picture group does.
         MacDiagnostics.step = "control-early-close"
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
         try await pause(800)
         controlHost.close()
         try await pause(2_500)
+        countTransitions("cierre temprano")
         MacDiagnostics.step = "control-resize"
         let grid = VStack(spacing: 0) {
             ForEach(0..<36, id: \.self) { row in

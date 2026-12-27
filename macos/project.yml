@@ -32,7 +32,7 @@ packages:
     exactVersion: 0.9.19
   swift-nio:
     url: https://github.com/apple/swift-nio
-    exactVersion: 2.86.0
+    exactVersion: 2.106.1
   swift-nio-transport-services:
     url: https://github.com/apple/swift-nio-transport-services
     exactVersion: 1.24.0

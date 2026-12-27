@@ -140,6 +140,10 @@ final class AudioEffectsTap {
         return tap
     }
 
+    /// The system prepares and processes on different threads. It orders those calls itself; this makes the order
+    /// explicit for the state they share, without ever waiting.
+    private func handOver() { OSAtomicAdd32Barrier(0, middle) }
+
     private func clearHistory() {
         for i in 0..<8 { lanes[i] = Channel() }
         envelope = 1
@@ -148,6 +152,8 @@ final class AudioEffectsTap {
     }
 
     private func reset() {
+        handOver()
+        defer { handOver() }
         firstBuffer = true
         shelfEnabled = false
         channels = 0
@@ -161,6 +167,7 @@ final class AudioEffectsTap {
 
     func prepare(_ format: AudioStreamBasicDescription) {
         reset()
+        defer { handOver() }
         let flags = format.mFormatFlags
         planar = flags & kAudioFormatFlagIsNonInterleaved != 0
         guard format.mFormatID == kAudioFormatLinearPCM,
@@ -234,6 +241,8 @@ final class AudioEffectsTap {
 
     /// `time` is the media time of the first frame.
     func process(_ buffers: UnsafeMutablePointer<AudioBufferList>, frames: Int, time: Double = 0) {
+        handOver()
+        defer { handOver() }
         guard channels > 0, frames > 0 else { return }
         let list = UnsafeMutableAudioBufferListPointer(buffers)
         guard list.count == (planar ? channels : 1) else { return }

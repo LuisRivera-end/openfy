@@ -286,14 +286,17 @@ final class SongTableTests: XCTestCase {
     // MARK: - Column Sorting & 5000-Row Scale
 
     func testSortToggleAndFiveThousandSongPerformance() {
-        let rows = (1...5000).map { i in
-            makeRow(
+        let rows = (1...5000).map { (i: Int) -> SongTableRowItem in
+            let number = String(format: "%04d", 5001 - i)
+            let seconds = 120 + i % 240
+            let plays = i % 100
+            return makeRow(
                 index: i,
-                title: "Pista \(String(format: "%04d", 5001 - i))",
+                title: "Pista \(number)",
                 artist: "Artista \(i % 25)",
-                durationMs: Int64((120 + (i % 240)) * 1000),
-                plays: i % 100,
-                listenedMs: Int64((i % 100) * 180_000)
+                durationMs: Int64(seconds * 1000),
+                plays: plays,
+                listenedMs: Int64(plays * 180_000)
             )
         }
 
