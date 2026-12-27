@@ -355,6 +355,10 @@ enum SyncHistory {
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode(ListeningContextWire.self, from: $0) }
         let context = sanitizeContext(decodedContext, localOnlyPlaylistIds: localOnlyPlaylistIds)
+        let duration = ListeningSessionRecord.sanitizedDurationMs(row.durationMs)
+        // A play finished after a handoff may reach 90 % only with the time heard on the other device. Every peer,
+        // Openfy 1.0.0 on Windows included, rejects the whole exchange for such a session: send its minutes alone.
+        let reached = duration.map { Double(row.listenedMs) >= Double($0) * 0.9 } ?? false
 
         return ListeningSessionWire(
             id: row.id,
@@ -363,10 +367,10 @@ enum SyncHistory {
             entry: entry,
             startedAt: row.startedAt,
             updatedAt: row.updatedAt,
-            durationMs: ListeningSessionRecord.sanitizedDurationMs(row.durationMs),
+            durationMs: duration,
             listenedMs: row.listenedMs,
             days: decodeDays(row.daysJson),
-            qualifiedAt: row.qualifiedAt,
+            qualifiedAt: reached ? row.qualifiedAt : nil,
             context: context
         )
     }

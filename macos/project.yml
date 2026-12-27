@@ -178,7 +178,8 @@ targets:
     platform: macOS
     sources:
       - path: ../ios/OpenfyTests
-        excludes: [CarPlayTests.swift, RecognitionTests.swift]
+        # Link/Phone only exists on the iPhone; the Mac has its own LinkIntentsTests.
+        excludes: [CarPlayTests.swift, RecognitionTests.swift, FileUploaderTests.swift, LinkChannelClientTests.swift, LinkIntentsTests.swift, PairURLTests.swift, PhoneHandoffTests.swift, PhonePlaylistPagesTests.swift]
       - path: OpenfyMacTests
       - path: ../ios/UITestAssets/ScreenshotVideo.mp4
         buildPhase: resources
