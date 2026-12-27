@@ -35,7 +35,7 @@ final class BonjourAdvertiser: @unchecked Sendable {
             }
             if active {
                 while !self.lock.withLock({ self.stopped }) {
-                    if CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.5, false) == .finished { break }
+                    if !RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.5)) { break }
                 }
             }
         }

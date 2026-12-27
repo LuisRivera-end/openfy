@@ -66,6 +66,13 @@ actor FileInbox {
     private let library: LibraryRepository?
     private let free: @Sendable (URL) throws -> Int64
     private var pending: [String: Incoming] = [:]
+    private struct Receipt {
+        let device: String
+        let hash: String
+        let range: Upload
+        let digest: SHA256.Digest
+    }
+    private var receipts = [Receipt]()
     private var paused = false
     private var closed = false
     private let progress: @Sendable (String, String, Int64, Int64) async -> Void
@@ -85,8 +92,9 @@ actor FileInbox {
     private func part(_ hash: String) -> URL { folder.appendingPathComponent(hash + ".partial") }
 
     func pause(_ value: Bool) { paused = value }
-    func close() { closed = true; pending.removeAll() }
+    func close() { closed = true; pending.removeAll(); receipts.removeAll() }
     func cancel(_ device: String, hash: String? = nil, discard: Bool = false) {
+        receipts.removeAll { $0.device == device && (hash == nil || hash == $0.hash) }
         for (key, item) in pending where item.device == device && (hash == nil || key == hash) {
             guard !item.finalizing || discard else { continue }
             pending[key] = nil
@@ -97,9 +105,9 @@ actor FileInbox {
     func source(_ hash: String) async throws -> Source? {
         guard LinkLimits.hash(hash), !closed else { throw RouteError.missing }
         let path = try await database.writer.read { db -> String? in
-            if let local = try String.fetchOne(db, sql: "SELECT path FROM songs WHERE hash=? AND source='local'",
+            if let local = try String.fetchOne(db, sql: "SELECT path FROM songs WHERE lower(hash)=? AND source='local'",
                                                arguments: [hash]) { return local }
-            if let id = try String.fetchOne(db, sql: "SELECT id FROM downloads WHERE hash=? AND state='ready'",
+            if let id = try String.fetchOne(db, sql: "SELECT id FROM downloads WHERE lower(hash)=? AND state='ready'",
                                             arguments: [hash]), id.hasPrefix("youtube:"),
                ListeningEntryCodec.isValidYouTubeVideoId(String(id.dropFirst(8))) {
                 return "downloads/" + String(id.dropFirst(8)) + ".m4a"
@@ -128,12 +136,17 @@ actor FileInbox {
         guard size.map({ $0 > 0 && SyncValidation.safe.contains($0) }) ?? true,
               track.map({ $0.linkSafe && (!$0.isLocal || $0.portableHash == hash) }) ?? true else { throw RouteError.invalid }
         pending = pending.filter { $0.value.finalizing || LinkTime.uptime - $0.value.stamp < 3_600_000 }
-        if let item = pending[hash] {
+        if var item = pending[hash] {
             guard size == nil || item.size == nil || item.size == size else { throw RouteError.range }
             guard item.device == device else { throw RouteError.unauthorized }
+            guard !item.finalizing else { throw RouteError.unavailable }
+            item.size = item.size ?? size
+            item.stamp = LinkTime.uptime
+            pending[hash] = item
             return item.offset
         }
         guard pending.count < LinkLimits.tracks else { throw LinkFailure.limit }
+        receipts.removeAll { $0.hash == hash }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard folder.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().appendingPathComponent("originals").path
         else { throw RouteError.invalid }
@@ -147,13 +160,27 @@ actor FileInbox {
     }
 
     func validate(_ hash: String, device: String, range: Upload) throws {
-        guard !closed, !paused, let item = pending[hash], item.device == device else { throw RouteError.unauthorized }
+        guard !closed, !paused else { throw RouteError.unauthorized }
+        if receipt(hash, device: device, range: range) != nil { return }
+        guard let item = pending[hash], item.device == device else { throw RouteError.unauthorized }
         guard !item.finalizing, item.offset == range.start, item.size == nil || item.size == range.total
         else { throw RouteError.range }
         guard try free(folder) >= range.total - range.start + 500_000_000 else {
             cancel(device, hash: hash, discard: true)
             throw RouteError.disk
         }
+    }
+
+    private func receipt(_ hash: String, device: String, range: Upload) -> Receipt? {
+        receipts.first { $0.hash == hash && $0.device == device && $0.range == range }
+    }
+
+    private func acknowledge(_ hash: String, device: String, range: Upload, bytes: Data) async {
+        guard !closed else { return }
+        receipts.removeAll { $0.hash == hash }
+        if receipts.count >= LinkLimits.connections { receipts.removeFirst() }
+        receipts.append(Receipt(device: device, hash: hash, range: range, digest: SHA256.hash(data: bytes)))
+        await progress(device, hash, range.end, range.total)
     }
 
     static func format(_ data: Data) -> String? {
@@ -168,6 +195,11 @@ actor FileInbox {
 
     func put(_ hash: String, device: String, range: Upload, bytes: Data) async throws {
         try validate(hash, device: device, range: range)
+        // A connection can be lost between committing a chunk and delivering HTTP 200.
+        if let prior = receipt(hash, device: device, range: range) {
+            guard prior.digest == SHA256.hash(data: bytes) else { throw RouteError.range }
+            return
+        }
         guard var item = pending[hash], bytes.count == range.end - range.start else { throw RouteError.range }
         let temp = part(hash)
         do {
@@ -194,12 +226,19 @@ actor FileInbox {
                 var digest = SHA256()
                 var count: Int64 = 0
                 while let block = try handle.read(upToCount: LinkLimits.chunk), !block.isEmpty {
+                    if Task.isCancelled {
+                        try handle.truncate(atOffset: UInt64(range.start))
+                        throw CancellationError()
+                    }
                     digest.update(data: block)
                     count += Int64(block.count)
                 }
                 let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
                 guard actual == hash, count == range.total, Self.format(header) != nil else { throw RouteError.invalid }
             }
+        } catch is CancellationError {
+            pending[hash] = nil
+            throw CancellationError()
         } catch {
             cancel(device, hash: hash, discard: true)
             throw (error as? RouteError) ?? RouteError.disk
@@ -213,12 +252,12 @@ actor FileInbox {
                     throw error
                 }
                 pending[hash] = nil
-                await progress(device, hash, range.end, range.total)
+                await acknowledge(hash, device: device, range: range, bytes: bytes)
                 return
             }
             let path = "originals/" + hash + "." + item.ext
             let final = root.appendingPathComponent(path)
-            guard rename(temp.path, final.path) == 0 else {
+            guard renamex_np(temp.path, final.path, UInt32(RENAME_EXCL)) == 0 else {
                 cancel(device, hash: hash, discard: true)
                 throw RouteError.disk
             }
@@ -229,7 +268,7 @@ actor FileInbox {
                 path: path, hash: hash, saved: true, offlineReady: true, addedAt: LinkTime.now)
             do {
                 try await database.writer.write { db in
-                    if let prior = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE hash=?", arguments: [hash]) {
+                    if let prior = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE lower(hash)=?", arguments: [hash]) {
                         guard prior.isLocal else { throw RouteError.invalid }
                         var repaired = prior
                         repaired.path = path
@@ -244,7 +283,7 @@ actor FileInbox {
             }
             pending[hash] = nil
         }
-        await progress(device, hash, range.end, range.total)
+        await acknowledge(hash, device: device, range: range, bytes: bytes)
     }
 
     private func installDownload(_ track: Track, ext: String, hash: String, total: Int64) async throws {

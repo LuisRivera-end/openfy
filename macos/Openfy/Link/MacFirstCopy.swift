@@ -54,6 +54,11 @@ struct MacFirstCopy {
             else { throw LinkFailure.invalid }
         }
     }
+
+    static func colors(_ body: LinkBody) async throws -> [ThemeStyle: ColorSelection] {
+        try validateSettings(body)
+        return ThemeStore.parseThemeColorsJSON(body.theme?["colors"])
+    }
 }
 
 extension MacLinkDriver {
@@ -91,9 +96,8 @@ extension MacLinkDriver {
         if let hash = copy.item?.hash {
             peers[id]?.channel?.enqueue(.init(type: .fileCancel, body: .init(hash: hash)))
             action { [inbox] in await inbox?.cancel(id, hash: hash, discard: true) }
-        } else {
-            peers[id]?.channel?.enqueue(MacFirstCopy.request([]))
         }
+        peers[id]?.channel?.enqueue(MacFirstCopy.request([]))
         endCopy()
     }
 
@@ -121,8 +125,11 @@ extension MacLinkDriver {
         guard copy.device == nil || copy.device == id else { return }
         do {
             if message.type == .settingsSnapshot {
-                try MacFirstCopy.validateSettings(body)
-                applySettings(body, from: id)
+                let key = copy.generation
+                let channel = peers[id]?.channel
+                let colors = try await MacFirstCopy.colors(body)
+                guard active, copy.generation == key, let channel, peers[id]?.channel === channel else { return }
+                applySettings(body, colors: colors, from: id)
                 if let parts = copy.selected, parts.isDisjoint(with: [.downloads, .localFiles]) { endCopy() }
                 return
             }
@@ -147,7 +154,7 @@ extension MacLinkDriver {
         } catch { onEvent?(.failure(.invalid)) }
     }
 
-    private func applySettings(_ body: LinkBody, from id: String) {
+    private func applySettings(_ body: LinkBody, colors: [ThemeStyle: ColorSelection], from id: String) {
         let defaults = services.preferencesDefaults
         let key = "link.initialSettings." + id
         if let theme = body.theme, copy.selected?.contains(.theme) != false,
@@ -157,7 +164,7 @@ extension MacLinkDriver {
             let store = services.themeStore
             store.select(style: style)
             store.select(mode: mode)
-            for (target, selection) in ThemeStore.parseThemeColorsJSON(theme["colors"]) {
+            for (target, selection) in colors {
                 switch selection {
                 case .preset(let value): store.select(preset: value, for: target)
                 case .custom(let hex): store.select(custom: hex, for: target)
@@ -176,7 +183,8 @@ extension MacLinkDriver {
         guard let inbox, let socket = peers[id]?.channel, copy.generation == generation else { return }
         do {
             let offset: Int64
-            if let existing = try await inbox.source(item.hash) {
+            let source = try await inbox.source(item.hash)
+            if let existing = source {
                 guard existing.size == item.size else { throw LinkFailure.invalid }
                 offset = item.size
             } else {

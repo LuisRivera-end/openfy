@@ -70,7 +70,7 @@ struct LinkFileRoutes: Sendable {
         headers.add(name: "Content-Length", value: String(span.count))
         let response = HTTPResponseHead(version: .http1_1, status: status, headers: headers)
         do {
-            try await channel.writeAndFlush(HTTPServerResponsePart.head(response)).get()
+            try await channel.writeAndFlush(HTTPServerResponsePart.head(response))
             if let file {
                 var offset = span.lowerBound
                 while offset < span.upperBound {
@@ -78,11 +78,11 @@ struct LinkFileRoutes: Sendable {
                     let next = offset + min(Int64(LinkLimits.chunk), span.upperBound - offset)
                     let block = try file.read(offset..<next)
                     let part = HTTPServerResponsePart.body(.byteBuffer(ByteBuffer(bytes: block)))
-                    try await channel.writeAndFlush(part).get()
+                    try await channel.writeAndFlush(part)
                     offset = next
                 }
             }
-            try await channel.writeAndFlush(HTTPServerResponsePart.end(nil)).get()
+            try await channel.writeAndFlush(HTTPServerResponsePart.end(nil))
         } catch { /* A response has already started. Never append a JSON error to media. */ }
         channel.close(promise: nil)
     }

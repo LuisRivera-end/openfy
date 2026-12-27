@@ -17,7 +17,8 @@ actor PairingService {
     private var visible = false
     private var issuing = false
     private var codes: [(digest: Data, end: Int64)] = []
-    private var attempts: [Int64] = []
+    private var attempts = 0
+    private var window: Int64?
     private var identity: LinkIdentity?
     private var name = ""
 
@@ -79,9 +80,9 @@ actor PairingService {
     func pair(_ request: SyncPairRequest, now: Int64 = LinkTime.uptime) async throws -> SyncPairResponse {
         guard request.code.utf16.count <= 40, UUID(uuidString: request.deviceId) != nil,
               SyncValidation.text(request.name, max: 100) else { throw LinkFailure.invalid }
-        attempts.removeAll { now - $0 > 60_000 }
-        guard attempts.count < 20 else { throw RouteError.tooMany }
-        attempts.append(now)
+        if window == nil || now - (window ?? now) > 60_000 { attempts = 0; window = now }
+        guard attempts < 20 else { throw RouteError.tooMany }
+        attempts += 1
         let normalized = PairingCode.normalize(request.code)
         let digest = Self.hash(normalized)
         guard visible, PairingCode.isValid(normalized),
@@ -92,6 +93,7 @@ actor PairingService {
         do { return try await issue(id: request.deviceId, deviceName: request.name) }
         catch {
             if visible, codes.count < 10 { codes.append(held) }
+            if !visible { await notify(.failed(.rejected)) }
             throw error
         }
     }
@@ -159,11 +161,12 @@ actor PairingService {
     private func issue(id: String, deviceName: String) async throws -> SyncPairResponse {
         guard let identity, !issuing, identity.serviceId.lowercased() != id.lowercased() else { throw LinkFailure.invalid }
         issuing = true
-        defer { issuing = false }
         let token = Self.bytes().base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        try await store.pair(deviceId: id, name: deviceName.trimmingCharacters(in: .whitespacesAndNewlines),
-                             tokenHash: Self.hash(token), now: LinkTime.now)
+        do {
+            try await store.pair(deviceId: id, name: deviceName.trimmingCharacters(in: .whitespacesAndNewlines),
+                                 tokenHash: Self.hash(token), now: LinkTime.now)
+        } catch { issuing = false; throw error }
         issuing = false
         await notify(.done)
         return .init(token: token, deviceId: id, protocolVersion: 1, serviceId: identity.serviceId, name: name)

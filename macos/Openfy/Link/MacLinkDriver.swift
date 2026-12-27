@@ -1,7 +1,8 @@
 import AppKit
 import Combine
 import Foundation
-
+import Observation
+import SwiftUI
 
 @MainActor final class MacLinkDriver: LinkDriver {
     var onEvent: ((LinkDriverEvent) -> Void)?
@@ -36,12 +37,17 @@ import Foundation
     private var lastState: RemoteState?
     private var lastSent: Int64 = 0
     private var owners: [String: String] = [:]
+    private var requested: [String: String] = [:]
     private var loader: LinkResourceLoader?
     private var connections: LinkConnections?
     private(set) var inbox: FileInbox?
     private(set) var peers: [String: MacLinkPeer] = [:]
     var copy = MacFirstCopy()
     var active: Bool { running && !sleeping }
+
+    nonisolated static func needsListener(active: Bool, visible: Bool, pairing: Bool, devices: Int) -> Bool {
+        active && (visible || pairing || devices > 0)
+    }
 
     private lazy var transfers: HandoffDriver = {
         let driver = HandoffDriver(player: services.playback, route: { [weak self] id, queue, index in
@@ -63,6 +69,7 @@ import Foundation
         guard !running else { return }
         running = true
         sleeping = false
+        services.sync.handleScenePhase(.active)
         let epoch = UUID()
         run = epoch
         pairing = PairingService(store: store) { [weak self] state in await self?.pairState(state, epoch: epoch) }
@@ -84,9 +91,38 @@ import Foundation
         services.library.localChanges.merge(with: services.library.sessionChanges)
             .throttle(for: .milliseconds(500), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in self?.connections?.changed() }.store(in: &observers)
+        services.library.localChanges
+            .debounce(for: .milliseconds(700), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                for peer in self.peers.values { self.sendPlaylists(to: peer) }
+            }.store(in: &observers)
         services.lyrics.$state.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sendLyrics() }.store(in: &observers)
+        observePlayback(epoch)
         schedule()
+    }
+
+    private func observePlayback(_ epoch: UUID) {
+        guard run == epoch else { return }
+        let state = withObservationTracking {
+            local.state
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.observePlayback(epoch) }
+        }
+        guard active else { return }
+        onEvent?(.localPlaying(state.status == .playing || state.status == .loading))
+        if state.status != lastState?.status || state.track?.id != lastState?.track?.id {
+            monitorRecovery()
+        }
+        if !peers.values.contains(where: { $0.value.canControl }) {
+            lastState = state
+            return
+        }
+        var sample = state
+        sample.position = local.position
+        sample.sampledAtMs = LinkTime.now
+        publish(sample: sample)
     }
 
     private func sleep(_ value: Bool) {
@@ -96,7 +132,13 @@ import Foundation
         if value {
             transfers.close()
             pauseCopy()
+            recoveryTask?.cancel()
+            lyricsWork?.cancel()
+            for peer in peers.values { peer.playlistSend?.cancel() }
             withdraw()
+        } else {
+            if let id = copy.device, peers[id]?.value.canControl == true { resumeCopy(id) }
+            publish(force: true)
         }
         renew = visible
         schedule()
@@ -124,7 +166,7 @@ import Foundation
         if !visible { await pairing.hide() }
         let busy = await pairing.busy
         guard run == epoch else { return }
-        guard active, visible || busy || !peers.isEmpty else {
+        guard Self.needsListener(active: active, visible: visible, pairing: busy, devices: peers.count) else {
             withdraw()
             let old = server
             server = nil
@@ -136,13 +178,15 @@ import Foundation
         do {
             if server == nil {
                 let (identity, name) = try await Self.configuration(root: services.filesRoot)
-                guard active, epoch == run else { return }
+                guard active, epoch == run, visible || !peers.isEmpty || busy else { return }
                 self.identity = identity
                 self.name = name
                 onServiceId?(identity.serviceId)
                 await pairing.configure(identity, name: name)
-                guard active, epoch == run else { return }
-                let events = LinkConnections()
+                guard active, epoch == run, visible || !peers.isEmpty || busy else { return }
+                let events = LinkConnections { [weak self] id in
+                    DispatchQueue.main.async { [weak self] in self?.updateStream(id, epoch: epoch) }
+                }
                 let routes = SyncRoutes(store: store, pairing: pairing, files: .init(inbox: inbox), events: events,
                     update: { [weak self] in await self?.refresh(epoch) },
                     connected: { [weak self] in await self?.connect($0, epoch: epoch, events: events) },
@@ -158,7 +202,7 @@ import Foundation
             guard active, let identity, port > 0 else { return }
             if advertiser == nil {
                 let service = await Self.advertise(identity.serviceId, name: name, port: port) { [weak self] in
-                    Task { @MainActor [weak self] in self?.networkChanged(epoch) }
+                    DispatchQueue.main.async { [weak self] in self?.networkChanged(epoch) }
                 }
                 guard epoch == run, active else { service.stop(); return }
                 advertiser = service
@@ -280,22 +324,41 @@ import Foundation
         let ids = Set(devices.map(\.id))
         for id in Array(peers.keys) where !ids.contains(id) {
             if copy.device == id { cancelImport() }
+            requested = requested.filter { $0.value != id }
             connections?.revoke(id)
             if let socket = peers[id]?.channel { transfers.disconnected(socket) }
             peers.removeValue(forKey: id)?.close()
+            services.preferencesDefaults.removeObject(forKey: "link.iphone." + id)
             owners = owners.filter { $0.value != id }
             action { [inbox] in await inbox?.cancel(id, discard: true) }
         }
         order = devices.map(\.id)
         for device in devices {
             let peer = peers[device.id] ?? MacLinkPeer(device)
+            if services.preferencesDefaults.bool(forKey: "link.iphone." + device.id) { peer.value.system = .iphone }
+            if peer.channel == nil, peer.value.system == .android {
+                peer.value.status = connections?.hasStream(device.id) == true ? .online : .offline
+            }
+            let enabled = peer.value.preferences.syncLibrary != device.syncLibrary
             peer.value.preferences = device.preferences
             peers[device.id] = peer
+            if enabled { sendPlaylists(to: peer) }
+            if device.syncLibrary { applyPlaylists(peer) }
+            else {
+                peer.playlistApply?.cancel()
+                peer.pages = MacPlaylistPages()
+            }
         }
         emitPeers()
     }
 
     private func emitPeers() { onEvent?(.peers(order.compactMap { peers[$0]?.value })) }
+
+    private func updateStream(_ id: String, epoch: UUID) {
+        guard run == epoch, let peer = peers[id], peer.channel == nil, peer.value.system == .android else { return }
+        peer.value.status = connections?.hasStream(id) == true ? .online : .offline
+        emitPeers()
+    }
 
     func unlink(_ peer: LinkPeer) async {
         guard peers[peer.id] != nil else { return }
@@ -331,11 +394,13 @@ import Foundation
     func stop() {
         guard running else { return }
         running = false
+        services.sync.handleScenePhase(.background)
         visible = false
         run = UUID()
         withdraw()
         observers.removeAll()
-        lifecycle?.cancel()
+        let previousLifecycle = lifecycle
+        previousLifecycle?.cancel()
         lifecycle = nil
         polling?.cancel()
         polling = nil
@@ -352,6 +417,7 @@ import Foundation
         for peer in peers.values { peer.close() }
         peers.removeAll()
         owners.removeAll()
+        requested.removeAll()
         lastState = nil
         identity = nil
         connections = nil
@@ -361,6 +427,7 @@ import Foundation
             await shutdown?.value
             await pairing?.stop()
             await server?.stop()
+            await previousLifecycle?.value
             await inbox?.close()
             if self?.run == epoch { self?.shutdown = nil }
         }
@@ -397,10 +464,11 @@ import Foundation
     private func disconnect(_ socket: LinkChannelServer) {
         let id = socket.device.id
         guard let peer = peers[id], peer.channel === socket else { return }
+        requested = requested.filter { $0.value != id }
         transfers.disconnected(socket)
         peer.disconnect()
         if copy.device == id { pauseCopy() }
-        if !peers.values.contains(where: { $0.channel != nil }) && owners.isEmpty {
+        if !peers.values.contains(where: { $0.channel != nil }) {
             polling?.cancel()
             polling = nil
             lyricsWork?.cancel()
@@ -421,9 +489,11 @@ import Foundation
             guard !peer.value.canControl, let os = body.os?.lowercased(), ["iphone", "ios"].contains(os),
                   let capabilities = body.capabilities, capabilities.count <= 64 else { socket.close(); return }
             peer.value.system = .iphone
+            services.preferencesDefaults.set(true, forKey: "link.iphone." + id)
             peer.value.status = .online
             peer.value.capabilities = Set(capabilities)
             emitPeers()
+            sendPlaylists(to: peer)
             publish(force: true)
             sendLyrics()
             resumeCopy(id)
@@ -432,8 +502,8 @@ import Foundation
             if polling == nil {
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
-                        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-                        self?.publish()
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                        self?.checkPosition()
                     }
                 }
             }
@@ -470,9 +540,18 @@ import Foundation
         case .handoffOffer, .handoffReady, .handoffCommit, .handoffStarted, .handoffCancel:
             transfers.receive(message, from: socket, snapshot: snapshot, offset: peer.clock.offsetMs)
         case .settingsSnapshot, .libraryChanged:
-            await importMessage(message, from: id)
+            if message.type == .libraryChanged, body.trackId != nil {
+                guard peer.value.preferences.syncLibrary, peer.value.capabilities.contains("localTracks") else { return }
+                do {
+                    if try peer.pages.accept(body) { applyPlaylists(peer) }
+                } catch { peer.pages.resetPartial(); onEvent?(.failure(.invalid)) }
+            } else { await importMessage(message, from: id) }
         case .fileCancel:
-            if let hash = body.hash { await inbox?.cancel(id, hash: hash); fileFailed(hash, from: id) }
+            if let hash = body.hash {
+                if requested[hash] == id { requested[hash] = nil }
+                await inbox?.cancel(id, hash: hash)
+                fileFailed(hash, from: id)
+            }
         default: break
         }
     }
@@ -495,10 +574,9 @@ import Foundation
             let revision = player.queueRevision
             let task = Task { [services] () -> CommandResult in
                 do {
-                    if try await MacRemotePlayback.favorite(wanted, track: track, database: services.database,
-                                                            root: services.filesRoot) {
-                        services.library.localChanges.send(())
-                    }
+                    let changed = try await MacRemotePlayback.favorite(wanted, track: track,
+                        database: services.database, root: services.filesRoot)
+                    if changed { services.library.localChanges.send() }
                     return .accepted
                 } catch { return .failed }
             }
@@ -522,7 +600,8 @@ import Foundation
                 await route(tracks, index: 0, from: peer.value.id)
             default: break
             }
-        case .seek(let position) where position > 86_400: return .invalid
+        case .seek(let position) where position > 86_400:
+            return peer.history.perform(body, revision: player.queueRevision, volumeAvailable: true) { _ in .invalid }
         default: break
         }
         guard active, peer.channel === socket else { return .unavailable }
@@ -547,7 +626,16 @@ import Foundation
         try await transfers.begin(socket, pull: source != nil)
     }
 
-    private func publish(force: Bool = false) {
+    private func checkPosition() {
+        guard active, let previous = lastState else { return }
+        let playing = previous.status == .playing
+        if (playing && LinkTime.uptime - lastSent >= 5000) ||
+            abs(previous.position(at: LinkTime.now) - local.position) > (playing ? 1 : 0.01) {
+            publish()
+        }
+    }
+
+    private func publish(force: Bool = false, sample: RemoteState? = nil) {
         guard active else { return }
         let player = services.playback
         if !peers.values.contains(where: { $0.channel != nil }) && !player.queue.contains(where: { $0.portableHash != nil }) {
@@ -558,7 +646,7 @@ import Foundation
             return
         }
         let now = LinkTime.uptime
-        var state = local.sample()
+        var state = sample ?? local.sample()
         let old = lastState
         var comparison = state
         if let old {
@@ -575,7 +663,7 @@ import Foundation
         if let track = player.current {
             state.track = try? MacRemotePlayback.track(track, records: services.library.songsById)
         }
-        if state.status != old?.status || player.current?.songId != old?.track?.id { monitorRecovery() }
+        if sample == nil, state.status != old?.status || player.current?.songId != old?.track?.id { monitorRecovery() }
         var queue: LinkEnvelope?
         for peer in peers.values where peer.value.canControl {
             guard let socket = peer.channel else { continue }
@@ -611,6 +699,7 @@ import Foundation
         guard let inbox, let socket = peers[id]?.channel else { return }
         let current = Set(services.playback.queue.compactMap(\.portableHash))
         owners = owners.filter { current.contains($0.key) }
+        requested = requested.filter { current.contains($0.key) }
         for item in tracks {
             if let hash = item.portableHash { owners[hash] = id }
         }
@@ -618,19 +707,21 @@ import Foundation
         do {
             if try await inbox.source(hash) != nil { return }
             let offset = try await inbox.request(hash, from: id, track: tracks[index])
-            guard active, peers[id]?.channel === socket else { return }
+            guard active, peers[id]?.channel === socket, requested[hash] != id else { return }
+            requested[hash] = id
             socket.enqueue(.init(type: .fileRequest, body: .init(hash: hash, offset: offset)))
         } catch { onEvent?(.failure(.fileOnOtherDevice)) }
     }
 
     private func request(_ hash: String, from id: String) {
-        guard let socket = peers[id]?.channel, let inbox else { return }
+        guard let socket = peers[id]?.channel, let inbox, requested[hash] != id else { return }
         let track = services.playback.queue.first { $0.portableHash == hash }
         action { [weak self] in
             do {
                 guard try await inbox.source(hash) == nil else { return }
                 let offset = try await inbox.request(hash, from: id, track: track)
-                guard self?.peers[id]?.channel === socket else { return }
+                guard let self, self.peers[id]?.channel === socket, self.requested[hash] != id else { return }
+                self.requested[hash] = id
                 socket.enqueue(.init(type: .fileRequest, body: .init(hash: hash, offset: offset)))
             } catch { self?.onEvent?(.failure(.fileOnOtherDevice)) }
         }
@@ -665,6 +756,10 @@ import Foundation
 
     private func progress(_ id: String, hash: String, bytes: Int64, total: Int64, epoch: UUID) async {
         guard run == epoch else { return }
+        if bytes == total {
+            requested[hash] = nil
+            if let peer = peers[id] { applyPlaylists(peer) }
+        }
         await copyProgress(id, hash: hash, bytes: bytes, total: total)
     }
 }

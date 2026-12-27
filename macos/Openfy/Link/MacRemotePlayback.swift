@@ -10,7 +10,7 @@ enum MacRemotePlayback {
 
     static func queue(_ items: [Track], keys: [String], index: Int, revision: Int,
                       records: [String: SongRecord]) throws -> LinkEnvelope {
-        guard items.count == keys.count, items.isEmpty || items.indices.contains(index) else {
+        guard items.count == keys.count, items.isEmpty ? index == 0 : items.indices.contains(index) else {
             throw LinkFailure.staleQueue
         }
         let first = max(0, min(index - LinkLimits.queue / 2, items.count - LinkLimits.queue))
@@ -43,6 +43,8 @@ enum MacRemotePlayback {
     static func outgoing(_ command: RemoteCommand, records: [String: SongRecord]) async throws -> RemoteCommand {
         let result = try map(command) { try $0.forLink(hash: records[$0.songId]?.hash?.lowercased()) }
         guard result.valid else { throw LinkFailure.invalid }
+        _ = try MacLinkWire.encode(.init(type: .command, body: .init(commandId: UUID(), expectedRevision: Int.max,
+                                                                     command: result)))
         return result
     }
 
@@ -52,7 +54,7 @@ enum MacRemotePlayback {
             lines = words.plainText.split(separator: "\n").map { .init(startMs: 0, text: String($0)) }
         } else {
             lines = words.lines.compactMap {
-                guard let time = Int64(exactly: ($0.time * 1000).rounded()) else { return nil }
+                guard let time = Int64(exactly: ($0.time * 1000).rounded()), time <= 86_400_000 else { return nil }
                 return LinkLyric(startMs: max(0, time), text: $0.text)
             }
         }
@@ -96,6 +98,10 @@ enum MacRemotePlayback {
     var sentLyrics: String?
     var history = CommandHistory()
     var favoriteWork: [UUID: Task<CommandResult, Never>] = [:]
+    var pages = MacPlaylistPages()
+    var playlistApply: Task<Void, Never>?
+    var playlistSend: Task<Void, Never>?
+    var applyAgain = false
     private var awaiting: [UUID: (CheckedContinuation<CommandResult, Never>, Task<Void, Never>)] = [:]
 
     init(_ device: SyncDevice) {
@@ -125,6 +131,9 @@ enum MacRemotePlayback {
     }
 
     func disconnect() {
+        playlistSend?.cancel()
+        playlistSend = nil
+        pages.resetPartial()
         for id in Array(awaiting.keys) { complete(id, .unavailable) }
         channel = nil
         value.status = value.system == .iphone ? .suspended : .offline
@@ -134,6 +143,8 @@ enum MacRemotePlayback {
     }
 
     func close() {
+        playlistApply?.cancel()
+        playlistApply = nil
         channel?.close()
         disconnect()
         for work in favoriteWork.values { work.cancel() }

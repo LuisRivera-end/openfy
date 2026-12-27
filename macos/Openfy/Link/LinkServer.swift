@@ -18,7 +18,12 @@ final class LinkConnections: @unchecked Sendable {
     private var revoked = Set<String>()
     private var closing = false
     private var revision: UInt64 = 0
+    private let streamChanged: @Sendable (String) -> Void
     var count: Int { lock.withLock { clients.count } }
+
+    init(streamChanged: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.streamChanged = streamChanged
+    }
 
     func admit(_ channel: Channel) -> Bool {
         let key = ObjectIdentifier(channel)
@@ -36,10 +41,11 @@ final class LinkConnections: @unchecked Sendable {
     }
 
     private func remove(_ key: ObjectIdentifier) {
-        _ = lock.withLock { clients.removeValue(forKey: key) }
+        let removed = lock.withLock { clients.removeValue(forKey: key) }
+        if removed?.stream == true, let id = removed?.device { streamChanged(id) }
     }
 
-    func bind(_ channel: Channel, to id: String, socket: LinkChannelServer? = nil, stream: Bool = false) throws {
+    func bind(_ channel: Channel, to id: String, socket: LinkChannelServer? = nil) throws {
         let key = ObjectIdentifier(channel)
         let prior: LinkChannelServer? = try lock.withLock {
             guard !closing, clients[key] != nil, !revoked.contains(id) else { throw RouteError.unauthorized }
@@ -47,20 +53,34 @@ final class LinkConnections: @unchecked Sendable {
             let old = socket == nil ? nil : owned.values.compactMap(\.socket).first
             guard owned.count < LinkLimits.perDevice || old != nil else { throw RouteError.tooMany }
             if let old { clients[ObjectIdentifier(old.channel)]?.device = nil }
-            clients[key] = Client(channel: channel, device: id, socket: socket, stream: stream)
+            clients[key] = Client(channel: channel, device: id, socket: socket)
             return old
         }
         prior?.close()
     }
 
     func activateStream(_ channel: Channel) {
-        lock.withLock { clients[ObjectIdentifier(channel)]?.stream = true }
+        let id = lock.withLock {
+            let key = ObjectIdentifier(channel)
+            clients[key]?.stream = true
+            return clients[key]?.device
+        }
+        if let id { streamChanged(id) }
     }
 
-    private var consumers = 0
-    var taskCount: Int { lock.withLock { consumers } }
-    func beginConsumer() { lock.withLock { consumers += 1 } }
-    func endConsumer() { lock.withLock { consumers -= 1 } }
+    func hasStream(_ id: String) -> Bool {
+        lock.withLock { clients.values.contains { $0.device == id && $0.stream } }
+    }
+
+    private var workers = 0
+    var taskCount: Int { lock.withLock { workers } }
+    func task(_ operation: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        lock.withLock { workers += 1 }
+        return Task { [self] in
+            defer { lock.withLock { workers -= 1 } }
+            await operation()
+        }
+    }
 
     func current(_ socket: LinkChannelServer) -> Bool {
         lock.withLock {
@@ -109,6 +129,11 @@ final class LinkConnections: @unchecked Sendable {
             else { client.channel.close(promise: nil) }
         }
         for client in active { try? await client.channel.closeFuture.get() }
+        // A cancelled GRDB operation may still be unwinding. Keep its event loop alive.
+        while taskCount != 0 {
+            if Task.isCancelled { await Task.yield() }
+            else { try? await Task.sleep(for: .milliseconds(10)) }
+        }
     }
 }
 
@@ -250,8 +275,11 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
 
     func handlerAdded(context: ChannelHandlerContext) {
         let channel = context.channel
-        timeout = channel.eventLoop.scheduleTask(in: .seconds(Int64(LinkLimits.readSeconds))) {
-            channel.close(promise: nil)
+        timeout = channel.eventLoop.scheduleTask(in: .seconds(Int64(LinkLimits.readSeconds))) { [weak self] in
+            guard let self, self.head != nil, !self.dispatched else { channel.close(promise: nil); return }
+            self.dispatched = true
+            self.work?.cancel()
+            Self.reject(.init(408, "Tiempo de lectura agotado."), channel: channel)
         }
     }
 
@@ -261,14 +289,18 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
         work?.cancel()
     }
 
-    func errorCaught(context: ChannelHandlerContext, error: Error) { context.close(promise: nil) }
+    func errorCaught(context: ChannelHandlerContext, error: Error) {
+        // A refused upgrade is replayed as HTTP by NIO. Preserve the original HTTP error.
+        if denied != nil, error is NIOWebSocketUpgradeError { return }
+        context.close(promise: nil)
+    }
 
     func authorizeUpgrade(_ channel: Channel, _ head: HTTPRequestHead) -> EventLoopFuture<HTTPHeaders?> {
         let promise = channel.eventLoop.makePromise(of: HTTPHeaders?.self)
         do {
             let route = try LinkRoute(method: head.method.rawValue, path: head.uri)
             guard route == .channel, try route.length(head.headers) == 0 else { throw RouteError.missing }
-            work = Task { [weak self, routes] in
+            work = routes.events.task { [weak self, routes] in
                 do {
                     let device = try await routes.authenticate(head.headers)
                     try Task.checkCancellation()
@@ -312,22 +344,31 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                 size = try route.length(head.headers)
                 self.route = route
                 self.head = head
-                work = Task { [weak self, routes] in
+                work = routes.events.task { [weak self, routes] in
                     do {
-                        let peer: SyncDevice? = route.pairing ? nil : try await routes.authenticate(head.headers)
+                        let peer: SyncDevice?
+                        if route.pairing { peer = nil }
+                        else { peer = try await routes.authenticate(head.headers) }
                         try Task.checkCancellation()
                         if let peer { try routes.events.bind(channel, to: peer.id) }
                         if case .put(let hash) = route, let peer {
                             try await routes.files.validatePut(hash: hash, device: peer.id, headers: head.headers)
                         }
                         channel.eventLoop.execute { [weak self] in
-                            guard let self, channel.isActive else { return }
+                            guard let self, channel.isActive, !self.dispatched else { return }
                             self.device = peer
                             self.authorized = true
                             self.barrier.resume()
                             self.dispatch(channel)
                         }
-                    } catch { Self.reject(RouteError.map(error), channel: channel) }
+                    } catch {
+                        let reason = RouteError.map(error)
+                        channel.eventLoop.execute { [weak self] in
+                            guard let self, channel.isActive, !self.dispatched else { return }
+                            self.dispatched = true
+                            Self.reject(reason, channel: channel)
+                        }
+                    }
                 }
             } catch {
                 dispatched = true
@@ -365,7 +406,7 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
         timeout = channel.eventLoop.scheduleTask(in: .seconds(route == .finish ? 62 : 30)) {
             channel.close(promise: nil)
         }
-        work = Task { [routes, device, body] in
+        work = routes.events.task { [routes, device, body] in
             do {
                 switch route {
                 case .put, .head, .get:
@@ -373,9 +414,14 @@ private final class LinkHTTP: ChannelInboundHandler, RemovableChannelHandler, @u
                     try await routes.files.serve(route, device: device.id, head: head, body: body, channel: channel)
                 default:
                     let reply = try await routes.json(route, data: body, device: device)
+                    guard !Task.isCancelled, channel.isActive else { return }
                     Self.respond(channel, status: 200, bytes: reply)
                 }
-            } catch { Self.reject(RouteError.map(error, pairing: route.pairing), channel: channel) }
+            } catch {
+                if !Task.isCancelled, channel.isActive {
+                    Self.reject(RouteError.map(error, pairing: route.pairing), channel: channel)
+                }
+            }
         }
         body = Data()
     }

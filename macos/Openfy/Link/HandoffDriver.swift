@@ -8,6 +8,8 @@ import Foundation
     private var socket: LinkChannelServer?
     private var machine: HandoffMachine?
     private var pull: UUID?
+    private var readySent = false
+    private var committed: LinkEnvelope?
     private var waiter: CheckedContinuation<Void, Error>?
     private var operation: Task<Void, Never>?
     private var timer: Task<Void, Never>?
@@ -52,6 +54,15 @@ import Foundation
     nonisolated static func messages(_ handoff: PlaybackHandoff, privateLists: Set<String>) async throws -> [LinkEnvelope] {
         var session = handoff.session
         session.origin = SyncHistory.sanitizeContext(session.origin, localOnlyPlaylistIds: privateLists)
+        switch session.origin {
+        case .album(let id, let title, let subtitle, let artwork):
+            session.origin = .album(id: id, title: title, subtitle: subtitle,
+                                    artwork: SyncValidation.artwork(artwork) ? artwork : nil)
+        case .artist(let id, let title, let subtitle, let artwork):
+            session.origin = .artist(id: id, title: title, subtitle: subtitle,
+                                     artwork: SyncValidation.artwork(artwork) ? artwork : nil)
+        default: break
+        }
         session.queue = try session.queue.map { try $0.forLink() }
         let snapshot = LinkSnapshot(id: handoff.id, session: session, playing: handoff.playing,
             sampledAtMs: handoff.sampledAtMs, videoMode: handoff.videoMode, sleepEndsAtMs: handoff.sleepEndsAtMs,
@@ -113,7 +124,7 @@ import Foundation
         }
         if let snapshot {
             guard !recent.contains(snapshot.id) else { return }
-            if let current = machine, current.id != snapshot.id,
+            if let current = machine, socket === channel, current.id != snapshot.id,
                current.role == .source, snapshot.id.uuidString < current.id.uuidString {
                 finish(.superseded)
             }
@@ -159,7 +170,7 @@ import Foundation
                     } catch { if !Task.isCancelled, self?.machine?.id == key { self?.advance(.prepareFailed) } }
                 }
             case .send(.handoffReady):
-                arm(4000)
+                if !readySent { readySent = true; arm(4000) }
                 socket.enqueue(.init(type: .handoffReady, body: .init(handoffId: key)))
             case .send(.handoffCommit):
                 guard player.queueRevision == revision else {
@@ -167,20 +178,26 @@ import Foundation
                     finish(.superseded)
                     return
                 }
+                if let committed { socket.enqueue(committed); continue }
                 let sample = player.handoffSnapshot()
                 arm(4000)
-                socket.enqueue(.init(type: .handoffCommit, body: .init(handoffId: key,
-                    position: sample.session.position, sampledAtMs: sample.sampledAtMs, playing: sample.playing)))
+                let command = LinkEnvelope(type: .handoffCommit, body: .init(handoffId: key,
+                    position: sample.session.position, sampledAtMs: sample.sampledAtMs, playing: sample.playing))
+                committed = command
+                socket.enqueue(command)
             case .commit:
                 guard case .received(let message) = event, let at = message.body.sampledAtMs,
-                      let position = message.body.position, let playing = message.body.playing else {
+                      let position = message.body.position, position <= 86_400, let playing = message.body.playing else {
                     advance(.prepareFailed)
                     return
                 }
                 let target = LinkClock.position(position, sampledAtMs: at, nowMs: LinkTime.now,
                                                 offsetMs: offset, playing: playing, duration: duration)
+                arm(4000)
+                operation?.cancel()
                 operation = Task { [weak self, player] in
                     do {
+                        try Task.checkCancellation()
                         try await player.commitHandoff(position: target, playing: playing)
                         guard let self, !Task.isCancelled, self.machine?.id == key else { return }
                         self.started = (socket.device.id, self.entry, key)
@@ -233,6 +250,8 @@ import Foundation
         }
         if let pull { remember(pull) }
         machine = nil
+        committed = nil
+        readySent = false
         socket = nil
         pull = nil
         let reply = waiter

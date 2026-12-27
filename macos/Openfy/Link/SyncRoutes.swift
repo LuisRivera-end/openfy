@@ -122,7 +122,7 @@ struct SyncRoutes: Sendable {
             return try await encoder.encode(pairing.start(request))
         case .reveal:
             try await pairing.reveal(decoder.decode(LinkPairingGate.Reveal.self, from: data))
-            return Data(#"{"ok":true}"#.utf8)
+            return try encoder.encode(["ok": true])
         case .finish:
             let request = try decoder.decode(PairingService.Finish.self, from: data)
             return try await encoder.encode(pairing.finish(request))
@@ -163,7 +163,8 @@ struct SyncRoutes: Sendable {
             catch { await update(); throw error }
             await update()
             // Only writes originating here or in the incoming batch wake other clients. Never echo a poll.
-            if (result.preferences?.syncLibrary == true && (!request.operations.isEmpty || request.albumCount > 0))
+            let newOperations = request.operations.contains { $0.sequence > device.lastSequence }
+            if (result.preferences?.syncLibrary == true && (newOperations || request.albumCount > 0))
                 || (result.preferences?.syncTelemetry == true && request.sessionCount > 0) {
                 events.changed(except: device.id)
             }
