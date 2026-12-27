@@ -1,49 +1,111 @@
 import SwiftUI
 import AppKit
+import Observation
 
-struct MacMenuBarExtra: Scene {
-    @AppStorage(MacPreferenceKeys.menuBar) private var enabled = true
+/// Status item in AppKit. SwiftUI's `MenuBarExtra(isInserted:)` writes its visibility back into the preference,
+/// which rebuilds the whole scene graph and the visibility again: the main thread never got out of it at launch.
+@MainActor
+final class MenuBarController: NSObject, NSPopoverDelegate {
+    private let mac: MacServices
+    private let defaults: UserDefaults
+    private var item: NSStatusItem?
+    private var popover: NSPopover?
+    private var preference: NSObjectProtocol?
+    private var generation = 0
+    var isInserted: Bool { item != nil }
+    var isOpen: Bool { popover != nil }
 
-    var body: some Scene {
-        MenuBarExtra(isInserted: $enabled) {
-            MenuBarPlayer()
-        } label: {
-            MenuBarPlayerLabel()
-        }.menuBarExtraStyle(.window)
+    init(services: MacServices, defaults: UserDefaults? = nil) {
+        mac = services
+        self.defaults = defaults ?? services.services.preferencesDefaults
+    }
+
+    func start() {
+        guard preference == nil else { return }
+        preference = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
+                                                            object: defaults, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.apply() }
+        }
+        apply()
+    }
+
+    func stop() {
+        if let preference { NotificationCenter.default.removeObserver(preference) }
+        preference = nil
+        remove()
+    }
+
+    private func apply() {
+        guard preference != nil else { return }
+        let wanted = defaults.object(forKey: MacPreferenceKeys.menuBar) as? Bool ?? true
+        guard wanted != isInserted else { return }
+        if wanted { insert() } else { remove() }
+    }
+
+    private func insert() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.item = item
+        if let icon = NSApp.applicationIconImage?.copy() as? NSImage {
+            icon.size = NSSize(width: 18, height: 18)
+            item.button?.image = icon
+        } else {
+            item.button?.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: nil)
+        }
+        item.button?.imagePosition = .imageLeading
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+        generation += 1
+        observe(generation)
+    }
+
+    private func remove() {
+        generation += 1
+        popover?.close()
+        if let item { NSStatusBar.system.removeStatusItem(item) }
+        item = nil
+    }
+
+    private func observe(_ epoch: Int) {
+        guard epoch == generation, let button = item?.button else { return }
+        let title = withObservationTracking {
+            mac.intent.state.track?.title
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.observe(epoch) }
+        }
+        let text = title.map { String($0.prefix(32)) } ?? "Openfy"
+        guard button.title != text else { return }
+        button.title = text
+        button.setAccessibilityLabel(title.map { "Openfy, " + $0 } ?? "Openfy")
+    }
+
+    @objc func toggle() {
+        if let popover { popover.close(); return }
+        guard let button = item?.button else { return }
+        let popover = NSPopover()
+        self.popover = popover
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: MenuBarPlayer(mac: mac))
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    // The player only exists while it is on screen.
+    func popoverDidClose(_ notification: Notification) {
+        popover?.delegate = nil
+        popover?.contentViewController = nil
+        popover = nil
     }
 }
 
 struct MenuBarPlayer: View {
-    private let mac = MacServices.shared
+    let mac: MacServices
     var body: some View {
         ThemeHostView(themeStore: mac.services.themeStore) {
             DesktopPlayer(mac: mac, mode: .menu)
         }
         .defaultAppStorage(mac.services.preferencesDefaults)
         .windowPhase()
-    }
-}
-
-struct MenuBarPlayerLabel: View {
-    var body: some View {
-        let state = MacServices.shared.intent.state
-        Label {
-            if let title = state.track?.title { Text(verbatim: String(title.prefix(32))).lineLimit(1) }
-            else { Text("Openfy") }
-        } icon: {
-            // The status bar ignores SwiftUI frames, so the image itself carries the size.
-            if let icon = NSApp.applicationIconImage?.copy() as? NSImage {
-                Image(nsImage: Self.sized(icon))
-            } else {
-                Image(systemName: "play.circle.fill")
-            }
-        }
-        .labelStyle(.titleAndIcon)
-    }
-
-    private static func sized(_ icon: NSImage) -> NSImage {
-        icon.size = NSSize(width: 18, height: 18)
-        return icon
     }
 }
 
