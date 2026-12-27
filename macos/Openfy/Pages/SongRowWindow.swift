@@ -8,19 +8,28 @@ struct SongRowWindow<Row: View>: View {
     let rowHeight: CGFloat
     @ViewBuilder let content: (SongTableRowItem) -> Row
     @State private var window = 0..<SongRowRange.initial
+    /// Rows drawn so far. Building all of them in one turn blocks the page for a third of a second when it opens.
+    @State private var built = SongRowRange.step
 
     var body: some View {
         let count = rows.count
         let height = rowHeight
         let shown = SongRowRange.fitted(window, count: count)
         SongRowStack(rowHeight: height, total: count) {
-            ForEach(SongRowRange.slots(shown), id: \.id) { slot in
+            ForEach(SongRowRange.slots(shown).prefix(built), id: \.id) { slot in
                 content(rows[slot.row]).layoutValue(key: SongRowIndex.self, value: slot.row)
             }
         }
         .onGeometryChange(for: Range<Int>.self) { proxy in
             SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
         } action: { window = $0 }
+        .task {
+            while built < count, built < SongRowRange.staged {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                built += SongRowRange.step
+            }
+            built = .max
+        }
     }
 }
 
@@ -100,6 +109,9 @@ enum SongRowRange {
 
     static let block = 3
     static let initial = 24
+    /// A new list draws this many rows per frame until it reaches `staged`.
+    static let step = 8
+    static let staged = 32
 
     /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing. Its length
     /// depends only on the visible height, which lets `slots` reuse every view.
