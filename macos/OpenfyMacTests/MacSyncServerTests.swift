@@ -221,11 +221,26 @@ final class MacSyncServerTests: XCTestCase {
             h.events.changed(only: device.deviceId)
             for stream in streams {
                 var iterator = stream.lines.makeAsyncIterator()
+                let ping = try await iterator.next()
                 let event = try await iterator.next()
+                XCTAssertEqual(ping, ": ping")
                 let payload = try await iterator.next()
                 XCTAssertEqual(event, "event: syncAvailable")
                 XCTAssertEqual(payload, "data: {\"type\":\"syncAvailable\",\"revision\":2}")
             }
+        }
+    }
+
+    func testStreamedRequestRejectsWrongPin() async throws {
+        try await withMacLink { h in
+            let port = try await h.server.listen(identity: h.identity, preferred: 0)
+            let url = try XCTUnwrap(URL(string: "https://127.0.0.1:\(port)" + SyncProtocol.eventsPath))
+            let client = PinnedSession(expectedPin: SpkiPin.compute(spkiDer: Data([1])), requestTimeout: 5)
+            defer { client.invalidate() }
+            do {
+                _ = try await client.session.bytes(for: URLRequest(url: url))
+                XCTFail("A streamed request accepted another certificate")
+            } catch { XCTAssertTrue(client.delegate.didDetectPinMismatch) }
         }
     }
 
