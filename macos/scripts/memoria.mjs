@@ -92,9 +92,21 @@ if (warmHeap && endHeap) {
 // Memory
 const at = name => json(dir, `checkpoint-${name}`)?.memory
 const total = sample => sample.appBytes + sample.webKitBytes
-const warm = at('warm')
-const mid = at('mid')
-const end = at('end')
+// MallocStackLogging keeps its records inside the app: the footprint includes them and vmmap tells them apart.
+const units = { K: 1024, M: MB, G: 1024 * MB }
+// Dirty plus compressed pages: both count in the footprint.
+const toolBytes = name => {
+  const sizes = read(dir, `regiones-${name}.txt`)
+    ?.match(/^Performance tool data +\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])/m)
+  return sizes ? Number(sizes[1]) * units[sizes[2]] + Number(sizes[3]) * units[sizes[4]] : 0
+}
+const own = name => {
+  const sample = at(name)
+  return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name) }
+}
+const warm = own('warm')
+const mid = own('mid')
+const end = own('end')
 const samples = jsonLines(dir, 'memory.jsonl')
 if (warm && end) {
   lines.push('', '| Momento | App | WebKit | Total |', '|---|---|---|---|')

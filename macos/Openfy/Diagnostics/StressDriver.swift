@@ -446,8 +446,8 @@ final class StressDriver {
         countTransitions("tras cerrarlas")
     }
 
-    private func scrollThrough(_ window: NSWindow? = MacDiagnostics.mainWindow) async throws {
-        guard let content = window?.contentView,
+    private func scrollThrough(_ window: NSWindow? = nil) async throws {
+        guard let content = (window ?? MacDiagnostics.mainWindow)?.contentView,
               let scroll = Self.scrollViews(in: content)
                 .max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
               let document = scroll.documentView else { return }

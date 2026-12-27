@@ -38,7 +38,7 @@ Es un requisito bloqueante. Una función completa que pierde memoria no está te
 
 ### Repeticiones con `leaks`
 
-Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Se ejecuta en grupos paralelos.
+Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Mezcla calienta 20 y páginas 25: sus cachés tardan más en llenarse. Se ejecuta en grupos paralelos.
 
 | Grupo | Repite |
 |---|---|
@@ -56,6 +56,8 @@ Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Se ejecuta en grupos
 Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen también en un ejemplo mínimo.
 
 `leaks` no ve la memoria de WebKit. `MemorySampler` suma los procesos `com.apple.WebKit.WebContent` y `GPU` que pertenecen a la app. Mismo límite.
+
+La huella que se compara descuenta «Performance tool data» (`vmmap`): son los registros de `MallocStackLogging`, que viven dentro de la app y crecen a saltos de unos 190 MB.
 
 ### Bloqueos
 
