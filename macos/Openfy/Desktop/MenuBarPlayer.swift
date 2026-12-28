@@ -51,7 +51,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private func insert() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.item = item
-        if let icon = NSApp.applicationIconImage?.copy() as? NSImage {
+        if let icon = chosenIcon() {
             icon.size = NSSize(width: 18, height: 18)
             item.button?.image = icon
         } else {
@@ -62,6 +62,19 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         item.button?.action = #selector(toggle)
         generation += 1
         observe(generation)
+    }
+
+    /// The chosen logo. Not `NSApp.applicationIconImage`: it asks a system service for the icon, and the main thread
+    /// waits for as long as that takes, forever if the service is stuck.
+    private func chosenIcon() -> NSImage? {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let scheme: ColorScheme = dark ? .dark : .light
+        let theme = mac.services.themeStore
+        return AppearancePreferences.macLogoImage(
+            logo: defaults.string(forKey: "openfy.logo") ?? "auto",
+            customPath: defaults.string(forKey: AppearancePreferences.customLogoPathKey) ?? "",
+            colors: theme.palette(for: scheme), themeStore: theme, colorScheme: scheme
+        )
     }
 
     private func remove() {

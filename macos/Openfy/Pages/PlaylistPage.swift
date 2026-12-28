@@ -72,8 +72,10 @@ struct PlaylistPage: View {
         playlist?.keepDownloaded ?? false
     }
 
+    @State private var downloadable = DownloadableSongs<PlaylistEntry>()
+
     private var downloadableSongs: [SongRecord] {
-        CollectionRules.downloadableSongs(songs, downloads: library.downloads)
+        downloadable(entries, downloads: library.downloads) { $0.song }
     }
 
     private var downloadState: CollectionDownloadState {

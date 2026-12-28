@@ -206,7 +206,9 @@ struct OpenfyClayTokens: Equatable, Sendable {
 }
 
 /// Resolved semantic colour tokens for Openfy on iOS, mirroring Android's `OpenfyColors` + `OpenfyStyleTokens`.
-struct OpenfyColors: Equatable, Sendable {
+/// Immutable and shared: every view reads it from the environment, and copying some forty colours each time showed up
+/// while themes and pages changed.
+final class OpenfyColors: Equatable, Sendable {
     // Core tokens (1:1 with Android OpenfyColors)
     let bg: Color
     let surface: Color
@@ -251,13 +253,82 @@ struct OpenfyColors: Equatable, Sendable {
     /// Original hex/RGBA strings for every core and derived token, exposed for unit tests.
     let rawHex: [String: String]
 
-    /// Copies of one palette share it. SwiftUI compares the environment's palette in every view it updates, and
-    /// comparing each colour and the whole dictionary there showed up while themes and pages changed.
-    private final class Identity: Sendable {}
-    private let identity = Identity()
+    init(
+        bg: Color,
+        surface: Color,
+        raised: Color,
+        line: Color,
+        text: Color,
+        textMuted: Color,
+        accent: Color,
+        accentText: Color,
+        onAccent: Color,
+        focus: Color,
+        overlay: Color,
+        scrim: Color,
+        glass: Color,
+        glassSolid: Color,
+        glassBorder: Color,
+        cardBorder: Color,
+        glassShadow: Color,
+        tile: Color,
+        accentSoft: Color,
+        accentHover: Color,
+        accentPressed: Color,
+        artworkFallback: Color,
+        frameEdge: Color,
+        favoritesTint: Color,
+        atmosphereGlow: Color,
+        danger: Color,
+        statusOffline: Color,
+        style: ThemeStyle,
+        isDark: Bool,
+        isLiquid: Bool,
+        adjusted: Bool,
+        seed: String,
+        radii: ThemeRadii,
+        clay: OpenfyClayTokens?,
+        rawHex: [String: String]
+    ) {
+        self.bg = bg
+        self.surface = surface
+        self.raised = raised
+        self.line = line
+        self.text = text
+        self.textMuted = textMuted
+        self.accent = accent
+        self.accentText = accentText
+        self.onAccent = onAccent
+        self.focus = focus
+        self.overlay = overlay
+        self.scrim = scrim
+        self.glass = glass
+        self.glassSolid = glassSolid
+        self.glassBorder = glassBorder
+        self.cardBorder = cardBorder
+        self.glassShadow = glassShadow
+        self.tile = tile
+        self.accentSoft = accentSoft
+        self.accentHover = accentHover
+        self.accentPressed = accentPressed
+        self.artworkFallback = artworkFallback
+        self.frameEdge = frameEdge
+        self.favoritesTint = favoritesTint
+        self.atmosphereGlow = atmosphereGlow
+        self.danger = danger
+        self.statusOffline = statusOffline
+        self.style = style
+        self.isDark = isDark
+        self.isLiquid = isLiquid
+        self.adjusted = adjusted
+        self.seed = seed
+        self.radii = radii
+        self.clay = clay
+        self.rawHex = rawHex
+    }
 
     static func == (lhs: OpenfyColors, rhs: OpenfyColors) -> Bool {
-        if lhs.identity === rhs.identity { return true }
+        if lhs === rhs { return true }
         return lhs.style == rhs.style
             && lhs.isDark == rhs.isDark
             && lhs.seed == rhs.seed
