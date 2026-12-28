@@ -76,10 +76,17 @@ class TourCase: XCTestCase {
         return true
     }
 
-    @discardableResult
-    func doubleClickText(_ text: String) -> Bool {
-        let target = app.staticTexts[text].firstMatch
-        guard target.waitForExistence(timeout: 8), target.isHittable else { return false }
+    /// The title of a song in a table. A row is one element whose label starts with its number («1. Marea serena 1, …»).
+    /// Its center can fall on the artist or album button. Without a title it is the first row.
+    func song(_ title: String = "") -> XCUICoordinate? {
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label MATCHES %@", "[0-9]+\\. \(title).*, .*")).firstMatch
+        guard row.waitForExistence(timeout: 8), row.isHittable else { return nil }
+        return row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+    }
+
+    func playSong(_ title: String) -> Bool {
+        guard let target = song(title) else { return false }
         target.doubleClick()
         return true
     }
@@ -92,11 +99,11 @@ class TourCase: XCTestCase {
         return true
     }
 
-    func key(_ key: String, _ modifiers: XCUIElement.KeyModifierFlags = []) {
+    @nonobjc func key(_ key: String, _ modifiers: XCUIElement.KeyModifierFlags = []) {
         app.typeKey(key, modifierFlags: modifiers)
     }
 
-    func key(_ key: XCUIKeyboardKey, _ modifiers: XCUIElement.KeyModifierFlags = []) {
+    @nonobjc func key(_ key: XCUIKeyboardKey, _ modifiers: XCUIElement.KeyModifierFlags = []) {
         app.typeKey(key, modifierFlags: modifiers)
     }
 

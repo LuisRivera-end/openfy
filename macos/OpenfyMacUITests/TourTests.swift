@@ -32,7 +32,7 @@ final class TourTests: TourCase {
             return true
         }
         step("Reproducir desde la biblioteca", expect: "Suena la primera canción", rows: "F040") {
-            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
                 && exists("openfy.mac.player.floating")
         }
         finish()
@@ -49,11 +49,9 @@ final class TourTests: TourCase {
             return true
         }
         step("Seleccionar varias", expect: "Selección múltiple visible", rows: "F022") {
-            let first = app.staticTexts["Marea serena 1"].firstMatch
-            guard first.waitForExistence(timeout: 8) else { return false }
+            guard let first = song("Marea serena 1") else { return false }
             first.click()
-            let third = app.staticTexts["Sierra en vivo 3"].firstMatch
-            guard third.waitForExistence(timeout: 3) else { return false }
+            guard let third = song("Sierra en vivo 3") else { return false }
             XCUIElement.perform(withKeyModifiers: .shift) { third.click() }
             return true
         }
@@ -78,8 +76,7 @@ final class TourTests: TourCase {
             click("openfy.mac.sidebar.playlist.screenshot-manejar")
         }
         step("Menú contextual", expect: "Menú de la canción", rows: "F027") {
-            let row = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Marea'")).firstMatch
-            guard row.waitForExistence(timeout: 8), row.isHittable else { return false }
+            guard let row = song() else { return false }
             row.rightClick()
             rest(1)
             key(.escape)
@@ -96,7 +93,7 @@ final class TourTests: TourCase {
     func testV05() {
         launch("V05", library: 50)
         step("Reproducir", expect: "Miniatura flotante sonando", rows: "F040") {
-            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
                 && exists("openfy.mac.player.floating")
         }
         step("Ampliar", expect: "Reproductor ampliado", rows: "F050") {
@@ -133,7 +130,7 @@ final class TourTests: TourCase {
         launch("V06", library: 50, extra: ["-openfyTrackSeconds", "20",
                                            "-openfy.mix.transitionMode.v1", "crossfade"])
         step("Reproducir con crossfade", expect: "Miniatura sonando", rows: "F064") {
-            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
                 && menu("Reproductor ampliado")
         }
         for (name, layout) in [("en pareja", "pair"), ("en diagonal", "diagonal"), ("apilado", "stacked")] {
@@ -155,7 +152,7 @@ final class TourTests: TourCase {
     func testV08() {
         launch("V08", library: 50)
         step("Reproducir", expect: "Miniatura sonando", rows: "F040") {
-            click("openfy.mac.sidebar.library") && doubleClickText("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
         }
         step("Abrir Big Picture", expect: "Vista clásica a pantalla completa", rows: "F070") {
             key("b")
@@ -178,7 +175,7 @@ final class TourTests: TourCase {
     func testV09() {
         launch("V09", library: 50)
         step("Reproducir y abrir Big Picture", expect: "Pantalla completa", rows: "F073") {
-            guard click("openfy.mac.sidebar.library"), doubleClickText("Marea serena 1") else { return false }
+            guard click("openfy.mac.sidebar.library"), playSong("Marea serena 1") else { return false }
             key("b")
             return exists("openfy.bigPicture.window")
         }
@@ -288,7 +285,7 @@ final class TourTests: TourCase {
         }
         step("Minirreproductor", expect: "Aparece y se cierra", rows: "F100") {
             key("w", .command)
-            guard click("openfy.mac.sidebar.library"), doubleClickText("Marea serena 1") else { return false }
+            guard click("openfy.mac.sidebar.library"), playSong("Marea serena 1") else { return false }
             key("m", [.command, .option])
             rest(3)
             key("m", [.command, .option])
