@@ -12,9 +12,12 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 project="$scripts/../Openfy.xcodeproj"
 status=0
 
-rm -rf "$out/raw.mov" "$out/adjuntos"
 # Xcode records the test itself. Any other recorder also captures the «Automation Running» notice that macOS puts
 # over the dimmed screen, and screencapture does not save its file when it is stopped.
+# Sometimes Xcode loses its recording («Failed to finalize attachment») although the test passes: that walkthrough
+# is recorded again from the start. A test that fails is never repeated.
+for attempt in 1 2 3; do
+rm -rf "${out:?}"/*
 TEST_RUNNER_OPENFY_DIAGNOSTICS_OUT="$out" TEST_RUNNER_OPENFY_TOUR_THEME="$theme" \
   xcodebuild test-without-building -project "$project" -scheme OpenfyMacUITests -destination platform=macOS \
   -derivedDataPath "$derived" -resultBundlePath "$out/recorrido.xcresult" \
@@ -29,6 +32,9 @@ if [ -n "$start" ]; then
   [ -n "$recording" ] && mv "$recording" "$out/raw.mov"
   rm -rf "$out/adjuntos"
 fi
+[ -f "$out/raw.mov" ] || [ "$status" = 1 ] && break
+echo "Sin grabación en el intento $attempt."
+done
 node "$scripts/video.mjs" "$out" "$video" || status=1
 [ "$status" = 0 ] && rm -rf "$out/recorrido.xcresult"
 exit "$status"

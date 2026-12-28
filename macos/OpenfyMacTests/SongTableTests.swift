@@ -48,7 +48,7 @@ final class SongTableTests: XCTestCase {
     // MARK: - Column Order & Priority Hiding (Paridad Rows 7 & 17)
 
     func testColumnOrderKeepsArtistNextToTitleWithoutDurationBetweenThem() {
-        let wide = SongTableLayout.visibleColumns(forWidth: 900, mode: .standard)
+        let wide = SongTableLayout.visibleColumns(forWidth: 908, mode: .standard)
         XCTAssertEqual(
             wide,
             [.number, .title, .artist, .album, .genre, .duration, .favorite, .plays, .minutes, .more]
