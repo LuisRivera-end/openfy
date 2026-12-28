@@ -21,7 +21,9 @@ final class TourTests: TourCase {
 
     func testV02() {
         launch("V02", library: 50)
-        step("Inicio", expect: "Secciones de inicio", rows: "F010") { click("openfy.mac.sidebar.home") }
+        step("Inicio", expect: "Secciones de inicio", rows: "F010") {
+            !element("openfy.mac.toolbar.search.dropdown").exists && click("openfy.mac.sidebar.home")
+        }
         step("Buscar escribiendo", expect: "Sugerencias y recientes", rows: "F015") {
             guard click("openfy.mac.toolbar.search") else { return false }
             element("openfy.mac.toolbar.search").typeText("marea")
@@ -32,7 +34,7 @@ final class TourTests: TourCase {
             return true
         }
         step("Reproducir desde la biblioteca", expect: "Suena la primera canción", rows: "F040") {
-            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong(1)
                 && exists("openfy.mac.player.floating")
         }
         finish()
@@ -49,9 +51,9 @@ final class TourTests: TourCase {
             return true
         }
         step("Seleccionar varias", expect: "Selección múltiple visible", rows: "F022") {
-            guard let first = song("Marea serena 1") else { return false }
+            guard let first = song(1) else { return false }
             first.click()
-            guard let third = song("Sierra en vivo 3") else { return false }
+            guard let third = song(3) else { return false }
             XCUIElement.perform(withKeyModifiers: .shift) { third.click() }
             return true
         }
@@ -93,7 +95,7 @@ final class TourTests: TourCase {
     func testV05() {
         launch("V05", library: 50)
         step("Reproducir", expect: "Miniatura flotante sonando", rows: "F040") {
-            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong(1)
                 && exists("openfy.mac.player.floating")
         }
         step("Ampliar", expect: "Reproductor ampliado", rows: "F050") {
@@ -130,7 +132,7 @@ final class TourTests: TourCase {
         launch("V06", library: 50, extra: ["-openfyTrackSeconds", "20",
                                            "-openfy.mix.transitionMode.v1", "crossfade"])
         step("Reproducir con crossfade", expect: "Miniatura sonando", rows: "F064") {
-            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong(1)
                 && menu("Reproductor ampliado")
         }
         for (name, layout) in [("en pareja", "pair"), ("en diagonal", "diagonal"), ("apilado", "stacked")] {
@@ -152,7 +154,7 @@ final class TourTests: TourCase {
     func testV08() {
         launch("V08", library: 50)
         step("Reproducir", expect: "Miniatura sonando", rows: "F040") {
-            click("openfy.mac.sidebar.library") && playSong("Marea serena 1")
+            click("openfy.mac.sidebar.library") && playSong(1)
         }
         step("Abrir Big Picture", expect: "Vista clásica a pantalla completa", rows: "F070") {
             key("b")
@@ -179,7 +181,7 @@ final class TourTests: TourCase {
     func testV09() {
         launch("V09", library: 50)
         step("Reproducir y abrir Big Picture", expect: "Pantalla completa", rows: "F073") {
-            guard click("openfy.mac.sidebar.library"), playSong("Marea serena 1") else { return false }
+            guard click("openfy.mac.sidebar.library"), playSong(1) else { return false }
             key("b")
             return exists("openfy.bigPicture.window")
         }
@@ -289,7 +291,7 @@ final class TourTests: TourCase {
         }
         step("Minirreproductor", expect: "Aparece y se cierra", rows: "F100") {
             key("w", .command)
-            guard click("openfy.mac.sidebar.library"), playSong("Marea serena 1") else { return false }
+            guard click("openfy.mac.sidebar.library"), playSong(1) else { return false }
             key("m", [.command, .option])
             rest(3)
             key("m", [.command, .option])

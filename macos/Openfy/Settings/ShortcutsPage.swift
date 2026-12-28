@@ -62,6 +62,7 @@ struct ShortcutsPage: View {
             .padding(Theme.Spacing.lg)
         }
         .background(OpenfyScreenBackground())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.shortcutsList)
     }
 

@@ -1841,6 +1841,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: accessibilityLabel(isCurrent: isCurrent, isDownloaded: isDownloaded)))
+        .accessibilityIdentifier(row.songId)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text("Reproducir")) { onDoubleClick() }
         .accessibilityAction(named: isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas")) {

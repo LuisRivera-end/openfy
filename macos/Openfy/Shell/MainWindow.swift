@@ -192,6 +192,7 @@ struct MainWindow<SideContent: View>: View {
             } message: {
                 Text(dropErrorMessage ?? "")
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier(MacShellIdentifiers.window)
             // Last, so the backgrounds, sheets and import modifiers above receive them too.
             .environmentObject(services.playback)

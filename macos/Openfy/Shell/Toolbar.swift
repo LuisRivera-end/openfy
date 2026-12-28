@@ -9,6 +9,16 @@ final class ShellSearchDropdownState {
     var isOpen = false
     var highlightedIndex: Int?
 
+    /// AppKit focuses the first text field of a new window by itself. The search is only for whoever asks for it:
+    /// a click, the keyboard or a command.
+    static func acceptsFocus(requested: Bool, event: NSEvent.EventType?) -> Bool {
+        if requested { return true }
+        switch event {
+        case .leftMouseDown, .leftMouseUp, .keyDown, .keyUp: return true
+        default: return false
+        }
+    }
+
     enum Entry: Hashable {
         case suggestion(String)
         case recent(String)
@@ -70,6 +80,7 @@ struct Toolbar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @FocusState private var isSearchFocused: Bool
+    @State private var searchRequested = false
 
     private var horizontalPadding: CGFloat {
         isNarrow ? ShellMetrics.toolbarPaddingCompact : ShellMetrics.toolbarPaddingWide
@@ -104,8 +115,10 @@ struct Toolbar: View {
                 OpenfyDivider().opacity(washOpacity)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(MacShellIdentifiers.toolbar)
         .onChange(of: navigation.searchFocus) { _, _ in
+            searchRequested = !isSearchFocused
             isSearchFocused = true
             let hasItems = !dropdown.entries(for: search).isEmpty
             dropdown.isOpen = hasItems
@@ -113,6 +126,12 @@ struct Toolbar: View {
         }
         .onChange(of: isSearchFocused) { _, focused in
             if focused {
+                let requested = searchRequested
+                searchRequested = false
+                guard ShellSearchDropdownState.acceptsFocus(requested: requested, event: NSApp.currentEvent?.type) else {
+                    isSearchFocused = false
+                    return
+                }
                 dropdown.isOpen = !dropdown.entries(for: search).isEmpty
             } else {
                 dropdown.close()

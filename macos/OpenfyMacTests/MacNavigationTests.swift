@@ -213,6 +213,14 @@ final class MacNavigationTests: XCTestCase {
         XCTAssertFalse(navigation.canGoForward)
     }
 
+    func testTheSearchIgnoresTheFocusThatNobodyAskedFor() {
+        XCTAssertFalse(ShellSearchDropdownState.acceptsFocus(requested: false, event: nil))
+        XCTAssertFalse(ShellSearchDropdownState.acceptsFocus(requested: false, event: .appKitDefined))
+        XCTAssertTrue(ShellSearchDropdownState.acceptsFocus(requested: true, event: nil))
+        XCTAssertTrue(ShellSearchDropdownState.acceptsFocus(requested: false, event: .leftMouseDown))
+        XCTAssertTrue(ShellSearchDropdownState.acceptsFocus(requested: false, event: .keyDown))
+    }
+
     func testSearchDropdownSelectionWrapsAndResetsOnClose() {
         let dropdown = ShellSearchDropdownState()
         XCTAssertFalse(dropdown.isOpen)

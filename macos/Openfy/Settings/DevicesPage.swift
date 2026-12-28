@@ -154,6 +154,7 @@ struct DevicesPage: View {
             .padding(Theme.Spacing.lg)
         }
         .background(OpenfyScreenBackground())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.devicesRoot)
         .onAppear {
             link.beginPairing()

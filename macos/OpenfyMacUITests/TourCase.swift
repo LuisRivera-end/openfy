@@ -76,17 +76,18 @@ class TourCase: XCTestCase {
         return true
     }
 
-    /// The title of a song in a table. A row is one element whose label starts with its number («1. Marea serena 1, …»).
-    /// Its center can fall on the artist or album button. Without a title it is the first row.
-    func song(_ title: String = "") -> XCUICoordinate? {
+    /// The title of a generated song in a table, by its number. The center of the row can fall on the artist or album
+    /// button. Without a number it is the first row.
+    func song(_ number: Int? = nil) -> XCUICoordinate? {
+        let identifier = number.map { String(format: "fixture-local-%05d", $0 - 1) } ?? "fixture-local-"
         let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label MATCHES %@", "[0-9]+\\. \(title).*, .*")).firstMatch
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", identifier)).firstMatch
         guard row.waitForExistence(timeout: 8), row.isHittable else { return nil }
         return row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
     }
 
-    func playSong(_ title: String) -> Bool {
-        guard let target = song(title) else { return false }
+    func playSong(_ number: Int) -> Bool {
+        guard let target = song(number) else { return false }
         target.doubleClick()
         return true
     }

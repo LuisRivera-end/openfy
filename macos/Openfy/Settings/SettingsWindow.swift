@@ -84,6 +84,7 @@ struct SettingsWindow: View {
         .onChange(of: services.themeStore.mode) { _, newMode in
             newMode.applyToActiveWindows()
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.window)
     }
 
@@ -116,6 +117,7 @@ struct SettingsWindow: View {
             sidebarVersionFooter
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.sidebar)
 
         return Group {
