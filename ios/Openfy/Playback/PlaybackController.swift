@@ -308,7 +308,7 @@ final class PlaybackController: ObservableObject {
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
     private var handoffHost: Double?
-    private var handoffResumes = 0
+    private var handoffResume: Task<Void, Never>?
     var mixScene: MixSceneSnapshot? { clock.mixScene }
     var isTransitionActive: Bool { clock.isTransitionActive }
 
@@ -684,6 +684,33 @@ final class PlaybackController: ObservableObject {
             Task { @MainActor in self?.apply(control, from: player) }
         }
 
+        // Why the system stopped a song that had just taken over: 1 asked by the app, 2 failed, 3 audio session,
+        // 4 background.
+        for deck in [deckA, deckB] {
+            NotificationCenter.default.publisher(for: AVPlayer.rateDidChangeNotification, object: deck)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak deck] notification in
+                    let reason = notification.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+                    let code = switch reason {
+                    case .some(.setRateCalled): 1
+                    case .some(.setRateFailed): 2
+                    case .some(.audioSessionInterrupted): 3
+                    case .some(.appBackgrounded): 4
+                    default: 0
+                    }
+                    MainActor.assumeIsolated {
+                        guard let self, let deck, deck === self.activeDeck, deck.rate == 0,
+                              let host = self.handoffHost, Self.hostSeconds - host < 10 else { return }
+                        let failure = (deck.error ?? deck.currentItem?.error) as NSError?
+                        DiagnosticsLog.info("Mixup", "handoff stopped code=\(code) "
+                            + "elapsedMs=\(Int((Self.hostSeconds - host) * 1000)) "
+                            + "ready=\(deck.currentItem?.isPlaybackLikelyToKeepUp ?? false) "
+                            + "status=\(abs(failure?.code ?? 0))")
+                    }
+                }
+                .store(in: &cancellables)
+        }
+
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserverA = deckA.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
@@ -747,6 +774,8 @@ final class PlaybackController: ObservableObject {
         guard !closed else { return }
         closed = true
         restoreTask?.cancel()
+        handoffResume?.cancel()
+        handoffResume = nil
         cancelHandoff()
         pause()
         clearTimer()
@@ -2294,7 +2323,8 @@ final class PlaybackController: ObservableObject {
         standbyDeck = outgoingDeck
         fadingOutDeck = outgoingDeck
         handoffHost = Self.hostSeconds
-        handoffResumes = 0
+        handoffResume?.cancel()
+        handoffResume = nil
 
         // Move observers: outgoing item ends -> completeTransition; incoming item ends -> finished.
         if let fadingOutEndObserver { NotificationCenter.default.removeObserver(fadingOutEndObserver) }
@@ -2572,32 +2602,51 @@ final class PlaybackController: ObservableObject {
     // MARK: - Observers
 
     static let handoffResumeSeconds = 2.0
-    static let handoffResumeAttempts = 2
+    /// Waits before each check, in milliseconds. The first one lets a pause of the system (headphones out, a call)
+    /// arrive before; the rest cover a player that stops again.
+    static let handoffResumeWaits = [120, 300, 800, 1600]
 
-    /// The incoming deck can stop right after it takes over, when the system misses its scheduled start. Nobody
-    /// paused, so the song has to go on. A deck that stopped at its end or without an item is left alone.
-    static func resumesHandoff(elapsed: Double?, attempts: Int, ready: Bool, remaining: Double) -> Bool {
+    /// The incoming deck can stop right after it takes over. Nobody paused, so the song has to go on. A deck that
+    /// stopped at its end or without an item is left alone.
+    static func resumesHandoff(elapsed: Double?, ready: Bool, remaining: Double) -> Bool {
         guard let elapsed, ready else { return false }
-        return elapsed >= 0 && elapsed < handoffResumeSeconds && attempts < handoffResumeAttempts
-            && !(remaining < 0.5)
+        return elapsed >= 0 && elapsed < handoffResumeSeconds && !(remaining < 0.5)
     }
 
     private func resumeHandoff(_ deck: AVPlayer) -> Bool {
-        let item = deck.currentItem
-        let remaining = (item?.duration.seconds ?? .nan) - deck.currentTime().seconds
-        guard Self.resumesHandoff(elapsed: handoffHost.map { Self.hostSeconds - $0 }, attempts: handoffResumes,
-                                  ready: item?.status == .readyToPlay, remaining: remaining) else { return false }
-        handoffResumes += 1
-        DiagnosticsLog.warn("Mixup", "Incoming deck stopped after the handoff, attempt=\(handoffResumes)")
-        status = .loading
-        // The wait lets a pause of the system (headphones out, a call) arrive first; it moves the status away.
-        Task { @MainActor [weak self, weak deck] in
-            try? await Task.sleep(for: .milliseconds(120))
-            guard let self, let deck, !self.closed, deck === self.activeDeck, deck.currentItem === item,
-                  self.status == .loading, deck.timeControlStatus == .paused else { return }
-            deck.play()
+        if handoffResume == nil {
+            let item = deck.currentItem
+            let remaining = (item?.duration.seconds ?? .nan) - deck.currentTime().seconds
+            guard Self.resumesHandoff(elapsed: handoffHost.map { Self.hostSeconds - $0 },
+                                      ready: item?.status == .readyToPlay, remaining: remaining) else { return false }
+            handoffResume = Task { @MainActor [weak self, weak deck, weak item] in
+                for (index, wait) in Self.handoffResumeWaits.enumerated() {
+                    do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                    guard let self, let deck, let item, self.keepsHandoff(deck, item) else { break }
+                    guard deck.timeControlStatus == .paused else { continue }
+                    DiagnosticsLog.warn("Mixup", "handoff resume attempt=\(index + 1)")
+                    if index > 0 {
+                        // Playing alone was not enough: the seek makes the player prepare its audio again.
+                        _ = await deck.seek(to: deck.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+                        guard !Task.isCancelled, self.keepsHandoff(deck, item) else { break }
+                    }
+                    deck.play()
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.handoffResume = nil
+                guard let deck, let item, self.keepsHandoff(deck, item), deck.timeControlStatus == .paused else { return }
+                DiagnosticsLog.warn("Mixup", "handoff resume status=0")
+                self.status = .paused
+                self.refreshNowPlaying()
+            }
         }
+        status = .loading
         return true
+    }
+
+    /// A pause of the user or the system moves the status away and ends the recovery.
+    private func keepsHandoff(_ deck: AVPlayer, _ item: AVPlayerItem) -> Bool {
+        !closed && deck === activeDeck && deck.currentItem === item && (status == .loading || status == .playing)
     }
 
     private func apply(_ control: AVPlayer.TimeControlStatus, from deck: AVPlayer) {

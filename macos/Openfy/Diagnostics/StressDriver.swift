@@ -272,6 +272,7 @@ final class StressDriver {
         // A complete transition.
         playback.seek(to: max(0, Double(ScreenshotFixtures.trackSeconds) - 7))
         try await pause(8_000)
+        expectPlaying()
         // A cancelled one.
         playback.seek(to: max(0, Double(ScreenshotFixtures.trackSeconds) - 5))
         try await pause(1_500)
@@ -533,6 +534,7 @@ final class StressDriver {
             MacDiagnostics.step = nil
             if round % 6 == 0 { try await control() }
             countAudioErrors()
+            expectPlaying()
             round += 1
         }
         try await checkpoint("end")
@@ -632,6 +634,14 @@ final class StressDriver {
     private func waitForMainWindow() async throws {
         for _ in 0..<200 where MacDiagnostics.mainWindow?.isVisible != true { try await pause(100) }
         if MacDiagnostics.mainWindow?.isVisible != true { notes.append("main window never appeared") }
+    }
+
+    /// Nothing paused: a song that stopped by itself after a mix is an error too.
+    private func expectPlaying() {
+        guard services.playback.status == .paused else { return }
+        audioErrors += 1
+        if !notes.contains("stopped after a mix") { notes.append("stopped after a mix") }
+        services.playback.play()
     }
 
     private func countAudioErrors() {

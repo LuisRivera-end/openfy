@@ -82,6 +82,11 @@ final class TourOverlay: NSObject {
             }
         case "end":
             report.endedAtMs = MainThreadWatchdog.epochMs
+            // Typed counters only, from a library of generated data.
+            if let output, let root = try? LibraryDatabase.filesRoot() {
+                try? FileManager.default.copyItem(at: root.appendingPathComponent("diagnostics/events.log"),
+                                                  to: output.appendingPathComponent("events.log"))
+            }
         case "scene": scene(command.value ?? "")
         case "layout":
             if let layout = command.value.flatMap(MixScene.Arrangement.init(rawValue:)) {

@@ -28,7 +28,7 @@ final class TourTests: TourCase {
             guard click("openfy.mac.toolbar.search") else { return false }
             element("openfy.mac.toolbar.search").typeText("marea")
             return exists("openfy.mac.toolbar.search.dropdown")
-                && app.descendants(matching: .any)["marea alta en vivo"].firstMatch.waitForExistence(timeout: 5)
+                && app.descendants(matching: .any)["Buscar marea alta en vivo"].firstMatch.waitForExistence(timeout: 5)
         }
         step("Confirmar la búsqueda", expect: "Resultados o aviso sin red", rows: "F016") {
             key(.return)

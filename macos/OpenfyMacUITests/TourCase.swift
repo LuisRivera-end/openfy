@@ -119,7 +119,13 @@ class TourCase: XCTestCase {
     }
 
     /// The transport shows «Pausar» only while the song sounds or loads.
-    func keepsPlaying() -> Bool { app.buttons["Pausar"].firstMatch.waitForExistence(timeout: 5) }
+    /// A song that stops right after a mix still shows it for an instant, so it is checked again later.
+    func keepsPlaying() -> Bool {
+        let pause = app.buttons["Pausar"].firstMatch
+        guard pause.waitForExistence(timeout: 5) else { return false }
+        rest(4)
+        return pause.exists
+    }
 
     /// Opens Settings and selects a page by its raw `SettingsPage` value.
     func settings(_ page: String) -> Bool {

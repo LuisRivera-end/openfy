@@ -567,8 +567,11 @@ struct ExpandedPlayer: View {
         }
     }
 
+    /// Height of everything around the cover. With less, the controls leave the smallest window.
+    private var coverReserve: CGFloat { link.target == nil ? 296 : 340 }
+
     private func splitStage(track: RemoteTrack, state: RemoteState, size: CGSize) -> some View {
-        let coverSide = max(200, min(360, min(size.width * 0.33, size.height - 260)))
+        let coverSide = max(180, min(360, min(size.width * 0.33, size.height - coverReserve)))
 
         return HStack(spacing: 36) {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -621,7 +624,7 @@ struct ExpandedPlayer: View {
     }
 
     private func coverOnlyStage(track: RemoteTrack, state: RemoteState, size: CGSize) -> some View {
-        let side = max(200, min(380, min(size.width * 0.44, size.height - 250)))
+        let side = max(180, min(380, min(size.width * 0.44, size.height - coverReserve)))
         return VStack(spacing: Theme.Spacing.md) {
             Spacer(minLength: 0)
 

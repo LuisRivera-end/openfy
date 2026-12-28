@@ -27,15 +27,14 @@ final class TempoHandoffTests: XCTestCase {
     }
 
     func testOnlyAnUnexpectedStopAfterTheHandoffIsResumed() {
-        func resumes(_ elapsed: Double?, _ attempts: Int = 0, ready: Bool = true, remaining: Double = 180) -> Bool {
-            PlaybackController.resumesHandoff(elapsed: elapsed, attempts: attempts, ready: ready, remaining: remaining)
+        func resumes(_ elapsed: Double?, ready: Bool = true, remaining: Double = 180) -> Bool {
+            PlaybackController.resumesHandoff(elapsed: elapsed, ready: ready, remaining: remaining)
         }
         XCTAssertTrue(resumes(0.1))
-        XCTAssertTrue(resumes(1.9, 1))
+        XCTAssertTrue(resumes(1.9))
         XCTAssertTrue(resumes(0.1, remaining: .nan), "The length may still be unknown")
         XCTAssertFalse(resumes(nil), "No handoff")
         XCTAssertFalse(resumes(2))
-        XCTAssertFalse(resumes(0.1, 2))
         XCTAssertFalse(resumes(0.1, ready: false))
         XCTAssertFalse(resumes(1, remaining: 0.2), "The song ended")
     }
