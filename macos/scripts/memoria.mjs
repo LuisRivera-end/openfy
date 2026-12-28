@@ -100,9 +100,21 @@ const toolBytes = name => {
     ?.match(/^Performance tool data +\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])/m)
   return sizes ? Number(sizes[1]) * units[sizes[2]] + Number(sizes[3]) * units[sizes[4]] : 0
 }
+// The frames of the animated background: the system keeps or drops the last one of a still layer as it likes. They are
+// not growth, but they have their own limit because a pile of them would be.
+const frames = name => [...(read(dir, `graficos-${name}.txt`) ?? '')
+  .matchAll(/^IOSurface .*\[ *\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])\].*'CAMetalLayer Display Drawable'/gm)]
+  .map(match => Number(match[1]) * units[match[2]] + Number(match[3]) * units[match[4]])
+const layers = name => Number((read(dir, `heap-${name}.txt`) ?? '').match(/^\s*(\d+)\s+\d+\s+[\d.]+\s+CAMetalLayer\s/m)?.[1] ?? 1)
+for (const name of ['warm', 'mid', 'end']) {
+  const count = frames(name).length
+  if (count) lines.push(`- Fotogramas del fondo animado (${name}): ${count}, ${mb(frames(name).reduce((sum, size) => sum + size, 0))}`)
+  // Metal gives each layer three at most.
+  if (count > 3 * layers(name)) failures.push(`${count} fotogramas del fondo animado sin soltar (${name}).`)
+}
 const own = name => {
   const sample = at(name)
-  return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name) }
+  return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name) - frames(name).reduce((sum, size) => sum + size, 0) }
 }
 const warm = own('warm')
 const mid = own('mid')

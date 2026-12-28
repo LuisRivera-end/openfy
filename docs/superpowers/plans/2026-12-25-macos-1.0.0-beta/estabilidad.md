@@ -51,7 +51,7 @@ Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Mezcla calienta 20 y
 | 7 | Conectar, traspasar, controlar y desconectar |
 | 8 | Descargar, cancelar, importar y eliminar |
 
-**Pasa si:** `leaks` no muestra objetos de Openfy; las referencias débiles a ventanas, modelos y reproductores son `nil`; la memoria final no supera en más del 5 % a la medida tras el calentamiento, y no sube en las últimas 25 vueltas.
+**Pasa si:** `leaks` no muestra objetos de Openfy; las referencias débiles a ventanas, modelos y reproductores son `nil`; la memoria final no supera en más del 5 % a la medida tras el calentamiento, y no sube en las últimas 25 vueltas. Se descuentan los registros de la herramienta de medida y los fotogramas del fondo animado, que el sistema conserva o suelta a su criterio; estos tienen su propio tope de 3 por capa.
 
 Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen también en un ejemplo mínimo.
 
