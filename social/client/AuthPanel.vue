@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, computed } from 'vue'
 import { ArrowRight, LockKeyhole, Globe, ArrowLeft, Mail, Server } from '@lucide/vue'
 import type { SocialController } from './controller'
 import { SocialError, type Credential } from './transport'
+import { useGoogleAccess } from './google'
 const props = defineProps<{ client: SocialController, setup?: boolean }>()
 const emit = defineEmits<{ done: [], back: [] }>()
 const c = props.client, s = c.state
@@ -17,10 +18,10 @@ const name = ref('')
 const visibility = ref<'private'|'public'>('private')
 const mode = ref<'advanced'|'automatic'>('automatic')
 const accepted = ref(false)
-const googlePending = ref(false)
+const { googlePending, googleCredential, cancelGoogle } = useGoogleAccess(c)
 const removal = ref(false)
-let cancelled = false, identity: Credential | undefined
-const creating = computed(() => action.value === 'register' || profile.value)
+let identity: Credential | undefined
+const creating = computed(() => profile.value || action.value === 'register' && s.config?.local === true)
 const title = computed(() => server.value ? 'Servicio de Openfy' : profile.value ? 'Crea tu perfil' :
   ({ login: 'Inicia sesión', register: 'Crea una cuenta', reset: 'Recupera tu cuenta', verify: 'Confirma tu correo' })[action.value])
 function configure() {
@@ -67,22 +68,13 @@ function submit() {
   })
 }
 function google() {
-  const popup = c.host.platform === 'Web' ? window.open('about:blank','_blank') : null
-  if (popup) popup.opener = null
-  cancelled = false
-  googlePending.value = true
-  void c.run(async () => {
-    try {
-      const credentials = await c.transport.google(url => { if (popup) popup.location.replace(url); else c.host.external(url) }, () => cancelled)
-      if (!cancelled) await finish(credentials)
-    } finally { googlePending.value = false; popup?.close() }
-  })
+  void c.run(async () => finish(await googleCredential()))
 }
-onBeforeUnmount(() => { cancelled = true; identity = undefined; password.value = '' })
+onBeforeUnmount(() => { identity = undefined; password.value = '' })
 </script>
 <template>
   <div class="of-form of-login">
-    <button class="of-link" @click="emit('back')"><ArrowLeft :size="17" /> Amigos</button>
+    <button class="of-link" :disabled="s.busy" @click="emit('back')"><ArrowLeft :size="17" /> Amigos</button>
     <h2>{{ title }}</h2>
     <form v-if="server" class="of-stack" @submit.prevent="configure">
       <p>Conecta la dirección que te dio el administrador de Openfy. El reproductor y tus archivos siguen disponibles sin cuenta.</p>
@@ -98,11 +90,12 @@ onBeforeUnmount(() => { cancelled = true; identity = undefined; password.value =
     <template v-else-if="s.config">
       <p v-if="s.config.local" class="of-note">Entorno local de pruebas. Usa datos ficticios.</p>
       <button v-if="s.config.google && !profile && action === 'login'" class="of-outline of-wide" :disabled="s.busy" @click="google">Continuar con Google</button>
-      <button v-if="googlePending" class="of-link" @click="cancelled = true">Cancelar acceso con Google</button>
+      <button v-if="googlePending" class="of-link" @click="cancelGoogle">Cancelar acceso con Google</button>
       <form class="of-stack" @submit.prevent="submit">
         <template v-if="!profile">
           <label>Correo electrónico<input v-model="email" placeholder="tu@correo.com" type="email" required autocomplete="email"></label>
-          <label v-if="action !== 'reset'">Contraseña<input v-model="password" minlength="8" maxlength="256" type="password" required :autocomplete="creating ? 'new-password' : 'current-password'"></label>
+          <label v-if="action !== 'reset'">Contraseña<input v-model="password" minlength="8" maxlength="256" type="password" required :autocomplete="action === 'register' ? 'new-password' : 'current-password'"></label>
+          <p v-if="action === 'register' && !s.config.local" class="of-hint">Te enviaremos un enlace de verificación. Después podrás crear tu perfil y elegir cómo proteger tu biblioteca.</p>
         </template>
         <template v-if="creating">
           <label>Nombre de usuario<input v-model="handle" required pattern="[a-zA-Z0-9_]{3,24}" placeholder="usuario" maxlength="24" autocomplete="username"></label>
@@ -117,16 +110,16 @@ onBeforeUnmount(() => { cancelled = true; identity = undefined; password.value =
           <details><summary>Normas de la comunidad</summary><p>Respeta a los demás. No publiques acoso, amenazas, suplantaciones, datos ajenos ni contenido ilegal o sexual explícito. Sube solo material que tengas derecho a usar. Puedes denunciar o bloquear desde cada perfil. El propietario de Openfy revisa las denuncias y puede retirar publicaciones o suspender cuentas.</p></details>
           <label class="of-toggle"><input v-model="accepted" type="checkbox" required> Acepto las normas de la comunidad</label>
         </template>
-        <button class="of-primary" :disabled="s.busy">{{ creating ? 'Crear perfil' : action === 'login' ? 'Entrar en Openfy' : 'Enviar correo' }}<ArrowRight :size="17"/></button>
+        <button class="of-primary" :disabled="s.busy">{{ creating ? 'Crear perfil' : action === 'login' ? 'Entrar en Openfy' : action === 'register' ? 'Enviar verificación' : 'Enviar correo' }}<ArrowRight :size="17"/></button>
       </form>
       <div v-if="!profile" class="of-stack">
-        <button class="of-link" @click="action = action === 'login' ? 'register' : 'login'">{{ action === 'login' ? 'Crear cuenta de Openfy' : 'Volver al inicio de sesión' }}</button>
+        <button class="of-link" :disabled="s.busy" @click="action = action === 'login' ? 'register' : 'login'">{{ action === 'login' ? 'Crear cuenta de Openfy' : 'Volver al inicio de sesión' }}</button>
         <div v-if="!s.config.local && action === 'login'" class="of-actions">
-          <button class="of-link" @click="action = 'reset'">Olvidé mi contraseña</button>
-          <button class="of-link" @click="action = 'verify'"><Mail :size="15"/> Reenviar verificación</button>
+          <button class="of-link" :disabled="s.busy" @click="action = 'reset'">Olvidé mi contraseña</button>
+          <button class="of-link" :disabled="s.busy" @click="action = 'verify'"><Mail :size="15"/> Reenviar verificación</button>
         </div>
       </div>
-      <button class="of-link of-hint" @click="server = true"><Server :size="15" />{{ s.origin }}</button>
+      <button class="of-link of-hint" :disabled="s.busy" @click="server = true"><Server :size="15" />{{ s.origin }}</button>
     </template>
   </div>
 </template>

@@ -1,6 +1,6 @@
 import { record } from '../shared/catalog'
 import { DAY } from '../shared/policy'
-import { landing } from './landing'
+import { googleResult, landing } from './landing'
 import { activity, changePrivate, status } from './activity'
 import { encounter } from './encounters'
 import { completeRemoval, deviceAction, devices, googlePoll, googleReturn, googleStart, link, openSession, readSession, reauthenticate, removeIdentity } from './identity'
@@ -119,9 +119,9 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (request.method === 'GET' && url.pathname === '/open' && !url.search) return landing()
     if (request.method === 'GET' && url.pathname === '/v1/google/return') {
-      await googleReturn(tx, settings, url.searchParams)
+      const complete = await googleReturn(tx, settings, url.searchParams)
       await tx.commit()
-      return new Response('Acceso confirmado. Ya puedes volver a Openfy.', { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' } })
+      return googleResult(complete)
     }
     if (request.method !== 'POST' || !url.pathname.startsWith('/v1/')) throw unavailable()
     const action = url.pathname.slice(4)

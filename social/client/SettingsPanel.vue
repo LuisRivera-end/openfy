@@ -11,6 +11,7 @@ import type { ConflictChoice } from '../shared/catalog'
 import AudiencePicker from './AudiencePicker.vue'
 import PermissionPreview from './PermissionPreview.vue'
 import { SocialError } from './transport'
+import { useGoogleAccess } from './google'
 import Portrait from './Portrait.vue'
 const props = defineProps<{ client: SocialController, start: 'edit'|'privacy'|'account'|'backup' }>()
 const emit = defineEmits<{ back: [], open: [id: string], signout: [], saved: [] }>()
@@ -69,12 +70,12 @@ const crop = reactive({ x: 50, y: 50, zoom: 1 })
 const preview = ref<Frames>()
 const signalsLabels = { online: 'En línea', now: 'Escuchando ahora', last: 'Última canción · 24 h' }
 const effects = { still: 'Sin efecto', aurora: 'Aurora', drift: 'Desplazamiento', pulse: 'Pulso', waves: 'Órbitas' }
-let cancelled = false
+const { googlePending, googleCredential, cancelGoogle } = useGoogleAccess(c)
 onMounted(() => {
   if (page.value === 'account') void refreshDevices()
   if (page.value === 'backup' && me.value.mode === 'advanced' && !existingCode.value) prepareCode()
 })
-onBeforeUnmount(() => { cancelled = true; password.value = ''; generated.value = ''; code.value = '' })
+onBeforeUnmount(() => { password.value = ''; generated.value = ''; code.value = '' })
 async function refreshDevices() {
   try { devices.value = await c.request<DeviceItem[]>('devices') } catch (e) { s.error = errorMessage(e) }
 }
@@ -150,12 +151,7 @@ function media(remove?: MediaKind) {
 }
 function prepareCode() { generated.value = recoveryCode(); saved.value = false }
 async function identity(google: boolean) {
-  if (google) {
-    const popup = c.host.platform === 'Web' ? window.open('about:blank','_blank') : null
-    if (popup) popup.opener = null
-    try { return await c.transport.google(url => { if (popup) popup.location.replace(url); else c.host.external(url) }, () => cancelled) }
-    finally { popup?.close() }
-  }
+  if (google) return googleCredential()
   return c.transport.email(s.config!, email.value, password.value, 'login')
 }
 function exportBeforeRemoval() {
@@ -189,7 +185,11 @@ function confirmAccess(google = false, link = false) {
       s.notice = result.pendingIdentities ? 'Perfil y biblioteca eliminados. Vuelve a entrar con cada acceso pendiente para completar su baja.' : 'Se ha eliminado tu cuenta de Openfy.'
       return
     }
-    await c.request(link ? 'link' : 'reauth', credentials)
+    try { await c.request(link ? 'link' : 'reauth', credentials) }
+    catch (e) {
+      if (link && e instanceof SocialError && e.code === 'reauth') requiresAuth.value = true
+      throw e
+    }
     requiresAuth.value = false
     s.notice = link ? 'Acceso vinculado.' : 'Identidad confirmada. Ya puedes aplicar el cambio.'
   })
@@ -246,6 +246,7 @@ function back() {
   <div v-if="me" class="of-form">
     <button class="of-link" @click="back"><ArrowLeft :size="17"/> Volver</button>
     <h2>{{ titles[page] }}</h2>
+    <button v-if="googlePending" class="of-link" @click="cancelGoogle">Cancelar acceso con Google</button>
     <div v-if="stale" class="of-note of-stack">
       <p>Hay una versión más reciente. Si actualizas, se descartarán los cambios sin guardar de esta pantalla.</p>
       <button class="of-outline" @click="c.run(reloadDraft)">Cargar la versión actual</button>
@@ -385,12 +386,12 @@ function back() {
     <template v-else-if="page === 'account'">
       <h3>Compartir actividad desde</h3>
       <div v-for="d in devices" :key="d.id" class="of-line">
-        <label class="of-toggle"><input type="checkbox" :checked="d.enabled" @change="manage(d.id, false)">{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</label>
-        <button v-if="d.id !== me.device" class="of-link" @click="manage(d.id, true)">Desvincular</button>
+        <label class="of-toggle"><input type="checkbox" :checked="d.enabled" :disabled="s.busy" @change="manage(d.id, false)">{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</label>
+        <button v-if="d.id !== me.device" class="of-link" :disabled="s.busy" @click="manage(d.id, true)">Desvincular</button>
       </div>
-      <button v-if="s.config?.google" class="of-line" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
-      <button class="of-line" @click="c.run(async () => { await c.logout(); emit('signout') })">Cerrar sesión <LogOut :size="18"/></button>
-      <button class="of-line of-danger" @click="page = 'delete'">Eliminar cuenta <Trash2 :size="18"/></button>
+      <button v-if="s.config?.google" class="of-line" :disabled="s.busy || requiresAuth" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
+      <button class="of-line" :disabled="s.busy" @click="c.run(async () => { await c.logout(); emit('signout') })">Cerrar sesión <LogOut :size="18"/></button>
+      <button class="of-line of-danger" :disabled="s.busy" @click="page = 'delete'">Eliminar cuenta <Trash2 :size="18"/></button>
     </template>
     <template v-else-if="page === 'delete'">
       <p class="of-note"><ShieldAlert :size="20"/> Se eliminarán el perfil, el respaldo, tus relaciones y tus publicaciones. Los archivos musicales originales y las copias ya autorizadas de otras personas no se borrarán.</p>

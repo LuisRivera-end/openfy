@@ -4,7 +4,7 @@ import { ApiError, requireThat, conflict, type Transaction } from './storage'
 import { checkName, clearActivity, digest, handleOf, mayReview, save, saveDevice, strictId, token, validSessionError,
   type Body, type Settings, type Context, type Device, type Account, type Identified } from './model'
 
-interface Grant { proof: string, expires: number, idToken?: string, used?: boolean }
+interface Grant { proof: string, expires: number, idToken?: string, used?: boolean, failure?: 'cancelled'|'provider'|'link' }
 async function firebase(settings: Settings, method: string, data: Body) {
   requireThat(settings.firebaseKey, 'configuration', 'El servicio de cuentas aún no está configurado.', 503)
   const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:' + method + '?key=' +
@@ -26,22 +26,39 @@ export async function googleStart(ctx: Context) {
 }
 export async function googleReturn(tx: Transaction, settings: Settings, params: URLSearchParams) {
   const state = params.get('state') || '', code = params.get('code')
-  requireThat(settings.googleId && settings.googleSecret && /^[\da-f]{64}$/.test(state) && code && code.length < 4096)
+  requireThat(settings.googleId && settings.googleSecret && /^[\da-f]{64}$/.test(state))
   const key = 'google:' + state
   const grant = await tx.get<Grant>(key)
   requireThat(grant && !grant.used && grant.expires > tx.now)
+  const fail = (failure: NonNullable<Grant['failure']>) => {
+    tx.put(key, { ...grant, used: true, failure }, { expires: grant.expires })
+    return false
+  }
+  const error = params.get('error')
+  if (error) return fail(error === 'access_denied' ? 'cancelled' : 'provider')
+  requireThat(code && code.length < 4096)
+  try {
+    const result = await exchangeGoogle(settings, settings.googleId, settings.googleSecret, code)
+    if (result.needConfirmation) return fail('link')
+    if (typeof result.idToken !== 'string') return fail('provider')
+    grant.idToken = result.idToken
+  } catch {
+    // Complete the handoff without returning a provider error or callback parameters to the browser.
+    return fail('provider')
+  }
+  grant.used = true
+  tx.put(key, grant, { expires: grant.expires })
+  return true
+}
+async function exchangeGoogle(settings: Settings, client: string, secret: string, code: string) {
   const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', redirect: 'manual',
-    body: new URLSearchParams({ client_id: settings.googleId, client_secret: settings.googleSecret, code,
+    body: new URLSearchParams({ client_id: client, client_secret: secret, code,
       redirect_uri: settings.origin + '/v1/google/return', grant_type: 'authorization_code' }) })
   requireThat(response.ok)
   const google = record(await response.json())
   requireThat(typeof google.id_token === 'string')
-  const result = await firebase(settings, 'signInWithIdp', { requestUri: settings.origin + '/v1/google/return',
+  return firebase(settings, 'signInWithIdp', { requestUri: settings.origin + '/v1/google/return',
     postBody: new URLSearchParams({ id_token: google.id_token, providerId: 'google.com' }).toString(), returnSecureToken: true })
-  requireThat(typeof result.idToken === 'string' && !result.needConfirmation, 'credentials', 'Vincula primero tu cuenta de Google.')
-  grant.idToken = result.idToken
-  grant.used = true
-  tx.put(key, grant, { expires: grant.expires })
 }
 export async function googlePoll(ctx: Context) {
   const { body, tx, now } = ctx
@@ -49,6 +66,10 @@ export async function googlePoll(ctx: Context) {
   const key = 'google:' + body.state
   const grant = await tx.get<Grant>(key)
   requireThat(grant && grant.expires > now && grant.proof === await digest(body.secret), 'signin', 'La ventana de acceso caducó.', 401)
+  if (body.cancel === true || grant.failure) {
+    tx.remove(key)
+    return { failure: grant.failure || 'cancelled' }
+  }
   if (!grant.idToken) return { waiting: true }
   tx.remove(key)
   return { idToken: grant.idToken }

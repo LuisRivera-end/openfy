@@ -192,8 +192,8 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
   <div ref="focused" class="of-social" :class="{ 'of-native': c.host.platform !== 'Web' }">
     <header class="of-head">
       <button v-if="c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
-      <button class="of-title" @click="go('friends')">Amigos</button>
-      <div class="of-actions">
+      <button class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
+      <div v-if="view !== 'auth' || !s.busy" class="of-actions">
         <button v-if="s.config" class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
         <button v-if="me || s.returning" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
         <button v-if="me || s.cachedLibrary" class="of-icon" :aria-pressed="view === 'collection'" aria-label="Tu música" title="Tu música" @click="go('collection')"><ListMusic :size="21"/></button>

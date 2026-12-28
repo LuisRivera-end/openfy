@@ -54,14 +54,28 @@ export class Transport {
     const launch = await this.send<{ state: string, url: string }>('google/start', { proof: await checksum(secret) })
     const url = new URL(launch.url)
     if (url.origin !== 'https://accounts.google.com' || url.pathname !== '/o/oauth2/v2/auth') throw new Error('Dirección de Google no válida.')
-    open(launch.url)
+    const proof = { secret, state: launch.state }
+    const cancel = () => {
+      void this.send('google/poll', { ...proof, cancel: true }).catch(() => {})
+      throw new Error('Se canceló el acceso con Google.')
+    }
+    if (cancelled()) return cancel()
+    try { open(launch.url) }
+    catch (e) {
+      void this.send('google/poll', { ...proof, cancel: true }).catch(() => {})
+      throw e
+    }
     for (let i = 0; i < 115 && !cancelled(); i++) {
       await new Promise(r => setTimeout(r, 2500))
       if (cancelled()) break
-      const response = await this.send<{ idToken?: string }>('google/poll', { secret, state: launch.state })
+      const response = await this.send<{ idToken?: string, failure?: string }>('google/poll', proof)
+      if (cancelled()) return cancel()
+      if (response.failure === 'cancelled') throw new Error('Se canceló el acceso con Google.')
+      if (response.failure === 'link') throw new Error('Entra con tu correo y vincula Google desde Cuenta.')
+      if (response.failure) throw new Error('Google no pudo confirmar tu acceso. Vuelve a intentarlo.')
       if (response.idToken) return { idToken: response.idToken }
     }
-    throw new Error('Inicio de sesión cancelado o caducado.')
+    return cancel()
   }
   async email(config: Configuration, email: string, password: string, action: 'login'|'register'|'reset'|'verify'): Promise<Credential> {
     if (config.local) {
