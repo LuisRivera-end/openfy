@@ -47,7 +47,7 @@ for (const [kind, count] of Object.entries(done?.aliveWindows ?? {})) {
 // leaks
 const expectsLeaks = process.env.LEAKS !== '0'
 if (expectsLeaks && done && read(dir, 'leaks-end.txt') === null) failures.push('Falta el informe final de leaks.')
-for (const name of ['mid', 'end']) {
+for (const name of ['mid', 'end', 'extra']) {
   const report = read(dir, `leaks-${name}.txt`)
   if (report === null) continue
   const total = report.match(/Process \d+: (\d+) leaks? for (\d+) total leaked bytes/)
@@ -78,7 +78,7 @@ function instances(name) {
 // One tiny marker for each song shown: the library is its limit.
 const perSong = new Set(['SongMarker'])
 const warmHeap = instances('warm')
-const endHeap = instances('end')
+const endHeap = instances('extra') ?? instances('end')
 const grown = []
 if (warmHeap && endHeap) {
   for (const [type, count] of endHeap) {
@@ -106,7 +106,7 @@ const frames = name => [...(read(dir, `graficos-${name}.txt`) ?? '')
   .matchAll(/^IOSurface .*\[ *\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])\].*'CAMetalLayer Display Drawable'/gm)]
   .map(match => Number(match[1]) * units[match[2]] + Number(match[3]) * units[match[4]])
 const layers = name => Number((read(dir, `heap-${name}.txt`) ?? '').match(/^\s*(\d+)\s+\d+\s+[\d.]+\s+CAMetalLayer\s/m)?.[1] ?? 1)
-for (const name of ['warm', 'mid', 'end']) {
+for (const name of ['warm', 'mid', 'end', 'extra']) {
   const count = frames(name).length
   if (count) lines.push(`- Fotogramas del fondo animado (${name}): ${count}, ${mb(frames(name).reduce((sum, size) => sum + size, 0))}`)
   // Metal gives each layer three at most.
@@ -119,11 +119,12 @@ const own = name => {
 const warm = own('warm')
 const mid = own('mid')
 const end = own('end')
+const extra = own('extra')
 const samples = jsonLines(dir, 'memory.jsonl')
 // WebKit sometimes keeps one idle process after its page closes. Whether it was there when the reference was taken is
 // chance, so a reference without it gets what that process took when it first settled: only its later growth counts.
 const IDLE_PROCESS = 16 * MB
-for (const [before, after] of [[mid, end], [warm, end]]) {
+for (const [before, after] of [[mid, end], [end, extra], [warm, end], [warm, extra]]) {
   if (!before || !after || before.webKitProcesses !== 0 || after.webKitProcesses !== 1) continue
   const alone = samples.filter(item => item.at > before.at && item.at <= after.at)
   const since = alone.findLastIndex(item => item.webKitProcesses === 0) + 1
@@ -135,7 +136,7 @@ for (const [before, after] of [[mid, end], [warm, end]]) {
 }
 if (warm && end) {
   lines.push('', '| Momento | App | WebKit | Total |', '|---|---|---|---|')
-  for (const [label, sample] of [['Calentamiento', warm], ['Mitad', mid], ['Final', end]]) {
+  for (const [label, sample] of [['Calentamiento', warm], ['Mitad', mid], ['Final', end], ['Tramo adicional', extra]]) {
     if (sample) lines.push(`| ${label} | ${mb(sample.appBytes)} | ${mb(sample.webKitBytes)} (${sample.webKitProcesses}) | ${mb(total(sample))} |`)
   }
   if (group === 'larga') {
@@ -153,8 +154,15 @@ if (warm && end) {
     }
   } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto' && group !== 'control') {
     if (total(end) > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
-    // 1 % of noise allowed.
-    if (mid && group !== 'acelerada' && total(end) > total(mid) * 1.01) failures.push(`La memoria sigue subiendo en la segunda mitad (${mb(total(mid))} → ${mb(total(end))}).`)
+    if (extra && total(extra) > total(warm) * 1.05) failures.push(`La memoria del tramo adicional supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(extra))}).`)
+    // 1 % of noise allowed. A pool of the system that grows once is not a trend: the memory of a trend also rises in
+    // the additional stretch, which runs as many repetitions as the second half.
+    if (mid && group !== 'acelerada' && total(end) > total(mid) * 1.01) {
+      const change = `${mb(total(mid))} → ${mb(total(end))}`
+      if (!extra) failures.push(`La memoria sigue subiendo en la segunda mitad (${change}).`)
+      else if (total(extra) > total(end) * 1.01 || total(extra) > total(mid) * 1.02) failures.push(`La memoria sigue subiendo en la segunda mitad y en el tramo adicional (${change} → ${mb(total(extra))}).`)
+      else lines.push(`- ⚠️ La memoria subió una vez en la segunda mitad (${change}) y no siguió en el tramo adicional (${mb(total(extra))}).`)
+    } else if (extra && total(extra) > total(end) * 1.01 && total(extra) > total(mid ?? end) * 1.02) failures.push(`La memoria sube en el tramo adicional (${mb(total(end))} → ${mb(total(extra))}).`)
   }
 } else if (done && group !== 'corto') {
   failures.push('Faltan las medidas de memoria.')
@@ -186,5 +194,5 @@ for (let index = 0; index < samples.length; index += 10) curve.push(Math.max(...
 if (curve.length) lines.push('', `Pico observado: ${mb(Math.max(...curve))} en ${samples.length} muestras.`)
 
 publish(dir, 'memoria.json', `Memoria · ${group}`, lines, failures, {
-  group, warm, mid, end, grown, curveBytes: curve, aliveWindows: done?.aliveWindows ?? {}
+  group, warm, mid, end, extra, grown, curveBytes: curve, aliveWindows: done?.aliveWindows ?? {}
 })

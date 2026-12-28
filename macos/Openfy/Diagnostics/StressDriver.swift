@@ -86,6 +86,11 @@ final class StressDriver {
             if provoke == "cierre" { fatalError("Openfy provoked crash") }
             for index in (iterations / 2)..<iterations { try await iterate(index) }
             try await checkpoint("end")
+            // One more stretch tells a buffer that grew once from memory that keeps growing.
+            if !["bloqueos", "corto", "control"].contains(group) {
+                for index in 0..<(iterations / 2) { try await iterate(index) }
+                try await checkpoint("extra")
+            }
         }
         try await finish()
     }
@@ -265,6 +270,8 @@ final class StressDriver {
     private func mix() async throws {
         let playback = services.playback
         services.mixSettings.setTransitionMode(.crossfade)
+        // Each round moves two songs ahead: without repeating, the queue ends and there is nothing left to mix.
+        playback.setRepeatMode(.all)
         playback.play()
         try await pause(800)
         playback.next()
