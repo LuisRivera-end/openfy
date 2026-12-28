@@ -54,6 +54,10 @@ final class MacNavigation {
     var panel: PlayerPanel?
     /// The expanded player closes its own panel before closing itself.
     @ObservationIgnored var escapeExpanded: (() -> Void)?
+    /// Created once: it goes in the environment, where a new closure on every update makes each view check it again.
+    @ObservationIgnored private(set) lazy var openDetail: (DetailModel.Target) -> Void = { [weak self] target in
+        MainActor.assumeIsolated { self?.open(.detail(target)) }
+    }
     /// The search field takes focus whenever it changes.
     private(set) var searchFocus = 0
     private(set) var stacks: [SidebarItem: [MacRoute]] = [:]

@@ -22,6 +22,39 @@ struct FillingLayout: Layout {
     }
 }
 
+/// The actions the window puts in the environment, created once. A closure written in `body` is a new value on every
+/// update, and a changed environment makes every view of the window check what it read from it.
+@MainActor
+final class ShellActions {
+    private var navigation: MacNavigation?
+    private var importer: Binding<Bool>?
+    private var surfaces: Binding<[SidebarItem: MacDetailSurface]>?
+
+    func connect(navigation: MacNavigation, importer: Binding<Bool>, surfaces: Binding<[SidebarItem: MacDetailSurface]>) {
+        self.navigation = navigation
+        self.importer = importer
+        self.surfaces = surfaces
+    }
+
+    private(set) lazy var openImporter: () -> Void = { [weak self] in
+        MainActor.assumeIsolated { self?.importer?.wrappedValue = true }
+    }
+
+    private(set) lazy var reportSurface: (UUID, MacDetailSurface?) -> Void = { [weak self] id, surface in
+        MainActor.assumeIsolated { self?.report(id, surface) }
+    }
+
+    private func report(_ id: UUID, _ surface: MacDetailSurface?) {
+        guard let navigation, let surfaces else { return }
+        if let surface {
+            surfaces.wrappedValue[navigation.section] = surface
+        } else if surfaces.wrappedValue.contains(where: { $0.value.id == id }) {
+            // The section may already have changed when the page goes away.
+            surfaces.wrappedValue = surfaces.wrappedValue.filter { $0.value.id != id }
+        }
+    }
+}
+
 /// Root window shell of Openfy for macOS: sidebar, integrated toolbar with global search,
 /// per-section navigation content (`PageContent`), right-side panel slot (`SidePanel`),
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
@@ -40,6 +73,7 @@ struct MainWindow<SideContent: View>: View {
     @State private var isNarrow = false
     @State private var searchDropdown = ShellSearchDropdownState()
     @State private var detailSurfaces: [SidebarItem: MacDetailSurface] = [:]
+    @State private var actions = ShellActions()
     @State private var isImporterPresented = false
     @State private var isImporting = false
     @State private var isFileDropTargeted = false
@@ -88,20 +122,13 @@ struct MainWindow<SideContent: View>: View {
 
     var body: some View {
         let services = mac.services
+        let _ = actions.connect(navigation: mac.navigation, importer: $isImporterPresented, surfaces: $detailSurfaces)
         shellRoot
             .environment(\.openfyColors, activeColors)
             .environment(\.openfyWindowWidth, isNarrow ? ShellMetrics.windowMinWidth : ShellMetrics.windowDefaultWidth)
             .environment(\.openfyShellBottomInset, bottomClearance)
-            .environment(\.macOpenImportFiles, { isImporterPresented = true })
-            .environment(\.reportMacDetailSurface, { id, surface in
-                let section = mac.navigation.section
-                if let surface {
-                    detailSurfaces[section] = surface
-                } else {
-                    // The section may already have changed when the page goes away.
-                    detailSurfaces = detailSurfaces.filter { $0.value.id != id }
-                }
-            })
+            .environment(\.macOpenImportFiles, actions.openImporter)
+            .environment(\.reportMacDetailSurface, actions.reportSurface)
             .confirmsDownloadRemoval()
             .importsAudioFiles(isPresented: $isImporterPresented, isImporting: $isImporting)
             .frame(minWidth: ShellMetrics.windowMinWidth, minHeight: ShellMetrics.windowMinHeight)

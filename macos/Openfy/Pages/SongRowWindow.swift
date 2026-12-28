@@ -110,7 +110,7 @@ enum SongRowRange {
     static let block = 3
     static let initial = 24
     /// A new list draws this many rows per frame until it reaches `staged`.
-    static let step = 8
+    static let step = 4
     static let staged = 32
 
     /// Moves in whole blocks, with one of margin on each side, so most scroll steps change nothing. Its length

@@ -1768,11 +1768,11 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .frame(minWidth: SongRowColumns.minimumTitle, maxWidth: .infinity, alignment: .leading)
 
             if columnLayout.hasArtist {
-                artistCell
+                artistCell(isHovered: isHovered)
             }
 
             if columnLayout.hasAlbum {
-                albumCell
+                albumCell(isHovered: isHovered)
             }
 
             if columnLayout.hasGenre {
@@ -1968,9 +1968,11 @@ private struct SongTableRowCell<MenuContent: View>: View {
         }
     }
 
+    // The buttons of a row exist only under the pointer: three in every row are many views to build when a page opens
+    // or the theme changes. The context menu, which VoiceOver also reaches, has the same actions.
     @ViewBuilder
-    private var artistCell: some View {
-        if row.hasArtistTarget {
+    private func artistCell(isHovered: Bool) -> some View {
+        if row.hasArtistTarget, isHovered {
             Button(action: onOpenArtist) {
                 Text(verbatim: row.artistLine)
                     .appFont(SongRowFonts.metaFont)
@@ -1989,9 +1991,9 @@ private struct SongTableRowCell<MenuContent: View>: View {
     }
 
     @ViewBuilder
-    private var albumCell: some View {
+    private func albumCell(isHovered: Bool) -> some View {
         let text = row.albumTitle ?? ""
-        if row.hasAlbumTarget, !text.isEmpty {
+        if row.hasAlbumTarget, isHovered, !text.isEmpty {
             Button(action: onOpenAlbum) {
                 Text(verbatim: text)
                     .appFont(SongRowFonts.metaFont)
@@ -2009,16 +2011,19 @@ private struct SongTableRowCell<MenuContent: View>: View {
         }
     }
 
+    @ViewBuilder
     private func favoriteCell(isHovered: Bool) -> some View {
-        Button(action: onToggleFavorite) {
-            Image(systemName: isFavorite ? "heart.fill" : "heart")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(isFavorite ? colors.accent : colors.secondaryForeground.opacity(isHovered ? 1 : 0.65))
-                .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
-                .contentShape(Circle())
+        let icon = Image(systemName: isFavorite ? "heart.fill" : "heart")
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(isFavorite ? colors.accent : colors.secondaryForeground.opacity(isHovered ? 1 : 0.65))
+            .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+        if isHovered {
+            Button(action: onToggleFavorite) { icon.contentShape(Circle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
+        } else {
+            icon.accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
     }
 
     private var moreIcon: some View {

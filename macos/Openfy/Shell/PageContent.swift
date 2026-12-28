@@ -29,9 +29,7 @@ struct PageContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .environment(\.openfyOpenSongDetail, { target in
-            navigation.open(.detail(target))
-        })
+        .environment(\.openfyOpenSongDetail, navigation.openDetail)
     }
 
     @ViewBuilder

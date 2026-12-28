@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Openfy
 
@@ -33,6 +34,29 @@ final class MacNavigationTests: XCTestCase {
 
         navigation.section = .library
         XCTAssertEqual(navigation.path, [.localArtist("Estación Sur")])
+    }
+
+    func testTheSharedDetailActionOpensInTheCurrentSection() {
+        let navigation = MacNavigation()
+        let open = navigation.openDetail
+        navigation.section = .library
+        open(.album(id: "al-1", title: "Horizontes del Norte"))
+        XCTAssertEqual(navigation.path, [.detail(.album(id: "al-1", title: "Horizontes del Norte"))])
+    }
+
+    func testTheWindowActionsReachItsCurrentState() {
+        let navigation = MacNavigation()
+        final class State { var importing = false; var surfaces: [SidebarItem: MacDetailSurface] = [:] }
+        let state = State()
+        let actions = ShellActions()
+        let open = actions.openImporter
+        let report = actions.reportSurface
+        actions.connect(navigation: navigation, importer: Binding(get: { state.importing }, set: { state.importing = $0 }),
+                        surfaces: Binding(get: { state.surfaces }, set: { state.surfaces = $0 }))
+        open()
+        XCTAssertTrue(state.importing)
+        report(UUID(), nil)
+        XCTAssertTrue(state.surfaces.isEmpty)
     }
 
     func testBackAndForwardTraverseHistoryAndIgnoreEmptyEnds() {
