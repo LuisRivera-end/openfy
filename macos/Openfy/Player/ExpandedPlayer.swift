@@ -27,6 +27,8 @@ struct ExpandedPlayer: View {
     @State private var deleteLocalTarget: SongActionTarget?
     @State private var downloadRemoval: String?
     @State private var notice: String?
+    /// The lyrics or queue and the AirPlay control are built one frame later each: with the rest they block the opening.
+    @State private var stage = 0
     @State private var actionError: String?
 
     init() {
@@ -176,6 +178,12 @@ struct ExpandedPlayer: View {
             navigation.escapeExpanded = { handleEscape() }
         }
         .onDisappear { navigation.escapeExpanded = nil }
+        .task {
+            while stage < 2 {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                stage += 1
+            }
+        }
         .onChange(of: musicVideo.isEnabled) { _, enabled in
             if enabled && panel == .lyrics {
                 panel = nil
@@ -635,6 +643,11 @@ struct ExpandedPlayer: View {
 
     @ViewBuilder
     private var activePanelView: some View {
+        if stage > 0 { builtPanelView } else { Color.clear }
+    }
+
+    @ViewBuilder
+    private var builtPanelView: some View {
         switch panel {
         case .lyrics:
             LyricsPanel(
@@ -881,8 +894,10 @@ struct ExpandedPlayer: View {
                     }
 
                     if !isRemote {
-                        AirPlayPicker()
-                            .frame(width: 32, height: 32)
+                        Group {
+                            if stage > 1 { AirPlayPicker() } else { Color.clear }
+                        }
+                        .frame(width: 32, height: 32)
                     }
 
                     DevicePickerButton(

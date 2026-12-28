@@ -48,7 +48,9 @@ const startup = hangs.filter(isStartup)
 const long = during.filter(hang => hang.level !== 'notice')
 const short = during.filter(hang => hang.level === 'notice')
 for (const hang of used.filter(hang => hang.level === 'stuck')) failures.push(`Sin respuesta durante 5 s en «${hang.screen}».`)
-const work = hang => hang.cpu ?? hang.ms
+// The counter starts at the last answer, before the block, so it may include earlier work: no block works for longer
+// than it lasts.
+const work = hang => Math.min(hang.cpu ?? hang.ms, hang.ms)
 const warmAt = json(dir, 'checkpoint-warm')?.memory?.at ?? 0
 const isFirstUse = hang => hang.at <= warmAt
 const first = during.filter(hang => isFirstUse(hang) && hang.level !== 'stuck')
