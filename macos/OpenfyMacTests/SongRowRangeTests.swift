@@ -43,9 +43,17 @@ final class SongRowRangeTests: XCTestCase {
     }
 
     func testTheTitleTakesTheRemainingWidth() {
-        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 500), [28, 398, 54])
-        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 200), [28, 112, 54])
+        XCTAssertEqual(SongRowColumns.resolved([.number, .title, .more], available: 500), [28, 416, 36])
+        XCTAssertEqual(SongRowColumns.resolved([.number, .title, .more], available: 200), [28, 116, 36])
+        XCTAssertEqual(SongRowColumns.resolved([.number, .title, .more], available: 150), [28, 112, 36])
         XCTAssertEqual(SongRowColumns.resolved([], available: 200), [])
+    }
+
+    func testArtistAndAlbumGrowOnceTheTitleIsComfortable() {
+        let columns: [SongTableColumn] = [.title, .artist, .album]
+        XCTAssertEqual(SongRowColumns.resolved(columns, available: 448), [200, 124, 104])
+        XCTAssertEqual(SongRowColumns.resolved(columns, available: 548), [250, 149, 129])
+        XCTAssertEqual(SongRowColumns.resolved(columns, available: 1_400), [940, 220, 220])
     }
 
     func testWithoutAScrollViewEveryRowIsShown() {

@@ -202,7 +202,8 @@ final class TourTests: TourCase {
             for scene in scenes {
                 step("Escena \(scene) \(depth)", expect: "La escena dibuja", rows: "F074") {
                     send(["cmd": "scene", "value": "\(scene):\(depth)"])
-                    rest(1.5)
+                    // The first one also loads the page.
+                    rest(scene == scenes[0] && depth == "2d" ? 6 : 1.5)
                     // WebGL is black in the recording: WebKit's snapshot is what gets reviewed.
                     send(["cmd": "snapshot", "value": "\(scene)-\(depth)"])
                     return exists("openfy.bigPicture.scenes", timeout: 5)
@@ -234,8 +235,9 @@ final class TourTests: TourCase {
             }
             return true
         }
-        step("Retroceder", expect: "Vuelve a la anterior", rows: "F082") {
+        step("Retroceder dos tarjetas", expect: "Pasa por la anterior y se queda en la de antes", rows: "F082") {
             key(.leftArrow)
+            rest(2)
             key(.leftArrow)
             return true
         }

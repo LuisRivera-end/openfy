@@ -34,7 +34,13 @@ struct ScenesSettingsPage: View {
             } else {
                 SceneStudio(
                     settings: true,
-                    onReady: { ready = true },
+                    onReady: {
+                        // The page announces itself before WebKit has drawn it.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            ready = true
+                        }
+                    },
                     onFailure: { failed = true }
                 )
                 .id(reloadToken)

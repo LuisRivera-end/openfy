@@ -48,7 +48,7 @@ final class SongTableTests: XCTestCase {
     // MARK: - Column Order & Priority Hiding (Paridad Rows 7 & 17)
 
     func testColumnOrderKeepsArtistNextToTitleWithoutDurationBetweenThem() {
-        let wide = SongTableLayout.visibleColumns(forWidth: 820, mode: .standard)
+        let wide = SongTableLayout.visibleColumns(forWidth: 890, mode: .standard)
         XCTAssertEqual(
             wide,
             [.number, .title, .artist, .album, .genre, .duration, .favorite, .plays, .minutes, .more]
@@ -85,7 +85,7 @@ final class SongTableTests: XCTestCase {
     func testEveryVisibleColumnFitsInTheTable() {
         for mode in [SongTableMode.standard, .album] {
             for width in stride(from: CGFloat(320), through: 1_300, by: 1) {
-                let columns = SongTableLayout.visibleColumns(forWidth: width, mode: mode).map(\.width)
+                let columns = SongTableLayout.visibleColumns(forWidth: width, mode: mode)
                 let used = SongRowColumns.resolved(columns, available: 0).reduce(0, +)
                     + SongRowColumns.spacing * CGFloat(columns.count - 1) + SongTableLayout.rowPadding * 2
                 XCTAssertLessThanOrEqual(used, width, "\(mode) \(width)")
@@ -94,7 +94,7 @@ final class SongTableTests: XCTestCase {
     }
 
     func testRepresentativeWidthPreservesVisibleColumnsAcrossAllBreakpoints() {
-        let probeWidths: [CGFloat] = [320, 439, 440, 449, 450, 519, 520, 559, 560, 579, 580, 619, 620, 739, 740, 819, 820, 1200]
+        let probeWidths: [CGFloat] = [320, 439, 440, 469, 470, 519, 520, 579, 580, 639, 640, 809, 810, 889, 890, 1200]
         for mode in [SongTableMode.standard, .album] {
             for width in probeWidths {
                 let snapped = SongTableLayout.representativeWidth(for: width)
@@ -110,7 +110,6 @@ final class SongTableTests: XCTestCase {
 
                 let layout = SongTableColumnLayout(width: snapped, mode: mode)
                 XCTAssertEqual(layout.columns, SongTableLayout.visibleColumns(forWidth: width, mode: mode))
-                XCTAssertEqual(layout.widths, layout.columns.map(\.width))
                 XCTAssertEqual(layout.hasArtist, layout.columns.contains(.artist))
                 XCTAssertEqual(layout.hasAlbum, layout.columns.contains(.album))
                 XCTAssertEqual(layout.hasGenre, layout.columns.contains(.genre))

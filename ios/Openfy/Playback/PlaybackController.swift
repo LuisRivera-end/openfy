@@ -307,6 +307,7 @@ final class PlaybackController: ObservableObject {
     }
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
+    /// When the current song started by itself, by a mix or by loading it.
     private var handoffHost: Double?
     private var handoffResume: Task<Void, Never>?
     var mixScene: MixSceneSnapshot? { clock.mixScene }
@@ -1449,6 +1450,9 @@ final class PlaybackController: ObservableObject {
     func pause() {
         recognitionRevision &+= 1
         pauseRevision &+= 1
+        handoffHost = nil
+        handoffResume?.cancel()
+        handoffResume = nil
         if waitingForVideo { activeDeck.cancelPendingPrerolls() }
         waitingForVideo = false
         playTask?.cancel()
@@ -1826,6 +1830,9 @@ final class PlaybackController: ObservableObject {
 
     private func install(_ asset: AVURLAsset, track: Track, autoplay: Bool, fallback: AVURLAsset? = nil) {
         needsItem = false
+        handoffResume?.cancel()
+        handoffResume = nil
+        handoffHost = autoplay ? Self.hostSeconds : nil
         audioLog.info("Installing audio, local=\(asset.url.isFileURL), prepared=\(asset === self.upcomingFile)")
         let item = makeItem(asset: asset, track: track, buffer: waitingForVideo ? 4 : 30)
         setGain(1.0, on: activeDeck)
@@ -2606,8 +2613,9 @@ final class PlaybackController: ObservableObject {
     /// arrive before; the rest cover a player that stops again.
     static let handoffResumeWaits = [120, 300, 800, 1600]
 
-    /// The incoming deck can stop right after it takes over. Nobody paused, so the song has to go on. A deck that
-    /// stopped at its end or without an item is left alone.
+    /// A song can stop right after it starts by itself: the system pauses the deck of the previous one a moment after
+    /// announcing its end, when the next is already in it. Nobody paused, so the song has to go on. A deck that
+    /// stopped at its end or without a valid item is left alone.
     static func resumesHandoff(elapsed: Double?, ready: Bool, remaining: Double) -> Bool {
         guard let elapsed, ready else { return false }
         return elapsed >= 0 && elapsed < handoffResumeSeconds && !(remaining < 0.5)
@@ -2618,11 +2626,13 @@ final class PlaybackController: ObservableObject {
             let item = deck.currentItem
             let remaining = (item?.duration.seconds ?? .nan) - deck.currentTime().seconds
             guard Self.resumesHandoff(elapsed: handoffHost.map { Self.hostSeconds - $0 },
-                                      ready: item?.status == .readyToPlay, remaining: remaining) else { return false }
+                                      ready: item.map { $0.status != .failed } ?? false, remaining: remaining) else { return false }
             handoffResume = Task { @MainActor [weak self, weak deck, weak item] in
                 for (index, wait) in Self.handoffResumeWaits.enumerated() {
                     do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
-                    guard let self, let deck, let item, self.keepsHandoff(deck, item) else { break }
+                    // Starting before the equalizer is ready would skip it.
+                    if let item { await AudioEffects.shared.preparation(for: item)?.value }
+                    guard !Task.isCancelled, let self, let deck, let item, self.keepsHandoff(deck, item) else { break }
                     guard deck.timeControlStatus == .paused else { continue }
                     DiagnosticsLog.warn("Mixup", "handoff resume attempt=\(index + 1)")
                     if index > 0 {

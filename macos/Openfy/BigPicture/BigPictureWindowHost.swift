@@ -202,6 +202,22 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
+    /// AppKit's own entry hides this window for a moment and shows the library behind it.
+    func customWindowsToEnterFullScreen(for window: NSWindow) -> [NSWindow]? { [window] }
+
+    func window(_ window: NSWindow, startCustomAnimationToEnterFullScreenWithDuration duration: TimeInterval) {
+        guard let frame = (window.screen ?? NSScreen.main)?.frame else { return }
+        window.styleMask.insert(.fullScreen)
+        guard !closing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(frame, display: !closing)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            window.animator().setFrame(frame, display: true)
+        }
+    }
+
     func windowWillEnterFullScreen(_ notification: Notification) {
         windowedFrame = window?.frame
         transition.phase = .entering

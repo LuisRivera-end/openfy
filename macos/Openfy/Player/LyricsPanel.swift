@@ -426,6 +426,15 @@ private struct LyricsSyncedViewport: View {
                     .onAppear {
                         scrollToActive(activeIndex: activeIndex, using: proxy, animated: false)
                     }
+                    // The lazy list goes back to its start when the window changes size, and the next line can be
+                    // seconds away. The first pass places the list and the second one, once laid out, the line.
+                    .task(id: viewport.size) {
+                        for wait in [0, 60, 240] {
+                            do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                            guard !follow.autoScrollPaused else { return }
+                            scrollToActive(activeIndex: activeIndex, using: proxy, animated: false)
+                        }
+                    }
                     .onChange(of: activeIndex) { _, next in
                         guard !follow.autoScrollPaused else { return }
                         scrollToActive(activeIndex: next, using: proxy, animated: !reduceMotion)

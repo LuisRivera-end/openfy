@@ -41,7 +41,8 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
         switch self {
         case .number: return 28
         case .title: return nil
-        case .artist, .album: return 110
+        case .artist: return 124
+        case .album: return 104
         case .genre: return 70
         case .duration: return 56
         case .favorite: return 30
@@ -50,6 +51,9 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .more: return 36
         }
     }
+
+    /// Takes part of the space left once the title has enough.
+    var grows: Bool { self == .artist || self == .album }
 
     var isSortable: Bool {
         self != .more
@@ -71,18 +75,19 @@ enum SongTableMode: Equatable, Hashable, Sendable {
 
 /// Pure responsive column-visibility calculator.
 /// Hides columns strictly by priority as available content width narrows. Each threshold is the width that its
-/// columns need with the shortest title; below it the last ones would be cut off.
+/// columns need with the shortest title; below it the last ones would be cut off. The album, the minutes and the genre
+/// wait until the title keeps room for a few words.
 enum SongTableLayout {
     static let standardArtistThreshold: CGFloat = 440
     static let standardPlaysThreshold: CGFloat = 520
     static let standardDurationThreshold: CGFloat = 580
-    static let standardAlbumThreshold: CGFloat = 740
-    static let standardMinutesThreshold: CGFloat = 740
-    static let standardGenreThreshold: CGFloat = 820
+    static let standardAlbumThreshold: CGFloat = 810
+    static let standardMinutesThreshold: CGFloat = 810
+    static let standardGenreThreshold: CGFloat = 890
 
-    static let albumDurationThreshold: CGFloat = 450
-    static let albumPlaysThreshold: CGFloat = 560
-    static let albumMinutesThreshold: CGFloat = 620
+    static let albumDurationThreshold: CGFloat = 470
+    static let albumPlaysThreshold: CGFloat = 580
+    static let albumMinutesThreshold: CGFloat = 640
 
     /// Space on both sides of a row.
     static let rowPadding: CGFloat = 14
@@ -133,16 +138,15 @@ enum SongTableLayout {
     /// Snaps any table width to a canonical value within its breakpoint bucket so continuous
     /// window resizing only rebuilds the table when visible columns actually change.
     static func representativeWidth(for width: CGFloat) -> CGFloat {
-        guard width.isFinite, width > 0 else { return 880 }
+        guard width.isFinite, width > 0 else { return 960 }
         if width < standardArtistThreshold { return 380 }
         if width < albumDurationThreshold { return 445 }
         if width < standardPlaysThreshold { return 480 }
-        if width < albumPlaysThreshold { return 540 }
-        if width < standardDurationThreshold { return 570 }
+        if width < standardDurationThreshold { return 540 }
         if width < albumMinutesThreshold { return 600 }
         if width < standardAlbumThreshold { return 680 }
-        if width < standardGenreThreshold { return 780 }
-        return 880
+        if width < standardGenreThreshold { return 850 }
+        return 960
     }
 }
 
@@ -150,7 +154,6 @@ enum SongTableLayout {
 /// column slots directly without a per-row `ForEach` or 10-way conditional switch.
 struct SongTableColumnLayout: Equatable, Sendable {
     let columns: [SongTableColumn]
-    let widths: [CGFloat?]
     let showsInlineArtist: Bool
     let hasArtist: Bool
     let hasAlbum: Bool
@@ -163,7 +166,6 @@ struct SongTableColumnLayout: Equatable, Sendable {
     init(width: CGFloat, mode: SongTableMode) {
         let visible = SongTableLayout.visibleColumns(forWidth: width, mode: mode)
         self.columns = visible
-        self.widths = visible.map(\.width)
         self.showsInlineArtist = SongTableLayout.showsInlineArtistSubtitle(forWidth: width, mode: mode)
         self.hasArtist = visible.contains(.artist)
         self.hasAlbum = visible.contains(.album)
@@ -1648,7 +1650,7 @@ private struct SongTableHeaderBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: SongRowColumns.spacing) {
+            SongRowColumns(columns: columns, height: 36) {
                 ForEach(columns) { column in
                     headerCell(column)
                 }
@@ -1770,7 +1772,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
         let isPlaying = isCurrent && playback.isPlaying
         let isDownloaded = row.isLocal || row.isDownloaded || library.downloadRow(row.songId)?.downloadState == .ready
 
-        SongRowColumns(widths: columnLayout.widths, height: rowHeight) {
+        SongRowColumns(columns: columnLayout.columns, height: rowHeight) {
             numberCell(isCurrent: isCurrent, isPlaying: isPlaying, isHovered: isHovered)
                 .frame(width: SongTableColumn.number.width, alignment: .center)
 
@@ -1989,7 +1991,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                     .appFont(SongRowFonts.metaFont)
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(1)
-                    .frame(width: SongTableColumn.artist.width, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
         } else {
@@ -1997,7 +1999,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .appFont(SongRowFonts.metaFont)
                 .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
-                .frame(width: SongTableColumn.artist.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -2010,7 +2012,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                     .appFont(SongRowFonts.metaFont)
                     .foregroundStyle(colors.secondaryForeground)
                     .lineLimit(1)
-                    .frame(width: SongTableColumn.artist.width, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
         } else {
@@ -2018,7 +2020,7 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 .appFont(SongRowFonts.metaFont)
                 .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
-                .frame(width: SongTableColumn.artist.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -2124,10 +2126,10 @@ private struct SongTableColumnFrame: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let width = column.width {
+        if let width = column.width, !column.grows {
             content.frame(width: width, alignment: alignment)
         } else {
-            content.frame(minWidth: SongRowColumns.minimumTitle, maxWidth: .infinity, alignment: .leading)
+            content.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

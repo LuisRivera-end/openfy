@@ -81,16 +81,13 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
             SettingsHost(selection: selection)
         }
         .defaultAppStorage(app.preferencesDefaults)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 660),
+        let window = SettingsPanelWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 660),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.title = String(localized: "Ajustes")
-        let hosting = NSHostingView(rootView: root)
-        // The pages shared with iPhone declare a title, and those without one would keep the previous page's.
-        hosting.sceneBridgingOptions = [.toolbars]
-        window.contentView = hosting
+        window.contentView = NSHostingView(rootView: root)
         window.contentMinSize = NSSize(width: 780, height: 560)
         window.center()
         window.setFrameAutosaveName("openfy.settings")
@@ -111,6 +108,19 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         recap.close()
         mini.close()
         settings?.close()
+    }
+}
+
+/// The pages shared with iPhone declare a title, which SwiftUI writes and shows here, and those without one would keep
+/// the previous page's. The page already shows its own.
+private final class SettingsPanelWindow: NSWindow {
+    override var title: String {
+        get { super.title }
+        set { super.title = String(localized: "Ajustes") }
+    }
+    override var titleVisibility: NSWindow.TitleVisibility {
+        get { super.titleVisibility }
+        set { super.titleVisibility = .hidden }
     }
 }
 

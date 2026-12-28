@@ -361,6 +361,17 @@ jobs:
             -derivedDataPath build/dd ONLY_ACTIVE_ARCH=YES > build.log 2>&1 || status=$?
           grep -E 'error:' build.log | sort -u | head -200 || true
           exit "${status:-0}"
+      # The runners reduce motion, which hides the animations that most people see.
+      - &animaciones
+        name: Activar las animaciones
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          killall universalaccessd 2>/dev/null || true
+          sleep 3
+          echo 'import AppKit; print("reducir movimiento:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "transparencia:", NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)' > "$RUNNER_TEMP/movimiento.swift"
+          swift "$RUNNER_TEMP/movimiento.swift" | tee "$RUNNER_TEMP/movimiento.txt"
+          grep -q 'movimiento: false' "$RUNNER_TEMP/movimiento.txt" || echo "::warning::El equipo sigue reduciendo el movimiento"
       - name: Ejecutar el grupo
         timeout-minutes: 60
         env:
@@ -439,6 +450,7 @@ jobs:
             -derivedDataPath build/dd > build.log 2>&1 || status=$?
           grep -E 'error:' build.log | sort -u | head -200 || true
           exit "${status:-0}"
+      - *animaciones
       - name: Grabar
         timeout-minutes: 60
         env:

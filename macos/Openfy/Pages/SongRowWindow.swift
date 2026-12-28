@@ -66,14 +66,31 @@ private struct SongRowStack: Layout {
 struct SongRowColumns: Layout {
     static let spacing: CGFloat = 10
     static let minimumTitle: CGFloat = 112
-    let widths: [CGFloat?]
+    static let comfortableTitle: CGFloat = 200
+    static let widestShared: CGFloat = 220
+    let columns: [SongTableColumn]
     let height: CGFloat
 
-    /// The column without a width takes what the others leave.
-    static func resolved(_ widths: [CGFloat?], available: CGFloat) -> [CGFloat] {
-        let fixed: CGFloat = widths.reduce(0) { $0 + ($1 ?? 0) } + spacing * CGFloat(max(0, widths.count - 1))
+    /// The title takes what the others leave. Above a comfortable width, the artist and the album get half of the rest.
+    static func resolved(_ columns: [SongTableColumn], available: CGFloat) -> [CGFloat] {
+        var fixed = spacing * CGFloat(max(0, columns.count - 1))
+        var sharing = 0
+        for column in columns {
+            fixed += column.width ?? 0
+            if column.grows { sharing += 1 }
+        }
         let flexible = max(minimumTitle, available - fixed)
-        return widths.map { $0 ?? flexible }
+        let extra = sharing == 0 ? 0 : max(0, flexible - comfortableTitle) / 2 / CGFloat(sharing)
+        var title = flexible
+        var result = columns.map { column -> CGFloat in
+            guard let width = column.width else { return 0 }
+            guard column.grows else { return width }
+            let grown = min(widestShared, width + extra)
+            title -= grown - width
+            return grown
+        }
+        if let index = columns.firstIndex(of: .title) { result[index] = title }
+        return result
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -88,12 +105,8 @@ struct SongRowColumns: Layout {
                            subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let fixed: CGFloat = widths.reduce(0) { $0 + ($1 ?? 0) }
-            + Self.spacing * CGFloat(max(0, widths.count - 1))
-        let flexible = max(Self.minimumTitle, bounds.width - fixed)
         var x = bounds.minX
-        for (view, fixedWidth) in zip(subviews, widths) {
-            let width = fixedWidth ?? flexible
+        for (view, width) in zip(subviews, Self.resolved(columns, available: bounds.width)) {
             view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
                        proposal: ProposedViewSize(width: width, height: height))
             x += width + Self.spacing
