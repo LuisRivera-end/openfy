@@ -362,6 +362,13 @@ final class StressDriver {
     /// What the machine itself costs: an empty full screen window, a plain grid and a plain list, with the app
     /// hidden. Runs judged by their blocks do it too, and `bloqueos.mjs` compares each action with its twin here.
     private func control() async throws {
+        try await controlSteps()
+        // The app draws its window again during the next turns: that work belongs to «show», not to an idle app.
+        try await pause(1_000)
+        MacDiagnostics.step = nil
+    }
+
+    private func controlSteps() async throws {
         mark("control")
         let main = MacDiagnostics.mainWindow
         try await begin("control-over-app")
@@ -375,10 +382,7 @@ final class StressDriver {
         try await pause(1_000)
         countTransitions("sobre la app")
         main?.orderOut(nil)
-        defer {
-            MacDiagnostics.step = nil
-            main?.makeKeyAndOrderFront(nil)
-        }
+        defer { main?.makeKeyAndOrderFront(nil) }
         try await begin("control-fullscreen")
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
         try await pause(2_500)
