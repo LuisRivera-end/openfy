@@ -11,7 +11,7 @@ import { accountScope, serviceOrigin, SocialError, Transport, type Configuration
 
 export type Status = { version: number, libraryRev: number, epoch: number, privateUntil: number, enabled: boolean,
   mode: Protection, now: number, mayShowDiscord: boolean, renewBy: number, sequence: number,
-  heartbeatMs?: number, friendsMs?: number, pausedUntil?: number }
+  heartbeatMs?: number, friendsMs?: number, pausedUntil?: number, friends?: VisibleProfile[] }
 export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
 const sessionKey = 'active-session'
 type Saved = { origin: string, login: Login, boot: string, pending?: boolean, discovery?: boolean }
@@ -47,6 +47,7 @@ export class SocialController {
   private lastPoll = 0
   private lastBeat = 0
   private lastFriends = 0
+  private friendsRequest = 0
   private lastStatus = 0
   private nextBackup = 0
   private heartbeatMs = HEARTBEAT_MS
@@ -220,20 +221,28 @@ export class SocialController {
     if (other) return emptyCatalog()
     return catalog(await this.host.export())
   }
-  async group(group: 'incoming'|'followers'|'following'|'friends') {
+  async group(group: 'incoming'|'followers'|'following'|'friends', first?: VisibleProfile[]) {
     const user = this.state.me
     if (!user) return []
     const total = group === 'friends' ? user.followers.filter(id => user.following.includes(id)).length : user[group].length
-    const people: VisibleProfile[] = []
-    for (let offset = 0; offset < total; offset += 100) {
+    const people: VisibleProfile[] = first ? [...first] : []
+    for (let offset = first ? 100 : 0; offset < total; offset += 100) {
       people.push(...await this.request<VisibleProfile[]>('people', { group, offset }))
     }
     return people
   }
-  async refreshFriends() {
-    if (!this.state.me) return
-    try { this.state.friends = await this.group('friends'); this.lastFriends = Date.now() }
-    catch (err) { this.state.friends = []; throw err }
+  async refreshFriends(first?: VisibleProfile[]) {
+    const me = this.state.me
+    if (!me) return
+    const version = ++this.friendsRequest
+    try {
+      const rows = await this.group('friends', first)
+      if (version !== this.friendsRequest || me.id !== this.state.me?.id) return
+      if (me.version !== this.state.me.version) { this.state.friends = []; this.lastFriends = 0; return }
+      this.state.friends = rows
+      this.lastFriends = Date.now()
+    }
+    catch (err) { if (version === this.friendsRequest) this.state.friends = []; throw err }
     finally { this.publishStatus() }
   }
   async synchronize(options: Parameters<Backup['run']>[1] = {}) {
@@ -363,7 +372,7 @@ export class SocialController {
     clearTimeout(this.playTimer)
     this.playTimer = setTimeout(() => void this.publishPlayback().catch(() => undefined), 300)
   }
-  private async publishPlayback() {
+  private async publishPlayback(withFriends = false) {
     const s = this.state, me = s.me
     if (!me || s.pending || !s.deviceEnabled || Math.max(this.pausedUntil, s.privateUntil) > Date.now() + this.clockOffset) { this.manual = false; return }
     if (Object.values(me.privacy).every(p => p.audience === 'onlyMe')) { this.manual = false; return }
@@ -373,7 +382,7 @@ export class SocialController {
     const song = !this.event || me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe' ? null : this.playback.song
     const status = await this.request<Status>('activity', { online: s.foreground || this.playback.playing, manual,
       epoch: this.epoch, boot: this.boot, sequence: ++this.seq, song: this.playback.playing ? song : null,
-      playing: this.playback.playing, event: this.event || undefined })
+      playing: this.playback.playing, event: this.event || undefined, withFriends: withFriends || undefined })
     this.lastBeat = Date.now()
     this.applyStatus(status)
     return status
@@ -388,9 +397,13 @@ export class SocialController {
       const reconnect = !s.online
       const now = Date.now()
       const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500
-      if (now - this.lastPoll >= REFRESH_MS - 1500 || renew || force || reconnect || s.pending) {
-        const sent = renew && !s.pending && !reconnect ? await this.publishPlayback() : undefined
-        const status = sent ?? await this.request<Status>('status')
+      const needsFriends = (s.home || s.active) && s.foreground && (force || reconnect || now - this.lastFriends >= this.friendsMs - 1500)
+      const withFriends = needsFriends && s.me.followers.some(id => s.me!.following.includes(id))
+      const revision = this.friendsRequest
+      let first: VisibleProfile[] | undefined
+      if (withFriends || now - this.lastPoll >= REFRESH_MS - 1500 || renew || force || reconnect || s.pending) {
+        const sent = renew && !s.pending && !reconnect ? await this.publishPlayback(withFriends) : undefined
+        const status = sent ?? await this.request<Status>('status', withFriends ? { withFriends } : {})
         if (!sent) this.applyStatus(status)
         this.lastPoll = now
         if (!sent && renew) this.lastBeat = now
@@ -403,9 +416,10 @@ export class SocialController {
           await this.synchronize()
         }
         if (reconnect) await this.publishPlayback()
+        if (status.version === s.me?.version && status.now >= this.lastStatus) first = status.friends
       }
-      if ((s.home || s.active) && s.foreground && (force || reconnect || now - this.lastFriends >= this.friendsMs - 1500)) {
-        await this.refreshFriends()
+      if (needsFriends && revision === this.friendsRequest && (s.home || s.active) && s.foreground) {
+        await this.refreshFriends(first)
       }
     } catch (e) {
       s.friends = []
@@ -422,6 +436,7 @@ export class SocialController {
     this.backup.reset()
     this.epoch = this.seq = 0
     this.lastBoot = ''
+    this.friendsRequest++
     this.boot = ''
     this.edits.clear()
     this.nextBackup = 0

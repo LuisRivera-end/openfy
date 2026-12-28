@@ -46,9 +46,20 @@ async function execute(c: Context): Promise<unknown> {
     case 'library/read':
     case 'library/prepare':
     case 'library/commit': return library(c)
+    case 'start': return activity(c)
     case 'activity':
-    case 'start':
-    case 'status': return activity(c)
+    case 'status': {
+      const state = await activity(c)
+      if (body.withFriends === true && !settings.disable?.includes('people')) {
+        // Do not make an activity write depend on the revisions of other listeners.
+        // Only read the caller's first page, using the ordinary visibility checks.
+        c.afterCommit = async () => {
+          try { return { ...state, friends: await people({ ...c, action: 'people', body: { group: 'friends' } }) } }
+          catch { return state } // The client retries the read separately, never the write.
+        }
+      }
+      return state
+    }
     case 'private': return changePrivate(c)
     case 'near/start':
     case 'near/stop':
