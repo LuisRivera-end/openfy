@@ -59,8 +59,10 @@ struct LocalCollectionPage: View {
         isTintedAlbum ? colors.resolvedTintedDark(tintHex: dominantTintHex) : colors
     }
 
+    @State private var downloadable = DownloadableSongs<SongRecord>()
+
     private var downloadableSongs: [SongRecord] {
-        CollectionRules.downloadableSongs(collectionSongs, downloads: library.downloads)
+        downloadable(collectionSongs, downloads: library.downloads) { $0 }
     }
 
     private var subtitle: String {

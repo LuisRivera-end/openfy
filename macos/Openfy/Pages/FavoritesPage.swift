@@ -66,8 +66,10 @@ struct FavoritesPage: View {
         colors.isDark ? colors.resolvedFavoritesTintedDark() : colors
     }
 
+    @State private var downloadable = DownloadableSongs<SongRecord>()
+
     private var downloadableFavorites: [SongRecord] {
-        CollectionRules.downloadableSongs(library.favorites, downloads: library.downloads)
+        downloadable(library.favorites, downloads: library.downloads) { $0 }
     }
 
     private var downloadState: CollectionDownloadState {

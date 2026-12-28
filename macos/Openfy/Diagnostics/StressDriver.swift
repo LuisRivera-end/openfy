@@ -309,13 +309,13 @@ final class StressDriver {
         let navigation = mac.navigation
         defer { MacDiagnostics.step = nil }
         for item: SidebarItem in [.library, .favorites, .mostPlayed, .playlist("screenshot-manejar")] {
-            MacDiagnostics.step = "open"
+            try await begin("open")
             navigation.select(item)
             try await pause(700)
-            MacDiagnostics.step = "scroll"
+            try await begin("scroll")
             try await scrollThrough()
         }
-        MacDiagnostics.step = "search"
+        try await begin("search")
         navigation.focusSearch()
         var query = ""
         for character in "marea del norte" {
@@ -326,7 +326,7 @@ final class StressDriver {
         services.search.query = ""
         navigation.select(.library)
         if let window = MacDiagnostics.mainWindow {
-            MacDiagnostics.step = "resize"
+            try await begin("resize")
             let original = window.frame
             for step in 0..<40 {
                 let delta = CGFloat(step < 20 ? step : 40 - step) * 16
@@ -336,7 +336,7 @@ final class StressDriver {
             }
             window.setFrame(original, display: true)
         }
-        MacDiagnostics.step = "theme"
+        try await begin("theme")
         for style in ["glass", "clay", "minimal", "classic"] {
             if let style = ThemeStyle(rawValue: style) { services.themeStore.select(style: style) }
             try await pause(400)
@@ -345,12 +345,16 @@ final class StressDriver {
             if let mode = ThemeMode(rawValue: mode) { services.themeStore.select(mode: mode) }
             try await pause(400)
         }
-        MacDiagnostics.step = "mix"
+        try await begin("mix")
         navigation.expanded = true
         try await mix()
         navigation.expanded = false
-        MacDiagnostics.step = "sync"
-        if index == 0 { syncs += 1; try await largeSync(syncs) }
+        try await pause(600)
+        if index == 0 {
+            try await begin("sync")
+            syncs += 1
+            try await largeSync(syncs)
+        }
     }
 
     private let controlHost = PlaybackWindowHost()
@@ -360,7 +364,7 @@ final class StressDriver {
     private func control() async throws {
         mark("control")
         let main = MacDiagnostics.mainWindow
-        MacDiagnostics.step = "control-over-app"
+        try await begin("control-over-app")
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
         try await pause(2_500)
         // Escape goes back to a window; the second one closes it.
@@ -375,13 +379,13 @@ final class StressDriver {
             MacDiagnostics.step = nil
             main?.makeKeyAndOrderFront(nil)
         }
-        MacDiagnostics.step = "control-fullscreen"
+        try await begin("control-fullscreen")
         controlHost.present(title: "Control", fullScreen: true, content: NSView(), handle: { _ in false }, cleanup: {})
         try await pause(2_500)
         controlHost.close()
         try await pause(2_500)
         countTransitions("sola")
-        MacDiagnostics.step = "control-resize"
+        try await begin("control-resize")
         let grid = VStack(spacing: 0) {
             ForEach(0..<36, id: \.self) { row in
                 HStack { ForEach(0..<9, id: \.self) { column in
@@ -400,17 +404,17 @@ final class StressDriver {
                                    height: frame.height - delta / 2), display: true)
             try await pause(16)
         }
-        MacDiagnostics.step = "control-theme"
+        try await begin("control-theme")
         for name in [NSAppearance.Name.aqua, .darkAqua, .aqua, .darkAqua] {
             window.appearance = NSAppearance(named: name)
             try await pause(400)
         }
-        MacDiagnostics.step = "control-open"
+        try await begin("control-open")
         for _ in 0..<4 {
             window.contentView = NSHostingView(rootView: grid)
             try await pause(400)
         }
-        MacDiagnostics.step = "control-scroll"
+        try await begin("control-scroll")
         window.contentView = NSHostingView(rootView: ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(0..<5_000, id: \.self) { row in
@@ -422,7 +426,11 @@ final class StressDriver {
         })
         try await pause(700)
         try await scrollThrough(window)
+        // Closing the list is still the control's work, not the app's.
         window.close()
+        try await pause(500)
+        // Showing the app again is not.
+        try await begin("show")
     }
 
     /// The same trip with nothing of ours in between, to tell what AppKit keeps by itself.
@@ -509,14 +517,14 @@ final class StressDriver {
                 try await checkpoint("warm")
                 warm = true
             }
-            MacDiagnostics.step = "open"
+            try await begin("open")
             mac.navigation.expanded = true
             try await pause(5_000)
             mac.navigation.expanded = false
             mac.navigation.togglePanel(.lyrics)
             try await pause(3_000)
             mac.navigation.closePanel()
-            MacDiagnostics.step = "fullscreen"
+            try await begin("fullscreen")
             try await bigPicture(round)
             MacDiagnostics.step = nil
             if round % 6 == 0 { try await control() }
@@ -530,6 +538,14 @@ final class StressDriver {
     private func longSession() async throws {
         services.playback.setRepeatMode(.all)
         services.playback.play()
+        // At this speed the artwork cache takes more than an hour to reach its limit, which would look like growth.
+        mac.navigation.expanded = true
+        for _ in 0..<120 {
+            services.playback.next()
+            try await pause(1_500)
+        }
+        mac.navigation.expanded = false
+        try await pause(3_000)
         try await checkpoint("warm")
         let pages: [SidebarItem] = [.home, .library, .favorites, .mostPlayed, .downloads, .search]
         for minute in 0..<minutes {
@@ -598,6 +614,12 @@ final class StressDriver {
     }
 
     // MARK: - Helpers
+
+    /// The watchdog files a block under the label of its last answer, so the new one must be seen before the action.
+    private func begin(_ step: String) async throws {
+        MacDiagnostics.step = step
+        try await pause(150)
+    }
 
     private func pause(_ milliseconds: Int) async throws {
         try await Task.sleep(for: .milliseconds(milliseconds))

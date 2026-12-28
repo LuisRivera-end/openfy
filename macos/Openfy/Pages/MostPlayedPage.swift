@@ -95,8 +95,10 @@ struct MostPlayedPage: View {
         )
     }
 
+    @State private var downloadable = DownloadableSongs<MostPlayedSong>()
+
     private var downloadableSongs: [SongRecord] {
-        CollectionRules.downloadableSongs(ranking.songs.map(\.song), downloads: library.downloads)
+        downloadable(ranking.songs, downloads: library.downloads) { $0.song }
     }
 
     private var hasAnyHistoryInPeriod: Bool {
@@ -809,9 +811,8 @@ struct MostPlayedPage: View {
         let result = await RecapRepository.ranking(library: library, period: period, byMinutes: byMinutes)
         guard !Task.isCancelled else { return }
 
-        let songsForOptions = result.songs.map { SongFilterOptions.Song(record: $0.song) }
         let computedOptions = await Task.detached(priority: .userInitiated) {
-            SongFilterOptions(songs: songsForOptions, locale: language)
+            SongFilterOptions(songs: result.songs.map { SongFilterOptions.Song(record: $0.song) }, locale: language)
         }.value
         guard !Task.isCancelled else { return }
 

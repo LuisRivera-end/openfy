@@ -120,6 +120,19 @@ const warm = own('warm')
 const mid = own('mid')
 const end = own('end')
 const samples = jsonLines(dir, 'memory.jsonl')
+// WebKit sometimes keeps one idle process after its page closes. Whether it was there when the reference was taken is
+// chance, so a reference without it gets what that process took when it first settled: only its later growth counts.
+const IDLE_PROCESS = 16 * MB
+for (const [before, after] of [[mid, end], [warm, end]]) {
+  if (!before || !after || before.webKitProcesses !== 0 || after.webKitProcesses !== 1) continue
+  const alone = samples.filter(item => item.at > before.at && item.at <= after.at)
+  const since = alone.findLastIndex(item => item.webKitProcesses === 0) + 1
+  const settled = alone.slice(since).filter(item => item.webKitProcesses === 1).slice(0, 5).map(item => item.webKitBytes).sort((a, b) => a - b)
+  const bytes = settled[Math.floor(settled.length / 2)] ?? 0
+  if (!bytes || bytes > IDLE_PROCESS) continue
+  before.webKitBytes = bytes
+  lines.push(`- Un proceso de WebKit en espera desde después de la referencia: ${mb(bytes)}`)
+}
 if (warm && end) {
   lines.push('', '| Momento | App | WebKit | Total |', '|---|---|---|---|')
   for (const [label, sample] of [['Calentamiento', warm], ['Mitad', mid], ['Final', end]]) {

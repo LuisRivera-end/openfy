@@ -38,7 +38,7 @@ Es un requisito bloqueante. Una función completa que pierde memoria no está te
 
 ### Repeticiones con `leaks`
 
-Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Mezcla calienta 20 y páginas 25: sus cachés tardan más en llenarse. Se ejecuta en grupos paralelos.
+Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Mezcla calienta 20 y páginas 40: sus cachés tardan más en llenarse. Big Picture calienta 12: necesita 6 para mostrar las nueve escenas en 2D y 3D. Se ejecuta en grupos paralelos.
 
 | Grupo | Repite |
 |---|---|
@@ -55,7 +55,7 @@ Cinco vueltas de calentamiento, medida, 50 vueltas, medida. Mezcla calienta 20 y
 
 Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen también en un ejemplo mínimo.
 
-`leaks` no ve la memoria de WebKit. `MemorySampler` suma los procesos `com.apple.WebKit.WebContent` y `GPU` que pertenecen a la app. Mismo límite.
+`leaks` no ve la memoria de WebKit. `MemorySampler` suma los procesos `com.apple.WebKit.WebContent` y `GPU` que pertenecen a la app. Mismo límite. Si WebKit conserva un proceso en espera que no existía al tomar la referencia (hasta 16 MB), se le suma a esta su tamaño inicial: solo cuenta lo que crezca después.
 
 La huella que se compara descuenta «Performance tool data» (`vmmap`): son los registros de `MallocStackLogging`, que viven dentro de la app y crecen a saltos de unos 190 MB.
 
@@ -70,7 +70,7 @@ Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba 
 | Sesión | Contenido | Pasa si |
 |---|---|---|
 | Acelerada | 500 canciones de 3 s con mezclas, letras y escenas | Memoria sin tendencia y cero errores de audio |
-| Larga | 2 h a velocidad normal con navegación cada minuto | Pendiente de memoria menor que 1 MB por hora tras la primera media hora |
+| Larga | 120 canciones seguidas para llenar la caché de portadas y después 2 h a velocidad normal con navegación cada minuto | Pendiente de memoria menor que 1 MB por hora tras la primera media hora |
 | Reposo | 10 min en pausa con la ventana cerrada | Procesador por debajo del 1 % de media |
 
 ### Sanitizers

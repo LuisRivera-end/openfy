@@ -316,14 +316,15 @@ jobs:
         env:
           GRUPOS: ${{ inputs.grupos }}
           # paginas and mezcla warm up longer: audio and artwork caches fill first and then stay flat.
+          # bigpicture needs six rounds to show the nine scenes in 2D and 3D once.
           # control is not judged by its blocks: it shows what the runner costs with nothing of ours on screen.
           TODOS: |
-            [{"grupo": "paginas", "leaks": "1", "args": "-openfyLibrarySize 50 -openfyWarmup 25"},
+            [{"grupo": "paginas", "leaks": "1", "args": "-openfyLibrarySize 50 -openfyWarmup 40"},
             {"grupo": "expandido", "leaks": "1", "args": "-openfyLibrarySize 50"},
             {"grupo": "paneles", "leaks": "1", "args": "-openfyLibrarySize 50"},
             {"grupo": "mini", "leaks": "1", "args": "-openfyLibrarySize 50"},
             {"grupo": "barra", "leaks": "1", "args": "-openfyLibrarySize 50"},
-            {"grupo": "bigpicture", "leaks": "1", "args": "-openfyLibrarySize 50"},
+            {"grupo": "bigpicture", "leaks": "1", "args": "-openfyLibrarySize 50 -openfyWarmup 12"},
             {"grupo": "recap", "leaks": "1", "args": "-openfyLibrarySize 50"},
             {"grupo": "mezcla", "leaks": "1", "args": "-openfyLibrarySize 50 -openfyWarmup 20"},
             {"grupo": "enlace", "leaks": "1", "args": "-openfyLibrarySize 50"},
