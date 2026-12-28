@@ -1,0 +1,349 @@
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
+using Openfy.Core;
+using Openfy.Windows.Services;
+using Openfy.Windows.ViewModels;
+using Windows.Storage.Pickers;
+
+namespace Openfy.Windows.Views;
+
+public sealed partial class MainWindow
+{
+    private WebView2? socialBrowser;
+    private Grid? socialLayer;
+    private Button? socialEntry;
+    private CoreWebView2? socialCore;
+    private global::Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebMessageReceivedEventArgs>? socialReceiver;
+    private bool socialOpen, socialReady;
+    private string socialSource = "";
+    private string[] socialSummary = [];
+    private long socialControl;
+    private int socialEvent;
+    private string? socialLastPlayback;
+    private string socialPhase = "initial";
+    private SocialBluetooth? socialRadio;
+
+    private Button FriendsButton()
+    {
+        var button = Ui.Button("Amigos", () => OpenFriends());
+        button.MinWidth = button.Width = button.Height = button.MinHeight = 38;
+        button.Padding = new(0);
+        button.CornerRadius = new(19);
+        button.Content = new SymbolIcon(Symbol.People) { Foreground = frameWhite };
+        AutomationProperties.SetName(button, "Amigos");
+        AutomationProperties.SetAutomationId(button, "social.open");
+        ToolTipService.SetToolTip(button, "Amigos");
+        return socialEntry = button;
+    }
+
+    public void OpenSocialLink(string link)
+    {
+        if (SocialContract.Link(link)) OpenFriends(link);
+    }
+
+    private void OpenFriends(string source = "")
+    {
+        if (released) return;
+        socialSource = source;
+        socialOpen = true;
+        if (socialLayer != null && socialBrowser == null) ReleaseSocial();
+        socialOpen = true;
+        if (socialLayer == null) _ = PrepareSocialAsync();
+        else UpdateSocialVisibility();
+    }
+
+    private void CloseFriends()
+    {
+        socialOpen = false;
+        socialSource = "";
+        UpdateSocialVisibility();
+        socialEntry?.Focus(FocusState.Programmatic);
+    }
+
+    private async Task PrepareSocialAsync()
+    {
+        if (released || socialLayer != null) return;
+        var layer = socialLayer = new Grid { Background = Ui.Brush(Ui.P.Bg) };
+        Canvas.SetZIndex(layer, 60);
+        var waiting = new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var view = socialBrowser = new WebView2 { DefaultBackgroundColor = Ui.Brush(Ui.P.Bg).Color };
+        AutomationProperties.SetName(view, "Amigos");
+        socialControl = model.SocialManual;
+        layer.Children.Add(view);
+        layer.Children.Add(waiting);
+        UpdateSocialVisibility();
+        root.Children.Add(layer);
+        try
+        {
+            string folder = Path.Combine(AppContext.BaseDirectory, "Assets", "Social");
+            if (!File.Exists(Path.Combine(folder, "index.html"))) throw new FileNotFoundException();
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null,
+                Path.Combine(MainViewModel.StateDirectory(), "social-webview"), null);
+            if (released || socialBrowser != view) return;
+            await view.EnsureCoreWebView2Async(environment);
+            if (released || socialBrowser != view) return;
+            var core = socialCore = view.CoreWebView2;
+            socialPhase = "created";
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsWebMessageEnabled = true;
+            core.Settings.IsStatusBarEnabled = core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDefaultScriptDialogsEnabled = core.Settings.IsSwipeNavigationEnabled = core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = core.Settings.IsPasswordAutosaveEnabled = false;
+            core.SetVirtualHostNameToFolderMapping(SocialContract.Host, folder, CoreWebView2HostResourceAccessKind.Deny);
+            core.NavigationStarting += (_, e) => e.Cancel = e.Uri != SocialContract.Page || socialReady;
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.PermissionRequested += SocialPermission;
+            // WinRT can give the event sender a different managed wrapper. Bind the event to
+            // this exact control and keep both source checks at the message boundary.
+            socialReceiver = (sender, args) => {
+                if (socialBrowser == view && sender.Source == SocialContract.Page) ReceiveSocial(core, args);
+            };
+            core.WebMessageReceived += socialReceiver;
+            core.NavigationCompleted += (_, result) => {
+                if (!socialReady && result.IsSuccess && core.Source == SocialContract.Page) {
+                    socialPhase += "/loaded";
+                    core.PostWebMessageAsJson("{\"v\":1,\"action\":\"hello\"}");
+                } else if (!result.IsSuccess) socialPhase = "navigation-" + result.WebErrorStatus;
+            };
+            core.ProcessFailed += (_, e) => {
+                if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    SocialFailed(view);
+            };
+            core.Navigate(SocialContract.Page);
+            await Task.Delay(15_000);
+            if (!socialReady) {
+                if (App.CheckRun && socialCore == core)
+                    socialPhase += " " + await core.ExecuteScriptAsync("[!!window.openfyReceiveSocial,!!window.chrome?.webview,!!window.crypto?.subtle,document.scripts.length,location.origin]");
+                SocialFailed(view);
+            }
+        }
+        catch (Exception ex) { socialPhase = ex.GetType().Name + "/" + ex.HResult; SocialFailed(view); }
+    }
+
+    private async void SocialPermission(CoreWebView2 sender, CoreWebView2PermissionRequestedEventArgs args)
+    {
+        args.State = CoreWebView2PermissionState.Deny;
+        if (args.PermissionKind != CoreWebView2PermissionKind.Camera || !CameraAvailable()) return;
+        using var deferral = args.GetDeferral();
+        try
+        {
+            args.SavesInProfile = false;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root.XamlRoot, RequestedTheme = root.ActualTheme,
+                Title = "Permitir la cámara para esta invitación",
+                Content = "Openfy leerá el QR en este equipo. La cámara se detendrá al cerrar el lector.",
+                PrimaryButtonText = "Permitir esta vez", CloseButtonText = "Cancelar",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && CameraAvailable())
+                args.State = CoreWebView2PermissionState.Allow;
+        }
+        catch (Exception) { /* Closing the window or a competing dialog leaves permission denied. */ }
+        bool CameraAvailable() => !released && socialOpen && model.MainWindowVisible && socialCore == sender &&
+            sender.Source == SocialContract.Page && Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) &&
+            uri.Scheme == "https" && uri.IsDefaultPort && uri.Host == SocialContract.Host;
+    }
+
+    private void SocialFailed(WebView2 view)
+    {
+        if (released || socialBrowser != view || socialLayer == null) return;
+        var layer = socialLayer;
+        ReleaseSocialBrowser();
+        layer.Children.Clear();
+        var retry = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        retry.Children.Add(Ui.Text("No se pudo abrir Amigos.", 18, true));
+        retry.Children.Add(Ui.Button("Reintentar", () => OpenFriends(socialSource)));
+        retry.Children.Add(Ui.Button("Cerrar", CloseFriends));
+        layer.Children.Add(retry);
+        SetSocialSummary([]);
+    }
+
+    private void PostSocial(object message)
+    {
+        if (socialCore == null || !socialReady || released) return;
+        try { socialCore.PostWebMessageAsJson(JsonSerializer.Serialize(message, Contracts.Json)); }
+        catch (Exception) { if (socialBrowser != null) SocialFailed(socialBrowser); }
+    }
+
+    private void UpdateSocialVisibility()
+    {
+        if (!socialOpen || !model.MainWindowVisible) StopSocialRadio();
+        if (socialLayer == null) return;
+        // Keep a signed-in WebView alive for the account lease even while the panel is closed.
+        socialLayer.Width = socialLayer.Height = socialOpen ? double.NaN : 1;
+        socialLayer.Opacity = socialOpen ? 1 : 0;
+        socialLayer.IsHitTestVisible = socialOpen;
+        if (socialBrowser != null) socialBrowser.IsTabStop = socialOpen;
+        PostSocial(new {
+            v = 1, action = "visibility", visible = socialOpen, foreground = model.MainWindowVisible,
+            source = socialSource, light = root.ActualTheme == ElementTheme.Light, process = SocialProcess,
+            palette = new Dictionary<string, string> {
+                ["bg"] = Ui.P.Bg, ["text"] = Ui.P.Text, ["surface"] = Ui.P.Surface, ["raised"] = Ui.P.Raised,
+                ["accent"] = Ui.P.Accent, ["text-muted"] = Ui.P.TextMuted, ["on-accent"] = Ui.P.OnAccent
+            }
+        });
+    }
+
+    private static readonly string SocialProcess = Guid.NewGuid().ToString("N");
+
+    private void StopSocialRadio()
+    {
+        socialRadio?.Dispose();
+        socialRadio = null;
+    }
+
+    private void SetSocialRadio(string? token)
+    {
+        StopSocialRadio();
+        if (released || !socialReady || !socialOpen || !model.MainWindowVisible || !SocialContract.Id(token)) return;
+        var radio = new SocialBluetooth(DispatcherQueue, value =>
+        {
+            if (socialOpen && model.MainWindowVisible) PostSocial(new { v = 1, action = "near", value });
+        });
+        socialRadio = radio;
+        _ = radio.StartAsync(token!);
+    }
+
+    private void SocialChanged(string? name)
+    {
+        if (!socialReady) return;
+        if (name == nameof(model.Library)) PostSocial(new { v = 1, action = "changed" });
+        else if (name == nameof(model.SocialPlaylistEdit)) PostSocial(new { v = 1, action = "changed", edited = model.SocialPlaylistEdit });
+        else if (name == nameof(model.MainWindowVisible)) UpdateSocialVisibility();
+        else if (name is nameof(model.Playing) or nameof(model.Current) or nameof(model.SocialManual)) _ = SocialPlaybackAsync();
+    }
+
+    private async Task SocialPlaybackAsync()
+    {
+        int next = ++socialEvent;
+        await Task.Delay(130);
+        if (released || !socialReady || next != socialEvent) return;
+        var entry = model.Current?.Entry;
+        var song = SocialContract.Playback(entry);
+        var key = (song?.VideoId ?? "") + ":" + entry?.QueueId + ":" + model.Playing;
+        bool manual = model.SocialManual != socialControl;
+        if (key == socialLastPlayback && !manual) return;
+        socialLastPlayback = key;
+        socialControl = model.SocialManual;
+        PostSocial(new { v = 1, action = "playback", song, playing = model.Playing, manual, @event = entry?.QueueId });
+    }
+
+    private void SetSocialSummary(string[] summary)
+    {
+        if (socialSummary.SequenceEqual(summary)) return;
+        socialSummary = summary;
+        if (!released && model.Page == "home") BuildCatalog();
+    }
+
+    private async void ReceiveSocial(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (released || sender != socialCore || args.Source != SocialContract.Page || sender.Source != SocialContract.Page) {
+            socialPhase = "unexpected-origin";
+            return;
+        }
+        string? id = null;
+        void Reply(object? data = null, string? error = null)
+        {
+            if (sender == socialCore && SocialContract.Id(id)) PostSocial(new { v = 1, action = "reply", id, data, error });
+        }
+        try
+        {
+            socialPhase = "receive";
+            string raw = args.TryGetWebMessageAsString();
+            if (raw.Length > 8_388_608) return;
+            var m = JsonSerializer.Deserialize<JsonElement>(raw);
+            if (m.GetProperty("v").GetInt32() != 1) return;
+            var action = m.GetProperty("action").GetString();
+            if (!socialOpen && action is not ("status" or "ready" or "catalog")) return;
+            if (action is "catalog" or "save" or "export")
+            {
+                id = m.GetProperty("id").GetString();
+                if (!SocialContract.Id(id)) return;
+            }
+            switch (action)
+            {
+                case "ready":
+                    socialPhase = "ready";
+                    socialReady = true;
+                    if (socialLayer?.Children.LastOrDefault() is ProgressRing ring) socialLayer.Children.Remove(ring);
+                    UpdateSocialVisibility();
+                    await SocialPlaybackAsync();
+                    break;
+                case "close":
+                    CloseFriends();
+                    break;
+                case "near":
+                    SetSocialRadio(m.GetProperty("token").GetString());
+                    break;
+                case "status":
+                    var signed = m.GetProperty("signed").GetBoolean();
+                    model.ApplySocialStatus(signed, m.GetProperty("private").GetBoolean(), m.GetProperty("enabled").GetBoolean(),
+                        m.GetProperty("expires").GetInt64(), m.GetProperty("epoch").GetInt64());
+                    if (signed && !File.Exists(MainViewModel.SocialFlag)) File.WriteAllText(MainViewModel.SocialFlag, "1");
+                    if (!signed && File.Exists(MainViewModel.SocialFlag)) File.Delete(MainViewModel.SocialFlag);
+                    SetSocialSummary(signed ? m.GetProperty("summary").EnumerateArray().Take(4)
+                        .Select(x => x.GetString() ?? "").Where(x => x.Length is > 0 and <= 520).ToArray() : []);
+                    break;
+                case "catalog":
+                    Reply(SocialContract.Filter(LibraryBackup.From(model.Library)));
+                    break;
+                case "save":
+                    var backup = SocialContract.Filter(m.GetProperty("library").Deserialize<LibraryBackup>(Contracts.Json)!);
+                    await model.Api.SendAsync<JsonElement>("api/library-backup", HttpMethod.Post, backup);
+                    await model.RefreshAsync();
+                    Reply();
+                    break;
+                case "export":
+                    var library = SocialContract.Filter(m.GetProperty("library").Deserialize<LibraryBackup>(Contracts.Json)!);
+                    var picker = new FileSavePicker { SuggestedFileName = "Openfy-biblioteca" };
+                    picker.FileTypeChoices.Add("JSON", new[] { ".json" });
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowsIntegration.Handle(this));
+                    var file = await picker.PickSaveFileAsync();
+                    if (file == null) { Reply(error: "Se canceló la exportación. Tu cuenta se conserva."); break; }
+                    await File.WriteAllTextAsync(file.Path, JsonSerializer.Serialize(new { version = 1, library }, Contracts.Json));
+                    Reply();
+                    break;
+                case "play":
+                    var songs = m.GetProperty("songs").Deserialize<YouTubeSong[]>(Contracts.Json);
+                    int start = m.GetProperty("start").GetInt32();
+                    if (songs == null || songs.Length > 5000 || start < 0 || start >= songs.Length || !songs.All(SocialContract.Valid)) break;
+                    var rows = songs.Select(s => new SongRow(new PlaybackEntry("youtube", Song: s), s.Title,
+                        string.Join(", ", s.Artists), s.Album ?? "", s.Duration ?? 0, s.Artwork)).ToArray();
+                    await model.RunAsync(() => model.PlayAsync(rows[start], rows));
+                    break;
+                case "external":
+                    var url = m.GetProperty("url").GetString() ?? "";
+                    if (SocialContract.Google(url)) await global::Windows.System.Launcher.LaunchUriAsync(new Uri(url));
+                    break;
+            }
+        }
+        catch (Exception ex) { socialPhase = "receive-" + ex.GetType().Name; Reply(error: "No se pudo completar la operación en este equipo."); }
+    }
+
+    private void ReleaseSocialBrowser()
+    {
+        StopSocialRadio();
+        if (socialCore != null) socialCore.PermissionRequested -= SocialPermission;
+        socialReady = false;
+        socialEvent++;
+        socialLastPlayback = null;
+        if (socialCore != null && socialReceiver != null) socialCore.WebMessageReceived -= socialReceiver;
+        socialReceiver = null;
+        socialCore = null;
+        var view = socialBrowser;
+        socialBrowser = null;
+        view?.Close();
+    }
+
+    private void ReleaseSocial()
+    {
+        ReleaseSocialBrowser();
+        if (socialLayer != null) root.Children.Remove(socialLayer);
+        socialLayer = null;
+        socialOpen = false;
+    }
+}

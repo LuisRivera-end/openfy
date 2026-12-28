@@ -77,7 +77,7 @@ internal fun LazyListScope.detailItems(
     vm: OpenfyViewModel,detail: DetailState,playlist: PlaylistRow?,tracks: List<Song>,
     songMap: Map<String,Song>,currentId: String?,stats: Map<String,List<ListeningRow>>,period: String,onPeriod: (String)->Unit,
     query: String,onQuery: (String)->Unit,onFilters: ()->Unit,requestNotifications: ()->Unit,
-    onRename: (PlaylistRow)->Unit,onDelete: (PlaylistRow)->Unit,onSongActions: (Song)->Unit,
+    onRename: (PlaylistRow)->Unit,onDelete: (PlaylistRow)->Unit,onShare: (PlaylistRow)->Unit,onSongActions: (Song)->Unit,
     fullTracks: List<Song>,filtersActive: Boolean,onClearFilters: ()->Unit,onHeroTitleMeasured: (Int)->Unit,
     heroTopPadding: Dp,updateNotice: (@Composable ()->Unit)?,
     albumYear: Int? = null,albumArtist: String? = null,artistColors: ArtistPageColors? = null,
@@ -377,7 +377,7 @@ internal fun LazyListScope.detailItems(
                         onShuffle = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } }
                     )
                 } else {
-                    CollectionActions(vm,playlist,tracks,fullTracks,songMap,requestNotifications,onRename,onDelete)
+                    CollectionActions(vm,playlist,tracks,fullTracks,songMap,requestNotifications,onRename,onDelete,onShare)
                 }
             }
             val backdropMod = if (OpenfyTheme.isMinimal) Modifier else Modifier.collectionBackdrop(tint,heroTopPadding,OpenfyTheme.colors.bg)
@@ -1562,7 +1562,7 @@ private fun ArtistBiographySheet(
 
 @Composable private fun CollectionActions(
     vm: OpenfyViewModel,playlist: PlaylistRow?,tracks: List<Song>,fullTracks: List<Song>,songMap: Map<String,Song>,
-    requestNotifications: ()->Unit,onRename: (PlaylistRow)->Unit,onDelete: (PlaylistRow)->Unit
+    requestNotifications: ()->Unit,onRename: (PlaylistRow)->Unit,onDelete: (PlaylistRow)->Unit,onShare: (PlaylistRow)->Unit
 ) {
     val colors=OpenfyTheme.colors
     fun isDownloadable(song: Song) = song.source=="youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
@@ -1620,7 +1620,7 @@ private fun ArtistBiographySheet(
             ) { Icon(Icons.Default.Download,uiText("collection.download")) }
         }
         if(playlist!=null) {
-            PlaylistActions(playlist,{ onRename(playlist) },{ onDelete(playlist) }) {
+            PlaylistActions(playlist,{ onRename(playlist) },{ onDelete(playlist) },{ onShare(playlist) }) {
                 val keep=!playlist.keepDownloaded
                 if(keep && fullTracks.any(::isDownloadable)) requestNotifications()
                 vm.run {
@@ -1727,7 +1727,7 @@ private fun ArtistBiographySheet(
 }
 
 @Composable private fun PlaylistActions(
-    playlist: PlaylistRow,onRename: ()->Unit,onDelete: ()->Unit,onKeepDownloaded: ()->Unit
+    playlist: PlaylistRow,onRename: ()->Unit,onDelete: ()->Unit,onShare: ()->Unit,onKeepDownloaded: ()->Unit
 ) {
     val colors = OpenfyTheme.colors
     val lilac = OpenfyTheme.isGlass
@@ -1758,6 +1758,7 @@ private fun ArtistBiographySheet(
             }
         ) {
             DropdownMenuItem(text={ Text(uiText("common.rename")) },onClick={ open=false; onRename() })
+            DropdownMenuItem(text={ Text("Compartir playlist") },onClick={ open=false; onShare() })
             DropdownMenuItem(text={ Text(uiText("common.delete")) },onClick={ open=false; onDelete() })
             DropdownMenuItem(
                 text={ Text(uiText("collection.keepDownloaded")) },

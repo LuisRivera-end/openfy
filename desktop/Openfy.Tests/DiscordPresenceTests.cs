@@ -183,6 +183,33 @@ public class DiscordPresenceTests
     }
 
     [Fact]
+    public async Task ConsentExpiresAndAnExcludedSelectionCannotReplayTheLastTrack()
+    {
+        var transports = new ConcurrentQueue<Transport>();
+        await using var service = new DiscordPresenceService(() => {
+            var transport = new Transport();
+            transports.Enqueue(transport);
+            return transport;
+        });
+        service.Submit(Song());
+        service.SetEnabled(true, Environment.TickCount64 + 1200);
+        for (int i = 0; i < 100 && !transports.Any(t => t.Cached != null); i++) await Task.Delay(10);
+        var first = Assert.Single(transports);
+        Assert.NotNull(first.Cached);
+        for (int i = 0; i < 200 && !first.Disposed; i++) await Task.Delay(10);
+        Assert.True(first.Disposed);
+        Assert.Null(first.Cached);
+        service.HideSelection();
+        service.SetEnabled(true);
+        for (int i = 0; i < 100 && transports.Count < 2; i++) await Task.Delay(10);
+        Assert.Equal(2, transports.Count);
+        Assert.DoesNotContain(transports.Last().Calls, item => item != null);
+        service.Submit(Song(generation: 3));
+        for (int i = 0; i < 160 && transports.Last().Cached == null; i++) await Task.Delay(10);
+        Assert.NotNull(transports.Last().Cached);
+    }
+
+    [Fact]
     public async Task BackgroundServiceKeepsNoPresenceAfterShutdown()
     {
         var transport = new Transport(); var service = new DiscordPresenceService(() => transport);

@@ -406,7 +406,7 @@ public sealed partial class MainWindow
         int backOffset = topbarBack?.Visibility == Visibility.Visible ? 54 : 0;
         int miniOffset = topbarArtistScrolled && topbarArtistMini?.Visibility == Visibility.Visible ? 240 : 0;
         double available = Ui.IsMinimal && pageScroll?.ActualWidth > 0 ? pageScroll.ActualWidth : root.ActualWidth - (compact ? 210 : 244);
-        topbarShortcut.Width = Math.Clamp(available - 2 * inset - (root.ActualWidth < 900 ? 180 : 245) - backOffset - miniOffset, Ui.IsMinimal ? 64 : 140, 275);
+        topbarShortcut.Width = Math.Clamp(available - 2 * inset - (root.ActualWidth < 900 ? 225 : 290) - backOffset - miniOffset, Ui.IsMinimal ? 64 : 120, 275);
     }
 
     // Local album filter: a new box on every build, so its overrides are fixed before it is shown and keep

@@ -1,0 +1,528 @@
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import sharp from 'sharp'
+import { serveSocial } from '../../social/service/api'
+import { openLocal, localIdentity } from '../../social/service/local'
+import { digest, token, type Settings } from '../../social/service/model'
+import { quota, Transaction } from '../../social/service/storage'
+import { catalog, mergeCatalog, playlistTracks, reconcile } from '../../social/shared/catalog'
+import { ACTIVITY_BUDGET, audiences, emptyGraph, ENCOUNTER_MS, liveProfile, mediaMode, permits, SIX_HOURS, DAY, PRESENCE_MS } from '../../social/shared/policy'
+import { recoveryCode, seal, unlock } from '../../social/shared/vault'
+import { inspectJpeg } from '../../social/shared/jpeg'
+import { parseReference, shareText } from '../../social/shared/links'
+import fixture from '../fixtures/social-contract.json'
+
+const origin = 'http://127.0.0.1:4188'
+const boot = token()
+const sample = catalog(fixture.library)
+const list = sample.playlists[0]!
+const songs = playlistTracks(sample, list)
+const rule = { audience: 'everyone', selected: [], listed: true, copy: 'readers', follow: true }
+const privacy = { online: rule, now: rule, last: rule }
+const pass = 'openfy-test-password'
+type Visitor = { session: string, owner: string, device: string }
+let store: ReturnType<typeof openLocal>
+let options: Settings
+beforeEach(async () => {
+  store = openLocal()
+  options = { local: localIdentity, origin, operator: 'test:' + await digest('mod@example.test'), now: 1_800_000_000_000 }
+})
+afterEach(() => store.db.close())
+async function call(action: string, who?: Visitor, data: object = {}, status = 200, operation?: string) {
+  const req = new Request(origin + '/v1/' + action, { method: 'POST', body: JSON.stringify(data),
+    headers: { 'content-type': 'application/json', ...(who && { Authorization: 'Bearer ' + who.session }),
+      ...(operation && { 'x-openfy-operation': operation }) } })
+  const response = await serveSocial(req, store.storage, options)
+  const row = await response.json()
+  expect(response.status, action + ': ' + JSON.stringify(row).slice(0, 140)).toBe(status)
+  expect(response.headers.get('Cache-Control')).toContain('no-store')
+  return row
+}
+async function login(handle: string, visibility = 'public', register = true): Promise<Visitor> {
+  return call('login', undefined, { handle, visibility, email: handle + '@example.test', password: pass, register, terms: true, boot })
+}
+async function update(a: Visitor, body: object) {
+  const me = await call('me', a)
+  return call('profile/update', a, { version: me.version, ...body })
+}
+const change = (a: Visitor, b: Visitor, action: string) => call('relationship', a, { change: action, id: b.owner })
+const publish = (who: Visitor) => call('playlist/publish', who, { name: list.name, source: list.id, songs, rule })
+test('references never activate another host, authenticate a session or leak the target to a link preview', async () => {
+  const publicService = 'https://social.example.test'
+  for (const link of fixture.links) {
+    const target = parseReference(link)!
+    expect(target).toBeDefined()
+    const text = shareText(publicService, target.kind, target.id)
+    expect(parseReference(text, publicService)).toEqual(target)
+    expect(parseReference(text, 'https://another.example.test')).toBeUndefined()
+    const response = await serveSocial(new Request(text), store.storage, options)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
+    expect(response.headers.get('Referrer-Policy')).toEqual('no-referrer')
+    const body = await response.text()
+    expect(body).not.toContain(target.id)
+    expect(body).not.toContain('https://')
+    expect(shareText(origin, target.kind, target.id)).not.toContain('127.0.0.1')
+  }
+  for (const link of fixture.invalidLinks) expect(parseReference(link)).toBeUndefined()
+})
+test('all audiences, dual clocks and catalog boundaries match the shared fixture', () => {
+  const { privacy: p } = fixture
+  const owner = { ...emptyGraph(), id: 'self', followers: ['friend','follower'], following: ['friend'], blocked: ['blocked'], suspended: false, visibility: 'public' as const }
+  for (const audience of audiences) expect(p.viewers.map(person => permits(owner, person === 'guest' ? undefined : person, { audience, selected: ['selected'] }))).toEqual(p[audience])
+  expect(p.viewers.map(person => permits({ ...owner, visibility: 'private' }, person === 'guest' ? undefined : person, { audience: 'everyone', selected: [] }))).toEqual(p.privateEveryone)
+  expect({ privateMs: SIX_HOURS, lastMs: DAY, presenceMs: PRESENCE_MS, encounterMs: ENCOUNTER_MS }).toEqual(fixture.timers)
+  expect(list.trackIds).toEqual(fixture.expectedTrackIds)
+  expect(sample.playlists).toHaveLength(1)
+  expect(JSON.stringify(sample)).not.toMatch(/PERSONAL|00000000-0000|localAudio/)
+  expect(mergeCatalog(sample, sample)).toEqual(sample)
+  expect(reconcile(catalog({}), sample, sample).value.playlists).toEqual([])
+  expect(reconcile(sample, sample, catalog({})).value.playlists).toEqual([])
+  expect([1e6, 600000, 200000, 100000, 0].map(limit => mediaMode({ used: 0, reserved: 0, viewsLeft: 1, pending: 0, limit }))).toEqual(fixture.availability)
+})
+test('two racing SQLite batches cannot both publish after a block', async () => {
+  const a = new Transaction(store.storage, 1), b = new Transaction(store.storage, 1)
+  await a.load(['same'])
+  await b.load(['same'])
+  a.put('same', 'first')
+  b.put('same', 'second')
+  b.put('unrelated', 'leak')
+  await a.commit()
+  await expect(b.commit()).rejects.toMatchObject({ status: 409 })
+  expect(await new Transaction(store.storage, 2).get('unrelated')).toBeUndefined()
+})
+test('public guests, explicit copy policy, follow, updates, revocation, idempotent writes', async () => {
+  const alice = await login('alice'), bob = await login('bob')
+  const p = await publish(alice)
+  expect((await call('playlist', undefined, { id: p.id })).songs).toEqual(songs)
+  await call('playlist/copy', undefined, { id: p.id, version: 1 })
+  await call('playlist/subscribe', bob, { id: p.id, enabled: true })
+  await call('playlist/publish', alice, { ...p, name: 'Cambio', source: list.id, songs: songs.slice(0, 1), rule: { ...rule, copy: 'members' } })
+  expect((await call('subscriptions', bob))[0]).toMatchObject({ version: 2, count: 1, name: 'Cambio' })
+  await call('playlist/copy', undefined, { id: p.id, version: 2 }, 404)
+  await call('playlist/copy', bob, { id: p.id, version: 2 })
+  const operation = token()
+  for (let n = 0; n < 2; n++) await call('relationship', alice, { id: bob.owner, change: 'block' }, 200, operation)
+  await call('playlist', bob, { id: p.id }, 404)
+  expect(await call('subscriptions', bob)).toEqual([])
+  expect(await call('people', bob, { query: 'alice' })).toEqual([])
+  await call('profile', alice, { id: bob.owner }, 404)
+  await change(alice, bob, 'unblock')
+  expect((await call('me', bob)).followers).toHaveLength(0)
+  await call('playlist/withdraw', alice, { id: p.id, version: 2 })
+  await call('playlist', undefined, { id: p.id }, 404)
+  await call('playlist/publish', alice, { ...p, source: list.id, songs, automatic: true }, 409)
+})
+test.each(['public', 'private'])('direct links, profile listings and copying agree across all playlist policies on a %s account', async visibility => {
+  const owner = await login('author', visibility)
+  const stranger = await login('stranger'), friend = await login('friend')
+  const follower = await login('follower'), chosen = await login('chosen'), denied = await login('denied')
+  for (const who of [friend, follower]) {
+    await change(who, owner, 'follow')
+    if (visibility === 'private') await change(owner, who, 'accept')
+  }
+  await change(owner, friend, 'follow')
+  await change(denied, owner, 'follow')
+  await change(owner, denied, 'block')
+  const viewers = [undefined, stranger, follower, friend, chosen, denied]
+  let previous: { id: string, version: number } | undefined
+  for (const audience of audiences) for (const copy of ['readers', 'members', 'none']) for (const listed of [true, false]) {
+    const policy = { audience, copy, listed, follow: true, selected: [chosen.owner] }
+    const p = await call('playlist/publish', owner, { ...previous, source: list.id, name: list.name, songs, rule: policy })
+    previous = { id: p.id, version: p.version }
+    for (const [index, reader] of viewers.entries()) {
+      const allowed = fixture.privacy[audience][index] && (visibility === 'public' || fixture.privacy.privateEveryone[index])
+      const copying = allowed && (copy === 'readers' || copy === 'members' && !!reader)
+      const item = await call('playlist', reader, { id: p.id }, allowed ? 200 : 404)
+      const profile = await call('profile', reader, { id: owner.owner }, reader === denied ? 404 : 200)
+      expect(profile.lists?.length ?? 0).toBe(allowed && listed ? 1 : 0)
+      if (allowed) {
+        expect(item.canCopy).toBe(copying)
+        expect(item.canFollow).toBe(!!reader)
+        expect(item).not.toHaveProperty('rule')
+        expect(item).not.toHaveProperty('source')
+      } else expect(item).not.toHaveProperty('songs')
+      const result = await call('playlist/copy', reader, previous, copying ? 200 : 404)
+      if (copying) expect(result.songs).toEqual(songs)
+      else expect(result).not.toHaveProperty('songs')
+    }
+  }
+}, 30_000)
+
+test('the sixteenth sign-in in the same IP minute is refused until the next window', async () => {
+  options.now = Math.floor(options.now! / 60_000) * 60_000
+  for (let i = 0; i < 15; i++) await call('login', undefined, { email: 'invalid' }, 400)
+  await call('login', undefined, { email: 'invalid' }, 429)
+  options.now += 60_000
+  await login('alice')
+})
+test('the owner can review lists without downloading tracks and a simultaneous block wins', async () => {
+  const a = await login('alice', 'private'), b = await login('bob'), c = await login('carol')
+  const p = await publish(a)
+  await change(b, a, 'follow')
+  const before = await call('me', a)
+  expect(before.lists[0]).toMatchObject({ count: songs.length, rule })
+  expect(before.lists[0]).not.toHaveProperty('songs')
+  const chosen = { ...rule, audience: 'selected', selected: [b.owner, c.owner] }
+  await update(a, { visibility: 'public', reviewed: true, requests: { [b.owner]: 'block' },
+    lists: { [p.id]: { version: p.version, rule: chosen } } })
+  const after = await call('me', a)
+  expect(after.lists[0].rule.selected).toEqual([c.owner])
+  expect(after.audienceNames).toEqual({ [c.owner]: 'carol' })
+  const friend = await call('profile', c, { id: a.owner })
+  expect(friend.lists[0].count).toBe(songs.length)
+  expect(friend.lists[0]).not.toHaveProperty('rule')
+  expect(friend).not.toHaveProperty('audienceNames')
+  expect((await call('playlist', c, { id: p.id })).songs).toEqual(songs)
+  await call('playlist', b, { id: p.id }, 404)
+  await change(a, b, 'unblock')
+  await call('playlist', b, { id: p.id }, 404)
+  await change(a, c, 'block')
+  await change(a, c, 'unblock')
+  await call('playlist', c, { id: p.id }, 404)
+})
+test('private approval, mutual following, stale public review and exact-name search', async () => {
+  const a = await login('alice', 'private'), b = await login('bob'), c = await login('carol')
+  const p = await publish(a)
+  expect((await call('profile', undefined, { id: a.owner })).lists).toBeUndefined()
+  await change(b, a, 'follow')
+  await call('playlist', b, { id: p.id }, 404)
+  const before = await call('me', a)
+  await change(c, a, 'follow')
+  await call('profile/update', a, { version: before.version, visibility: 'public', reviewed: true }, 409)
+  await change(a, b, 'accept')
+  await change(a, b, 'follow')
+  expect(await call('people', b, { group: 'friends' })).toHaveLength(1)
+  await call('playlist', b, { id: p.id })
+  await update(a, { visibility: 'public', reviewed: true, requests: { [c.owner]: 'reject' }, lists: { [p.id]: p }, search: 'exact' })
+  expect(await call('people', undefined, { query: 'alice' })).toEqual([])
+  expect(await call('people', undefined, { query: '@alice' })).toHaveLength(1)
+  await update(a, { visibility: 'private' })
+  expect((await call('me', a)).followers).toEqual([b.owner])
+})
+test('bundled activity and status project only reciprocal friends and respect privacy, blocks and the operator pause', async () => {
+  const a = await login('alice'), b = await login('bob'), stranger = await login('carla')
+  const body = { withFriends: true, query: 'carla', group: 'followers', offset: 100 }
+  await call('status', undefined, body, 401)
+  await change(a, b, 'follow')
+  await change(b, a, 'follow')
+  await change(stranger, a, 'follow')
+  await update(b, { privacy })
+  const active = { sequence: 1, manual: true, playing: true, song: songs[0], boot, epoch: 1, event: token() }
+  await call('activity', b, active)
+  const allowed = await call('people', a, { group: 'friends' })
+  expect(allowed).toHaveLength(1)
+  expect(allowed[0]).toMatchObject({ id: b.owner, now: songs[0] })
+  expect((await call('status', a, body)).friends).toEqual(allowed)
+  expect((await call('activity', a, { ...active, ...body })).friends).toEqual(allowed)
+  expect(await call('status', a)).not.toHaveProperty('friends')
+  await call('private', b, { epoch: 1, enabled: true })
+  const hidden = await call('status', a, body)
+  expect(hidden.friends).toEqual(await call('people', a, { group: 'friends' }))
+  expect(hidden.friends[0]).not.toHaveProperty('now')
+  expect(hidden.friends[0]).not.toHaveProperty('last')
+  options.disable = ['people']
+  expect(await call('status', a, body)).not.toHaveProperty('friends')
+  options.disable = []
+  await change(b, a, 'block')
+  expect((await call('status', a, body)).friends).toEqual([])
+})
+test('profile and home can expire visible fields without a new poll and never receive private presence timestamps', async () => {
+  const a = await login('alice')
+  const hidden = { audience: 'onlyMe', selected: [] }
+  await update(a, { privacy })
+  const show = () => call('profile', undefined, { id: a.owner })
+  await call('activity', a, { sequence: 1, manual: true, playing: true, song: songs[0], boot, epoch: 1, event: token() })
+  const snapshot = await show()
+  expect(snapshot.activeUntil).toBe(options.now! + PRESENCE_MS)
+  expect(liveProfile(snapshot, snapshot.activeUntil - 1).now).toEqual(songs[0])
+  const idle = liveProfile(snapshot, snapshot.activeUntil)
+  expect(idle.online).toBeUndefined()
+  expect(idle.now).toBeUndefined()
+  expect(liveProfile(snapshot, options.now! + DAY - 1).last?.song).toEqual(songs[0])
+  expect(liveProfile(snapshot, options.now! + DAY).last).toBeUndefined()
+  await update(a, { privacy: { online: hidden, now: hidden, last: rule } })
+  const lastOnly = await show()
+  expect(lastOnly.last.song).toEqual(songs[0])
+  expect(lastOnly).not.toHaveProperty('activeUntil')
+})
+
+test('selecting or preloading a track before play cannot consume the last-listen event', async () => {
+  const a = await login('alice')
+  await update(a, { privacy })
+  const event = token()
+  const show = () => call('profile', undefined, { id: a.owner })
+  await call('activity', a, { sequence: 1, manual: true, playing: false, boot, epoch: 1, event })
+  expect((await show()).last).toBeUndefined()
+  await call('activity', a, { sequence: 2, manual: false, playing: true, song: songs[0], boot, epoch: 1, event })
+  expect((await show()).last?.song).toEqual(songs[0])
+  const started = options.now
+  options.now! += 90_000
+  await call('activity', a, { sequence: 3, manual: false, playing: true, song: songs[0], boot, epoch: 1, event })
+  expect((await show()).last?.at).toBe(started)
+})
+
+test('the last manual device wins, private sessions span devices and only the origin restarts them', async () => {
+  const a = await login('alice'), b = await login('alice', 'public', false)
+  await update(a, { privacy })
+  const show = async () => call('profile', undefined, { id: a.owner })
+  const send = (v: Visitor, sequence: number, manual: boolean, song: unknown, epoch = 1) => call('activity', v,
+    { sequence, manual, playing: true, boot, song, epoch, event: token() })
+  await send(a, 1, true, songs[0])
+  await send(b, 1, false, songs[1])
+  expect((await show()).now).toEqual(songs[0])
+  await send(b, 2, true, songs[1])
+  expect((await show()).now).toEqual(songs[1])
+  const blocked = await call('private', a, { enabled: true, epoch: 1 })
+  expect(blocked.mayShowDiscord).toBe(false)
+  expect((await show()).last).toBeUndefined()
+  await call('start', b, { boot: token(), previous: boot })
+  expect((await call('status', b)).privateUntil).toBe(options.now! + SIX_HOURS)
+  await call('start', a, { boot: token(), previous: boot })
+  expect((await call('status', b)).privateUntil).toBe(0)
+  expect((await send(b, 3, true, songs[0])).ignored).toBe(true)
+  await call('private', a, { enabled: true, epoch: 3 })
+  options.now! += SIX_HOURS - 1
+  expect((await call('status', a)).mayShowDiscord).toBe(false)
+  options.now!++
+  expect((await call('status', a)).mayShowDiscord).toBe(true)
+  expect((await show()).last.song).toEqual(songs[1])
+  options.now! += DAY - SIX_HOURS
+  expect((await show()).last).toBeUndefined()
+})
+test('a storage limit rolls back the entire upload and retains one draft per device', async () => {
+  const a = await login('alice')
+  const input = { rev: 0, copy: { mode: 'automatic', data: fixture.library } }
+  const old = await call('library/prepare', a, input)
+  const fresh = await call('library/prepare', a, input)
+  await call('library/read', a, old, 404)
+  const current = await call('library/read', a, fresh)
+  await call('library/commit', a, { ...fresh, proof: current.proof })
+  const size = () => store.db.prepare("SELECT COUNT(*) AS n FROM social_docs WHERE id LIKE 'part:%'").get()?.n
+  expect(size()).toBe(1)
+  options.storageBytes = 1
+  const result = await call('library/prepare', a, { ...input, rev: 1 }, 429)
+  expect(result.error).toBe('capacity')
+  expect(size()).toBe(1)
+  expect((await call('library/read', a)).copy.data).toEqual(sample)
+  await call('playlist/publish', a, { name: list.name, source: list.id, songs, rule }, 429)
+  expect((await call('me', a)).lists).toHaveLength(0)
+  await call('delete', a, { confirm: 'alice', email: 'alice@example.test', password: pass, libraryRev: 0 }, 409)
+  await call('delete', a, { confirm: 'alice', email: 'alice@example.test', password: pass, libraryRev: 1 })
+  expect(size()).toBe(0)
+})
+test('the last intact backup survives loss of an advanced key, interrupted migration and a stale client', async () => {
+  const a = await login('alice'), b = await login('alice', 'public', false)
+  const initial = { copy: { mode: 'automatic', data: fixture.library }, rev: 0 }
+  const first = await call('library/prepare', a, initial)
+  expect((await call('library/read', b)).rev).toBe(0)
+  const check = await call('library/read', a, first)
+  await call('library/commit', a, { ...first, proof: check.proof })
+  const code = recoveryCode()
+  const encrypted = await seal(a.owner, 2, code, sample)
+  const second = await call('library/prepare', b, { rev: 1, change: true, copy: { mode: 'advanced', data: encrypted } })
+  expect((await call('library/read', a)).copy.data).toEqual(sample)
+  const draft = await call('library/read', b, second)
+  await call('library/commit', a, { ...second, proof: draft.proof }, 404)
+  await call('library/commit', b, { ...second, proof: draft.proof })
+  const active = await call('library/read', a)
+  expect(JSON.stringify(active)).not.toContain('Viaje')
+  await expect(unlock(a.owner, 2, recoveryCode(), active.copy.data)).rejects.toThrow()
+  const opened = await unlock(a.owner, 2, code, active.copy.data)
+  expect(opened.value).toEqual(sample)
+  await call('library/prepare', a, initial, 409)
+  await call('library/prepare', a, { ...initial, rev: 2, change: true }, 403)
+  const back = await call('library/prepare', a, { ...initial, rev: 2, change: true, unlock: opened.secret })
+  const backRead = await call('library/read', a, back)
+  await call('library/commit', a, { ...back, proof: backRead.proof })
+  expect((await call('library/read', b)).copy.data).toEqual(sample)
+})
+test('nearby requires both foreground sessions, a QR is single-use and cancellation and expiry are enforced', async () => {
+  const a = await login('alice'), b = await login('bob')
+  const near = await call('near/start', a), other = await call('near/start', b)
+  const pair = { id: near.id, self: other.id }
+  expect((await call('near/resolve', b, pair)).name).toBe('alice')
+  await call('near/stop', a, near)
+  await call('near/resolve', b, pair, 404)
+  const invite = await call('invite/create', a)
+  await call('invite/redeem', b, invite)
+  await call('invite/redeem', b, invite, 404)
+  const next = await call('near/start', a)
+  options.now! += ENCOUNTER_MS
+  await call('near/resolve', b, { ...pair, id: next.id }, 404)
+})
+test('an offline code is single-use after reconnect, while a radio encounter needs reciprocal confirmation', async () => {
+  const a = await login('alice'), b = await login('bob'), c = await login('carol')
+  const created = options.now!
+  const first = token(32), second = token(32)
+  const qr = { id: (await digest('of-qr-1:' + first)).slice(0, 32) }
+  const left = { secret: first, created, id: (await digest('of-near-1:' + second)).slice(0, 32) }
+  const right = { secret: second, created, id: (await digest('of-near-1:' + first)).slice(0, 32) }
+  await call('invite/redeem', b, qr, 404)
+  expect(await call('invite/register', a, { secret: first, created })).toEqual(qr)
+  await call('invite/redeem', b, qr)
+  await call('near/stop', a, qr)
+  await call('invite/register', a, { secret: first, created })
+  await call('invite/redeem', c, qr, 404)
+  await call('invite/register', c, { secret: first, created }, 404)
+  expect(await call('invite/mutual', a, left)).toEqual({ pending: true })
+  expect(await call('invite/mutual', c, { ...right, secret: token(32) })).toEqual({ pending: true })
+  expect((await call('invite/mutual', b, right)).profile.id).toBe(a.owner)
+  expect((await call('invite/mutual', a, left)).profile.id).toBe(b.owner)
+  await update(a, { discover: false })
+  await call('invite/mutual', b, right, 404)
+  await call('invite/mutual', a, left, 403)
+  await update(a, { discover: true })
+  await change(b, a, 'block')
+  await call('invite/mutual', a, left, 404)
+  options.now! += DAY
+  await call('invite/mutual', b, right, 400)
+  await call('invite/register', a, { secret: first, created }, 400)
+})
+test('revocations survive retried uploads, unauthorized attempts and a pause of new invitations', async () => {
+  const a = await login('alice'), b = await login('bob'), c = await login('carol')
+  const issued = await call('invite/create', a)
+  await call('invite/cancel', c, { id: issued.id, type: 'invitation' })
+  expect((await call('invite/redeem', b, { id: issued.id })).id).toBe(a.owner)
+  const second = await call('invite/create', a)
+  const firstRadio = token(32), secondRadio = token(32), created = options.now!
+  const left = { secret: firstRadio, created, id: (await digest('of-near-1:' + secondRadio)).slice(0, 32) }
+  const right = { secret: secondRadio, created, id: (await digest('of-near-1:' + firstRadio)).slice(0, 32) }
+  expect(await call('invite/mutual', a, left)).toEqual({ pending: true })
+  options.disable = ['invite']
+  await call('invite/cancel', a, { ...left, type: 'proximity' })
+  await call('invite/cancel', a, { id: second.id, type: 'invitation' })
+  options.disable = []
+  await call('invite/redeem', b, { id: second.id }, 404)
+  await call('invite/mutual', a, left, 404)
+  expect(await call('invite/mutual', b, right)).toEqual({ pending: true })
+  const secret = token(32)
+  const offline = { secret, id: (await digest('of-qr-1:' + secret)).slice(0, 32), type: 'invitation' }
+  await call('invite/cancel', a, offline)
+  await call('invite/register', a, { secret, created })
+  await call('invite/redeem', b, { id: offline.id }, 404)
+})
+
+test('private retries never replay an old Discord grant or restart the clock', async () => {
+  const a = await login('alice'), device = await login('alice', 'public', false)
+  const op = token()
+  await call('private', a, { enabled: false, epoch: 1 }, 200, op)
+  const status = await call('private', device, { enabled: true, epoch: 2 })
+  options.now! += 60_000
+  expect(await call('private', a, { enabled: false, epoch: 1 }, 200, op))
+    .toMatchObject({ mayShowDiscord: false, now: options.now, privateUntil: status.privateUntil })
+  await call('private', a, { epoch: 3 }, 400)
+})
+test('request limits count UTF-8 bytes without trusting a length header and failed reservations consume nothing', async () => {
+  await call('config', undefined, { data: 'á'.repeat(80_000) }, 413)
+  await expect(quota(store.storage, 'sample', 2, 3, options.now!)).rejects.toMatchObject({ status: 429 })
+  expect(await quota(store.storage, 'sample', 2, 2, options.now!)).toBe(2)
+  await expect(quota(store.storage, 'sample', 2, 1, options.now!)).rejects.toMatchObject({ status: 429 })
+})
+test('activity pacing slows and pauses at the daily budget without preventing a private session', async () => {
+  const a = await login('alice')
+  await update(a, { privacy })
+  const day = Math.floor(options.now! / DAY)
+  const send = (sequence: number) => call('activity', a, { epoch: 1, sequence, playing: true, boot, event: token(), song: songs[0] })
+  const seed = (n: number) => store.db.prepare('INSERT OR REPLACE INTO social_limits(id,value,expires) VALUES(?,?,?)')
+    .run('activity:' + day, n, (day + 2) * DAY)
+  seed(ACTIVITY_BUDGET * .7 - 5)
+  expect(await send(1)).toMatchObject({ heartbeatMs: 105_000, friendsMs: 60_000 })
+  seed(ACTIVITY_BUDGET * .9 - 5)
+  expect(await send(2)).toMatchObject({ heartbeatMs: 0, friendsMs: 120_000 })
+  seed(ACTIVITY_BUDGET - 4)
+  expect(await send(3)).toMatchObject({ ignored: true, pausedUntil: (day + 1) * DAY })
+  expect((await call('private', a, { epoch: 1, enabled: true })).mayShowDiscord).toBe(false)
+  await call('private', a, { epoch: 2, enabled: false })
+  options.now = (day + 1) * DAY
+  const resumed = await call('activity', a, { epoch: 3, sequence: 4, boot, playing: true, event: token(), song: songs[0] })
+  expect(resumed.heartbeatMs).toBe(90_000)
+  expect(resumed.pausedUntil).toBeUndefined()
+})
+test('only the operator can review the reported resource, and revocation wins over cache', async () => {
+  const a = await login('alice'), b = await login('bob'), mod = await login('mod')
+  const original = await sharp({ create: { width: 64, height: 64, channels: 3, background: 'blue' } }).jpeg().withMetadata().toBuffer()
+  await call('media/upload', a, { kind: 'banner', parts: [original.toString('base64')] }, 400)
+  const clean = inspectJpeg(original, true)
+  const jpeg = original.subarray(0, clean.bytes).toString('base64')
+  expect(inspectJpeg(Buffer.from(jpeg, 'base64'))).toEqual({ width: 64, height: 64, bytes: clean.bytes })
+  expect(await sharp(Buffer.from(jpeg,'base64')).metadata()).toMatchObject({ width: 64, height: 64, hasProfile: false })
+  const appended = Buffer.concat([Buffer.from(jpeg, 'base64'), Buffer.from('extra')])
+  await call('media/upload', a, { kind: 'banner', parts: [appended.toString('base64')] }, 400)
+  const file = { kind: 'banner', parts: [jpeg], fps: 1 }
+  const m = await call('media/upload', a, file)
+  const request = { owner: a.owner, kind: 'banner', id: m.id }
+  await call('media', b, request, 404)
+  await call('moderation', b, {}, 404)
+  await call('moderation/resolve', mod, { id: m.id, decision: 'approved', reason: 'Validada' })
+  expect((await call('media', b, request)).parts).toEqual([jpeg])
+  const now = new Date(options.now!)
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  const views = Math.ceil(500 * (end - options.now!) / DAY)
+  for (const [budget, mode] of [[1_100_000, 'full'], [700_000, 'light'], [300_000, 'tap'], [150_000, 'poster'], [40_000, 'none']] as const) {
+    options.transferBytes = budget * views
+    const result = await call('media', b, request)
+    expect(result.mode).toBe(mode)
+    expect(Boolean(result.parts)).toBe(mode !== 'none')
+    if (mode === 'tap' || mode === 'poster') expect(result.still).toBe(true)
+    const total = () => store.db.prepare('SELECT value FROM social_limits WHERE id=?').get('traffic:' + start)
+    const previous = total()
+    expect(await call('media', b, { ...request, cached: true })).toMatchObject({ mode, cached: true })
+    expect(total()).toEqual(previous)
+  }
+  delete options.transferBytes
+  await call('report', undefined, { ...request, reason: 'Revisar el banner' })
+  await call('report', undefined, { ...request, reason: 'Revisar el banner' })
+  await call('report', b, { ...request, reason: 'Revisar el banner' })
+  expect((await call('moderation', mod))).toHaveLength(2)
+  const evidence = () => store.db.prepare("SELECT id FROM social_docs WHERE id LIKE 'evidence:%'").all()
+  expect(evidence()).toHaveLength(1)
+  await call('media/remove', a, file)
+  await call('media', b, { ...request, cached: true }, 404)
+  const r = (await call('moderation', mod))[0]
+  expect((await call('moderation/evidence', mod, { id: r.id })).parts).toEqual([jpeg])
+  await call('moderation/resolve', mod, { id: r.id, decision: 'dismissed', reason: 'Se eliminó' })
+  expect(evidence()).toHaveLength(1)
+  const remaining = (await call('moderation', mod))[0]
+  options.now! += DAY * 7
+  await call('moderation/evidence', mod, { id: remaining.id }, 404)
+  await call('moderation/resolve', mod, { id: remaining.id, decision: 'dismissed', reason: 'Retirada' })
+  expect(evidence()).toHaveLength(0)
+})
+test('logout, remote revocation and deletion reject all previous sessions without deleting other accounts', async () => {
+  const a = await login('alice'), device = await login('alice', 'public', false), b = await login('bob')
+  await change(a, b, 'follow')
+  await call('device/revoke', a, { id: device.device })
+  await call('me', device, {}, 401)
+  await call('delete', a, { confirm: 'alice', email: 'alice@example.test', password: pass })
+  expect((await call('me', b)).followers).toEqual([])
+  await call('me', a, {}, 401)
+  await call('profile', undefined, { id: a.owner }, 404)
+  expect(await store.storage.query('SELECT id FROM social_docs WHERE owner=?', a.owner)).toEqual([])
+})
+test('removing an owner clears subscriptions and selected audiences even between non-followers', async () => {
+  const a = await login('alice'), b = await login('bob')
+  const shared = await publish(a)
+  await call('playlist/subscribe', b, { id: shared.id, enabled: true })
+  const policy = { ...rule, audience: 'selected', selected: [a.owner] }
+  await update(b, { privacy: { ...privacy, last: policy } })
+  const other = await call('playlist/publish', b, { name: list.name, source: list.id, rule: policy, songs })
+  await call('delete', a, { confirm: 'alice', email: 'alice@example.test', password: pass })
+  const me = await call('me', b)
+  expect(me.subscriptions).toEqual([])
+  expect(me.privacy.last.selected).toEqual([])
+  expect((await call('playlist', b, { id: other.id })).rule.selected).toEqual([])
+})
+test('a temporary pause stops publishing but allows blocking, revoking and reporting', async () => {
+  const a = await login('alice'), b = await login('bob')
+  const p = await publish(a)
+  options.disable = ['playlist','media','report','relationship','private','activity']
+  await call('playlist/publish', a, { ...p, songs, rule }, 503)
+  await call('report', b, { owner: a.owner, kind: 'profile', reason: 'Perfil de prueba' })
+  await call('private', a, { enabled: true, epoch: 1 })
+  await change(a, b, 'block')
+  await call('playlist/withdraw', a, { id: p.id, version: p.version })
+  options.disable = []
+  await call('playlist', undefined, { id: p.id }, 404)
+  await call('profile', b, { id: a.owner }, 404)
+})

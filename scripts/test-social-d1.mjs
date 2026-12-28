@@ -1,0 +1,196 @@
+// Exercise the production Worker entry point in workerd. All identities and catalog items are synthetic.
+// Miniflare intercepts every outgoing request. No account, credentials or remote database are used.
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { build } from 'esbuild'
+import { runDay } from './social-d1-day.mjs'
+import { verifyPublicService } from './configure-social.mjs'
+
+const require = createRequire(import.meta.url)
+const { Miniflare, Response: WorkerResponse, convertV4MiniflareOptions = options => options } =
+  require(process.argv[2] ? resolve(process.argv[2]) : 'miniflare')
+const origin = 'https://social.example.test'
+const script = await build({ entryPoints: ['scripts/social-d1-probe.mjs'], bundle: true, write: false,
+  plugins: [{ name: 'clock', setup(plugin) {
+    plugin.onLoad({ filter: /[\\/]social[\\/]service[\\/]api\.ts$/ }, async ({ path }) => ({
+      contents: (await readFile(path, 'utf8')).replace('settings.now ?? Date.now()', 'settings.now ?? globalThis.socialTestNow()'), loader: 'ts',
+    }))
+  } }], platform: 'browser', format: 'esm', target: 'es2022' })
+const fixture = JSON.parse(await readFile('tests/fixtures/social-contract.json', 'utf8'))
+const hex = () => randomBytes(16).toString('hex')
+const digest = x => createHash('sha256').update(x).digest('hex')
+const tokens = new Map()
+let failRemoval = false
+let googleAccount = 'guest1'
+function provider(user, age = 0, project = 'fixture') {
+  const claim = Buffer.from(JSON.stringify({ sub: user, aud: project, iss: 'https://securetoken.google.com/' + project,
+    auth_time: Math.floor((simulation.time || Date.now())/1000) - age })).toString('base64url')
+  const key = 'test.' + claim + '.' + hex()
+  tokens.set(key, user)
+  return key
+}
+const service = new Miniflare(convertV4MiniflareOptions({
+  name: 'openfy-social',
+  script: script.outputFiles[0].text,
+  modules: true, compatibilityDate: '2026-06-01',
+  d1Databases: ['SOCIAL'], bindings: {
+    SOCIAL_ORIGIN: origin, FIREBASE_API_KEY: 'fixture', FIREBASE_PROJECT_ID: 'fixture', GOOGLE_CLIENT_ID: 'mock-client',
+    GOOGLE_CLIENT_SECRET: 'mock-value', MODERATOR_FIREBASE_UID: 'owner',
+  },
+  outboundService: async request => {
+    const url = new URL(request.url)
+    assert.equal(request.method, 'POST')
+    if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
+      const body = new URLSearchParams(await request.text())
+      assert.equal(body.get('code'), 'synthetic')
+      assert.equal(body.get('redirect_uri'), origin + '/v1/google/return')
+      return WorkerResponse.json({ id_token: 'fixture-google' })
+    }
+    assert.equal(url.hostname, 'identitytoolkit.googleapis.com')
+    const input = await request.json()
+    if (url.pathname.endsWith('signInWithIdp')) {
+      assert.equal(new URLSearchParams(input.postBody).get('id_token'), 'fixture-google')
+      return WorkerResponse.json({ idToken: provider(googleAccount) })
+    }
+    const uid = tokens.get(input.idToken)
+    if (!uid) return WorkerResponse.json({}, { status: 403 })
+    if (url.pathname.endsWith('lookup'))
+      return WorkerResponse.json({ users: [{ localId: uid, emailVerified: uid !== 'unverified' }] })
+    if (url.pathname.endsWith('delete')) {
+      if (failRemoval) return WorkerResponse.json({}, { status: 503 })
+      tokens.delete(input.idToken)
+      return WorkerResponse.json({})
+    }
+    throw Error('Unexpected provider request')
+  },
+}))
+let count = 0
+const measures = new Map()
+const simulation = { time: 0, collect: null }
+async function call(path, actor, fields = {}, expected = 200, op) {
+  count++
+  const response = await service.dispatchFetch(origin + '/v1/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor && { Authorization: 'Bearer ' + actor.session }),
+      ...(simulation.time && { 'x-fixture-time': String(simulation.time), 'cf-connecting-ip': '192.0.2.' + (fields.address || 1) }),
+      ...(op && { 'X-Openfy-Operation': op }) }, body: JSON.stringify(fields),
+  })
+  const value = await response.json()
+  const metrics = JSON.parse(response.headers.get('x-local-d1'))
+  assert.ok(metrics.queries <= 50, 'D1 per-request query ceiling')
+  if (response.ok) measures.set(path, metrics)
+  simulation.collect?.(path, metrics, actor?.owner ?? fields.handle, response.headers)
+  assert.equal(response.status, expected, path + ' ' + (value.error || '') + ' ' + (value.message || ''))
+  assert.ok(response.headers.get('cache-control')?.includes('no-store'))
+  return value
+}
+try {
+  const db = await service.getD1Database('SOCIAL')
+  const sql = (await readFile('social/service/schema.sql', 'utf8')).replace(/^--.*$/gm, '')
+  await db.batch(sql.split(';').filter(v => v.trim()).map(x => db.prepare(x)))
+  assert.equal((await call('config')).local, false)
+  await verifyPublicService(origin, (url, init) => service.dispatchFetch(url, init))
+  assert.equal((await service.dispatchFetch('https://wrong.example.test/v1/config')).status, 503)
+  await call('login', null, { idToken: 'invalid' }, 403)
+  await call('login', null, { idToken: provider('unverified') }, 403)
+  await call('login', null, { idToken: provider('expired', 400) }, 403)
+  await call('login', null, { idToken: provider('foreign', 0, 'other') }, 403)
+  const secret = hex() + hex()
+  const login = await call('google/start', null, { proof: digest(secret) })
+  const url = new URL(login.url)
+  assert.equal(url.hostname, 'accounts.google.com')
+  assert.equal(url.searchParams.get('state'), login.state)
+  assert.equal((await call('google/poll', null, { state: login.state, secret })).waiting, true)
+  const callback = origin + '/v1/google/return?code=synthetic&state=' + login.state
+  const landing = await service.dispatchFetch(callback)
+  assert.equal(landing.status, 200)
+  assert.equal(landing.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(landing.headers.get('cache-control'), 'no-store')
+  assert.match(landing.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  const markup = await landing.text()
+  assert.ok(markup.includes('window.close()') && !markup.includes(login.state) && !markup.includes('synthetic'))
+  assert.equal((await service.dispatchFetch(callback)).status, 400)
+  const grant = await call('google/poll', null, { state: login.state, secret })
+  await call('google/poll', null, { state: login.state, secret }, 401)
+  const aborted = await call('google/start', null, { proof: digest(secret) })
+  await call('google/poll', null, { state: aborted.state, secret: hex(), cancel: true }, 401)
+  const stop = await call('google/poll', null, { state: aborted.state, secret, cancel: true })
+  assert.equal(stop.failure, 'cancelled')
+  const late = callback.replace(login.state, aborted.state)
+  assert.equal((await service.dispatchFetch(late)).status, 400)
+  await call('google/poll', null, { state: aborted.state, secret }, 401)
+  const boot = hex()
+  const fields = { handle: 'owner', name: 'Río', visibility: 'private', terms: true, boot }
+  const ownerToken = provider('owner')
+  const a = await call('login', null, { ...fields, idToken: ownerToken })
+  const b = await call('login', null, { ...fields, handle: 'viewer', idToken: grant.idToken })
+  const invite = await call('invite/create', a)
+  await call('invite/cancel', a, { type: 'invitation', id: invite.id })
+  await call('invite/redeem', b, { id: invite.id }, 404)
+  const first = hex() + hex(), second = hex() + hex(), created = Date.now()
+  const left = { secret: first, created, id: digest('of-near-1:' + second).slice(0, 32) }
+  const right = { secret: second, created, id: digest('of-near-1:' + first).slice(0, 32) }
+  assert.equal((await call('invite/mutual', a, left)).pending, true)
+  await call('invite/cancel', a, { ...left, type: 'proximity' })
+  await call('invite/mutual', a, left, 404)
+  assert.equal((await call('invite/mutual', b, right)).pending, true)
+  assert.equal((await call('me', a)).moderator, true)
+  // The queue is intentionally indistinguishable from a missing page for non-moderators.
+  await call('moderation', b, {}, 404)
+  await call('relationship', b, { change: 'follow', id: a.owner })
+  assert.equal((await call('people', a, { group: 'incoming' }))[0].id, b.owner)
+  const me = await call('me', a)
+  await call('profile/update', a, { visibility: 'public', version: me.version }, 409)
+  await call('profile/update', a, { visibility: 'public', version: me.version, reviewed: true, requests: { [b.owner]: 'accept' } })
+  const rule = { audience: 'followers', selected: [], listed: true, copy: 'members', follow: true }
+  const op = hex()
+  const publication = { source: fixture.library.playlists[0].id, rule, name: 'Día', songs: fixture.library.songs.slice(0, 2) }
+  const list = await call('playlist/publish', a, publication, 200, op)
+  assert.equal((await call('playlist/publish', a, publication, 200, op)).id, list.id)
+  await call('playlist', null, { id: list.id }, 404)
+  const copy = await call('playlist/copy', b, { id: list.id, version: list.version })
+  assert.equal(copy.songs.length, 2)
+  assert.ok(!JSON.stringify(copy).includes('PERSONAL'))
+  await call('relationship', a, { change: 'block', id: b.owner })
+  await call('playlist', b, { id: list.id }, 404)
+  await call('profile', b, { id: a.owner }, 404)
+  const staged = await call('library/prepare', a, { rev: 0, copy: { mode: 'automatic', data: fixture.library } })
+  const verified = await call('library/read', a, { candidate: staged.candidate })
+  await call('library/commit', a, { candidate: staged.candidate, proof: verified.proof }, 200, hex())
+  assert.equal((await call('library/read', a)).rev, 1)
+  assert.equal((await call('library/read', b)).rev, 0)
+  const another = await call('login', null, { idToken: ownerToken, boot: hex() })
+  const status = await call('status', a)
+  await call('private', a, { enabled: true, epoch: status.epoch })
+  assert.equal((await call('status', another)).mayShowDiscord, false)
+  await call('start', a, { boot: hex(), previous: boot })
+  assert.equal((await call('status', another)).mayShowDiscord, true)
+  failRemoval = true
+  const deleted = await call('delete', a, { confirm: 'owner', idToken: ownerToken })
+  assert.equal(deleted.pendingIdentities, 1)
+  await call('me', another, {}, 401)
+  await call('profile', b, { id: a.owner }, 404)
+  await call('login', null, { ...fields, idToken: ownerToken }, 409)
+  await call('identity/cleanup', null, { confirm: true, idToken: provider('guest1') }, 403)
+  failRemoval = false
+  const finished = await call('identity/cleanup', null, { confirm: true, idToken: ownerToken })
+  assert.equal(finished.pendingIdentities, 0)
+  assert.equal(tokens.has(ownerToken), false)
+  await call('identity/cleanup', null, { confirm: true, idToken: ownerToken }, 403)
+  const saved = await db.prepare('SELECT COUNT(*) AS total FROM social_docs WHERE owner=?').bind(a.owner).first('total')
+  assert.equal(saved, 0)
+  console.log('D1 local + Worker. ' + count + ' solicitudes verificadas, sin tráfico externo.')
+  if (process.env.OPENFY_DEBUG_D1) console.table(Object.fromEntries(measures))
+  if (process.argv.includes('--browser')) {
+    const { verifyBrowserIdentity } = await import('./social-d1-login.mjs')
+    for (const mobile of [false, true]) {
+      googleAccount = mobile ? 'browser-google-mobile' : 'browser-google'
+      await verifyBrowserIdentity({ service, origin, provider, mobile })
+    }
+  }
+  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, fixture, call, hex })
+} finally {
+  await service.dispose()
+}

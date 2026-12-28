@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict'
+import sharp from 'sharp'
+
+// Synthetic gradient and grain exercise the real JPEG, frame and traffic limits.
+async function banner() {
+  const width = 480, height = 160, parts = []
+  let v = 1
+  for (let frame = 0; frame < 30; frame++) {
+    const pixels = Buffer.alloc(width * height * 3)
+    for (let i = 0; i < pixels.length; i += 3) {
+      v = (Math.imul(v, 1664525) + 1013904223) >>> 0
+      pixels[i] = (i / 3 % width + frame * 11) / 3
+      pixels[i + 1] = Math.floor(i / 3 / width) + (v >>> 26)
+      pixels[i + 2] = 120 + (v >>> 26)
+    }
+    const data = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 60 }).toBuffer()
+    parts.push(data.toString('base64'))
+  }
+  return { kind: 'banner', parts, fps: 10 }
+}
+
+// Simulate a separate cross-origin cache per device and API path, without early eviction.
+// The same actor and path always send the same set of request headers in this scenario.
+function preflightCache(maxSeconds) {
+  const expires = new Map()
+  let requests = 0
+  return {
+    visit(key, now) {
+      if ((expires.get(key) ?? 0) > now) return
+      expires.set(key, now + maxSeconds * 1000)
+      requests++
+    },
+    get requests() { return requests },
+  }
+}
+
+// Each row is measured by local D1. No multiplication from a single sample.
+// All listeners are simulated under the same UTC clock to model a daily peak.
+export async function runDay({ simulation, db, provider, fixture, call, hex }) {
+  const n = 100
+  const people = []
+  const started = Date.now()
+  const before = Date.UTC(2026, 5, 1, 10)
+  const hours = Number(process.argv.find(arg => arg.startsWith('--hours='))?.slice(8) ?? '1')
+  assert.ok([1, 2, 4].includes(hours), 'Use --hours=1, --hours=2 or --hours=4')
+  const stress = hours === 4
+  const separate = process.argv.includes('--separate')
+  const independent = process.argv.includes('--independent')
+  assert.ok(!(separate && independent))
+  console.log('Modo de consultas', { separate, independent })
+  const transitions = new Map()
+  function adjust(a, reply, seconds) {
+    const { friendsMs, heartbeatMs, pausedUntil } = reply
+    const mode = pausedUntil ? 'paused' : heartbeatMs === 0 ? 'changes' : heartbeatMs === 105_000 ? 'slow' : 'normal'
+    if (hours < 4) assert.equal(mode, 'normal')
+    assert.deepEqual([heartbeatMs, friendsMs], {
+      normal: [90000, 30000], slow: [105000, 60000], changes: [0, 120000], paused: [0, 120000],
+    }[mode])
+    if (pausedUntil) {
+      assert.equal(pausedUntil, Date.UTC(2026, 5, 2))
+      assert.equal(reply.ignored, true)
+    } else assert.equal(reply.ignored, undefined)
+    if (mode !== a.mode) {
+      const transition = transitions.get(mode) ?? { firstSecond: seconds, lastSecond: seconds, clients: 0 }
+      transition.lastSecond = seconds
+      transition.clients++
+      transitions.set(mode, transition)
+      a.mode = mode
+    }
+    a.renew = heartbeatMs ? seconds + heartbeatMs / 1000 : Infinity
+    a.friends = friendsMs / 1000
+  }
+  const withMedia = process.argv.includes('--media')
+  const media = { calls: 0, cached: 0, bytes: 0, frames: 0 }
+  const stats = new Map()
+  let requests = 0, reads = 0, writes = 0, size = 0, maxQueries = 0
+  simulation.time = before
+  const declared = preflightCache(7200), short = preflightCache(600)
+  simulation.collect = (path, values, actor, headers) => {
+    assert.ok(actor)
+    assert.equal(headers.get('access-control-max-age'), '7200')
+    const key = actor + '/' + path
+    declared.visit(key, simulation.time)
+    short.visit(key, simulation.time)
+    const row = stats.get(path) ?? { calls: 0, reads: 0, writes: 0 }
+    row.calls++
+    row.reads += values.reads
+    row.writes += values.writes
+    stats.set(path, row)
+    requests++
+    reads += values.reads
+    writes += values.writes
+    maxQueries = Math.max(maxQueries, values.queries)
+    size = Math.max(size, values.size)
+  }
+  const one = { audience: 'friends', selected: [] }
+  const privacy = { online: one, now: one, last: one }
+  const source = fixture.library.playlists[0].id
+  const tracks = fixture.library.songs.slice(0, 2)
+  const rule = { ...one, listed: true, follow: true, copy: 'members' }
+  async function everyone(fn) {
+    for (let i = 0; i < people.length; i += 5) await Promise.all(people.slice(i, i + 5).map((p, j) => fn(p, i + j)))
+  }
+  for (let i = 0; i < n; i++) {
+    const boot = hex(), handle = 'user' + i
+    const actor = await call('login', null, { boot, handle, name: handle, address: i + 1, terms: true, idToken: provider(handle), visibility: 'public' })
+    const me = await call('me', actor)
+    await call('profile/update', actor, { privacy, home: true, version: me.version })
+    people.push({ ...actor, boot, sequence: 0, event: hex(), change: 0, renew: 0 })
+  }
+  for (let offset = 1; offset <= 5; offset++) {
+    // Create ten friends per person through the normal reciprocal follow endpoint.
+    for (let i = 0; i < n; i++) {
+      const a = people[i], b = people[(i + offset) % n]
+      await call('relationship', a, { change: 'follow', id: b.owner }, 200, hex())
+      await call('relationship', b, { change: 'follow', id: a.owner }, 200, hex())
+    }
+  }
+  async function backup(actor, rev) {
+    const copy = { mode: 'automatic', data: { ...fixture.library, favorites: rev ? [] : fixture.library.favorites } }
+    const { candidate } = await call('library/prepare', actor, { rev, copy })
+    const { proof } = await call('library/read', actor, { candidate })
+    await call('library/commit', actor, { candidate, proof }, 200, hex())
+  }
+  await everyone(async (a, i) => {
+    await backup(a, 0)
+    a.list = await call('playlist/publish', a, { source, rule, songs: tracks, name: 'Prueba ' + i }, 200, hex())
+    await call('invite/create', a)
+  })
+  if (withMedia) {
+    const operator = await call('login', null, { handle: 'moderador', boot: hex(), terms: true, idToken: provider('owner') })
+    const resource = await banner()
+    console.log('Banner de ensayo', { frames: resource.parts.length, bytes: Buffer.byteLength(JSON.stringify(resource)) })
+    await everyone(async a => {
+      a.media = (await call('media/upload', a, resource)).id
+      a.cache = new Set()
+    })
+    const queue = await call('moderation', operator)
+    assert.equal(queue.length, n)
+    for (const row of queue) {
+      await call('moderation/resolve', operator, { id: row.id, decision: 'approved', reason: 'Imagen sintética' })
+    }
+    console.log('100 banners aprobados.', { requests, reads, writes, size })
+  }
+  console.log('100 cuentas, diez amistades por persona y una publicación por cuenta.', { requests, reads, writes, size })
+  for (let seconds = 0; seconds < hours * 3600; seconds += 15) {
+    simulation.time = before + seconds * 1000
+    await everyone(async (a, i) => {
+      const b = people[(i + 1 + Math.floor(seconds / 360) % 5) % n]
+      const friendsDue = a.lastFriends === undefined || seconds - a.lastFriends >= a.friends
+      const withFriends = !separate && friendsDue
+      let reply, manualOnly = false
+      if (a.mode !== 'paused' && (seconds % 180 === 0 || seconds >= a.renew)) {
+        const change = seconds % 180 === 0
+        // Model a song selection delivered before the refresh tick as a separate request.
+        manualOnly = independent && change
+        if (change) { a.change++; a.event = hex() }
+        reply = await call('activity', a, { boot: a.boot, epoch: 1, sequence: ++a.sequence, online: true,
+          manual: change, playing: true, event: a.event, song: tracks[a.change % tracks.length],
+          withFriends: withFriends && !manualOnly || undefined })
+        assert.equal(reply.now, simulation.time)
+        adjust(a, reply, seconds)
+      }
+      if (separate) {
+        if (!reply && seconds % 45 === 0) await call('status', a)
+      } else {
+        if ((!reply || manualOnly) && (withFriends || a.poll === undefined || seconds - a.poll >= 45)) {
+          reply = await call('status', a, withFriends ? { withFriends } : {})
+          manualOnly = false
+        }
+        if (reply && !manualOnly) a.poll = seconds
+      }
+      if (separate ? a.lastFriends === undefined || seconds - a.lastFriends >= a.friends : friendsDue) {
+        a.lastFriends = seconds
+        const friends = separate ? await call('people', a, { group: 'friends' }) : reply.friends
+        assert.equal(friends.length, 10)
+        if (seconds >= 30) {
+          assert.ok(friends.every(f => f.last))
+          // Once renewals stop, the live presence may expire between two tracks.
+          if (!transitions.has('changes')) assert.ok(friends.every(f => f.now))
+        }
+      }
+      if (seconds % 360 === 0) {
+        const profile = await call('profile', a, { id: b.owner })
+        if (withMedia) {
+          assert.equal(profile.banner?.id, b.media)
+          const cached = a.cache.has(b.media)
+          const item = await call('media', a, { kind: 'banner', owner: b.owner, id: b.media, cached })
+          media.calls++
+          if (cached) {
+            media.cached++
+            assert.equal(item.cached, true)
+            assert.equal(item.parts, undefined)
+          } else {
+            assert.ok(item.parts.length > 1)
+            a.cache.add(b.media)
+            media.frames += item.parts.length
+          }
+          media.bytes += Buffer.byteLength(JSON.stringify(item))
+        }
+        await call('playlist', a, { id: b.list.id })
+      }
+      if (seconds === 1800) await backup(a, 1)
+    })
+    if ((seconds + 15) % 900 === 0) console.log((seconds + 15) / 60 + ' min', { requests, reads, writes })
+  }
+  simulation.collect = null
+  simulation.time = 0
+  const accounts = await db.prepare("SELECT count(*) AS n FROM social_docs WHERE id >= 'user:' AND id < 'user;'").first('n')
+  assert.ok(accounts >= n)
+  console.table(Object.fromEntries(stats))
+  if (withMedia) {
+    assert.equal(media.calls, hours * 1000)
+    assert.equal(media.cached, media.calls - 500)
+    console.log('Visitas con comprobación de permisos', media)
+  }
+  const withPreflight = requests + declared.requests, shortCache = requests + short.requests
+  assert.ok(shortCache >= withPreflight && withPreflight > requests)
+  console.log('D1 local', { hours, requests, withPreflight, shortCache, reads, writes, size, maxQueries, elapsedMs: Date.now() - started })
+  if (shortCache >= 100000) console.warn('Con caché de 10 minutos se superaría el cupo diario de solicitudes.')
+  console.table(Object.fromEntries(transitions))
+  assert.deepEqual([...transitions.keys()], stress ? ['normal', 'slow', 'changes', 'paused'] : ['normal'])
+  for (const transition of transitions.values()) assert.equal(transition.clients, n)
+  if (stress) {
+    // Keep these checks outside the timed simulation and its request totals.
+    const first = people[0], viewer = people[1]
+    simulation.time = before + hours * 3600000
+    const hidden = await call('private', first, { epoch: 1, enabled: true })
+    assert.equal(hidden.mayShowDiscord, false)
+    const profile = await call('profile', viewer, { id: first.owner })
+    assert.ok(!profile.now && !profile.last && !profile.online)
+    await call('private', first, { epoch: hidden.epoch, enabled: false })
+    simulation.time = Date.UTC(2026, 5, 2)
+    const afterReset = await call('activity', first, { boot: first.boot, epoch: 3, sequence: ++first.sequence, online: true,
+      manual: true, playing: true, event: hex(), song: tracks[0] })
+    assert.equal(afterReset.ignored, undefined)
+    assert.equal(afterReset.friendsMs, 30000)
+    assert.equal(afterReset.heartbeatMs, 90000)
+    assert.equal(afterReset.pausedUntil, undefined)
+    simulation.time = 0
+    console.log('Privacidad al agotar el presupuesto y reanudación del día siguiente verificadas.')
+  }
+  assert.ok(withPreflight < (stress ? 100000 : 80000))
+  if (!separate) assert.ok(shortCache < 90000)
+  assert.ok(reads < 4000000)
+  assert.ok(writes < 80000)
+  assert.ok(size < 400000000)
+}

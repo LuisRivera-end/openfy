@@ -11,6 +11,33 @@ public sealed partial class MainViewModel
     private PlaybackPresenceSnapshot? presenceTrack;
     private AudioPlaybackSnapshot? pendingAudioPresence;
     private string discordStatus = "Desactivado";
+    internal static string SocialFlag => Path.Combine(StateDirectory(), "social-connected");
+    private bool socialSigned = File.Exists(SocialFlag);
+    private bool socialPrivate, socialEnabled;
+    private long socialUntil;
+    private string? presenceSource;
+    private readonly SocialSelection socialSelection = new();
+    internal bool SocialSigned => socialSigned;
+    internal long SocialManual { get; private set; }
+    private void ManualControl() { SocialManual++; Notify(nameof(SocialManual)); }
+    internal void ApplySocialStatus(bool signed, bool hidden, bool enabled, long expires, long epoch)
+    {
+        socialSigned = signed;
+        socialPrivate = hidden;
+        socialSelection.Privacy(signed && hidden, epoch);
+        socialEnabled = enabled;
+        var remaining = Math.Clamp(expires - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 0, 65_000);
+        socialUntil = Environment.TickCount64 + remaining;
+        UpdateDiscordPermission();
+    }
+    private void UpdateDiscordPermission()
+    {
+        var allow = !socialSelection.Withheld && SocialContract.DiscordAllowed(Settings.DiscordPresenceEnabled, socialSigned, socialPrivate,
+            socialEnabled, socialUntil, Environment.TickCount64, presenceSource);
+        if (socialSelection.Withheld || presenceSource is not (null or "youtube")) discord?.HideSelection();
+        else discord?.SetEnabled(allow, socialSigned ? socialUntil : long.MaxValue);
+        if (Settings.DiscordPresenceEnabled && !allow) DiscordStatus = presenceSource == "local" ? "Archivo local oculto" : "Actividad privada";
+    }
     public string DiscordStatus { get => discordStatus; private set { if (discordStatus == value) return; discordStatus = value; Notify(); } }
 
     public void InitializeDiscord(bool automated, Func<IDiscordPresenceTransport>? factory = null)
@@ -24,36 +51,45 @@ public sealed partial class MainViewModel
                 DiscordPresenceStatus.Error => "Error de conexión", _ => "Desactivado"
             };
         });
-        discord.SetEnabled(Settings.DiscordPresenceEnabled);
+        UpdateDiscordPermission();
         if (presenceTrack != null) PublishDiscord(pendingAudioPresence);
-        DiscordStatus = Settings.DiscordPresenceEnabled ? "Esperando Discord" : "Desactivado";
+        if (DiscordStatus == "Desactivado" && Settings.DiscordPresenceEnabled) DiscordStatus = "Esperando Discord";
     }
     public async Task SetDiscordPresenceAsync(bool enabled)
     {
         if (Settings.DiscordPresenceEnabled == enabled) return;
         Settings.DiscordPresenceEnabled = enabled;
-        discord?.SetEnabled(enabled);
         DiscordStatus = enabled && discord != null ? "Esperando Discord" : "Desactivado";
+        UpdateDiscordPermission();
         await PersistAsync();
     }
     private void BeginDiscordSelection(SongRow row, int generation, bool autoplay)
     {
+        socialSelection.Select(row.Key, row.Entry.QueueId);
+        presenceSource = row.Entry.Source;
+        if (presenceSource == "local") UpdateDiscordPermission();
         Engine.InvalidateSelection(generation);
         presenceReady = false; pendingAudioPresence = null; lastAudioPresenceSequence = 0;
         if (autoplay) presenceStarted = true;
         var original = row.Entry.Source == "youtube" ? FindSaved(row.Entry.Song?.VideoId)?.Song : null;
         presenceTrack = new(generation, ++presenceSequence, row.Key, PlaybackPresenceState.Loading, row.Title, row.Artist, row.Album,
             DiscordPresencePolicy.PublicArtwork(row.Entry, original), 0, row.Duration, DateTimeOffset.UtcNow);
-        discord?.Submit(presenceTrack);
+        if (presenceSource == "youtube") discord?.Submit(presenceTrack);
+        UpdateDiscordPermission();
     }
     private void PromoteDiscordSelection(SongRow row, int generation, bool autoplay)
     {
+        socialSelection.Select(row.Key, row.Entry.QueueId);
+        presenceSource = row.Entry.Source;
+        if (presenceSource == "local") UpdateDiscordPermission();
         presenceReady = false; pendingAudioPresence = null; lastAudioPresenceSequence = 0;
         if (autoplay) presenceStarted = true;
         var original = row.Entry.Source == "youtube" ? FindSaved(row.Entry.Song?.VideoId)?.Song : null;
         var state = autoplay ? PlaybackPresenceState.Playing : PlaybackPresenceState.Paused;
         presenceTrack = new(generation, ++presenceSequence, row.Key, state, row.Title, row.Artist, row.Album,
             DiscordPresencePolicy.PublicArtwork(row.Entry, original), Position, Duration > 0 ? Duration : row.Duration, DateTimeOffset.UtcNow);
+        if (presenceSource == "youtube") discord?.Submit(presenceTrack);
+        UpdateDiscordPermission();
     }
     private void OnAudioPresence(AudioPlaybackSnapshot audio)
     {
@@ -88,12 +124,13 @@ public sealed partial class MainViewModel
     {
         if (generation != selectionGeneration || presenceTrack == null) return;
         presenceReady = false;
-        discord?.Submit(presenceTrack with { Sequence = ++presenceSequence, State = PlaybackPresenceState.Failed, CapturedAt = DateTimeOffset.UtcNow });
+        if (presenceSource == "youtube") discord?.Submit(presenceTrack with { Sequence = ++presenceSequence, State = PlaybackPresenceState.Failed, CapturedAt = DateTimeOffset.UtcNow });
     }
     private void PublishDiscord(AudioPlaybackSnapshot? audio)
     {
         if (presenceTrack == null || audio == null || !presenceReady || !presenceStarted || presenceClosing || audio.Generation != presenceTrack.Generation) return;
-        discord?.Submit(presenceTrack with { Sequence = ++presenceSequence, State = audio.State, Position = audio.Position, Duration = audio.Duration, CapturedAt = audio.CapturedAt });
+        if (presenceSource == "youtube") discord?.Submit(presenceTrack with { Sequence = ++presenceSequence, State = audio.State, Position = audio.Position, Duration = audio.Duration, CapturedAt = audio.CapturedAt });
+        UpdateDiscordPermission();
     }
     internal async Task CloseDiscordAsync()
     {

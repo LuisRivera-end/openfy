@@ -199,6 +199,12 @@ import kotlin.math.abs
         val update by vm.app.updates.state.collectAsStateWithLifecycle()
         val songMap=remember(library.songs) { library.songs.associateBy { it.id } }
         val current=songMap[player.id]
+        val social = remember(vm) { SocialState(vm.app) }
+        val link by vm.socialLink.collectAsStateWithLifecycle()
+        LaunchedEffect(link) {
+            val ref = link ?: return@LaunchedEffect
+            if (vm.socialLink.compareAndSet(ref, null)) social.open(ref)
+        }
         val page=detail
         val snack=remember { SnackbarHostState() }
         var settings by rememberSaveable { mutableStateOf(false) }
@@ -619,7 +625,8 @@ import kotlin.math.abs
             val compactArtistPlay: (() -> Unit)? = if (isArtistPage && tracks.isNotEmpty()) {
                 { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
             } else null
-            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeBg, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep, pageTintedClay) { settings=true }
+            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeBg, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep, pageTintedClay,
+                friends = if (tab == 0 && page == null) ({ social.open() }) else null) { settings=true }
         },bottomBar=bottom@{
             if (theme.material && !isTintedPage) {
                 Column(Modifier.fillMaxWidth()) {
@@ -909,6 +916,7 @@ import kotlin.math.abs
                                 requestNotifications = ::requestNotifications,
                                 onRename = { rename = it; create = true },
                                 onDelete = { deletePlaylist = it },
+                                onShare = { social.open(it.id) },
                                 onSongActions = { actions = it },
                                 fullTracks = activeFullTracks,
                                 filtersActive = filters.hasActiveFilters,
@@ -926,8 +934,11 @@ import kotlin.math.abs
                         } else {
                             if (updateNotice != null) gutterItem(content = updateNotice)
                             when (activeNav.tab) {
-                                0 -> homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
-                                    suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
+                                0 -> {
+                                    if (social.summary.isNotEmpty()) item(key = "home:friends") { FriendsSummary(social) }
+                                    homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
+                                        suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
+                                }
                                 1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it },onSelectCategory={ nextKind ->
                                     if (tab == 1) searchPositions[search.kind] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
                                     vm.selectSearchCategory(nextKind)
@@ -1108,7 +1119,10 @@ import kotlin.math.abs
             val editing=rename
             PlaylistNameDialog(editing,dismiss={ create=false; playlistSong=null },save={ name ->
                 if(editing==null) vm.createPlaylist(name,playlistSong)
-                else vm.run("updatePlaylist") { vm.app.repository.savePlaylist(editing.copy(name=name.trim())) }
+                else vm.run("updatePlaylist") {
+                    vm.app.repository.savePlaylist(editing.copy(name=name.trim()))
+                    vm.socialPlaylistEdits.emit(editing.id)
+                }
                 create=false; playlistSong=null
             })
         }
@@ -1131,6 +1145,7 @@ import kotlin.math.abs
                 )
             }
         }
+        SocialPanel(vm, social, current, player, library)
         }
         }
     }
@@ -1170,6 +1185,7 @@ internal fun detailTopBarTargetFill(
     compactPlay: (() -> Unit)? = null,
     compactPlayInk: Color? = null,
     tintedClay: ClayResolvedPalette? = null,
+    friends: (() -> Unit)? = null,
     settings: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1350,6 +1366,15 @@ internal fun detailTopBarTargetFill(
                         )
                     }
                 }
+            }
+        }
+        if (friends != null) {
+            when {
+                isMinimal -> MinimalIconButton(Icons.Default.PeopleOutline, "Amigos", onClick = friends, outlined = true)
+                materialBar -> MaterialIconAction(Icons.Default.PeopleOutline, "Amigos", friends)
+                clayBar -> TopBarClayAction(Icons.Default.PeopleOutline, "Amigos", onClick = friends)
+                lilacBar -> TopBarGlassAction(Icons.Default.PeopleOutline, "Amigos", colors, translucent, friends)
+                else -> ActionIcon(Icons.Default.PeopleOutline, "Amigos", tint = colors.text, action = friends)
             }
         }
         if (isMinimal) {

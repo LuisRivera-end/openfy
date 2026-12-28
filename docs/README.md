@@ -1,6 +1,6 @@
 # Documentación de Openfy
 
-> **Propósito:** Índice categorizado para que agentes y desarrolladores encuentren rápidamente la documentación vigente por **plataforma**, por **sistema general** o por **elementos generales** transversales.
+> **Propósito:** Índice categorizado para que agentes y desarrolladores encuentren rápidamente la documentación vigente por **plataforma**, por **sistema general** o por **elementos generales** transversales. | **Plataformas:** Web/PWA, Windows, Android, iOS | **Estado:** Vigente para 1.0.0 pre-release con Amigos
 
 ## Estructura de carpetas
 
@@ -43,6 +43,7 @@
 | Portadas animadas, vídeo de artista y presentación de álbum | [system/motion-art.md](system/motion-art.md) | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` |
 | Vídeos musicales y cola de vídeo en Big Picture («Resolver visibles») | [system/music-videos.md](system/music-videos.md) | `server/utils/youtube-video.ts`, `shared/utils/music-video.ts`, `tests/fixtures/music-video-contract.json` |
 | Telemetría (90 %), recientes por contexto, géneros y recomendaciones | [system/telemetry.md](system/telemetry.md) | `server/utils/telemetry.ts`, `shared/utils/telemetry.ts`, `desktop/Openfy.Core/Listening.cs` |
+| Amigos, cuentas, actividad, privacidad, biblioteca y servicio gratuito | [system/social.md](system/social.md) | `social/`, `tests/fixtures/social-contract.json`, `scripts/build-social.mjs` |
 | Sincronización LAN Android–PC sin Tailscale (QR, código, mDNS, pin TLS, preferencias) | [system/lan-sync.md](system/lan-sync.md) | `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/` |
 | Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
 | Mixup / AutoMix, análisis BPM/Camelot y Aleatorio Inteligente | [system/mixup-automix.md](system/mixup-automix.md) | `shared/utils/mix-analysis.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs` |
@@ -82,6 +83,7 @@
 | **Letras y portadas** | Resolución incrustada/LRCLIB/YouTube, sincronización por palabra, recorte de franjas y caché v3 | `server/utils/lyrics.ts`, `server/utils/artwork-cache.ts`, `shared/utils/lyrics.ts` | [system/lyrics-validation.md](system/lyrics-validation.md), [system/artwork-and-legacy-lyrics.md](system/artwork-and-legacy-lyrics.md) |
 | **Motion Art y Apple Music** | Portadas animadas, vídeo editorial de artista, notas/color de álbum y caché `motion-cache/` | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` | [system/motion-art.md](system/motion-art.md) |
 | **Telemetría y descubrimiento** | Regla del 90 %, recientes por contexto, géneros iTunes y recomendaciones v2 | `server/utils/telemetry.ts`, `server/utils/recommendations.ts`, `shared/utils/telemetry.ts` | [system/telemetry.md](system/telemetry.md) |
+| **Openfy Social** | Identidad opcional, perfiles, proximidad, publicaciones, cuotas y recuperación de catálogo | `social/client/`, `social/shared/`, `social/service/` | [system/social.md](system/social.md) |
 | **Sincronización LAN** | Vinculación Android–PC sin Tailscale, listener TLS dedicado, mDNS y preferencias de biblioteca y telemetría | `server/utils/device-sync.ts`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/` | [system/lan-sync.md](system/lan-sync.md) |
 | **Tu resumen** | Resumen mensual y anual de escucha (historias, página y imagen para compartir), calculado sobre sesiones de escucha | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/components/recap/` | [system/recap.md](system/recap.md) |
 | **Importación desde Spotify** | Subida del zip de datos de Spotify en la web y Windows, búsqueda en el servidor, revisión de coincidencias, favoritas y listas | `server/utils/spotify-import.ts`, `server/utils/spotify-export.ts`, `shared/types/spotify-import.ts` | [system/spotify-import.md](system/spotify-import.md) |

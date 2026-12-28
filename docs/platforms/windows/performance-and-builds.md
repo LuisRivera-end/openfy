@@ -1,6 +1,6 @@
 # Rendimiento y mantenimiento de compilaciones
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente para 1.0.0 pre-release con verificación de Escenas del 2026-12-26 | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente para 1.0.0 pre-release con Escenas y el paquete de Amigos | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
 
 `package-desktop.ps1` añade `channel` a `openfy-update.json` y a la copia local `latest.json`. Se mantienen el protocolo 1 y los esquemas 1 a 14. Para una comprobación aislada usa `-FeedRoot` con `-NoInstall`. El manifiesto usa `channel: stable` tanto en la etapa pre-release como en la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -22,6 +22,8 @@ Las mediciones de navegación usan 500 favoritas y una cola de 500, doce sugeren
 
 El [estudio compartido](../../general/big-picture.md#integración-con-windows) se genera con Vite desde `scenes-player/` y los componentes de `app/`. Usa el Node de `.openfy-runtime.json`. En una copia sin `.nuxt/tsconfig.app.json`, el script ejecuta `nuxt prepare` antes de generar los recursos. En preparación y empaquetado se genera `desktop/Openfy.Windows/Assets/ScenesPlayer/` antes de evaluar el proyecto .NET. `start-desktop.ps1` actualiza directamente los archivos junto al ejecutable de desarrollo. El instalador lleva su propia copia. La publicación comprueba la entrada HTML y el empaquetado exige además una miniatura 3D. El perfil de WebView2 queda en `<estado>/scenes-webview`.
 
+El paquete de [Amigos](../../system/social.md) se genera también antes de evaluar el proyecto de escritorio. Los scripts de preparación, inicio y empaquetado ejecutan `scripts/build-social.mjs` con el Node privado. Para inyectar un servicio predeterminado, definir `OPENFY_SOCIAL_ORIGIN` antes de compilar. Al comprobar manualmente una instalación, verificar también `Assets/Social/index.html`. El perfil WebView2 vive en `<estado>/social-webview`.
+
 Para repetir la comparación desde la raíz en Windows con Chrome instalado, compila la web de producción y usa una carpeta de trabajo nueva, sin datos personales. El recorrido de ventanas necesita un escritorio interactivo, una salida de audio, WebGL2 y un puerto libre. La reproducción se silencia durante la prueba.
 
 ```powershell
@@ -31,6 +33,7 @@ $sdk = "$env:LOCALAPPDATA\Openfy\development\dotnet\dotnet.exe"
 $dest = Join-Path (Get-Location) ("output\scenes-" + [guid]::NewGuid().ToString("N"))
 & $node "$env:LOCALAPPDATA\Openfy\runtime\node_modules\npm\bin\npm-cli.js" run build
 & $node scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+& $node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social
 & $node node_modules/vue-tsc/bin/vue-tsc.js -p scenes-player/tsconfig.json --noEmit
 & $sdk build desktop/Openfy.Windows/Openfy.Windows.csproj -c Release
 & $sdk test desktop/Openfy.Tests -c Release

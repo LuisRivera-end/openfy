@@ -211,7 +211,7 @@ public sealed partial class MainWindow
             Ui.Tint(importCopy, frameWhite);
             foreach (var label in importCopy.Children.OfType<TextBlock>()) label.Foreground = frameWhite;
         }
-        var actions = Ui.Row(ClayVisuals.WrapControl(import), ClayVisuals.WrapControl(avatar)); actions.Spacing = 17; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
+        var actions = Ui.Row(ClayVisuals.WrapControl(import), ClayVisuals.WrapControl(FriendsButton()), ClayVisuals.WrapControl(avatar)); actions.Spacing = 12; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
         if (Ui.IsClay)
         {
             main.Children.Remove(topbar);
@@ -378,6 +378,7 @@ public sealed partial class MainWindow
         noticeTimer.Tick += HideNotice;
         detach.Add(() => { noticeTimer.Stop(); noticeTimer.Tick -= HideNotice; });
         Canvas.SetZIndex(flightOverlay, 50); root.Children.Add(flightOverlay);
+        if (model.SocialSigned) root.Loaded += (_, _) => { if (!released) _ = PrepareSocialAsync(); };
         ObserveTransparency();
         SizeChangedEventHandler rootSized = (_, _) => { bool compact = root.ActualWidth < 1100; body.ColumnDefinitions[0].Width = new(compact ? 210 : 244); double inset = compact ? (Ui.IsMinimal ? 32 : 24) : root.ActualWidth >= 1400 ? 48 : 36; topbar.Padding = new(inset, 0, inset, 0); LayoutPageInsets(); shellNotices.Padding = new(inset, 0, inset, 0); searchSurface.Padding = new(inset, 0, inset, 0); avatar.Visibility = root.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; LayoutTopBarShortcut(); LayoutSidePanel(); ResizeTracks(); };
         SizeChangedEventHandler pageScrollSized = (_, _) => { if (AlbumSurfacePage) ApplyPageTrackStyle(); if (Ui.IsMinimal) LayoutTopBarShortcut(); ResizeTracks(); };
@@ -466,6 +467,7 @@ public sealed partial class MainWindow
         Action searchLeaving = () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
         Action artworkChanged = () => { if (model.MainWindowVisible) Ui.Cover(cover, model.Cover); else cover.Source = null; };
         System.ComponentModel.PropertyChangedEventHandler shellPropertyChanged = (_, args) => {
+            SocialChanged(args.PropertyName);
             if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } }
             if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource();
             if (args.PropertyName == nameof(model.Library)) BuildPlaylists();
@@ -544,6 +546,7 @@ public sealed partial class MainWindow
     {
         if (released) return;
         released = true;
+        ReleaseSocial();
         CloseRecapOverlay();
         ClearSideLyrics();
         debounce?.Cancel();

@@ -3,6 +3,14 @@ node_modules/
 .output/
 .data/
 .env
+social/.wrangler/
+social/wrangler.toml
+social/.dev.vars
+social/.dev.vars.*
+social/.env*
+social/.secrets*
+.wrangler/
+desktop/Openfy.Windows/Assets/Social/
 *.log
 coverage/
 test-results/

@@ -9,6 +9,8 @@ import { vSpecular } from '../composables/useMotionUi'
 import { primeRecapAudio } from '../composables/useRecapAudio'
 const { t, tp } = useI18n()
 const library = useLibraryStore(), player = usePlayerStore(), telemetry = useTelemetryStore(), recap = useRecapStore()
+const { social } = useSocial()
+const friendSongs = computed(() => social.value?.homeFriends ?? [])
 const importOpen = useState('importOpen', () => false)
 const home = useHomeStore()
 const { recommendations, recent, busy, error, ready } = storeToRefs(home)
@@ -38,6 +40,12 @@ watch(() => library.collectionMap.size, () => { if (ready.value && !suggestions.
 <template>
   <div class="home-page">
     <h1>{{ t('home.title') }}</h1>
+    <NuxtLink v-if="friendSongs.length" class="social-home" to="/friends" :aria-busy="!social?.state.ready">
+      <div class="social-home-title"><OIcon name="friends" :size="20" /> Lo que escuchan tus amigos</div>
+      <div class="social-home-rows"><div v-for="friend in friendSongs" :key="friend.id">
+        <strong>{{ friend.name }}</strong><span>{{ (friend.now || friend.last?.song)?.title }}</span>
+      </div></div>
+    </NuxtLink>
     <HomeShelf v-if="recap.homePeriod || hasMusic || busy || !ready || library.loading" :title="t('home.suggestionsTitle')" featured>
       <template #action><button class="home-refresh" :disabled="busy || !library.connected" :aria-label="busy ? t('common.searching') : t('common.refresh')" @click="loadRecommendations(true)"><OIcon class="home-refresh-icon" :class="{ spin: busy }" :name="busy ? 'loading' : 'refresh'" :size="18" /><span class="home-refresh-label">{{ busy ? t('common.searching') : t('common.refresh') }}</span></button></template>
       <RecapHomeCard @click="primeRecapAudio" />

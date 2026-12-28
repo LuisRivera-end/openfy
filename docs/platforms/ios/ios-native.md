@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas y Amigos | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -9,6 +9,12 @@ Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.o
 El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-android) se abre desde Reproducción y apariencia y desde Big Picture. Usa un `WKWebView` con acceso al directorio local `scenes-player` y preferencias en `UserDefaults`. Antes de generar el proyecto con XcodeGen ejecuta `node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile` en la raíz del repositorio con las dependencias de npm instaladas. `ios/project.yml` conserva el directorio completo como recurso. El flujo de GitHub Actions genera el paquete en las tareas de pruebas, capturas e IPA. Una ejecución manual sin etiqueta con `publish=false` y `screenshots=false` ejecuta las pruebas y exporta solo las capturas del estudio en `estudio-ios`. La aplicación activa la alternativa si el estudio tarda más de 15 segundos en responder. La prueba de integración permite hasta 75 segundos para el arranque en frío de WebKit en el simulador. Antes de las capturas comprueba el primer fotograma WebGL de Galaxia espiral en 3D en la vista previa y en el reproductor, además de la decodificación de las tres miniaturas de Nebulosa y las nueve del selector.
 
 El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; compilado y probado en CI, con la validación en iPhone físico pendiente; ver [Tu resumen](../../system/recap.md)).
+
+## Amigos
+
+[Openfy Social](../../system/social.md) utiliza una vista local `WKWebView` con su propio puente de mensajes y una sesión ligada al reproductor. Admite enlaces de perfil y playlist, lectura de invitaciones QR y encuentros BLE en primer plano. Al abandonar Conectar cerca se detienen el anuncio y la exploración. El catálogo compartido excluye archivos importados.
+
+Antes de XcodeGen hay que ejecutar también `node scripts/build-social.mjs ios/build/social`. El flujo de iOS ya genera los recursos. La distribución toma el origen HTTPS de `OPENFY_SOCIAL_ORIGIN`. `SocialTests` abre el paquete en el simulador, comprueba el contrato y captura el acceso y el perfil con el servidor aislado del workflow. `OPENFY_SOCIAL_LOOPBACK` se reserva para esas pruebas. Validar Bluetooth y cámara en iPhones físicos.
 
 ## Arquitectura
 

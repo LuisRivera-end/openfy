@@ -158,6 +158,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     private readonly DiscordPresenceSession session;
     private readonly Task worker;
     private PlaybackPresenceSnapshot? latest;
+    private long validUntil = long.MaxValue;
     private bool enabled, disposed;
     public event Action<DiscordPresenceStatus>? StatusChanged;
     public DiscordPresenceService(Func<IDiscordPresenceTransport> factory)
@@ -167,7 +168,10 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             try {
                 while (!lifetime.IsCancellationRequested) {
                     bool active; PlaybackPresenceSnapshot? current;
-                    lock (gate) { active = enabled; current = latest; }
+                    lock (gate) {
+                        active = enabled && (validUntil == long.MaxValue || Environment.TickCount64 < validUntil);
+                        current = latest;
+                    }
                     session.Update(active, current);
                     session.Tick();
                     // Disabled: sleep until enabled or a new snapshot arrives instead of waking 20 times a second.
@@ -181,7 +185,24 @@ public sealed class DiscordPresenceService : IAsyncDisposable
     }
     private readonly SemaphoreSlim signal = new(0, 1);
     private void Wake() { try { if (signal.CurrentCount == 0) signal.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { } }
-    public void SetEnabled(bool value) { lock (gate) { if (!disposed) enabled = value; } Wake(); }
+    public void SetEnabled(bool value, long expiresAtTick = long.MaxValue)
+    {
+        lock (gate) {
+            if (disposed) return;
+            enabled = value;
+            validUntil = expiresAtTick;
+        }
+        Wake();
+    }
+    public void HideSelection()
+    {
+        lock (gate) {
+            if (disposed) return;
+            enabled = false;
+            latest = null;
+        }
+        Wake();
+    }
     public void Submit(PlaybackPresenceSnapshot value)
     {
         lock (gate) {

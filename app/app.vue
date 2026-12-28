@@ -89,6 +89,7 @@ const fileInput = ref<HTMLInputElement>()
 const folderInput = ref<HTMLInputElement>()
 const startup = useStartupStore()
 const ready = computed(() => startup.coreReady)
+useSocial().observe()
 const hidden = ref(false)
 const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
@@ -225,7 +226,9 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
       <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="chromeLogo.logoUrl" :class="{ 'is-custom': chromeLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
-      <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
+      <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink>
+        <NuxtLink to="/friends" :class="{ current: currentNav('/friends') }"><OIcon name="friends" />Amigos</NuxtLink>
+      </nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' || route.path === '/recap' || route.path.startsWith('/recap/') }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
         <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', [...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
@@ -256,7 +259,9 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
           </div>
         </div>
         <GlobalSearchField />
-        <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
+        <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button>
+          <NuxtLink class="icon-button phone-inline" to="/friends" aria-label="Amigos"><OIcon name="friends" :size="21"/></NuxtLink>
+          <NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
       </header>
       <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
         <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>

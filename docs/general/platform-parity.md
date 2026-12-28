@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas compartido en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 con el estudio de Escenas y Amigos en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -11,10 +11,21 @@ Todas las plataformas deben usar la misma lógica funcional. La regla completa e
 
 La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
 
+## Amigos
+
+[Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. El servicio es opcional y requiere configuración independiente.
+
+El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
+
+La beta separada de macOS compila las reglas de intercambio y de almacenamiento del llavero que comparte con iOS. Quedan pendientes el panel Amigos y su integración con la interfaz de Mac. La comprobación de su motor compartido no cubre esas vistas.
+
 ## Excepciones
 
 | Función | Dónde está | Motivo |
 |---|---|---|
+| Sesión privada y Discord | Windows | La presencia de Discord está integrada en el cliente de escritorio. El resto de plataformas también puede iniciar la sesión privada para toda la cuenta |
+| Conectar cerca con Bluetooth en el navegador | Android, iOS y Windows nativos | La web no dispone de anuncio BLE interoperable y lectura GATT en todos los navegadores compatibles. Las cuatro plataformas permiten mostrar, escanear y pegar una invitación |
+| Apertura del protocolo `openfy-social://` | Android, iOS y Windows instalado | El registro depende del SO y del instalador. La PWA y Windows de desarrollo admiten pegar la referencia en Amigos |
 | Android Auto | Android | Integración del sistema. Ver [Android Auto y CarPlay](../platforms/car-audio.md) |
 | CarPlay Audio | iOS | Integración del sistema. Requiere una firma autorizada por Apple |
 | Material 3 y «Colores del sistema» | Android | Estilo propio de Android. Ver [Temas](themes.md) |

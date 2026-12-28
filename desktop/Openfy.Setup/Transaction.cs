@@ -61,12 +61,13 @@ internal static partial class Program
         foreach (string arg in arguments) info.ArgumentList.Add(arg);
         return info;
     }
-    private static void Launch(Profile? chosen = null, bool background = false) {
+    private static void Launch(Profile? chosen = null, bool background = false, string? link = null) {
         if (!Owned()) throw new IOException("No se encontró la instalación de Openfy.");
         var profile = chosen ?? ReadProfile(); ValidateProfile(profile);
         var info = StartInfo(Path.Combine(Destination, "Openfy.exe"), "--state-dir", profile.StateRoot, "--data-dir", profile.DataRoot, "--port", profile.Port.ToString());
         // The "Start with Windows" entry opens Openfy straight into the tray.
         if (background) info.ArgumentList.Add(LaunchAtLogin.BackgroundFlag);
+        if (SocialContract.Link(link)) { info.ArgumentList.Add("--open-social"); info.ArgumentList.Add(link!); }
         using var app = Process.Start(info);
     }
 

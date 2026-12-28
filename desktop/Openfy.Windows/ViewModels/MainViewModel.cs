@@ -222,6 +222,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (main == MainWindowVisible && full == fullPlayerVisible && compact == CompactLyricsVisible) return;
         bool hadLyrics = WantsLyrics, wasVisible = AnyWindowVisible, restored = main && !MainWindowVisible;
         MainWindowVisible = main;
+        Notify(nameof(MainWindowVisible));
         if (fullPlayerVisible != full)
         {
             fullPlayerVisible = full;
@@ -670,6 +671,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context, bool asVideos = false)
     {
         if (rows.Length == 0) return;
+        ManualControl();
         if (VideoMode && !asVideos)
         {
             VideoMode = false;
@@ -699,11 +701,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public void Enqueue(SongRow song) => Enqueue(song, ItemContext);
     private readonly HashSet<string> manualQueueIds = [];
     public void Enqueue(SongRow song, ListeningContext? context) => EnqueueAll([song], context);
-    public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
+    public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; ManualControl(); Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
     public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); if (value == index) return; originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()
     {
         if (Current == null) return;
+        ManualControl();
         if (playbackLoading)
         {
             selectionGeneration = ++generationSeed;
@@ -916,6 +919,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public async Task AdvanceAsync(int direction, bool automatic = false, long? expectedGeneration = null)
     {
+        if (!automatic) ManualControl();
         // Manual skips interrupt a fade but keep an end-of-track request armed.
         if (!automatic && fadeStarted.HasValue) CancelSleepTimer();
         // A drained deck can stop the fade while the listening checkpoint is pending.
@@ -1007,6 +1011,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else await Api.SendAsync<JsonElement>($"api/tracks/{song.Entry.TrackId}/favorite", HttpMethod.Put, new { favorite });
         await RefreshAsync();
     }
+    public string SocialPlaylistEdit { get; private set; } = "";
+    private void PlaylistEdited(string id)
+    {
+        SocialPlaylistEdit = id;
+        Notify(nameof(SocialPlaylistEdit));
+    }
     public async Task CreatePlaylistAsync(string name) { await Api.SendAsync<Playlist>("api/playlists", HttpMethod.Post, new { name }); await RefreshAsync(); }
     public async Task AddToPlaylistAsync(SongRow song, Playlist list)
     {
@@ -1017,10 +1027,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { list.Name, trackIds = list.TrackIds.Append(song.Key).Distinct(), list.Revision });
         } catch (Exception failure) { Alerts.Mark(failure, "addToPlaylist", replace: true); throw; }
         await RefreshAsync();
+        PlaylistEdited(list.Id);
     }
     public async Task EditPlaylistAsync(Playlist list, string? name = null, string? remove = null)
-    { await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { name = name ?? list.Name, trackIds = list.TrackIds.Where(id => id != remove), list.Revision }); await RefreshAsync(); }
-    public async Task DeletePlaylistAsync(Playlist list) { await Api.SendAsync<JsonElement>($"api/playlists/{list.Id}", HttpMethod.Delete); await RefreshAsync(); ShowLocal("library"); }
+    {
+        await Api.SendAsync<Playlist>($"api/playlists/{list.Id}", HttpMethod.Put, new { name = name ?? list.Name, trackIds = list.TrackIds.Where(id => id != remove), list.Revision });
+        await RefreshAsync();
+        PlaylistEdited(list.Id);
+    }
+    public async Task DeletePlaylistAsync(Playlist list)
+    {
+        await Api.SendAsync<JsonElement>($"api/playlists/{list.Id}", HttpMethod.Delete);
+        await RefreshAsync();
+        PlaylistEdited(list.Id);
+        ShowLocal("library");
+    }
     public async Task DeleteLocalTrackAsync(SongRow song)
     {
         if (song.Entry.Source != "local" || string.IsNullOrWhiteSpace(song.Entry.TrackId)) return;

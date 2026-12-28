@@ -87,6 +87,8 @@ export const usePlayerStore = defineStore('player', () => {
   const localeStore = useLocaleStore()
   const t = (key: string, params?: Record<string, string | number>) => translate(localeStore.resolvedLocale, key, params)
   const queue = ref<PlaybackEntry[]>([])
+  // Distinguish a user command from automatic advances, without observing playback time.
+  const manualControl = ref(0)
   const index = ref(0)
   const position = ref(0)
   const duration = ref(0)
@@ -1868,6 +1870,7 @@ ext) or at the end of the queue. Per device. */
   /** A new queue keeps video mode only when it was started from videos; songs and albums start as songs. */
   function startQueue(entries: PlaybackEntry[], start: number, shuffled = false, context?: ListeningContext, asVideos = false) {
     if (!entries.length) return
+    manualControl.value++
     abortActiveTransition(true)
     invalidatePreparedNext()
     videoMode.value = asVideos
@@ -1888,6 +1891,7 @@ ext) or at the end of the queue. Per device. */
   function toggle() {
     const audio = activeAudio()
     if (!audio || !current.value) return
+    manualControl.value++
     if (pauseRecovery()) return
     // A pause during buffering never gets a 'playing' event to clear the flag.
     if (playing.value) {
@@ -1906,6 +1910,7 @@ ext) or at the end of the queue. Per device. */
   function advance(direction: number, automatic = false) {
     const audio = activeAudio()
     if (!audio || !queue.value.length) return
+    if (!automatic) manualControl.value++
     // The timer selects the next song even under repeat-one and leaves it paused; a manual skip only cancels a running fade.
     const sleep = automatic && sleepDue()
     if (sleep || (!automatic && sleepFade)) changeSleepTimer(null)
@@ -2013,6 +2018,7 @@ ext) or at the end of the queue. Per device. */
   }
   function jump(i: number) {
     if (i >= 0 && i < queue.value.length) {
+      manualControl.value++
       abortActiveTransition(true)
       invalidatePreparedNext()
       activeAudio()?.pause()
@@ -2326,7 +2332,10 @@ ext) or at the end of the queue. Per device. */
     document.addEventListener('visibilitychange', () => {
       const active = activeAudio()
       if (active) telemetry.sample(active.currentTime, mediaLength(active), !active.paused && !active.seeking && !buffering.value)
-      void telemetry.checkpoint(); log('visibility'); activity(); void persist()
+      void telemetry.checkpoint(); log('visibility'); void persist()
+      // On navigation WebKit dispatches hidden just before pagehide. The closing beacon
+      // must be the only update then. Background playback keeps its regular heartbeat.
+      if (document.visibilityState === 'visible') void activity()
     })
     window.addEventListener('pagehide', () => {
       const active = activeAudio()
@@ -2417,7 +2426,7 @@ ext) or at the end of the queue. Per device. */
   }
   return { message, recoveryNotice, canRetry, dismissMessage, livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, sleepTimer, sleepRemaining, setSleepTimer, setSleepTimerEndOfTrack, cancelSleepTimer, videoMode, videoStart, releaseVideoStart, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, videoNetwork, videoAccess: videoAccessState, authorizeMeteredVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
-    initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
+    initialize, manualControl, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
     toggle, advance, seek, toggleShuffle, queuePosition, setQueuePosition, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, removeTrackById, exportDiagnostics, exportDesktopSession, importSession }
 })

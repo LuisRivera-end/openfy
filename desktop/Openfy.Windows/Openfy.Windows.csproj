@@ -23,6 +23,7 @@
     <Content Include="Assets\Openfy*.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="Assets\ScenesPlayer\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="Assets\Social\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="Assets\RecapPlayer\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
@@ -39,9 +40,11 @@
   </Target>
   <Target Name="VerifyScenesPlayerInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
+      <_SocialEntry Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('/', '\\')) == 'Assets\Social\index.html'" />
       <_SceneEntry Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('/', '\\')) == 'Assets\ScenesPlayer\index.html'" />
     </ItemGroup>
     <Error Condition="'@(_SceneEntry)' == ''" Text="Falta Assets/ScenesPlayer. Ejecuta scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer antes de publicar." />
+    <Error Condition="'@(_SocialEntry)' == ''" Text="Falta Assets/Social. Ejecuta scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social antes de publicar." />
   </Target>
   <Target Name="VerifyRecapPlayerInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <Error Condition="!Exists('$(ProjectDir)Assets\RecapPlayer\index.html')" Text="Falta Assets\RecapPlayer\index.html. Ejecuta scripts/build-recap-player.mjs antes de publicar." />

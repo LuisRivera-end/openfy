@@ -1,0 +1,211 @@
+# Openfy Social · Amigos, privacidad y biblioteca
+
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** Implementado para 1.0.0 pre-release, pendiente de provisionar y verificar el servicio público | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+
+## Qué se comparte
+
+El reproductor, las descargas y la biblioteca local siguen funcionando sin registrarse. **Amigos** permite buscar perfiles, abrir invitaciones, seguir personas y playlists, revisar solicitudes y entrar en **Conectar cerca**. El resumen de Inicio es opcional y muestra hasta cuatro amistades con actividad visible. Para ver perfiles públicos basta el modo invitado con el servicio configurado. La aplicación no publica directorios HTML de personas. El enlace HTTPS abre una página neutra y lleva el destino en el fragmento. También se puede pegar el enlace en Amigos.
+
+| Dato | Dónde se conserva | Quién lo ve |
+|---|---|---|
+| Archivos importados, audio, rutas, descargas, historial y telemetría de reproducción | Dispositivo y los mecanismos locales que ya usaba el usuario | Nunca se envían por el protocolo social |
+| Cuenta, relaciones, solicitudes, permisos, bloqueo y decisiones de moderación | Servicio social | Cada usuario recibe la proyección permitida por el servidor |
+| Estado activo, canción actual y última escucha | Estado temporal de la cuenta | Tres selectores independientes, inicialmente Solo yo |
+| Biblioteca privada | Copia local y catálogo de referencias musicales en la cuenta | El propietario. En protección avanzada se cifra en el cliente |
+| Playlist publicada | Copia independiente de referencias remotas y sus permisos | La audiencia autorizada. Una lista compuesta solo de archivos locales se excluye |
+| Foto y banner | Versiones reducidas en el servicio y caché en el dispositivo visitante | Según acceso al perfil y aprobación de moderación |
+
+Un tema de catálogo que también se haya descargado conserva su referencia del catálogo. Un archivo importado nunca aporta una pista, un título, una ruta, un recuento de pistas ocultas ni una portada a otra persona. La proyección se construye con una lista de campos admitidos. El servicio vuelve a comprobarla. Una descripción, una imagen o un nombre que el usuario escriba o elija deliberadamente sí pueden contener información personal.
+
+## Cuentas y permisos
+
+- Un perfil público admite seguimiento inmediato. En uno privado se presenta una ficha básica con nombre, @usuario, biografía, foto y contadores. Hace falta aprobación para el contenido protegido. Dos seguimientos aceptados en direcciones opuestas forman una amistad.
+- Cada señal y cada playlist elige entre **Todos, incluidos invitados**, **Cuentas de Openfy**, **Seguidores**, **Amigos**, **Personas elegidas** y **Solo yo**. La privacidad de la cuenta limita estas opciones. Una persona elegida debe ser seguidora aceptada cuando la cuenta es privada. La vista previa de permisos utiliza la misma función `permits` que el servicio.
+- El descubrimiento admite nombre, identificador exacto u oculto. Al abrir una cuenta privada se revisan el alcance y las solicitudes antes de confirmar. Al cerrarla se conservan los seguidores y se ofrece revisarlos. Un bloqueo corta la relación en ambas direcciones, cancela solicitudes e impide la consulta desde esas cuentas. Desbloquear no vuelve a seguir.
+- La aplicación admite visitantes anónimos. Un bloqueo de cuenta no identifica a una persona que vuelva sin iniciar sesión. Un cliente HTTP también puede consultar lo que sea público. Se recomienda la cuenta privada para restringir realmente el acceso. No se presupone una prueba de instalación.
+- La ficha de cada lista separa visibilidad, aparición en el perfil, seguimiento y copia. Solo una cuenta puede mantener una suscripción. El propietario puede permitir copiar a todos sus lectores, solo a quienes tienen cuenta o a nadie. Al cambiar la lista original se actualiza su publicación. El lector vuelve a consultar la versión vigente y los permisos. Una copia independiente ya entregada no se puede retirar a distancia.
+
+### Escucha y sesión privada
+
+Predomina el último dispositivo que el usuario utilizó para reproducir. Una renovación antigua no toma el control. La presencia caduca a los 125 segundos sin renovación. La última canción se conserva visible hasta 24 horas para la audiencia elegida. El servicio no publica un historial de escuchas. El lector comprueba también los vencimientos con su reloj ajustado por el servicio. Una precarga o una selección pausada no cuenta como reproducción. Las renovaciones de una misma reproducción no prolongan el plazo de 24 horas.
+
+Una sesión privada detiene la difusión de actividad de toda la cuenta, también en la integración con Discord en Windows. Su duración se basa en la [sesión privada de Spotify](https://support.spotify.com/es/article/private-listening/). Dura seis horas, salvo desactivación manual o reinicio de la instancia que la inició. El reinicio de otra instancia no la cancela. Las escuchas personales se conservan. No se publica retroactivamente una pista que empezó en privado al pausar, reanudar o salir del modo privado. Cuando hay una sesión privada completa entre dos consultas, el cambio de versión impide volver a mostrar la selección actual en Openfy y Discord. Ante pérdida de red, la interfaz distingue un cambio local todavía pendiente de uno confirmado. Los demás dispositivos necesitan recibirlo. Windows deja de confiar en una autorización sin renovar al cabo de 65 segundos. El servicio tampoco puede borrar publicaciones copiadas por un tercero.
+
+### Biblioteca privada y recuperación
+
+La primera entrada combina el catálogo existente y el remoto. En **Tu música** se puede recuperar el catálogo de la cuenta en otro dispositivo sin volcar silenciosamente todas sus referencias en la biblioteca común del reproductor. Los cambios de la biblioteca que el usuario ya vinculó activan la sincronización. La asociación local impide mezclar automáticamente datos de otra cuenta. Los conflictos de edición se presentan al usuario. Se compara la revisión de origen antes de reemplazar datos y se evita que una carga inicial vacía elimine una biblioteca remota.
+
+- **Protección normal**. El servicio puede leer los metadatos y aplica acceso exclusivo al titular. Se recuperan al iniciar sesión.
+- **Protección avanzada**. Web Crypto cifra el catálogo con AES-GCM y una clave de 256 bits. Hay que guardar el código de recuperación fuera del equipo. Una sesión nueva necesita ese código para descifrar. La contraseña y la recuperación de correo no lo sustituyen. Las publicaciones elegidas siguen siendo visibles según sus permisos. El tamaño y la existencia de la copia pueden ser visibles para el operador.
+- **Cierre y eliminación**. Se pueden revisar y revocar sesiones. La eliminación requiere volver a identificarse, escribir el usuario y decidir qué conservar en el dispositivo. Se comprueba la revisión antes de eliminar y se retiran los datos de la cuenta. Una baja incompleta en el proveedor de identidad deja una marca de eliminación ligada al resumen del UID durante 30 días para terminarla mediante `identity/cleanup`. Verificar por separado las identidades vinculadas. No se eliminan copias que el titular ya exportó ni archivos de otros dispositivos.
+
+Las credenciales de sesión, el catálogo y los datos protegidos de la vista se separan por servicio y cuenta en el almacén local. En Web/PWA, Android y Windows, IndexedDB guarda una clave no exportable para proteger registros sensibles. En el iPhone se conserva en un [elemento del llavero limitado a ese dispositivo](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly) y se importa en Web Crypto sin permiso de exportación. Solo el simulador de pruebas sin firma puede sustituirlo por un archivo temporal protegido si faltan los permisos de llavero. Un fallo de persistencia descarta la sesión local y solicita revocar el acceso recién creado. Esto no implica aislamiento de hardware ni protege frente a código que ya se ejecute con los permisos del mismo origen. No se deben compartir perfiles del sistema operativo entre personas que necesiten aislamiento.
+
+### Conectar cerca
+
+El QR y el código de invitación de Amigos usan `openfy-social:v1:`. Los enlaces de perfil y de lista usan `openfy-social://profile/` y `openfy-social://playlist/` con identificadores opacos de 32 dígitos hexadecimales. Solo se aceptan destinos conocidos, sin parámetros que cambien el servidor. El [emparejamiento de la biblioteca por LAN](lan-sync.md) es independiente.
+
+En Android, iOS y equipos Windows compatibles, con ambos paneles abiertos y permiso de Bluetooth, se intercambia por BLE un identificador de 16 bytes que rota cada 75 segundos y caduca a los 90. Se detiene la búsqueda y el anuncio al salir o perder el primer plano. El perfil permitido aparece al resolver el encuentro. No se intercambian audio, ubicación ni identificadores permanentes en el anuncio. Un equipo sin soporte de anuncio puede usar el código. En ausencia de Internet se puede conservar el encuentro o intercambiar la invitación para resolverla al recuperar conexión. La resolución valida caducidad, participación y bloqueos. No se acepta una solicitud automáticamente. Una invitación se trata como un dato que solo debe recibir la otra persona.
+
+El emisor puede cancelar el QR que tiene en pantalla. Quien descarta un encuentro por proximidad también retira su confirmación. Si falta red, se conserva la cancelación pendiente en el dispositivo y se reintenta al reconectar. Hay que esperar la confirmación del servidor para que sea efectiva. El servicio conserva una marca de uso hasta el vencimiento para evitar que un envío retrasado reactive el encuentro. Descartar un QR recibido lo quita solo del dispositivo que lo recibió.
+
+Los teléfonos usan sus lectores de cámara nativos. En Windows y web se puede [dar permiso de cámara](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) para una lectura o seleccionar una imagen QR. Se detiene el vídeo al cerrar, cambiar de vista o perder la visibilidad. El lector local `jsqr` descarta los códigos de vinculación LAN y solo se envía el identificador de invitación. El [anuncio GATT de Windows](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-server) evita publicar el nombre del PC y requiere roles de central y periférico. En la web la conexión entre personas se realiza por invitación.
+
+### Imágenes, animación y denuncias
+
+El editor admite foto y banner propios, animación, color, intensidad, velocidad y efectos. El dispositivo decodifica y limita los recursos antes de subirlos. Convierte la imagen o el vídeo en fotogramas JPEG, sin audio ni el archivo fuente y con límites de hasta 35 000 bytes para el avatar y 900 000 para el banner. Como máximo se generan 60 fotogramas a 10 fps durante seis segundos. El resultado puede tener menos detalle que el original. Se respeta la reducción de movimiento. No se ejecutan HTML, scripts ni estilos enviados por otra persona.
+
+El cliente intenta conservar los recursos por versión y visitante en una caché acotada. Antes de reutilizar un recurso consulta los permisos actuales. Sin autorización o sin conexión evita presentar contenido protegido de la caché. La primera visita puede necesitar descargar la animación. Los siguientes accesos pueden reutilizar fotogramas. Con poco presupuesto se reduce la descarga antes de interrumpir las funciones esenciales.
+
+Los medios nuevos pasan por la cola de moderación. El operador designado puede revisar denuncias y recursos, aprobar, retirar o suspender según el tipo de caso. Se aplican límites, comprobaciones de formato, filtrado básico de texto y control de duplicados. Las señales automáticas ayudan a priorizar la revisión humana. No hay clasificación automática fiable de lo que representa una imagen. La evidencia temporal se limita a siete días y las denuncias ordinarias y los expedientes resueltos a 30 días. Comprobar el acceso de moderador con una segunda cuenta ordinaria antes de abrir registros.
+
+## Arquitectura
+
+`social/shared/` contiene las reglas de acceso, catálogo, sincronización y cifrado. `social/client/` ofrece una sola interfaz Vue, un controlador de cuenta, transporte y caché. Nuxt la monta en `/friends`. En las otras tres plataformas `social/native/` se empaqueta localmente y recibe mensajes acotados desde el reproductor nativo. Se reutiliza la misma lógica para actividad, permisos, exportación, enlaces y reducción de tráfico. El acceso a Bluetooth, cámara, navegador y Discord depende del anfitrión. Las diferencias están en [Paridad](../general/platform-parity.md).
+
+`social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa JSON por `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
+
+Cuando el resumen de Inicio o Amigos están visibles, la consulta de estado o la renovación de actividad pueden solicitar la primera página de amistades con `withFriends`. El servicio aplica el mismo filtro de permisos que en `people` y entrega hasta 100 resultados después de confirmar la escritura. Una actualización ajena no impide renovar la propia sesión. Si el servidor devuelve solo el estado, el cliente recupera la lista por separado. Las páginas siguientes se leen con su desplazamiento habitual. Las respuestas antiguas se descartan al cambiar de sesión o al recibir una revisión más reciente.
+
+El esquema inicial `social/service/schema.sql` crea `social_docs` (revisiones, propietario, búsqueda y expiración), `social_limits` (contadores), `social_guard` (control de concurrencia) y `social_capacity` (límite de carga). Es idempotente y se aplica **solo a la base social**. Se mantiene el esquema de la biblioteca local. El lote D1 verifica las revisiones consultadas antes de confirmar las escrituras relacionadas. Las operaciones mutables que admiten reintento usan `X-Openfy-Operation`, acotado al dispositivo y con caducidad. No se memorizan respuestas de permisos ni credenciales como resultados de reintentos. El cron limpia elementos temporales cada 15 minutos. El permiso se comprueba aunque no haya pasado el cron.
+
+La biblioteca usa `library/read`, `library/prepare` y `library/commit`. Se preparan hasta 24 partes de 350 000 caracteres, con un borrador por dispositivo y vencimiento de diez minutos. Se comprueban tamaño, versión y revisión antes de activar el nuevo conjunto. El rechazo por espacio deja la versión anterior disponible. Los límites de documentos, solicitudes y cuenta pueden agotar la capacidad antes de alcanzar el máximo teórico de partes.
+
+### Identidad
+
+Con una cuenta de Openfy se solicita el correo y la contraseña. Solo al terminar la verificación y volver a entrar se pide el perfil, la privacidad y la protección de la biblioteca. Durante la entrada, el cliente espera a que termine la carga inicial para habilitar las acciones de la cuenta. Una cuenta sin verificar no sube el catálogo.
+
+La cuenta tradicional envía contraseña y correo directamente a [Firebase Authentication](https://firebase.google.com/docs/reference/rest/auth). Se exige correo verificado y se permite reenviar la verificación o solicitar recuperación. El servidor comprueba el token mediante `accounts:lookup` y valida la identidad y el proyecto esperado. No se aceptan tokens de otro proyecto. La clave web de Firebase se entrega al cliente por `config`. Debe limitarse a las API necesarias. No concede privilegios de administración.
+
+Google se abre en el navegador del sistema y utiliza [OAuth para aplicaciones web](https://developers.google.com/identity/protocols/oauth2/web-server). El callback exacto es `<origen HTTPS>/v1/google/return`. El estado y la prueba de posesión caducan en cinco minutos. El servicio intercambia el código y guarda brevemente el token de identidad hasta que el cliente que inició el flujo lo recoge. No se incluye el token en el enlace de regreso. Cada dispositivo recibe una sesión revocable con vencimiento de 30 días. Vincular identidades y eliminar la cuenta requieren autenticación reciente.
+
+El botón **Cancelar acceso con Google** descarta el intento. Si el proveedor devuelve una denegación, el cliente puede reintentar sin esperar al vencimiento. La respuesta del navegador no incluye datos de la cuenta y retira los parámetros de la dirección. La propia página de retorno [intenta cerrar la ventana](https://developer.mozilla.org/en-US/docs/Web/API/Window/close) que abrió la web. En el navegador del sistema puede ser necesario volver manualmente a Openfy. La confirmación la obtiene siempre la aplicación de origen mediante la prueba de posesión.
+
+## Presupuesto sin cobros
+
+La configuración prevista es [Firebase Spark sin cuenta de facturación](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) para identidad y [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) con [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) para los datos. Usar exclusivamente cuentas sin medio de pago ni plan de pago activado. No cambiar a Blaze, habilitar almacenamiento facturable, comprar un dominio ni activar productos con excedentes de pago. Si el alta exige facturación, se detiene el alta y se mantiene la biblioteca local operativa. No hace falta un CDN público de fotos. La autorización se comprueba en cada lectura y se conservan en el dispositivo los datos reutilizables.
+
+Las cifras siguientes son referencias para revisar antes de abrir el servicio. El proveedor puede cambiarlas. En el plan gratuito de Workers la referencia es 100 000 solicitudes diarias y 10 ms de CPU por solicitud. D1 dispone de 5 millones de filas leídas y 100 000 escritas por día, con [límites por base y consulta](https://developers.cloudflare.com/d1/platform/limits/) de 500 MB por base gratuita y 50 consultas por invocación. También se aplican los [límites de autenticación y correo de Firebase](https://firebase.google.com/docs/auth/limits). Las cuotas de la cuenta se comparten con otras aplicaciones. Las restricciones internas de Openfy reducen el consumo, pero no pueden comprobar por sí solas el contrato de facturación del operador.
+
+| Recurso | Adaptación de Openfy |
+|---|---|
+| Actividad | Objetivo de 58 000 unidades estimadas de escritura al día UTC. Renovación cada 90 s y Amigos cada 30 s. Al 70 % se pasa a 105 s y 60 s. Al 90 % se publica solo al cambiar y se consulta cada 120 s. Al agotarse se pausa la publicación hasta el siguiente día UTC. El estado se comprueba como máximo cada 45 s durante el uso normal con conexión. También se recibe al renovar la actividad o actualizar Amigos |
+| Imágenes | Presupuesto interno mensual de 20 000 000 000 bytes con reserva del 5 % hasta 1 GB. Según el margen por visita se usa animación completa, ligera, a petición, imagen estática o ningún recurso. No es una tarifa del proveedor |
+| Capacidad | Límite interno de 350 000 000 bytes para documentos grandes. Se rechazan antes los medios al alcanzar el 80 % y las publicaciones al 90 %. Se deja margen para bibliotecas y operaciones de control. Hay que vigilar por separado el tamaño físico de índices, páginas libres y otras tablas |
+| Protección del servicio | Límites por minuto para operaciones sensibles y reintentos acotados. Si el proveedor interrumpe la API, una acción remota no se da por confirmada. La reproducción local continúa |
+
+### Ensayo reproducible con 100 personas
+
+Se ejecutó `scripts/test-social-d1.mjs` con `--day --media`, Miniflare 5.20261217.1 y el Worker real con proveedores de identidad simulados. Se usaron 100 cuentas ficticias, una cuenta de moderación, diez amistades por persona, 100 listas y dos versiones del catálogo por persona. Se compararon una, dos y cuatro horas de escucha en un día UTC. Al principio de cada ensayo se consultaba Amigos cada 30 segundos y se comprobaba la sesión al actualizar la lista o al pasar 45 segundos desde la última consulta. Se renovaba la actividad cada 90 segundos, se cambiaba de canción cada 180 y se hacían diez visitas por persona y hora a un perfil y una lista. Cada visita de la simulación lee el perfil y la playlist una vez. Cada banner de ensayo tenía 30 fotogramas de 480 × 160 y 452 058 bytes. Se aprobaron los 100.
+
+| Medición local | Una hora | Dos horas | Cuatro horas |
+|---|---:|---:|---:|
+| Solicitudes POST | 17 302 | 32 302 | 60 245 |
+| Solicitudes con OPTIONS estimado, caché de 2 h | 18 805 | 33 805 | 62 248 |
+| Solicitudes con OPTIONS estimado, caché de 10 min | 21 305 | 39 005 | 72 115 |
+| Filas leídas / escritas | 701 070 / 36 213 | 1 290 085 / 52 213 | 2 001 081 / 78 210 |
+| Tamaño de la base | 48,8 MB | 48,8 MB | 48,8 MB |
+| Máximo de consultas a D1 por petición | 7 | 7 | 7 |
+| Peticiones de medios / revalidaciones desde caché | 1 000 / 500 | 2 000 / 1 500 | 4 000 / 3 500 |
+| Cuerpos de respuesta de medios | 226 089 500 bytes | 226 158 500 bytes | 226 296 500 bytes |
+| Fotogramas enviados | 15 000 | 15 000 | 15 000 |
+
+Se visitaron cinco perfiles diferentes por persona y se repitieron las visitas. En dos horas se reutilizó el 75 % de los banners tras validar el acceso. Las escrituras de D1 consumieron el 52,2 % de la referencia diaria y las solicitudes estimadas, entre el 33,8 % y el 39,0 % según la caché. En las primeras dos horas todas las renovaciones se aceptaron con la frecuencia habitual. Con 100 personas nuevas cada día, perfiles distintos en cada visita, más equipos por cuenta o bibliotecas mayores, el resultado cambiará.
+
+Se midieron los POST en el Worker local. Las filas con OPTIONS suman las comprobaciones previas de CORS estimadas por dispositivo y ruta. Se usaron las dos horas indicadas en [Access-Control-Max-Age](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Max-Age) y una segunda simulación con diez minutos. Un navegador puede desalojar entradas antes. Esta caché solo guarda el permiso para enviar la petición. La respuesta con datos personales se vuelve a autorizar en cada lectura.
+
+Con Amigos y estado por separado se estimaron 86 849 solicitudes en cuatro horas con la caché de dos horas y 98 849 con la de diez minutos. Agruparlos ahorró un 28,3 % y un 27,0 %, respectivamente, con las mismas 78 210 escrituras. También se verificó que al ocultar una escucha o bloquear a alguien, la lista recibida junto con el estado aplica los mismos permisos que una consulta separada.
+
+En una prueba adicional de cuatro horas, cada cambio de canción se publicó de forma independiente antes de la consulta periódica. Se registraron 67 823 POST, 2 031 459 lecturas y 78 210 escrituras. Al sumar las solicitudes OPTIONS estimadas, el total llegó a 69 826 con dos horas de caché y a 79 726 con diez minutos. En este último escenario quedaron 20 274 solicitudes de la referencia diaria para el resto de operaciones. Este margen se comparte con cualquier otra aplicación de la cuenta.
+
+El ensayo sirve para comparar implementaciones con una carga definida. No representa 24 horas de escucha continua, latencia de Internet, el consumo de CPU medido por Cloudflare, correo real, abuso ni una garantía de capacidad. Tampoco simula una persona que deja abierto un perfil o una lista durante horas. Esas vistas comprueban las revocaciones periódicamente y pueden aumentar el tráfico. En la prueba de producción se deben contrastar [las métricas de D1](https://developers.cloudflare.com/d1/worker-api/return-object/) y del Worker, en especial CPU de carga de imágenes, preparación de catálogos grandes y latencia p95. Suspender primero cargas de medios y actividad si se superan los presupuestos. No activar gasto para resolver un exceso.
+
+El ensayo de cuatro horas comprueba los cambios de frecuencia con el presupuesto real del servicio. Los 100 clientes entraron en actualización lenta entre los minutos 151 y 153, publicaron solo al cambiar la canción a partir de los minutos 195 a 197 y pausaron la publicación entre los minutos 228 y 231. Se comprobó que al agotar este presupuesto aún se podía ocultar toda la actividad, que otra cuenta dejaba de verla y que la frecuencia se restablecía al día siguiente. El tiempo de escucha por sí solo no fija estos umbrales. Las comprobaciones posteriores al agotamiento se hacen fuera de los totales de la tabla. Los identificadores de prueba y el orden de las peticiones simultáneas pueden producir pequeñas variaciones en las lecturas y el número de páginas de la base.
+
+## Desarrollo y verificación
+
+### Abrir dos perfiles en este equipo
+
+Con la web compilada mediante `npm run build` y Chromium de Playwright disponible, ejecutar desde la raíz en PowerShell con el Node del proyecto.
+
+```powershell
+& (Get-Content .openfy-runtime.json -Raw | ConvertFrom-Json).nodePath scripts/preview-social.mjs --test
+```
+
+Se abren dos ventanas privadas de Chromium. Nadia y Diego tienen bibliotecas temporales separadas, estilos de perfil distintos, una última escucha ficticia y una playlist visible para sus amigos. El programa comprueba el acceso antes y después del seguimiento mutuo. Para ver el efecto de los permisos, abrir **Mi perfil** en una ventana y consultar ese perfil desde la otra. Se puede desactivar el seguimiento de la playlist o permitir una copia. Los títulos de muestra son ficticios, sin archivos de audio. No introducir información personal.
+
+El servicio social de esta prueba se guarda en memoria y los tres servidores se enlazan únicamente a `127.0.0.1` en puertos temporales. Al cerrar las dos ventanas o pulsar Ctrl+C se descartan las bibliotecas de prueba. No se cambia la configuración de la aplicación instalada.
+
+Con `node scripts/preview-social.mjs --test --check` el recorrido se ejecuta sin ventanas. Se sigue la playlist de Nadia y se verifica que el cambio de nombre desde su biblioteca llega a Diego sin crear una copia. Después, Nadia activa la sesión privada y se cierran su ventana y el proceso de su reproductor. Diego abre la lista con sus dos canciones y no ve la última escucha.
+
+La prueba abre un tercer reproductor con una biblioteca vacía. El invitado puede ver la ficha pública de Nadia, pero no su playlist de amigos. Al entrar con la cuenta de Nadia se recupera el catálogo privado. Cuando ella retira la publicación desde ese equipo, la lista que Diego ya tenía abierta deja de mostrar las canciones y conserva la opción de volver a comprobar el acceso. La copia privada de Nadia sigue disponible.
+
+### Pruebas por componente
+
+Las pruebas de recuperación combinan 80 favoritos remotos y 30 del dispositivo con 10 en común en los dos modos de protección. Se recuperan 100 favoritos distintos, también después de reintentar y reconectar el primer equipo. Una playlist mixta de 50 entradas mantiene las 50 en su dispositivo de origen y solo 40 de catálogo en la copia de la cuenta. Las pruebas de permisos recorren las seis audiencias, las tres opciones de copia, la aparición en el perfil y los dos tipos de cuenta. También comprueban el bloqueo, la retirada de una lista mientras el lector confirma una copia y la cancelación de un QR sin red.
+
+Usar el Node privado de `.openfy-runtime.json`. Desde la raíz, con cuentas ficticias y un perfil de prueba separado, se puede iniciar el servidor en `http://127.0.0.1:4188` y seleccionar esa dirección en Amigos. El parámetro `--test` es obligatorio. `--memory` descarta los datos al detener el proceso. Sin ese parámetro se utiliza `output/social/loopback.sqlite`. El correo reservado del operador local es `moderador@example.test`. Este modo nunca debe abrirse a la red ni recibir contraseñas reales. La autenticación de ensayo solo se acepta en loopback IPv4.
+
+```powershell
+node scripts/social-local.mjs --test --memory
+```
+
+En otra terminal, con el mismo Node y los SDK privados, ejecutar lo que corresponda.
+
+```powershell
+node node_modules/vue-tsc/bin/vue-tsc.js -p social --noEmit
+npm run typecheck
+npm test
+npm run build
+npx playwright test tests/e2e/social.spec.ts
+node scripts/build-scenes-player.mjs desktop/Openfy.Windows/Assets/ScenesPlayer
+node scripts/build-recap-player.mjs desktop/Openfy.Windows/Assets/RecapPlayer
+node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social
+dotnet test desktop/Openfy.Tests -c Release
+node scripts/build-scenes-player.mjs ios/build/scenes-player --mobile
+node scripts/build-social.mjs ios/build/social
+Push-Location android
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+Pop-Location
+```
+
+El test de dispositivo Android usa `adb reverse tcp:4188 tcp:4188` y el argumento `socialPort=4188` solo en depuración. La prueba comprueba el contraste y la altura de los campos del registro. Para las capturas espera al dibujo de la vista sin exigir que se detenga la animación. El diagnóstico de Windows se ejecuta en espacio de trabajo de pruebas con `--social-check --social-test-port 4188`. En iOS `ios.yml` genera la vista antes de XcodeGen y abre el servidor de prueba del simulador para `SocialTests`. Ejecutar el workflow con `publish=false` y sin etiqueta. La condición de compilación `OPENFY_SOCIAL_LOOPBACK` solo se añade para pruebas. Comprobar la apertura, el registro, el perfil y la reapertura además del contrato compartido. Verificar BLE con dos teléfonos físicos, el paso a segundo plano y la revocación de permisos antes de anunciar compatibilidad entre modelos.
+
+Para probar el Worker sin cuentas externas, usar Wrangler y Miniflare instalados en un directorio de herramientas separado. Se usó Wrangler 4.177.0. Estos comandos no crean recursos remotos. Sustituir `$tools` por el directorio de herramientas que contiene `node_modules`.
+
+```powershell
+$wrangler = Join-Path $tools 'node_modules/wrangler/bin/wrangler.js'
+$miniflare = Join-Path $tools 'node_modules/miniflare'
+node scripts/test-social-d1.mjs $miniflare
+node scripts/test-social-d1.mjs $miniflare --browser
+node scripts/test-social-d1.mjs $miniflare --day --media
+node scripts/test-social-d1.mjs $miniflare --day --media --hours=2
+node scripts/test-social-d1.mjs $miniflare --day --media --hours=4
+node scripts/test-social-d1.mjs $miniflare --day --media --hours=4 --independent
+node scripts/test-social-d1.mjs $miniflare --day --media --hours=4 --separate
+node $wrangler d1 execute openfy-social --local --config social/wrangler.example.toml --file social/service/schema.sql --persist-to output/social/d1
+node $wrangler deploy --dry-run --config social/wrangler.example.toml --outdir output/social/worker
+```
+
+El escenario estándar combina las consultas de estado, actividad y Amigos que coinciden en el mismo ciclo. `--independent` separa la llamada de cada cambio de canción del ciclo de actualización. `--separate` reproduce la pauta anterior con Amigos y estado por separado para comparar el consumo. Las dos opciones se excluyen entre sí.
+
+La opción `--browser` requiere la web compilada y los navegadores Chromium y WebKit de Playwright. Usa el Worker y D1 locales con peticiones de identidad simuladas. Comprueba la creación de la cuenta, el rechazo antes de verificar, el reenvío de verificación, la solicitud de recuperación, la cancelación y el vínculo con Google, el cierre de las ventanas y el acceso al mismo perfil con ambos métodos. No usa una cuenta real ni envía correos.
+
+## Activación del servicio público
+
+Este repositorio no incluye un proyecto de identidad ni una base de producción. Un binario sin origen configurado conserva la música local y permite configurar el servicio en Amigos. Para publicar una instancia, el operador debe disponer de cuentas gratuitas bajo su control.
+
+1. Confirmar Spark sin facturación y Workers Free sin plan de pago. Crear un proyecto de Firebase independiente y habilitar correo/contraseña y Google. Configurar los dominios autorizados, plantillas y recuperación de correo. Crear el cliente OAuth de aplicación web para el callback exacto y comprobar que corresponde al proveedor configurado en Firebase.
+2. Preparar una [base D1 vacía](https://developers.cloudflare.com/d1/get-started/) llamada `openfy-social` en la cuenta gratuita. Comprobar el subdominio `workers.dev` asignado. La plantilla admite `https://openfy-social.<subdominio>.workers.dev`, sin ruta ni barra final. Definir localmente `OPENFY_SOCIAL_ORIGIN`, `OPENFY_SOCIAL_D1_ID` y `FIREBASE_PROJECT_ID`. Ejecutar `node scripts/configure-social.mjs --check` y luego `node scripts/configure-social.mjs --write`. La validación es de formato. El archivo ignorado `social/wrangler.toml` se crea solo si no existe.
+3. Revisar cuenta, nombre de base e identificador antes de usar `node $wrangler d1 execute openfy-social --remote --config social/wrangler.toml --file social/service/schema.sql`. Usar [secretos de Workers](https://developers.cloudflare.com/workers/configuration/secrets/) con `node $wrangler secret put NOMBRE --config social/wrangler.toml` para `FIREBASE_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `MODERATOR_FIREBASE_UID`. El último es el UID de Firebase del operador, sin prefijo. No poner credenciales en el repositorio, el instalador, la línea de comandos ni el historial de compilación. El operador debe tener su cuenta verificada.
+4. Revisar `node $wrangler deploy --dry-run --config social/wrangler.toml`. Una vez autorizado el despliegue, publicar con `node $wrangler deploy --config social/wrangler.toml`. Ejecutar `node scripts/configure-social.mjs --verify` con los mismos tres identificadores públicos. El comando comprueba el archivo local, CORS, el protocolo de producción y la página de enlaces. Consulta solo `OPTIONS /v1/config`, `POST /v1/config` con JSON `{}` y `GET /open` sin credenciales ni redirecciones. No confirma el plan del proveedor, los permisos de D1 ni la entrega de correos. El Worker rechaza orígenes distintos del configurado. Comprobar el cron de limpieza y los límites del plan.
+5. Pasar el mismo origen HTTPS a `NUXT_PUBLIC_SOCIAL_ORIGIN` al iniciar Nitro y a `OPENFY_SOCIAL_ORIGIN` al empaquetar las vistas nativas. En la compilación de distribución de iOS se usa la variable del repositorio `OPENFY_SOCIAL_ORIGIN`. El cliente no necesita la clave secreta de Google ni credenciales administrativas.
+6. Probar dos cuentas y un visitante. Revisar correo y Google, vinculación y revocación, recuperación tras reinstalar, bloqueo, ocultación de archivos locales, modo privado entre equipos, permisos de playlists, eliminación y cola de moderación. Comprobar los presupuestos con tráfico de prueba autorizado antes de abrir el registro general. Verificar que la reproducción sin red sigue disponible.
+
+### Contención y reversión
+
+`SOCIAL_DISABLE` en el Worker admite prefijos de acciones separados por comas, por ejemplo `media,near,activity`. El filtro conserva rutas esenciales como retirar medios, cancelar invitaciones, cerrar la detección por cercanía o retirar playlists, activar privacidad, bloquear, denunciar, cerrar sesión y eliminar cuenta. Si el propio proveedor rechaza las peticiones no hay garantía de ejecución remota. Tratar los cambios como pendientes hasta recibir confirmación. Para revertir una versión, volver a la compilación compatible del Worker sin borrar D1, verificar acceso y revocación y después distribuir clientes compatibles. No restaurar datos de cuentas eliminadas ni sobrescribir una biblioteca local para recuperar el servicio.
+
+## Validación que requiere infraestructura o hardware
+
+La prueba local no certifica OAuth de producción, entrega de correos, límites de CPU de un Worker publicado, registro del protocolo por el instalador real, actividad visible dentro de un cliente Discord conectado ni el alcance de Bluetooth entre teléfonos físicos. Las capturas del simulador y los emuladores sirven para la interfaz. La comprobación en dispositivos reales debe especificar modelos, versiones del sistema, conectividad y permisos otorgados.

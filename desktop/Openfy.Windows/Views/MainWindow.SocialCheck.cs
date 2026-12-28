@@ -1,0 +1,97 @@
+using Openfy.Core;
+
+namespace Openfy.Windows.Views;
+
+public sealed partial class MainWindow
+{
+    internal async Task<object> CheckFriendsAsync()
+    {
+        if (socialEntry == null || !socialEntry.IsLoaded) throw new IOException("Falta el acceso a Amigos.");
+        OpenFriends();
+        async Task WaitFor(string expression, string failure)
+        {
+            for (int attempt = 0; attempt < 140; attempt++) {
+                if (socialReady && socialCore != null && await socialCore.ExecuteScriptAsync("!!(" + expression + ")") == "true") return;
+                await Task.Delay(125);
+            }
+            throw new IOException(failure + " " + socialPhase);
+        }
+        await WaitFor("document.querySelector('.of-native .of-title') && crypto.subtle && indexedDB", "No se abrió el panel local.");
+        if (socialCore!.Source != SocialContract.Page) throw new IOException("Origen inesperado.");
+        await socialCore.ExecuteScriptAsync("crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(k=>window.keyReady=!k.extractable)");
+        await WaitFor("window.keyReady && document.documentElement.scrollWidth <= innerWidth + 1", "No se validó el almacenamiento o el tamaño del panel.");
+        var args = Environment.GetCommandLineArgs();
+        var pos = Array.IndexOf(args, "--social-test-port");
+        var account = false;
+        var reader = false;
+        if (pos >= 0 && pos + 1 < args.Length && int.TryParse(args[pos + 1], out int port) && port is >= 1024 and <= 65535) {
+            await WaitFor("document.querySelector('.of-welcome .of-white')", "Falta el botón de conexión.");
+            await socialCore.ExecuteScriptAsync("document.querySelector('.of-welcome .of-white').click()");
+            await WaitFor("document.querySelector('.of-login input[type=url]')", "No se abrió la conexión de prueba.");
+            await socialCore.ExecuteScriptAsync("""
+                window.fill = (selector,value) => { const field=document.querySelector(selector); field.value=value;field.dispatchEvent(new Event('input',{bubbles:true})) };
+                window.button = label => [...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
+                """ + $"fill('.of-login input[type=url]','http://127.0.0.1:{port}');document.querySelector('.of-login form button.of-primary').click()");
+            await WaitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", "El servidor no es de ensayo.");
+            await socialCore.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
+            await WaitFor("document.querySelector('.of-login input[autocomplete=username]')", "No se abrió el registro.");
+            await socialCore.ExecuteScriptAsync("""
+                const testUser='win_'+Math.random().toString(36).slice(2,10);
+                fill('input[type=email]',testUser+'@example.test');
+                fill('input[type=password]','Solo-para-pruebas');
+                fill('input[autocomplete=username]',testUser);
+                document.querySelector('.of-login input[type=checkbox]').click();
+                """);
+            await socialCore.ExecuteScriptAsync("button('Crear perfil').click()");
+            await WaitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", "No se registró el perfil de ensayo.");
+            // Keep the local UI check independent of the user's camera and the surrounding BLE devices.
+            await socialCore.ExecuteScriptAsync("button('Privacidad').click()");
+            await WaitFor("button('Guardar privacidad')", "No se abrió Privacidad.");
+            await socialCore.ExecuteScriptAsync("""
+                const toggle = [...document.querySelectorAll('label')].find(l=>l.textContent.includes('Conectar cerca')).querySelector('input');
+                if (toggle.checked) toggle.click();
+                button('Guardar privacidad').click();
+                """);
+            await WaitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", "No se guardó la privacidad.");
+            await socialCore.ExecuteScriptAsync("""
+                Object.defineProperty(navigator, 'mediaDevices', {configurable:true, value:{
+                    getUserMedia:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError'))
+                }});
+                document.querySelector('[aria-label="Conectar cerca"]').click();
+                """);
+            await WaitFor("button('Mostrar mi QR') && !document.querySelector('.of-radar')", "No se respetó la detección desactivada.");
+            await socialCore.ExecuteScriptAsync("button('Mostrar mi QR').click()");
+            await WaitFor("document.querySelector('.of-qr img')?.naturalWidth > 0", "No se creó el QR.");
+            await socialCore.ExecuteScriptAsync("""
+                const qr=document.querySelector('.of-qr img');
+                window.invitation=document.querySelector('.of-qr code').textContent.trim();
+                const canvas=document.createElement('canvas'); canvas.width=qr.naturalWidth;canvas.height=qr.naturalHeight;
+                canvas.getContext('2d').drawImage(qr,0,0);
+                canvas.toBlob(blob=>window.imageFile=new File([blob],'qa.png',{type:'image/png'}));
+                button('Escanear QR').click();
+                """);
+            await WaitFor("window.imageFile && button('Abrir cámara')", "No se pudo elegir una imagen sin acceso a la cámara.");
+            await socialCore.ExecuteScriptAsync("""
+                const input=document.querySelector('.of-camera input[type=file]'), dt=new DataTransfer();
+                dt.items.add(window.imageFile); input.files=dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
+                """);
+            await WaitFor("button('Guardar invitación') && [...document.querySelectorAll('input')].some(i=>i.value===window.invitation)",
+                "El lector no reconoció la imagen o permitió usar una invitación propia.");
+            reader = true;
+            await socialCore.ExecuteScriptAsync("document.querySelector('.of-title').click()");
+            await WaitFor("button('Sesión privada')", "Falta la sesión privada.");
+            await socialCore.ExecuteScriptAsync("button('Sesión privada').click()");
+            await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "No se confirmó la sesión privada.");
+            account = model.SocialSigned && File.Exists(ViewModels.MainViewModel.SocialFlag);
+            if (!account) throw new IOException("No se activó la protección de actividad.");
+        }
+        await socialCore.ExecuteScriptAsync("document.querySelector('[aria-label=\"Cerrar Amigos\"]').click()");
+        await WaitFor("!document.querySelector('.of-social')", "El panel siguió abierto.");
+        if (socialOpen) throw new IOException("El panel no se cerró.");
+        OpenFriends();
+        await WaitFor("window.keyReady && document.querySelector('.of-native .of-title')", "No se conservó la sesión local.");
+        if (account) await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "La sesión privada terminó al ocultar el panel.");
+        CloseFriends();
+        return new { passed = true, account, reopened = true, protectedStorage = true, reader };
+    }
+}

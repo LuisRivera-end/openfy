@@ -1,8 +1,10 @@
 # Sincronización LAN (Android–PC sin Tailscale)
 
-> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** En curso (0.12.0, 2026-12-07) | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
+> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** Protocolo LAN vigente, separado de Amigos en 1.0.0 | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
 
 Android se vincula con el PC que está en la misma red Wi-Fi, sin Tailscale. Cuando ambos están en la misma red, la biblioteca y la telemetría se sincronizan en vivo. Diseño completo en `docs/superpowers/specs/2026-12-07-android-lan-sync-design.md`; contrato y reparto en `docs/superpowers/plans/2026-12-07-android-lan-sync-plan.md`.
+
+La vinculación LAN mantiene su propio protocolo. Los QR de [Amigos](social.md) intercambian una invitación social y nunca autorizan el acceso a la biblioteca del PC. El catálogo privado de la cuenta usa otro servidor y admite solo referencias de música de catálogo. No se comparten archivos, rutas ni la telemetría LAN por ese canal.
 
 ## Piezas
 

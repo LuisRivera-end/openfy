@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Openfy is a single-user personal music library. One Node/Nitro server owns a SQLite library and serves two clients:
+Openfy is a local personal music library with optional, separately hosted social accounts. One Node/Nitro server owns a SQLite library and serves two clients:
 
 - a Nuxt 4 PWA (`app/`), used mainly from an iPhone over Tailscale, with offline downloads;
-- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story and Big Picture Scenes) that launches and supervises that same Node server.
+- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story, Big Picture Scenes and Friends) that launches and supervises that same Node server.
 
 Two standalone mobile clients search, stream and download YouTube Music on the phone without the PC, and optionally sync with Windows over the LAN:
 
@@ -19,6 +19,16 @@ Shared pieces live in `shared/` (types, rules, themes, locales), `recap-player/`
 Spanish is the source language for UI strings, error messages and everything in `docs/`; code and code comments are English. The clients are also localized to English: web, Windows and Android share `shared/locales/{es-MX,en-US}.json` (add every key to both), while iOS has its own `ios/Openfy/Resources/{es,en}.lproj/Localizable.strings`.
 
 [AGENTS.md](AGENTS.md) holds the mandatory test matrix per area and what a delivery must report; follow it for every change.
+
+## Openfy Social
+
+In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers.
+
+After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.
+
+See [Amigos](docs/system/social.md) and `tests/fixtures/social-contract.json`. All four clients use `social/client/` and `social/shared/`. The Worker and D1 database in `social/service/` remain separate from the player's SQLite database. Keep the account optional, exclude imported files, enforce audiences server-side and use free plans without billing. Only use fictitious identities with `node scripts/social-local.mjs --test --memory`.
+
+Run `vue-tsc -p social --noEmit`, the Social tests and `tests/e2e/social.spec.ts`. Also run `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` before a direct .NET build and `node scripts/build-social.mjs ios/build/social` before XcodeGen. Android uses `:app:buildSocial`. The public HTTPS origin is `OPENFY_SOCIAL_ORIGIN` for native bundles and `NUXT_PUBLIC_SOCIAL_ORIGIN` for Nitro. Keep provider credentials outside the repository and client bundles.
 
 ## Mandatory rules
 
@@ -136,7 +146,7 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 - Kotlin/Compose with Room, DataStore and Media3. `android/provider-js` bundles YouTube.js plus the server's adapters and runs in QuickJS-KT, so changes to `server/utils/youtube-*` or `music-*` can affect both phones. Kotlin supplies HTTP, and audio bytes never cross JavaScript.
 - `playback/PlaybackService.kt` is a `MediaLibraryService` whose single session serves the phone, system controls, Bluetooth and Android Auto (`CarMediaLibrary.kt`, `CarCatalog.kt`).
 - Streaming may read the download cache but never writes to it; only explicit downloads do.
-- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
+- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap, Friends and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
 
 ### Song recognition (Android and iOS)
 

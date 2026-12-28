@@ -256,6 +256,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             recentSongs = if (contexts.isEmpty()) recentHomeSongs(listening, contents.songs) else emptyList())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),LibraryState())
     val player=MutableStateFlow(PlayerState())
+    internal val socialManual = MutableStateFlow(0L)
+    internal val socialLink = MutableStateFlow<String?>(null)
+    internal val socialPlaylistEdits = MutableSharedFlow<String>(extraBufferCapacity = 64)
     private val positionClock = MutableStateFlow(0L)
     val position: StateFlow<Long> = positionClock.asStateFlow()
     val search=MutableStateFlow(SearchState())
@@ -697,6 +700,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deletePlaylist(row: PlaylistRow) = run("deletePlaylist") {
         app.repository.deletePlaylist(row)
+        socialPlaylistEdits.emit(row.id)
         val deleted: (DetailState) -> Boolean = { it.kind == "playlist" && it.id == row.id }
         tabPages.remove(deleted)
         history.removeAll(deleted)
@@ -720,6 +724,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run("play") {
+        socialManual.value++
         if (app.playbackCommands == null && controller == null) stop("android.ui.errPreparing")
         val source=detail.value
         val playlistsSnapshot=library.value.playlists
@@ -774,6 +779,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Starts playing a list of music videos in Video mode and requests expanding the full player. */
     fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run("play") {
+        socialManual.value++
         if (videos.isEmpty()) return@run
         if (app.playbackCommands == null && controller == null) stop("android.ui.errPreparing")
         val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
@@ -937,6 +943,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         c.play()
     }
     fun toggle() {
+        socialManual.value++
         // MediaController posts commands asynchronously. A pending pause could otherwise
         // arrive after playQueue has already started the next selection.
         app.playbackCommands?.togglePlayback() ?: controller?.togglePlayPause()
@@ -1023,10 +1030,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 else openLocal(if(card.kind=="album") "localalbum" else "localartist",card.id.removePrefix("local:"),card.title,emptyList(),card.artwork)
         }
     }
-    fun next() { controller?.seekToNextMediaItem() }
-    fun previous() { controller?.let { if(it.currentPosition>3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
+    fun next() { socialManual.value++; controller?.seekToNextMediaItem() }
+    fun previous() { socialManual.value++; controller?.let { if(it.currentPosition>3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun seek(position: Long) { controller?.seekTo(position.coerceAtLeast(0)) }
-    fun jump(index: Int) { controller?.let { it.seekTo(index,0); it.play() } }
+    fun jump(index: Int) { socialManual.value++; controller?.let { it.seekTo(index,0); it.play() } }
     /** Repeat-all preview of the following round, published by PlaybackService (empty without the in-process bridge). */
     val nextRound: StateFlow<List<app.openfy.android.NextRoundSong>> get() = app.nextRound
     /** Plays a song of the next round; the service adopts that round as the queue first. */
@@ -1114,6 +1121,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addToPlaylist(playlist: PlaylistRow, song: Song) = run("addToPlaylist") {
         app.repository.addToPlaylist(playlist, song)
+        socialPlaylistEdits.emit(playlist.id)
         notify("player.addedToPlaylist", "name" to playlist.name)
     }
 
@@ -1135,6 +1143,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             if (song.id !in ids) return@run
             val entries = CollectionRules.encode(ids.filterNot { it == song.id })
             app.repository.savePlaylist(current.copy(entries = entries))
+            socialPlaylistEdits.emit(current.id)
             notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
                 .t("player.removedFromPlaylist")
         }

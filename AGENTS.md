@@ -33,6 +33,16 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 
 Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. La etapa `openfyStage` solo afecta al nombre. Publica 1.0.0 pre-release como estable y reserva la beta para macOS. Comprueba la Source estable de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).
 
+# Openfy Social
+
+En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--verify` consulta una instancia ya configurada. La variante de prueba `scripts/test-social-d1.mjs <miniflare> --browser` simula a los proveedores de identidad.
+
+Después de compilar la web, `node scripts/preview-social.mjs --test --check` comprueba dos bibliotecas temporales y la actualización de una lista seguida. Sin `--check` abre el recorrido interactivo con dos cuentas ficticias.
+
+Consulta [Amigos](docs/system/social.md) y `tests/fixtures/social-contract.json`. Las cuatro plataformas usan `social/client/` y `social/shared/`. El Worker de `social/service/` y su D1 son independientes de la biblioteca de reproducción. Preserva el modo local sin cuenta, el filtrado de archivos importados, las comprobaciones de audiencia en servidor y los planes gratuitos sin facturación. Usa solo identidades ficticias en `node scripts/social-local.mjs --test --memory`.
+
+Verifica `vue-tsc -p social --noEmit`, los tests de Social y `tests/e2e/social.spec.ts`. Antes de una compilación .NET directa ejecuta también `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` y antes de XcodeGen `node scripts/build-social.mjs ios/build/social`. Gradle prepara `:app:buildSocial`. `OPENFY_SOCIAL_ORIGIN` y `NUXT_PUBLIC_SOCIAL_ORIGIN` son direcciones HTTPS públicas. No incluyas credenciales ni configuraciones privadas en los paquetes. La [guía de operación](docs/system/social.md#desarrollo-y-verificación) incluye las pruebas del Worker y el ensayo de carga.
+
 # Escenas de Big Picture
 
 Web/PWA, Windows, iOS y Android comparten el estudio de nueve fondos. Consulta [Big Picture](docs/general/big-picture.md#estilo-escenas) y `tests/fixtures/scenes-studio-contract.json`. Si cambias el aspecto de los fondos o de los estilos predefinidos, regenera las imágenes de `public/scenes/` con `node scripts/render-scenes.mjs` usando el Node privado y Chromium de Playwright. Comprueba `tests/unit/scenes-palette.test.ts` y `tests/e2e/big-picture-scenes.spec.ts`. El contrato cinético compartido sigue en `kinetic-lyrics-contract.json`.
