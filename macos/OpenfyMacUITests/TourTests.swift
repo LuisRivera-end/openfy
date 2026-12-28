@@ -46,8 +46,8 @@ final class TourTests: TourCase {
             click("openfy.mac.sidebar.library") && exists("openfy.library.sections")
         }
         step("Desplazar rápido", expect: "Sin tirones ni huecos", rows: "F021") {
-            scroll(40, by: -600)
-            scroll(40, by: 600)
+            scroll(15, by: -900)
+            scroll(15, by: 900)
             return true
         }
         step("Seleccionar varias", expect: "Selección múltiple visible", rows: "F022") {

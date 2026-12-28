@@ -109,9 +109,11 @@ class TourCase: XCTestCase {
     }
 
     func scroll(_ times: Int, by delta: CGFloat) {
-        let window = app.windows.firstMatch
+        // Over the content: the center of the window's frame is not always what receives it.
+        let content = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6))
+        content.hover()
         for _ in 0..<times {
-            window.scroll(byDeltaX: 0, deltaY: delta)
+            content.scroll(byDeltaX: 0, deltaY: delta)
             rest(0.1)
         }
     }

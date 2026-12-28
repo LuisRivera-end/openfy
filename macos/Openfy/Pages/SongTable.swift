@@ -69,17 +69,22 @@ enum SongTableMode: Equatable, Hashable, Sendable {
 }
 
 /// Pure responsive column-visibility calculator.
-/// Hides columns strictly by priority as available content width narrows.
+/// Hides columns strictly by priority as available content width narrows. Each threshold is the width that its
+/// columns need with the shortest title; below it the last ones would be cut off.
 enum SongTableLayout {
     static let standardArtistThreshold: CGFloat = 440
-    static let standardPlaysThreshold: CGFloat = 520
-    static let standardDurationThreshold: CGFloat = 580
-    static let standardAlbumThreshold: CGFloat = 740
-    static let standardMinutesThreshold: CGFloat = 740
-    static let standardGenreThreshold: CGFloat = 820
+    static let standardPlaysThreshold: CGFloat = 548
+    static let standardDurationThreshold: CGFloat = 616
+    static let standardAlbumThreshold: CGFloat = 818
+    static let standardMinutesThreshold: CGFloat = 818
+    static let standardGenreThreshold: CGFloat = 908
 
-    static let albumDurationThreshold: CGFloat = 440
-    static let albumMinutesThreshold: CGFloat = 580
+    static let albumDurationThreshold: CGFloat = 508
+    static let albumPlaysThreshold: CGFloat = 616
+    static let albumMinutesThreshold: CGFloat = 682
+
+    /// Space on both sides of a row.
+    static let rowPadding: CGFloat = 14
 
     static func visibleColumns(forWidth width: CGFloat, mode: SongTableMode) -> [SongTableColumn] {
         var columns: [SongTableColumn] = [.number, .title]
@@ -106,7 +111,7 @@ enum SongTableLayout {
             columns.append(.favorite)
         }
 
-        if width >= standardPlaysThreshold {
+        if width >= (mode == .album ? albumPlaysThreshold : standardPlaysThreshold) {
             columns.append(.plays)
         }
 
@@ -127,13 +132,15 @@ enum SongTableLayout {
     /// Snaps any table width to a canonical value within its breakpoint bucket so continuous
     /// window resizing only rebuilds the table when visible columns actually change.
     static func representativeWidth(for width: CGFloat) -> CGFloat {
-        guard width.isFinite, width > 0 else { return 880 }
+        guard width.isFinite, width > 0 else { return 960 }
         if width < standardArtistThreshold { return 380 }
-        if width < standardPlaysThreshold { return 480 }
-        if width < standardDurationThreshold { return 550 }
-        if width < standardAlbumThreshold { return 660 }
-        if width < standardGenreThreshold { return 780 }
-        return 880
+        if width < albumDurationThreshold { return 480 }
+        if width < standardPlaysThreshold { return 530 }
+        if width < standardDurationThreshold { return 580 }
+        if width < albumMinutesThreshold { return 650 }
+        if width < standardAlbumThreshold { return 750 }
+        if width < standardGenreThreshold { return 860 }
+        return 960
     }
 }
 

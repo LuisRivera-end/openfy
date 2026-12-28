@@ -213,6 +213,7 @@ struct SettingsWindow: View {
                 .frame(maxWidth: activePage.usesFullWidth ? .infinity : 780, maxHeight: .infinity, alignment: .topLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.content)
     }
 

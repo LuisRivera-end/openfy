@@ -215,3 +215,6 @@ schemes:
         OpenfyMacUITests: [test]
     test:
       targets: [OpenfyMacUITests]
+      # Xcode's own recording is the source of the reviewed videos (scripts/record.sh).
+      preferredScreenCaptureFormat: screenRecording
+      deleteScreenshotsWhenEachTestSucceeds: false
