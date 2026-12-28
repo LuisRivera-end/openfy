@@ -342,7 +342,8 @@ final class RecapSchemeHandlerTests: XCTestCase {
         let released = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in boxes.allSatisfy { $0.controller == nil && $0.web == nil } }, object: nil
         )
-        await fulfillment(of: [released], timeout: 30)
+        // WebKit keeps a view until its content process has launched, which has taken 32 s on a busy simulator.
+        await fulfillment(of: [released], timeout: 75)
     }
 
     private static func webView(in view: PlatformView) -> WKWebView? {
