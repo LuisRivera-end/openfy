@@ -3,14 +3,23 @@ import AppKit
 
 @MainActor
 struct MacCommands: Commands {
+    let coordinator: MacWindowCoordinator
     private let mac = MacServices.shared
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("openfy.language") private var language = "system"
 
     private func label(_ key: String) -> Text {
         Text(verbatim: AppearancePreferences.localized(key, locale: AppearancePreferences.locale(language, system: .current)))
     }
 
+    /// The menus exist before any window, so this is the way to open the first one.
+    private func registerMainWindow() {
+        let openWindow = openWindow
+        coordinator.openMain = { openWindow(id: "main") }
+    }
+
     var body: some Commands {
+        let _ = registerMainWindow()
         CommandGroup(replacing: .appSettings) {
             Button { mac.windows?.openSettings(nil) } label: { label("Ajustes…") }.keyboardShortcut(",")
             Button { mac.windows?.openSettings(.updates); MacUpdates.shared.check() } label: { label("Buscar actualizaciones") }

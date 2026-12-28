@@ -358,7 +358,8 @@ struct PlaylistPage: View {
                             .frame(width: 34, height: 34)
                             .openfySurface(.control, cornerRadius: 17)
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .frame(width: 34, height: 34)
                     .accessibilityLabel(Text("Opciones de la colección"))

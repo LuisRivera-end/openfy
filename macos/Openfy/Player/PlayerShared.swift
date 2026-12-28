@@ -373,7 +373,8 @@ struct PlayerSleepTimerControl: View {
                     )
                 )
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Temporizador")
@@ -820,7 +821,8 @@ struct PlayerOptionsMenu: View {
                 .overlay(Circle().strokeBorder(colors.overlay.opacity(0.16), lineWidth: 1))
                 .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Opciones de la canción")

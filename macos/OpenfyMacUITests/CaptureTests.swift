@@ -12,6 +12,15 @@ final class CaptureTests: XCTestCase {
         }
     }
 
+    /// A loose argument is how macOS hands over a file: SwiftUI then opens no window by itself.
+    func testOpensItsWindowWhenLaunchedWithAFile() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-openfyScreenshots", "YES", "-ApplePersistenceIgnoreState", "YES", "cancion.m4a"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20))
+    }
+
     private func capture(style: String, mode: String) {
         let app = XCUIApplication()
         app.launchArguments = [

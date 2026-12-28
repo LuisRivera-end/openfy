@@ -21,7 +21,7 @@ class TourCase: XCTestCase {
         self.video = video
         number = 0
         app.launchArguments = [
-            "-openfyScreenshots", "YES", "-openfyTour", "-openfyLibrarySize", String(library),
+            "-openfyScreenshots", "YES", "-openfyTour", "YES", "-openfyLibrarySize", String(library),
             "-openfyTheme", theme.style, "-openfyMode", theme.mode, "-openfyLanguage", "es",
             "-AppleLanguages", "(es)", "-AppleLocale", "es_MX", "-ApplePersistenceIgnoreState", "YES",
         ] + extra

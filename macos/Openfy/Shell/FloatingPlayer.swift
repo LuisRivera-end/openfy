@@ -470,7 +470,8 @@ struct FloatingPlayer: View {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .frame(width: size, height: size)
         .help(AppearancePreferences.localized("Más opciones", locale: locale))

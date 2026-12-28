@@ -33,6 +33,7 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
     }
 
     func showMain() {
+        launchesSilently = false
         NSApplication.shared.activate(ignoringOtherApps: true)
         if let window = mainWindow,
            window.isVisible || window.isMiniaturized {
@@ -53,6 +54,12 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         guard launchesSilently else { return }
         launchesSilently = false
         DispatchQueue.main.async { [weak self] in self?.mainWindow?.close() }
+    }
+
+    /// macOS opens no window when the app is launched to open a file.
+    func ensureMain() {
+        guard !launchesSilently, mainWindow == nil else { return }
+        openMain()
     }
 
     func toggleMiniPlayer() { mini.toggle() }

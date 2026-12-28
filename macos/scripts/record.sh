@@ -29,7 +29,12 @@ grep -E "error:|Test Case .* failed" "$out/xcodebuild.log" | head -40 || true
 
 sleep 2
 touch "$out/stop"
-wait "$recorder"
+# screencapture sometimes ignores the typed character and would hold the job until it times out.
+for signal in INT KILL; do
+  for _ in $(seq 20); do kill -0 "$recorder" 2> /dev/null || break; sleep 1; done
+  kill -"$signal" "$recorder" 2> /dev/null || break
+done
+wait "$recorder" || true
 node "$scripts/video.mjs" "$out" "$video" || status=1
 [ "$status" = 0 ] && rm -rf "$out/recorrido.xcresult"
 exit "$status"

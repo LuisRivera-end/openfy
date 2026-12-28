@@ -25,7 +25,7 @@ struct OpenfyMacApp: App {
             .windowPhase()
         }
         .defaultSize(width: 1180, height: 760)
-        .commands { MacCommands() }
+        .commands { MacCommands(coordinator: coordinator) }
     }
 }
 
@@ -42,7 +42,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MacServices.shared.start()
-        if NSClassFromString("XCTestCase") == nil { menuBar.start() }
+        if NSClassFromString("XCTestCase") == nil {
+            menuBar.start()
+            DispatchQueue.main.async { [weak self] in self?.coordinator?.ensureMain() }
+        }
         DiscordPresence.shared.start(services: .shared)
         MacUpdates.shared.start(services: .shared)
     }

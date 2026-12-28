@@ -375,7 +375,8 @@ struct MacArtistPage: View {
                     .frame(width: sideSize, height: sideSize)
                     .openfySurface(.control, cornerRadius: sideSize / 2)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .frame(width: sideSize, height: sideSize)
             .disabled(isPlaceholder)

@@ -166,8 +166,12 @@ final class TourTests: TourCase {
             return true
         }
         step("Salir", expect: "Vuelve a la ventana principal", rows: "F070") {
+            // The first one leaves full screen and the second closes the window.
             key(.escape)
-            return exists("openfy.mac.window", timeout: 10)
+            rest(3)
+            key(.escape)
+            return element("openfy.bigPicture.window").waitForNonExistence(timeout: 8)
+                && exists("openfy.mac.window", timeout: 10)
         }
         finish()
     }

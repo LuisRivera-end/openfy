@@ -516,7 +516,8 @@ struct MostPlayedPage: View {
                         .frame(width: 30, height: 30)
                         .openfySurface(.control, cornerRadius: 15)
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .frame(width: 30, height: 30)
                 .accessibilityLabel("Opciones de la colección")

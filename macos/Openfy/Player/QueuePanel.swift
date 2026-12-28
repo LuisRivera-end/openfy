@@ -500,7 +500,8 @@ struct QueuePanel: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel(Text(verbatim: optionsLabel))
@@ -630,7 +631,8 @@ struct QueuePanel: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel(Text(verbatim: optionsLabel))
@@ -874,7 +876,8 @@ struct QueuePanel: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel(Text(verbatim: optionsLabel))

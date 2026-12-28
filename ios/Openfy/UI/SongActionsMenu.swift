@@ -452,7 +452,8 @@ struct SongMoreButton: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .frame(width: 28, height: 28)
         .accessibilityLabel("Más opciones de \(target.title)")

@@ -2056,7 +2056,8 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 } label: {
                     moreIcon.contentShape(Circle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                 .accessibilityLabel(
