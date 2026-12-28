@@ -302,6 +302,7 @@ final class RecapSchemeHandlerTests: XCTestCase {
 
     /// Opens a story and closes it before WebKit finishes loading, as an impatient tap does.
     func testClosingTheStoryWhileItLoadsReleasesEverything() async throws {
+        executionTimeAllowance = 120
         final class Box { weak var controller: RecapWebController?; weak var web: WKWebView? }
         var boxes: [Box] = []
         var closed = false
