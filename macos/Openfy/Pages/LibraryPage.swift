@@ -46,6 +46,8 @@ struct LibraryPage: View {
     @State private var filters: LibraryFilters = LibraryFilters.load()
     @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
     @State private var songRows: [SongTableRowItem] = []
+    /// The section whose content is ready. Before that an empty list means nothing yet.
+    @State private var loadedSection: SectionKind?
     @State private var filteredSongs: [SongRecord] = []
     @State private var albumGroups: [LocalCollectionGroup] = []
     @State private var artistGroups: [LocalCollectionGroup] = []
@@ -90,6 +92,15 @@ struct LibraryPage: View {
         )
     }
 
+    private var hasContent: Bool {
+        switch selectedSection {
+        case .songs: return !songRows.isEmpty
+        case .albums: return !albumGroups.isEmpty
+        case .artists: return !artistGroups.isEmpty
+        case .playlists: return !visiblePlaylists.isEmpty
+        }
+    }
+
     private var tableSort: SongTableSort {
         let column: SongTableColumn? = {
             switch filters.sortOrder {
@@ -106,6 +117,7 @@ struct LibraryPage: View {
     }
 
     private var countText: String {
+        guard loadedSection == selectedSection || hasContent else { return "" }
         switch selectedSection {
         case .songs:
             return hasSearchOrFilters
@@ -252,15 +264,19 @@ struct LibraryPage: View {
 
     @ViewBuilder
     private var activeSectionContent: some View {
-        switch selectedSection {
-        case .songs:
-            songsSection
-        case .albums:
-            collectionsGrid(groups: albumGroups)
-        case .artists:
-            collectionsGrid(groups: artistGroups)
-        case .playlists:
-            playlistsSection
+        if loadedSection != selectedSection && !hasContent {
+            SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+        } else {
+            switch selectedSection {
+            case .songs:
+                songsSection
+            case .albums:
+                collectionsGrid(groups: albumGroups)
+            case .artists:
+                collectionsGrid(groups: artistGroups)
+            case .playlists:
+                playlistsSection
+            }
         }
     }
 
@@ -488,6 +504,7 @@ struct LibraryPage: View {
 
         guard !Task.isCancelled, request == activeQuery else { return }
         filteredSongs = result.0
+        loadedSection = request.section
         switch request.section {
         case .songs: songRows = result.1
         case .albums: albumGroups = result.2

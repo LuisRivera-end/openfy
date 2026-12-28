@@ -968,7 +968,8 @@ private struct ThemeStyleCard: View {
                     Text(LocalizedStringKey(style.description))
                         .appFont(.caption)
                         .foregroundStyle(activeColors.textMuted)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
 
                     if let colorTag {

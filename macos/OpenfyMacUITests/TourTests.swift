@@ -28,6 +28,7 @@ final class TourTests: TourCase {
             guard click("openfy.mac.toolbar.search") else { return false }
             element("openfy.mac.toolbar.search").typeText("marea")
             return exists("openfy.mac.toolbar.search.dropdown")
+                && app.descendants(matching: .any)["marea alta en vivo"].firstMatch.waitForExistence(timeout: 5)
         }
         step("Confirmar la búsqueda", expect: "Resultados o aviso sin red", rows: "F016") {
             key(.return)
@@ -84,10 +85,14 @@ final class TourTests: TourCase {
             key(.escape)
             return true
         }
-        step("Atrás y adelante", expect: "Vuelve al inicio de la sección", rows: "F005") {
+        step("Atrás y adelante", expect: "Historial, Biblioteca y otra vez Historial", rows: "F005") {
+            guard click("openfy.mac.sidebar.history") else { return false }
+            rest(1.5)
             key("[", .command)
+            guard exists("openfy.library.sections") else { return false }
+            rest(1.5)
             key("]", .command)
-            return true
+            return element("openfy.library.sections").waitForNonExistence(timeout: 5)
         }
         finish()
     }
@@ -120,7 +125,7 @@ final class TourTests: TourCase {
             key(.rightArrow, .shift)
             rest(1)
             key(.rightArrow, .command)
-            return true
+            return keepsPlaying()
         }
         step("Cerrar el ampliado", expect: "Vuelve a la biblioteca", rows: "F050") {
             click("openfy.expandedPlayer.close") && exists("openfy.mac.player.floating")
@@ -134,19 +139,22 @@ final class TourTests: TourCase {
         step("Reproducir con crossfade", expect: "Miniatura sonando", rows: "F064") {
             click("openfy.mac.sidebar.library") && playSong(1)
                 && menu("Reproductor ampliado")
+                // As on iPhone, the scene belongs to the cover: the lyrics panel hides it.
+                && click("openfy.expandedPlayer.lyrics")
+                && element("openfy.player.lyrics").waitForNonExistence(timeout: 5)
         }
         for (name, layout) in [("en pareja", "pair"), ("en diagonal", "diagonal"), ("apilado", "stacked")] {
             step("Cruce \(name)", expect: "Escena de cruce y relevo de portadas", rows: "F065") {
                 send(["cmd": "layout", "value": layout])
                 // Longer than one 20 s track, so each layout shows a whole transition.
                 rest(21)
-                return true
+                return keepsPlaying()
             }
         }
         step("Cruce en ventana mínima", expect: "Disposición compacta", rows: "F065") {
             send(["cmd": "resize", "value": "860x600"])
             rest(21)
-            return true
+            return keepsPlaying()
         }
         finish()
     }
@@ -251,7 +259,17 @@ final class TourTests: TourCase {
 
     func testV12() {
         launch("V12", library: 50)
-        step("Contacto", expect: "Formulario con vista previa", rows: "F095") { settings("contact") }
+        step("Contacto", expect: "Formulario con vista previa", rows: "F095") {
+            guard settings("contact") else { return false }
+            rest(1.5)
+            scroll(6, by: -300)
+            let preview = app.buttons["Ver qué se envía"].firstMatch
+            guard preview.waitForExistence(timeout: 5), preview.isHittable else { return false }
+            preview.click()
+            rest(3)
+            key(.escape)
+            return true
+        }
         step("Acerca de", expect: "Versión, novedades y registros", rows: "F096") { settings("about") }
         finish()
     }

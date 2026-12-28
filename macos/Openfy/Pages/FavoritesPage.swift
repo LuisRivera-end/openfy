@@ -127,7 +127,7 @@ struct FavoritesPage: View {
                                 of: MacPageFormat.songCount(library.favorites.count, locale: locale),
                                 locale: locale
                             )
-                            : MacPageFormat.songCount(rows.count, locale: locale),
+                            : MacPageFormat.songCount(hasLoadedRows ? rows.count : library.favorites.count, locale: locale),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(

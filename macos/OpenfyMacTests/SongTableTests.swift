@@ -48,7 +48,7 @@ final class SongTableTests: XCTestCase {
     // MARK: - Column Order & Priority Hiding (Paridad Rows 7 & 17)
 
     func testColumnOrderKeepsArtistNextToTitleWithoutDurationBetweenThem() {
-        let wide = SongTableLayout.visibleColumns(forWidth: 908, mode: .standard)
+        let wide = SongTableLayout.visibleColumns(forWidth: 820, mode: .standard)
         XCTAssertEqual(
             wide,
             [.number, .title, .artist, .album, .genre, .duration, .favorite, .plays, .minutes, .more]
@@ -63,12 +63,12 @@ final class SongTableTests: XCTestCase {
     }
 
     func testPriorityHidingAtNarrowAndCompactWidths() {
-        let compact860 = SongTableLayout.visibleColumns(forWidth: 616, mode: .standard)
+        let compact860 = SongTableLayout.visibleColumns(forWidth: 580, mode: .standard)
         XCTAssertEqual(compact860, [.number, .title, .artist, .duration, .favorite, .plays, .more])
         XCTAssertFalse(compact860.contains(.genre))
         XCTAssertFalse(compact860.contains(.album))
         XCTAssertFalse(compact860.contains(.minutes))
-        XCTAssertFalse(SongTableLayout.showsInlineArtistSubtitle(forWidth: 616, mode: .standard))
+        XCTAssertFalse(SongTableLayout.showsInlineArtistSubtitle(forWidth: 580, mode: .standard))
 
         let veryNarrow = SongTableLayout.visibleColumns(forWidth: 380, mode: .standard)
         XCTAssertEqual(veryNarrow, [.number, .title, .more])
@@ -94,7 +94,7 @@ final class SongTableTests: XCTestCase {
     }
 
     func testRepresentativeWidthPreservesVisibleColumnsAcrossAllBreakpoints() {
-        let probeWidths: [CGFloat] = [320, 439, 440, 507, 508, 547, 548, 615, 616, 681, 682, 817, 818, 907, 908, 1200]
+        let probeWidths: [CGFloat] = [320, 439, 440, 449, 450, 519, 520, 559, 560, 579, 580, 619, 620, 739, 740, 819, 820, 1200]
         for mode in [SongTableMode.standard, .album] {
             for width in probeWidths {
                 let snapped = SongTableLayout.representativeWidth(for: width)

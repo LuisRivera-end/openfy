@@ -26,6 +26,20 @@ final class TempoHandoffTests: XCTestCase {
         return player
     }
 
+    func testOnlyAnUnexpectedStopAfterTheHandoffIsResumed() {
+        func resumes(_ elapsed: Double?, _ attempts: Int = 0, ready: Bool = true, remaining: Double = 180) -> Bool {
+            PlaybackController.resumesHandoff(elapsed: elapsed, attempts: attempts, ready: ready, remaining: remaining)
+        }
+        XCTAssertTrue(resumes(0.1))
+        XCTAssertTrue(resumes(1.9, 1))
+        XCTAssertTrue(resumes(0.1, remaining: .nan), "The length may still be unknown")
+        XCTAssertFalse(resumes(nil), "No handoff")
+        XCTAssertFalse(resumes(2))
+        XCTAssertFalse(resumes(0.1, 2))
+        XCTAssertFalse(resumes(0.1, ready: false))
+        XCTAssertFalse(resumes(1, remaining: 0.2), "The song ended")
+    }
+
     func testStartAlignsBothDecksWhenTheFadeBegins() throws {
         for rate in [0.94, 1.0, 1.06] {
             let start = try XCTUnwrap(TempoHandoff.startHost(now: 100, position: 20, rate: rate, cue: 23, settle: 0.4))

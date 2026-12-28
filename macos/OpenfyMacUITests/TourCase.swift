@@ -118,6 +118,9 @@ class TourCase: XCTestCase {
         }
     }
 
+    /// The transport shows «Pausar» only while the song sounds or loads.
+    func keepsPlaying() -> Bool { app.buttons["Pausar"].firstMatch.waitForExistence(timeout: 5) }
+
     /// Opens Settings and selects a page by its raw `SettingsPage` value.
     func settings(_ page: String) -> Bool {
         if !element("openfy.mac.settings.window").exists { key(",", .command) }

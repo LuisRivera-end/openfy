@@ -87,7 +87,10 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.title = String(localized: "Ajustes")
-        window.contentView = NSHostingView(rootView: root)
+        let hosting = NSHostingView(rootView: root)
+        // The pages shared with iPhone declare a title, and those without one would keep the previous page's.
+        hosting.sceneBridgingOptions = [.toolbars]
+        window.contentView = hosting
         window.contentMinSize = NSSize(width: 780, height: 560)
         window.center()
         window.setFrameAutosaveName("openfy.settings")

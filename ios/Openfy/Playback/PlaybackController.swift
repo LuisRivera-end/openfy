@@ -307,6 +307,8 @@ final class PlaybackController: ObservableObject {
     }
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
+    private var handoffHost: Double?
+    private var handoffResumes = 0
     var mixScene: MixSceneSnapshot? { clock.mixScene }
     var isTransitionActive: Bool { clock.isTransitionActive }
 
@@ -2291,6 +2293,8 @@ final class PlaybackController: ObservableObject {
         activeDeck = incomingDeck
         standbyDeck = outgoingDeck
         fadingOutDeck = outgoingDeck
+        handoffHost = Self.hostSeconds
+        handoffResumes = 0
 
         // Move observers: outgoing item ends -> completeTransition; incoming item ends -> finished.
         if let fadingOutEndObserver { NotificationCenter.default.removeObserver(fadingOutEndObserver) }
@@ -2349,6 +2353,8 @@ final class PlaybackController: ObservableObject {
         trace.measure("begin.adopt") { adopt(wrapRound(for: nextIndex)) }
         trace.measure("begin.publishIndex") { index = nextIndex }
         trace.measure("begin.status") { status = incomingDeck.timeControlStatus == .playing ? .playing : .loading }
+        // A deck that stopped before it was the active one reports nothing more.
+        if incomingDeck.timeControlStatus == .paused { _ = resumeHandoff(incomingDeck) }
         let incomingPos = trace.measure("begin.inTime") { incomingDeck.currentTime().seconds }
         position = nextTrack.playbackPosition((incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec)
         trace.measure("begin.duration") { duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem) }
@@ -2565,6 +2571,35 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Observers
 
+    static let handoffResumeSeconds = 2.0
+    static let handoffResumeAttempts = 2
+
+    /// The incoming deck can stop right after it takes over, when the system misses its scheduled start. Nobody
+    /// paused, so the song has to go on. A deck that stopped at its end or without an item is left alone.
+    static func resumesHandoff(elapsed: Double?, attempts: Int, ready: Bool, remaining: Double) -> Bool {
+        guard let elapsed, ready else { return false }
+        return elapsed >= 0 && elapsed < handoffResumeSeconds && attempts < handoffResumeAttempts
+            && !(remaining < 0.5)
+    }
+
+    private func resumeHandoff(_ deck: AVPlayer) -> Bool {
+        let item = deck.currentItem
+        let remaining = (item?.duration.seconds ?? .nan) - deck.currentTime().seconds
+        guard Self.resumesHandoff(elapsed: handoffHost.map { Self.hostSeconds - $0 }, attempts: handoffResumes,
+                                  ready: item?.status == .readyToPlay, remaining: remaining) else { return false }
+        handoffResumes += 1
+        DiagnosticsLog.warn("Mixup", "Incoming deck stopped after the handoff, attempt=\(handoffResumes)")
+        status = .loading
+        // The wait lets a pause of the system (headphones out, a call) arrive first; it moves the status away.
+        Task { @MainActor [weak self, weak deck] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let self, let deck, !self.closed, deck === self.activeDeck, deck.currentItem === item,
+                  self.status == .loading, deck.timeControlStatus == .paused else { return }
+            deck.play()
+        }
+        return true
+    }
+
     private func apply(_ control: AVPlayer.TimeControlStatus, from deck: AVPlayer) {
         guard !closed, deck === activeDeck, deck.timeControlStatus == control, current != nil, !status.isFailure, !needsItem else { return }
         if control == .waitingToPlayAtSpecifiedRate && scheduledStart != nil {
@@ -2594,6 +2629,7 @@ final class PlaybackController: ObservableObject {
             // A failed AVPlayerItem can publish .paused before its failure observer.
             // Keep the play intent so the fallback starts unless the user paused.
             if deck.currentItem?.status == .failed { return }
+            if resumeHandoff(deck) { break }
             audioLog.info("Player paused")
             if status != .idle { status = .paused }
         @unknown default: break

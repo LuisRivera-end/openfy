@@ -134,7 +134,9 @@ struct PlaylistPage: View {
                                 of: MacPageFormat.songCount(entries.count, locale: locale),
                                 locale: locale
                             )
-                            : MacPageFormat.songCount(rows.count, locale: locale),
+                            : MacPageFormat.songCount(
+                                rows.isEmpty && rowsSource != entries ? entries.count : rows.count, locale: locale
+                            ),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
                         CollectionFilterPopover(

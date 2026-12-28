@@ -49,6 +49,13 @@ final class ArtworkImageCache: @unchecked Sendable {
         return storage
     }()
 
+    /// The last small rendition of each cover, shown while the large one is decoded.
+    private let previews: NSCache<NSString, PlatformImage> = {
+        let storage = NSCache<NSString, PlatformImage>()
+        storage.countLimit = 60
+        return storage
+    }()
+
     #if os(macOS)
     private var pressure: DispatchSourceMemoryPressure?
     #endif
@@ -59,7 +66,10 @@ final class ArtworkImageCache: @unchecked Sendable {
         #if os(macOS)
         guard pressure == nil else { return }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
-        source.setEventHandler { [weak self] in self?.cache.removeAllObjects() }
+        source.setEventHandler { [weak self] in
+            self?.cache.removeAllObjects()
+            self?.previews.removeAllObjects()
+        }
         pressure = source
         source.resume()
         #endif
@@ -71,7 +81,11 @@ final class ArtworkImageCache: @unchecked Sendable {
         pressure = nil
         #endif
         cache.removeAllObjects()
+        previews.removeAllObjects()
     }
+
+    func preview(for source: String) -> PlatformImage? { previews.object(forKey: source as NSString) }
+    func insertPreview(_ image: PlatformImage, for source: String) { previews.setObject(image, forKey: source as NSString) }
 
     func image(forKey key: String) -> PlatformImage? {
         cache.object(forKey: key as NSString)
@@ -201,7 +215,18 @@ struct ArtworkView: View {
         if loadedKey == key, let loadedImage {
             return loadedImage
         }
-        return nil
+        return preview
+    }
+
+    /// Changing song would otherwise leave the large cover empty next to its own thumbnail.
+    private var preview: PlatformImage? {
+        guard resolution == .large, let source else { return nil }
+        return ArtworkImageCache.shared.preview(for: source)
+    }
+
+    private func keepPreview(_ image: PlatformImage) {
+        guard resolution != .large, let source else { return }
+        ArtworkImageCache.shared.insertPreview(image, for: source)
     }
 
     var body: some View {
@@ -284,6 +309,7 @@ struct ArtworkView: View {
         }
 
         if let cached = ArtworkImageCache.shared.image(forKey: key) {
+            keepPreview(cached)
             loadedImage = cached
             loadedKey = key
             loadState = .loaded
@@ -294,6 +320,7 @@ struct ArtworkView: View {
         if loadedKey != key {
             loadedImage = nil
             loadedKey = nil
+            imageOpacity = 1
         }
         loadState = .loading
 
@@ -319,7 +346,8 @@ struct ArtworkView: View {
 
         if let fetched {
             ArtworkImageCache.shared.insert(fetched, forKey: key)
-            if reduceMotion {
+            keepPreview(fetched)
+            if reduceMotion || preview != nil {
                 loadedImage = fetched
                 loadedKey = key
                 loadState = .loaded

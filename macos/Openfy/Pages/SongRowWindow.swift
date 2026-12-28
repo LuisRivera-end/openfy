@@ -64,8 +64,8 @@ private struct SongRowStack: Layout {
 
 /// The columns of a row. Their widths are known, so no cell is measured: a stack would ask each one several times.
 struct SongRowColumns: Layout {
-    static let spacing: CGFloat = 12
-    static let minimumTitle: CGFloat = 128
+    static let spacing: CGFloat = 10
+    static let minimumTitle: CGFloat = 112
     let widths: [CGFloat?]
     let height: CGFloat
 

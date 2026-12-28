@@ -438,21 +438,21 @@ final class ScreenshotFixtures {
 private extension ScreenshotFixtures {
     /// Original fixture text with real per-word timing. The restored session is paused
     /// at 42 seconds, halfway through the central line in either Big Picture style.
-    static func fixtureLyrics() throws -> (plain: String, lines: String) {
+    static func fixtureLyrics(start first: Double = 28, line length: Double = 4) throws -> (plain: String, lines: String) {
         let phrases = [
             "Caen gotas en el mar", "Queda luz en la avenida", "Van los trenes hacia el sur",
             "Baila la ciudad", "Sigue el pulso de la noche", "Vuelve a amanecer", "Ya se escucha el mar"
         ]
         let lines: [LyricsLine] = phrases.enumerated().map { index, phrase in
-            let start = 28.0 + Double(index) * 4
+            let start = first + Double(index) * length
             let tokens = phrase.split(separator: " ")
-            let step = 4.0 / Double(tokens.count)
+            let step = length / Double(tokens.count)
             let words: [LyricsWord] = tokens.enumerated().map { offset, token in
                 let time = start + Double(offset) * step
                 let text = String(token) + (offset + 1 == tokens.count ? "" : " ")
                 return LyricsWord(time: time, text: text, end: time + step)
             }
-            return LyricsLine(time: start, text: phrase, words: words, end: start + 4)
+            return LyricsLine(time: start, text: phrase, words: words, end: start + length)
         }
         return (phrases.joined(separator: "\n"), String(decoding: try JSONEncoder().encode(lines), as: UTF8.self))
     }
@@ -533,7 +533,8 @@ extension ScreenshotFixtures {
                     addedAt: now - Int64(index) * 60_000
                 )
             }
-            let lyrics = try Self.fixtureLyrics()
+            // These tones are shorter than the start of the default lyrics.
+            let lyrics = try Self.fixtureLyrics(start: 2, line: 3.5)
             try database.writer.write { db in
                 for record in records { try record.insert(db) }
                 if let first = records.first {

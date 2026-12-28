@@ -40,6 +40,8 @@ struct ScenesSettingsPage: View {
                 .id(reloadToken)
 
                 if !ready {
+                    // WebKit paints its own white and black backgrounds while the page loads.
+                    colors.bg
                     ProgressView()
                         .controlSize(.regular)
                         .tint(colors.accent)

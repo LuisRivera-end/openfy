@@ -43,8 +43,8 @@ final class SongRowRangeTests: XCTestCase {
     }
 
     func testTheTitleTakesTheRemainingWidth() {
-        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 500), [28, 394, 54])
-        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 200), [28, 128, 54])
+        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 500), [28, 398, 54])
+        XCTAssertEqual(SongRowColumns.resolved([28, nil, 54], available: 200), [28, 112, 54])
         XCTAssertEqual(SongRowColumns.resolved([], available: 200), [])
     }
 

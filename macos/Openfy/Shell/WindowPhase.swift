@@ -30,6 +30,10 @@ private struct WindowVisibility: NSViewRepresentable {
     final class Probe: NSView {
         var onChange: (Bool) -> Void = { _ in }
         private var last: Bool?
+        /// AppKit covers the window with its own animation while it changes to or from full screen. Reacting to that
+        /// would take down and rebuild what the animation is showing.
+        private var changing = false
+        private var settle: Task<Void, Never>?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -43,13 +47,37 @@ private struct WindowVisibility: NSViewRepresentable {
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(changed),
                                                    name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            for name in [NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(began), name: name, object: window)
+            }
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(ended), name: name, object: window)
+            }
             // A window that has not been shown yet reports itself as covered; wait for its first notification.
             if window.isVisible { DispatchQueue.main.async { [weak self] in self?.changed() } }
+        }
+
+        @objc private func began() {
+            changing = true
+            // A transition that fails announces nothing.
+            finish(after: .seconds(4))
+        }
+
+        @objc private func ended() { finish(after: .milliseconds(600)) }
+
+        private func finish(after delay: Duration) {
+            settle?.cancel()
+            settle = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: delay) } catch { return }
+                self?.changing = false
+                self?.changed()
+            }
         }
 
         @objc private func changed() {
             guard let window else { return }
             let visible = window.occlusionState.contains(.visible)
+            guard visible || !changing else { return }
             guard visible != last else { return }
             last = visible
             onChange(visible)
@@ -57,6 +85,8 @@ private struct WindowVisibility: NSViewRepresentable {
 
         func stop() {
             NotificationCenter.default.removeObserver(self)
+            settle?.cancel()
+            settle = nil
             onChange = { _ in }
         }
     }

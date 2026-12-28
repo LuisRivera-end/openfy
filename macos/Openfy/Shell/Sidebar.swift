@@ -726,6 +726,7 @@ private struct SidebarCollectionRow: View {
                         ))
                         .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

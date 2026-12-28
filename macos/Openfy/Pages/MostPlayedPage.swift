@@ -63,6 +63,7 @@ struct MostPlayedPage: View {
     /// The header, the filters and the ranking are built in separate frames: together they block for half a second.
     @State private var stage = 0
     @State private var ranking: RecapRanking = .empty
+    @State private var hasRanking = false
     @State private var annualRecap: RecapAnnual?
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
@@ -117,14 +118,16 @@ struct MostPlayedPage: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
+                if isNarrow { facetPicker }
                 totalsAndRecapRow
+                if isNarrow, let annual = annualRecap { recapInlineCard(annual: annual, wide: true) }
                 if stage > 0 { filtersPanel }
 
                 if stage < 2 {
                     EmptyView()
-                } else if !hasAnyHistoryInPeriod {
+                } else if hasRanking && !hasAnyHistoryInPeriod {
                     emptyPeriodView
-                } else if !hasFilteredData {
+                } else if !hasRanking || !hasFilteredData {
                     SongRowsSkeleton(count: 6, label: "Cargando canciones…")
                 } else {
                     facetContent
@@ -211,36 +214,42 @@ struct MostPlayedPage: View {
                 .frame(width: 158)
                 .accessibilityLabel("Período")
 
-                HStack(spacing: 4) {
-                    ForEach(RankingFacet.allCases) { facet in
-                        let selected = selectedFacet == facet
-                        let radius: CGFloat = colors.style == .minimal ? 8 : 999
-                        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        Button {
-                            selectedFacet = facet
-                        } label: {
-                            Text(LocalizedStringKey(facet.title))
-                                .appFont(.caption.weight(selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
-                                .padding(.horizontal, 12)
-                                .frame(height: 30)
-                                .background {
-                                    if selected {
-                                        if colors.style == .clay {
-                                            Color.clear.openfySurface(.well, cornerRadius: radius)
-                                        } else {
-                                            shape.fill(colors.accent)
-                                        }
-                                    } else {
-                                        Color.clear.openfySurface(.control, cornerRadius: radius)
-                                    }
+                if !isNarrow { facetPicker }
+            }
+        }
+    }
+
+    private var facetPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(RankingFacet.allCases) { facet in
+                let selected = selectedFacet == facet
+                let radius: CGFloat = colors.style == .minimal ? 8 : 999
+                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                Button {
+                    selectedFacet = facet
+                } label: {
+                    Text(LocalizedStringKey(facet.title))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .appFont(.caption.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background {
+                            if selected {
+                                if colors.style == .clay {
+                                    Color.clear.openfySurface(.well, cornerRadius: radius)
+                                } else {
+                                    shape.fill(colors.accent)
                                 }
-                                .contentShape(shape)
+                            } else {
+                                Color.clear.openfySurface(.control, cornerRadius: radius)
+                            }
                         }
-                        .buttonStyle(OpenfyPressButtonStyle())
-                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                    }
+                        .contentShape(shape)
                 }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
         }
     }
@@ -257,8 +266,8 @@ struct MostPlayedPage: View {
     // MARK: - Totals & Recap Banner
 
     private var totalsAndRecapRow: some View {
-        let minutesText = RecapStoryFormat.integer(ranking.totals.minutes)
-        let playsText = RecapStoryFormat.integer(ranking.totals.plays)
+        let minutesText = hasRanking ? RecapStoryFormat.integer(ranking.totals.minutes) : "–"
+        let playsText = hasRanking ? RecapStoryFormat.integer(ranking.totals.plays) : "–"
 
         return HStack(alignment: .center, spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
@@ -301,14 +310,14 @@ struct MostPlayedPage: View {
 
             Spacer(minLength: 8)
 
-            if let annual = annualRecap {
-                recapInlineCard(annual: annual)
+            if !isNarrow, let annual = annualRecap {
+                recapInlineCard(annual: annual, wide: false)
             }
         }
     }
 
     @ViewBuilder
-    private func recapInlineCard(annual: RecapAnnual) -> some View {
+    private func recapInlineCard(annual: RecapAnnual, wide: Bool) -> some View {
         if let summary = annual.summary {
             let subject = RecapStoryFormat.readySubject(for: summary.periodId)
             HStack(spacing: 12) {
@@ -333,6 +342,10 @@ struct MostPlayedPage: View {
                     .appFont(.caption.monospacedDigit())
                     .foregroundStyle(colors.secondaryForeground)
                 }
+                .lineLimit(1)
+                .fixedSize()
+
+                if wide { Spacer(minLength: 8) }
 
                 MacActionPill("Ver", style: .primary) {
                     MacServices.shared.windows?.openRecap(summary.periodId)
@@ -403,7 +416,6 @@ struct MostPlayedPage: View {
     // MARK: - Full Desktop Filter Row (Row 11)
 
     private var filtersPanel: some View {
-        let canPlay = !filteredSongs.isEmpty
         let dropdownColumns = Array(
             repeating: GridItem(.flexible(), spacing: 10),
             count: isNarrow ? 2 : 4
@@ -455,72 +467,14 @@ struct MostPlayedPage: View {
 
                 Spacer(minLength: 8)
 
-                // Sort by plays / minutes
-                HStack(spacing: 4) {
-                    ForEach(RankingSort.allCases) { option in
-                        let selected = sortMetric == option
-                        let radius: CGFloat = colors.style == .minimal ? 8 : 999
-                        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        Button {
-                            sortMetric = option
-                        } label: {
-                            Text(LocalizedStringKey(option.title))
-                                .appFont(.caption.weight(selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
-                                .padding(.horizontal, 11)
-                                .frame(height: 30)
-                                .background {
-                                    if selected {
-                                        if colors.style == .clay {
-                                            Color.clear.openfySurface(.well, cornerRadius: radius)
-                                        } else {
-                                            shape.fill(colors.accent)
-                                        }
-                                    } else {
-                                        Color.clear.openfySurface(.control, cornerRadius: radius)
-                                    }
-                                }
-                                .contentShape(shape)
-                        }
-                        .buttonStyle(OpenfyPressButtonStyle())
-                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                    }
-                }
+                if !isNarrow { sortAndOptions }
+            }
 
-                // Play / Shuffle / Options menu
-                Menu {
-                    let tracks = filteredSongs.compactMap(\.song.track)
-                    Button("Reproducir", systemImage: "play.fill") { playAll(shuffled: false) }
-                        .disabled(!canPlay)
-                    Button("Aleatorio", systemImage: "shuffle") { playAll(shuffled: true) }
-                        .disabled(!canPlay)
-                    if !tracks.isEmpty {
-                        Divider()
-                        Button("Reproducir a continuación", systemImage: "text.insert") {
-                            playback.userPlayNext(tracks)
-                        }
-                        Button("Añadir a la cola", systemImage: "text.append") {
-                            playback.userAddToQueue(tracks)
-                        }
-                    }
-                    if !downloadableSongs.isEmpty {
-                        Divider()
-                        Button("Descargar", systemImage: "arrow.down.to.line") {
-                            requestDownloadAll()
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colors.text)
-                        .frame(width: 30, height: 30)
-                        .openfySurface(.control, cornerRadius: 15)
+            if isNarrow {
+                HStack(spacing: 10) {
+                    sortAndOptions
+                    Spacer(minLength: 0)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .frame(width: 30, height: 30)
-                .accessibilityLabel("Opciones de la colección")
             }
 
             if selectedFacet == .songs {
@@ -566,6 +520,79 @@ struct MostPlayedPage: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var sortAndOptions: some View {
+        let canPlay = !filteredSongs.isEmpty
+        // Sort by plays / minutes
+        HStack(spacing: 4) {
+            ForEach(RankingSort.allCases) { option in
+                let selected = sortMetric == option
+                let radius: CGFloat = colors.style == .minimal ? 8 : 999
+                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                Button {
+                    sortMetric = option
+                } label: {
+                    Text(LocalizedStringKey(option.title))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .appFont(.caption.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .background {
+                            if selected {
+                                if colors.style == .clay {
+                                    Color.clear.openfySurface(.well, cornerRadius: radius)
+                                } else {
+                                    shape.fill(colors.accent)
+                                }
+                            } else {
+                                Color.clear.openfySurface(.control, cornerRadius: radius)
+                            }
+                        }
+                        .contentShape(shape)
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+
+        // Play / Shuffle / Options menu
+        Menu {
+            let tracks = filteredSongs.compactMap(\.song.track)
+            Button("Reproducir", systemImage: "play.fill") { playAll(shuffled: false) }
+                .disabled(!canPlay)
+            Button("Aleatorio", systemImage: "shuffle") { playAll(shuffled: true) }
+                .disabled(!canPlay)
+            if !tracks.isEmpty {
+                Divider()
+                Button("Reproducir a continuación", systemImage: "text.insert") {
+                    playback.userPlayNext(tracks)
+                }
+                Button("Añadir a la cola", systemImage: "text.append") {
+                    playback.userAddToQueue(tracks)
+                }
+            }
+            if !downloadableSongs.isEmpty {
+                Divider()
+                Button("Descargar", systemImage: "arrow.down.to.line") {
+                    requestDownloadAll()
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(colors.text)
+                .frame(width: 30, height: 30)
+                .openfySurface(.control, cornerRadius: 15)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: 30, height: 30)
+        .accessibilityLabel("Opciones de la colección")
     }
 
     // MARK: - Active Facet Content
@@ -818,6 +845,7 @@ struct MostPlayedPage: View {
         guard !Task.isCancelled else { return }
 
         ranking = result
+        hasRanking = true
         filterOptions = computedOptions
     }
 

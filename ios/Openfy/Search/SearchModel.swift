@@ -521,6 +521,12 @@ final class SearchModel: ObservableObject {
 
     private func fetchSuggestions(for term: String) {
         suggestionsTask?.cancel()
+        #if os(macOS)
+        if ScreenshotFixtures.active, ProcessInfo.processInfo.arguments.contains("-openfyTour") {
+            suggestions = ["marea serena", "marea alta en vivo", "marea del norte"]
+            return
+        }
+        #endif
         isLoadingSuggestions = true
         suggestionsTask = Task { [catalog] in
             do {
