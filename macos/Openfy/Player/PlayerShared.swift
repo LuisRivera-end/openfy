@@ -1133,6 +1133,8 @@ struct PlayerScenesSheet: View {
                     SceneStudio(settings: true, onReady: { ready = true }, onFailure: { failed = true })
                         .environmentObject(playback)
                     if !ready {
+                        // WebKit paints its own background while the page loads.
+                        colors.scrim
                         ProgressView()
                             .tint(colors.overlay)
                     }

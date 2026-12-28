@@ -159,6 +159,15 @@ final class MusicVideoContractTests: XCTestCase {
         XCTAssertEqual(loader.stream(for: song.videoId).current?.resource, song.videoId)
         playback.play()
         try await waitUntil { playback.status == .playing }
+        // A sample taken before a jump must not bring the progress back, whatever moment the jump is asked at.
+        for (turn, target) in [1.0, 2, 3, 4, 5].enumerated() {
+            try await Task.sleep(for: .milliseconds(150 + turn * 70))
+            playback.seek(to: target)
+            for _ in 0..<60 {
+                XCTAssertGreaterThan(playback.position, target - 0.05)
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
         video.setEnabled(true)
         try await waitUntil { playback.videoClock(for: self.clip.videoId)?.playing == true }
         XCTAssertEqual(playback.audibleTrack?.videoId, clip.videoId)

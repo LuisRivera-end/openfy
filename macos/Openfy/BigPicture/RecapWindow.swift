@@ -51,6 +51,8 @@ final class RecapWindow {
 final class RecapPresentation {
     let controller = RecapWebController()
     private(set) var ready = false
+    /// The first card is on screen. Until then the page is blank, then lays itself out.
+    private(set) var presented = false
     private(set) var closed = false
     private(set) var summary: RecapSummary?
     private(set) var failure: String?
@@ -196,6 +198,7 @@ final class RecapPresentation {
                                            capabilities: capabilities)
             controller.send(.initPlayer(payload))
         case let .slideChanged(index, count, id, key, dwell, announcement, cue, position):
+            presented = true
             total = max(1, count)
             slide = min(total - 1, max(0, index))
             if voiceOver && !heldByWindow && !announcement.isEmpty { PlatformFeedback.announce(announcement) }
@@ -244,6 +247,7 @@ final class RecapPresentation {
 
     private func releasePlayer() {
         ready = false
+        presented = false
         exporter?.close()
         exporter = nil
         controller.close()
@@ -283,12 +287,14 @@ private struct RecapRoot: View {
                     Text(LocalizedStringKey(failure))
                     Button("Cerrar", action: session.dismiss)
                 }.foregroundStyle(colors.overlay)
-            } else if session.summary != nil {
-                story
             } else if !session.closed {
-                VStack {
-                    if phase == .active { ProgressView().tint(colors.overlay) }
-                    Button("Cerrar", action: session.dismiss)
+                if session.summary != nil { story.accessibilityHidden(!session.presented) }
+                if !session.presented {
+                    colors.scrim.ignoresSafeArea()
+                    VStack(spacing: Theme.Spacing.md) {
+                        if phase == .active { ProgressView("Preparando tu resumen…").tint(colors.overlay) }
+                        Button("Cerrar", action: session.dismiss)
+                    }.foregroundStyle(colors.overlay)
                 }
             }
         }

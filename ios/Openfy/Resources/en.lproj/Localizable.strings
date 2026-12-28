@@ -1064,6 +1064,7 @@
 "Vídeo de %@" = "Video for %@";
 "Todavía no hay un resumen disponible para este período." = "There’s no Recap for this period yet.";
 "No se pudo cargar tu resumen." = "Couldn’t load your Recap.";
+"Preparando tu resumen…" = "Getting your Recap ready…";
 "No se pudo iniciar el reproductor de tu resumen." = "Couldn’t start the Recap player.";
 "Se interrumpió la visualización de tu resumen." = "Your Recap was interrupted.";
 "Tarjeta %lld de %lld" = "Card %lld of %lld";

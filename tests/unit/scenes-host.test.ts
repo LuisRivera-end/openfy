@@ -163,4 +163,38 @@ describe('Mac scene studio', () => {
     expect(postMessage).toHaveBeenCalledTimes(1)
     expect(host.chrome.webview.postMessage).not.toHaveBeenCalled()
   })
+
+  it.each([true, false])('reports the first picture once it is drawn, or after a while without frames (%s)', async frames => {
+    vi.useFakeTimers()
+    try {
+      const postMessage = vi.fn()
+      const queued: (() => void)[] = []
+      const host = Object.assign(new EventTarget(), {
+        webkit: { messageHandlers: { scenes: { postMessage } } },
+        receiveScene: (_: object) => {},
+      })
+      vi.stubGlobal('location', { hash: profile.settingsFragment, protocol: 'file:' })
+      vi.stubGlobal('window', host)
+      vi.stubGlobal('document', { documentElement: { style: { setProperty: vi.fn() } } })
+      vi.stubGlobal('requestAnimationFrame', (run: () => void) => queued.push(run))
+      const bridge = await import('../../scenes-player/bridge')
+      bridge.connect(vi.fn(), vi.fn())
+      host.receiveScene({ type: 'setup', preferences: '{}' })
+      host.receiveScene({ type: 'track', track: { id: 'last' } })
+      await Promise.resolve()
+      await Promise.resolve()
+      const painted = () => postMessage.mock.calls.filter(([message]) => message.type === 'painted').length
+      expect(painted()).toBe(0)
+      if (frames) {
+        queued.shift()?.()
+        expect(painted()).toBe(0)
+        queued.shift()?.()
+        expect(painted()).toBe(1)
+      }
+      vi.advanceTimersByTime(1500)
+      expect(painted()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -1064,6 +1064,7 @@
 "Vídeo de %@" = "Vídeo de %@";
 "Todavía no hay un resumen disponible para este período." = "Todavía no hay un resumen disponible para este período.";
 "No se pudo cargar tu resumen." = "No se pudo cargar tu resumen.";
+"Preparando tu resumen…" = "Preparando tu resumen…";
 "No se pudo iniciar el reproductor de tu resumen." = "No se pudo iniciar el reproductor de tu resumen.";
 "Se interrumpió la visualización de tu resumen." = "Se interrumpió la visualización de tu resumen.";
 "Tarjeta %lld de %lld" = "Tarjeta %lld de %lld";
