@@ -66,8 +66,17 @@ export type ProfileBase = {
   avatar?: MediaRef, banner?: MediaRef, mood?: Mood, followerCount: number, followingCount: number,
 }
 export type VisibleProfile = ProfileBase & {
-  rel: ReturnType<typeof relationship>, online?: boolean, now?: YouTubeSong, last?: { song: YouTubeSong, at: number },
+  rel: ReturnType<typeof relationship>, online?: boolean, activeUntil?: number, now?: YouTubeSong, last?: { song: YouTubeSong, at: number },
   lists?: PublicationSummary[], version: number
+}
+// A profile may remain on screen across a network outage or a delayed poll. Apply the
+// same time bounds as the service, without extending them when a view is reopened.
+export function liveProfile(p: VisibleProfile, now: number): VisibleProfile {
+  const away = !!(p.online || p.now) && (!p.activeUntil || p.activeUntil <= now)
+  const expired = !!p.last && p.last.at + DAY <= now
+  if (!away && !expired) return p
+  return { ...p, ...(away && { online: undefined, activeUntil: undefined, now: undefined }),
+    ...(expired && { last: undefined }) }
 }
 export type PublicationSummary = {
   id: string, name: string, owner: string, version: number, count: number,

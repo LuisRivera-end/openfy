@@ -7,7 +7,7 @@ import type { SocialController } from './controller'
 import type { VisibleProfile } from '../shared/policy'
 import { formatInvite, parseInvite, errorMessage, shareOrCopy } from './host'
 import { SocialError } from './transport'
-import { getInvite, offlineHandle, pendingFor, rememberInvite, resolveInvite, updateInvites, type SavedEncounter } from './near'
+import { cancelInvite, getInvite, offlineHandle, pendingFor, rememberInvite, resolveInvite, updateInvites, type SavedEncounter } from './near'
 import Portrait from './Portrait.vue'
 const props = defineProps<{ client: SocialController }>()
 const emit = defineEmits<{ back: [], open: [id: string] }>()
@@ -90,6 +90,17 @@ async function invite() {
     image.value = await QRCode.toDataURL(code.value, { width: 440, margin: 3, errorCorrectionLevel: 'M' })
   })
 }
+async function discard(item: SavedEncounter, outgoing = false) {
+  pending.value = await cancelInvite(c, item, outgoing)
+  if (outgoing) code.value = image.value = ''
+  if (pending.value.some(p => p.id === item.id && p.cancelling))
+    s.notice = 'Cancelación pendiente. La invitación o el encuentro pueden seguir activos hasta que el servicio lo confirme.'
+  else s.notice = item.type === 'invitation' && !outgoing && !item.cancelling ? 'Invitación descartada.' : 'Cancelación confirmada.'
+}
+function revokeCode() {
+  const id = parseInvite(code.value)
+  if (id) void c.run(() => discard({ id, type: 'invitation', created: Date.now() }, true))
+}
 async function remember(id: string, type: SavedEncounter['type']) {
   if (type === 'proximity' && (!own || !listening.value || !unknown.value.includes(id))) return
   const row = { id, type, created: Date.now(), own: type === 'proximity' ? own : undefined }
@@ -135,9 +146,21 @@ async function share() {
   if (done === 'copied') s.notice = 'Invitación copiada.'
   if (done === 'manual') s.notice = 'Selecciona y copia el código que aparece debajo del QR.'
 }
+async function refreshPending() {
+  if (!mounted || !c.transport.auth) return
+  const version = s.inviteRevision
+  const entries = await pendingFor(c)
+  if (!mounted || version !== s.inviteRevision || !c.transport.auth) return
+  if (pending.value.some(row => row.cancelling) && !entries.some(row => row.cancelling) && s.notice.startsWith('Cancelación pendiente'))
+    s.notice = 'No quedan cancelaciones pendientes.'
+  pending.value = entries
+}
+// A background status request can own the reconnect even when this panel is visible.
+watch(() => s.inviteRevision, () => void refreshPending().catch(e => { if (mounted) s.error = errorMessage(e) }))
 async function reconnect() {
   await c.pulse(true)
-  await updateInvites(c).catch(() => undefined)
+  if (!mounted || !c.transport.auth) return
+  await refreshPending().catch(e => { if (mounted) s.error = errorMessage(e) })
   if (offline.value) { stop(); void start() }
 }
 onMounted(async () => {
@@ -174,6 +197,7 @@ onBeforeUnmount(() => { mounted = false; stop(); window.removeEventListener('onl
       <p>Válido para una persona durante un máximo de 24 horas.</p>
       <code class="of-code">{{ code }}</code>
       <button class="of-chip" @click="c.run(share)"><Share2 :size="17"/> Compartir invitación</button>
+      <button class="of-link" :disabled="s.busy" @click="revokeCode">Cancelar invitación</button>
     </div>
     <form class="of-stack" @submit.prevent="visit">
       <label>Invitación<input v-model.trim="text" required placeholder="Pega aquí el código de Openfy"></label>
@@ -189,8 +213,11 @@ onBeforeUnmount(() => { mounted = false; stop(); window.removeEventListener('onl
     <template v-if="pending.length">
       <h3>Encuentros pendientes</h3>
       <div v-for="p in pending" :key="p.id" class="of-line">
-        <button class="of-link" @click="c.run(() => redeem(p))">Comprobar · {{ new Date(p.created).toLocaleString('es-MX') }}</button>
-        <button class="of-icon" aria-label="Descartar encuentro" @click="c.run(async () => { pending = await rememberInvite(c, p, true) })"><X :size="17"/></button>
+        <button v-if="p.cancelling" class="of-link" @click="c.run(() => discard(p))">Reintentar cancelación · {{ new Date(p.created).toLocaleString('es-MX') }}</button>
+        <template v-else>
+          <button class="of-link" @click="c.run(() => redeem(p))">Comprobar · {{ new Date(p.created).toLocaleString('es-MX') }}</button>
+          <button class="of-icon" aria-label="Descartar encuentro" @click="c.run(() => discard(p))"><X :size="17"/></button>
+        </template>
       </div>
     </template>
   </div>

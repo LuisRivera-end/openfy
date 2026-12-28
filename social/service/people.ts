@@ -20,6 +20,7 @@ export async function visibleProfile(ctx: Context, a: Account, full = false): Pr
     if (activity && activity.onlineUntil > ctx.now) {
       if (permits(a, viewer, a.privacy.online)) result.online = true
       if (permits(a, viewer, a.privacy.now)) result.now = activity.now
+      if (result.online || result.now) result.activeUntil = activity.onlineUntil
     }
     if (activity?.last && activity.last.at + DAY > ctx.now && permits(a, viewer, a.privacy.last)) result.last = activity.last
   }

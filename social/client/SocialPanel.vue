@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, CircleUserRound, ListMusic, LockKeyhole, Play,
   Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, Link2, RadioTower, Shield, AudioLines } from '@lucide/vue'
 import type { SocialController } from './controller'
-import type { VisibleProfile, Publication, SelfProfile, ProfileBase, MediaKind } from '../shared/policy'
+import { liveProfile, type VisibleProfile, type Publication, type SelfProfile, type ProfileBase, type MediaKind } from '../shared/policy'
 import { randomId } from '../shared/vault'
 import { errorMessage, parseInvite, shareOrCopy } from './host'
 import { parseReference, shareText, type SocialTarget } from '../shared/links'
@@ -23,7 +23,10 @@ const groups: Record<Group, string> = { friends: 'Amigos', incoming: 'Solicitude
 const group = ref<Group>('friends')
 const query = ref(''), people = ref<VisibleProfile[]>([]), searched = ref(false)
 const detail = ref<VisibleProfile>()
-const profile = computed(() => view.value === 'mine' ? s.me : detail.value)
+const profile = computed(() => {
+  const row = view.value === 'mine' ? s.me : detail.value
+  return row && liveProfile(row, s.now)
+})
 const list = ref(''), source = ref('')
 const menu = ref(false)
 const manual = ref('')
@@ -32,7 +35,8 @@ const reason = ref(''), block = ref<VisibleProfile>()
 const focused = ref<HTMLElement>()
 const me = computed(() => s.me)
 const previous = ref<View>('friends')
-const displayed = computed(() => view.value === 'friends' && group.value === 'friends' ? s.friends : people.value)
+const displayed = computed(() => (view.value === 'friends' && group.value === 'friends' ? s.friends : people.value)
+  .map(row => liveProfile(row, s.now)))
 const locked = computed(() => s.pending || s.privateUntil > s.now)
 const timeLeft = computed(() => Math.max(0, Math.ceil((s.privateUntil - s.now) / 60000)))
 let serial = 0, timer: ReturnType<typeof setInterval>

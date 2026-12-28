@@ -13,7 +13,7 @@ import { ApiError, conflict, quota, requireThat, Transaction, unavailable, type 
 
 async function execute(c: Context): Promise<unknown> {
   const { tx, action, settings, body } = c
-  if (settings.disable?.includes(action.split('/')[0]!) && !['logout','delete','report','playlist/withdraw','media/remove','private','relationship'].includes(action))
+  if (settings.disable?.includes(action.split('/')[0]!) && !['logout','delete','report','playlist/withdraw','media/remove','private','relationship','near/stop','invite/cancel'].includes(action))
     throw new ApiError(503, 'paused', 'Esta función está en pausa. Tu biblioteca sigue en el dispositivo.')
   switch (action) {
     case 'config': return { local: !!settings.local, firebase: settings.firebaseKey, google: !!(settings.googleSecret && settings.googleId), version: 1 }
@@ -54,6 +54,7 @@ async function execute(c: Context): Promise<unknown> {
     case 'near/stop':
     case 'near/resolve':
     case 'invite/create':
+    case 'invite/cancel':
     case 'invite/register':
     case 'invite/mutual':
     case 'invite/redeem': return encounter(c)
@@ -80,7 +81,7 @@ const headers = {
 const result = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers })
 const limited: Record<string, number> = { login: 15, 'google/start': 20, reauth: 15, people: 160, report: 10,
   'near/start': 10, 'library/prepare': 12, 'media/upload': 6, 'invite/create': 10, relationship: 70, 'playlist/publish': 50,
-  'invite/register': 12, 'invite/mutual': 40, 'invite/redeem': 20, 'near/resolve': 50, link: 10, delete: 5, 'identity/cleanup': 5 }
+  'invite/register': 12, 'invite/mutual': 40, 'invite/cancel': 60, 'invite/redeem': 20, 'near/resolve': 50, link: 10, delete: 5, 'identity/cleanup': 5 }
 const maxBytes = (action: string) => action === 'library/prepare' ? 9_000_000 :
   action === 'profile/update' ? 3_000_000 :
   action === 'media/upload' || action === 'playlist/publish' ? 1_900_000 : 160_000

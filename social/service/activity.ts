@@ -54,7 +54,7 @@ export async function activity(ctx: Identified) {
   const day = Math.floor(now / DAY)
   // A reservation covers the counter, device and activity indexes. Read-only polls
   // stay free of writes. Keep the remaining daily capacity for user-initiated actions.
-  const changesLast = body.event && body.event !== prev?.event && a.privacy.last.audience !== 'onlyMe'
+  const changesLast = body.playing === true && body.event && body.event !== prev?.event && a.privacy.last.audience !== 'onlyMe'
   const cost = !changesLast && prev?.last && prev.last.at + DAY > now + PRESENCE_MS ? 3 : 5
   let used: number
   try { used = await quota(tx.db, 'activity:' + day, ACTIVITY_BUDGET, cost, (day + 2) * DAY) }
@@ -74,7 +74,9 @@ export async function activity(ctx: Identified) {
   const last = publishLast && prev?.last && prev.last.at + DAY > now ? prev.last : undefined
   const record: Activity = { owner: a.id, device: device.id, onlineUntil: body.online === false ? 0 : now + PRESENCE_MS,
     now: playing && a.privacy.now.audience !== 'onlyMe' ? track : undefined,
-    last: publishLast && playing && event && prev?.event !== event ? { at: now, song: track } : last, event: event ?? prev?.event }
+    last: publishLast && playing && event && prev?.event !== event ? { at: now, song: track } : last,
+    // A preloaded queue entry has not played yet. Preserve the last actual event until audio starts.
+    event: playing && event ? event : prev?.event }
   const lastExpiry = (record.last?.at ?? 0) + DAY
   if (prev?.last && record.last === prev.last && lastExpiry > now + PRESENCE_MS) tx.rewrite(key, record)
   else tx.put(key, record, { owner: a.id, expires: Math.max(now + PRESENCE_MS, lastExpiry) })

@@ -1,6 +1,6 @@
 import { shallowReactive } from 'vue'
 import { catalog, emptyCatalog, isUuid, portableSong, type ListConflict } from '../shared/catalog'
-import { DAY, FRIENDS_MS, HEARTBEAT_MS, REFRESH_MS, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
+import { DAY, FRIENDS_MS, HEARTBEAT_MS, REFRESH_MS, liveProfile, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
 import { randomId } from '../shared/vault'
 import { Backup } from './backup'
 import { BrowserRun } from './browser-run'
@@ -21,7 +21,7 @@ export class SocialController {
     friends: [] as VisibleProfile[], local: emptyCatalog(), cloud: emptyCatalog(),
     error: '', sync: '', notice: '', locked: false, privateUntil: 0, pending: false,
     config: undefined as Configuration | undefined, origin: '', now: Date.now(), home: false, generation: 0,
-    scan: '', near: '', online: true, deviceEnabled: false, foreground: true, authorized: false,
+    scan: '', near: '', inviteRevision: 0, online: true, deviceEnabled: false, foreground: true, authorized: false,
     offlineDiscovery: false, returning: false, activityPaused: false, conflicts: [] as ListConflict[],
     cachedLibrary: false, otherLibrary: false,
   })
@@ -144,6 +144,7 @@ export class SocialController {
       this.tick = setInterval(() => this.pulse(), 15_000)
       this.uiTimer = setInterval(() => {
         if (this.state.active || this.state.me?.home) this.state.now = Date.now() + this.clockOffset
+        if (this.state.home && this.state.friends.length) this.publishStatus()
         if (this.transport.auth && this.expires <= Date.now() && this.discord) {
           this.discord = false
           this.publishStatus()
@@ -194,18 +195,18 @@ export class SocialController {
     const me = await this.request<SelfProfile>('me')
     if (me.id !== this.transport.auth?.owner || me.device !== this.transport.auth.device)
       throw new SocialError('session', 'La cuenta no coincide con este dispositivo.', 401)
-    if (s.me && (me.version < s.me.version || me.epoch < this.epoch)) return
+    if (me.epoch < this.epoch || s.me && me.version < s.me.version) return
+    this.observePrivacy(me.epoch, me.privateUntil, me.activityEnabled)
     s.me = me
     s.authorized = true
     s.returning = true
+    s.home = me.home
+    this.publishStatus()
     if (me.discover !== s.offlineDiscovery) {
       s.offlineDiscovery = me.discover
       await this.persist()
+      if (s.me !== me) return
     }
-    s.home = me.home
-    s.privateUntil = me.privateUntil
-    s.deviceEnabled = me.activityEnabled
-    this.epoch = me.epoch
     const local = await this.assignedCatalog(me.id)
     if (s.me !== me) return
     s.local = local
@@ -298,13 +299,22 @@ export class SocialController {
     this.manual = false
     await this.refresh()
   }
+  private observePrivacy(epoch: number, until: number, enabled: boolean) {
+    // The account view can observe a complete private interval between status polls.
+    // Invalidate the selection before accepting the newer epoch or awaiting local storage.
+    if (until || !enabled || this.epoch && epoch !== this.epoch) {
+      this.event = ''
+      this.manual = false
+      this.discord = false
+    }
+    this.epoch = epoch
+    this.state.privateUntil = until
+    this.state.deviceEnabled = enabled
+  }
   private applyStatus(status: Status) {
     const s = this.state
     if (status.epoch < this.epoch || status.epoch === this.epoch && status.now < this.lastStatus) return
-    if (status.privateUntil || !status.enabled || this.epoch && status.epoch !== this.epoch) {
-      this.event = ''
-      this.manual = false
-    }
+    this.observePrivacy(status.epoch, status.privateUntil, status.enabled)
     this.lastStatus = status.now
     if (this.budgetReset <= status.now) {
       this.budgetReset = (Math.floor(status.now / DAY) + 1) * DAY
@@ -318,19 +328,21 @@ export class SocialController {
     s.activityPaused = this.pausedUntil > status.now
     this.clockOffset = status.now - Date.now()
     s.now = status.now
-    s.privateUntil = status.privateUntil
-    this.epoch = status.epoch
     this.seq = Math.max(this.seq, status.sequence)
-    s.deviceEnabled = status.enabled
     this.discord = status.mayShowDiscord && !s.pending
     this.expires = Date.now() + Math.max(0, status.renewBy - status.now)
     this.publishStatus()
   }
+  get homeFriends() {
+    const s = this.state
+    if (!s.home || !s.online || !s.foreground) return []
+    return s.friends.map(p => liveProfile(p, s.now)).filter(f => f.now || f.last).slice(0, 4)
+  }
   private publishStatus() {
     const s = this.state
-    const summary = s.home ? s.friends.filter(f => f.now || f.last).slice(0, 4)
-      .map(f => f.name + ' · ' + (f.now ?? f.last?.song)?.title) : []
-    const state = { private: s.pending || s.privateUntil > Date.now() + this.clockOffset, enabled: this.discord,
+    const summary = this.homeFriends.map(f => f.name + ' · ' + (f.now ?? f.last?.song)?.title)
+    const state = { private: s.pending || s.privateUntil > Date.now() + this.clockOffset || !!s.me && !s.deviceEnabled,
+      epoch: this.epoch, enabled: this.discord,
       ready: !!s.me, expires: this.expires, summary, signed: !!this.transport.auth }
     const encoded = JSON.stringify(state)
     if (encoded !== this.lastSummary) { this.lastSummary = encoded; this.host.status(state) }
@@ -338,8 +350,9 @@ export class SocialController {
   updatePlayback(next: Playback) {
     const value = portableSong(next.song)
     const changed = value?.videoId !== this.playback.song?.videoId || !!next.event && next.event !== this.playback.event
+    const { me } = this.state
     const suppressed = this.state.pending || this.state.privateUntil > Date.now() + this.clockOffset ||
-      !!this.state.me && !this.state.deviceEnabled
+      !!me && (!this.state.deviceEnabled || me.privacy.now.audience === 'onlyMe' && me.privacy.last.audience === 'onlyMe')
     // Manual controls include pause, resume and seeking. They can transfer priority between
     // devices but only a new queue entry or a new song may lift a previous privacy decision.
     if (changed) this.event = value && !suppressed ? randomId() : ''

@@ -4,7 +4,7 @@ import type { SocialController } from './controller'
 import { accountScope } from './transport'
 import { DAY, type VisibleProfile } from '../shared/policy'
 
-export interface SavedEncounter { id: string, type: 'invitation'|'proximity', created: number, own?: string }
+export interface SavedEncounter { id: string, type: 'invitation'|'proximity', created: number, own?: string, cancelling?: boolean }
 interface Offline {
   pending: SavedEncounter[]
   codes?: { secret: string, created: number }[]
@@ -22,13 +22,20 @@ async function load(c: SocialController) {
   return state
 }
 async function store(c: SocialController, initial: string, state: Offline) {
-  if (c.transport.auth && key(c) === initial) await writeSecure(initial, state)
+  if (!c.transport.auth || key(c) !== initial) return
+  await writeSecure(initial, state)
+  if (c.transport.auth && key(c) === initial) c.state.inviteRevision++
 }
 export async function updateInvites(c: SocialController) {
   if (!c.state.me || !c.state.online) return
   const k = key(c)
+  // Retractions take priority over issuing codes and resolving saved encounters.
+  for (const row of (await load(c)).pending) {
+    if (row.cancelling) await sendCancellation(c, k, row)
+  }
   const state = await load(c)
   for (const row of state.codes!) {
+    if (!c.transport.auth || k !== key(c)) return
     await c.request('invite/register', row)
     const current = await load(c)
     current.codes = current.codes!.filter(item => item.secret !== row.secret)
@@ -40,7 +47,8 @@ export async function updateInvites(c: SocialController) {
   }
   // Only submit encounters the person explicitly saved. Do not store a returned profile here.
   for (const item of state.pending) {
-    if (item.type === 'proximity' && item.own) {
+    if (!c.transport.auth || k !== key(c)) return
+    if (!item.cancelling && item.type === 'proximity' && item.own) {
       await c.request('invite/mutual', { id: item.id, secret: item.own, created: item.created })
     }
   }
@@ -72,6 +80,7 @@ export async function getInvite(c: SocialController) {
 export async function rememberInvite(c: SocialController, value: SavedEncounter, remove = false) {
   const k = key(c)
   const state = await load(c)
+  if (state.pending.some(row => row.id === value.id && row.cancelling)) return state.pending
   state.pending = state.pending.filter(row => row.id !== value.id)
   if (!remove) {
     if (state.pending.length >= 30) throw new Error('Descarta un encuentro pendiente antes de guardar otro.')
@@ -80,7 +89,39 @@ export async function rememberInvite(c: SocialController, value: SavedEncounter,
   await store(c, k, state)
   return state.pending
 }
+async function sendCancellation(c: SocialController, k: string, value: SavedEncounter) {
+  if (!c.transport.auth || k !== key(c)) return
+  await c.request('invite/cancel', { type: value.type, id: value.id, secret: value.own })
+  if (!c.transport.auth || k !== key(c)) return
+  const state = await load(c)
+  state.pending = state.pending.filter(row => row.id !== value.id || !row.cancelling)
+  await store(c, k, state)
+}
+export async function cancelInvite(c: SocialController, value: SavedEncounter, outgoing = false) {
+  // A received QR contains no outgoing consent. Discard it locally without contacting its issuer.
+  if (value.type === 'invitation' && !outgoing && !value.cancelling) return rememberInvite(c, value, true)
+  const k = key(c)
+  const state = await load(c)
+  const cancel = { ...value, cancelling: true }
+  if (outgoing) {
+    for (const row of state.codes!) {
+      if ((await checksum('of-qr-1:' + row.secret)).slice(0, 32) === value.id) {
+        cancel.own = row.secret
+        state.codes = state.codes!.filter(r => r.secret !== row.secret)
+        break
+      }
+    }
+  }
+  state.pending = [...state.pending.filter(row => row.id !== value.id), cancel]
+  await store(c, k, state)
+  if (c.state.online || value.cancelling) {
+    try { await sendCancellation(c, k, cancel) }
+    catch { /* Leave the retraction queued for the next connection or manual retry. */ }
+  }
+  return pendingFor(c)
+}
 export async function resolveInvite(c: SocialController, item: SavedEncounter) {
+  if (item.cancelling) throw new Error('La cancelación sigue pendiente.')
   if (item.type === 'proximity') {
     if (!item.own) throw new Error('Este encuentro ha caducado.')
     const result = await c.request<{profile?: VisibleProfile}>('invite/mutual',

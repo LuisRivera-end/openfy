@@ -3,9 +3,39 @@ import { digest, getAccount, strictId, token, type Identified, type Invitation }
 import { requireThat, unavailable } from './storage'
 import { visibleProfile } from './people'
 
+interface Confirmation { owner: string, expires: number, cancelled?: boolean }
+
 // Radio exchanges convey only short-lived opaque IDs. A QR invitation is not a LAN pairing credential.
 export async function encounter(ctx: Identified) {
   const { action, account: a, now, tx, body } = ctx
+  if (action === 'invite/cancel') {
+    const id = strictId(body.id)
+    const secret = typeof body.secret === 'string' && /^[0-9a-f]{64}$/.test(body.secret) ? body.secret : ''
+    if (body.type === 'proximity') {
+      requireThat(secret)
+      const own = (await digest('of-near-1:' + secret)).slice(0, 32)
+      const k = 'mutual:' + own + ':' + id
+      const previous = await tx.get<Confirmation>(k)
+      if (!previous || previous.owner === a.id && !previous.cancelled) {
+        // An offline upload can arrive after the cancellation. Keep a spent marker
+        // even when the original confirmation has not reached this server yet.
+        const expires = previous?.expires ?? now + DAY
+        tx.put(k, { owner: a.id, expires, cancelled: true }, { owner: a.id, expires })
+      }
+    } else {
+      requireThat(body.type === 'invitation')
+      const k = 'enc:' + id
+      const previous = await tx.get<Invitation>(k)
+      if (previous?.owner === a.id && previous.type === 'invite' && !previous.redeemed) {
+        tx.put(k, { ...previous, redeemed: true }, { owner: a.id, expires: previous.expires })
+      } else if (!previous && secret && (await digest('of-qr-1:' + secret)).slice(0, 32) === id) {
+        const expires = now + DAY
+        tx.put(k, { owner: a.id, id, type: 'invite', redeemed: true, opened: now, expires }, { owner: a.id, expires })
+      }
+    }
+    // Never reveal whether a code exists or belongs to somebody else.
+    return { ok: true }
+  }
   if (action === 'invite/register' || action === 'invite/mutual') {
     requireThat(typeof body.secret === 'string' && /^[0-9a-f]{64}$/.test(body.secret))
     const qr = action === 'invite/register'
@@ -25,11 +55,11 @@ export async function encounter(ctx: Identified) {
     const other = strictId(body.id)
     if (own === other) throw unavailable()
     const k = 'mutual:' + own + ':' + other
-    const answer = await tx.get<{owner: string, expires: number}>('mutual:' + other + ':' + own)
-    const previous = await tx.get<{owner: string, expires: number}>(k)
-    if (previous && (previous.owner !== a.id || previous.expires <= now)) throw unavailable()
+    const answer = await tx.get<Confirmation>('mutual:' + other + ':' + own)
+    const previous = await tx.get<Confirmation>(k)
+    if (previous && (previous.cancelled || previous.owner !== a.id || previous.expires <= now)) throw unavailable()
     if (!previous) tx.put(k, {owner: a.id, expires}, {owner: a.id, expires})
-    if (!answer || answer.expires <= now) return { pending: true }
+    if (!answer || answer.cancelled || answer.expires <= now) return { pending: true }
     const b = await getAccount(tx, answer.owner)
     if (a.id === b.id || !b.discover || !relationship(b, a.id).available) throw unavailable()
     return { profile: await visibleProfile(ctx, b) }
