@@ -11,27 +11,15 @@ struct PageContent: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
     @Environment(\.scenePhase) private var scenePhase
-    /// The last section that finished opening. It stays mounted, hidden, for the turn that builds the next one:
-    /// taking one page down and building another together blocks the main thread for longer than either.
-    @State private var settled: SidebarItem?
-
-    /// The page that leaves, if any, and the one on screen.
-    static func layers(settled: SidebarItem?, section: SidebarItem) -> [SidebarItem] {
-        guard let settled, settled != section else { return [section] }
-        return [settled, section]
-    }
 
     var body: some View {
-        let section = navigation.section
         let entries = navigation.stackEntries
         let rootVisible = entries.isEmpty
 
         ZStack(alignment: .topLeading) {
-            ForEach(Self.layers(settled: settled, section: section), id: \.self) { item in
-                sectionView(for: item)
-                    .modifier(StackLayerVisibility(isVisible: rootVisible && item == section,
-                                                   isLeaving: item != section, parentScenePhase: scenePhase))
-            }
+            sectionView(for: navigation.section)
+                .id(navigation.section)
+                .modifier(StackLayerVisibility(isVisible: rootVisible, parentScenePhase: scenePhase))
 
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 let isTop = index == entries.count - 1
@@ -42,11 +30,6 @@ struct PageContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .environment(\.openfyOpenSongDetail, navigation.openDetail)
-        .task(id: section) {
-            // Past the frames in which the new page fills its rows.
-            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-            settled = section
-        }
     }
 
     @ViewBuilder
@@ -119,8 +102,6 @@ struct PageContent: View {
 /// animations, motion artwork video, polling tasks, hit testing, and VoiceOver focus.
 private struct StackLayerVisibility: ViewModifier {
     let isVisible: Bool
-    /// About to be taken down: telling the page that it is hidden would redraw it while the next one is built.
-    var isLeaving = false
     let parentScenePhase: ScenePhase
 
     func body(content: Content) -> some View {
@@ -128,8 +109,8 @@ private struct StackLayerVisibility: ViewModifier {
             .opacity(isVisible ? 1 : 0)
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)
-            .environment(\.macPageVisible, isVisible || isLeaving)
-            .environment(\.scenePhase, isVisible || isLeaving ? parentScenePhase : .inactive)
+            .environment(\.macPageVisible, isVisible)
+            .environment(\.scenePhase, isVisible ? parentScenePhase : .inactive)
             .zIndex(isVisible ? 1 : 0)
     }
 }

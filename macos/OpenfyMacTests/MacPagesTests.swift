@@ -4,14 +4,6 @@ import XCTest
 
 @MainActor
 final class MacPagesTests: XCTestCase {
-    /// The page that leaves stays mounted only until the next one has opened.
-    func testLeavingPageStaysUntilTheNextOneSettles() {
-        XCTAssertEqual(PageContent.layers(settled: nil, section: .library), [.library])
-        XCTAssertEqual(PageContent.layers(settled: .library, section: .favorites), [.library, .favorites])
-        XCTAssertEqual(PageContent.layers(settled: .library, section: .mostPlayed), [.library, .mostPlayed])
-        XCTAssertEqual(PageContent.layers(settled: .favorites, section: .favorites), [.favorites])
-    }
-
     // MARK: - Stack Entry Identity & Release (PageContent State Preservation)
 
     func testStackEntriesPreserveIdentityOnPushAndReleaseOnBack() {
