@@ -212,7 +212,10 @@ final class TourTests: TourCase {
         }
         step("Editor de Escenas", expect: "Pestañas Escenas, Color y Estilo", rows: "F076") {
             key(.escape)
-            return settings("scenes")
+            guard settings("scenes") else { return false }
+            // The editor is a web page: the recording has to reach its tabs.
+            rest(8)
+            return true
         }
         finish()
     }

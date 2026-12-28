@@ -384,7 +384,9 @@ private struct LyricsSyncedViewport: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        // Not lazy: a lazy stack loses its place when the window changes size and draws rebuilt lines
+                        // over the ones that leave. A song has few lines and only the current one changes.
+                        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                             ForEach(lines.indices, id: \.self) { index in
                                 VStack(alignment: .leading, spacing: 0) {
                                     lineRow(index: index, line: lines[index], activeIndex: activeIndex, clock: activeClock)
@@ -426,13 +428,13 @@ private struct LyricsSyncedViewport: View {
                     .onAppear {
                         scrollToActive(activeIndex: activeIndex, using: proxy, animated: false)
                     }
-                    // The lazy list goes back to its start when the window changes size, and the next line can be
-                    // seconds away. The first pass places the list and the second one, once laid out, the line.
+                    // Lines wrap differently in another width, and the next one can be seconds away. The second pass
+                    // runs once the new size is laid out.
                     .task(id: viewport.size) {
-                        for wait in [0, 60, 240] {
+                        for wait in [0, 60] {
                             do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
                             guard !follow.autoScrollPaused else { return }
-                            scrollToActive(activeIndex: activeIndex, using: proxy, animated: false)
+                            scrollToActive(activeIndex: currentIndex(), using: proxy, animated: false)
                         }
                     }
                     .onChange(of: activeIndex) { _, next in
@@ -592,6 +594,15 @@ private struct LyricsSyncedViewport: View {
             }
         }
         .padding(.top, Theme.Spacing.lg)
+    }
+
+    /// The line for this moment. The one a pending task captured may have passed already.
+    private func currentIndex() -> Int? {
+        let playing = intent.state.status == .playing
+        guard link.target == nil, let clock else {
+            return LyricsFollowState.resolvedActiveIndex(lines: lines, time: intent.position, isPlaying: playing)
+        }
+        return LyricsFollowState.resolvedActiveIndex(lines: lines, time: clock.time(at: Date()), isPlaying: clock.playing)
     }
 
     private func syncClock(position: Double, playing: Bool, smooth: Bool) {

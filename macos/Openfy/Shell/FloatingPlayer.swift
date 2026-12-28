@@ -218,12 +218,18 @@ struct FloatingPlayer: View {
         }
     }
 
+    private static func isDarkInk(_ color: Color) -> Bool {
+        let ink = color.resolve(in: EnvironmentValues())
+        return 0.2126 * ink.linearRed + 0.7152 * ink.linearGreen + 0.0722 * ink.linearBlue < 0.4
+    }
+
     @ViewBuilder
     private func playPauseGlyph(isPlaying: Bool, isLoading: Bool, size: CGFloat, color: Color) -> some View {
         if isLoading {
             ProgressView()
                 .controlSize(.small)
-                .tint(color)
+                // AppKit ignores the tint and draws the spinner for the appearance, white on white in the dark theme.
+                .environment(\.colorScheme, Self.isDarkInk(color) ? .light : .dark)
         } else {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: size, weight: .bold))

@@ -100,6 +100,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     @objc func toggle() {
         if isOpen { popover.close(); return }
         guard let button = item?.button else { return }
+        // Without this it takes the appearance of the menu bar, which follows the wallpaper and not the theme.
+        popover.appearance = NSApp.effectiveAppearance
         popover.contentViewController = NSHostingController(rootView: MenuBarPlayer(mac: mac))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         isOpen = popover.isShown
