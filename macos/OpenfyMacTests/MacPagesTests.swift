@@ -353,7 +353,7 @@ final class MacPagesTests: XCTestCase {
             ListeningRecord(id: "r3", songId: "local:ccc33333333", day: oldDay, listenedMs: 1_800_000, plays: 1, lastPlayedAt: 1_000)
         ]
 
-        try database.writer.write { db in
+        try await database.writer.write { db in
             for song in songs { try song.insert(db) }
             for row in records { try row.insert(db) }
         }
