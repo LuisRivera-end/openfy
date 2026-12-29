@@ -219,6 +219,18 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertFalse(queue.sending)
     }
 
+    func testBackpressureKeepsTheLastChosenScene() {
+        var queue = SceneOutbox()
+        XCTAssertNotNil(queue.offer(["type": "clock"]))
+        for scene in ["aurora", "relief", "orbit"] {
+            XCTAssertNil(queue.offer(["type": "preferences", "preferences": scene]))
+        }
+        XCTAssertNil(queue.offer(["type": "clock"]))
+        let batch = queue.complete()
+        XCTAssertEqual(batch?.compactMap { $0["type"] as? String }, ["preferences", "clock"])
+        XCTAssertEqual(batch?.first?["preferences"] as? String, "orbit")
+    }
+
     func testRemoteVariantRestoresEachEditedLook() throws {
         let suite = "looks-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

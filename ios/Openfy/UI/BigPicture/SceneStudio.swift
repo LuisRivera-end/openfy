@@ -154,7 +154,7 @@ struct SceneStudio: PlatformViewRepresentable {
         private var outbox = SceneOutbox()
         private var revision = 0
         private var applied: String?
-        private var refresh: Task<Void, Never>?
+        private var mirroring = false
         private var lastTheme: [String: String]?
         private static weak var analyzer: Coordinator?
 
@@ -168,25 +168,14 @@ struct SceneStudio: PlatformViewRepresentable {
             AudioEffects.shared.setSceneAnalysis(enabled)
         }
 
-        // The bundled store reads setup once per document. Recreate only the
-        // other window's document, never the editor that is writing a slider.
+        // A choice made in the dock, by the phone or in the other window. The page applies it in place, so the
+        // lyrics and the song stay on screen. The editor that is writing a slider never receives its own value.
         func preferencesChanged() {
             guard loaded, !failed, applied != nil, applied != host.preferences else { return }
-            refresh?.cancel()
-            refresh = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(180))
-                guard !Task.isCancelled, let self, let web = self.web, !self.failed,
-                      self.applied != self.host.preferences else { return }
-                stop()
-                presented = false
-                menu = false
-                lastClock = nil
-                lastOptions = nil
-                lastTrack = nil
-                artwork = nil
-                web.configuration.userContentController.add(WeakScriptHandler(self), name: "scenes")
-                start(web)
-            }
+            applied = host.preferences
+            guard SceneStudioContract.validPreferences(host.preferences) else { return }
+            mirroring = true
+            post(["type": "preferences", "preferences": host.preferences])
         }
         #else
         private var sendingClock = false
@@ -240,8 +229,7 @@ struct SceneStudio: PlatformViewRepresentable {
             #if os(macOS)
             let view = web
             revision &+= 1
-            refresh?.cancel()
-            refresh = nil
+            mirroring = false
             outbox = SceneOutbox()
             analyze(false)
             view?.navigationDelegate = nil
@@ -287,17 +275,9 @@ struct SceneStudio: PlatformViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            #if os(macOS)
-            // A preference reload can cancel the previous document's navigation.
-            guard (error as? URLError)?.code != .cancelled else { return }
-            #endif
             fail()
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            #if os(macOS)
-            // A preference reload can cancel the previous document's navigation.
-            guard (error as? URLError)?.code != .cancelled else { return }
-            #endif
             fail()
         }
 
@@ -332,7 +312,8 @@ struct SceneStudio: PlatformViewRepresentable {
             case "preferences":
                 if let value = data["value"] as? String, SceneStudioContract.validPreferences(value) {
                     #if os(macOS)
-                    guard applied == host.preferences else { return }
+                    // An edit sent before the page received a newer choice must not replace it.
+                    guard !mirroring, applied == host.preferences else { return }
                     applied = value
                     host.preferences = value
                     #else
@@ -376,7 +357,11 @@ struct SceneStudio: PlatformViewRepresentable {
                                     arguments: ["batch": batch], in: nil, in: .page) { [weak self, weak web] result in
                 guard let self, let web, self.web === web, self.revision == token else { return }
                 if case .failure = result { self.fail(); return }
-                if let next = self.outbox.complete() { self.deliver(next, to: web) }
+                let next = self.outbox.complete()
+                if batch.contains(where: { $0["type"] as? String == "preferences" }) {
+                    self.mirroring = next?.contains { $0["type"] as? String == "preferences" } == true
+                }
+                if let next { self.deliver(next, to: web) }
             }
         }
         #endif

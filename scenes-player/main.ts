@@ -12,6 +12,7 @@ import '../app/assets/main.css'
 import './host.css'
 
 let dispose: (() => void) | undefined
+let reload: (() => void) | undefined
 connect(() => {
   const app = createApp(SceneHost)
   const pinia = createPinia()
@@ -22,6 +23,7 @@ connect(() => {
   }
 
   const appearance = useAppearanceStore()
+  reload = appearance.reloadScenes
   const stop = watchEffect(() => {
     appearance.effects = options.effects
     appearance.motionUi = options.motion
@@ -54,4 +56,5 @@ connect(() => {
 }, () => {
   dispose?.()
   dispose = undefined
-})
+  reload = undefined
+}, () => reload?.())

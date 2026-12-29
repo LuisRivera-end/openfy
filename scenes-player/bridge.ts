@@ -19,7 +19,7 @@ type HostMessage =
   | { type: 'clock'; position: number; duration: number; playing: boolean; bass: number; mid: number; high: number }
   | { type: 'options'; insets?: [number, number, number, number]; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
   | { type: 'dismiss' | 'open' | 'dispose' }
-  | { type: 'setup'; preferences: string }
+  | { type: 'setup' | 'preferences'; preferences: string }
 
 type PlayerMessage =
   | { type: 'preferences'; value: string }
@@ -61,21 +61,39 @@ export function send(message: PlayerMessage) {
 
 // The WKWebView file origin may have no storage. The app owns a device-local
 // settings dictionary. Never store artwork, playback information or session keys.
+let replaceStorage: ((value: string) => boolean) | undefined
 function installStorage(value: string) {
   const entries = new Map<string, string>()
+  const serialized = () => JSON.stringify(Object.fromEntries(entries))
   const allowed = (key: string) => /^openfy-(?:big-picture-(?:single-)?scene|scenes-)/.test(key)
-  try {
-    for (const [key, item] of Object.entries(JSON.parse(value))) {
-      if (allowed(key) && typeof item === 'string') entries.set(key, item)
-    }
-  } catch { /* Start with the defaults after a corrupt preference. */ }
+  function load(text: string) {
+    try {
+      const saved = Object.entries(JSON.parse(text))
+      entries.clear()
+      for (const [key, item] of saved) {
+        if (allowed(key) && typeof item === 'string') entries.set(key, item)
+      }
+      return true
+    } catch { return false /* Keep the current values, or the defaults, after a corrupt preference. */ }
+  }
+  load(value)
+  // A choice made outside the page is already saved: only send back what the page adds to it.
+  let known: string | undefined
+  replaceStorage = text => {
+    if (!load(text)) return false
+    known = serialized()
+    return true
+  }
   let scheduled = false
   function publish() {
     if (scheduled) return
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      send({ type: 'preferences', value: JSON.stringify(Object.fromEntries(entries)) })
+      const value = serialized()
+      if (value === known) return
+      known = undefined
+      send({ type: 'preferences', value })
     })
   }
   native.openfyStorage = {
@@ -114,15 +132,24 @@ export async function loadArtwork(src: string) {
   return image
 }
 
-export function connect(mount?: () => void, unmount?: () => void) {
+export function connect(mount?: () => void, unmount?: () => void, reload?: () => void) {
   let initialized = transport === 'webview2'
+  let drawnTimer: ReturnType<typeof setTimeout> | undefined
+  let drawnFrame: number | undefined
+  function cancelDrawn() {
+    if (drawnTimer !== undefined) clearTimeout(drawnTimer)
+    if (drawnFrame !== undefined) cancelAnimationFrame(drawnFrame)
+    drawnTimer = drawnFrame = undefined
+  }
   function dispose() {
     if (disposed) return
     disposed = true
+    cancelDrawn()
     window.removeEventListener('pagehide', dispose)
     delete native.receiveScene
     unmount?.()
     delete native.openfyStorage
+    replaceStorage = undefined
     player.current = null
     player.playing = false
     visible.value = false
@@ -132,14 +159,9 @@ export function connect(mount?: () => void, unmount?: () => void) {
   // The Mac removes its loading indicator with this message, so it waits for the first frame to be on screen.
   function drawn() {
     if (disposed) return
-    let sent = false
-    const done = () => {
-      if (sent || disposed) return
-      sent = true
-      send({ type: 'painted' })
-    }
-    setTimeout(done, 1500)
-    requestAnimationFrame(() => requestAnimationFrame(done))
+    const done = () => { cancelDrawn(); send({ type: 'painted' }) }
+    drawnTimer = setTimeout(done, 1500)
+    drawnFrame = requestAnimationFrame(() => { drawnFrame = requestAnimationFrame(done) })
   }
   function receive(data: HostMessage) {
     if (disposed) return
@@ -152,6 +174,10 @@ export function connect(mount?: () => void, unmount?: () => void) {
         initialized = true
         installStorage(data.preferences)
         mount?.()
+        break
+      case 'preferences':
+        // Another window or the dock chose a scene. The lyrics and the picture stay while it changes.
+        if (replaceStorage?.(data.preferences)) reload?.()
         break
       case 'open':
         if (!settings) menu.value = true

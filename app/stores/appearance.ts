@@ -542,6 +542,28 @@ export const useAppearanceStore = defineStore('appearance', () => {
     scenes3D.value = snapshot.spatial
     scenesHudInIdle.value = snapshot.idle
   }
+  /** Applies the saved scene choices again after the native app changed them outside this page. */
+  function reloadScenes() {
+    const read = (key: string) => { try { return localStorage.getItem('openfy-' + key) } catch { return null } }
+    const look: Record<keyof Look, unknown> = {
+      colorMode: read('scenes-color-mode'), colorPreset: read('scenes-color-preset'),
+      customPrimary: read('scenes-custom-primary'), customSecondary: read('scenes-custom-secondary'),
+      colorIntensity: read('scenes-color-intensity'), hueShift: Number(read('scenes-hue-shift') ?? 0),
+      atmosphere: read('scenes-atmosphere'), layout: read('scenes-layout'), typography: read('scenes-typography'),
+      motionStyle: read('scenes-motion-style'), motionSpeed: read('scenes-motion-speed'),
+      hudStyle: read('scenes-hud-style'), contextLine: read('scenes-context-line') !== 'off',
+    }
+    // mirrorScenes normalizes every field, as when the store starts.
+    mirrorScenes({
+      mode: normalizeBigPictureSceneMode(read('big-picture-scene-mode') ?? 'auto'),
+      scene: normalizeWebScene(read('big-picture-single-scene'), 'aurora'),
+      pool: normalizeScenePool(read('big-picture-scene-pool')),
+      variant: read('scenes-variant') as ScenesStudioPresetId | null,
+      look: look as Look,
+      spatial: (read('scenes-3d') ?? read('scenes-eclipse-3d')) === 'on',
+      idle: read('scenes-hud-idle') !== 'off',
+    })
+  }
   function setMixLayout(value: unknown) {
     mixLayout.value = mixParseArrangement(value)
   }
@@ -636,6 +658,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     activeSceneVariant,
     scenesSnapshot,
     mirrorScenes,
+    reloadScenes,
     selectSceneVariant,
     applyScenesHarmony,
     resetScenesStudio,

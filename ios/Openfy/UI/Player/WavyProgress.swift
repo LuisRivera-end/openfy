@@ -75,11 +75,11 @@ struct WavyProgress: View {
                         }
                     }
                     #if os(macOS)
-                    // The played part is cut by a shape, which changes together with the time below. A busy window
-                    // could draw the new time several frames before the canvas.
-                    .mask(alignment: .leading) {
-                        Capsule().frame(width: width * fraction, height: 10)
-                    }
+                    // The played part is cut by the size of its frame, which changes together with the time below. A busy
+                    // window could draw the new time several frames before a canvas or its mask.
+                    .frame(width: width, height: 44)
+                    .frame(width: width * fraction, height: 10, alignment: .leading)
+                    .clipShape(Capsule())
                     #endif
 
                     #if os(macOS)

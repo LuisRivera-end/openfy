@@ -235,6 +235,10 @@ El reloj nativo entrega la posición y las tres bandas hasta 30 veces por segund
 
 Si falta WebGL2 o se pierde el contexto se muestra la imagen de la composición elegida. Si la vista web no consigue abrirse o su proceso termina, Big Picture recupera el motor nativo anterior y Ajustes permite reintentar. Consulta la [paridad móvil](platform-parity.md#estudio-de-escenas-en-ios-y-android) para las limitaciones y la validación.
 
+### Integración con macOS
+
+La Mac usa el mismo paquete con `--mac`, a 60 fps y con ratón y teclado. Al elegir una escena en la barra de Big Picture, desde el iPhone o en la ventana de Ajustes, la página la aplica sin recargarse, y la letra y la canción siguen a la vista. Mientras se abre la página se ven la portada y los datos de la canción sobre el fondo oscuro. `node scenes-player/check-mac.mjs <carpeta del paquete>` repite 50 aperturas y cierres en Chromium y comprueba que un cambio de escena conserva el documento y la letra.
+
 ### Verificación del estudio
 
 Tras modificar los fondos o los estilos predefinidos, ejecuta `node scripts/render-scenes.mjs` con el Node privado y Chromium de Playwright para regenerar `public/scenes/*.webp`. Comprueba el contrato compartido `tests/fixtures/scenes-studio-contract.json` con `tests/unit/scenes-palette.test.ts` y los recorridos de `tests/e2e/big-picture-scenes.spec.ts` en Chromium y WebKit móvil. Las pruebas comparan el color reducido de las 17 composiciones entre 2D y 3D y verifican la recuperación de Original al retirar una variante, la persistencia entre Ajustes y el reproductor y la selección con el teclado. Incluyen comparación de color entre las imágenes 2D y 3D de Aurora, Nebulosa, Prisma y Cáusticas, avance y pausa de sus fondos, submenús, retorno con teclado, preferencias por variante, migración de combinaciones anteriores, los nueve fondos en 3D, sus miniaturas, una transición en movimiento, vista previa, recuperación ante un fallo de asignación de textura, pérdida de contexto, texto con y sin tiempos, movimiento reducido y ambos giros del teléfono.

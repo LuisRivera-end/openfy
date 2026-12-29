@@ -164,6 +164,39 @@ describe('Mac scene studio', () => {
     expect(host.chrome.webview.postMessage).not.toHaveBeenCalled()
   })
 
+  it('applies a scene chosen outside the page without mounting again or echoing it', async () => {
+    const postMessage = vi.fn()
+    const host = Object.assign(new EventTarget(), {
+      webkit: { messageHandlers: { scenes: { postMessage } } },
+      receiveScene: (_: object) => {},
+      openfyStorage: undefined as Storage | undefined,
+    })
+    vi.stubGlobal('location', { hash: profile.stageFragment, protocol: 'file:' })
+    vi.stubGlobal('window', host)
+    vi.stubGlobal('requestAnimationFrame', vi.fn())
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const bridge = await import('../../scenes-player/bridge')
+    const mount = vi.fn()
+    const reload = vi.fn(() => host.openfyStorage?.setItem('openfy-scenes-layout', 'poster'))
+    bridge.connect(mount, vi.fn(), reload)
+    host.receiveScene({ type: 'setup', preferences: '{"openfy-scenes-layout":"cinema","openfy-scenes-3d":"on"}' })
+    host.receiveScene({ type: 'track', track: { id: 'song', lines: [] } })
+    const sent = () => postMessage.mock.calls.map(([message]) => message).filter(message => message.type === 'preferences')
+    host.receiveScene({ type: 'preferences', preferences: '{"openfy-scenes-layout":"poster","token":"no"}' })
+    await Promise.resolve()
+    expect(mount).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(bridge.usePlayerStore().current?.id).toBe('song')
+    expect(host.openfyStorage?.getItem('openfy-scenes-3d')).toBeNull()
+    expect(host.openfyStorage?.getItem('token')).toBeNull()
+    expect(sent()).toEqual([])
+    host.receiveScene({ type: 'preferences', preferences: 'broken' })
+    expect(reload).toHaveBeenCalledTimes(1)
+    host.openfyStorage?.setItem('openfy-scenes-layout', 'center')
+    await Promise.resolve()
+    expect(sent()).toEqual([{ type: 'preferences', value: '{"openfy-scenes-layout":"center"}' }])
+  })
+
   it.each([true, false])('reports the first picture once it is drawn, or after a while without frames (%s)', async frames => {
     vi.useFakeTimers()
     try {
@@ -177,6 +210,7 @@ describe('Mac scene studio', () => {
       vi.stubGlobal('window', host)
       vi.stubGlobal('document', { documentElement: { style: { setProperty: vi.fn() } } })
       vi.stubGlobal('requestAnimationFrame', (run: () => void) => queued.push(run))
+      vi.stubGlobal('cancelAnimationFrame', vi.fn())
       const bridge = await import('../../scenes-player/bridge')
       bridge.connect(vi.fn(), vi.fn())
       host.receiveScene({ type: 'setup', preferences: '{}' })

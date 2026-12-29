@@ -5,7 +5,7 @@ import SwiftUI
 struct SceneOutbox {
     private(set) var sending = false
     private var pending: [String: [String: Any]] = [:]
-    private static let order = ["setup", "options", "track", "cover", "menu", "clock"]
+    private static let order = ["setup", "options", "preferences", "track", "cover", "menu", "clock"]
 
     mutating func offer(_ message: [String: Any]) -> [[String: Any]]? {
         guard let type = message["type"] as? String else { return nil }
@@ -174,6 +174,7 @@ struct ScenesHost: View {
     @Environment(PictureSession.self) private var session
     @EnvironmentObject private var lyrics: LyricsModel
     @Environment(\.bigPictureResting) private var resting
+    @State private var ready = false
     private let mac = MacServices.shared
 
     private var lines: [LyricsLine]? {
@@ -193,12 +194,16 @@ struct ScenesHost: View {
                                 idle: resting, editing: session.editing, onMenu: { session.menu($0) },
                                 onActivity: { session.activity() },
                                 onFavorite: { mac.intent.perform(.favorite(!mac.intent.state.favorite)) },
+                                onReady: { ready = true },
                                 onFailure: {
+                                    ready = false
                                     session.menu(false)
                                     session.studioFailed = true
                                 })
+                        // An empty page is a flat white or gray surface for the seconds it takes to load.
+                        .opacity(ready ? 1 : 0)
                 }
-                if lines == nil && !session.editing {
+                if (lines == nil || !ready && !session.studioFailed) && !session.editing {
                     SceneCover(track: track, mac: mac)
                 }
             }
@@ -210,7 +215,10 @@ struct ScenesHost: View {
                     .padding(.top, 76)
             }
         }
-        .onDisappear { session.menu(false) }
+        .onDisappear {
+            ready = false
+            session.menu(false)
+        }
         .accessibilityIdentifier("openfy.bigPicture.scenes")
     }
 }

@@ -56,12 +56,14 @@ try {
       type: 'options', expanded, theme: {}, effects: true, idle: false, force24: false,
       locale: 'es-MX', motion: true, transparency: 'default',
     })
+    window.wasPainted = () => messages.includes('painted')
     window.inspectScene = () => ({
       live: [...contexts].filter(context => !context.isContextLost()).length,
       timers: pending.size, frames: frames.size, failed: messages.includes('failed'),
     })
   })
   const empty = { live: 0, timers: 0, frames: 0, failed: false }
+  const labels = new Set()
   for (let cycle = -5; cycle < 50; cycle++) {
     const settings = cycle !== -5 && cycle % 2 !== 0
     const spatial = Math.abs(cycle % 4) >= 2
@@ -74,6 +76,7 @@ try {
       } })
       window.receiveScene({ type: 'clock', playing: true, position: 1, duration: 30, bass: 0, mid: 0, high: 0 })
     }, spatial)
+    await page.waitForFunction(() => window.wasPainted(), null, { timeout: 5000 })
     assert.deepEqual(await page.evaluate(() => window.inspectScene()), empty)
     // Hold parallel compilation open once to close mid-link, before first paint.
     if (cycle === -5) {
@@ -124,6 +127,39 @@ try {
       await page.mouse.wheel(0, 600)
       await page.waitForFunction(() => document.querySelector('.mac-editor').scrollTop > 0, null, { timeout: 5000 })
       await page.setViewportSize({ width: 860, height: 600 })
+    }
+    if (cycle === 0 || cycle === 2) {
+      // A scene chosen in the dock keeps the document, the lyrics and the song.
+      const hud = await page.evaluate(() => {
+        window.receiveScene({ type: 'track', track: {
+          id: 'fixture', title: 'Song', artist: 'Artist', favorite: false, artwork: null, palette: [],
+          lines: [{ time: 0, end: 30, text: 'Still here' }],
+        } })
+        window.sameDocument = true
+        window.hudLost = false
+        return new Promise(resolve => requestAnimationFrame(() => {
+          const stage = document.querySelector('.native-stage')
+          new MutationObserver(() => { if (!document.querySelector('.native-hud h1')) window.hudLost = true })
+            .observe(stage, { childList: true, subtree: true })
+          resolve(document.querySelector('.native-hud h1')?.textContent)
+        }))
+      })
+      assert.equal(hud, 'Song')
+      for (const [scene, variant] of [['caustics', 'original'], ['prism', 'glass-city'], ['orbit', 'original']]) {
+        await page.evaluate(([scene, variant, spatial]) => window.receiveScene({ type: 'preferences', preferences: JSON.stringify({
+          'openfy-big-picture-scene-mode': 'single', 'openfy-big-picture-scene': scene, 'openfy-big-picture-single-scene': scene,
+          'openfy-scenes-variant': variant, 'openfy-scenes-3d': spatial ? 'on' : 'off',
+        }) }), [scene, variant, spatial])
+        await page.waitForFunction(([scene, variant]) => {
+          const label = document.querySelector('.scene-picker-label').textContent
+          const root = document.querySelector('[data-scene]')
+          return label && (!root || root.dataset.scene === scene) && window.openfyStorage.getItem('openfy-scenes-variant') === variant
+        }, [scene, variant], { timeout: 5000 })
+        labels.add(await page.locator('.scene-picker-label').textContent())
+      }
+      assert.ok(await page.evaluate(() => window.sameDocument && !window.hudLost))
+      assert.equal(labels.size, 3)
+      await rendered.waitFor({ timeout: 15000 })
     }
     if (cycle >= 0 && cycle < 4) {
       await page.evaluate(() => window.visibility(false))
