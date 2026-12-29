@@ -129,6 +129,18 @@ export function connect(mount?: () => void, unmount?: () => void) {
     menu.value = false
   }
   if (mac) window.addEventListener('pagehide', dispose, { once: true })
+  // The Mac removes its loading indicator with this message, so it waits for the first frame to be on screen.
+  function drawn() {
+    if (disposed) return
+    let sent = false
+    const done = () => {
+      if (sent || disposed) return
+      sent = true
+      send({ type: 'painted' })
+    }
+    setTimeout(done, 1500)
+    requestAnimationFrame(() => requestAnimationFrame(done))
+  }
   function receive(data: HostMessage) {
     if (disposed) return
     switch (data.type) {
@@ -148,7 +160,7 @@ export function connect(mount?: () => void, unmount?: () => void) {
         const initial = !player.current
         player.current = data.track
         // An occluded settings window does not necessarily receive animation frames.
-        if (initial) void nextTick(() => send({ type: 'painted' }))
+        if (initial) void nextTick(mac ? drawn : () => send({ type: 'painted' }))
         break
       case 'cover':
         if (player.current?.id === data.id) player.current = { ...player.current, artwork: data.artwork }

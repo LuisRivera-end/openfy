@@ -1486,6 +1486,11 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    /// The item that is moving to the position chosen last. Its samples from before the jump are discarded:
+    /// the progress would go back to them for an instant.
+    private weak var seekingItem: AVPlayerItem?
+    private var seekRevision = 0
+
     func seek(to seconds: Double) {
         recognitionRevision &+= 1
         cancelTransitionAndPreload()
@@ -1500,7 +1505,18 @@ final class PlaybackController: ObservableObject {
             refreshNowPlaying()
             return
         }
-        activeDeck.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        seekRevision &+= 1
+        let revision = seekRevision
+        seekingItem = activeDeck.currentItem
+        activeDeck.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            // Behind the samples that were already queued for the observer.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.seekRevision == revision else { return }
+                    self.seekingItem = nil
+                }
+            }
+        }
         refreshNowPlaying()
     }
 
@@ -2703,7 +2719,7 @@ final class PlaybackController: ObservableObject {
         if musicVideo?.clipID != nil, status == .paused { return }
         // Queued observer samples may still reference the previous recording.
         let seconds = musicVideo?.isEnabled == true || counterpart != nil ? deck.currentTime().seconds : time.seconds
-        if seconds.isFinite { position = track.playbackPosition(seconds) }
+        if seconds.isFinite, seekingItem !== item { position = track.playbackPosition(seconds) }
         updateDuration(for: track, item: item)
         if library != nil {
             let monotonicMs = Self.monotonicMs()
