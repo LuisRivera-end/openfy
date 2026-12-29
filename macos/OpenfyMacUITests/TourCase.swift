@@ -11,7 +11,7 @@ class TourCase: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     /// `style:mode`, chosen by `record.sh`.
-    private var theme: (style: String, mode: String) {
+    var theme: (style: String, mode: String) {
         let parts = (environment["OPENFY_TOUR_THEME"] ?? "").split(separator: ":").map(String.init)
         return parts.count == 2 ? (parts[0], parts[1]) : ("classic", "dark")
     }

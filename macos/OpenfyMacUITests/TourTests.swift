@@ -254,7 +254,7 @@ final class TourTests: TourCase {
     func testV11() {
         launch("V11", library: 50)
         // The song keeps playing, so the table, the sidebar and the player change with their active states on screen.
-        step("Cambiar de tema en Biblioteca", expect: "Todo cambia a la vez, sin restos del anterior", rows: "F091") {
+        step("Cambiar de tema en Biblioteca", expect: "Todo cambia a la vez, sin restos del anterior", rows: "F080") {
             guard click("openfy.mac.sidebar.library"), playSong(1) else { return false }
             rest(1)
             for style in ["classic", "glass", "clay", "minimal"] {
@@ -265,14 +265,14 @@ final class TourTests: TourCase {
             }
             return true
         }
-        step("Cambiar de color", expect: "Acentos, texto y fondos con el color nuevo", rows: "F091") {
-            for theme in ["glass light COLOR1", "glass dark COLOR2", "clay light COLOR1", "minimal dark COLOR2"] {
+        step("Cambiar de color", expect: "Acentos, texto y fondos con el color nuevo", rows: "F080") {
+            for theme in ["glass light coral", "glass dark teal", "clay light coral", "minimal dark teal"] {
                 send(["cmd": "theme", "value": theme])
                 rest(1.2)
             }
             return true
         }
-        step("Cambiar de tema en Inicio", expect: "Tarjetas y portadas cambian a la vez", rows: "F091") {
+        step("Cambiar de tema en Inicio", expect: "Tarjetas y portadas cambian a la vez", rows: "F080") {
             guard click("openfy.mac.sidebar.home") else { return false }
             for style in ["classic", "glass", "clay", "minimal"] {
                 send(["cmd": "theme", "value": "\(style) light -"])
@@ -280,6 +280,10 @@ final class TourTests: TourCase {
                 send(["cmd": "theme", "value": "\(style) dark -"])
                 rest(1.2)
             }
+            // The pages that follow use the theme of this video, with its first color.
+            for style in ["glass", "clay", "minimal"] { send(["cmd": "theme", "value": "\(style) - lilac"]) }
+            send(["cmd": "theme", "value": "\(theme.style) \(theme.mode) -"])
+            rest(1.2)
             return true
         }
         for page in ["appearance", "playback", "equalizer", "lyrics", "library", "downloads", "devices",
