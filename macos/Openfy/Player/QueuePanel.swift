@@ -591,7 +591,7 @@ struct QueuePanel: View {
                     if card.kind == .audio {
                         Image(systemName: "music.note")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(colors.overlay)
+                            .foregroundStyle(colors.onScrim)
                             .padding(4)
                             .background(colors.scrim.opacity(0.78), in: Circle())
                             .padding(3)

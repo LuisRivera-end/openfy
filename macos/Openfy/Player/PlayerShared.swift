@@ -731,6 +731,11 @@ struct PlayerCaptionsToggle: View {
     }
 }
 
+extension OpenfyColors {
+    /// Text and icons over `scrim`, which is dark in every theme. `overlay` is dark in the light ones.
+    var onScrim: Color { .white }
+}
+
 /// Video access notices, retry state, and synchronized captions rendered over C2b's `VideoStage`.
 struct PlayerVideoNoticeOverlay: View {
     let intent: PlaybackIntent
@@ -1209,7 +1214,7 @@ struct PlayerScenesSheet: View {
                     VStack(spacing: Theme.Spacing.md) {
                         Text("No se pudo abrir el estudio de escenas.")
                             .openfyFont(.bodyMedium)
-                            .foregroundStyle(colors.text)
+                            .foregroundStyle(colors.onScrim)
                         OpenfyPill(PlayerText.localized("Reintentar", locale: locale), variant: .primary) {
                             ready = false
                             failed = false
@@ -1222,7 +1227,8 @@ struct PlayerScenesSheet: View {
                         // WebKit paints its own background while the page loads.
                         colors.scrim
                         ProgressView()
-                            .tint(colors.overlay)
+                            .tint(colors.onScrim)
+                            .environment(\.colorScheme, .dark)
                     }
                 }
             }
