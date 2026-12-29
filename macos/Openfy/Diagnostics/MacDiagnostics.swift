@@ -71,6 +71,9 @@ final class MacDiagnostics {
         }
         startWatchdog()
         if output != nil { startMemorySampling() }
+        if output != nil, let sink {
+            observers.append(FullScreenCheck.observe { sink.append($0, to: "fullscreen.jsonl") })
+        }
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
