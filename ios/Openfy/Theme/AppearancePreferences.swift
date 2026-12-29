@@ -140,8 +140,9 @@ enum AppearancePreferences {
 
         let pair = macLogoPalette(logo: logo, colors: colors, themeStore: themeStore, colorScheme: colorScheme)
         let key = MacDiscColorKey(bg: pair.bg, accent: pair.accent)
-        guard lastAppliedMacDiscKey != key else { return }
+        // Going back to the icon on screen also discards the one being drawn.
         pendingMacIconTask?.cancel()
+        guard lastAppliedMacDiscKey != key else { return }
         pendingMacIconTask = Task { @MainActor in
             let cg = await Task.detached(priority: .utility) {
                 AppearancePreferences.renderMacDiscCGImage(background: key.bgCGColor, accent: key.accentCGColor, pixels: 512)
