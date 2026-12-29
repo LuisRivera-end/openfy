@@ -10,21 +10,21 @@ afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recur
 
 type Curve = [warm: number, mid: number, end: number, extra: number]
 
-function session(folder: string, group: string, curve: Curve, notes: string[] = []) {
+function session(folder: string, group: string, curve: Curve, notes: string[] = [], web: Curve = [0, 0, 0, 0]) {
   mkdirSync(folder, { recursive: true })
   for (const [index, name] of ['warm', 'mid', 'end', 'extra'].entries()) {
     writeFileSync(join(folder, `checkpoint-${name}`), JSON.stringify({
-      name, memory: { at: index + 1, appBytes: curve[index]! * MB, webKitBytes: 0, webKitProcesses: 0 }
+      name, memory: { at: index + 1, appBytes: curve[index]! * MB, webKitBytes: web[index]! * MB, webKitProcesses: 1 }
     }))
   }
   writeFileSync(join(folder, 'done.json'), JSON.stringify({ group, iterations: 50, audioErrors: 0, aliveWindows: {}, notes }))
 }
 
-function judge(app: Curve, twin?: Curve | 'missing', notes: string[] = []) {
+function judge(app: Curve, twin?: Curve | 'missing', notes: string[] = [], web?: Curve, twinWeb?: Curve) {
   const folder = mkdtempSync(join(tmpdir(), 'openfy-memoria-'))
   folders.push(folder)
-  session(folder, 'paginas', app)
-  if (Array.isArray(twin)) session(join(folder, 'gemelo'), 'gemelo-paginas', twin, notes)
+  session(folder, 'paginas', app, [], web)
+  if (Array.isArray(twin)) session(join(folder, 'gemelo'), 'gemelo-paginas', twin, notes, twinWeb)
   const run = spawnSync(process.execPath, ['macos/scripts/memoria.mjs', folder], {
     encoding: 'utf8', env: { ...process.env, LEAKS: '0', GEMELO: twin ? '1' : '', GITHUB_STEP_SUMMARY: '' }
   })
@@ -57,6 +57,12 @@ describe('memory rule of the Mac stability groups', () => {
 
   it('never discounts the control from the 5 % limit', () => {
     expect(judge([100, 102, 104, 106], [60, 62, 64, 66]).failures).toEqual([expect.stringContaining('5 %')])
+  })
+
+  it('discounts the page processes only from the page processes', () => {
+    const web: Curve = [8, 10, 12.5, 15]
+    expect(judge([160, 160, 160, 160], [60, 60, 60, 60], [], web, web).failures).toEqual([])
+    expect(judge([160, 162.5, 165, 167.5], [60, 60, 60, 60], [], [8, 8, 8, 8], web).failures).toHaveLength(1)
   })
 
   it('fails when the control did not finish', () => {

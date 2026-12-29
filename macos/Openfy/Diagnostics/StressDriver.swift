@@ -244,6 +244,9 @@ final class StressDriver {
             _ = mac.local.perform(.bigPictureScene(SceneSelection.backgrounds[scene % SceneSelection.backgrounds.count]))
             try await pause(900)
         }
+        if SceneStudio.probe != nil, let programs = await TwinShaders.collect(in: opened(since: baseline)) {
+            twinPrograms.append(programs)
+        }
         try await closeBigPicture(since: baseline)
     }
 
@@ -397,8 +400,12 @@ final class StressDriver {
         write(twinSteps.map { step in Dictionary(uniqueKeysWithValues: step.map { ($0.key.rawValue, $0.value) }) },
               to: "controles.json")
         if group == "bigpicture" {
-            twinPrograms = try await TwinShaders.record() ?? []
-            if twinPrograms.isEmpty { notes.append("the twin found no shaders") }
+            SceneStudio.probe = TwinShaders.probe
+            for index in 0..<TwinShaders.trips { try await perform(group, index) }
+            SceneStudio.probe = nil
+            if twinPrograms.count != TwinShaders.trips || twinPrograms.contains("[]") {
+                notes.append("the twin found no shaders in some trips")
+            }
             // More than one page each trip would compile them twice and discount too much.
             let pages = twinSteps.reduce(0) { $0 + ($1[.web] ?? 0) }
             if pages != 1 { notes.append("the twin opens \(pages) web pages instead of one") }
@@ -421,7 +428,8 @@ final class StressDriver {
             try await pause(step[.web] == nil ? 120 : 900)
         }
         twinModel.show([:])
-        try await pause(120)
+        // A checkpoint can follow: the process of a closed page takes a moment to go, as after the real trip.
+        try await pause(twinPrograms.isEmpty ? 120 : 2_500)
     }
 
     private let controlHost = PlaybackWindowHost()

@@ -81,6 +81,8 @@ struct SceneStudio: PlatformViewRepresentable {
     /// Kept while the app runs: WebKit asks the system for the installed fonts, blocking the main thread, and
     /// remembers them only as long as its pool lives.
     private static let sharedPool = WKWebViewConfiguration()
+    /// Only the stability runs set it.
+    static var probe: WKUserScript?
     #endif
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -91,6 +93,7 @@ struct SceneStudio: PlatformViewRepresentable {
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "scenes")
         #if os(macOS)
         config.processPool = Self.sharedPool.processPool
+        if let probe = Self.probe { config.userContentController.addUserScript(probe) }
         config.setURLSchemeHandler(SceneSchemeHandler(), forURLScheme: SceneSchemeHandler.scheme)
         #endif
         let web = WKWebView(frame: .zero, configuration: config)
