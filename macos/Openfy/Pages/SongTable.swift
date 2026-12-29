@@ -1117,7 +1117,7 @@ struct SongTable: View {
         let addToPlaylistSheetBinding = $addToPlaylistSheet
         let pendingDeleteBinding = $pendingLocalDeleteItems
         let deleteAlertPresentedBinding = $isLocalDeleteAlertPresented
-        actions.snapshot = SongTableActions.Snapshot(
+        let _ = actions.update(SongTableActions.Snapshot(
             rows: rows,
             playlist: playlist,
             onPlay: onPlay,
@@ -1134,7 +1134,7 @@ struct SongTable: View {
                 pendingDeleteBinding.wrappedValue = items
                 deleteAlertPresentedBinding.wrappedValue = true
             }
-        )
+        ))
 
         tableContainer(columnLayout: columnLayout, rowStyle: rowStyle, localized: localized)
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -1444,7 +1444,9 @@ private final class SongTableActions {
         var presentLocalDelete: ([SongTableRowItem]) -> Void = { _ in }
     }
 
-    var snapshot = Snapshot()
+    private(set) var snapshot = Snapshot()
+
+    func update(_ next: Snapshot) { snapshot = next }
 
     func handleRowClick(_ row: SongTableRowItem) {
         guard let tracker = snapshot.selectionTracker else { return }
