@@ -5,7 +5,8 @@ import SwiftUI
 struct FavoritesPage: View {
     private struct ReloadKey: Equatable {
         let songRevision: UInt64
-        let favoritesCount: Int
+        // The player can change them while it covers the page. The same array compares without walking it.
+        let favorites: [SongRecord]
         let downloadRevision: UInt64
         let listeningRevision: Int
         let filterState: CollectionFilterState
@@ -104,7 +105,7 @@ struct FavoritesPage: View {
         guard isPageVisible, !isCoveredByPlayer else { return nil }
         return ReloadKey(
             songRevision: library.songRevision,
-            favoritesCount: library.favorites.count,
+            favorites: library.favorites,
             downloadRevision: library.downloadRevision,
             listeningRevision: library.listeningRevision,
             filterState: filterState,

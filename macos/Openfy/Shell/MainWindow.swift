@@ -26,6 +26,7 @@ struct FillingLayout: Layout {
 /// update, and a changed environment makes every view of the window check what it read from it.
 @MainActor
 final class ShellActions {
+    static let favoritesSurfaceId = UUID()
     private var navigation: MacNavigation?
     private var importer: Binding<Bool>?
     private var surfaces: Binding<[SidebarItem: MacDetailSurface]>?
@@ -64,7 +65,6 @@ final class ShellActions {
 ///
 /// The root scene (`OpenfyMacApp`) applies `.scopedWindowPhase()`, so animated subtrees opt in via `.windowScenePhase()`.
 struct MainWindow<SideContent: View>: View {
-    private static let favoritesSurfaceId = UUID()
     private let macOverride: MacServices?
     @ViewBuilder private let sidePanelContent: (PlayerPanel) -> SideContent
 
@@ -106,7 +106,7 @@ struct MainWindow<SideContent: View>: View {
         if mac.navigation.section == .favorites, mac.navigation.path.isEmpty {
             let active = FavoritesThemeColors.resolve(from: baseColors)
             return MacDetailSurface(
-                id: Self.favoritesSurfaceId,
+                id: ShellActions.favoritesSurfaceId,
                 kind: .favorites,
                 colors: active,
                 sidebarBleedColor: active.isDark ? active.raised : nil

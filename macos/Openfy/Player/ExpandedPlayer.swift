@@ -136,6 +136,7 @@ struct ExpandedPlayer: View {
                         centerArea(track: track, state: state, layout: layout, size: proxy.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.horizontal, 28)
+                            .mixAnchor(.stage, active: tracksMixAnchors)
 
                         bottomDock(state: state, compact: compact)
                             .padding(.horizontal, 24)
@@ -661,7 +662,6 @@ struct ExpandedPlayer: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ConditionalMixAnchor(active: tracksMixAnchors, anchor: .stage))
     }
 
     @ViewBuilder
@@ -743,7 +743,7 @@ struct ExpandedPlayer: View {
                     .shadow(color: playerColors.scrim.opacity(0.42), radius: 22, y: 10)
             }
             .scaleEffect(isPlaying || reduceMotion ? 1.0 : 0.94)
-            .modifier(ConditionalMixAnchor(active: tracksMixAnchor, anchor: .art))
+            .mixAnchor(.art, active: tracksMixAnchor)
             .opacity(activeMixScene == nil ? 1 : 0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isPlaying)
             .accessibilityHidden(true)
@@ -1023,7 +1023,7 @@ struct ExpandedPlayer: View {
 
                     PlayerMacModeButton(shuffle: false, intent: intent, compact: compact)
                 }
-                .modifier(ConditionalMixAnchor(active: tracksMixAnchors, anchor: .buttons))
+                .mixAnchor(.buttons, active: tracksMixAnchors)
             }
         }
     }
@@ -1079,18 +1079,11 @@ struct ExpandedPlayer: View {
     }
 }
 
-/// Only publishes `MixAnchorKey` preferences when cover-only mix transitions can actually render,
-/// eliminating `MixAnchorKey.reduce` preference passes while Lyrics or Queue panels are open.
-private struct ConditionalMixAnchor: ViewModifier {
-    let active: Bool
-    let anchor: MixAnchor
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if active {
-            content.mixAnchor(anchor)
-        } else {
-            content
+private extension View {
+    /// Lyrics and queue never show the mix scene. The view keeps its identity when the panel opens.
+    func mixAnchor(_ anchor: MixAnchor, active: Bool) -> some View {
+        transformAnchorPreference(key: MixAnchorKey.self, value: .bounds) { value, bounds in
+            if active { value[anchor] = bounds }
         }
     }
 }

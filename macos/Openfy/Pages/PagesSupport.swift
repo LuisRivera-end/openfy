@@ -925,36 +925,35 @@ enum FavoritesThemeColors {
 @MainActor
 enum MacRecapCache {
     private struct Key: Equatable {
-        let libraryId: ObjectIdentifier
         let listeningRevision: Int
         let songRevision: UInt64
         let day: String
     }
 
+    private static weak var cachedLibrary: LibraryRepository?
     private static var cachedKey: Key?
     private static var cachedValue: RecapAnnual?
 
     static func cachedAnnual(for library: LibraryRepository, now: Date = Date()) -> RecapAnnual? {
         let key = Key(
-            libraryId: ObjectIdentifier(library),
             listeningRevision: library.listeningRevision,
             songRevision: library.songRevision,
             day: ListeningClock.dayString(for: now)
         )
-        return cachedKey == key ? cachedValue : nil
+        return cachedLibrary === library && cachedKey == key ? cachedValue : nil
     }
 
     static func annual(library: LibraryRepository, now: Date = Date()) async throws -> RecapAnnual {
         let key = Key(
-            libraryId: ObjectIdentifier(library),
             listeningRevision: library.listeningRevision,
             songRevision: library.songRevision,
             day: ListeningClock.dayString(for: now)
         )
-        if cachedKey == key, let cachedValue {
+        if cachedLibrary === library, cachedKey == key, let cachedValue {
             return cachedValue
         }
         let result = try await RecapRepository.annual(library: library, now: now)
+        cachedLibrary = library
         cachedKey = key
         cachedValue = result
         return result
