@@ -154,6 +154,17 @@ try {
       })
       assert.equal(next, 'Next')
       assert.equal(await page.evaluate(() => window.hudLost), false)
+      const fade = await page.evaluate(() => new Promise((resolve) => {
+        const seen = []
+        const read = () => {
+          const hud = document.querySelector('.native-hud')
+          if (!hud) return resolve(seen)
+          seen.push(Number(getComputedStyle(hud).opacity))
+          requestAnimationFrame(read)
+        }
+        read()
+      }))
+      assert.ok(fade[0] > 0.5 && fade.at(-1) < 0.1, `The capsule did not fade out: ${fade[0]} → ${fade.at(-1)}`)
       await page.locator('.native-hud').waitFor({ state: 'detached', timeout: 2000 })
       await page.evaluate(() => {
         window.receiveScene({ type: 'track', track: {

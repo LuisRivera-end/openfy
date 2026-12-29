@@ -48,9 +48,14 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .favorite: return 30
         case .plays: return 100
         case .minutes: return 50
-        // The queue button and the menu that hovering adds.
-        case .more: return 24 + 2 + ShellMetrics.minClickTarget
+        case .more: return 36
         }
+    }
+
+    /// With room for the minutes, the last column also has the queue button that hovering adds. Narrower tables leave
+    /// that space to the title and keep the action in the menu.
+    func width(among columns: [SongTableColumn]) -> CGFloat? {
+        self == .more && columns.contains(.minutes) ? 24 + 2 + ShellMetrics.minClickTarget : width
     }
 
     /// Takes part of the space left once the title has enough.
@@ -82,15 +87,15 @@ enum SongTableMode: Equatable, Hashable, Sendable {
 /// columns need with the shortest title; below it the last ones would be cut off. The album, the minutes and the genre
 /// wait until the title keeps room for a few words.
 enum SongTableLayout {
-    static let standardArtistThreshold: CGFloat = 460
-    static let standardPlaysThreshold: CGFloat = 540
-    static let standardDurationThreshold: CGFloat = 600
+    static let standardArtistThreshold: CGFloat = 440
+    static let standardPlaysThreshold: CGFloat = 520
+    static let standardDurationThreshold: CGFloat = 580
     static let standardAlbumThreshold: CGFloat = 810
     static let standardMinutesThreshold: CGFloat = 810
     static let standardGenreThreshold: CGFloat = 890
 
-    static let albumDurationThreshold: CGFloat = 490
-    static let albumPlaysThreshold: CGFloat = 600
+    static let albumDurationThreshold: CGFloat = 470
+    static let albumPlaysThreshold: CGFloat = 580
     static let albumMinutesThreshold: CGFloat = 660
 
     /// Space on both sides of a row.
@@ -144,10 +149,10 @@ enum SongTableLayout {
     static func representativeWidth(for width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return 960 }
         if width < standardArtistThreshold { return 380 }
-        if width < albumDurationThreshold { return 475 }
-        if width < standardPlaysThreshold { return 515 }
-        if width < standardDurationThreshold { return 570 }
-        if width < albumMinutesThreshold { return 630 }
+        if width < albumDurationThreshold { return 445 }
+        if width < standardPlaysThreshold { return 480 }
+        if width < standardDurationThreshold { return 540 }
+        if width < albumMinutesThreshold { return 600 }
         if width < standardAlbumThreshold { return 735 }
         if width < standardGenreThreshold { return 850 }
         return 960
@@ -2856,7 +2861,7 @@ private struct SongTableRowCell: View, Equatable {
     private func moreCell(isHovered: Bool, isSelected: Bool) -> some View {
         if isHovered || isSelected {
             HStack(spacing: 2) {
-                if isHovered, row.track != nil {
+                if isHovered, columnLayout.hasMinutes, row.track != nil {
                     Button {
                         actions.quickEnqueue(row)
                     } label: {

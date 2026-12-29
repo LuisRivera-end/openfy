@@ -84,6 +84,9 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         panel.acceptsMouseMovedEvents = true
         panel.setFrame(frame, display: false)
         panel.contentView = content
+        // The system's opening animation starts at 90 % of the size. Entering full screen stops it halfway, and the
+        // screen could keep that smaller surface: the page was drawn whole but cut to it.
+        if fullScreen { panel.animationBehavior = .none }
         panel.delegate = self
         panel.handle = handle
         self.cleanup = cleanup

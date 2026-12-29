@@ -12,6 +12,7 @@ html:root, body, #app { margin: 0; overflow: hidden; background: transparent; }
 .native-stage .native-hud > header { display: flex; justify-content: center; margin: 0; padding: 0; }
 .native-stage .native-hud .scenes-header-track { pointer-events: auto; }
 .native-stage .scenes-mini-cover { object-fit: cover; }
+.native-stage .native-hud.is-handover { opacity: 0; transition: opacity 300ms ease-in 100ms; }
 .native-stage .native-picker { position: absolute; top: 24px; right: max(108px, calc((100vw - 1520px) / 2 + 60px)); z-index: 12; transition: opacity 250ms; }
 .native-stage.is-idle .native-picker { opacity: 0; pointer-events: none; }
 .native-stage .scenes-menu { right: -48px; }

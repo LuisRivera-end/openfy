@@ -289,7 +289,13 @@ final class TourTests: TourCase {
         for page in ["appearance", "playback", "equalizer", "lyrics", "library", "downloads", "devices",
                      "scenes", "mac", "shortcuts", "updates", "contact", "about"] {
             step("Ajustes: \(page)", expect: "La página completa, sin textos cortados", rows: "F090") {
-                settings(page)
+                guard settings(page) else { return false }
+                guard page == "scenes" else { return true }
+                // A virtual machine without a GPU needs several seconds for the editor.
+                let loaded = app.descendants(matching: .any)["Cargando estudio de escenas"].firstMatch
+                    .waitForNonExistence(timeout: 30)
+                rest(2)
+                return loaded
             }
         }
         finish()

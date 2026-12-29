@@ -139,14 +139,14 @@ struct SongRowColumns: Layout {
         var fixed = spacing * CGFloat(max(0, columns.count - 1))
         var sharing = 0
         for column in columns {
-            fixed += column.width ?? 0
+            fixed += column.width(among: columns) ?? 0
             if column.grows { sharing += 1 }
         }
         let flexible = max(minimumTitle, available - fixed)
         let extra = sharing == 0 ? 0 : max(0, flexible - comfortableTitle) / 2 / CGFloat(sharing)
         var title = flexible
         var result = columns.map { column -> CGFloat in
-            guard let width = column.width else { return 0 }
+            guard let width = column.width(among: columns) else { return 0 }
             guard column.grows else { return width }
             let grown = min(widestShared, width + extra)
             title -= grown - width
@@ -174,7 +174,7 @@ struct SongRowColumns: Layout {
         var fixed = Self.spacing * CGFloat(max(0, columns.count - 1))
         var sharing = 0
         for column in columns {
-            fixed += column.width ?? 0
+            fixed += column.width(among: columns) ?? 0
             if column.grows { sharing += 1 }
         }
         let flexible = max(Self.minimumTitle, available - fixed)
@@ -182,7 +182,7 @@ struct SongRowColumns: Layout {
         var titleWidth = flexible
         if sharing > 0 {
             for column in columns where column.grows {
-                if let base = column.width {
+                if let base = column.width(among: columns) {
                     let grown = min(Self.widestShared, base + extra)
                     titleWidth -= grown - base
                 }
@@ -194,7 +194,7 @@ struct SongRowColumns: Layout {
             let width: CGFloat
             if column == .title {
                 width = titleWidth
-            } else if let base = column.width {
+            } else if let base = column.width(among: columns) {
                 width = column.grows ? min(Self.widestShared, base + extra) : base
             } else {
                 width = 0
