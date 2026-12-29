@@ -66,7 +66,7 @@ final class ShellSearchDropdownState {
 /// ("¿Qué quieres escuchar?") backed directly by `SearchModel`, "+ Importar música", and "Ajustes".
 struct Toolbar: View {
     let navigation: MacNavigation
-    @ObservedObject var search: SearchModel
+    let search: SearchModel
     let dropdown: ShellSearchDropdownState
     let windows: (any MacWindows)?
     let detailSurface: MacDetailSurface?
@@ -74,20 +74,10 @@ struct Toolbar: View {
     let isImporting: Bool
     let onImportFiles: () -> Void
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
-    @FocusState private var isSearchFocused: Bool
-    @State private var searchRequested = false
 
     private var horizontalPadding: CGFloat {
         isNarrow ? ShellMetrics.toolbarPaddingCompact : ShellMetrics.toolbarPaddingWide
-    }
-
-    private var searchWidth: CGFloat {
-        isNarrow ? ShellMetrics.searchFieldWidthCompact : ShellMetrics.searchFieldWidthWide
     }
 
     private var isOverlay: Bool {
@@ -99,15 +89,29 @@ struct Toolbar: View {
     }
 
     var body: some View {
-        HStack(spacing: isNarrow ? 8 : 12) {
-            navigationArrows
-            searchField
-            Spacer(minLength: 4)
-            trailingActions
+        // Fixed toolbar height and full detail width: avoid measuring `NSTextField` and buttons during `minSize()`.
+        SizedFillingLayout(fallback: CGSize(
+            width: ShellMetrics.windowMinWidth - ShellMetrics.sidebarMinWidth,
+            height: ShellMetrics.toolbarHeight
+        )) {
+            HStack(spacing: isNarrow ? 8 : 12) {
+                navigationArrows
+                ToolbarSearchField(
+                    navigation: navigation,
+                    search: search,
+                    dropdown: dropdown,
+                    isNarrow: isNarrow
+                )
+                Spacer(minLength: 4)
+                trailingActions
+            }
+            .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, horizontalPadding)
         .frame(height: ShellMetrics.toolbarHeight)
-        .background { toolbarBackground }
+        .background {
+            ToolbarBackgroundView(isOverlay: isOverlay, washOpacity: washOpacity)
+        }
         .overlay(alignment: .bottom) {
             if !isOverlay {
                 OpenfyDivider()
@@ -117,43 +121,63 @@ struct Toolbar: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(MacShellIdentifiers.toolbar)
-        .onChange(of: navigation.searchFocus) { _, _ in
-            searchRequested = !isSearchFocused
-            isSearchFocused = true
-            let hasItems = !dropdown.entries(for: search).isEmpty
-            dropdown.isOpen = hasItems
-            dropdown.resetHighlight()
-        }
-        .onChange(of: isSearchFocused) { _, focused in
-            if focused {
-                let requested = searchRequested
-                searchRequested = false
-                guard ShellSearchDropdownState.acceptsFocus(requested: requested, event: NSApp.currentEvent?.type) else {
-                    isSearchFocused = false
-                    return
-                }
-                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
-            } else {
-                dropdown.close()
+    }
+
+    // MARK: - Back & Forward
+
+    private var navigationArrows: some View {
+        HStack(spacing: 4) {
+            ToolbarIconButton(
+                systemImage: "chevron.left",
+                label: AppearancePreferences.localized("Atrás", locale: locale),
+                isEnabled: navigation.canGoBack,
+                identifier: MacShellIdentifiers.backButton
+            ) {
+                navigation.back()
             }
-        }
-        .onChange(of: search.query) { _, _ in
-            dropdown.resetHighlight()
-            if isSearchFocused {
-                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
-            }
-        }
-        .onChange(of: search.suggestions) { _, _ in
-            if isSearchFocused && !dropdown.entries(for: search).isEmpty {
-                dropdown.isOpen = true
+
+            ToolbarIconButton(
+                systemImage: "chevron.right",
+                label: AppearancePreferences.localized("Adelante", locale: locale),
+                isEnabled: navigation.canGoForward,
+                identifier: MacShellIdentifiers.forwardButton
+            ) {
+                navigation.forward()
             }
         }
     }
 
-    // MARK: - Background
+    // MARK: - Trailing Actions
 
-    @ViewBuilder
-    private var toolbarBackground: some View {
+    private var trailingActions: some View {
+        HStack(spacing: 8) {
+            ToolbarImportButton(isImporting: isImporting, onImportFiles: onImportFiles)
+            settingsButton
+        }
+    }
+
+    private var settingsButton: some View {
+        ToolbarIconButton(
+            systemImage: "gearshape",
+            label: AppearancePreferences.localized("Ajustes", locale: locale),
+            isEnabled: true,
+            bordered: true,
+            identifier: MacShellIdentifiers.settingsButton
+        ) {
+            windows?.openSettings(nil)
+        }
+    }
+}
+
+private struct ToolbarBackgroundView: View {
+    let isOverlay: Bool
+    let washOpacity: Double
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         if isOverlay {
             ZStack {
                 LinearGradient(
@@ -181,39 +205,31 @@ struct Toolbar: View {
             Color.clear
         }
     }
+}
 
-    // MARK: - Back & Forward
+private struct ToolbarSearchField: View {
+    let navigation: MacNavigation
+    @ObservedObject var search: SearchModel
+    let dropdown: ShellSearchDropdownState
+    let isNarrow: Bool
 
-    private var navigationArrows: some View {
-        HStack(spacing: 4) {
-            ToolbarIconButton(
-                systemImage: "chevron.left",
-                label: AppearancePreferences.localized("Atrás", locale: locale),
-                isEnabled: navigation.canGoBack,
-                identifier: MacShellIdentifiers.backButton
-            ) {
-                navigation.back()
-            }
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.displayScale) private var displayScale
+    @FocusState private var isSearchFocused: Bool
+    @State private var searchRequested = false
 
-            ToolbarIconButton(
-                systemImage: "chevron.right",
-                label: AppearancePreferences.localized("Adelante", locale: locale),
-                isEnabled: navigation.canGoForward,
-                identifier: MacShellIdentifiers.forwardButton
-            ) {
-                navigation.forward()
-            }
-        }
+    private var searchWidth: CGFloat {
+        isNarrow ? ShellMetrics.searchFieldWidthCompact : ShellMetrics.searchFieldWidthWide
     }
 
-    // MARK: - Global Search Field
-
-    private var searchField: some View {
+    var body: some View {
         let radius: CGFloat = colors.style == .minimal ? 8 : 999
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let prompt: Text = Text("¿Qué quieres escuchar?").foregroundStyle(colors.secondaryForeground)
 
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isSearchFocused ? colors.text : colors.secondaryForeground)
@@ -299,6 +315,37 @@ struct Toolbar: View {
         .onTapGesture {
             isSearchFocused = true
         }
+        .onChange(of: navigation.searchFocus) { _, _ in
+            searchRequested = !isSearchFocused
+            isSearchFocused = true
+            let hasItems = !dropdown.entries(for: search).isEmpty
+            dropdown.isOpen = hasItems
+            dropdown.resetHighlight()
+        }
+        .onChange(of: isSearchFocused) { _, focused in
+            if focused {
+                let requested = searchRequested
+                searchRequested = false
+                guard ShellSearchDropdownState.acceptsFocus(requested: requested, event: NSApp.currentEvent?.type) else {
+                    isSearchFocused = false
+                    return
+                }
+                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
+            } else {
+                dropdown.close()
+            }
+        }
+        .onChange(of: search.query) { _, _ in
+            dropdown.resetHighlight()
+            if isSearchFocused {
+                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
+            }
+        }
+        .onChange(of: search.suggestions) { _, _ in
+            if isSearchFocused && !dropdown.entries(for: search).isEmpty {
+                dropdown.isOpen = true
+            }
+        }
     }
 
     @ViewBuilder
@@ -345,19 +392,18 @@ struct Toolbar: View {
         dropdown.close()
         isSearchFocused = false
     }
+}
 
-    // MARK: - Trailing Actions
+private struct ToolbarImportButton: View {
+    let isImporting: Bool
+    let onImportFiles: () -> Void
 
-    private var trailingActions: some View {
-        HStack(spacing: 8) {
-            importButton
-            settingsButton
-        }
-    }
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
 
-    private var importButton: some View {
+    var body: some View {
         let pillShape = Capsule()
-        return Button(action: onImportFiles) {
+        Button(action: onImportFiles) {
             HStack(spacing: 6) {
                 if isImporting {
                     ProgressView()
@@ -384,18 +430,6 @@ struct Toolbar: View {
         .help(AppearancePreferences.localized("Importar música", locale: locale))
         .accessibilityLabel(Text("Importar música"))
         .accessibilityIdentifier(MacShellIdentifiers.importButton)
-    }
-
-    private var settingsButton: some View {
-        ToolbarIconButton(
-            systemImage: "gearshape",
-            label: AppearancePreferences.localized("Ajustes", locale: locale),
-            isEnabled: true,
-            bordered: true,
-            identifier: MacShellIdentifiers.settingsButton
-        ) {
-            windows?.openSettings(nil)
-        }
     }
 }
 
@@ -628,18 +662,17 @@ private struct ToolbarIconButton: View {
     let identifier: String
     let action: () -> Void
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(colors.text)
-                .frame(width: ShellMetrics.toolbarIconSize, height: ShellMetrics.toolbarIconSize)
-                .background { buttonBackground }
-                .contentShape(Circle())
+            ToolbarIconButtonLabel(
+                systemImage: systemImage,
+                isEnabled: isEnabled,
+                bordered: bordered,
+                isHovered: isHovered
+            )
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -656,6 +689,24 @@ private struct ToolbarIconButton: View {
                 }
             }
         }
+    }
+}
+
+private struct ToolbarIconButtonLabel: View {
+    let systemImage: String
+    let isEnabled: Bool
+    let bordered: Bool
+    let isHovered: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(colors.text)
+            .frame(width: ShellMetrics.toolbarIconSize, height: ShellMetrics.toolbarIconSize)
+            .background { buttonBackground }
+            .contentShape(Circle())
     }
 
     @ViewBuilder

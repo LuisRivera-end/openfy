@@ -1,4 +1,5 @@
 import CoreText
+import Foundation
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -63,6 +64,53 @@ enum AppearancePreferences {
         return NSImage(cgImage: cg, size: NSSize(width: 512, height: 512))
     }
 
+    @MainActor private static var pendingMacIconTask: Task<Void, Never>?
+    @MainActor private static var lastAppliedMacDiscKey: MacDiscColorKey?
+
+    private struct MacDiscColorKey: Equatable, Sendable {
+        let bgR: CGFloat
+        let bgG: CGFloat
+        let bgB: CGFloat
+        let bgA: CGFloat
+        let acR: CGFloat
+        let acG: CGFloat
+        let acB: CGFloat
+        let acA: CGFloat
+
+        init(bg: NSColor, accent: NSColor) {
+            let b = AppearancePreferences.srgbComponents(of: bg)
+            let a = AppearancePreferences.srgbComponents(of: accent)
+            self.bgR = b.0
+            self.bgG = b.1
+            self.bgB = b.2
+            self.bgA = b.3
+            self.acR = a.0
+            self.acG = a.1
+            self.acB = a.2
+            self.acA = a.3
+        }
+
+        nonisolated var bgCGColor: CGColor {
+            CGColor(srgbRed: bgR, green: bgG, blue: bgB, alpha: bgA)
+        }
+
+        nonisolated var accentCGColor: CGColor {
+            CGColor(srgbRed: acR, green: acG, blue: acB, alpha: acA)
+        }
+    }
+
+    private static func srgbComponents(of color: NSColor) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        if let rgb = color.usingColorSpace(.sRGB) {
+            return (rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent)
+        }
+        if let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let cg = color.cgColor.converted(to: space, intent: .defaultIntent, options: nil),
+           let comps = cg.components, comps.count >= 3 {
+            return (comps[0], comps[1], comps[2], comps.count >= 4 ? comps[3] : 1)
+        }
+        return (0, 0, 0, 1)
+    }
+
     @MainActor
     static func applyMacAppIcon(
         logo: String,
@@ -74,14 +122,33 @@ enum AppearancePreferences {
         guard !ScreenshotFixtures.active,
               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
               NSClassFromString("XCTestCase") == nil else { return }
-        if let image = macLogoImage(
-            logo: logo,
-            customPath: customPath,
-            colors: colors,
-            themeStore: themeStore,
-            colorScheme: colorScheme
-        ) {
-            NSApp.applicationIconImage = image
+
+        if logo == "custom", !customPath.isEmpty {
+            pendingMacIconTask?.cancel()
+            lastAppliedMacDiscKey = nil
+            let path = customPath
+            pendingMacIconTask = Task { @MainActor in
+                let cg = await Task.detached(priority: .utility) { () -> CGImage? in
+                    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+                    return AppearancePreferences.roundedMacIconCGImage(from: data, pixels: 512)
+                }.value
+                guard !Task.isCancelled, let cg else { return }
+                NSApp.applicationIconImage = NSImage(cgImage: cg, size: NSSize(width: 512, height: 512))
+            }
+            return
+        }
+
+        let pair = macLogoPalette(logo: logo, colors: colors, themeStore: themeStore, colorScheme: colorScheme)
+        let key = MacDiscColorKey(bg: pair.bg, accent: pair.accent)
+        guard lastAppliedMacDiscKey != key else { return }
+        pendingMacIconTask?.cancel()
+        pendingMacIconTask = Task { @MainActor in
+            let cg = await Task.detached(priority: .utility) {
+                AppearancePreferences.renderMacDiscCGImage(background: key.bgCGColor, accent: key.accentCGColor, pixels: 512)
+            }.value
+            guard !Task.isCancelled, let cg else { return }
+            lastAppliedMacDiscKey = key
+            NSApp.applicationIconImage = NSImage(cgImage: cg, size: NSSize(width: 512, height: 512))
         }
     }
 
@@ -223,46 +290,69 @@ enum AppearancePreferences {
     }
     #endif
 
+    private static let fontCache = PlatformFontCache()
+
     /// The caller owns scaling, so UIKit, SwiftUI and the kinetic lyrics measurer
     /// can all use the same face without scaling twice.
     static func uiFont(_ choice: FontChoice, size: CGFloat, weight: OpenfyFontWeight) -> PlatformFont {
+        let key = PlatformFontCache.Key(choice: choice, size: size, weight: weight)
+        if let cached = fontCache.font(for: key) {
+            return cached
+        }
+        let resolved: PlatformFont
         #if os(macOS)
-        let base = NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         let bold = weight == .bold || weight == .semibold
         switch choice {
-        case .openfy: return NSFont(name: weight.postScriptName, size: size) ?? base
-        case .system: return base
-        case .mono: return .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
-        case .condensed: return .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
+        case .openfy:
+            resolved = NSFont(name: weight.postScriptName, size: size)
+                ?? NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .system:
+            resolved = NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .mono:
+            resolved = .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .condensed:
+            resolved = .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
         case .serif:
-            return base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+            let base = NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+            resolved = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
         case .smallcaps:
+            let base = NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
             let features = [[kCTFontFeatureTypeIdentifierKey: kLowerCaseType,
                              kCTFontFeatureSelectorIdentifierKey: kLowerCaseSmallCapsSelector]]
-            return NSFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size) ?? base
-        case .typewriter: return NSFont(name: bold ? "Courier-Bold" : "Courier", size: size) ?? base
-        case .casual: return NSFont(name: bold ? "Chalkboard-Bold" : "Chalkboard", size: size) ?? base
-        case .script: return NSFont(name: bold ? "SnellRoundhand-Bold" : "SnellRoundhand", size: size) ?? base
+            resolved = NSFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size) ?? base
+        case .typewriter:
+            resolved = NSFont(name: bold ? "Courier-Bold" : "Courier", size: size)
+                ?? NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .casual:
+            resolved = NSFont(name: bold ? "Chalkboard-Bold" : "Chalkboard", size: size)
+                ?? NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+        case .script:
+            resolved = NSFont(name: bold ? "SnellRoundhand-Bold" : "SnellRoundhand", size: size)
+                ?? NSFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         }
         #else
-        let base = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         switch choice {
         case .openfy:
-            return OpenfyType.uiFont(weight: weight, size: size, scaled: false)
+            resolved = OpenfyType.uiFont(weight: weight, size: size, scaled: false)
         case .system:
-            return base
+            resolved = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         case .mono:
-            return .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
+            resolved = .monospacedSystemFont(ofSize: size, weight: weight.uiKitWeight)
         case .condensed:
-            return .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
+            resolved = .systemFont(ofSize: size, weight: weight.uiKitWeight, width: .condensed)
         case .serif:
-            guard let serif = base.fontDescriptor.withDesign(.serif) else { return base }
-            return UIFont(descriptor: serif, size: size)
+            let base = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
+            if let serif = base.fontDescriptor.withDesign(.serif) {
+                resolved = UIFont(descriptor: serif, size: size)
+            } else {
+                resolved = base
+            }
         case .smallcaps:
+            let base = UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
             let features: [[UIFontDescriptor.FeatureKey: Int]] = [
                 [.type: kLowerCaseType, .selector: kLowerCaseSmallCapsSelector]
             ]
-            return UIFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size)
+            resolved = UIFont(descriptor: base.fontDescriptor.addingAttributes([.featureSettings: features]), size: size)
         case .typewriter, .casual, .script:
             let names: [String]
             switch choice {
@@ -271,9 +361,40 @@ enum AppearancePreferences {
             default: names = ["SnellRoundhand", "SnellRoundhand-Bold"]
             }
             let bold = weight == .bold || weight == .semibold
-            return UIFont(name: names[bold ? 1 : 0], size: size) ?? UIFont(name: names[0], size: size) ?? base
+            resolved = UIFont(name: names[bold ? 1 : 0], size: size)
+                ?? UIFont(name: names[0], size: size)
+                ?? UIFont.systemFont(ofSize: size, weight: weight.uiKitWeight)
         }
         #endif
+        fontCache.store(resolved, for: key)
+        return resolved
+    }
+}
+
+private final class PlatformFontCache: @unchecked Sendable {
+    struct Key: Hashable {
+        let choice: AppearancePreferences.FontChoice
+        let size: CGFloat
+        let weight: OpenfyFontWeight
+    }
+
+    private let lock = NSLock()
+    private var entries: [Key: PlatformFont] = [:]
+    private let maxEntries = 96
+
+    func font(for key: Key) -> PlatformFont? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries[key]
+    }
+
+    func store(_ font: PlatformFont, for key: Key) {
+        lock.lock()
+        defer { lock.unlock() }
+        if entries.count >= maxEntries {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[key] = font
     }
 }
 

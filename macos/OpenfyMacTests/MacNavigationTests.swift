@@ -385,4 +385,20 @@ final class MacNavigationTests: XCTestCase {
         XCTAssertNil(link.target)
         XCTAssertNotNil(link.suggestion)
     }
+
+    func testShellActionsDismissLibraryWarningUpdatesBinding() {
+        let navigation = MacNavigation()
+        final class State { var dismissed = false }
+        let state = State()
+        let actions = ShellActions()
+        actions.connect(
+            navigation: navigation,
+            importer: .constant(false),
+            surfaceStore: ShellDetailSurfaceStore(),
+            dropdown: ShellSearchDropdownState(),
+            dismissWarning: Binding(get: { state.dismissed }, set: { state.dismissed = $0 })
+        )
+        actions.dismissLibraryWarning()
+        XCTAssertTrue(state.dismissed)
+    }
 }

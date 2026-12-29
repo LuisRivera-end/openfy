@@ -16,6 +16,12 @@ final class ThemeStore: ObservableObject {
     @Published private(set) var mode: ThemeMode
     @Published private(set) var colors: [ThemeStyle: ColorSelection]
 
+    #if os(macOS)
+    /// Applies `NSApp.appearance` in the same run-loop turn as `mode` updates so SwiftUI merges
+    /// appearance and palette changes into a single transaction instead of two full-window passes.
+    var appliesAppearanceOnModeChange = false
+    #endif
+
     private let defaults: UserDefaults
     private let colorPersistDebounceNanoseconds: UInt64
     private var pendingColorPersistTask: Task<Void, Never>?
@@ -42,14 +48,25 @@ final class ThemeStore: ObservableObject {
 
     /// Updates the active theme style and persists it.
     func select(style: ThemeStyle) {
+        if defaults.string(forKey: Self.styleKey) != style.rawValue {
+            defaults.set(style.rawValue, forKey: Self.styleKey)
+        }
+        guard self.style != style else { return }
         self.style = style
-        defaults.set(style.rawValue, forKey: Self.styleKey)
     }
 
     /// Updates the active appearance mode and persists it.
     func select(mode: ThemeMode) {
+        if defaults.string(forKey: Self.modeKey) != mode.rawValue {
+            defaults.set(mode.rawValue, forKey: Self.modeKey)
+        }
+        guard self.mode != mode else { return }
+        #if os(macOS)
+        if appliesAppearanceOnModeChange {
+            mode.applyToActiveWindows()
+        }
+        #endif
         self.mode = mode
-        defaults.set(mode.rawValue, forKey: Self.modeKey)
     }
 
     /// Assigns a preset colour to a colourable style and persists the `themeColors` map.
@@ -57,6 +74,7 @@ final class ThemeStore: ObservableObject {
     func select(preset: String, for style: ThemeStyle) {
         guard style.supportsColor else { return }
         guard Palette.presets.contains(where: { $0.id == preset }) else { return }
+        guard colors[style] != .preset(preset) else { return }
         colors[style] = .preset(preset)
         cancelPendingColorPersist()
         persistColors()
@@ -69,7 +87,12 @@ final class ThemeStore: ObservableObject {
     func select(custom hex: String, for style: ThemeStyle, debouncePersist: Bool = false) {
         guard style.supportsColor else { return }
         guard let normalized = Palette.normalizeSeed(hex) else { return }
-        guard colors[style] != .custom(normalized) else { return }
+        if colors[style] == .custom(normalized) {
+            if !debouncePersist {
+                flushPendingPersistence()
+            }
+            return
+        }
         colors[style] = .custom(normalized)
         if debouncePersist {
             schedulePersistColors()

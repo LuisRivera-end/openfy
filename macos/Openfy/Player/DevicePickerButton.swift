@@ -7,7 +7,6 @@ struct DevicePickerButton: View {
     private let openSettings: (@MainActor () -> Void)?
     private let accessibilityID: String
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
     @State private var showPicker = false
 
@@ -41,32 +40,11 @@ struct DevicePickerButton: View {
         Button {
             showPicker.toggle()
         } label: {
-            if let activePeer {
-                HStack(spacing: 6) {
-                    Image(systemName: DevicePickerLogic.iconName(for: activePeer.system))
-                        .font(.system(size: 13, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text(verbatim: activePeer.name)
-                        .openfyFont(.labelSmall)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(colors.accentText)
-                .padding(.horizontal, 10)
-                .frame(minWidth: 32, minHeight: 32)
-                .background(colors.accent.opacity(0.16), in: Capsule())
-                .overlay(Capsule().strokeBorder(colors.accentText.opacity(0.45), lineWidth: 1))
-                .contentShape(Capsule())
-            } else {
-                Image(systemName: hasOnlinePeer ? "laptopcomputer.and.iphone" : "hifispeaker.2")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(showPicker ? colors.accentText : colors.text.opacity(0.88))
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Circle().fill(showPicker ? colors.accent.opacity(0.16) : colors.overlay.opacity(0.08))
-                    )
-                    .contentShape(Circle())
-            }
+            DevicePickerButtonLabel(
+                activePeer: activePeer,
+                hasOnlinePeer: hasOnlinePeer,
+                showPicker: showPicker
+            )
         }
         .buttonStyle(OpenfyPressButtonStyle())
         .help(helpText)
@@ -80,7 +58,43 @@ struct DevicePickerButton: View {
                 openSettings: openSettings,
                 onDismiss: { showPicker = false }
             )
-            .environment(\.openfyColors, colors)
+        }
+    }
+}
+
+private struct DevicePickerButtonLabel: View {
+    let activePeer: LinkPeer?
+    let hasOnlinePeer: Bool
+    let showPicker: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        if let activePeer {
+            HStack(spacing: 6) {
+                Image(systemName: DevicePickerLogic.iconName(for: activePeer.system))
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(verbatim: activePeer.name)
+                    .openfyFont(.labelSmall)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(colors.accentText)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 32, minHeight: 32)
+            .background(colors.accent.opacity(0.16), in: Capsule())
+            .overlay(Capsule().strokeBorder(colors.accentText.opacity(0.45), lineWidth: 1))
+            .contentShape(Capsule())
+        } else {
+            Image(systemName: hasOnlinePeer ? "laptopcomputer.and.iphone" : "hifispeaker.2")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(showPicker ? colors.accentText : colors.text.opacity(0.88))
+                .frame(width: 32, height: 32)
+                .background(
+                    Circle().fill(showPicker ? colors.accent.opacity(0.16) : colors.overlay.opacity(0.08))
+                )
+                .contentShape(Circle())
         }
     }
 }

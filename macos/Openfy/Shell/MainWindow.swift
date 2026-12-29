@@ -93,22 +93,29 @@ final class ShellActions {
     private var importer: Binding<Bool>?
     private var surfaceStore: ShellDetailSurfaceStore?
     private var dropdown: ShellSearchDropdownState?
+    private var dismissWarning: Binding<Bool>?
 
     /// Takes the objects and not a closure of the window: the window holds these actions, and they would hold it back.
     func connect(
         navigation: MacNavigation,
         importer: Binding<Bool>,
         surfaceStore: ShellDetailSurfaceStore,
-        dropdown: ShellSearchDropdownState
+        dropdown: ShellSearchDropdownState,
+        dismissWarning: Binding<Bool>? = nil
     ) {
         self.navigation = navigation
         self.importer = importer
         self.surfaceStore = surfaceStore
         self.dropdown = dropdown
+        self.dismissWarning = dismissWarning
     }
 
     private(set) lazy var openImporter: () -> Void = { [weak self] in
         MainActor.assumeIsolated { self?.importer?.wrappedValue = true }
+    }
+
+    private(set) lazy var dismissLibraryWarning: () -> Void = { [weak self] in
+        MainActor.assumeIsolated { self?.dismissWarning?.wrappedValue = true }
     }
 
     private(set) lazy var reportSurface: (UUID, MacDetailSurface?) -> Void = { [weak self] id, surface in
@@ -157,7 +164,6 @@ struct MainWindow<SideContent: View>: View {
     private let macOverride: MacServices?
     @ViewBuilder private let sidePanelContent: (PlayerPanel) -> SideContent
 
-    @Environment(\.openfyColors) private var baseColors
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,7 +216,8 @@ struct MainWindow<SideContent: View>: View {
             navigation: mac.navigation,
             importer: $isImporterPresented,
             surfaceStore: surfaceStore,
-            dropdown: searchDropdown
+            dropdown: searchDropdown,
+            dismissWarning: $isLibraryWarningBannerDismissed
         )
         shellRoot
             .environment(\.openfyWindowWidth, isNarrow ? ShellMetrics.windowMinWidth : ShellMetrics.windowDefaultWidth)
@@ -234,7 +241,10 @@ struct MainWindow<SideContent: View>: View {
             }
             .overlay {
                 if isFileDropTargeted {
-                    audioDropOverlay
+                    MainWindowAudioDropOverlay(
+                        navigation: mac.navigation,
+                        surfaceStore: surfaceStore
+                    )
                 }
             }
             .background {
@@ -251,9 +261,7 @@ struct MainWindow<SideContent: View>: View {
             .sheet(item: $pendingReleaseNotes, onDismiss: {
                 ReleaseNotes.markSeen(ReleaseNotes.currentVersion, defaults: services.preferencesDefaults)
             }) { pending in
-                ReleaseNotesSheet(pending: pending)
-                    .environment(\.openfyColors, baseColors)
-                    .frame(minWidth: 520, minHeight: 480)
+                MainWindowReleaseNotesSheet(pending: pending)
             }
             .alert("Biblioteca temporal", isPresented: $isLibraryWarningPresented) {
                 Button("Aceptar", role: .cancel) {}
@@ -295,7 +303,6 @@ struct MainWindow<SideContent: View>: View {
                 link: mac.link,
                 windows: mac.windows,
                 surfaceStore: surfaceStore,
-                baseColors: baseColors,
                 isNarrow: isNarrow
             )
             .navigationSplitViewColumnWidth(
@@ -310,10 +317,9 @@ struct MainWindow<SideContent: View>: View {
         .navigationSplitViewStyle(.balanced)
         .navigationTitle("")
         .background {
-            MainWindowBackgroundSlot(
+            MainWindowFrameBackdrop(
                 navigation: mac.navigation,
-                surfaceStore: surfaceStore,
-                baseColors: baseColors
+                surfaceStore: surfaceStore
             )
         }
         .modifier(ExpandedBackgroundAccessibility(navigation: mac.navigation))
@@ -331,8 +337,7 @@ struct MainWindow<SideContent: View>: View {
         ZStack(alignment: .topLeading) {
             MainWindowBackgroundSlot(
                 navigation: mac.navigation,
-                surfaceStore: surfaceStore,
-                baseColors: baseColors
+                surfaceStore: surfaceStore
             )
 
             ZStack(alignment: .top) {
@@ -342,7 +347,6 @@ struct MainWindow<SideContent: View>: View {
                     dropdown: searchDropdown,
                     windows: mac.windows,
                     surfaceStore: surfaceStore,
-                    baseColors: baseColors,
                     isNarrow: isNarrow,
                     isImporting: isImporting,
                     onImportFiles: actions.openImporter
@@ -361,7 +365,6 @@ struct MainWindow<SideContent: View>: View {
                 dropdown: searchDropdown,
                 navigation: mac.navigation,
                 surfaceStore: surfaceStore,
-                baseColors: baseColors,
                 isNarrow: isNarrow,
                 reduceMotion: reduceMotion
             )
@@ -373,7 +376,6 @@ struct MainWindow<SideContent: View>: View {
                 navigation: mac.navigation,
                 windows: mac.windows,
                 surfaceStore: surfaceStore,
-                baseColors: baseColors,
                 isNarrow: isNarrow
             )
         }
@@ -381,7 +383,6 @@ struct MainWindow<SideContent: View>: View {
             MainWindowNoticeOverlay(
                 navigation: mac.navigation,
                 surfaceStore: surfaceStore,
-                baseColors: baseColors,
                 inset: bottomClearance + Theme.Spacing.xs
             )
         }
@@ -394,46 +395,17 @@ struct MainWindow<SideContent: View>: View {
             MainWindowContentArea(
                 navigation: mac.navigation,
                 surfaceStore: surfaceStore,
-                baseColors: baseColors,
                 isNarrow: isNarrow,
                 reduceMotion: reduceMotion,
                 libraryWarning: isLibraryWarningBannerDismissed ? nil : mac.services.libraryWarning,
                 locale: locale,
-                onDismissLibraryWarning: { isLibraryWarningBannerDismissed = true },
+                onDismissLibraryWarning: actions.dismissLibraryWarning,
                 sidePanelContent: sidePanelContent
             )
         }
     }
 
-    // MARK: - Audio Drop Overlay & Import Handling
-
-    private var audioDropOverlay: some View {
-        let activeColors = surfaceStore.activeSurface(navigation: mac.navigation, baseColors: baseColors)?.colors ?? baseColors
-        let shape = RoundedRectangle(cornerRadius: activeColors.radii.shell, style: .continuous)
-        return ZStack {
-            activeColors.scrim.opacity(0.32)
-            VStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(activeColors.accent)
-                    .accessibilityHidden(true)
-                Text("Suelta aquí para importar a tu biblioteca")
-                    .appFont(.headline)
-                    .foregroundStyle(activeColors.text)
-                Text("MP3, M4A, AAC y FLAC")
-                    .appFont(.footnote)
-                    .foregroundStyle(activeColors.secondaryForeground)
-            }
-            .padding(Theme.Spacing.lg)
-            .openfyShellChrome(shape, interactive: false)
-            .overlay {
-                shape.strokeBorder(activeColors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-            }
-        }
-        .environment(\.openfyColors, activeColors)
-        .allowsHitTesting(false)
-        .ignoresSafeArea()
-    }
+    // MARK: - Audio Drop Import Handling
 
     private func handleDroppedAudioFiles(_ urls: [URL]) -> Bool {
         let validURLs = urls.filter { url in
@@ -487,22 +459,95 @@ extension MainWindow where SideContent == EmptyView {
 
 // MARK: - Isolated Chrome, Surface, Expanded Player, Floating Capsule & Notice Slots
 
+/// Solid outer frame backdrop behind `NavigationSplitView` (visible in Clay's sidebar outer padding)
+/// without duplicating `OpenfyScreenBackground`'s full-window `RadialGradient`.
+private struct MainWindowFrameBackdrop: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        let active = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        active.bg
+            .ignoresSafeArea()
+    }
+}
+
 private struct MainWindowBackgroundSlot: View {
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
 
     var body: some View {
-        if let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors) {
+        if let surface = surfaceStore.reported[navigation.section] {
             LinearGradient(
                 colors: [surface.colors.bg, surface.bottomColor],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
+        } else if navigation.section == .favorites, navigation.path.isEmpty {
+            MainWindowFavoritesBackground()
         } else {
             OpenfyScreenBackground()
         }
+    }
+}
+
+private struct MainWindowFavoritesBackground: View {
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        let active = FavoritesThemeColors.resolve(from: baseColors)
+        active.bg
+            .ignoresSafeArea()
+    }
+}
+
+private struct MainWindowAudioDropOverlay: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        let shape = RoundedRectangle(cornerRadius: activeColors.radii.shell, style: .continuous)
+        ZStack {
+            activeColors.scrim.opacity(0.32)
+            VStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(activeColors.accent)
+                    .accessibilityHidden(true)
+                Text("Suelta aquí para importar a tu biblioteca")
+                    .appFont(.headline)
+                    .foregroundStyle(activeColors.text)
+                Text("MP3, M4A, AAC y FLAC")
+                    .appFont(.footnote)
+                    .foregroundStyle(activeColors.secondaryForeground)
+            }
+            .padding(Theme.Spacing.lg)
+            .openfyShellChrome(shape, interactive: false)
+            .overlay {
+                shape.strokeBorder(activeColors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            }
+        }
+        .environment(\.openfyColors, activeColors)
+        .allowsHitTesting(false)
+        .ignoresSafeArea()
+    }
+}
+
+private struct MainWindowReleaseNotesSheet: View {
+    let pending: PendingReleaseNotes
+
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        ReleaseNotesSheet(pending: pending)
+            .environment(\.openfyColors, baseColors)
+            .frame(minWidth: 520, minHeight: 480)
     }
 }
 
@@ -511,8 +556,9 @@ private struct MainWindowSidebarSlot: View {
     let link: LinkModel
     let windows: (any MacWindows)?
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
+
+    @Environment(\.openfyColors) private var baseColors
 
     var body: some View {
         let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
@@ -533,10 +579,11 @@ private struct MainWindowToolbarSlot: View {
     let dropdown: ShellSearchDropdownState
     let windows: (any MacWindows)?
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
     let isImporting: Bool
     let onImportFiles: () -> Void
+
+    @Environment(\.openfyColors) private var baseColors
 
     var body: some View {
         let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
@@ -568,7 +615,6 @@ private struct MainWindowSearchDropdownOverlay: View {
     let dropdown: ShellSearchDropdownState
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
     let reduceMotion: Bool
 
@@ -582,8 +628,6 @@ private struct MainWindowSearchDropdownOverlay: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if dropdown.isOpen {
-                let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
-
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -591,13 +635,13 @@ private struct MainWindowSearchDropdownOverlay: View {
                     }
                     .zIndex(39)
 
-                SearchSuggestionsDropdown(
+                MainWindowSearchDropdownCard(
                     search: search,
                     dropdown: dropdown,
                     navigation: navigation,
+                    surfaceStore: surfaceStore,
                     isNarrow: isNarrow
                 )
-                .environment(\.openfyColors, activeColors)
                 .padding(.top, ShellMetrics.toolbarHeight - 4 + ShellMetrics.searchDropdownTopOffset)
                 .padding(.leading, leadingOffset)
                 .zIndex(42)
@@ -610,10 +654,30 @@ private struct MainWindowSearchDropdownOverlay: View {
     }
 }
 
+private struct MainWindowSearchDropdownCard: View {
+    let search: SearchModel
+    let dropdown: ShellSearchDropdownState
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let isNarrow: Bool
+
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        SearchSuggestionsDropdown(
+            search: search,
+            dropdown: dropdown,
+            navigation: navigation,
+            isNarrow: isNarrow
+        )
+        .environment(\.openfyColors, activeColors)
+    }
+}
+
 private struct MainWindowContentArea<SideContent: View>: View {
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
     let reduceMotion: Bool
     let libraryWarning: String?
@@ -634,7 +698,6 @@ private struct MainWindowContentArea<SideContent: View>: View {
                     MainWindowTopBanners(
                         navigation: navigation,
                         surfaceStore: surfaceStore,
-                        baseColors: baseColors,
                         isNarrow: isNarrow,
                         libraryWarning: libraryWarning,
                         locale: locale,
@@ -653,7 +716,6 @@ private struct MainWindowContentArea<SideContent: View>: View {
                         panelBottom: panelBottom,
                         navigation: navigation,
                         surfaceStore: surfaceStore,
-                        baseColors: baseColors,
                         sidePanelContent: sidePanelContent
                     )
                     .transition(panelTransition)
@@ -669,7 +731,6 @@ private struct MainWindowContentArea<SideContent: View>: View {
                     panelBottom: panelBottom,
                     navigation: navigation,
                     surfaceStore: surfaceStore,
-                    baseColors: baseColors,
                     sidePanelContent: sidePanelContent
                 )
                 .zIndex(26)
@@ -692,8 +753,9 @@ private struct MainWindowSidePanelSlot<SideContent: View>: View {
     let panelBottom: CGFloat
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     @ViewBuilder let sidePanelContent: (PlayerPanel) -> SideContent
+
+    @Environment(\.openfyColors) private var baseColors
 
     var body: some View {
         let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
@@ -715,7 +777,6 @@ private struct MainWindowSidePanelSlot<SideContent: View>: View {
 private struct MainWindowTopBanners: View {
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
     let libraryWarning: String?
     let locale: Locale
@@ -724,27 +785,51 @@ private struct MainWindowTopBanners: View {
     var body: some View {
         let failure = NoticeCenter.shared.failure
         if libraryWarning != nil || failure != nil {
-            let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
-            VStack(spacing: Theme.Spacing.xs) {
-                if let warning = libraryWarning {
-                    ShellWarningBanner(
-                        title: AppearancePreferences.localized("Biblioteca temporal", locale: locale),
-                        message: warning,
-                        onDismiss: onDismissLibraryWarning
-                    )
-                }
-
-                if let failure {
-                    ShellFailureBanner(
-                        failure: failure,
-                        onDismiss: { NoticeCenter.shared.dismissFailure() }
-                    )
-                }
-            }
-            .environment(\.openfyColors, activeColors)
-            .padding(.horizontal, isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide)
-            .padding(.top, Theme.Spacing.sm)
+            MainWindowTopBannersContent(
+                navigation: navigation,
+                surfaceStore: surfaceStore,
+                isNarrow: isNarrow,
+                libraryWarning: libraryWarning,
+                failure: failure,
+                locale: locale,
+                onDismissLibraryWarning: onDismissLibraryWarning
+            )
         }
+    }
+}
+
+private struct MainWindowTopBannersContent: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let isNarrow: Bool
+    let libraryWarning: String?
+    let failure: NoticeCenter.Failure?
+    let locale: Locale
+    let onDismissLibraryWarning: () -> Void
+
+    @Environment(\.openfyColors) private var baseColors
+
+    var body: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        VStack(spacing: Theme.Spacing.xs) {
+            if let warning = libraryWarning {
+                ShellWarningBanner(
+                    title: AppearancePreferences.localized("Biblioteca temporal", locale: locale),
+                    message: warning,
+                    onDismiss: onDismissLibraryWarning
+                )
+            }
+
+            if let failure {
+                ShellFailureBanner(
+                    failure: failure,
+                    onDismiss: { NoticeCenter.shared.dismissFailure() }
+                )
+            }
+        }
+        .environment(\.openfyColors, activeColors)
+        .padding(.horizontal, isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide)
+        .padding(.top, Theme.Spacing.sm)
     }
 }
 
@@ -799,9 +884,9 @@ private struct MainWindowFloatingOverlay: View {
     let navigation: MacNavigation
     let windows: (any MacWindows)?
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let isNarrow: Bool
 
+    @Environment(\.openfyColors) private var baseColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -834,8 +919,9 @@ private struct MainWindowFloatingOverlay: View {
 private struct MainWindowNoticeOverlay: View {
     let navigation: MacNavigation
     let surfaceStore: ShellDetailSurfaceStore
-    let baseColors: OpenfyColors
     let inset: CGFloat
+
+    @Environment(\.openfyColors) private var baseColors
 
     var body: some View {
         let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors

@@ -9,7 +9,6 @@ struct PageHeader<Trailing: View>: View {
     let subtitle: String?
     @ViewBuilder let trailing: () -> Trailing
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.openfyWindowWidth) private var windowWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -29,6 +28,33 @@ struct PageHeader<Trailing: View>: View {
         windowWidth < ShellMetrics.narrowBreakpoint
     }
 
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    PageHeaderHeadingBlock(eyebrow: eyebrow, title: title, subtitle: subtitle, isNarrow: isNarrow)
+                    trailing()
+                }
+            } else {
+                HStack(alignment: .lastTextBaseline, spacing: Theme.Spacing.md) {
+                    PageHeaderHeadingBlock(eyebrow: eyebrow, title: title, subtitle: subtitle, isNarrow: isNarrow)
+                    Spacer(minLength: Theme.Spacing.sm)
+                    trailing()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PageHeaderHeadingBlock: View {
+    let eyebrow: String?
+    let title: String
+    let subtitle: String?
+    let isNarrow: Bool
+
+    @Environment(\.openfyColors) private var colors
+
     private var titleStyle: Theme.Typography {
         Theme.Typography(
             size: isNarrow ? 23 : 28,
@@ -38,24 +64,6 @@ struct PageHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    headingBlock
-                    trailing()
-                }
-            } else {
-                HStack(alignment: .lastTextBaseline, spacing: Theme.Spacing.md) {
-                    headingBlock
-                    Spacer(minLength: Theme.Spacing.sm)
-                    trailing()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var headingBlock: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let eyebrow, !eyebrow.isEmpty {
                 Text(eyebrow)

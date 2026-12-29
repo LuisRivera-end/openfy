@@ -120,15 +120,7 @@ struct SettingsWindow: View {
     }
 
     private func applyAppearanceIfNeeded(_ mode: ThemeMode) {
-        let targetName: NSAppearance.Name?
-        switch mode {
-        case .system: targetName = nil
-        case .light: targetName = .aqua
-        case .dark: targetName = .darkAqua
-        }
-        if NSApplication.shared.appearance?.name != targetName {
-            mode.applyToActiveWindows()
-        }
+        mode.applyToActiveWindows()
     }
 }
 
@@ -180,20 +172,26 @@ private struct SettingsSidebarColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.sidebar)
 
-        if colors.style == .clay {
-            content
-                .openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
-                .padding(ShellMetrics.clayOuterPadding)
-        } else {
-            content
-                .background { sidebarBackground }
-                .overlay(alignment: .trailing) {
+        // Keep one view identity across styles so switching to/from Clay does not rebuild the sidebar.
+        let isClay = colors.style == .clay
+        content
+            .clipShape(SettingsSidebarClip(radius: isClay ? ShellMetrics.clayShellRadius : nil))
+            .background {
+                if isClay {
+                    Color.clear.openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
+                } else {
+                    sidebarBackground
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if !isClay {
                     Rectangle()
                         .fill(colors.line)
                         .frame(width: hairline)
                         .accessibilityHidden(true)
                 }
-        }
+            }
+            .padding(isClay ? ShellMetrics.clayOuterPadding : 0)
     }
 
     @ViewBuilder
@@ -250,6 +248,15 @@ private struct SettingsSidebarColumn: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Openfy \(version)"))
+    }
+}
+
+private struct SettingsSidebarClip: Shape {
+    let radius: CGFloat?
+
+    func path(in rect: CGRect) -> Path {
+        guard let radius else { return Path(rect.insetBy(dx: -4_000, dy: -4_000)) }
+        return Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
     }
 }
 

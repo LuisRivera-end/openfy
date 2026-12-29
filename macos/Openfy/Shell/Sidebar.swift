@@ -11,9 +11,7 @@ struct Sidebar: View {
     let isNarrow: Bool
 
     @EnvironmentObject private var library: LibraryRepository
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
@@ -114,21 +112,23 @@ struct Sidebar: View {
             }
     }
 
-    @ViewBuilder
     private var sidebarSurface: some View {
-        let content = VStack(spacing: 0) {
+        VStack(spacing: 0) {
             brandHeader
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
-                    primaryNavigationGroup
-                    OpenfyDivider()
-                        .padding(.horizontal, 6)
-                    collectionGroup
+            // Prevents `NSHostingView.minSize()` from measuring every sidebar row on theme updates.
+            SizedFillingLayout(fallback: CGSize(width: ShellMetrics.sidebarCompactWidth, height: 120)) {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        primaryNavigationGroup
+                        OpenfyDivider()
+                            .padding(.horizontal, 6)
+                        collectionGroup
+                    }
+                    .padding(.horizontal, isNarrow ? 8 : 10)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, isNarrow ? 8 : 10)
-                .padding(.bottom, 12)
+                .scrollIndicators(.automatic)
             }
-            .scrollIndicators(.automatic)
 
             if let peer = primaryPeer {
                 SidebarPeerFooter(
@@ -142,54 +142,7 @@ struct Sidebar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        // One structure for every style: a branch here would rebuild the whole sidebar and lose its scroll position.
-        let isClay = colors.style == .clay
-        content
-            .clipShape(SidebarClip(radius: isClay ? ShellMetrics.clayShellRadius : nil))
-            .background {
-                if isClay {
-                    Color.clear.openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
-                } else {
-                    sidebarBackground
-                }
-            }
-            .overlay(alignment: .trailing) {
-                if !isClay {
-                    Rectangle()
-                        .fill(colors.line)
-                        .frame(width: 1.0 / max(displayScale, 1.0))
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(isClay ? ShellMetrics.clayOuterPadding : 0)
-    }
-
-    @ViewBuilder
-    private var sidebarBackground: some View {
-        let supportsBleed = colors.style != .minimal && colors.style != .clay && !reduceTransparency
-        let bleed = supportsBleed ? detailSurface?.sidebarBleedColor : nil
-        ZStack(alignment: .top) {
-            if colors.style == .minimal || reduceTransparency {
-                colors.surface
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-                colors.surface.opacity(colors.isDark ? 0.72 : 0.78)
-            }
-
-            if supportsBleed {
-                RadialGradient(
-                    colors: [(bleed ?? .clear).opacity(0.36), (bleed ?? .clear).opacity(0.14), .clear],
-                    center: UnitPoint(x: 0.85, y: 0.16),
-                    startRadius: 10,
-                    endRadius: 240
-                )
-                .frame(height: 290)
-                .opacity(bleed == nil ? 0 : 1)
-                .allowsHitTesting(false)
-            }
-        }
-        .ignoresSafeArea(.container, edges: .top)
+        .modifier(SidebarSurfaceChrome(detailSurface: detailSurface))
     }
 
     // MARK: - Brand Header
@@ -227,7 +180,6 @@ struct Sidebar: View {
                 selectedImage: "house.fill",
                 isActive: navigation.section == .home && !navigation.isShowingHistory,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navHome
@@ -241,7 +193,6 @@ struct Sidebar: View {
                 selectedImage: "books.vertical.fill",
                 isActive: navigation.section == .library && !navigation.isShowingHistory,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navLibrary
@@ -255,7 +206,6 @@ struct Sidebar: View {
                 selectedImage: "clock.fill",
                 isActive: navigation.isShowingHistory,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navHistory
@@ -270,7 +220,6 @@ struct Sidebar: View {
                     selectedImage: "sparkles",
                     isActive: false,
                     isNarrow: isNarrow,
-                    colors: colors,
                     reduceMotion: reduceMotion,
                     hairline: line,
                     identifier: MacShellIdentifiers.navRecap
@@ -287,31 +236,10 @@ struct Sidebar: View {
         let labels = strings
         let line = hairline
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: Theme.Spacing.xs) {
-                Text("Tu colección")
-                    .appFont(.caption.weight(.semibold))
-                    .foregroundStyle(colors.secondaryForeground)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: 4)
-
-                Button {
-                    newPlaylistName = ""
-                    showCreatePlaylist = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colors.secondaryForeground)
-                        .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
-                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .help(labels.createPlaylist)
-                .accessibilityLabel(Text("Crear playlist"))
-                .accessibilityIdentifier(MacShellIdentifiers.createPlaylist)
+            SidebarCollectionHeader(createHelp: labels.createPlaylist) {
+                newPlaylistName = ""
+                showCreatePlaylist = true
             }
-            .padding(.horizontal, 8)
 
             SidebarCollectionRow(
                 title: labels.mostPlayed,
@@ -319,7 +247,6 @@ struct Sidebar: View {
                 artwork: .symbol("headphones"),
                 isActive: navigation.section == .mostPlayed,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navMostPlayed
@@ -333,7 +260,6 @@ struct Sidebar: View {
                 artwork: .favorites,
                 isActive: navigation.section == .favorites,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navFavorites
@@ -347,7 +273,6 @@ struct Sidebar: View {
                 artwork: .symbol("arrow.down.to.line"),
                 isActive: navigation.section == .downloads,
                 isNarrow: isNarrow,
-                colors: colors,
                 reduceMotion: reduceMotion,
                 hairline: line,
                 identifier: MacShellIdentifiers.navDownloads
@@ -370,7 +295,6 @@ struct Sidebar: View {
                         subtitle: playlistSubtitle(for: playlist, labels: labels),
                         isActive: navigation.section == .playlist(playlist.id),
                         isNarrow: isNarrow,
-                        colors: colors,
                         reduceMotion: reduceMotion,
                         hairline: line,
                         onSelect: { navigation.select(.playlist(playlist.id)) },
@@ -604,13 +528,101 @@ private struct OpenfyBrandDisc: View {
 
 // MARK: - Sidebar Subviews
 
+private struct SidebarSurfaceChrome: ViewModifier {
+    let detailSurface: MacDetailSurface?
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.displayScale) private var displayScale
+
+    func body(content: Content) -> some View {
+        // One structure for every style: a branch here would rebuild the whole sidebar and lose its scroll position.
+        let isClay = colors.style == .clay
+        content
+            .clipShape(SidebarClip(radius: isClay ? ShellMetrics.clayShellRadius : nil))
+            .background {
+                if isClay {
+                    Color.clear.openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
+                } else {
+                    sidebarBackground
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if !isClay {
+                    Rectangle()
+                        .fill(colors.line)
+                        .frame(width: 1.0 / max(displayScale, 1.0))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(isClay ? ShellMetrics.clayOuterPadding : 0)
+    }
+
+    @ViewBuilder
+    private var sidebarBackground: some View {
+        let supportsBleed = colors.style != .minimal && colors.style != .clay && !reduceTransparency
+        let bleed = supportsBleed ? detailSurface?.sidebarBleedColor : nil
+        ZStack(alignment: .top) {
+            if colors.style == .minimal || reduceTransparency {
+                colors.surface
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                colors.surface.opacity(colors.isDark ? 0.72 : 0.78)
+            }
+
+            if let bleed {
+                RadialGradient(
+                    colors: [bleed.opacity(0.36), bleed.opacity(0.14), .clear],
+                    center: UnitPoint(x: 0.85, y: 0.16),
+                    startRadius: 10,
+                    endRadius: 240
+                )
+                .frame(height: 290)
+                .allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+}
+
+private struct SidebarCollectionHeader: View {
+    let createHelp: String
+    let onCreate: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Text("Tu colección")
+                .appFont(.caption.weight(.semibold))
+                .foregroundStyle(colors.secondaryForeground)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 4)
+
+            Button(action: onCreate) {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(colors.secondaryForeground)
+                    .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(createHelp)
+            .accessibilityLabel(Text("Crear playlist"))
+            .accessibilityIdentifier(MacShellIdentifiers.createPlaylist)
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
 private struct SidebarNavRow: View {
     let title: String
     let systemImage: String
     let selectedImage: String
     let isActive: Bool
     let isNarrow: Bool
-    let colors: OpenfyColors
     let reduceMotion: Bool
     let hairline: CGFloat
     let identifier: String
@@ -618,42 +630,17 @@ private struct SidebarNavRow: View {
 
     @State private var isHovered = false
 
-    private var rowHeight: CGFloat {
-        isNarrow ? ShellMetrics.navRowHeightCompact : ShellMetrics.navRowHeightWide
-    }
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: isActive ? selectedImage : systemImage)
-                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
-                    .foregroundStyle(isActive ? colors.accent : colors.secondaryForeground)
-                    .frame(width: 18, alignment: .center)
-                    .accessibilityHidden(true)
-
-                Text(title)
-                    .appFont(Theme.Typography(
-                        size: isNarrow ? 12.5 : 13,
-                        relativeTo: .body,
-                        emphasis: isActive ? .semibold : .medium
-                    ))
-                    .foregroundStyle(isActive ? (colors.style == .clay ? colors.accentText : colors.text) : colors.secondaryForeground)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, isNarrow ? 8 : 10)
-            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-            .background { rowBackground }
-            .overlay(alignment: .leading) {
-                if isActive && colors.style != .clay {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(colors.accent)
-                        .frame(width: ShellMetrics.activeIndicatorWidth, height: max(12, rowHeight - 14))
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            SidebarNavRowLabel(
+                title: title,
+                systemImage: systemImage,
+                selectedImage: selectedImage,
+                isActive: isActive,
+                isHovered: isHovered,
+                isNarrow: isNarrow,
+                hairline: hairline
+            )
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -667,6 +654,55 @@ private struct SidebarNavRow: View {
         }
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct SidebarNavRowLabel: View {
+    let title: String
+    let systemImage: String
+    let selectedImage: String
+    let isActive: Bool
+    let isHovered: Bool
+    let isNarrow: Bool
+    let hairline: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    private var rowHeight: CGFloat {
+        isNarrow ? ShellMetrics.navRowHeightCompact : ShellMetrics.navRowHeightWide
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: isActive ? selectedImage : systemImage)
+                .font(.system(size: 14, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? colors.accent : colors.secondaryForeground)
+                .frame(width: 18, alignment: .center)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .appFont(Theme.Typography(
+                    size: isNarrow ? 12.5 : 13,
+                    relativeTo: .body,
+                    emphasis: isActive ? .semibold : .medium
+                ))
+                .foregroundStyle(isActive ? (colors.style == .clay ? colors.accentText : colors.text) : colors.secondaryForeground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, isNarrow ? 8 : 10)
+        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .background { rowBackground }
+        .overlay(alignment: .leading) {
+            if isActive && colors.style != .clay {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(colors.accent)
+                    .frame(width: ShellMetrics.activeIndicatorWidth, height: max(12, rowHeight - 14))
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     @ViewBuilder
@@ -700,7 +736,6 @@ private struct SidebarCollectionRow: View {
     let artwork: OpenfyArtworkKind
     let isActive: Bool
     let isNarrow: Bool
-    let colors: OpenfyColors
     let reduceMotion: Bool
     let hairline: CGFloat
     let isDropTargeted: Bool
@@ -715,7 +750,6 @@ private struct SidebarCollectionRow: View {
         artwork: OpenfyArtworkKind,
         isActive: Bool,
         isNarrow: Bool,
-        colors: OpenfyColors,
         reduceMotion: Bool,
         hairline: CGFloat,
         isDropTargeted: Bool = false,
@@ -727,7 +761,6 @@ private struct SidebarCollectionRow: View {
         self.artwork = artwork
         self.isActive = isActive
         self.isNarrow = isNarrow
-        self.colors = colors
         self.reduceMotion = reduceMotion
         self.hairline = hairline
         self.isDropTargeted = isDropTargeted
@@ -735,59 +768,18 @@ private struct SidebarCollectionRow: View {
         self.action = action
     }
 
-    private var thumbSize: CGFloat {
-        isNarrow ? ShellMetrics.collectionThumbCompact : ShellMetrics.collectionThumbWide
-    }
-
-    private var thumbRadius: CGFloat {
-        ShellMetrics.collectionThumbCornerRadius(for: colors.style)
-    }
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: isNarrow ? 8 : 10) {
-                OpenfyArtwork(kind: artwork, resolutionSize: thumbSize, cornerRadius: thumbRadius)
-                    .frame(width: thumbSize, height: thumbSize)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .appFont(Theme.Typography(
-                            size: isNarrow ? 12 : 12.5,
-                            relativeTo: .footnote,
-                            emphasis: .semibold
-                        ))
-                        .foregroundStyle(isActive && colors.style == .clay ? colors.accentText : colors.text)
-                        .lineLimit(1)
-
-                    Text(subtitle)
-                        .appFont(Theme.Typography(
-                            size: isNarrow ? 10 : 11,
-                            relativeTo: .caption2,
-                            emphasis: .regular
-                        ))
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, isNarrow ? 6 : 8)
-            .padding(.vertical, isNarrow ? 4 : 5)
-            .background { rowBackground }
-            .overlay(alignment: .leading) {
-                if isActive && colors.style != .clay {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(colors.accent)
-                        .frame(width: ShellMetrics.activeIndicatorWidth, height: max(18, thumbSize - 10))
-                }
-            }
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(colors.accent, lineWidth: 2)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            SidebarCollectionRowLabel(
+                title: title,
+                subtitle: subtitle,
+                artwork: artwork,
+                isActive: isActive,
+                isHovered: isHovered,
+                isNarrow: isNarrow,
+                hairline: hairline,
+                isDropTargeted: isDropTargeted
+            )
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -802,6 +794,73 @@ private struct SidebarCollectionRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct SidebarCollectionRowLabel: View {
+    let title: String
+    let subtitle: String
+    let artwork: OpenfyArtworkKind
+    let isActive: Bool
+    let isHovered: Bool
+    let isNarrow: Bool
+    let hairline: CGFloat
+    let isDropTargeted: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    private var thumbSize: CGFloat {
+        isNarrow ? ShellMetrics.collectionThumbCompact : ShellMetrics.collectionThumbWide
+    }
+
+    private var thumbRadius: CGFloat {
+        ShellMetrics.collectionThumbCornerRadius(for: colors.style)
+    }
+
+    var body: some View {
+        HStack(spacing: isNarrow ? 8 : 10) {
+            OpenfyArtwork(kind: artwork, resolutionSize: thumbSize, cornerRadius: thumbRadius)
+                .frame(width: thumbSize, height: thumbSize)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .appFont(Theme.Typography(
+                        size: isNarrow ? 12 : 12.5,
+                        relativeTo: .footnote,
+                        emphasis: .semibold
+                    ))
+                    .foregroundStyle(isActive && colors.style == .clay ? colors.accentText : colors.text)
+                    .lineLimit(1)
+
+                Text(subtitle)
+                    .appFont(Theme.Typography(
+                        size: isNarrow ? 10 : 11,
+                        relativeTo: .caption2,
+                        emphasis: .regular
+                    ))
+                    .foregroundStyle(colors.secondaryForeground)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, isNarrow ? 6 : 8)
+        .padding(.vertical, isNarrow ? 4 : 5)
+        .background { rowBackground }
+        .overlay(alignment: .leading) {
+            if isActive && colors.style != .clay {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(colors.accent)
+                    .frame(width: ShellMetrics.activeIndicatorWidth, height: max(18, thumbSize - 10))
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(colors.accent, lineWidth: 2)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     @ViewBuilder
@@ -838,7 +897,6 @@ private struct SidebarPlaylistRow: View {
     let subtitle: String
     let isActive: Bool
     let isNarrow: Bool
-    let colors: OpenfyColors
     let reduceMotion: Bool
     let hairline: CGFloat
     let onSelect: () -> Void
@@ -855,7 +913,6 @@ private struct SidebarPlaylistRow: View {
             artwork: .mosaic(covers),
             isActive: isActive,
             isNarrow: isNarrow,
-            colors: colors,
             reduceMotion: reduceMotion,
             hairline: hairline,
             isDropTargeted: isDropTargeted,

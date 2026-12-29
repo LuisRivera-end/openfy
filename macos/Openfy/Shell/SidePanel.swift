@@ -9,9 +9,7 @@ struct SidePanel<Content: View>: View {
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
-    @Environment(\.displayScale) private var displayScale
 
     private var panelTitle: String {
         switch panel {
@@ -26,37 +24,35 @@ struct SidePanel<Content: View>: View {
         ShellMetrics.sidePanelWidth(isNarrow: isOverlay)
     }
 
-    private var cornerRadius: CGFloat {
-        switch colors.style {
-        case .clay: return ShellMetrics.clayShellRadius
-        case .minimal: return 0
-        case .classic, .glass: return ShellMetrics.sidePanelRadius
-        }
-    }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-
         VStack(spacing: 10) {
-            header
+            SidePanelHeader(title: panelTitle, locale: locale, onClose: onClose)
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            footer
+            SidePanelFooter()
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 12)
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        .modifier(SidePanelSurfaceModifier(shape: shape, hairline: 1.0 / max(displayScale, 1.0)))
+        .modifier(SidePanelSurfaceModifier())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(panelTitle)
         .accessibilityIdentifier(MacShellIdentifiers.sidePanel)
     }
+}
 
-    private var header: some View {
+private struct SidePanelHeader: View {
+    let title: String
+    let locale: Locale
+    let onClose: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
         HStack(spacing: 8) {
-            Text(panelTitle)
+            Text(title)
                 .appFont(Theme.Typography(size: 17, relativeTo: .title3, emphasis: .bold))
                 .foregroundStyle(colors.text)
                 .lineLimit(1)
@@ -78,8 +74,12 @@ struct SidePanel<Content: View>: View {
         }
         .padding(.horizontal, 4)
     }
+}
 
-    private var footer: some View {
+private struct SidePanelFooter: View {
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
         HStack {
             Text("Pulsa Esc para cerrar")
                 .appFont(.caption2)
@@ -90,25 +90,37 @@ struct SidePanel<Content: View>: View {
     }
 }
 
+/// Keeps panel chrome switching inside `.background`/`.overlay` so `SidePanel` content keeps its identity across styles.
 private struct SidePanelSurfaceModifier: ViewModifier {
-    let shape: RoundedRectangle
-    let hairline: CGFloat
-
     @Environment(\.openfyColors) private var colors
+    @Environment(\.displayScale) private var displayScale
 
-    @ViewBuilder
+    private var cornerRadius: CGFloat {
+        switch colors.style {
+        case .clay: return ShellMetrics.clayShellRadius
+        case .minimal: return 0
+        case .classic, .glass: return ShellMetrics.sidePanelRadius
+        }
+    }
+
     func body(content: Content) -> some View {
-        if colors.style == .minimal {
-            content
-                .background(colors.surface)
-                .overlay(alignment: .leading) {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let hairline = 1.0 / max(displayScale, 1.0)
+        content
+            .background {
+                if colors.style == .minimal {
+                    colors.surface
+                } else {
+                    Color.clear.openfyShellChrome(shape, interactive: false)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if colors.style == .minimal {
                     Rectangle()
                         .fill(colors.line)
                         .frame(width: hairline)
                         .accessibilityHidden(true)
                 }
-        } else {
-            content.openfyShellChrome(shape, interactive: false)
-        }
+            }
     }
 }

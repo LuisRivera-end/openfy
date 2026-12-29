@@ -118,11 +118,14 @@ enum ThemeMode: String, CaseIterable, Codable, Identifiable, Sendable {
 #if os(macOS)
     @MainActor
     func applyToActiveWindows() {
+        let target: NSAppearance.Name?
         switch self {
-        case .system: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case .system: target = nil
+        case .light: target = .aqua
+        case .dark: target = .darkAqua
         }
+        guard let app = NSApp, app.appearance?.name != target else { return }
+        app.appearance = target.flatMap { NSAppearance(named: $0) }
     }
 #else
     /// UIKit interface style override matching this mode (`.unspecified` restores the system setting).
@@ -375,6 +378,7 @@ final class OpenfyColors: Equatable, Sendable {
     )
 
     private static let classicDarkFavoriteTintHex = "#1C3528"
+    private static let resolveCache = OpenfyColorsCache()
 
     /// Resolves the complete token set for the given style, mode, system colour scheme and colour choice.
     /// Classic ignores `selection` and always uses its fixed zinc-and-green palette.
@@ -385,11 +389,18 @@ final class OpenfyColors: Equatable, Sendable {
         selection: ColorSelection?
     ) -> OpenfyColors {
         let dark = mode.isDark(for: colorScheme)
+        let effectiveSeed = style == .classic ? Palette.lilacSeed : (selection ?? .defaultSelection).seed
+        let cacheKey = OpenfyColorsCache.Key(style: style, dark: dark, seed: effectiveSeed)
+        if let cached = resolveCache.value(for: cacheKey) {
+            return cached
+        }
+
         let modeKey = dark ? "dark" : "light"
+        let resolved: OpenfyColors
 
         if style == .classic {
             let tokens = ThemesGenerated.themeTokens["classic/\(modeKey)"] ?? [:]
-            return buildColors(
+            resolved = buildColors(
                 style: .classic,
                 dark: dark,
                 tokens: tokens,
@@ -398,27 +409,29 @@ final class OpenfyColors: Equatable, Sendable {
                 seed: Palette.lilacSeed,
                 glassFavoritesTintHex: nil
             )
-        }
-
-        let effectiveSeed = (selection ?? .defaultSelection).seed
-        let derived = Palette.derive(style: style.rawValue, mode: modeKey, seed: effectiveSeed)
-        let glassFavoritesHex: String?
-        if style == .glass && dark {
-            let lightDerived = Palette.derive(style: ThemeStyle.glass.rawValue, mode: "light", seed: effectiveSeed)
-            glassFavoritesHex = lightDerived.tokens["accentPressed"] ?? derived.tokens["accentSoft"] ?? derived.tokens["accent"]
         } else {
-            glassFavoritesHex = nil
+            let derived = Palette.derive(style: style.rawValue, mode: modeKey, seed: effectiveSeed)
+            let glassFavoritesHex: String?
+            if style == .glass && dark {
+                let lightDerived = Palette.derive(style: ThemeStyle.glass.rawValue, mode: "light", seed: effectiveSeed)
+                glassFavoritesHex = lightDerived.tokens["accentPressed"] ?? derived.tokens["accentSoft"] ?? derived.tokens["accent"]
+            } else {
+                glassFavoritesHex = nil
+            }
+
+            resolved = buildColors(
+                style: style,
+                dark: dark,
+                tokens: derived.tokens,
+                clayMap: style == .clay ? derived.clay : nil,
+                adjusted: derived.adjusted,
+                seed: effectiveSeed,
+                glassFavoritesTintHex: glassFavoritesHex
+            )
         }
 
-        return buildColors(
-            style: style,
-            dark: dark,
-            tokens: derived.tokens,
-            clayMap: style == .clay ? derived.clay : nil,
-            adjusted: derived.adjusted,
-            seed: effectiveSeed,
-            glassFavoritesTintHex: glassFavoritesHex
-        )
+        resolveCache.store(resolved, for: cacheKey)
+        return resolved
     }
 
     private static func buildColors(
@@ -599,6 +612,35 @@ final class OpenfyColors: Equatable, Sendable {
             clay: clayTokens,
             rawHex: rawHex
         )
+    }
+}
+
+// MARK: - Bounded palette cache
+
+private final class OpenfyColorsCache: @unchecked Sendable {
+    struct Key: Hashable {
+        let style: ThemeStyle
+        let dark: Bool
+        let seed: String
+    }
+
+    private let lock = NSLock()
+    private var entries: [Key: OpenfyColors] = [:]
+    private let maxEntries = 32
+
+    func value(for key: Key) -> OpenfyColors? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries[key]
+    }
+
+    func store(_ value: OpenfyColors, for key: Key) {
+        lock.lock()
+        defer { lock.unlock() }
+        if entries.count >= maxEntries {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[key] = value
     }
 }
 

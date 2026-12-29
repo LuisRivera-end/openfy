@@ -12,11 +12,8 @@ struct FloatingPlayer: View {
     let isNarrow: Bool
     var isCovered: Bool = false
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
-    @State private var isVolumePopoverPresented = false
     @State private var frozenState = FloatingPlayerFrozenState()
 
     var body: some View {
@@ -25,7 +22,7 @@ struct FloatingPlayer: View {
             if let track = state.track {
                 activeCapsule(track: track, state: state)
             } else {
-                emptyCapsule
+                FloatingEmptyCapsule()
             }
         }
         .animation(
@@ -42,48 +39,10 @@ struct FloatingPlayer: View {
         return live
     }
 
-    // MARK: - Empty Collapsed State
-
-    private var emptyCapsule: some View {
-        let cornerRadius = capsuleCornerRadius(height: ShellMetrics.floatingEmptyHeight)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-
-        return HStack(spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: colors.style == .minimal ? 6 : 10, style: .continuous)
-                    .fill(colors.artworkFallback)
-                Image(systemName: "music.note")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(colors.secondaryForeground)
-            }
-            .frame(width: ShellMetrics.floatingCoverWide, height: ShellMetrics.floatingCoverWide)
-            .accessibilityHidden(true)
-
-            ZStack {
-                Circle()
-                    .fill(colors.raised)
-                Image(systemName: "play.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(colors.textMuted.opacity(0.5))
-                    .offset(x: 1)
-            }
-            .frame(width: ShellMetrics.floatingPlaySizeWide, height: ShellMetrics.floatingPlaySizeWide)
-            .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 10)
-        .frame(width: ShellMetrics.floatingEmptyWidth, height: ShellMetrics.floatingEmptyHeight)
-        .openfyShellChrome(shape, interactive: false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("No hay ninguna canción en reproducción"))
-        .accessibilityIdentifier(MacShellIdentifiers.floatingEmpty)
-    }
-
     // MARK: - Active Capsule
 
     private func activeCapsule(track: RemoteTrack, state: RemoteState) -> some View {
         let height = ShellMetrics.floatingHeight(isNarrow: isNarrow)
-        let cornerRadius = capsuleCornerRadius(height: height)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         return HStack(spacing: isNarrow ? 10 : 16) {
             transportCluster(state: state)
@@ -94,17 +53,11 @@ struct FloatingPlayer: View {
         .padding(.horizontal, isNarrow ? 12 : 16)
         .frame(maxWidth: ShellMetrics.floatingMaxWidth)
         .frame(height: height)
-        .openfyShellChrome(shape, interactive: true)
+        .background {
+            FloatingCapsuleChrome(height: height, interactive: true)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(MacShellIdentifiers.floatingPlayer)
-    }
-
-    private func capsuleCornerRadius(height: CGFloat) -> CGFloat {
-        switch colors.style {
-        case .clay: return ShellMetrics.clayFloatingRadius
-        case .minimal: return ShellMetrics.minimalFloatingRadius
-        case .classic, .glass: return height / 2
-        }
     }
 
     // MARK: - Left: Transport Cluster
@@ -185,7 +138,7 @@ struct FloatingPlayer: View {
         return Button {
             intent.perform(.toggle)
         } label: {
-            playPauseVisual(isPlaying: isPlaying, isLoading: isLoading, size: size)
+            FloatingPlayPauseVisual(isPlaying: isPlaying, isLoading: isLoading, size: size)
         }
         .buttonStyle(OpenfyPressButtonStyle())
         .help(AppearancePreferences.localized(labelKey, locale: locale))
@@ -194,65 +147,11 @@ struct FloatingPlayer: View {
         .accessibilityIdentifier(MacShellIdentifiers.floatingPlayPause)
     }
 
-    @ViewBuilder
-    private func playPauseVisual(isPlaying: Bool, isLoading: Bool, size: CGFloat) -> some View {
-        let glyphSize = max(13, size * 0.40)
-
-        switch colors.style {
-        case .clay:
-            playPauseGlyph(isPlaying: isPlaying, isLoading: isLoading, size: glyphSize, color: colors.onAccent)
-                .frame(width: size, height: size)
-                .openfySurface(.pebble)
-                .contentShape(Circle())
-
-        case .glass:
-            playPauseGlyph(isPlaying: isPlaying, isLoading: isLoading, size: glyphSize, color: colors.onAccent)
-                .frame(width: size, height: size)
-                .background(Circle().fill(colors.accent))
-                .contentShape(Circle())
-
-        case .minimal:
-            let hairline = 1.0 / max(displayScale, 1.0)
-            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-            playPauseGlyph(isPlaying: isPlaying, isLoading: isLoading, size: glyphSize, color: colors.text)
-                .frame(width: size, height: size)
-                .background(shape.fill(colors.surface))
-                .overlay(shape.strokeBorder(colors.glassBorder, lineWidth: hairline))
-                .contentShape(shape)
-
-        case .classic:
-            playPauseGlyph(isPlaying: isPlaying, isLoading: isLoading, size: glyphSize, color: colors.bg)
-                .frame(width: size, height: size)
-                .background(Circle().fill(colors.text))
-                .contentShape(Circle())
-        }
-    }
-
-    private static func isDarkInk(_ color: Color) -> Bool {
-        let ink = color.resolve(in: EnvironmentValues())
-        return 0.2126 * ink.linearRed + 0.7152 * ink.linearGreen + 0.0722 * ink.linearBlue < 0.4
-    }
-
-    @ViewBuilder
-    private func playPauseGlyph(isPlaying: Bool, isLoading: Bool, size: CGFloat, color: Color) -> some View {
-        if isLoading {
-            ProgressView()
-                .controlSize(.small)
-                // AppKit ignores the tint and draws the spinner for the appearance, white on white in the dark theme.
-                .environment(\.colorScheme, Self.isDarkInk(color) ? .light : .dark)
-        } else {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: size, weight: .bold))
-                .foregroundStyle(color)
-                .offset(x: isPlaying ? 0 : 1)
-        }
-    }
-
     // MARK: - Center: Track Info, Favorite & Isolated Progress Bar
 
     private func centerTrackAndProgress(track: RemoteTrack, state: RemoteState) -> some View {
         let coverSize = isNarrow ? ShellMetrics.floatingCoverCompact : ShellMetrics.floatingCoverWide
-        let coverRadius: CGFloat = colors.style == .minimal ? 4 : 8
+        let btnSize = isNarrow ? ShellMetrics.floatingButtonSizeCompact : ShellMetrics.floatingButtonSizeWide
 
         return VStack(spacing: 5) {
             HStack(spacing: 10) {
@@ -260,22 +159,15 @@ struct FloatingPlayer: View {
                     navigation.expanded = true
                 } label: {
                     HStack(spacing: 10) {
-                        ArtworkView(
-                            source: track.artwork,
-                            resolution: .sized(coverSize),
-                            cornerRadius: coverRadius
+                        FloatingTrackCover(source: track.artwork, size: coverSize)
+
+                        FloatingTrackMetadata(
+                            title: track.title,
+                            artist: track.artist,
+                            status: state.status,
+                            peerName: link.target?.name,
+                            locale: locale
                         )
-                        .frame(width: coverSize, height: coverSize)
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(track.title)
-                                .appFont(Theme.Typography(size: 13, relativeTo: .footnote, emphasis: .semibold))
-                                .foregroundStyle(colors.text)
-                                .lineLimit(1)
-
-                            trackSubtitle(track: track, status: state.status)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
@@ -284,7 +176,13 @@ struct FloatingPlayer: View {
                 .accessibilityLabel(trackAccessibilityLabel(track: track))
                 .accessibilityHint(Text("Abre el reproductor"))
 
-                favoriteButton(track: track, isFavorite: state.favorite)
+                FloatingFavoriteButton(
+                    trackTitle: track.title,
+                    isFavorite: state.favorite,
+                    size: btnSize,
+                    locale: locale,
+                    action: { intent.perform(.favorite(!state.favorite)) }
+                )
             }
 
             FloatingPlayerProgressBar(
@@ -296,69 +194,6 @@ struct FloatingPlayer: View {
                 onSeek: { seconds in intent.perform(.seek(seconds)) }
             )
         }
-    }
-
-    @ViewBuilder
-    private func trackSubtitle(track: RemoteTrack, status: RemoteStatus) -> some View {
-        if let peer = link.target {
-            let prefix = String(
-                format: AppearancePreferences.localized("Controlando %@", locale: locale),
-                peer.name
-            )
-            HStack(spacing: 4) {
-                Text(prefix)
-                    .appFont(Theme.Typography(size: 11.5, relativeTo: .caption, emphasis: .semibold))
-                    .foregroundStyle(colors.accentText)
-                    .lineLimit(1)
-                if !track.artist.isEmpty {
-                    Text(verbatim: "·")
-                        .foregroundStyle(colors.secondaryForeground)
-                        .accessibilityHidden(true)
-                    Text(track.artist)
-                        .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(1)
-                }
-            }
-        } else if status == .failed {
-            HStack(spacing: 4) {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("Error de reproducción")
-                    .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(colors.danger)
-        } else if !track.artist.isEmpty {
-            Text(track.artist)
-                .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
-                .foregroundStyle(colors.secondaryForeground)
-                .lineLimit(1)
-        }
-    }
-
-    private func favoriteButton(track: RemoteTrack, isFavorite: Bool) -> some View {
-        let labelFormat = isFavorite
-            ? AppearancePreferences.localized("Quitar de favoritas: %@", locale: locale)
-            : AppearancePreferences.localized("Añadir a favoritas: %@", locale: locale)
-        let label = String(format: labelFormat, track.title)
-        let btnSize = isNarrow ? ShellMetrics.floatingButtonSizeCompact : ShellMetrics.floatingButtonSizeWide
-
-        return Button {
-            intent.perform(.favorite(!isFavorite))
-        } label: {
-            Image(systemName: isFavorite ? "heart.fill" : "heart")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isFavorite ? (colors.isDark ? colors.accent : colors.accentText) : colors.secondaryForeground)
-                .frame(width: btnSize, height: btnSize)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isFavorite ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(MacShellIdentifiers.floatingFavorite)
     }
 
     // MARK: - Right: Tools Cluster
@@ -391,7 +226,17 @@ struct FloatingPlayer: View {
 
             // Hidden when controlling an iPhone (`state.volume == nil`).
             if let volume = state.volume {
-                volumeButton(volume: volume, muted: state.muted, size: btnSize)
+                FloatingVolumeButton(
+                    volume: volume,
+                    muted: state.muted,
+                    size: btnSize,
+                    locale: locale,
+                    onSetVolume: { value in
+                        if state.muted && value > 0 { intent.perform(.mute(false)) }
+                        intent.perform(.volume(value))
+                    },
+                    onToggleMute: { intent.perform(.mute(!state.muted)) }
+                )
             }
 
             DevicePickerButton()
@@ -424,46 +269,7 @@ struct FloatingPlayer: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func volumeButton(volume: Float, muted: Bool, size: CGFloat) -> some View {
-        let symbol = volumeSymbol(volume: volume, muted: muted)
-        let label = AppearancePreferences.localized("Volumen", locale: locale)
-
-        return Button {
-            isVolumePopoverPresented.toggle()
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(muted ? colors.textMuted : colors.secondaryForeground)
-                .frame(width: size, height: size)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityValue(muted ? Text("Silenciado") : Text("\(Int((volume * 100).rounded())) %"))
-        .accessibilityIdentifier(MacShellIdentifiers.floatingVolume)
-        .popover(isPresented: $isVolumePopoverPresented, arrowEdge: .top) {
-            FloatingVolumePopover(
-                volume: volume,
-                muted: muted,
-                onSetVolume: { value in
-                    if muted && value > 0 { intent.perform(.mute(false)) }
-                    intent.perform(.volume(value))
-                },
-                onToggleMute: { intent.perform(.mute(!muted)) }
-            )
-            .environment(\.openfyColors, colors)
-        }
-    }
-
     // MARK: - Formatting Helpers
-
-    private func volumeSymbol(volume: Float, muted: Bool) -> String {
-        if muted || volume <= 0.001 { return "speaker.slash.fill" }
-        if volume < 0.34 { return "speaker.wave.1.fill" }
-        if volume < 0.67 { return "speaker.wave.2.fill" }
-        return "speaker.wave.3.fill"
-    }
 
     private func shuffleAccessibilityLabel(for mode: ShuffleMode) -> String {
         let base = AppearancePreferences.localized("Aleatorio", locale: locale)
@@ -512,7 +318,6 @@ private struct FloatingPlayerProgressBar: View {
     let isCovered: Bool
     let onSeek: (Double) -> Void
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowVisibility) private var windowVisibility
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -520,20 +325,6 @@ private struct FloatingPlayerProgressBar: View {
     @State private var dragFraction: Double?
     @State private var isHovered = false
     @State private var frozenPosition = FloatingPlayerFrozenPosition()
-
-    private var trackFill: Color {
-        if colors.style == .clay, let clay = colors.clay {
-            return clay.well
-        }
-        return colors.overlay.opacity(colors.isDark ? 0.20 : 0.16)
-    }
-
-    private var activeFill: Color {
-        switch colors.style {
-        case .classic: return colors.text
-        case .glass, .clay, .minimal: return colors.accent
-        }
-    }
 
     private var barHeight: CGFloat {
         (isHovered || dragFraction != nil)
@@ -568,27 +359,19 @@ private struct FloatingPlayerProgressBar: View {
 
         return VStack(spacing: 2) {
             if dragFraction != nil && safeDuration > 0 {
-                HStack {
-                    Text(verbatim: Theme.TimeFormat.mmss(shownSeconds))
-                    Spacer(minLength: 8)
-                    Text(verbatim: "−\(Theme.TimeFormat.mmss(max(0, safeDuration - shownSeconds)))")
-                }
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(colors.secondaryForeground)
-                .accessibilityHidden(true)
+                FloatingProgressDragLabels(
+                    shownSeconds: shownSeconds,
+                    remainingSeconds: max(0, safeDuration - shownSeconds)
+                )
             }
 
             GeometryReader { proxy in
                 let width = max(proxy.size.width, 1)
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(trackFill)
-                    Capsule()
-                        .fill(activeFill)
-                        .frame(width: width * shownFraction)
-                }
-                .frame(height: barHeight)
-                .frame(maxHeight: .infinity, alignment: .center)
+                FloatingProgressBarTrack(
+                    width: width,
+                    shownFraction: shownFraction,
+                    barHeight: barHeight
+                )
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -630,7 +413,358 @@ private struct FloatingPlayerProgressBar: View {
     }
 }
 
+private struct FloatingProgressDragLabels: View {
+    let shownSeconds: Double
+    let remainingSeconds: Double
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        HStack {
+            Text(verbatim: Theme.TimeFormat.mmss(shownSeconds))
+            Spacer(minLength: 8)
+            Text(verbatim: "−\(Theme.TimeFormat.mmss(remainingSeconds))")
+        }
+        .font(.system(size: 10, weight: .medium, design: .monospaced))
+        .foregroundStyle(colors.secondaryForeground)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct FloatingProgressBarTrack: View {
+    let width: CGFloat
+    let shownFraction: Double
+    let barHeight: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    private var trackFill: Color {
+        if colors.style == .clay, let clay = colors.clay {
+            return clay.well
+        }
+        return colors.overlay.opacity(colors.isDark ? 0.20 : 0.16)
+    }
+
+    private var activeFill: Color {
+        switch colors.style {
+        case .classic: return colors.text
+        case .glass, .clay, .minimal: return colors.accent
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(trackFill)
+            Capsule()
+                .fill(activeFill)
+                .frame(width: width * shownFraction)
+        }
+        .frame(height: barHeight)
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+}
+
 // MARK: - Supporting Subviews
+
+/// Keeps shell chrome switching inside `.background` so `FloatingPlayer` retains its child identity across styles.
+private struct FloatingCapsuleChrome: View {
+    let height: CGFloat
+    let interactive: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    private var cornerRadius: CGFloat {
+        switch colors.style {
+        case .clay: return ShellMetrics.clayFloatingRadius
+        case .minimal: return ShellMetrics.minimalFloatingRadius
+        case .classic, .glass: return height / 2
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        Color.clear
+            .openfyShellChrome(shape, interactive: interactive)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct FloatingEmptyCapsule: View {
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: colors.style == .minimal ? 6 : 10, style: .continuous)
+                    .fill(colors.artworkFallback)
+                Image(systemName: "music.note")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(colors.secondaryForeground)
+            }
+            .frame(width: ShellMetrics.floatingCoverWide, height: ShellMetrics.floatingCoverWide)
+            .accessibilityHidden(true)
+
+            ZStack {
+                Circle()
+                    .fill(colors.raised)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(colors.textMuted.opacity(0.5))
+                    .offset(x: 1)
+            }
+            .frame(width: ShellMetrics.floatingPlaySizeWide, height: ShellMetrics.floatingPlaySizeWide)
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: ShellMetrics.floatingEmptyWidth, height: ShellMetrics.floatingEmptyHeight)
+        .background {
+            FloatingCapsuleChrome(height: ShellMetrics.floatingEmptyHeight, interactive: false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("No hay ninguna canción en reproducción"))
+        .accessibilityIdentifier(MacShellIdentifiers.floatingEmpty)
+    }
+}
+
+private struct FloatingPlayPauseVisual: View {
+    let isPlaying: Bool
+    let isLoading: Bool
+    let size: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.displayScale) private var displayScale
+
+    private var glyphColor: Color {
+        switch colors.style {
+        case .clay, .glass: return colors.onAccent
+        case .minimal: return colors.text
+        case .classic: return colors.bg
+        }
+    }
+
+    var body: some View {
+        let glyphSize = max(13, size * 0.40)
+        let hitShape = RoundedRectangle(
+            cornerRadius: colors.style == .minimal ? 10 : size / 2,
+            style: .continuous
+        )
+
+        playPauseGlyph(size: glyphSize, color: glyphColor)
+            .frame(width: size, height: size)
+            .background {
+                switch colors.style {
+                case .clay:
+                    Color.clear.openfySurface(.pebble)
+                case .glass:
+                    Circle().fill(colors.accent)
+                case .minimal:
+                    let hairline = 1.0 / max(displayScale, 1.0)
+                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    shape.fill(colors.surface)
+                        .overlay(shape.strokeBorder(colors.glassBorder, lineWidth: hairline))
+                case .classic:
+                    Circle().fill(colors.text)
+                }
+            }
+            .contentShape(hitShape)
+    }
+
+    private static func isDarkInk(_ color: Color) -> Bool {
+        let ink = color.resolve(in: EnvironmentValues())
+        return 0.2126 * ink.linearRed + 0.7152 * ink.linearGreen + 0.0722 * ink.linearBlue < 0.4
+    }
+
+    @ViewBuilder
+    private func playPauseGlyph(size: CGFloat, color: Color) -> some View {
+        if isLoading {
+            ProgressView()
+                .controlSize(.small)
+                // AppKit ignores the tint and draws the spinner for the appearance, white on white in the dark theme.
+                .environment(\.colorScheme, Self.isDarkInk(color) ? .light : .dark)
+        } else {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(color)
+                .offset(x: isPlaying ? 0 : 1)
+        }
+    }
+}
+
+private struct FloatingTrackCover: View {
+    let source: ArtworkSource
+    let size: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        let coverRadius: CGFloat = colors.style == .minimal ? 4 : 8
+        ArtworkView(
+            source: source,
+            resolution: .sized(size),
+            cornerRadius: coverRadius
+        )
+        .frame(width: size, height: size)
+    }
+}
+
+private struct FloatingTrackMetadata: View {
+    let title: String
+    let artist: String
+    let status: RemoteStatus
+    let peerName: String?
+    let locale: Locale
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .appFont(Theme.Typography(size: 13, relativeTo: .footnote, emphasis: .semibold))
+                .foregroundStyle(colors.text)
+                .lineLimit(1)
+
+            trackSubtitle
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var trackSubtitle: some View {
+        if let peerName {
+            let prefix = String(
+                format: AppearancePreferences.localized("Controlando %@", locale: locale),
+                peerName
+            )
+            HStack(spacing: 4) {
+                Text(prefix)
+                    .appFont(Theme.Typography(size: 11.5, relativeTo: .caption, emphasis: .semibold))
+                    .foregroundStyle(colors.accentText)
+                    .lineLimit(1)
+                if !artist.isEmpty {
+                    Text(verbatim: "·")
+                        .foregroundStyle(colors.secondaryForeground)
+                        .accessibilityHidden(true)
+                    Text(artist)
+                        .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(1)
+                }
+            }
+        } else if status == .failed {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text("Error de reproducción")
+                    .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(colors.danger)
+        } else if !artist.isEmpty {
+            Text(artist)
+                .appFont(Theme.Typography(size: 11.5, relativeTo: .caption))
+                .foregroundStyle(colors.secondaryForeground)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct FloatingFavoriteButton: View {
+    let trackTitle: String
+    let isFavorite: Bool
+    let size: CGFloat
+    let locale: Locale
+    let action: () -> Void
+
+    var body: some View {
+        let labelFormat = isFavorite
+            ? AppearancePreferences.localized("Quitar de favoritas: %@", locale: locale)
+            : AppearancePreferences.localized("Añadir a favoritas: %@", locale: locale)
+        let label = String(format: labelFormat, trackTitle)
+
+        Button(action: action) {
+            FloatingFavoriteIcon(isFavorite: isFavorite, size: size)
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isFavorite ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(MacShellIdentifiers.floatingFavorite)
+    }
+}
+
+private struct FloatingFavoriteIcon: View {
+    let isFavorite: Bool
+    let size: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Image(systemName: isFavorite ? "heart.fill" : "heart")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(isFavorite ? (colors.isDark ? colors.accent : colors.accentText) : colors.secondaryForeground)
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+    }
+}
+
+private struct FloatingVolumeButton: View {
+    let volume: Float
+    let muted: Bool
+    let size: CGFloat
+    let locale: Locale
+    let onSetVolume: (Float) -> Void
+    let onToggleMute: () -> Void
+
+    @State private var isPopoverPresented = false
+
+    private var symbol: String {
+        if muted || volume <= 0.001 { return "speaker.slash.fill" }
+        if volume < 0.34 { return "speaker.wave.1.fill" }
+        if volume < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+
+    var body: some View {
+        let label = AppearancePreferences.localized("Volumen", locale: locale)
+
+        Button {
+            isPopoverPresented.toggle()
+        } label: {
+            FloatingVolumeIcon(symbol: symbol, muted: muted, size: size)
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityValue(muted ? Text("Silenciado") : Text("\(Int((volume * 100).rounded())) %"))
+        .accessibilityIdentifier(MacShellIdentifiers.floatingVolume)
+        .popover(isPresented: $isPopoverPresented, arrowEdge: .top) {
+            FloatingVolumePopover(
+                volume: volume,
+                muted: muted,
+                onSetVolume: onSetVolume,
+                onToggleMute: onToggleMute
+            )
+        }
+    }
+}
+
+private struct FloatingVolumeIcon: View {
+    let symbol: String
+    let muted: Bool
+    let size: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundStyle(muted ? colors.textMuted : colors.secondaryForeground)
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+    }
+}
 
 private struct CapsuleIconButton: View {
     let systemImage: String
@@ -642,31 +776,19 @@ private struct CapsuleIconButton: View {
     let identifier: String
     let action: () -> Void
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
-    private var foreground: Color {
-        if isPanelOpen || isActive {
-            return colors.isDark ? colors.accent : colors.accentText
-        }
-        return isHovered ? colors.text : colors.secondaryForeground
-    }
-
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: iconSize, weight: .medium))
-                .foregroundStyle(foreground)
-                .frame(width: size, height: size)
-                .background {
-                    if isPanelOpen {
-                        Circle().fill(colors.accent.opacity(0.20))
-                    } else if isHovered {
-                        Circle().fill(colors.overlay.opacity(0.10))
-                    }
-                }
-                .contentShape(Circle())
+            CapsuleIconLabel(
+                systemImage: systemImage,
+                size: size,
+                iconSize: iconSize,
+                isActive: isActive,
+                isPanelOpen: isPanelOpen,
+                isHovered: isHovered
+            )
         }
         .buttonStyle(.plain)
         .help(label)
@@ -682,6 +804,39 @@ private struct CapsuleIconButton: View {
                 }
             }
         }
+    }
+}
+
+private struct CapsuleIconLabel: View {
+    let systemImage: String
+    let size: CGFloat
+    let iconSize: CGFloat
+    let isActive: Bool
+    let isPanelOpen: Bool
+    let isHovered: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    private var foreground: Color {
+        if isPanelOpen || isActive {
+            return colors.isDark ? colors.accent : colors.accentText
+        }
+        return isHovered ? colors.text : colors.secondaryForeground
+    }
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: iconSize, weight: .medium))
+            .foregroundStyle(foreground)
+            .frame(width: size, height: size)
+            .background {
+                if isPanelOpen {
+                    Circle().fill(colors.accent.opacity(0.20))
+                } else if isHovered {
+                    Circle().fill(colors.overlay.opacity(0.10))
+                }
+            }
+            .contentShape(Circle())
     }
 }
 
@@ -752,7 +907,6 @@ private struct FloatingMoreMenuButton: View {
     let shuffleLabel: String
     let repeatLabel: String
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -793,11 +947,7 @@ private struct FloatingMoreMenuButton: View {
                 windows?.openBigPicture()
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(colors.secondaryForeground)
-                .frame(width: size, height: size)
-                .contentShape(Circle())
+            FloatingMoreMenuLabel(size: size)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -806,5 +956,19 @@ private struct FloatingMoreMenuButton: View {
         .help(AppearancePreferences.localized("Más opciones", locale: locale))
         .accessibilityLabel(Text("Más opciones"))
         .accessibilityIdentifier(MacShellIdentifiers.floatingMore)
+    }
+}
+
+private struct FloatingMoreMenuLabel: View {
+    let size: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(colors.secondaryForeground)
+            .frame(width: size, height: size)
+            .contentShape(Circle())
     }
 }

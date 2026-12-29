@@ -1105,7 +1105,6 @@ struct SongTable: View {
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
-    @Environment(\.openfyColors) private var colors
     @Environment(\.openfyFontChoice) private var fontChoice
     @Environment(\.openfyOpenSongDetail) private var openDetail
     @Environment(\.locale) private var locale
@@ -1158,8 +1157,7 @@ struct SongTable: View {
         let rowHeight: CGFloat = mode == .album ? 46 : 52
         let hairline = 1.0 / max(displayScale, 1.0)
         let localized = SongRowLocalizedStrings.cached(for: locale)
-        let rowStyle = SongRowStyle(
-            colors: colors,
+        let rowMetrics = SongRowMetrics(
             fontChoice: fontChoice,
             headerSize: headerSize,
             captionSize: captionSize,
@@ -1193,7 +1191,7 @@ struct SongTable: View {
             }
         ))
 
-        tableContainer(columnLayout: columnLayout, rowStyle: rowStyle, localized: localized)
+        tableContainer(columnLayout: columnLayout, rowMetrics: rowMetrics, localized: localized)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 SongTableLayout.representativeWidth(for: proxy.size.width)
             } action: { nextBucket in
@@ -1207,7 +1205,6 @@ struct SongTable: View {
             }
             .sheet(item: $addToPlaylistSheet) { batch in
                 MacBatchAddToPlaylistSheet(items: batch.items, onError: onError)
-                    .environment(\.openfyColors, colors)
             }
             .alert(localDeleteTitle, isPresented: $isLocalDeleteAlertPresented) {
                 Button("Cancelar", role: .cancel) { pendingLocalDeleteItems = nil }
@@ -1222,18 +1219,16 @@ struct SongTable: View {
 
     private func tableContainer(
         columnLayout: SongTableColumnLayout,
-        rowStyle: SongRowStyle,
+        rowMetrics: SongRowMetrics,
         localized: SongRowLocalizedStrings
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
-
-        return LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
             Section {
-                SongRowWindow(rows: rows, rowHeight: rowStyle.rowHeight) { row in
+                SongRowWindow(rows: rows, rowHeight: rowMetrics.rowHeight) { row in
                     songRowView(
                         row: row,
                         columnLayout: columnLayout,
-                        rowStyle: rowStyle,
+                        rowMetrics: rowMetrics,
                         localized: localized
                     )
                 }
@@ -1242,24 +1237,13 @@ struct SongTable: View {
                     columns: columnLayout.columns,
                     sort: sort,
                     isSortable: onSortChange != nil,
-                    style: rowStyle,
+                    metrics: rowMetrics,
                     localized: localized,
                     onHeaderClick: { column in onSortChange?(column) }
                 )
             }
         }
-        .background {
-            if colors.style == .minimal {
-                shape.fill(colors.surface)
-                    .overlay(shape.strokeBorder(colors.line, lineWidth: rowStyle.hairline))
-            } else if colors.style == .clay {
-                ClayTableSurface(shape: shape)
-            } else {
-                shape.fill(colors.surface.opacity(colors.isDark ? 0.52 : 0.72))
-                    .overlay(shape.strokeBorder(colors.line, lineWidth: rowStyle.hairline))
-            }
-        }
-        .clipShape(shape)
+        .modifier(SongTableChromeModifier(hairline: rowMetrics.hairline))
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.return) { handleReturnKey() }
@@ -1279,7 +1263,7 @@ struct SongTable: View {
     private func songRowView(
         row: SongTableRowItem,
         columnLayout: SongTableColumnLayout,
-        rowStyle: SongRowStyle,
+        rowMetrics: SongRowMetrics,
         localized: SongRowLocalizedStrings
     ) -> some View {
         let isDownloaded = row.isLocal || row.isDownloaded || library.downloadRow(row.songId)?.downloadState == .ready
@@ -1287,7 +1271,7 @@ struct SongTable: View {
             row: row,
             columnLayout: columnLayout,
             mode: mode,
-            style: rowStyle,
+            metrics: rowMetrics,
             isFavorite: library.favoriteIds.contains(row.songId),
             isDownloaded: isDownloaded,
             localized: localized,
@@ -1301,9 +1285,7 @@ struct SongTable: View {
             cell
                 .overlay(alignment: .top) {
                     if dropTargetedRowId == row.id {
-                        rowStyle.colors.accent
-                            .frame(height: 2)
-                            .accessibilityHidden(true)
+                        SongRowDropIndicator()
                     }
                 }
                 .dropDestination(for: MacDraggedSongs.self) { payloads, _ in
@@ -1880,15 +1862,54 @@ private struct SongRowContextMenu: View {
     }
 }
 
-// MARK: - Table Header Bar
+// MARK: - Table Chrome & Header Bar
+
+/// Applies table backdrop, border, clip shape, inherited 3-level row foreground styles, and compact
+/// row chrome once per table so theme switches never invalidate `SongTable.body` or `SongTableRowCell.body`.
+private struct SongTableChromeModifier: ViewModifier {
+    let hairline: CGFloat
+
+    @Environment(\.openfyColors) private var colors
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
+        content
+            .foregroundStyle(colors.text, colors.secondaryForeground, colors.accent)
+            .environment(\.songRowChrome, SongRowChrome(colors: colors, hairline: hairline))
+            .background {
+                if colors.style == .minimal {
+                    shape.fill(colors.surface)
+                        .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
+                } else if colors.style == .clay {
+                    ClayTableSurface(shape: shape, colors: colors)
+                } else {
+                    shape.fill(colors.surface.opacity(colors.isDark ? 0.52 : 0.72))
+                        .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
+                }
+            }
+            .clipShape(shape)
+    }
+}
+
+private struct SongRowDropIndicator: View {
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        colors.accent
+            .frame(height: 2)
+            .accessibilityHidden(true)
+    }
+}
 
 private struct SongTableHeaderBar: View {
     let columns: [SongTableColumn]
     let sort: SongTableSort
     let isSortable: Bool
-    let style: SongRowStyle
+    let metrics: SongRowMetrics
     let localized: SongRowLocalizedStrings
     let onHeaderClick: (SongTableColumn) -> Void
+
+    @Environment(\.openfyColors) private var colors
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1897,10 +1918,10 @@ private struct SongTableHeaderBar: View {
                     headerCell(column)
                 }
             }
-            .background(style.colors.surface)
+            .background(colors.surface)
 
-            style.colors.line
-                .frame(height: style.hairline)
+            colors.line
+                .frame(height: metrics.hairline)
                 .accessibilityHidden(true)
         }
     }
@@ -1920,8 +1941,8 @@ private struct SongTableHeaderBar: View {
                         sortGlyph
                     }
                     Text(verbatim: title)
-                        .font(style.headerFont)
-                        .foregroundStyle(isSorted ? style.colors.text : style.colors.secondaryForeground)
+                        .font(metrics.headerFont)
+                        .foregroundStyle(isSorted ? colors.text : colors.secondaryForeground)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     if !column.isRightAligned, isSorted {
@@ -1935,8 +1956,8 @@ private struct SongTableHeaderBar: View {
             .accessibilityAddTraits(isSorted ? [.isButton, .isSelected] : .isButton)
         } else {
             Text(verbatim: title)
-                .font(style.headerFont)
-                .foregroundStyle(style.colors.secondaryForeground)
+                .font(metrics.headerFont)
+                .foregroundStyle(colors.secondaryForeground)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: alignment)
         }
@@ -1944,8 +1965,9 @@ private struct SongTableHeaderBar: View {
 
     private var sortGlyph: some View {
         Image(systemName: sort.descending ? "chevron.down" : "chevron.up")
+            .symbolRenderingMode(.monochrome)
             .font(.system(size: 8.5, weight: .bold))
-            .foregroundStyle(style.colors.accentText)
+            .foregroundStyle(colors.accentText)
             .accessibilityHidden(true)
     }
 }
@@ -2072,9 +2094,8 @@ private enum SongRowFontCache {
     }
 }
 
-/// Fonts, colors, and metrics resolved once per table so individual rows read zero environment keys.
-private struct SongRowStyle: Equatable, Sendable {
-    let colors: OpenfyColors
+/// Theme-independent fonts and metrics resolved once per table so individual rows read zero theme keys.
+private struct SongRowMetrics: Equatable, Sendable {
     let fontChoice: AppearancePreferences.FontChoice
     let headerSize: CGFloat
     let captionSize: CGFloat
@@ -2095,19 +2116,8 @@ private struct SongRowStyle: Equatable, Sendable {
     let inlineArtistFont: Font
     let metaFont: Font
 
-    let dividerColor: Color
-    let selectedBackground: Color
-    let hoveredBackground: Color
-    let clayCurrentBackground: Color
-    let inactiveHeartColor: Color
-    let thumbRadius: CGFloat
-    let thumbBorderWidth: CGFloat
-    let thumbScrim: Color
-    let isClay: Bool
-
     @MainActor
     init(
-        colors: OpenfyColors,
         fontChoice: AppearancePreferences.FontChoice,
         headerSize: CGFloat,
         captionSize: CGFloat,
@@ -2129,7 +2139,6 @@ private struct SongRowStyle: Equatable, Sendable {
                 meta: metaSize
             )
         )
-        self.colors = colors
         self.fontChoice = fontChoice
         self.headerSize = headerSize
         self.captionSize = captionSize
@@ -2148,20 +2157,10 @@ private struct SongRowStyle: Equatable, Sendable {
         self.titleSemiboldFont = fonts.titleSemibold
         self.inlineArtistFont = fonts.inlineArtist
         self.metaFont = fonts.meta
-        self.dividerColor = colors.line.opacity(0.65)
-        self.selectedBackground = colors.accent.opacity(colors.isDark ? 0.22 : 0.16)
-        self.hoveredBackground = colors.overlay.opacity(colors.isDark ? 0.06 : 0.05)
-        self.clayCurrentBackground = colors.accent.opacity(0.10)
-        self.inactiveHeartColor = colors.secondaryForeground.opacity(0.65)
-        self.thumbRadius = colors.style == .minimal ? 4 : 7
-        self.thumbBorderWidth = colors.style == .minimal ? hairline : 0.5
-        self.thumbScrim = colors.scrim.opacity(0.55)
-        self.isClay = colors.style == .clay
     }
 
-    static func == (lhs: SongRowStyle, rhs: SongRowStyle) -> Bool {
-        lhs.colors == rhs.colors
-            && lhs.fontChoice == rhs.fontChoice
+    static func == (lhs: SongRowMetrics, rhs: SongRowMetrics) -> Bool {
+        lhs.fontChoice == rhs.fontChoice
             && lhs.headerSize == rhs.headerSize
             && lhs.captionSize == rhs.captionSize
             && lhs.titleSize == rhs.titleSize
@@ -2174,7 +2173,47 @@ private struct SongRowStyle: Equatable, Sendable {
     }
 }
 
-/// Fast 34x34 row artwork view sharing `ArtworkImageCache` without environment lookups,
+/// Compact row border/divider chrome injected once per table for divider and thumbnail-border leaf views.
+private struct SongRowChrome: Equatable, Sendable {
+    let dividerColor: Color
+    let thumbLineColor: Color
+    let thumbRadius: CGFloat
+    let thumbBorderWidth: CGFloat
+
+    static let fallback = SongRowChrome(
+        dividerColor: .clear,
+        thumbLineColor: .clear,
+        thumbRadius: 7,
+        thumbBorderWidth: 0.5
+    )
+
+    init(dividerColor: Color, thumbLineColor: Color, thumbRadius: CGFloat, thumbBorderWidth: CGFloat) {
+        self.dividerColor = dividerColor
+        self.thumbLineColor = thumbLineColor
+        self.thumbRadius = thumbRadius
+        self.thumbBorderWidth = thumbBorderWidth
+    }
+
+    init(colors: OpenfyColors, hairline: CGFloat) {
+        self.dividerColor = colors.line.opacity(0.65)
+        self.thumbLineColor = colors.line
+        self.thumbRadius = colors.style == .minimal ? 4 : 7
+        self.thumbBorderWidth = colors.style == .minimal ? hairline : 0.5
+    }
+}
+
+private struct SongRowChromeKey: EnvironmentKey {
+    static let defaultValue = SongRowChrome.fallback
+}
+
+private extension EnvironmentValues {
+    var songRowChrome: SongRowChrome {
+        get { self[SongRowChromeKey.self] }
+        set { self[SongRowChromeKey.self] = newValue }
+    }
+}
+
+/// Fast 34x34 row artwork view sharing `ArtworkImageCache` without theme invalidation,
 /// `URL(fileURLWithPath:)` `lstat()` syscalls, or cache-hit `@State` churn.
 private struct SongRowThumbnail: View, Equatable {
     private static let side: CGFloat = 34
@@ -2188,11 +2227,6 @@ private struct SongRowThumbnail: View, Equatable {
     }
 
     let source: String?
-    let fallbackColor: Color
-    let secondaryForeground: Color
-    let lineColor: Color
-    let cornerRadius: CGFloat
-    let borderWidth: CGFloat
     let displayScale: CGFloat
     let reduceMotion: Bool
 
@@ -2203,13 +2237,8 @@ private struct SongRowThumbnail: View, Equatable {
 
     nonisolated static func == (lhs: SongRowThumbnail, rhs: SongRowThumbnail) -> Bool {
         lhs.source == rhs.source
-            && lhs.cornerRadius == rhs.cornerRadius
-            && lhs.borderWidth == rhs.borderWidth
             && lhs.displayScale == rhs.displayScale
             && lhs.reduceMotion == rhs.reduceMotion
-            && lhs.fallbackColor == rhs.fallbackColor
-            && lhs.secondaryForeground == rhs.secondaryForeground
-            && lhs.lineColor == rhs.lineColor
     }
 
     private static func pixelLimit(displayScale: CGFloat) -> Int? {
@@ -2246,7 +2275,6 @@ private struct SongRowThumbnail: View, Equatable {
         let resolved = Self.resolve(source: source, displayScale: displayScale)
         let cached = resolved.key.flatMap { ArtworkImageCache.shared.image(forKey: $0) }
         let pendingKey: String? = cached == nil ? resolved.key : nil
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         Group {
             if let image = cached ?? (resolved.key != nil && loadedKey == resolved.key ? loadedImage : nil) {
@@ -2255,18 +2283,13 @@ private struct SongRowThumbnail: View, Equatable {
                     .scaledToFill()
                     .opacity(resolved.key != nil && loadedKey == resolved.key ? imageOpacity : 1)
             } else if resolved.key == nil || failedKey == resolved.key {
-                fallbackColor.overlay {
-                    Image(systemName: "music.note")
-                        .font(.body)
-                        .foregroundStyle(secondaryForeground)
-                }
+                SongRowThumbnailFallback()
             } else {
-                fallbackColor
+                SongRowThumbnailPlaceholder()
             }
         }
         .frame(width: Self.side, height: Self.side)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(lineColor, lineWidth: borderWidth))
+        .modifier(SongRowThumbnailChrome())
         .accessibilityHidden(true)
         .task(id: pendingKey) {
             guard let key = pendingKey else { return }
@@ -2362,11 +2385,151 @@ private struct SongRowThumbnail: View, Equatable {
     }
 }
 
+private struct SongRowThumbnailChrome: ViewModifier {
+    @Environment(\.songRowChrome) private var chrome
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: chrome.thumbRadius, style: .continuous)
+        content
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(chrome.thumbLineColor, lineWidth: chrome.thumbBorderWidth))
+    }
+}
+
+private struct SongRowThumbnailFallback: View {
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        colors.artworkFallback.overlay {
+            Image(systemName: "music.note")
+                .symbolRenderingMode(.monochrome)
+                .font(.body)
+                .foregroundStyle(colors.secondaryForeground)
+        }
+    }
+}
+
+private struct SongRowThumbnailPlaceholder: View {
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        colors.artworkFallback
+    }
+}
+
+private struct SongRowDivider: View {
+    let hairline: CGFloat
+
+    @Environment(\.songRowChrome) private var chrome
+
+    var body: some View {
+        chrome.dividerColor
+            .frame(height: hairline)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SongRowHighlightBackground: View {
+    let isCurrent: Bool
+    let isSelected: Bool
+    let isHovered: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    private var fillColor: Color {
+        if isSelected {
+            return colors.accent.opacity(colors.isDark ? 0.22 : 0.16)
+        }
+        if isHovered {
+            return colors.overlay.opacity(colors.isDark ? 0.06 : 0.05)
+        }
+        if isCurrent && colors.style == .clay {
+            return colors.accent.opacity(0.10)
+        }
+        return .clear
+    }
+
+    var body: some View {
+        fillColor.accessibilityHidden(true)
+    }
+}
+
+private struct SongRowCurrentNumberIcon: View {
+    let isPlaying: Bool
+    let label: String
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Image(systemName: isPlaying ? "waveform" : "play.fill")
+            .symbolRenderingMode(.monochrome)
+            .font(SongRowStaticFonts.iconSmallBold)
+            .foregroundStyle(colors.accentText)
+            .accessibilityLabel(Text(verbatim: label))
+    }
+}
+
+private struct SongRowCurrentTitleText: View {
+    let title: String
+    let font: Font
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(font)
+            .foregroundStyle(colors.accentText)
+            .lineLimit(1)
+    }
+}
+
+private struct SongRowFormatBadge: View {
+    let badge: String
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Text(verbatim: badge)
+            .font(SongRowStaticFonts.badge)
+            .foregroundStyle(colors.secondaryForeground)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(colors.raised)
+            )
+    }
+}
+
+private struct SongRowThumbnailHoverOverlay: View {
+    let isPlaying: Bool
+    let onToggle: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        let thumbRadius: CGFloat = colors.style == .minimal ? 4 : 7
+        Button(action: onToggle) {
+            RoundedRectangle(cornerRadius: thumbRadius, style: .continuous)
+                .fill(colors.scrim.opacity(0.55))
+                .overlay {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .symbolRenderingMode(.monochrome)
+                        .font(SongRowStaticFonts.iconMediumBold)
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 34, height: 34)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SongTableRowCell: View, Equatable {
     let row: SongTableRowItem
     let columnLayout: SongTableColumnLayout
     let mode: SongTableMode
-    let style: SongRowStyle
+    let metrics: SongRowMetrics
     let isFavorite: Bool
     let isDownloaded: Bool
     let localized: SongRowLocalizedStrings
@@ -2383,7 +2546,7 @@ private struct SongTableRowCell: View, Equatable {
             && lhs.isDownloaded == rhs.isDownloaded
             && lhs.mode == rhs.mode
             && lhs.columnLayout == rhs.columnLayout
-            && lhs.style == rhs.style
+            && lhs.metrics == rhs.metrics
             && lhs.localized == rhs.localized
             && lhs.actions === rhs.actions
             && lhs.playback === rhs.playback
@@ -2395,11 +2558,10 @@ private struct SongTableRowCell: View, Equatable {
         let isSelected = selectionTracker[row.id]
         let isCurrent = playback.hasCurrent && playback.isCurrent(songId: row.songId)
         let isPlaying = isCurrent && playback.isPlaying
-        let secondary = style.colors.secondaryForeground
 
         SongRowColumns(
             columns: columnLayout.columns,
-            height: style.rowHeight,
+            height: metrics.rowHeight,
             horizontalPadding: SongTableLayout.rowPadding
         ) {
             numberCell(isCurrent: isCurrent, isPlaying: isPlaying, isHovered: isHovered)
@@ -2420,8 +2582,8 @@ private struct SongTableRowCell: View, Equatable {
 
             if columnLayout.hasDuration {
                 Text(verbatim: row.formattedDuration)
-                    .font(style.captionDigitsFont)
-                    .foregroundStyle(secondary)
+                    .font(metrics.captionDigitsFont)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
@@ -2431,33 +2593,34 @@ private struct SongTableRowCell: View, Equatable {
 
             if columnLayout.hasPlays {
                 Text(verbatim: row.formattedPlays)
-                    .font(style.captionMediumDigitsFont)
-                    .foregroundStyle(style.colors.text)
+                    .font(metrics.captionMediumDigitsFont)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
             }
 
             if columnLayout.hasMinutes {
                 Text(verbatim: row.formattedMinutes)
-                    .font(style.captionDigitsFont)
-                    .foregroundStyle(secondary)
+                    .font(metrics.captionDigitsFont)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
             moreCell(isHovered: isHovered, isSelected: isSelected)
         }
+        .background(alignment: .bottom) {
+            SongRowDivider(hairline: metrics.hairline)
+        }
         .background {
-            rowBackgroundColor(isCurrent: isCurrent, isSelected: isSelected, isHovered: isHovered)
-                .overlay(alignment: .bottom) {
-                    style.dividerColor.frame(height: style.hairline)
-                }
-                .accessibilityHidden(true)
+            if isSelected || isHovered || isCurrent {
+                SongRowHighlightBackground(isCurrent: isCurrent, isSelected: isSelected, isHovered: isHovered)
+            }
         }
         .contentShape(Rectangle())
         .gesture(TapGesture(count: 2).onEnded { actions.playRow(row) })
         .simultaneousGesture(TapGesture(count: 1).onEnded { actions.handleRowClick(row) })
         .onHover { hovering in
             let next = hovering ? row.id : nil
-            if style.reduceMotion {
+            if metrics.reduceMotion {
                 hoveredId = next
             } else {
                 withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) { hoveredId = next }
@@ -2478,19 +2641,6 @@ private struct SongTableRowCell: View, Equatable {
         }
     }
 
-    private func rowBackgroundColor(isCurrent: Bool, isSelected: Bool, isHovered: Bool) -> Color {
-        if isSelected {
-            return style.selectedBackground
-        }
-        if isHovered {
-            return style.hoveredBackground
-        }
-        if isCurrent && style.isClay {
-            return style.clayCurrentBackground
-        }
-        return .clear
-    }
-
     private var genreCell: some View {
         let text: String
         if let genre = row.genre, !genre.isEmpty, genre != SongFilterOptions.noGenre {
@@ -2499,8 +2649,8 @@ private struct SongTableRowCell: View, Equatable {
             text = localized.noGenre
         }
         return Text(verbatim: text)
-            .font(style.captionFont)
-            .foregroundStyle(style.colors.secondaryForeground)
+            .font(metrics.captionFont)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
     }
 
@@ -2511,22 +2661,23 @@ private struct SongTableRowCell: View, Equatable {
                 actions.togglePlayRow(row)
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .symbolRenderingMode(.monochrome)
                     .font(SongRowStaticFonts.iconSmallBold)
-                    .foregroundStyle(style.colors.text)
+                    .foregroundStyle(.primary)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: isPlaying ? localized.pause : localized.play))
         } else if isCurrent {
-            Image(systemName: isPlaying ? "waveform" : "play.fill")
-                .font(SongRowStaticFonts.iconSmallBold)
-                .foregroundStyle(style.colors.accentText)
-                .accessibilityLabel(Text(verbatim: isPlaying ? localized.playing : localized.currentTrack))
+            SongRowCurrentNumberIcon(
+                isPlaying: isPlaying,
+                label: isPlaying ? localized.playing : localized.currentTrack
+            )
         } else {
             Text(verbatim: row.trackNumberText)
-                .font(style.captionDigitsFont)
-                .foregroundStyle(style.colors.secondaryForeground)
+                .font(metrics.captionDigitsFont)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
     }
@@ -2539,31 +2690,15 @@ private struct SongTableRowCell: View, Equatable {
             HStack(spacing: 10) {
                 SongRowThumbnail(
                     source: row.artwork,
-                    fallbackColor: style.colors.artworkFallback,
-                    secondaryForeground: style.colors.secondaryForeground,
-                    lineColor: style.colors.line,
-                    cornerRadius: style.thumbRadius,
-                    borderWidth: style.thumbBorderWidth,
-                    displayScale: style.displayScale,
-                    reduceMotion: style.reduceMotion
+                    displayScale: metrics.displayScale,
+                    reduceMotion: metrics.reduceMotion
                 )
                 .equatable()
                 .overlay {
                     if isHovered {
-                        Button {
+                        SongRowThumbnailHoverOverlay(isPlaying: isPlaying) {
                             actions.togglePlayRow(row)
-                        } label: {
-                            RoundedRectangle(cornerRadius: style.thumbRadius, style: .continuous)
-                                .fill(style.thumbScrim)
-                                .overlay {
-                                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                        .font(SongRowStaticFonts.iconMediumBold)
-                                        .foregroundStyle(.white)
-                                }
-                                .frame(width: 34, height: 34)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHidden(true)
                     }
                 }
 
@@ -2579,8 +2714,8 @@ private struct SongTableRowCell: View, Equatable {
             VStack(alignment: .leading, spacing: 1) {
                 titleLine(isCurrent: isCurrent)
                 Text(verbatim: row.artistLine)
-                    .font(style.inlineArtistFont)
-                    .foregroundStyle(style.colors.secondaryForeground)
+                    .font(metrics.inlineArtistFont)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         } else {
@@ -2593,34 +2728,33 @@ private struct SongTableRowCell: View, Equatable {
         let showDownloadBadge = isDownloaded && !row.isLocal
         if showDownloadBadge || row.formatBadge != nil {
             HStack(spacing: 6) {
-                Text(verbatim: row.title)
-                    .font(isCurrent ? style.titleSemiboldFont : style.titleMediumFont)
-                    .foregroundStyle(isCurrent ? style.colors.accentText : style.colors.text)
-                    .lineLimit(1)
+                titleText(isCurrent: isCurrent)
 
                 if showDownloadBadge {
                     Image(systemName: "arrow.down.circle.fill")
+                        .symbolRenderingMode(.monochrome)
                         .font(SongRowStaticFonts.iconSmallSemibold)
-                        .foregroundStyle(style.colors.accent)
+                        .foregroundStyle(.tertiary)
                         .accessibilityLabel(Text(verbatim: localized.downloaded))
                 }
 
                 if let badge = row.formatBadge {
-                    Text(verbatim: badge)
-                        .font(SongRowStaticFonts.badge)
-                        .foregroundStyle(style.colors.secondaryForeground)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(style.colors.raised)
-                        )
+                    SongRowFormatBadge(badge: badge)
                 }
             }
         } else {
+            titleText(isCurrent: isCurrent)
+        }
+    }
+
+    @ViewBuilder
+    private func titleText(isCurrent: Bool) -> some View {
+        if isCurrent {
+            SongRowCurrentTitleText(title: row.title, font: metrics.titleSemiboldFont)
+        } else {
             Text(verbatim: row.title)
-                .font(isCurrent ? style.titleSemiboldFont : style.titleMediumFont)
-                .foregroundStyle(isCurrent ? style.colors.accentText : style.colors.text)
+                .font(metrics.titleMediumFont)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
         }
     }
@@ -2634,8 +2768,8 @@ private struct SongTableRowCell: View, Equatable {
                 actions.openArtist(row)
             } label: {
                 Text(verbatim: row.artistLine)
-                    .font(style.metaFont)
-                    .foregroundStyle(style.colors.secondaryForeground)
+                    .font(metrics.metaFont)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2643,8 +2777,8 @@ private struct SongTableRowCell: View, Equatable {
             .buttonStyle(.plain)
         } else {
             Text(verbatim: row.artistLine)
-                .font(style.metaFont)
-                .foregroundStyle(style.colors.secondaryForeground)
+                .font(metrics.metaFont)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
     }
@@ -2657,8 +2791,8 @@ private struct SongTableRowCell: View, Equatable {
                 actions.openAlbum(row)
             } label: {
                 Text(verbatim: text)
-                    .font(style.metaFont)
-                    .foregroundStyle(style.colors.secondaryForeground)
+                    .font(metrics.metaFont)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2666,8 +2800,8 @@ private struct SongTableRowCell: View, Equatable {
             .buttonStyle(.plain)
         } else {
             Text(verbatim: text)
-                .font(style.metaFont)
-                .foregroundStyle(style.colors.secondaryForeground)
+                .font(metrics.metaFont)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
     }
@@ -2679,8 +2813,9 @@ private struct SongTableRowCell: View, Equatable {
                 actions.toggleFavorite([row])
             } label: {
                 Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .symbolRenderingMode(.monochrome)
                     .font(SongRowStaticFonts.iconMediumSemibold)
-                    .foregroundStyle(isFavorite ? style.colors.accent : style.colors.secondaryForeground)
+                    .foregroundStyle(isFavorite ? HierarchicalShapeStyle.tertiary : .secondary)
                     .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                     .contentShape(Circle())
             }
@@ -2688,8 +2823,10 @@ private struct SongTableRowCell: View, Equatable {
             .accessibilityLabel(Text(verbatim: isFavorite ? localized.removeFavorite : localized.addFavorite))
         } else {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
+                .symbolRenderingMode(.monochrome)
                 .font(SongRowStaticFonts.iconMediumSemibold)
-                .foregroundStyle(isFavorite ? style.colors.accent : style.inactiveHeartColor)
+                .foregroundStyle(isFavorite ? HierarchicalShapeStyle.tertiary : .secondary)
+                .opacity(isFavorite ? 1 : 0.65)
         }
     }
 
@@ -2702,8 +2839,9 @@ private struct SongTableRowCell: View, Equatable {
                         actions.quickEnqueue(row)
                     } label: {
                         Image(systemName: "text.append")
+                            .symbolRenderingMode(.monochrome)
                             .font(SongRowStaticFonts.iconSmallSemibold)
-                            .foregroundStyle(style.colors.secondaryForeground)
+                            .foregroundStyle(.secondary)
                             .frame(width: 24, height: 24)
                             .contentShape(Circle())
                     }
@@ -2717,8 +2855,9 @@ private struct SongTableRowCell: View, Equatable {
                     SongRowContextMenu(actions: actions, row: row, multiSelectAware: false)
                 } label: {
                     Image(systemName: "ellipsis")
+                        .symbolRenderingMode(.monochrome)
                         .font(SongRowStaticFonts.iconMediumSemibold)
-                        .foregroundStyle(style.colors.secondaryForeground)
+                        .foregroundStyle(.secondary)
                         .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                         .contentShape(Circle())
                 }
@@ -2732,8 +2871,9 @@ private struct SongTableRowCell: View, Equatable {
             }
         } else {
             Image(systemName: "ellipsis")
+                .symbolRenderingMode(.monochrome)
                 .font(SongRowStaticFonts.iconMediumSemibold)
-                .foregroundStyle(style.colors.secondaryForeground)
+                .foregroundStyle(.secondary)
                 .frame(width: ShellMetrics.minClickTarget)
         }
     }
@@ -2754,9 +2894,8 @@ private struct SongTableRowCell: View, Equatable {
 /// paints it: in a list of thousands of songs that took more than two seconds.
 private struct ClayTableSurface: View {
     let shape: RoundedRectangle
+    let colors: OpenfyColors
     private static let edge: CGFloat = 160
-
-    @Environment(\.openfyColors) private var colors
 
     var body: some View {
         if let clay = colors.clay {

@@ -225,7 +225,6 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
     @Binding var isFilterPopoverPresented: Bool
     @ViewBuilder let filterPopoverContent: () -> PopoverContent
 
-    @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
 
     init(
@@ -253,8 +252,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
         HStack(spacing: 10) {
             MacCollectionSearchField(
                 searchText: $searchText,
-                placeholder: placeholder,
-                colors: colors
+                placeholder: placeholder
             )
             .frame(minWidth: 180, maxWidth: 300)
 
@@ -268,7 +266,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
                 Button {
                     isFilterPopoverPresented.toggle()
                 } label: {
-                    filterButtonLabel(strings: strings)
+                    MacFilterButtonLabel(activeFilterCount: activeFilterCount, strings: strings)
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .accessibilityLabel(
@@ -278,22 +276,25 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
                 )
                 .popover(isPresented: $isFilterPopoverPresented, arrowEdge: .bottom) {
                     filterPopoverContent()
-                        .environment(\.openfyColors, colors)
                 }
             }
 
             Spacer(minLength: 8)
 
             if !countText.isEmpty {
-                Text(verbatim: countText)
-                    .appFont(.footnote.monospacedDigit())
-                    .foregroundStyle(colors.secondaryForeground)
-                    .lineLimit(1)
+                MacFilterCountLabel(countText: countText)
             }
         }
     }
+}
 
-    private func filterButtonLabel(strings: MacCollectionFilterStrings) -> some View {
+private struct MacFilterButtonLabel: View {
+    let activeFilterCount: Int
+    let strings: MacCollectionFilterStrings
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
         let isActive = activeFilterCount > 0
         let labelText = isActive
             ? String(format: strings.filtersCountFormat, activeFilterCount)
@@ -301,7 +302,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
         let radius: CGFloat = colors.style == .minimal ? 8 : 999
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-        return HStack(spacing: 6) {
+        HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 12, weight: .semibold))
                 .accessibilityHidden(true)
@@ -329,13 +330,26 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
     }
 }
 
-/// Isolates `@FocusState` to the search input so AppKit key-window focus changes when showing or
-/// activating `MainWindow` never re-evaluate the entire `MacCollectionFilterBar`.
+private struct MacFilterCountLabel: View {
+    let countText: String
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Text(verbatim: countText)
+            .appFont(.footnote.monospacedDigit())
+            .foregroundStyle(colors.secondaryForeground)
+            .lineLimit(1)
+    }
+}
+
+/// Isolates `@FocusState` and theme observation to the search input so focus and theme changes
+/// never re-evaluate the entire `MacCollectionFilterBar`.
 private struct MacCollectionSearchField: View {
     @Binding var searchText: String
     let placeholder: String
-    let colors: OpenfyColors
 
+    @Environment(\.openfyColors) private var colors
     @FocusState private var isFocused: Bool
 
     var body: some View {

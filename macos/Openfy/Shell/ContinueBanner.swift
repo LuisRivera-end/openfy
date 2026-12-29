@@ -6,10 +6,7 @@ struct ContinueBanner: View {
     private let linkOverride: LinkModel?
     private let compact: Bool
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isTransferring = false
 
     init(link: LinkModel? = nil, compact: Bool = false) {
         self.linkOverride = link
@@ -23,16 +20,23 @@ struct ContinueBanner: View {
     var body: some View {
         // Mutual exclusion rule: hide when this Mac already controls a remote peer.
         if link.target == nil, let suggestion = link.suggestion {
-            bannerContent(for: suggestion)
+            ContinueBannerContent(link: link, suggestion: suggestion, compact: compact)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
+}
 
-    private func bannerContent(for suggestion: LinkSuggestion) -> some View {
-        let cornerRadius: CGFloat = compact ? colors.radii.card : 999
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+private struct ContinueBannerContent: View {
+    let link: LinkModel
+    let suggestion: LinkSuggestion
+    let compact: Bool
 
-        return HStack(spacing: Theme.Spacing.sm) {
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
+    @State private var isTransferring = false
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: deviceSymbol(for: suggestion.peer.system))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(colors.accentText)
@@ -47,9 +51,8 @@ struct ContinueBanner: View {
         .padding(.horizontal, compact ? Theme.Spacing.sm : 14)
         .padding(.vertical, compact ? Theme.Spacing.xs : 7)
         .frame(maxWidth: compact ? .infinity : ShellMetrics.floatingMaxWidth)
-        .openfyShellChrome(shape, interactive: true)
-        .overlay {
-            shape.strokeBorder(colors.accent.opacity(0.45), lineWidth: 1)
+        .background {
+            ContinueBannerChrome(compact: compact)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(MacShellIdentifiers.continueBanner)
@@ -163,5 +166,22 @@ struct ContinueBanner: View {
         case .pc: return "desktopcomputer"
         case .android: return "iphone"
         }
+    }
+}
+
+private struct ContinueBannerChrome: View {
+    let compact: Bool
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        let cornerRadius: CGFloat = compact ? colors.radii.card : 999
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        Color.clear
+            .openfyShellChrome(shape, interactive: true)
+            .overlay {
+                shape.strokeBorder(colors.accent.opacity(0.45), lineWidth: 1)
+            }
+            .accessibilityHidden(true)
     }
 }

@@ -141,6 +141,25 @@ struct MainWindowRoot: View {
     let coordinator: MacWindowCoordinator
     let themeStore: ThemeStore
     @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        MainWindow { panel in
+            switch panel {
+            case .queue: QueuePanel()
+            case .lyrics: LyricsPanel()
+            }
+        }
+        .onAppear { coordinator.mainAppeared { openWindow(id: "main") } }
+        .background {
+            MacAppIconObserver(themeStore: themeStore)
+        }
+    }
+}
+
+/// Observes theme and logo preferences outside `MainWindowRoot.body` so theme changes never
+/// rebuild `MainWindow` or its `sidePanelContent` closure.
+private struct MacAppIconObserver: View {
+    let themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("openfy.logo") private var logo = "auto"
@@ -155,17 +174,13 @@ struct MainWindowRoot: View {
     }
 
     var body: some View {
-        MainWindow { panel in
-            switch panel {
-            case .queue: QueuePanel()
-            case .lyrics: LyricsPanel()
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: Icon(logo: logo, path: customLogoPath, style: colors.style, seed: colors.seed,
+                               dark: colors.isDark), initial: true) { _, _ in
+                AppearancePreferences.applyMacAppIcon(logo: logo, customPath: customLogoPath, colors: colors,
+                                                      themeStore: themeStore, colorScheme: colorScheme)
             }
-        }
-        .onAppear { coordinator.mainAppeared { openWindow(id: "main") } }
-        .onChange(of: Icon(logo: logo, path: customLogoPath, style: colors.style, seed: colors.seed,
-                           dark: colors.isDark), initial: true) { _, _ in
-            AppearancePreferences.applyMacAppIcon(logo: logo, customPath: customLogoPath, colors: colors,
-                                                  themeStore: themeStore, colorScheme: colorScheme)
-        }
     }
 }

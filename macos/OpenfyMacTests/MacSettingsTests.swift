@@ -1,8 +1,20 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 import XCTest
 @testable import Openfy
+
+private struct SurfaceIdentityProbe: NSViewRepresentable {
+    let onMake: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        onMake()
+        return NSView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
 
 @MainActor
 private final class MockLoginItemController: LoginItemControlling {
@@ -308,5 +320,122 @@ final class MacSettingsTests: XCTestCase {
             let window = MacTestHost.show(host, size: CGSize(width: 940, height: 660))
             MacTestHost.close(window)
         }
+    }
+
+    func testOpenfyColorsResolveCachesIdenticalInstancesAcrossRepeatedLookups() {
+        let first = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        let second = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        XCTAssertTrue(first === second)
+
+        let clay = OpenfyColors.resolve(
+            style: .clay,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        let lightGlass = OpenfyColors.resolve(
+            style: .glass,
+            mode: .light,
+            colorScheme: .light,
+            selection: .custom("#6366F1")
+        )
+        let otherSeed = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#FF6B4A")
+        )
+        XCTAssertFalse(first === clay)
+        XCTAssertFalse(first === lightGlass)
+        XCTAssertFalse(first === otherSeed)
+        XCTAssertTrue(
+            OpenfyColors.resolve(style: .classic, mode: .dark, colorScheme: .dark, selection: nil) === OpenfyColors.classicDark
+        )
+        let classicLightA = OpenfyColors.resolve(style: .classic, mode: .light, colorScheme: .light, selection: nil)
+        let classicLightB = OpenfyColors.resolve(style: .classic, mode: .light, colorScheme: .light, selection: nil)
+        XCTAssertTrue(classicLightA === classicLightB)
+        XCTAssertFalse(classicLightA === OpenfyColors.classicDark)
+    }
+
+    func testThemeStoreSkipsDuplicateSelectionsAndAppliesMacAppearanceSynchronously() throws {
+        let suiteName = "openfy.test.themestore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemeStore(defaults: defaults)
+        XCTAssertFalse(store.appliesAppearanceOnModeChange)
+
+        var notifications = 0
+        let cancellable = store.objectWillChange.sink { notifications += 1 }
+        defer { cancellable.cancel() }
+
+        store.select(style: store.style)
+        store.select(mode: store.mode)
+        XCTAssertEqual(notifications, 0)
+
+        store.select(style: .glass)
+        XCTAssertEqual(notifications, 1)
+        store.select(style: .glass)
+        XCTAssertEqual(notifications, 1)
+
+        let previousAppearance = NSApp?.appearance
+        defer { NSApp?.appearance = previousAppearance }
+
+        store.appliesAppearanceOnModeChange = true
+        store.select(mode: .light)
+        if let app = NSApp {
+            XCTAssertEqual(app.appearance?.name, .aqua)
+        }
+        store.select(mode: .dark)
+        if let app = NSApp {
+            XCTAssertEqual(app.appearance?.name, .darkAqua)
+        }
+    }
+
+    func testAppearancePreferencesCachesResolvedUIFonts() {
+        let first = AppearancePreferences.uiFont(.system, size: 13, weight: .semibold)
+        let second = AppearancePreferences.uiFont(.system, size: 13, weight: .semibold)
+        let differentSize = AppearancePreferences.uiFont(.system, size: 14, weight: .semibold)
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(first === differentSize)
+    }
+
+    func testOpenfySurfacePreservesChildIdentityAcrossAllFourThemeStyles() throws {
+        let suiteName = "openfy.test.surface.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemeStore(defaults: defaults)
+        final class Counter { var value = 0 }
+        let creations = Counter()
+
+        let root = ThemeHostView(themeStore: store) {
+            SurfaceIdentityProbe { creations.value += 1 }
+                .frame(width: 120, height: 32)
+                .openfySurface(.control, cornerRadius: 12)
+        }
+        .defaultAppStorage(defaults)
+
+        let host = NSHostingView(rootView: root)
+        let window = MacTestHost.show(host, size: CGSize(width: 320, height: 120))
+        defer { MacTestHost.close(window) }
+
+        for style in [ThemeStyle.glass, .clay, .minimal, .classic] {
+            store.select(style: style)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            host.layoutSubtreeIfNeeded()
+        }
+
+        XCTAssertEqual(creations.value, 1)
     }
 }

@@ -46,7 +46,6 @@ struct LibraryPage: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
-    @Environment(\.openfyColors) private var colors
     @Environment(\.openfyWindowWidth) private var windowWidth
     @Environment(\.openfyShellBottomInset) private var bottomInset
     @Environment(\.macOpenImportFiles) private var openImportFiles
@@ -160,7 +159,7 @@ struct LibraryPage: View {
                     headerActions
                 }
 
-                sectionTabsBar
+                LibrarySectionTabsBar(selectedSection: $selectedSection)
 
                 if stage > 0 {
                     MacCollectionFilterBar(
@@ -246,42 +245,6 @@ struct LibraryPage: View {
                 showNewPlaylistAlert = true
             }
         }
-    }
-
-    private var sectionTabsBar: some View {
-        HStack(spacing: 6) {
-            ForEach(SectionKind.allCases) { section in
-                let selected = selectedSection == section
-                let radius: CGFloat = colors.style == .minimal ? 8 : 999
-                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-                Button {
-                    selectedSection = section
-                } label: {
-                    Text(LocalizedStringKey(section.title))
-                        .appFont(.footnote.weight(selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
-                        .padding(.horizontal, 14)
-                        .frame(height: 30)
-                        .background {
-                            if selected {
-                                if colors.style == .clay {
-                                    Color.clear.openfySurface(.well, cornerRadius: radius)
-                                } else {
-                                    shape.fill(colors.accent)
-                                }
-                            } else {
-                                Color.clear.openfySurface(.control, cornerRadius: radius)
-                            }
-                        }
-                        .contentShape(shape)
-                }
-                .buttonStyle(OpenfyPressButtonStyle())
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("openfy.library.sections")
     }
 
     // MARK: - Section Content
@@ -372,29 +335,10 @@ struct LibraryPage: View {
             if visiblePlaylists.isEmpty && hasSearchOrFilters {
                 noFilterMatchesView
             } else if library.playlists.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.note.list")
-                        .font(.system(size: 32))
-                        .foregroundStyle(colors.secondaryForeground)
-                        .accessibilityHidden(true)
-
-                    Text("Aún no tienes playlists")
-                        .openfyFont(.titleMedium)
-                        .foregroundStyle(colors.text)
-
-                    Text("Crea una playlist con el botón Crear playlist o desde el menú de cualquier canción.")
-                        .openfyFont(.bodyMedium)
-                        .foregroundStyle(colors.secondaryForeground)
-                        .multilineTextAlignment(.center)
-
-                    MacActionPill("Crear playlist", systemImage: "plus", style: .primary) {
-                        newPlaylistName = ""
-                        showNewPlaylistAlert = true
-                    }
-                    .padding(.top, 4)
+                LibraryEmptyPlaylistsView {
+                    newPlaylistName = ""
+                    showNewPlaylistAlert = true
                 }
-                .padding(32)
-                .frame(maxWidth: .infinity)
             } else {
                 let columns = [GridItem(.adaptive(minimum: isNarrow ? 148 : 164, maximum: 210), spacing: 18, alignment: .top)]
                 LazyVGrid(columns: columns, spacing: 22) {
@@ -416,54 +360,16 @@ struct LibraryPage: View {
     }
 
     private var emptyLibraryView: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "books.vertical")
-                .font(.system(size: 32))
-                .foregroundStyle(colors.secondaryForeground)
-                .accessibilityHidden(true)
-
-            Text("Tu biblioteca está vacía")
-                .openfyFont(.titleMedium)
-                .foregroundStyle(colors.text)
-
-            Text("Guarda canciones o importa tus archivos.")
-                .openfyFont(.bodyMedium)
-                .foregroundStyle(colors.secondaryForeground)
-
-            MacActionPill("Importar archivos", systemImage: "square.and.arrow.down", style: .primary) {
-                openImportFiles()
-            }
-            .padding(.top, 4)
-        }
-        .padding(36)
-        .frame(maxWidth: .infinity)
+        LibraryEmptyView(onImport: openImportFiles)
     }
 
     private var noFilterMatchesView: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 30))
-                .foregroundStyle(colors.secondaryForeground)
-                .accessibilityHidden(true)
-
-            Text("Sin coincidencias")
-                .openfyFont(.titleMedium)
-                .foregroundStyle(colors.text)
-
-            Text("Prueba con otro título, artista, álbum o ajusta tus filtros.")
-                .openfyFont(.bodyMedium)
-                .foregroundStyle(colors.secondaryForeground)
-
-            MacActionPill("Limpiar filtros", style: .primary) {
-                searchQuery = ""
-                let reset = LibraryFilters.default
-                filters = reset
-                reset.save()
-            }
-            .padding(.top, 4)
+        LibraryNoFilterMatchesView {
+            searchQuery = ""
+            let reset = LibraryFilters.default
+            filters = reset
+            reset.save()
         }
-        .padding(36)
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Data Pipeline (Off-Main-Thread)
@@ -659,6 +565,134 @@ struct LibraryPage: View {
         } catch {
             errorMessage = libraryErrorMessage(error)
         }
+    }
+}
+
+/// Isolates theme observation for the section tabs bar so theme changes never invalidate `LibraryPage.body`.
+private struct LibrarySectionTabsBar: View {
+    @Binding var selectedSection: LibraryPage.SectionKind
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(LibraryPage.SectionKind.allCases) { section in
+                let selected = selectedSection == section
+                let radius: CGFloat = colors.style == .minimal ? 8 : 999
+                let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                Button {
+                    selectedSection = section
+                } label: {
+                    Text(LocalizedStringKey(section.title))
+                        .appFont(.footnote.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? (colors.style == .clay ? colors.accentText : colors.onAccent) : colors.text)
+                        .padding(.horizontal, 14)
+                        .frame(height: 30)
+                        .background {
+                            if selected {
+                                if colors.style == .clay {
+                                    Color.clear.openfySurface(.well, cornerRadius: radius)
+                                } else {
+                                    shape.fill(colors.accent)
+                                }
+                            } else {
+                                Color.clear.openfySurface(.control, cornerRadius: radius)
+                            }
+                        }
+                        .contentShape(shape)
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("openfy.library.sections")
+    }
+}
+
+private struct LibraryEmptyPlaylistsView: View {
+    let onCreatePlaylist: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "music.note.list")
+                .font(.system(size: 32))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Aún no tienes playlists")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(colors.text)
+
+            Text("Crea una playlist con el botón Crear playlist o desde el menú de cualquier canción.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
+                .multilineTextAlignment(.center)
+
+            MacActionPill("Crear playlist", systemImage: "plus", style: .primary, action: onCreatePlaylist)
+                .padding(.top, 4)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct LibraryEmptyView: View {
+    let onImport: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 32))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Tu biblioteca está vacía")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(colors.text)
+
+            Text("Guarda canciones o importa tus archivos.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
+
+            MacActionPill("Importar archivos", systemImage: "square.and.arrow.down", style: .primary, action: onImport)
+                .padding(.top, 4)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct LibraryNoFilterMatchesView: View {
+    let onClearFilters: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 30))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            Text("Sin coincidencias")
+                .openfyFont(.titleMedium)
+                .foregroundStyle(colors.text)
+
+            Text("Prueba con otro título, artista, álbum o ajusta tus filtros.")
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(colors.secondaryForeground)
+
+            MacActionPill("Limpiar filtros", style: .primary, action: onClearFilters)
+                .padding(.top, 4)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity)
     }
 }
 

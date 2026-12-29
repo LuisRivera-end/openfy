@@ -10,6 +10,7 @@ struct OpenfyMacApp: App {
         CrashDiagnostics.shared.start()
         NetworkReachability.shared.start()
         services = .shared
+        services.themeStore.appliesAppearanceOnModeChange = true
         coordinator = MacWindowCoordinator(services: .shared)
         MacServices.shared.windows = coordinator
         let runtime = services.runtime

@@ -114,6 +114,14 @@ struct OpenfySurfaceModifier: ViewModifier {
         cornerRadius ?? colors.cornerRadius(for: level)
     }
 
+    private struct SurfaceShadow {
+        let color: Color
+        let radius: CGFloat
+        let y: CGFloat
+
+        static let none = SurfaceShadow(color: .clear, radius: 0, y: 0)
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
         switch level {
@@ -122,168 +130,155 @@ struct OpenfySurfaceModifier: ViewModifier {
         case .pebble:
             pebbleBody(content)
         case .surface, .raised, .control, .well:
-            switch colors.style {
-            case .classic:
-                classicBody(content)
-            case .glass:
-                glassBody(content)
-            case .clay:
-                clayBody(content)
-            case .minimal:
-                minimalBody(content)
-            }
+            styledBody(content)
         }
     }
 
-    // MARK: - Classic
+    // MARK: - Unified Surface Container (preserves `content` identity across style changes)
 
-    private func classicBody(_ content: Content) -> some View {
+    private func styledBody(_ content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
-        let fill: Color = {
-            switch level {
-            case .raised, .well: return colors.raised
-            default: return colors.surface
-            }
-        }()
-        let borderWidth: CGFloat = level == .control ? 1 : 0.75
+        let primary = primaryShadow
+        let ambient = ambientShadow
         return content
-            .background(shape.fill(fill))
+            .background { surfaceBackground(shape: shape) }
             .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(colors.line, lineWidth: borderWidth)
-            )
+            .overlay { surfaceOverlay(shape: shape) }
+            .shadow(color: primary.color, radius: primary.radius, x: 0, y: primary.y)
+            .shadow(color: ambient.color, radius: ambient.radius, x: 0, y: ambient.y)
     }
-
-    // MARK: - Glass
-
-    private func glassBody(_ content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
-        let useMaterial = !reduceTransparency && level != .well
-        let materialStyle: AnyShapeStyle = level == .raised
-            ? AnyShapeStyle(.regularMaterial)
-            : AnyShapeStyle(.ultraThinMaterial)
-        let solidFill: Color = level == .raised || level == .control ? colors.glassSolid : colors.surface
-        let tintFill: Color = level == .surface
-            ? colors.surface.opacity(colors.isDark ? 0.58 : 0.70)
-            : colors.glass
-        let borderColor: Color = level == .surface ? colors.cardBorder : colors.glassBorder
-        let shadowRadius: CGFloat = level == .raised ? 10 : (colors.isDark ? 0 : 4)
-        let shadowY: CGFloat = level == .raised ? 4 : 2
-
-        return content
-            .background {
-                if useMaterial {
-                    ZStack {
-                        shape.fill(materialStyle)
-                        shape.fill(tintFill)
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(colors.isDark ? 0.08 : 0.28),
-                                    Color.white.opacity(colors.isDark ? 0.02 : 0.06),
-                                    .clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    }
-                } else {
-                    shape.fill(solidFill)
-                }
-            }
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(borderColor, lineWidth: 1)
-            )
-            .shadow(
-                color: shadowRadius > 0 ? colors.glassShadow.opacity(colors.isDark ? 0.35 : 0.16) : .clear,
-                radius: shadowRadius,
-                x: 0,
-                y: shadowY
-            )
-    }
-
-    // MARK: - Clay
 
     @ViewBuilder
-    private func clayBody(_ content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
-        if let clay = colors.clay {
-            switch level {
-            case .well:
-                content
-                    .background(shape.fill(clay.well))
-                    .clipShape(shape)
-                    .overlay(
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [clay.shade, .clear, clay.highlight],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 2
+    private func surfaceBackground(shape: RoundedRectangle) -> some View {
+        switch colors.style {
+        case .classic:
+            shape.fill((level == .raised || level == .well) ? colors.raised : colors.surface)
+        case .glass:
+            if !reduceTransparency && level != .well {
+                let materialStyle: AnyShapeStyle = level == .raised
+                    ? AnyShapeStyle(.regularMaterial)
+                    : AnyShapeStyle(.ultraThinMaterial)
+                let tintFill: Color = level == .surface
+                    ? colors.surface.opacity(colors.isDark ? 0.58 : 0.70)
+                    : colors.glass
+                ZStack {
+                    shape.fill(materialStyle)
+                    shape.fill(tintFill)
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colors.isDark ? 0.08 : 0.28),
+                                Color.white.opacity(colors.isDark ? 0.02 : 0.06),
+                                .clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
+                    )
+                }
+            } else {
+                let solidFill: Color = (level == .raised || level == .control) ? colors.glassSolid : colors.surface
+                shape.fill(solidFill)
+            }
+        case .clay:
+            if let clay = colors.clay {
+                switch level {
+                case .well:
+                    shape.fill(clay.well)
+                default:
+                    let fill: Color = {
+                        switch level {
+                        case .raised: return colors.isDark ? colors.raised : colors.surface
+                        case .control: return colors.raised
+                        default: return colors.surface
+                        }
+                    }()
+                    shape.fill(fill)
+                }
+            } else {
+                shape.fill((level == .raised || level == .well) ? colors.raised : colors.surface)
+            }
+        case .minimal:
+            shape.fill(level == .well ? colors.raised : colors.surface)
+        }
+    }
+
+    @ViewBuilder
+    private func surfaceOverlay(shape: RoundedRectangle) -> some View {
+        switch colors.style {
+        case .classic:
+            shape.strokeBorder(colors.line, lineWidth: level == .control ? 1 : 0.75)
+        case .glass:
+            let borderColor: Color = level == .surface ? colors.cardBorder : colors.glassBorder
+            shape.strokeBorder(borderColor, lineWidth: 1)
+        case .clay:
+            if let clay = colors.clay {
+                switch level {
+                case .well:
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [clay.shade, .clear, clay.highlight],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 2
                     )
                     .overlay(
                         shape.strokeBorder(clay.boundary, lineWidth: 1.5)
                     )
-            default:
-                let fill: Color = {
-                    switch level {
-                    case .raised: return colors.isDark ? colors.raised : colors.surface
-                    case .control: return colors.raised
-                    default: return colors.surface
-                    }
-                }()
-                let contactRadius: CGFloat = level == .raised ? 4 : (level == .control ? 2 : 3)
-                let contactY: CGFloat = level == .raised ? 3 : (level == .control ? 1.5 : 2)
-                let ambientRadius: CGFloat = level == .raised ? 14 : (level == .control ? 6 : 10)
-                let ambientY: CGFloat = level == .raised ? 8 : (level == .control ? 3 : 5)
-
-                content
-                    .background(shape.fill(fill))
-                    .clipShape(shape)
-                    .overlay(
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [clay.highlight, .clear, clay.shade],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: level == .raised ? 1.5 : 1.25
-                        )
+                default:
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [clay.highlight, .clear, clay.shade],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: level == .raised ? 1.5 : 1.25
                     )
-                    .shadow(color: clay.dropContact, radius: contactRadius, x: 0, y: contactY)
-                    .shadow(color: clay.dropAmbient, radius: ambientRadius, x: 0, y: ambientY)
+                }
+            } else {
+                shape.strokeBorder(colors.line, lineWidth: level == .control ? 1 : 0.75)
             }
-        } else {
-            classicBody(content)
+        case .minimal:
+            let borderColor: Color = (level == .raised || level == .control) ? colors.glassBorder : colors.line
+            shape.strokeBorder(borderColor, lineWidth: hairline)
         }
     }
 
-    // MARK: - Minimal
-
-    private func minimalBody(_ content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
-        let fill: Color = level == .well ? colors.raised : colors.surface
-        let borderColor: Color = (level == .raised || level == .control) ? colors.glassBorder : colors.line
-
-        return content
-            .background(shape.fill(fill))
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(borderColor, lineWidth: hairline)
+    private var primaryShadow: SurfaceShadow {
+        switch colors.style {
+        case .glass:
+            let shadowRadius: CGFloat = level == .raised ? 10 : (colors.isDark ? 0 : 4)
+            let shadowY: CGFloat = level == .raised ? 4 : 2
+            return SurfaceShadow(
+                color: shadowRadius > 0 ? colors.glassShadow.opacity(colors.isDark ? 0.35 : 0.16) : .clear,
+                radius: shadowRadius,
+                y: shadowY
             )
+        case .clay:
+            guard let clay = colors.clay, level != .well else { return .none }
+            let contactRadius: CGFloat = level == .raised ? 4 : (level == .control ? 2 : 3)
+            let contactY: CGFloat = level == .raised ? 3 : (level == .control ? 1.5 : 2)
+            return SurfaceShadow(color: clay.dropContact, radius: contactRadius, y: contactY)
+        case .classic, .minimal:
+            return .none
+        }
+    }
+
+    private var ambientShadow: SurfaceShadow {
+        guard colors.style == .clay, let clay = colors.clay, level != .well else { return .none }
+        let ambientRadius: CGFloat = level == .raised ? 14 : (level == .control ? 6 : 10)
+        let ambientY: CGFloat = level == .raised ? 8 : (level == .control ? 3 : 5)
+        return SurfaceShadow(color: clay.dropAmbient, radius: ambientRadius, y: ambientY)
     }
 
     // MARK: - Pebble
 
-    @ViewBuilder
     private func pebbleBody(_ content: Content) -> some View {
-        if colors.style == .clay, let clay = colors.clay {
-            content
-                .background {
+        let clay = colors.style == .clay ? colors.clay : nil
+        return content
+            .background {
+                if let clay {
                     ZStack {
                         Circle().fill(clay.pebbleFill)
                         Circle().fill(
@@ -295,9 +290,13 @@ struct OpenfySurfaceModifier: ViewModifier {
                             )
                         )
                     }
+                } else {
+                    Circle().fill(colors.accent)
                 }
-                .clipShape(Circle())
-                .overlay(
+            }
+            .clipShape(Circle())
+            .overlay {
+                if let clay {
                     Circle().strokeBorder(
                         LinearGradient(
                             colors: [clay.highlight, .clear, clay.shade],
@@ -306,14 +305,10 @@ struct OpenfySurfaceModifier: ViewModifier {
                         ),
                         lineWidth: 1.25
                     )
-                )
-                .shadow(color: clay.dropContact, radius: 4, x: 0, y: 3)
-                .shadow(color: clay.pebbleBounce, radius: 12, x: 0, y: 6)
-        } else {
-            content
-                .background(Circle().fill(colors.accent))
-                .clipShape(Circle())
-        }
+                }
+            }
+            .shadow(color: clay?.dropContact ?? .clear, radius: clay == nil ? 0 : 4, x: 0, y: clay == nil ? 0 : 3)
+            .shadow(color: clay?.pebbleBounce ?? .clear, radius: clay == nil ? 0 : 12, x: 0, y: clay == nil ? 0 : 6)
     }
 }
 
