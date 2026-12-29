@@ -417,6 +417,9 @@ private struct LyricsSyncedViewport: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
 
+    /// Height of the viewport where the current verse rests.
+    private static let verseAnchor: CGFloat = 0.30
+
     @State private var clockStore = LyricsClockStore()
     @State private var follow = LyricsFollowState()
     @State private var hoveredIndex: Int?
@@ -439,6 +442,11 @@ private struct LyricsSyncedViewport: View {
                             ForEach(lines.indices, id: \.self) { index in
                                 VStack(alignment: .leading, spacing: 0) {
                                     lineRow(index: index, line: lines[index], activeIndex: activeIndex)
+                                }
+                                .background {
+                                    if activeIndex == index {
+                                        LyricsVersePin(following: !follow.autoScrollPaused, anchor: Self.verseAnchor)
+                                    }
                                 }
                                 .id(index)
                             }
@@ -661,7 +669,7 @@ private struct LyricsSyncedViewport: View {
 
     private func scrollToActive(activeIndex: Int?, using proxy: ScrollViewProxy, animated: Bool) {
         guard let target = activeIndex, lines.indices.contains(target) else { return }
-        let anchor = UnitPoint(x: 0.5, y: 0.30)
+        let anchor = UnitPoint(x: 0.5, y: Self.verseAnchor)
         if animated {
             let line = lines[target]
             let next = lines[(target + 1)...].first { $0.time > line.time }?.time
@@ -773,6 +781,85 @@ private struct LyricsClockDriver: View {
 }
 
 /// Observes genuine user scroll gestures on the enclosing `NSScrollView` without reacting to programmatic `scrollTo`.
+/// Keeps the current verse in its place while the window changes size. `scrollTo` runs after the new layout is on screen
+/// when the main thread is busy, as at the end of full screen, and the list was seen at its beginning until then. AppKit
+/// tells about every new frame during the layout itself, before anything is drawn.
+struct LyricsVersePin: NSViewRepresentable {
+    let following: Bool
+    let anchor: CGFloat
+
+    func makeNSView(context: Context) -> Pin { Pin() }
+    func updateNSView(_ view: Pin, context: Context) {
+        view.following = following
+        view.anchor = anchor
+    }
+    static func dismantleNSView(_ view: Pin, coordinator: ()) { view.detach() }
+
+    @MainActor
+    final class Pin: NSView {
+        var following = false
+        var anchor: CGFloat = 0.30
+        private weak var clip: NSClipView?
+        private var clipSize = CGSize.zero
+        private var resizedAt = -Double.infinity
+        private var isMoving = false
+
+        /// Between two sizes of one transition the list can be laid out again.
+        private static let settling = 0.5
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            detach()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let scrollView = enclosingScrollView else { return }
+            let clip = scrollView.contentView
+            self.clip = clip
+            clipSize = clip.bounds.size
+            clip.postsFrameChangedNotifications = true
+            clip.postsBoundsChangedNotifications = true
+            postsFrameChangedNotifications = true
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: clip)
+            center.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: clip)
+            center.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: self)
+            if let document = scrollView.documentView {
+                document.postsFrameChangedNotifications = true
+                center.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification,
+                                   object: document)
+            }
+        }
+
+        func detach() {
+            NotificationCenter.default.removeObserver(self)
+            clip = nil
+        }
+
+        @objc private func moved() {
+            guard !isMoving, let clip, let document = clip.documentView else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if clip.bounds.size != clipSize {
+                clipSize = clip.bounds.size
+                resizedAt = now
+            }
+            // Out of a resize the list moves by its own animation or by the user's hand.
+            guard following, now - resizedAt < Self.settling, clipSize.height > 0, bounds.height > 0 else { return }
+            let verse = convert(bounds, to: document)
+            let limit = max(0, document.bounds.height - clipSize.height)
+            let target = min(limit, max(0, verse.minY + (verse.height - clipSize.height) * anchor))
+            guard abs(clip.bounds.minY - target) > 0.5 else { return }
+            isMoving = true
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: target))
+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
+            isMoving = false
+        }
+    }
+}
+
 private struct LyricsScrollWheelObserver: NSViewRepresentable {
     let onUserScroll: () -> Void
 

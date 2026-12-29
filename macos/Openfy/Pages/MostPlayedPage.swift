@@ -492,93 +492,60 @@ struct MostPlayedPage: View {
         if isNarrow {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
-                    artistFilterPickerSlot
-                    albumFilterPickerSlot
+                    artistFilterPicker
+                    albumFilterPicker
                 }
                 HStack(spacing: 10) {
-                    genreFilterPickerSlot
-                    sourceFilterPickerSlot
+                    genreFilterPicker
+                    sourceFilterPicker
                 }
             }
         } else {
             HStack(spacing: 10) {
-                artistFilterPickerSlot
-                albumFilterPickerSlot
-                genreFilterPickerSlot
-                sourceFilterPickerSlot
+                artistFilterPicker
+                albumFilterPicker
+                genreFilterPicker
+                sourceFilterPicker
             }
         }
-    }
-
-    @ViewBuilder
-    private var artistFilterPickerSlot: some View {
-        if stage >= 3 { artistFilterPicker } else { StagedPickerPlaceholder(title: "Todos los artistas") }
-    }
-
-    @ViewBuilder
-    private var sourceFilterPickerSlot: some View {
-        if stage >= 3 { sourceFilterPicker } else { StagedPickerPlaceholder(title: "Todas las fuentes") }
     }
 
     private var artistFilterPicker: some View {
-        Picker("Artista", selection: $filterState.artist) {
-            Text("Todos los artistas").tag("")
-            ForEach(artistFilterOptions, id: \.self) { value in
-                Text(verbatim: value).tag(value)
-            }
-        }
-        .labelsHidden()
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("Filtrar por artista")
-    }
-
-    @ViewBuilder
-    private var albumFilterPickerSlot: some View {
-        if stage >= 4 {
-            Picker("Álbum", selection: $filterState.album) {
-                Text("Todos los álbumes").tag("")
-                ForEach(albumFilterOptions, id: \.self) { value in
-                    Text(verbatim: value).tag(value)
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Filtrar por álbum")
-        } else {
-            StagedPickerPlaceholder(title: "Todos los álbumes")
+        RankingFilterMenu("Artista", selection: $filterState.artist, accessibilityLabel: "Filtrar por artista") {
+            $0.isEmpty ? Text("Todos los artistas") : Text(verbatim: $0)
+        } options: {
+            [""] + artistFilterOptions
         }
     }
 
-    @ViewBuilder
-    private var genreFilterPickerSlot: some View {
-        if stage >= 4 {
-            Picker("Género", selection: $filterState.genre) {
-                Text("Todos los géneros").tag("")
-                ForEach(genreFilterOptions, id: \.self) { value in
-                    if value == SongFilterOptions.noGenre {
-                        Text(LocalizedStringKey(SongFilterOptions.noGenre)).tag(value)
-                    } else {
-                        Text(verbatim: value).tag(value)
-                    }
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Filtrar por género")
-        } else {
-            StagedPickerPlaceholder(title: "Todos los géneros")
+    private var albumFilterPicker: some View {
+        RankingFilterMenu("Álbum", selection: $filterState.album, accessibilityLabel: "Filtrar por álbum") {
+            $0.isEmpty ? Text("Todos los álbumes") : Text(verbatim: $0)
+        } options: {
+            [""] + albumFilterOptions
+        }
+    }
+
+    private var genreFilterPicker: some View {
+        RankingFilterMenu("Género", selection: $filterState.genre, accessibilityLabel: "Filtrar por género") { value in
+            if value.isEmpty { return Text("Todos los géneros") }
+            if value == SongFilterOptions.noGenre { return Text(LocalizedStringKey(SongFilterOptions.noGenre)) }
+            return Text(verbatim: value)
+        } options: {
+            [""] + genreFilterOptions
         }
     }
 
     private var sourceFilterPicker: some View {
-        Picker("Fuente", selection: $filterState.source) {
-            Text("Todas las fuentes").tag(LibrarySourceFilter.all)
-            Text("Local").tag(LibrarySourceFilter.local)
-            Text("YouTube").tag(LibrarySourceFilter.youtube)
+        RankingFilterMenu("Fuente", selection: $filterState.source, accessibilityLabel: "Filtrar por fuente") { value in
+            switch value {
+            case .all: Text("Todas las fuentes")
+            case .local: Text("Local")
+            case .youtube: Text("YouTube")
+            }
+        } options: {
+            [.all, .local, .youtube]
         }
-        .labelsHidden()
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("Filtrar por fuente")
     }
 
     @ViewBuilder
@@ -1175,5 +1142,62 @@ private struct MostPlayedRefreshDriver: View {
                 guard annualRev >= 0 else { return }
                 await onReloadAnnual(annualRev)
             }
+    }
+}
+
+/// A system pop-up button is as wide as its longest option, so it changed size when the names arrived. This one always
+/// fills its place, and its options are only built when it opens.
+private struct RankingFilterMenu<Value: Hashable>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Value
+    let accessibilityLabel: LocalizedStringKey
+    let name: (Value) -> Text
+    let options: () -> [Value]
+
+    @Environment(\.openfyColors) private var colors
+
+    init(
+        _ title: LocalizedStringKey,
+        selection: Binding<Value>,
+        accessibilityLabel: LocalizedStringKey,
+        name: @escaping (Value) -> Text,
+        options: @escaping () -> [Value]
+    ) {
+        self.title = title
+        _selection = selection
+        self.accessibilityLabel = accessibilityLabel
+        self.name = name
+        self.options = options
+    }
+
+    var body: some View {
+        Menu {
+            MacOnDemandMenu {
+                Picker(title, selection: $selection) {
+                    ForEach(options(), id: \.self) { name($0).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                name(selection).font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(colors.text)
+            .padding(.leading, 10)
+            .padding(.trailing, 8)
+            .frame(height: 24)
+            .frame(maxWidth: .infinity)
+            .background(colors.text.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(name(selection))
     }
 }

@@ -1109,27 +1109,6 @@ struct StagedLoadingIndicator: View {
     }
 }
 
-/// Holds the place and look of a pop-up button until the real one is built a few frames later.
-struct StagedPickerPlaceholder: View {
-    let title: LocalizedStringKey
-
-    @Environment(\.openfyColors) private var colors
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(title).font(.system(size: 13)).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
-        }
-        .foregroundStyle(colors.text)
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .frame(height: 24)
-        .background(colors.text.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
-    }
-}
-
 /// The system indicator is painted for the appearance of the window, and the player is dark over a light window too:
 /// this one follows the colors it is drawn on.
 struct OpenfySpinner: View {

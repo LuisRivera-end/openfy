@@ -52,6 +52,11 @@ struct WavyProgress: View {
                 let markerX = isRTL ? width * (1 - fraction) : width * fraction
 
                 ZStack(alignment: .leading) {
+                    #if os(macOS)
+                    Capsule()
+                        .fill(colors.textMuted.opacity(0.55))
+                        .frame(height: isDragging ? 7.5 : 3.5)
+                    #endif
                     TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !waveRunning)) { context in
                         Canvas { canvas, size in
                             let state = tracker.sample(
@@ -62,13 +67,20 @@ struct WavyProgress: View {
                             drawTrack(
                                 in: &canvas,
                                 size: size,
-                                fraction: fraction,
+                                fraction: Self.drawsWholeWave ? 1 : fraction,
                                 amplitude: state.amplitude,
                                 phase: state.phase,
                                 isRTL: isRTL
                             )
                         }
                     }
+                    #if os(macOS)
+                    // The played part is cut by a shape, which changes together with the time below. A busy window
+                    // could draw the new time several frames before the canvas.
+                    .mask(alignment: .leading) {
+                        Capsule().frame(width: width * fraction, height: 10)
+                    }
+                    #endif
 
                     #if os(macOS)
                     if (isDragging || isHovering || isFocused) && duration > 0 {
@@ -248,6 +260,12 @@ struct WavyProgress: View {
     }
     #endif
 
+    #if os(macOS)
+    private static let drawsWholeWave = true
+    #else
+    private static let drawsWholeWave = false
+    #endif
+
     private func drawTrack(
         in context: inout GraphicsContext,
         size: CGSize,
@@ -262,10 +280,12 @@ struct WavyProgress: View {
         let corner = CGSize(width: thickness / 2, height: thickness / 2)
 
         let trackRect = CGRect(x: 0, y: top, width: size.width, height: thickness)
-        context.fill(
-            Path(roundedRect: trackRect, cornerSize: corner),
-            with: .color(colors.textMuted.opacity(0.55))
-        )
+        if !Self.drawsWholeWave {
+            context.fill(
+                Path(roundedRect: trackRect, cornerSize: corner),
+                with: .color(colors.textMuted.opacity(0.55))
+            )
+        }
 
         let marker = size.width * min(1, max(0, fraction))
         guard marker > 0 else { return }
