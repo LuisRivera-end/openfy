@@ -185,8 +185,7 @@ struct LyricsPanel: View {
 
     private var loadingView: some View {
         VStack(spacing: Theme.Spacing.md) {
-            ProgressView()
-                .tint(colors.accentText)
+            LyricsLoadingSpinner(tint: colors.accentText)
             Text("Buscando letra…")
                 .openfyFont(.bodyMedium)
                 .foregroundStyle(colors.text.opacity(0.76))
@@ -330,6 +329,27 @@ struct LyricsPanel: View {
                 LinearGradient(colors: [colors.overlay, .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: fade)
             }
+        }
+    }
+}
+
+/// Defers mounting `NSProgressIndicator` briefly so fast local lyrics loads during track switches
+/// do not create and tear down CoreUI spinner layers on the main thread.
+private struct LyricsLoadingSpinner: View {
+    let tint: Color
+    @State private var showSpinner = false
+
+    var body: some View {
+        ZStack {
+            if showSpinner {
+                ProgressView()
+                    .tint(tint)
+            }
+        }
+        .frame(width: 32, height: 32)
+        .task {
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            showSpinner = true
         }
     }
 }

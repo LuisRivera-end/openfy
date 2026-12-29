@@ -24,25 +24,6 @@ struct FavoritesPage: View {
 
     var navigation: MacNavigation? = nil
 
-    @MainActor
-    private final class DurationCache {
-        private var lastKey: (count: Int, revision: UInt64)?
-        private var lastSeconds: Double = 0
-
-        func totalSeconds(for favorites: [SongRecord], songRevision: UInt64) -> Double {
-            if let lastKey, lastKey.count == favorites.count, lastKey.revision == songRevision {
-                return lastSeconds
-            }
-            var total: Double = 0
-            for song in favorites {
-                total += Double(max(0, song.duration)) / 1000.0
-            }
-            lastKey = (favorites.count, songRevision)
-            lastSeconds = total
-            return total
-        }
-    }
-
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var downloads: DownloadManager
@@ -61,7 +42,6 @@ struct FavoritesPage: View {
     @State private var hasPlayableRows = false
     @State private var hasLoadedRows = false
     @State private var lastCompletedKey: ReloadKey?
-    @State private var durationCache = DurationCache()
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
     @State private var pendingDownloadCount = 0
@@ -99,7 +79,7 @@ struct FavoritesPage: View {
 
     private var headerMeta: String {
         var parts = [MacPageFormat.songCount(library.favorites.count, locale: locale)]
-        let totalSeconds = durationCache.totalSeconds(for: library.favorites, songRevision: library.songRevision)
+        let totalSeconds = FavoritesDurationCache.totalSeconds(for: library.favorites, songRevision: library.songRevision)
         let duration = DetailModel.formatCollectionDuration(totalSeconds)
         if !duration.isEmpty { parts.append(duration) }
         if library.keepFavoritesDownloaded {
@@ -114,11 +94,10 @@ struct FavoritesPage: View {
 
     var body: some View {
         let active = activeColors
-        let songIdSet = library.favoriteIds
 
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
-                favoritesHeader(colors: active, songIdSet: songIdSet)
+                favoritesHeader(colors: active)
 
                 if !library.favorites.isEmpty {
                     if stage > 0 {
@@ -178,7 +157,7 @@ struct FavoritesPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.openfyColors, active)
         .remembersFilters($filterState, stats: .constant([:]), key: "favorites")
-        .macStagedMount($stage, upTo: 3)
+        .macStagedMount($stage, upTo: 4)
         .onAppear { wireKeepDownloadedEnqueuer() }
         .background {
             FavoritesRefreshDriver(
@@ -244,7 +223,7 @@ struct FavoritesPage: View {
 
     // MARK: - Horizontal Desktop Header
 
-    private func favoritesHeader(colors active: OpenfyColors, songIdSet: Set<String>) -> some View {
+    private func favoritesHeader(colors active: OpenfyColors) -> some View {
         let coverSize: CGFloat = isNarrow ? 116 : 144
 
         return HStack(alignment: .bottom, spacing: 20) {
@@ -270,21 +249,21 @@ struct FavoritesPage: View {
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(active.secondaryForeground)
 
-                favoritesActionButtons(colors: active, songIdSet: songIdSet)
+                favoritesActionButtons(colors: active)
                     .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func favoritesActionButtons(colors active: OpenfyColors, songIdSet: Set<String>) -> some View {
+    private func favoritesActionButtons(colors active: OpenfyColors) -> some View {
         let canPlay = !rows.isEmpty
         let downloadLabel: LocalizedStringKey = library.keepFavoritesDownloaded
             ? "Mantener descargadas"
             : "Descargar favoritas"
 
         return HStack(spacing: 10) {
-            MacPlayingScope(songIds: songIdSet) { isPlaying in
+            MacFavoritesPlayingScope { isPlaying in
                 MacActionPill(
                     isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                     systemImage: isPlaying ? "pause.fill" : "play.fill",
@@ -308,7 +287,7 @@ struct FavoritesPage: View {
             }
             .disabled(library.favorites.isEmpty)
 
-            if stage >= 3 {
+            if stage >= 4 {
                 FavoritesHeaderMenu(
                     active: active,
                     keepFavoritesDownloaded: library.keepFavoritesDownloaded,

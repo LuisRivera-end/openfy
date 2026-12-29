@@ -514,6 +514,7 @@ private struct FloatingPlayerProgressBar: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.windowVisibility) private var windowVisibility
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var dragFraction: Double?
@@ -544,7 +545,7 @@ private struct FloatingPlayerProgressBar: View {
         // When covered by `ExpandedPlayer`, skip live position observation so ticks never redraw this capsule.
         if isCovered {
             interactiveBar(livePosition: frozenPosition.last)
-        } else if isRemote && isPlaying && scenePhase == .active {
+        } else if isRemote && isPlaying && scenePhase == .active && (windowVisibility?.isVisible ?? true) {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 liveBar()
             }

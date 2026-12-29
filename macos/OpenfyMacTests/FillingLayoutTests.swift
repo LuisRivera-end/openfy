@@ -31,4 +31,19 @@ final class FillingLayoutTests: XCTestCase {
         XCTAssertEqual(measured, 0)
         XCTAssertEqual(size, view.bounds.size)
     }
+
+    func testSizedFillingLayoutUsesExplicitFallbackWithoutMeasuringContent() {
+        var measured = 0
+        var size = CGSize.zero
+        let fallback = CGSize(width: 780, height: 560)
+        let view = NSHostingView(rootView: SizedFillingLayout(fallback: fallback) {
+            Probe(measured: { measured += 1 }, placed: { size = $0 }) { Color.clear }
+        })
+        let window = MacTestHost.show(view, size: CGSize(width: 940, height: 660))
+        defer { MacTestHost.close(window) }
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.fittingSize, fallback)
+        XCTAssertEqual(measured, 0)
+        XCTAssertEqual(size, view.bounds.size)
+    }
 }

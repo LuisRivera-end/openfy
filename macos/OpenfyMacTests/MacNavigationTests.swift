@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import XCTest
 @testable import Openfy
@@ -46,48 +47,136 @@ final class MacNavigationTests: XCTestCase {
 
     func testTheWindowActionsReachItsCurrentState() {
         let navigation = MacNavigation()
-        final class State { var importing = false; var surfaces: [SidebarItem: MacDetailSurface] = [:] }
+        final class State { var importing = false }
         let state = State()
+        let store = ShellDetailSurfaceStore()
         let actions = ShellActions()
         let open = actions.openImporter
         let report = actions.reportSurface
         actions.connect(navigation: navigation, importer: Binding(get: { state.importing }, set: { state.importing = $0 }),
-                        surfaces: Binding(get: { state.surfaces }, set: { state.surfaces = $0 }))
+                        surfaceStore: store, dropdown: ShellSearchDropdownState())
         open()
         XCTAssertTrue(state.importing)
         report(UUID(), nil)
-        XCTAssertTrue(state.surfaces.isEmpty)
+        XCTAssertTrue(store.reported.isEmpty)
     }
 
     func testShellActionsSkipsDuplicateSurfaceWrites() {
         let navigation = MacNavigation()
         navigation.section = .library
-        final class State {
-            var importing = false
-            var surfaces: [SidebarItem: MacDetailSurface] = [:]
-            var writes = 0
+        final class Writes: @unchecked Sendable { var count = 0 }
+        let writes = Writes()
+        let store = ShellDetailSurfaceStore()
+        func track() {
+            withObservationTracking { _ = store.reported } onChange: { writes.count += 1 }
         }
-        let state = State()
         let actions = ShellActions()
-        actions.connect(
-            navigation: navigation,
-            importer: Binding(get: { state.importing }, set: { state.importing = $0 }),
-            surfaces: Binding(get: { state.surfaces }, set: {
-                state.writes += 1
-                state.surfaces = $0
-            })
-        )
+        actions.connect(navigation: navigation, importer: .constant(false), surfaceStore: store,
+                        dropdown: ShellSearchDropdownState())
+        track()
         let id = UUID()
         let surface = MacDetailSurface(id: id, kind: .album, colors: OpenfyColors.classicDark)
         actions.reportSurface(id, surface)
-        XCTAssertEqual(state.writes, 1)
+        XCTAssertEqual(writes.count, 1)
 
+        track()
         actions.reportSurface(id, surface)
-        XCTAssertEqual(state.writes, 1)
+        XCTAssertEqual(writes.count, 1)
 
         actions.reportSurface(id, nil)
-        XCTAssertEqual(state.writes, 2)
-        XCTAssertTrue(state.surfaces.isEmpty)
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertTrue(store.reported.isEmpty)
+    }
+
+    func testEscapeClosesTheSuggestionsBeforeThePanel() {
+        let navigation = MacNavigation()
+        let dropdown = ShellSearchDropdownState()
+        let actions = ShellActions()
+        actions.connect(navigation: navigation, importer: .constant(false), surfaceStore: ShellDetailSurfaceStore(),
+                        dropdown: dropdown)
+        navigation.togglePanel(.lyrics)
+        dropdown.isOpen = true
+        XCTAssertTrue(actions.handleEscape())
+        XCTAssertFalse(dropdown.isOpen)
+        XCTAssertNotNil(navigation.panel)
+        XCTAssertTrue(actions.handleEscape())
+        XCTAssertNil(navigation.panel)
+        XCTAssertFalse(actions.handleEscape())
+    }
+
+    func testShellDetailSurfaceStoreResolvesFavoritesTintAndToolbarOverlay() {
+        FavoritesThemeColors.reset()
+        defer { FavoritesThemeColors.reset() }
+
+        let navigation = MacNavigation()
+        let store = ShellDetailSurfaceStore()
+        let darkGlass = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        let lightClassic = OpenfyColors.resolve(
+            style: .classic,
+            mode: .light,
+            colorScheme: .light,
+            selection: nil
+        )
+
+        navigation.section = .library
+        XCTAssertNil(store.activeSurface(navigation: navigation, baseColors: darkGlass))
+        XCTAssertFalse(store.isToolbarOverlay(navigation: navigation))
+
+        navigation.section = .favorites
+        let darkFav = store.activeSurface(navigation: navigation, baseColors: darkGlass)
+        XCTAssertEqual(darkFav?.kind, .favorites)
+        XCTAssertEqual(darkFav?.colors, FavoritesThemeColors.resolve(from: darkGlass))
+        XCTAssertNotNil(darkFav?.sidebarBleedColor)
+        XCTAssertFalse(store.isToolbarOverlay(navigation: navigation))
+
+        let lightFav = store.activeSurface(navigation: navigation, baseColors: lightClassic)
+        XCTAssertEqual(lightFav?.kind, .favorites)
+        XCTAssertTrue(lightFav?.colors === lightClassic)
+        XCTAssertNil(lightFav?.sidebarBleedColor)
+
+        // Pushing a route hides the root Favorites tint unless that route reports its own surface.
+        navigation.open(.localArtist("Brisa"))
+        XCTAssertNil(store.activeSurface(navigation: navigation, baseColors: darkGlass))
+
+        let artistId = UUID()
+        let artistSurface = MacDetailSurface(
+            id: artistId,
+            kind: .artist,
+            colors: darkGlass,
+            toolbarOverlay: true
+        )
+        var importing = false
+        let actions = ShellActions()
+        actions.connect(
+            navigation: navigation,
+            importer: Binding(get: { importing }, set: { importing = $0 }),
+            surfaceStore: store,
+            dropdown: ShellSearchDropdownState()
+        )
+        actions.reportSurface(artistId, artistSurface)
+        XCTAssertEqual(store.activeSurface(navigation: navigation, baseColors: darkGlass), artistSurface)
+        XCTAssertTrue(store.isToolbarOverlay(navigation: navigation))
+
+        navigation.section = .library
+        XCTAssertFalse(store.isToolbarOverlay(navigation: navigation))
+
+        // Clearing by ID removes the surface even after switching sections.
+        actions.reportSurface(artistId, nil)
+        XCTAssertTrue(store.reported.isEmpty)
+
+        actions.openImporter()
+        XCTAssertTrue(importing)
+
+        navigation.section = .favorites
+        XCTAssertTrue(actions.goBack())
+        XCTAssertTrue(navigation.path.isEmpty)
+        XCTAssertTrue(actions.goForward())
+        XCTAssertEqual(navigation.path, [.localArtist("Brisa")])
     }
 
     func testBackAndForwardTraverseHistoryAndIgnoreEmptyEnds() {

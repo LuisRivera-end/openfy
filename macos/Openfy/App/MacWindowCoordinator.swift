@@ -70,9 +70,13 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
     func openSettings(_ page: SettingsPage?) {
         if let page { selection.page = page }
         if settings == nil { settings = makeSettings() }
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        if !NSApplication.shared.isActive {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+        }
         if settings?.isMiniaturized == true { settings?.deminiaturize(nil) }
-        settings?.makeKeyAndOrderFront(nil)
+        if settings?.isKeyWindow != true || settings?.isVisible != true {
+            settings?.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func makeSettings() -> NSWindow {
@@ -87,7 +91,10 @@ final class MacWindowCoordinator: NSObject, MacWindows, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.title = String(localized: "Ajustes")
-        window.contentView = NSHostingView(rootView: root)
+        let hosting = NSHostingView(rootView: root)
+        // Minimum size is enforced by `window.contentMinSize`; skip recursive SwiftUI size-constraint passes.
+        hosting.sizingOptions = []
+        window.contentView = hosting
         window.contentMinSize = NSSize(width: 780, height: 560)
         window.center()
         window.setFrameAutosaveName("openfy.settings")

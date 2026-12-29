@@ -66,8 +66,8 @@ struct MacSettingsPage: View {
             .padding(Theme.Spacing.lg)
         }
         .background(OpenfyScreenBackground())
-        .onAppear {
-            refreshLoginStatus()
+        .task {
+            await loadLoginStatus()
         }
     }
 
@@ -199,8 +199,17 @@ struct MacSettingsPage: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func refreshLoginStatus() {
-        loginStatus = loginController.status
+    private func loadLoginStatus() async {
+        if loginController is SystemLoginItemController {
+            // `SMAppService.mainApp.status` performs synchronous XPC to `smd`; keep it off the main thread.
+            let status = await Task.detached(priority: .userInitiated) {
+                SMAppService.mainApp.status
+            }.value
+            guard !Task.isCancelled else { return }
+            loginStatus = status
+        } else {
+            loginStatus = loginController.status
+        }
     }
 
     private func updateLaunchAtLogin(_ enabled: Bool) {

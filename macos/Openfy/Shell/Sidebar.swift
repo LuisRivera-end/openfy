@@ -11,13 +11,13 @@ struct Sidebar: View {
     let isNarrow: Bool
 
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
+    @State private var downloadCountCache = SidebarReadyDownloadCache()
     @State private var recapPeriodId: String?
     @State private var lastRecapRevision: Int?
     @State private var showCreatePlaylist = false
@@ -27,22 +27,24 @@ struct Sidebar: View {
     @State private var deletingPlaylist: PlaylistRecord?
     @State private var playlistError: String?
 
+    private var strings: SidebarLocalizedStrings {
+        SidebarLocalizedStrings.forLocale(locale)
+    }
+
+    private var hairline: CGFloat {
+        1.0 / max(displayScale, 1.0)
+    }
+
     private var readyDownloadCount: Int {
-        _ = library.downloadRevision
-        return library.downloads.values.reduce(into: 0) { count, row in
-            if row.downloadState == .ready { count += 1 }
-        }
+        downloadCountCache.count(in: library)
     }
 
     private var downloadsSubtitle: String {
         let count = readyDownloadCount
         if count > 0 {
-            return String(
-                format: AppearancePreferences.localized("%lld en esta Mac", locale: locale),
-                count
-            )
+            return String(format: strings.downloadsOnThisMacFormat, count)
         }
-        return AppearancePreferences.localized("En esta Mac", locale: locale)
+        return strings.onThisMac
     }
 
     private var primaryPeer: LinkPeer? {
@@ -165,6 +167,8 @@ struct Sidebar: View {
 
     @ViewBuilder
     private var sidebarBackground: some View {
+        let supportsBleed = colors.style != .minimal && colors.style != .clay && !reduceTransparency
+        let bleed = supportsBleed ? detailSurface?.sidebarBleedColor : nil
         ZStack(alignment: .top) {
             if colors.style == .minimal || reduceTransparency {
                 colors.surface
@@ -173,17 +177,15 @@ struct Sidebar: View {
                 colors.surface.opacity(colors.isDark ? 0.72 : 0.78)
             }
 
-            if let bleed = detailSurface?.sidebarBleedColor,
-               colors.style != .minimal,
-               colors.style != .clay,
-               !reduceTransparency {
+            if supportsBleed {
                 RadialGradient(
-                    colors: [bleed.opacity(0.36), bleed.opacity(0.14), .clear],
+                    colors: [(bleed ?? .clear).opacity(0.36), (bleed ?? .clear).opacity(0.14), .clear],
                     center: UnitPoint(x: 0.85, y: 0.16),
                     startRadius: 10,
                     endRadius: 240
                 )
                 .frame(height: 290)
+                .opacity(bleed == nil ? 0 : 1)
                 .allowsHitTesting(false)
             }
         }
@@ -204,7 +206,7 @@ struct Sidebar: View {
                 )
             }
             .buttonStyle(.plain)
-            .help(AppearancePreferences.localized("Inicio", locale: locale))
+            .help(strings.home)
             .accessibilityLabel(Text("Openfy"))
             .accessibilityHint(Text("Ir a Inicio"))
             .accessibilityIdentifier(MacShellIdentifiers.brandMark)
@@ -216,35 +218,46 @@ struct Sidebar: View {
     // MARK: - Navigation Group
 
     private var primaryNavigationGroup: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let labels = strings
+        let line = hairline
+        return VStack(alignment: .leading, spacing: 2) {
             SidebarNavRow(
-                title: AppearancePreferences.localized("Inicio", locale: locale),
+                title: labels.home,
                 systemImage: "house",
                 selectedImage: "house.fill",
                 isActive: navigation.section == .home && !navigation.isShowingHistory,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navHome
             ) {
                 navigation.select(.home)
             }
 
             SidebarNavRow(
-                title: AppearancePreferences.localized("Tu biblioteca", locale: locale),
+                title: labels.library,
                 systemImage: "books.vertical",
                 selectedImage: "books.vertical.fill",
                 isActive: navigation.section == .library && !navigation.isShowingHistory,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navLibrary
             ) {
                 navigation.select(.library)
             }
 
             SidebarNavRow(
-                title: AppearancePreferences.localized("Historial", locale: locale),
+                title: labels.history,
                 systemImage: "clock",
                 selectedImage: "clock.fill",
                 isActive: navigation.isShowingHistory,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navHistory
             ) {
                 navigation.openHistory()
@@ -252,11 +265,14 @@ struct Sidebar: View {
 
             if let periodId = recapPeriodId {
                 SidebarNavRow(
-                    title: AppearancePreferences.localized("Tu resumen", locale: locale),
+                    title: labels.recap,
                     systemImage: "sparkles",
                     selectedImage: "sparkles",
                     isActive: false,
                     isNarrow: isNarrow,
+                    colors: colors,
+                    reduceMotion: reduceMotion,
+                    hairline: line,
                     identifier: MacShellIdentifiers.navRecap
                 ) {
                     windows?.openRecap(periodId)
@@ -268,7 +284,9 @@ struct Sidebar: View {
     // MARK: - "Tu colección" Group
 
     private var collectionGroup: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let labels = strings
+        let line = hairline
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: Theme.Spacing.xs) {
                 Text("Tu colección")
                     .appFont(.caption.weight(.semibold))
@@ -289,40 +307,49 @@ struct Sidebar: View {
                         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help(AppearancePreferences.localized("Crear playlist", locale: locale))
+                .help(labels.createPlaylist)
                 .accessibilityLabel(Text("Crear playlist"))
                 .accessibilityIdentifier(MacShellIdentifiers.createPlaylist)
             }
             .padding(.horizontal, 8)
 
             SidebarCollectionRow(
-                title: AppearancePreferences.localized("Más reproducidas", locale: locale),
-                subtitle: AppearancePreferences.localized("Tu historial de escucha", locale: locale),
+                title: labels.mostPlayed,
+                subtitle: labels.listeningHistory,
                 artwork: .symbol("headphones"),
                 isActive: navigation.section == .mostPlayed,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navMostPlayed
             ) {
                 navigation.select(.mostPlayed)
             }
 
             SidebarCollectionRow(
-                title: AppearancePreferences.localized("Tus favoritas", locale: locale),
-                subtitle: localizedSongCount(library.favorites.count),
+                title: labels.favorites,
+                subtitle: localizedSongCount(library.favorites.count, labels: labels),
                 artwork: .favorites,
                 isActive: navigation.section == .favorites,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navFavorites
             ) {
                 navigation.select(.favorites)
             }
 
             SidebarCollectionRow(
-                title: AppearancePreferences.localized("Descargas", locale: locale),
+                title: labels.downloads,
                 subtitle: downloadsSubtitle,
                 artwork: .symbol("arrow.down.to.line"),
                 isActive: navigation.section == .downloads,
                 isNarrow: isNarrow,
+                colors: colors,
+                reduceMotion: reduceMotion,
+                hairline: line,
                 identifier: MacShellIdentifiers.navDownloads
             ) {
                 navigation.select(.downloads)
@@ -340,9 +367,12 @@ struct Sidebar: View {
                     SidebarPlaylistRow(
                         playlist: playlist,
                         covers: playlistCovers(for: playlist),
-                        subtitle: playlistSubtitle(for: playlist),
+                        subtitle: playlistSubtitle(for: playlist, labels: labels),
                         isActive: navigation.section == .playlist(playlist.id),
                         isNarrow: isNarrow,
+                        colors: colors,
+                        reduceMotion: reduceMotion,
+                        hairline: line,
                         onSelect: { navigation.select(.playlist(playlist.id)) },
                         onRename: {
                             renameText = playlist.name
@@ -358,15 +388,12 @@ struct Sidebar: View {
 
     // MARK: - Helpers
 
-    private func localizedSongCount(_ count: Int) -> String {
-        let key = count == 1 ? "1 canción" : "%lld canciones"
-        let format = AppearancePreferences.localized(key, locale: locale)
-        return count == 1 ? format : String(format: format, count)
+    private func localizedSongCount(_ count: Int, labels: SidebarLocalizedStrings) -> String {
+        count == 1 ? labels.oneSong : String(format: labels.manySongsFormat, count)
     }
 
-    private func playlistSubtitle(for playlist: PlaylistRecord) -> String {
-        let label = AppearancePreferences.localized("Playlist", locale: locale)
-        return "\(label) · \(localizedSongCount(MacPlaylistCache.entryIds(for: playlist).count))"
+    private func playlistSubtitle(for playlist: PlaylistRecord, labels: SidebarLocalizedStrings) -> String {
+        "\(labels.playlist) · \(localizedSongCount(MacPlaylistCache.entryIds(for: playlist).count, labels: labels))"
     }
 
     private func playlistCovers(for playlist: PlaylistRecord) -> [String] {
@@ -583,12 +610,12 @@ private struct SidebarNavRow: View {
     let selectedImage: String
     let isActive: Bool
     let isNarrow: Bool
+    let colors: OpenfyColors
+    let reduceMotion: Bool
+    let hairline: CGFloat
     let identifier: String
     let action: () -> Void
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
     @State private var isHovered = false
 
     private var rowHeight: CGFloat {
@@ -650,7 +677,6 @@ private struct SidebarNavRow: View {
                 Color.clear
                     .openfySurface(.well, cornerRadius: colors.radii.control)
             case .minimal:
-                let hairline = 1.0 / max(displayScale, 1.0)
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(colors.raised)
                     .overlay(
@@ -674,13 +700,13 @@ private struct SidebarCollectionRow: View {
     let artwork: OpenfyArtworkKind
     let isActive: Bool
     let isNarrow: Bool
+    let colors: OpenfyColors
+    let reduceMotion: Bool
+    let hairline: CGFloat
     let isDropTargeted: Bool
     let identifier: String
     let action: () -> Void
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
     @State private var isHovered = false
 
     init(
@@ -689,6 +715,9 @@ private struct SidebarCollectionRow: View {
         artwork: OpenfyArtworkKind,
         isActive: Bool,
         isNarrow: Bool,
+        colors: OpenfyColors,
+        reduceMotion: Bool,
+        hairline: CGFloat,
         isDropTargeted: Bool = false,
         identifier: String,
         action: @escaping () -> Void
@@ -698,6 +727,9 @@ private struct SidebarCollectionRow: View {
         self.artwork = artwork
         self.isActive = isActive
         self.isNarrow = isNarrow
+        self.colors = colors
+        self.reduceMotion = reduceMotion
+        self.hairline = hairline
         self.isDropTargeted = isDropTargeted
         self.identifier = identifier
         self.action = action
@@ -783,7 +815,6 @@ private struct SidebarCollectionRow: View {
                 Color.clear
                     .openfySurface(.well, cornerRadius: 14)
             case .minimal:
-                let hairline = 1.0 / max(displayScale, 1.0)
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(colors.raised)
                     .overlay(
@@ -807,6 +838,9 @@ private struct SidebarPlaylistRow: View {
     let subtitle: String
     let isActive: Bool
     let isNarrow: Bool
+    let colors: OpenfyColors
+    let reduceMotion: Bool
+    let hairline: CGFloat
     let onSelect: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
@@ -821,6 +855,9 @@ private struct SidebarPlaylistRow: View {
             artwork: .mosaic(covers),
             isActive: isActive,
             isNarrow: isNarrow,
+            colors: colors,
+            reduceMotion: reduceMotion,
+            hairline: hairline,
             isDropTargeted: isDropTargeted,
             identifier: MacShellIdentifiers.playlistRow(playlist.id),
             action: onSelect
@@ -998,5 +1035,74 @@ private struct SidebarRecapDriver: View {
                 guard revision >= 0 else { return }
                 await onRefresh(revision)
             }
+    }
+}
+
+@MainActor
+private final class SidebarReadyDownloadCache {
+    private var lastRevision: UInt64?
+    private var lastTotalCount: Int = -1
+    private var lastReadyCount: Int = 0
+
+    func count(in library: LibraryRepository) -> Int {
+        let revision = library.downloadRevision
+        let total = library.downloads.count
+        if lastRevision == revision && lastTotalCount == total {
+            return lastReadyCount
+        }
+        var ready = 0
+        for row in library.downloads.values where row.downloadState == .ready {
+            ready += 1
+        }
+        lastRevision = revision
+        lastTotalCount = total
+        lastReadyCount = ready
+        return ready
+    }
+}
+
+/// Bounded main-actor cache of static sidebar strings per locale so section switches do not
+/// repeat `Bundle.localizedString` and `Locale.Language` lookups 15+ times per redraw.
+@MainActor
+private struct SidebarLocalizedStrings {
+    let home: String
+    let library: String
+    let history: String
+    let recap: String
+    let createPlaylist: String
+    let mostPlayed: String
+    let listeningHistory: String
+    let favorites: String
+    let downloads: String
+    let onThisMac: String
+    let downloadsOnThisMacFormat: String
+    let oneSong: String
+    let manySongsFormat: String
+    let playlist: String
+
+    private static var cache: [String: SidebarLocalizedStrings] = [:]
+
+    static func forLocale(_ locale: Locale) -> SidebarLocalizedStrings {
+        let key = locale.identifier
+        if let cached = cache[key] { return cached }
+        if cache.count >= 8 { cache.removeAll(keepingCapacity: true) }
+        let built = SidebarLocalizedStrings(
+            home: AppearancePreferences.localized("Inicio", locale: locale),
+            library: AppearancePreferences.localized("Tu biblioteca", locale: locale),
+            history: AppearancePreferences.localized("Historial", locale: locale),
+            recap: AppearancePreferences.localized("Tu resumen", locale: locale),
+            createPlaylist: AppearancePreferences.localized("Crear playlist", locale: locale),
+            mostPlayed: AppearancePreferences.localized("Más reproducidas", locale: locale),
+            listeningHistory: AppearancePreferences.localized("Tu historial de escucha", locale: locale),
+            favorites: AppearancePreferences.localized("Tus favoritas", locale: locale),
+            downloads: AppearancePreferences.localized("Descargas", locale: locale),
+            onThisMac: AppearancePreferences.localized("En esta Mac", locale: locale),
+            downloadsOnThisMacFormat: AppearancePreferences.localized("%lld en esta Mac", locale: locale),
+            oneSong: AppearancePreferences.localized("1 canción", locale: locale),
+            manySongsFormat: AppearancePreferences.localized("%lld canciones", locale: locale),
+            playlist: AppearancePreferences.localized("Playlist", locale: locale)
+        )
+        cache[key] = built
+        return built
     }
 }

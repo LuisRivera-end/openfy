@@ -222,7 +222,7 @@ struct PlaylistPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .remembersFilters($filterState, stats: .constant([:]), key: "playlist:\(playlistId)")
-        .macStagedMount($stage, upTo: 3)
+        .macStagedMount($stage, upTo: 4)
         .onAppear { wireKeepDownloadedEnqueuer() }
         .onChange(of: playlistId) { _, _ in wireKeepDownloadedEnqueuer() }
         .onChange(of: playlist?.entries) { _, _ in syncKeepDownloadedIfActive() }
@@ -362,7 +362,7 @@ struct PlaylistPage: View {
                         showRenameAlert = true
                     }
 
-                    if stage >= 3 {
+                    if stage >= 4 {
                         PlaylistHeaderMenu(
                             colors: colors,
                             isKeepDownloaded: isKeepDownloaded,

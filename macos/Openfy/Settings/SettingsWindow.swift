@@ -13,8 +13,8 @@ struct SettingsWindow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
-    @State private var windowWidth: CGFloat = 940
-    /// The frame, the sidebar and the page are built in separate frames: together they block for a second.
+    @State private var isCompact = false
+    /// Stages frame, sidebar halves (7 + 6 rows), and detail content across frames so opening does not block.
     @State private var stage = 0
 
     init(page: Binding<SettingsPage?>) {
@@ -35,32 +35,53 @@ struct SettingsWindow: View {
         page ?? .appearance
     }
 
-    private var isCompact: Bool {
-        windowWidth < 880
-    }
-
     private var sidebarWidth: CGFloat {
         isCompact ? 196 : 228
     }
 
     var body: some View {
         let services = mac.services
-        HStack(spacing: 0) {
-            Group {
-                if stage > 0 { settingsSidebar } else { Color.clear }
-            }
-            .frame(width: sidebarWidth)
-            .frame(maxHeight: .infinity)
+        let currentPage = activePage
+        SizedFillingLayout(fallback: CGSize(width: 780, height: 560)) {
+            HStack(spacing: 0) {
+                Group {
+                    if stage > 0 {
+                        SettingsSidebarColumn(
+                            activePage: currentPage,
+                            isCompact: isCompact,
+                            showAllGroups: stage >= 2,
+                            colors: colors,
+                            locale: locale,
+                            reduceTransparency: reduceTransparency,
+                            reduceMotion: reduceMotion,
+                            hairline: 1.0 / max(displayScale, 1.0),
+                            onSelect: { page = $0 }
+                        )
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: sidebarWidth)
+                .frame(maxHeight: .infinity)
 
-            settingsDetailColumn
+                SettingsDetailColumn(
+                    activePage: currentPage,
+                    showContent: stage >= 3,
+                    mac: mac,
+                    colors: colors,
+                    onSelectPage: { page = $0 }
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .background(OpenfyScreenBackground())
         .frame(minWidth: 780, minHeight: 560)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            windowWidth = width
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width < 880
+        } action: { compact in
+            if isCompact != compact {
+                isCompact = compact
+            }
         }
         .background {
             SettingsWindowChrome()
@@ -80,9 +101,8 @@ struct SettingsWindow: View {
         .defaultAppStorage(services.preferencesDefaults)
         .windowPhase()
         .task {
-            while stage < 2 {
-                try? await Task.sleep(for: .milliseconds(16))
-                if Task.isCancelled { return }
+            while stage < 3 {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 stage += 1
             }
         }
@@ -90,19 +110,46 @@ struct SettingsWindow: View {
             if page == nil {
                 page = .appearance
             }
-            services.themeStore.mode.applyToActiveWindows()
+            applyAppearanceIfNeeded(services.themeStore.mode)
         }
         .onChange(of: services.themeStore.mode) { _, newMode in
-            newMode.applyToActiveWindows()
+            applyAppearanceIfNeeded(newMode)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.window)
     }
 
-    // MARK: - Sidebar
+    private func applyAppearanceIfNeeded(_ mode: ThemeMode) {
+        let targetName: NSAppearance.Name?
+        switch mode {
+        case .system: targetName = nil
+        case .light: targetName = .aqua
+        case .dark: targetName = .darkAqua
+        }
+        if NSApplication.shared.appearance?.name != targetName {
+            mode.applyToActiveWindows()
+        }
+    }
+}
 
-    private var settingsSidebar: some View {
-        let body = VStack(spacing: 0) {
+// MARK: - Isolated Settings Sidebar & Detail Columns
+
+private struct SettingsSidebarColumn: View {
+    let activePage: SettingsPage
+    let isCompact: Bool
+    let showAllGroups: Bool
+    let colors: OpenfyColors
+    let locale: Locale
+    let reduceTransparency: Bool
+    let reduceMotion: Bool
+    let hairline: CGFloat
+    let onSelect: (SettingsPage) -> Void
+
+    var body: some View {
+        let visibleGroups = showAllGroups
+            ? SettingsSidebarGroup.all
+            : Array(SettingsSidebarGroup.all.prefix(2))
+        let content = VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Spacer(minLength: ShellMetrics.sidebarTrafficLightLeading)
                 Text("Ajustes")
@@ -116,7 +163,7 @@ struct SettingsWindow: View {
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(SettingsSidebarGroup.all) { group in
+                    ForEach(visibleGroups) { group in
                         sidebarGroupView(group)
                     }
                 }
@@ -125,27 +172,27 @@ struct SettingsWindow: View {
             }
             .scrollIndicators(.automatic)
 
-            sidebarVersionFooter
+            if showAllGroups {
+                sidebarVersionFooter
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.sidebar)
 
-        return Group {
-            if colors.style == .clay {
-                body
-                    .openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
-                    .padding(ShellMetrics.clayOuterPadding)
-            } else {
-                body
-                    .background { sidebarBackground }
-                    .overlay(alignment: .trailing) {
-                        Rectangle()
-                            .fill(colors.line)
-                            .frame(width: 1.0 / max(displayScale, 1.0))
-                            .accessibilityHidden(true)
-                    }
-            }
+        if colors.style == .clay {
+            content
+                .openfySurface(.surface, cornerRadius: ShellMetrics.clayShellRadius)
+                .padding(ShellMetrics.clayOuterPadding)
+        } else {
+            content
+                .background { sidebarBackground }
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(colors.line)
+                        .frame(width: hairline)
+                        .accessibilityHidden(true)
+                }
         }
     }
 
@@ -175,9 +222,12 @@ struct SettingsWindow: View {
                 SettingsSidebarRow(
                     page: item,
                     isActive: activePage == item,
-                    isCompact: isCompact
+                    isCompact: isCompact,
+                    colors: colors,
+                    reduceMotion: reduceMotion,
+                    hairline: hairline
                 ) {
-                    page = item
+                    onSelect(item)
                 }
             }
         }
@@ -201,10 +251,16 @@ struct SettingsWindow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Openfy \(version)"))
     }
+}
 
-    // MARK: - Detail Pane
+private struct SettingsDetailColumn: View {
+    let activePage: SettingsPage
+    let showContent: Bool
+    let mac: MacServices
+    let colors: OpenfyColors
+    let onSelectPage: (SettingsPage) -> Void
 
-    private var settingsDetailColumn: some View {
+    var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Theme.Spacing.sm) {
                 Text(LocalizedStringKey(activePage.settingsTitleKey))
@@ -221,10 +277,10 @@ struct SettingsWindow: View {
             }
 
             Group {
-                if stage > 1 { detailContent } else { Color.clear }
+                if showContent { detailContent } else { Color.clear }
             }
-                .frame(maxWidth: activePage.usesFullWidth ? .infinity : 780, maxHeight: .infinity, alignment: .topLeading)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: activePage.usesFullWidth ? .infinity : 780, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsIdentifiers.content)
@@ -236,13 +292,13 @@ struct SettingsWindow: View {
         case .appearance:
             PersonalizationView()
         case .playback:
-            SettingsPlaybackPage(onOpenScenes: { page = .scenes })
+            SettingsPlaybackPage(onOpenScenes: { onSelectPage(.scenes) })
         case .equalizer:
             EqualizerView()
         case .scenes:
             ScenesSettingsPage()
         case .lyrics:
-            LyricsSettingsPage(onOpenScenes: { page = .scenes })
+            LyricsSettingsPage(onOpenScenes: { onSelectPage(.scenes) })
         case .mac:
             MacSettingsPage(windows: mac.windows)
         case .shortcuts:
@@ -364,11 +420,11 @@ private struct SettingsSidebarRow: View {
     let page: SettingsPage
     let isActive: Bool
     let isCompact: Bool
+    let colors: OpenfyColors
+    let reduceMotion: Bool
+    let hairline: CGFloat
     let action: () -> Void
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
     @State private var isHovered = false
 
     private var rowHeight: CGFloat {
@@ -430,7 +486,6 @@ private struct SettingsSidebarRow: View {
                 Color.clear
                     .openfySurface(.well, cornerRadius: colors.radii.control)
             case .minimal:
-                let hairline = 1.0 / max(displayScale, 1.0)
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(colors.raised)
                     .overlay(

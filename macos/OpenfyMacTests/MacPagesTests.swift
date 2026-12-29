@@ -279,6 +279,34 @@ final class MacPagesTests: XCTestCase {
         XCTAssertEqual(third, darkGlassB.resolvedFavoritesTintedDark())
     }
 
+    func testFavoritesDurationCacheReusesAndInvalidatesOnChanges() {
+        FavoritesDurationCache.reset()
+        defer { FavoritesDurationCache.reset() }
+
+        let songA = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", duration: 180_000)
+        let songB = SongRecord(id: "youtube:bbb22222222", title: "B", artist: "Art", duration: 240_000)
+        let songNegative = SongRecord(id: "youtube:ccc33333333", title: "C", artist: "Art", duration: -5_000)
+
+        XCTAssertEqual(FavoritesDurationCache.totalSeconds(for: [], songRevision: 1), 0, accuracy: 0.001)
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songA, songB, songNegative], songRevision: 1),
+            420.0,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songA, songB, songNegative], songRevision: 1),
+            420.0,
+            accuracy: 0.001
+        )
+
+        let songAUpdated = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", duration: 200_000)
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songAUpdated, songB], songRevision: 2),
+            440.0,
+            accuracy: 0.001
+        )
+    }
+
     func testPlaylistCacheReadOnlyLookupsAvoidDecodingUntilWarmed() {
         MacPlaylistCache.reset()
         defer { MacPlaylistCache.reset() }

@@ -7,6 +7,7 @@ struct ScenesSettingsPage: View {
     @Environment(\.openfyColors) private var colors
     @State private var failed = false
     @State private var ready = false
+    @State private var mountStudio = false
     @State private var reloadToken = 0
 
     var body: some View {
@@ -32,12 +33,14 @@ struct ScenesSettingsPage: View {
                 }
                 .padding(Theme.Spacing.lg)
             } else {
-                SceneStudio(
-                    settings: true,
-                    onReady: { ready = true },
-                    onFailure: { failed = true }
-                )
-                .id(reloadToken)
+                if mountStudio {
+                    SceneStudio(
+                        settings: true,
+                        onReady: { ready = true },
+                        onFailure: { failed = true }
+                    )
+                    .id(reloadToken)
+                }
 
                 if !ready {
                     // WebKit paints its own white and black backgrounds while the page loads.
@@ -50,5 +53,11 @@ struct ScenesSettingsPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            guard !mountStudio else { return }
+            // Separate previous page teardown from `WKWebView` construction by one frame.
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            mountStudio = true
+        }
     }
 }
