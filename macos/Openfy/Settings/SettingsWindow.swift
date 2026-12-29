@@ -14,6 +14,8 @@ struct SettingsWindow: View {
     @Environment(\.displayScale) private var displayScale
 
     @State private var windowWidth: CGFloat = 940
+    /// The frame, the sidebar and the page are built in separate frames: together they block for a second.
+    @State private var stage = 0
 
     init(page: Binding<SettingsPage?>) {
         self._page = page
@@ -44,9 +46,11 @@ struct SettingsWindow: View {
     var body: some View {
         let services = mac.services
         HStack(spacing: 0) {
-            settingsSidebar
-                .frame(width: sidebarWidth)
-                .frame(maxHeight: .infinity)
+            Group {
+                if stage > 0 { settingsSidebar } else { Color.clear }
+            }
+            .frame(width: sidebarWidth)
+            .frame(maxHeight: .infinity)
 
             settingsDetailColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,6 +79,13 @@ struct SettingsWindow: View {
         .environmentObject(services.themeStore)
         .defaultAppStorage(services.preferencesDefaults)
         .windowPhase()
+        .task {
+            while stage < 2 {
+                try? await Task.sleep(for: .milliseconds(16))
+                if Task.isCancelled { return }
+                stage += 1
+            }
+        }
         .onAppear {
             if page == nil {
                 page = .appearance
@@ -209,7 +220,9 @@ struct SettingsWindow: View {
                 OpenfyDivider()
             }
 
-            detailContent
+            Group {
+                if stage > 1 { detailContent } else { Color.clear }
+            }
                 .frame(maxWidth: activePage.usesFullWidth ? .infinity : 780, maxHeight: .infinity, alignment: .topLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
