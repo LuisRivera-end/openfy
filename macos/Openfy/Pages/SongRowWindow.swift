@@ -20,6 +20,12 @@ struct SongRowWindow<Row: View>: View {
                 content(rows[slot.row]).layoutValue(key: SongRowIndex.self, value: slot.row)
             }
         }
+        .background(alignment: .top) {
+            let first = min(count, SongRowRange.initial)
+            if built < first {
+                SongRowPlaceholders(count: first, rowHeight: height, skipping: built)
+            }
+        }
         .onGeometryChange(for: Range<Int>.self) { proxy in
             SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
         } action: { window = $0 }
@@ -30,6 +36,35 @@ struct SongRowWindow<Row: View>: View {
             }
             built = .max
         }
+    }
+}
+
+/// Rows that are still to come, in one drawing: as views they would cost what the staged start saves.
+struct SongRowPlaceholders: View {
+    var count = SongRowRange.initial
+    var rowHeight: CGFloat = 52
+    var skipping = 0
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        Canvas { context, size in
+            let fill = GraphicsContext.Shading.color(colors.raised)
+            func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, radius: CGFloat = 4) {
+                context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: radius), with: fill)
+            }
+            for row in skipping..<max(skipping, count) {
+                let middle = (CGFloat(row) + 0.5) * rowHeight
+                bar(48, middle - 17, 34, 34, radius: min(6, colors.radii.art))
+                bar(94, middle - 6, row.isMultiple(of: 2) ? 170 : 130, 12)
+                if size.width > 700 {
+                    bar(size.width * 0.42, middle - 5, row.isMultiple(of: 2) ? 90 : 110, 10)
+                }
+            }
+        }
+        .frame(height: CGFloat(count) * rowHeight)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

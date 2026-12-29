@@ -45,6 +45,12 @@ while kill -0 "$pid" 2> /dev/null; do
     vmmap -summary "$pid" > "$out/regiones-$name.txt" 2>&1
     # Their sizes tell which surface they belong to.
     vmmap "$pid" 2> /dev/null | grep -E '^(owned unmapped|IOSurface|IOAccelerator)' > "$out/graficos-$name.txt"
+    # What the WebKit processes that outlive their page hold. They belong to the system, so only the administrator reads them.
+    for web in $(pgrep -f 'com\.apple\.WebKit\.(GPU|WebContent)'); do
+      echo "== $(ps -o comm= -p "$web" | sed 's,.*/,,') $web"
+      sudo -n vmmap -summary "$web" 2>&1
+      if [ "$LEAKS" != 0 ]; then sudo -n heap "$web" 2>&1 | head -60; fi
+    done > "$out/web-$name.txt"
     if [ "$LEAKS" != 0 ]; then
       leaks "$pid" > "$out/leaks-$name.txt" 2>&1
       heap "$pid" > "$out/heap-$name.txt" 2>&1

@@ -175,12 +175,20 @@ struct ScenesHost: View {
     @EnvironmentObject private var lyrics: LyricsModel
     @Environment(\.bigPictureResting) private var resting
     @State private var ready = false
+    /// What the page has on screen. It arrives later than the song: the cover and the capsule never show two songs.
+    @State private var pageHasLyrics: Bool?
     private let mac = MacServices.shared
 
     private var lines: [LyricsLine]? {
         guard mac.link.target == nil, case .loaded(let result) = lyrics.state,
               result.status == .synced, !result.lines.isEmpty else { return nil }
         return result.lines
+    }
+
+    private var showsCover: Bool {
+        if session.studioFailed { return lines == nil }
+        guard ready else { return true }
+        return pageHasLyrics.map { !$0 } ?? (lines == nil)
     }
 
     var body: some View {
@@ -195,15 +203,17 @@ struct ScenesHost: View {
                                 onActivity: { session.activity() },
                                 onFavorite: { mac.intent.perform(.favorite(!mac.intent.state.favorite)) },
                                 onReady: { ready = true },
+                                onShown: { pageHasLyrics = $0 },
                                 onFailure: {
                                     ready = false
+                                    pageHasLyrics = nil
                                     session.menu(false)
                                     session.studioFailed = true
                                 })
                         // An empty page is a flat white or gray surface for the seconds it takes to load.
                         .opacity(ready ? 1 : 0)
                 }
-                if (lines == nil || !ready && !session.studioFailed) && !session.editing {
+                if showsCover && !session.editing {
                     SceneCover(track: track, mac: mac)
                 }
             }
@@ -217,6 +227,7 @@ struct ScenesHost: View {
         }
         .onDisappear {
             ready = false
+            pageHasLyrics = nil
             session.menu(false)
         }
         .accessibilityIdentifier("openfy.bigPicture.scenes")

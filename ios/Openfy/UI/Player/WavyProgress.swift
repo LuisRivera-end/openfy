@@ -52,12 +52,32 @@ struct WavyProgress: View {
                 let markerX = isRTL ? width * (1 - fraction) : width * fraction
 
                 ZStack(alignment: .leading) {
-                    #if os(macOS)
-                    Capsule()
-                        .fill(colors.textMuted.opacity(0.55))
-                        .frame(height: isDragging ? 7.5 : 3.5)
-                    #endif
                     TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !waveRunning)) { context in
+                        #if os(macOS)
+                        // The elapsed time is part of the drawing. As a separate text, a busy window could show it
+                        // several frames before the wave.
+                        Canvas { canvas, size in
+                            let state = tracker.sample(
+                                at: context.date.timeIntervalSinceReferenceDate,
+                                waveActive: waveActive,
+                                reduceMotion: reduceMotion
+                            )
+                            drawTrack(
+                                in: &canvas,
+                                size: CGSize(width: size.width, height: 44),
+                                fraction: fraction,
+                                amplitude: state.amplitude,
+                                phase: state.phase,
+                                isRTL: isRTL
+                            )
+                            if let time = canvas.resolveSymbol(id: 0) {
+                                canvas.draw(time, at: CGPoint(x: isRTL ? size.width : 0, y: Self.timestampTop(compact: compact)),
+                                            anchor: isRTL ? .topTrailing : .topLeading)
+                            }
+                        } symbols: {
+                            if showTimestamps { elapsedTime.tag(0) }
+                        }
+                        #else
                         Canvas { canvas, size in
                             let state = tracker.sample(
                                 at: context.date.timeIntervalSinceReferenceDate,
@@ -67,19 +87,18 @@ struct WavyProgress: View {
                             drawTrack(
                                 in: &canvas,
                                 size: size,
-                                fraction: Self.drawsWholeWave ? 1 : fraction,
+                                fraction: fraction,
                                 amplitude: state.amplitude,
                                 phase: state.phase,
                                 isRTL: isRTL
                             )
                         }
+                        #endif
                     }
                     #if os(macOS)
-                    // The played part is cut by the size of its frame, which changes together with the time below. A busy
-                    // window could draw the new time several frames before a canvas or its mask.
-                    .frame(width: width, height: 44)
-                    .frame(width: width * fraction, height: 10, alignment: .leading)
-                    .clipShape(Capsule())
+                    .frame(width: width, height: 72)
+                    .frame(width: width, height: 44, alignment: .top)
+                    .allowsHitTesting(false)
                     #endif
 
                     #if os(macOS)
@@ -172,7 +191,12 @@ struct WavyProgress: View {
 
             if showTimestamps {
                 HStack {
+                    #if os(macOS)
+                    // Only keeps its place: the canvas draws it.
+                    Text(Theme.TimeFormat.mmss(shownTime)).hidden()
+                    #else
                     Text(Theme.TimeFormat.mmss(shownTime))
+                    #endif
                     Spacer(minLength: 8)
                     Text(Theme.TimeFormat.mmss(duration))
                 }
@@ -261,9 +285,14 @@ struct WavyProgress: View {
     #endif
 
     #if os(macOS)
-    private static let drawsWholeWave = true
-    #else
-    private static let drawsWholeWave = false
+    private var elapsedTime: some View {
+        Text(Theme.TimeFormat.mmss(shownTime))
+            .openfyFont(.labelSmall, monospacedDigits: true)
+            .foregroundStyle(colors.text.opacity(0.76))
+    }
+
+    /// Where the row of times starts under the 44 points of the bar.
+    private static func timestampTop(compact: Bool) -> CGFloat { 44 + (compact ? 0 : 2) - 6 }
     #endif
 
     private func drawTrack(
@@ -280,12 +309,10 @@ struct WavyProgress: View {
         let corner = CGSize(width: thickness / 2, height: thickness / 2)
 
         let trackRect = CGRect(x: 0, y: top, width: size.width, height: thickness)
-        if !Self.drawsWholeWave {
-            context.fill(
-                Path(roundedRect: trackRect, cornerSize: corner),
-                with: .color(colors.textMuted.opacity(0.55))
-            )
-        }
+        context.fill(
+            Path(roundedRect: trackRect, cornerSize: corner),
+            with: .color(colors.textMuted.opacity(0.55))
+        )
 
         let marker = size.width * min(1, max(0, fraction))
         guard marker > 0 else { return }

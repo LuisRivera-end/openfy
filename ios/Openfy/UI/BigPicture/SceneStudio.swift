@@ -71,6 +71,10 @@ struct SceneStudio: PlatformViewRepresentable {
     var onTap: () -> Void = {}
     var onFavorite: () -> Void = {}
     var onReady: () -> Void = {}
+    #if os(macOS)
+    /// The page has drawn a song, with or without lyrics. Until then it still shows the previous one.
+    var onShown: (_ hasLyrics: Bool) -> Void = { _ in }
+    #endif
     var onFailure: () -> Void
 
     #if os(macOS)
@@ -361,7 +365,26 @@ struct SceneStudio: PlatformViewRepresentable {
                 if batch.contains(where: { $0["type"] as? String == "preferences" }) {
                     self.mirroring = next?.contains { $0["type"] as? String == "preferences" } == true
                 }
+                if let song = batch.last(where: { $0["type"] as? String == "track" })?["track"] as? [String: Any] {
+                    self.waitUntilDrawn(song, in: web)
+                }
                 if let next { self.deliver(next, to: web) }
+            }
+        }
+
+        private func waitUntilDrawn(_ song: [String: Any], in web: WKWebView) {
+            guard !host.settings else { return }
+            let token = revision
+            let id = song["id"] as? String
+            let hasLyrics = song["lines"] != nil && !(song["lines"] is NSNull)
+            // An occluded page receives no animation frames.
+            web.callAsyncJavaScript(
+                "await new Promise(done => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250) })",
+                in: nil, in: .page
+            ) { [weak self, weak web] _ in
+                guard let self, let web, self.web === web, self.revision == token,
+                      self.lastTrack?.track?.songId == id else { return }
+                self.host.onShown(hasLyrics)
             }
         }
         #endif
