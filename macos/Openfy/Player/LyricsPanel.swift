@@ -575,9 +575,12 @@ private struct LyricsSyncedViewport: View {
                 ink: colors.isDark ? .white : colors.text,
                 reduceMotion: reduceMotion
             )
+            // A fading copy stays where the line was, which shows it twice while the list moves or changes size.
+            .transition(.identity)
         } else {
             Text(verbatim: line.text)
                 .foregroundStyle(isActive ? colors.text : colors.text.opacity(idleOpacity))
+                .transition(.identity)
         }
     }
 
