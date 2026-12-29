@@ -1862,9 +1862,26 @@ private struct SongRowContextMenu: View {
     }
 }
 
+// MARK: - Row Ink
+
+/// Theme colors for row content, resolved when drawing. Rows do not read the theme, so a theme change does not
+/// rebuild them. The system hierarchical styles are not an option: macOS gives text its own gray.
+private enum SongRowInk: ShapeStyle {
+    case text, secondary, accent
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        let colors = environment.openfyColors
+        switch self {
+        case .text: return colors.text
+        case .secondary: return colors.secondaryForeground
+        case .accent: return colors.accent
+        }
+    }
+}
+
 // MARK: - Table Chrome & Header Bar
 
-/// Applies table backdrop, border, clip shape, inherited 3-level row foreground styles, and compact
+/// Applies table backdrop, border, clip shape and compact
 /// row chrome once per table so theme switches never invalidate `SongTable.body` or `SongTableRowCell.body`.
 private struct SongTableChromeModifier: ViewModifier {
     let hairline: CGFloat
@@ -1874,7 +1891,6 @@ private struct SongTableChromeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
         content
-            .foregroundStyle(colors.text, colors.secondaryForeground, colors.accent)
             .environment(\.songRowChrome, SongRowChrome(colors: colors, hairline: hairline))
             .background {
                 if colors.style == .minimal {
@@ -2583,7 +2599,7 @@ private struct SongTableRowCell: View, Equatable {
             if columnLayout.hasDuration {
                 Text(verbatim: row.formattedDuration)
                     .font(metrics.captionDigitsFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SongRowInk.secondary)
                     .lineLimit(1)
             }
 
@@ -2594,14 +2610,14 @@ private struct SongTableRowCell: View, Equatable {
             if columnLayout.hasPlays {
                 Text(verbatim: row.formattedPlays)
                     .font(metrics.captionMediumDigitsFont)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SongRowInk.text)
                     .lineLimit(1)
             }
 
             if columnLayout.hasMinutes {
                 Text(verbatim: row.formattedMinutes)
                     .font(metrics.captionDigitsFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SongRowInk.secondary)
                     .lineLimit(1)
             }
 
@@ -2650,7 +2666,7 @@ private struct SongTableRowCell: View, Equatable {
         }
         return Text(verbatim: text)
             .font(metrics.captionFont)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(SongRowInk.secondary)
             .lineLimit(1)
     }
 
@@ -2663,7 +2679,7 @@ private struct SongTableRowCell: View, Equatable {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .symbolRenderingMode(.monochrome)
                     .font(SongRowStaticFonts.iconSmallBold)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SongRowInk.text)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
             }
@@ -2677,7 +2693,7 @@ private struct SongTableRowCell: View, Equatable {
         } else {
             Text(verbatim: row.trackNumberText)
                 .font(metrics.captionDigitsFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SongRowInk.secondary)
                 .lineLimit(1)
         }
     }
@@ -2715,7 +2731,7 @@ private struct SongTableRowCell: View, Equatable {
                 titleLine(isCurrent: isCurrent)
                 Text(verbatim: row.artistLine)
                     .font(metrics.inlineArtistFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SongRowInk.secondary)
                     .lineLimit(1)
             }
         } else {
@@ -2734,7 +2750,7 @@ private struct SongTableRowCell: View, Equatable {
                     Image(systemName: "arrow.down.circle.fill")
                         .symbolRenderingMode(.monochrome)
                         .font(SongRowStaticFonts.iconSmallSemibold)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(SongRowInk.accent)
                         .accessibilityLabel(Text(verbatim: localized.downloaded))
                 }
 
@@ -2754,7 +2770,7 @@ private struct SongTableRowCell: View, Equatable {
         } else {
             Text(verbatim: row.title)
                 .font(metrics.titleMediumFont)
-                .foregroundStyle(.primary)
+                .foregroundStyle(SongRowInk.text)
                 .lineLimit(1)
         }
     }
@@ -2769,7 +2785,7 @@ private struct SongTableRowCell: View, Equatable {
             } label: {
                 Text(verbatim: row.artistLine)
                     .font(metrics.metaFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SongRowInk.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2778,7 +2794,7 @@ private struct SongTableRowCell: View, Equatable {
         } else {
             Text(verbatim: row.artistLine)
                 .font(metrics.metaFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SongRowInk.secondary)
                 .lineLimit(1)
         }
     }
@@ -2792,7 +2808,7 @@ private struct SongTableRowCell: View, Equatable {
             } label: {
                 Text(verbatim: text)
                     .font(metrics.metaFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SongRowInk.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -2801,7 +2817,7 @@ private struct SongTableRowCell: View, Equatable {
         } else {
             Text(verbatim: text)
                 .font(metrics.metaFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SongRowInk.secondary)
                 .lineLimit(1)
         }
     }
@@ -2815,7 +2831,7 @@ private struct SongTableRowCell: View, Equatable {
                 Image(systemName: isFavorite ? "heart.fill" : "heart")
                     .symbolRenderingMode(.monochrome)
                     .font(SongRowStaticFonts.iconMediumSemibold)
-                    .foregroundStyle(isFavorite ? HierarchicalShapeStyle.tertiary : .secondary)
+                    .foregroundStyle(isFavorite ? SongRowInk.accent : .secondary)
                     .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                     .contentShape(Circle())
             }
@@ -2825,7 +2841,7 @@ private struct SongTableRowCell: View, Equatable {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .symbolRenderingMode(.monochrome)
                 .font(SongRowStaticFonts.iconMediumSemibold)
-                .foregroundStyle(isFavorite ? HierarchicalShapeStyle.tertiary : .secondary)
+                .foregroundStyle(isFavorite ? SongRowInk.accent : .secondary)
                 .opacity(isFavorite ? 1 : 0.65)
         }
     }
@@ -2841,7 +2857,7 @@ private struct SongTableRowCell: View, Equatable {
                         Image(systemName: "text.append")
                             .symbolRenderingMode(.monochrome)
                             .font(SongRowStaticFonts.iconSmallSemibold)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SongRowInk.secondary)
                             .frame(width: 24, height: 24)
                             .contentShape(Circle())
                     }
@@ -2857,7 +2873,7 @@ private struct SongTableRowCell: View, Equatable {
                     Image(systemName: "ellipsis")
                         .symbolRenderingMode(.monochrome)
                         .font(SongRowStaticFonts.iconMediumSemibold)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SongRowInk.secondary)
                         .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
                         .contentShape(Circle())
                 }
@@ -2873,7 +2889,7 @@ private struct SongTableRowCell: View, Equatable {
             Image(systemName: "ellipsis")
                 .symbolRenderingMode(.monochrome)
                 .font(SongRowStaticFonts.iconMediumSemibold)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SongRowInk.secondary)
                 .frame(width: ShellMetrics.minClickTarget)
         }
     }
