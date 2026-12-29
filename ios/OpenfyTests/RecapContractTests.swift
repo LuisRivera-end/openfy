@@ -129,7 +129,6 @@ final class RecapContractTests: XCTestCase {
         }
     }
 
-    @MainActor
     /// A simulator that has just started needs from seconds to more than half a minute to launch its first WebKit
     /// process, before asking for any file of the player. The 40 seconds of the player are not for that.
     @MainActor
@@ -144,6 +143,7 @@ final class RecapContractTests: XCTestCase {
         XCTFail("El simulador no puso en marcha WebKit en 60 segundos.")
     }
 
+    @MainActor
     func testBundledPlayerRendersAndExportsOnWebKit() async throws {
         executionTimeAllowance = 120
         try await startWebKit()
