@@ -90,19 +90,19 @@ if (warmHeap && endHeap) {
 }
 
 // Memory
-const at = name => json(dir, `checkpoint-${name}`)?.memory
+const at = (name, folder = dir) => json(folder, `checkpoint-${name}`)?.memory
 const total = sample => sample.appBytes + sample.webKitBytes
 // MallocStackLogging keeps its records inside the app: the footprint includes them and vmmap tells them apart.
 const units = { K: 1024, M: MB, G: 1024 * MB }
 // Dirty plus compressed pages: both count in the footprint.
-const toolBytes = name => {
-  const sizes = read(dir, `regiones-${name}.txt`)
+const toolBytes = (name, folder = dir) => {
+  const sizes = read(folder, `regiones-${name}.txt`)
     ?.match(/^Performance tool data +\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])/m)
   return sizes ? Number(sizes[1]) * units[sizes[2]] + Number(sizes[3]) * units[sizes[4]] : 0
 }
 // The frames of the animated background: the system keeps or drops the last one of a still layer as it likes. They are
 // not growth, but they have their own limit because a pile of them would be.
-const frames = name => [...(read(dir, `graficos-${name}.txt`) ?? '')
+const frames = (name, folder = dir) => [...(read(folder, `graficos-${name}.txt`) ?? '')
   .matchAll(/^IOSurface .*\[ *\S+ +\S+ +([\d.]+)([KMG]) +([\d.]+)([KMG])\].*'CAMetalLayer Display Drawable'/gm)]
   .map(match => Number(match[1]) * units[match[2]] + Number(match[3]) * units[match[4]])
 const layers = name => Number((read(dir, `heap-${name}.txt`) ?? '').match(/^\s*(\d+)\s+\d+\s+[\d.]+\s+CAMetalLayer\s/m)?.[1] ?? 1)
@@ -112,9 +112,23 @@ for (const name of ['warm', 'mid', 'end', 'extra']) {
   // Metal gives each layer three at most.
   if (count > 3 * layers(name)) failures.push(`${count} fotogramas del fondo animado sin soltar (${name}).`)
 }
-const own = name => {
-  const sample = at(name)
-  return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name) - frames(name).reduce((sum, size) => sum + size, 0) }
+const own = (name, folder = dir) => {
+  const sample = at(name, folder)
+  return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name, folder) - frames(name, folder).reduce((sum, size) => sum + size, 0) }
+}
+// The twin repeats the system controls of this group in a plain window: what it keeps growing is not Openfy's. Only a
+// steady growth is discounted, so the smaller of its two stretches counts, and the 5 % limits never discount it.
+const twinDir = join(dir, 'gemelo')
+let steady = 0
+if (process.env.GEMELO === '1') {
+  const twinDone = json(twinDir, 'done.json')
+  const [middle, last, more] = ['mid', 'end', 'extra'].map(name => own(name, twinDir))
+  if (!twinDone || twinDone.notes?.length || !middle || !last || !more) {
+    failures.push(`La ventana de control no terminó su recorrido${twinDone?.notes?.length ? ` (${twinDone.notes.join(', ')})` : ''}.`)
+  } else {
+    steady = Math.max(0, Math.min(total(last) - total(middle), total(more) - total(last)))
+    lines.push(`- Control con los mismos elementos de Apple: ${mb(total(middle))} → ${mb(total(last))} → ${mb(total(more))}; se descuentan ${mb(steady)} por tramo.`)
+  }
 }
 const warm = own('warm')
 const mid = own('mid')
@@ -157,12 +171,12 @@ if (warm && end) {
     if (extra && total(extra) > total(warm) * 1.05) failures.push(`La memoria del tramo adicional supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(extra))}).`)
     // 1 % of noise allowed. A pool of the system that grows once is not a trend: the memory of a trend also rises in
     // the additional stretch, which runs as many repetitions as the second half.
-    if (mid && group !== 'acelerada' && total(end) > total(mid) * 1.01) {
+    if (mid && group !== 'acelerada' && total(end) - steady > total(mid) * 1.01) {
       const change = `${mb(total(mid))} → ${mb(total(end))}`
       if (!extra) failures.push(`La memoria sigue subiendo en la segunda mitad (${change}).`)
-      else if (total(extra) > total(end) * 1.01 || total(extra) > total(mid) * 1.02) failures.push(`La memoria sigue subiendo en la segunda mitad y en el tramo adicional (${change} → ${mb(total(extra))}).`)
+      else if (total(extra) - steady > total(end) * 1.01 || total(extra) - 2 * steady > total(mid) * 1.02) failures.push(`La memoria sigue subiendo en la segunda mitad y en el tramo adicional (${change} → ${mb(total(extra))}).`)
       else lines.push(`- ⚠️ La memoria subió una vez en la segunda mitad (${change}) y no siguió en el tramo adicional (${mb(total(extra))}).`)
-    } else if (extra && total(extra) > total(end) * 1.01 && total(extra) > total(mid ?? end) * 1.02) failures.push(`La memoria sube en el tramo adicional (${mb(total(end))} → ${mb(total(extra))}).`)
+    } else if (extra && total(extra) - steady > total(end) * 1.01 && total(extra) - 2 * steady > total(mid ?? end) * 1.02) failures.push(`La memoria sube en el tramo adicional (${mb(total(end))} → ${mb(total(extra))}).`)
   }
 } else if (done && group !== 'corto') {
   failures.push('Faltan las medidas de memoria.')
@@ -194,5 +208,5 @@ for (let index = 0; index < samples.length; index += 10) curve.push(Math.max(...
 if (curve.length) lines.push('', `Pico observado: ${mb(Math.max(...curve))} en ${samples.length} muestras.`)
 
 publish(dir, 'memoria.json', `Memoria · ${group}`, lines, failures, {
-  group, warm, mid, end, extra, grown, curveBytes: curve, aliveWindows: done?.aliveWindows ?? {}
+  group, warm, mid, end, extra, controlBytes: steady, grown, curveBytes: curve, aliveWindows: done?.aliveWindows ?? {}
 })

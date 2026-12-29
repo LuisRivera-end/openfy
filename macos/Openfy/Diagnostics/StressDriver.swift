@@ -37,6 +37,11 @@ final class StressDriver {
     private var audioErrors = 0
     private var syncs = 0
     private var failedBefore = false
+    private var census: TwinCensus?
+    private var twinSteps: [[TwinKind: Int]] = []
+    private var twinWindow: NSWindow?
+    private let twinModel = TwinModel()
+    private static let twinPrefix = "gemelo-"
 
     private var mac: MacServices { .shared }
     private var services: AppServices { .shared }
@@ -96,6 +101,16 @@ final class StressDriver {
     }
 
     private func iterate(_ index: Int) async throws {
+        if group.hasPrefix(Self.twinPrefix) {
+            if twinWindow == nil { try await recordTwin(of: String(group.dropFirst(Self.twinPrefix.count))) }
+            try await twin()
+            try Task.checkCancellation()
+        } else {
+            try await perform(group, index)
+        }
+    }
+
+    private func perform(_ group: String, _ index: Int) async throws {
         switch group {
         case "paginas": try await pages()
         case "expandido": try await expandedPlayer()
@@ -365,6 +380,37 @@ final class StressDriver {
             syncs += 1
             try await largeSync(syncs)
         }
+    }
+
+    /// Runs the real group twice and keeps the system controls that the second trip created: the first one also
+    /// creates what is reused later.
+    private func recordTwin(of group: String) async throws {
+        try await perform(group, 0)
+        let census = TwinCensus()
+        census.start()
+        self.census = census
+        try await perform(group, 1)
+        self.census = nil
+        twinSteps = census.finish()
+        if twinSteps.isEmpty { notes.append("the twin found no controls") }
+        write(twinSteps.map { step in Dictionary(uniqueKeysWithValues: step.map { ($0.key.rawValue, $0.value) }) },
+              to: "controles.json")
+        MacDiagnostics.mainWindow?.orderOut(nil)
+        let window = NSWindow(contentRect: PlaybackWindowHost.frame(on: NSScreen.main?.visibleFrame ?? .zero),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: TwinRoot(model: twinModel))
+        window.makeKeyAndOrderFront(nil)
+        twinWindow = window
+    }
+
+    private func twin() async throws {
+        for step in twinSteps {
+            twinModel.show(step)
+            try await pause(120)
+        }
+        twinModel.show([:])
+        try await pause(120)
     }
 
     private let controlHost = PlaybackWindowHost()
@@ -638,6 +684,7 @@ final class StressDriver {
 
     private func pause(_ milliseconds: Int) async throws {
         try await Task.sleep(for: .milliseconds(milliseconds))
+        census?.look()
     }
 
     private func waitForMainWindow() async throws {

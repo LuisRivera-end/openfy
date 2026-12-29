@@ -4,6 +4,7 @@
 #   leaks.sh <Openfy.app> <group> <output folder> [app arguments...]
 # LEAKS=0 skips leaks and heap: timing, long and sanitizer runs. Only then do main thread blocks fail the run,
 # because stack logging slows the app down. BLOQUEOS=0 never fails on them. LIMIT is the time limit in seconds.
+# GEMELO=1 runs first the same system controls in a plain window (<output folder>/gemelo) and discounts their growth.
 set -u
 app=$1
 group=$2
@@ -15,6 +16,11 @@ export LEAKS=${LEAKS:-1}
 if [ "$LEAKS" != 0 ]; then BLOQUEOS=0; fi
 BLOQUEOS=${BLOQUEOS:-1}
 now_ms() { perl -MTime::HiRes -e 'printf "%d\n", Time::HiRes::time() * 1000'; }
+
+twin=0
+if [ "${GEMELO:-0}" = 1 ]; then
+  GEMELO=solo bash "$0" "$app" "gemelo-$group" "$out/gemelo" "$@" || twin=1
+fi
 
 touch "$out/inicio"
 now_ms > "$out/launch"
@@ -90,6 +96,13 @@ if [ "$code" != 0 ]; then
   # Crash reports are written a while after the process dies.
   sleep 30
 fi
+
+# The twin is only measured: the group that uses it judges whether it finished.
+if [ "${GEMELO:-0}" = solo ]; then
+  rm -f "$out"/ack-*
+  exit "$status"
+fi
+[ "$twin" = 0 ] || status=1
 
 node "$scripts/memoria.mjs" "$out" || status=1
 if [ "$BLOQUEOS" = 0 ]; then

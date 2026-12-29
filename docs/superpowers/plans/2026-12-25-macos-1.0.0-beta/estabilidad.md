@@ -59,6 +59,10 @@ Las fugas de marcos de Apple se aceptan solo con la pila completa y si aparecen 
 
 La huella que se compara descuenta «Performance tool data» (`vmmap`): son los registros de `MallocStackLogging`, que viven dentro de la app y crecen a saltos de unos 190 MB.
 
+**Ventana de control (decisión del dueño, 28/12/2026).** macOS conserva algo de memoria por cada campo, botón o lista que crea, aunque la vista desaparezca. En `paginas` y `expandido`, el mismo trabajo ejecuta antes `gemelo-<grupo>`: recorre el grupo real, cuenta los controles de Apple que aparecen en cada paso (`controles.json`) y repite esa cantidad en una ventana sin nada de Openfy. De la subida entre tramos (mitad, final y adicional) se descuenta la del control, y solo la constante: la menor de sus dos tramos. El tope del 5 % sobre el calentamiento no descuenta nada. Si el control no termina, el grupo falla.
+
+Un salto único que no continúa en el tramo adicional se avisa y no falla.
+
 ### Bloqueos
 
 Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba abajo, filtrar, ordenar, buscar escribiendo rápido, redimensionar sin parar, cambiar de tema, mezclar con el ampliado abierto y sincronizar 5000 canciones a la vez.
