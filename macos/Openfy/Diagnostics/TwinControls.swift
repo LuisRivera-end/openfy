@@ -1,13 +1,15 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// The system controls that a stress group creates, to repeat the same ones in a plain window and learn how much
 /// memory AppKit and SwiftUI keep by themselves.
 enum TwinKind: String, CaseIterable, Codable {
-    case field, scroll, popUp, button, toggle, slider, progress, segmented
+    case field, scroll, popUp, button, toggle, slider, progress, segmented, web
 
     @MainActor
     static func of(_ view: NSView) -> TwinKind? {
+        if view is WKWebView { return .web }
         // A pop-up is a button too, so it goes first.
         if view is NSPopUpButton { return .popUp }
         if view is NSButton { return .button }
@@ -40,6 +42,8 @@ final class TwinCensus {
             if let kind = TwinKind.of(view), seen.updateValue(view, forKey: ObjectIdentifier(view)) == nil {
                 found[kind, default: 0] += 1
             }
+            // What WebKit puts inside comes with the page.
+            if view is WKWebView { return }
             for child in view.subviews { visit(child) }
         }
         for window in NSApplication.shared.windows { if let content = window.contentView { visit(content) } }
@@ -97,6 +101,7 @@ private struct TwinPage: View {
         case .toggle: Toggle(isOn: .constant(true)) { EmptyView() }.toggleStyle(.switch)
         case .slider: Slider(value: .constant(0.5))
         case .progress: ProgressView()
+        case .web: TwinWebPage()
         case .segmented:
             Picker(selection: .constant(0)) {
                 Text(verbatim: "A").tag(0)
@@ -104,4 +109,19 @@ private struct TwinPage: View {
             } label: { EmptyView() }.pickerStyle(.segmented)
         }
     }
+}
+
+/// A blank page of WebKit with its own session, as Scenes and Recap open theirs.
+private struct TwinWebPage: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.loadHTMLString("<!doctype html><title>Control</title><p>Control</p>", baseURL: nil)
+        return web
+    }
+
+    func updateNSView(_ web: WKWebView, context: Context) {}
+
+    static func dismantleNSView(_ web: WKWebView, coordinator: ()) { web.stopLoading() }
 }

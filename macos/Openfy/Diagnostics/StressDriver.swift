@@ -407,7 +407,8 @@ final class StressDriver {
     private func twin() async throws {
         for step in twinSteps {
             twinModel.show(step)
-            try await pause(120)
+            // A page needs its process and its first load.
+            try await pause(step[.web] == nil ? 120 : 900)
         }
         twinModel.show([:])
         try await pause(120)
