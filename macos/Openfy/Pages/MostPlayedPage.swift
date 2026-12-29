@@ -28,13 +28,13 @@ struct MostPlayedPage: View {
         }
     }
 
-    private struct ReloadKey: Equatable {
+    fileprivate struct ReloadKey: Equatable {
         let period: ListeningPeriod
         let byMinutes: Bool
         let revision: Int
     }
 
-    private struct FilterKey: Equatable {
+    fileprivate struct FilterKey: Equatable {
         let rankingRevision: Int
         let filterState: CollectionFilterState
         let downloadRevision: UInt64
@@ -58,7 +58,7 @@ struct MostPlayedPage: View {
     @State private var selectedFacet: RankingFacet = .songs
     @State private var sortMetric: RankingSort = .plays
     @State private var visibleLimit = MostPlayedPage.pageSize
-    /// The header, the filters and the ranking are built in separate frames: together they block for half a second.
+    /// Stages header, search/period controls, table, dynamic pickers, and native menu across frames.
     @State private var stage = 0
     @State private var ranking: RecapRanking = .empty
     @State private var rankingRevision = 0
@@ -68,9 +68,11 @@ struct MostPlayedPage: View {
     @State private var annualRecap: RecapAnnual?
     @State private var lastAnnualRevision: Int?
     @State private var filterState = CollectionFilterState()
-    @State private var filterStats: [String: SongListeningStats] = [:]
-    @State private var filterOptions = SongFilterOptions()
+    @State private var artistFilterOptions: [String] = []
+    @State private var albumFilterOptions: [String] = []
+    @State private var genreFilterOptions: [String] = []
     @State private var filteredSongs: [MostPlayedSong] = []
+    @State private var hasPlayableFilteredSongs = false
     @State private var hasFilteredData = false
     @State private var visibleSongRows: [SongTableRowItem] = []
     @State private var filteredArtists: [MostPlayedArtist] = []
@@ -87,31 +89,6 @@ struct MostPlayedPage: View {
 
     private var horizontalPadding: CGFloat {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
-    }
-
-    private var activeReloadKey: ReloadKey? {
-        guard isPageVisible, !navigation.expanded else { return nil }
-        return ReloadKey(
-            period: selectedPeriod,
-            byMinutes: sortMetric == .minutes,
-            revision: library.listeningRevision
-        )
-    }
-
-    private var activeFilterKey: FilterKey? {
-        guard isPageVisible, !navigation.expanded, hasRanking else { return nil }
-        return FilterKey(
-            rankingRevision: rankingRevision,
-            filterState: filterState,
-            downloadRevision: library.downloadRevision,
-            visibleLimit: visibleLimit
-        )
-    }
-
-    private var displayedAnnualRecap: RecapAnnual? {
-        if let annualRecap { return annualRecap }
-        guard isPageVisible, !navigation.expanded else { return nil }
-        return MacRecapCache.cachedAnnual(for: library)
     }
 
     @State private var downloadable = DownloadableSongs<MostPlayedSong>()
@@ -132,18 +109,31 @@ struct MostPlayedPage: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
+    private var reservedFiltersHeight: CGFloat {
+        let row1: CGFloat = isNarrow ? 72 : 32
+        guard selectedFacet == .songs else { return row1 }
+        return row1 + 10 + (isNarrow ? 58 : 24)
+    }
+
     var body: some View {
-        let effectiveAnnual = displayedAnnualRecap
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
                 if isNarrow { facetPicker }
-                totalsAndRecapRow(annual: effectiveAnnual)
-                if isNarrow, let annual = effectiveAnnual { recapInlineCard(annual: annual, wide: true) }
-                if stage > 0 { filtersPanel }
+                totalsAndRecapRow(annual: annualRecap)
+                if isNarrow, let annual = annualRecap { recapInlineCard(annual: annual, wide: true) }
+                if stage > 0 {
+                    filtersPanel
+                } else {
+                    Color.clear
+                        .frame(height: reservedFiltersHeight)
+                        .accessibilityHidden(true)
+                }
 
                 if stage < 2 {
-                    EmptyView()
+                    Color.clear
+                        .frame(minHeight: 360)
+                        .accessibilityHidden(true)
                 } else if hasRanking && !hasAnyHistoryInPeriod {
                     emptyPeriodView
                 } else if !hasRanking || !hasFilteredData {
@@ -157,39 +147,34 @@ struct MostPlayedPage: View {
             .padding(.bottom, bottomInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .remembersFilters($filterState, stats: $filterStats, key: "most-played")
-        .task {
-            while stage < 2 {
-                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
-                stage += 1
+        .remembersFilters($filterState, stats: .constant([:]), key: "most-played")
+        .macStagedMount($stage, upTo: 4)
+        .onAppear {
+            if annualRecap == nil {
+                annualRecap = MacRecapCache.cachedAnnual(for: library)
             }
         }
-        .task(id: activeReloadKey) {
-            guard let request = activeReloadKey else { return }
-            await reloadRanking(for: request)
-        }
-        .task(id: activeFilterKey) {
-            guard let request = activeFilterKey else { return }
-            await rebuildFilteredData(for: request)
-        }
-        .task(id: (isPageVisible && !navigation.expanded) ? library.listeningRevision : -1) {
-            guard isPageVisible, !navigation.expanded else { return }
-            let revision = library.listeningRevision
-            guard lastAnnualRevision != revision || annualRecap == nil else { return }
-            do {
-                let result = try await MacRecapCache.annual(library: library)
-                guard !Task.isCancelled else { return }
-                annualRecap = result
-                lastAnnualRevision = revision
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = AppearancePreferences.localized(
-                    "No se pudo consultar el historial para tu Recap.",
-                    locale: locale
-                )
-            }
+        .background {
+            MostPlayedRefreshDriver(
+                navigation: navigation,
+                library: library,
+                isPageVisible: isPageVisible,
+                selectedPeriod: selectedPeriod,
+                byMinutes: sortMetric == .minutes,
+                hasRanking: hasRanking,
+                rankingRevision: rankingRevision,
+                filterState: filterState,
+                visibleLimit: visibleLimit,
+                onReloadRanking: { request in
+                    await reloadRanking(for: request)
+                },
+                onRebuildFiltered: { request in
+                    await rebuildFilteredData(for: request)
+                },
+                onReloadAnnual: { revision in
+                    await reloadAnnual(for: revision)
+                }
+            )
         }
         .onChange(of: selectedPeriod) { _, _ in visibleLimit = Self.pageSize }
         .onChange(of: selectedFacet) { _, _ in visibleLimit = Self.pageSize }
@@ -222,14 +207,20 @@ struct MostPlayedPage: View {
             title: AppearancePreferences.localized("Tus más reproducidas", locale: locale)
         ) {
             HStack(spacing: 10) {
-                Picker("Período", selection: $selectedPeriod) {
-                    ForEach(ListeningPeriod.allCases) { period in
-                        Text(periodMenuTitle(period)).tag(period)
+                if stage > 0 {
+                    Picker("Período", selection: $selectedPeriod) {
+                        ForEach(ListeningPeriod.allCases) { period in
+                            Text(periodMenuTitle(period)).tag(period)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 158)
+                    .accessibilityLabel("Período")
+                } else {
+                    Color.clear
+                        .frame(width: 158, height: 24)
+                        .accessibilityHidden(true)
                 }
-                .labelsHidden()
-                .frame(width: 158)
-                .accessibilityLabel("Período")
 
                 if !isNarrow { facetPicker }
             }
@@ -433,12 +424,7 @@ struct MostPlayedPage: View {
     // MARK: - Full Desktop Filter Row (Row 11)
 
     private var filtersPanel: some View {
-        let dropdownColumns = Array(
-            repeating: GridItem(.flexible(), spacing: 10),
-            count: isNarrow ? 2 : 4
-        )
-
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 // Inline collection search
                 HStack(spacing: 8) {
@@ -496,48 +482,101 @@ struct MostPlayedPage: View {
             }
 
             if selectedFacet == .songs {
-                LazyVGrid(columns: dropdownColumns, spacing: 10) {
-                    Picker("Artista", selection: $filterState.artist) {
-                        Text("Todos los artistas").tag("")
-                        ForEach(filterOptions.artists, id: \.self) { value in
-                            Text(verbatim: value).tag(value)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("Filtrar por artista")
-
-                    Picker("Álbum", selection: $filterState.album) {
-                        Text("Todos los álbumes").tag("")
-                        ForEach(filterOptions.albums, id: \.self) { value in
-                            Text(verbatim: value).tag(value)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("Filtrar por álbum")
-
-                    Picker("Género", selection: $filterState.genre) {
-                        Text("Todos los géneros").tag("")
-                        ForEach(filterOptions.genres, id: \.self) { value in
-                            if value == SongFilterOptions.noGenre {
-                                Text(LocalizedStringKey(SongFilterOptions.noGenre)).tag(value)
-                            } else {
-                                Text(verbatim: value).tag(value)
-                            }
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("Filtrar por género")
-
-                    Picker("Fuente", selection: $filterState.source) {
-                        Text("Todas las fuentes").tag(LibrarySourceFilter.all)
-                        Text("Local").tag(LibrarySourceFilter.local)
-                        Text("YouTube").tag(LibrarySourceFilter.youtube)
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("Filtrar por fuente")
-                }
+                filterPickersRow
             }
         }
+    }
+
+    @ViewBuilder
+    private var filterPickersRow: some View {
+        if stage < 3 {
+            Color.clear
+                .frame(height: isNarrow ? 58 : 24)
+                .accessibilityHidden(true)
+        } else if isNarrow {
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    artistFilterPicker
+                    albumFilterPickerSlot
+                }
+                HStack(spacing: 10) {
+                    genreFilterPickerSlot
+                    sourceFilterPicker
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                artistFilterPicker
+                albumFilterPickerSlot
+                genreFilterPickerSlot
+                sourceFilterPicker
+            }
+        }
+    }
+
+    private var artistFilterPicker: some View {
+        Picker("Artista", selection: $filterState.artist) {
+            Text("Todos los artistas").tag("")
+            ForEach(artistFilterOptions, id: \.self) { value in
+                Text(verbatim: value).tag(value)
+            }
+        }
+        .labelsHidden()
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Filtrar por artista")
+    }
+
+    @ViewBuilder
+    private var albumFilterPickerSlot: some View {
+        if stage >= 4 {
+            Picker("Álbum", selection: $filterState.album) {
+                Text("Todos los álbumes").tag("")
+                ForEach(albumFilterOptions, id: \.self) { value in
+                    Text(verbatim: value).tag(value)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Filtrar por álbum")
+        } else {
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var genreFilterPickerSlot: some View {
+        if stage >= 4 {
+            Picker("Género", selection: $filterState.genre) {
+                Text("Todos los géneros").tag("")
+                ForEach(genreFilterOptions, id: \.self) { value in
+                    if value == SongFilterOptions.noGenre {
+                        Text(LocalizedStringKey(SongFilterOptions.noGenre)).tag(value)
+                    } else {
+                        Text(verbatim: value).tag(value)
+                    }
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Filtrar por género")
+        } else {
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var sourceFilterPicker: some View {
+        Picker("Fuente", selection: $filterState.source) {
+            Text("Todas las fuentes").tag(LibrarySourceFilter.all)
+            Text("Local").tag(LibrarySourceFilter.local)
+            Text("YouTube").tag(LibrarySourceFilter.youtube)
+        }
+        .labelsHidden()
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Filtrar por fuente")
     }
 
     @ViewBuilder
@@ -578,42 +617,32 @@ struct MostPlayedPage: View {
         }
 
         // Play / Shuffle / Options menu
-        Menu {
-            MacOnDemandMenu {
-                Button("Reproducir", systemImage: "play.fill") { playAll(shuffled: false) }
-                    .disabled(!canPlay)
-                Button("Aleatorio", systemImage: "shuffle") { playAll(shuffled: true) }
-                    .disabled(!canPlay)
-                if filteredSongs.contains(where: { $0.song.track != nil }) {
-                    Divider()
-                    Button("Reproducir a continuación", systemImage: "text.insert") {
-                        let tracks = filteredSongs.compactMap(\.song.track)
-                        if !tracks.isEmpty { playback.userPlayNext(tracks) }
-                    }
-                    Button("Añadir a la cola", systemImage: "text.append") {
-                        let tracks = filteredSongs.compactMap(\.song.track)
-                        if !tracks.isEmpty { playback.userAddToQueue(tracks) }
-                    }
-                }
-                if !downloadableSongs.isEmpty {
-                    Divider()
-                    Button("Descargar", systemImage: "arrow.down.to.line") {
-                        requestDownloadAll()
-                    }
-                }
-            }
-        } label: {
+        if stage >= 4 {
+            MostPlayedHeaderMenu(
+                colors: colors,
+                canPlay: canPlay,
+                hasPlayableSongs: hasPlayableFilteredSongs,
+                hasDownloadableSongs: !downloadableSongs.isEmpty,
+                onPlay: { playAll(shuffled: false) },
+                onShuffle: { playAll(shuffled: true) },
+                onPlayNext: {
+                    let tracks = filteredSongs.compactMap(\.song.track)
+                    if !tracks.isEmpty { playback.userPlayNext(tracks) }
+                },
+                onAddToQueue: {
+                    let tracks = filteredSongs.compactMap(\.song.track)
+                    if !tracks.isEmpty { playback.userAddToQueue(tracks) }
+                },
+                onDownload: { requestDownloadAll() }
+            )
+        } else {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(colors.text)
                 .frame(width: 30, height: 30)
                 .openfySurface(.control, cornerRadius: 15)
+                .accessibilityHidden(true)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .frame(width: 30, height: 30)
-        .accessibilityLabel("Opciones de la colección")
     }
 
     // MARK: - Active Facet Content
@@ -855,22 +884,64 @@ struct MostPlayedPage: View {
 
     private func reloadRanking(for request: ReloadKey) async {
         guard request != lastRankingKey else { return }
+        if let previous = lastRankingKey,
+           previous.period == request.period,
+           previous.byMinutes == request.byMinutes,
+           previous.revision != request.revision {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+        }
+
+        let database = library.database
         let period = request.period
         let byMinutes = request.byMinutes
         let language = locale
-        let result = await RecapRepository.ranking(library: library, period: period, byMinutes: byMinutes)
-        guard !Task.isCancelled else { return }
-
-        let computedOptions = await Task.detached(priority: .userInitiated) {
-            SongFilterOptions(songs: result.songs.map { SongFilterOptions.Song(record: $0.song) }, locale: language)
+        let loaded = await Task.detached(priority: .userInitiated) { () -> (RecapRanking, SongFilterOptions) in
+            let result = RecapRepository.rankingSync(database: database, period: period, byMinutes: byMinutes)
+            let options = SongFilterOptions(
+                songs: result.songs.map { SongFilterOptions.Song(record: $0.song) },
+                locale: language
+            )
+            return (result, options)
         }.value
         guard !Task.isCancelled else { return }
 
         lastRankingKey = request
-        ranking = result
+        ranking = loaded.0
         rankingRevision &+= 1
         hasRanking = true
-        filterOptions = computedOptions
+
+        // Populate dynamic picker menus across two frames so hundreds of menu items do not land at once.
+        let options = loaded.1
+        artistFilterOptions = options.artists
+        genreFilterOptions = options.genres
+        if albumFilterOptions != options.albums {
+            // The ranking is already marked as loaded, so a cancelled wait must not leave the menu empty.
+            try? await Task.sleep(for: .milliseconds(16))
+            albumFilterOptions = options.albums
+        }
+    }
+
+    private func reloadAnnual(for revision: Int) async {
+        guard lastAnnualRevision != revision || annualRecap == nil else { return }
+        if lastAnnualRevision != nil {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+        }
+        do {
+            let result = try await MacRecapCache.annual(library: library)
+            guard !Task.isCancelled else { return }
+            annualRecap = result
+            lastAnnualRevision = revision
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = AppearancePreferences.localized(
+                "No se pudo consultar el historial para tu Recap.",
+                locale: locale
+            )
+        }
     }
 
     private func rebuildFilteredData(for request: FilterKey) async {
@@ -879,11 +950,14 @@ struct MostPlayedPage: View {
         let currentFilter = request.filterState
         let downloadsMap = library.downloads
         let limit = request.visibleLimit
-        let stats = await library.fetchListeningStatsBySong()
+        let needsAllTimeStats = currentFilter.sort == .plays || currentFilter.sort == .minutes
+        let stats: [String: SongListeningStats] = needsAllTimeStats
+            ? await library.fetchListeningStatsBySong()
+            : [:]
         guard !Task.isCancelled else { return }
 
         let computed = await Task.detached(priority: .userInitiated) {
-            () -> ([MostPlayedSong], [SongTableRowItem], [MostPlayedArtist], [String: Int], [MostPlayedAlbum], [String: Int]) in
+            () -> ([MostPlayedSong], Bool, [SongTableRowItem], [MostPlayedArtist], [String: Int], [MostPlayedAlbum], [String: Int]) in
             var songRankById: [String: Int] = [:]
             songRankById.reserveCapacity(currentRanking.songs.count)
             for (index, item) in currentRanking.songs.enumerated() {
@@ -908,6 +982,7 @@ struct MostPlayedPage: View {
                 stats: stats
             )
 
+            let playable = songs.contains(where: { $0.song.track != nil })
             let rows = songs.prefix(limit).enumerated().map { index, item in
                 let rank = songRankById[item.id] ?? (index + 1)
                 return SongTableRowItem(
@@ -938,19 +1013,19 @@ struct MostPlayedPage: View {
                 ? currentRanking.albums
                 : currentRanking.albums.filter { $0.title.containsFolded(trimmedQuery) || $0.artist.containsFolded(trimmedQuery) }
 
-            return (songs, rows, artists, aRanks, albums, alRanks)
+            return (songs, playable, rows, artists, aRanks, albums, alRanks)
         }.value
 
         guard !Task.isCancelled else { return }
         lastFilterKey = request
-        filterStats = stats
         hasFilteredData = true
         filteredSongs = computed.0
-        visibleSongRows = computed.1
-        filteredArtists = computed.2
-        artistRanks = computed.3
-        filteredAlbums = computed.4
-        albumRanks = computed.5
+        hasPlayableFilteredSongs = computed.1
+        visibleSongRows = computed.2
+        filteredArtists = computed.3
+        artistRanks = computed.4
+        filteredAlbums = computed.5
+        albumRanks = computed.6
     }
 
     private func playAll(shuffled: Bool) {
@@ -992,5 +1067,111 @@ struct MostPlayedPage: View {
         } else {
             downloads.enqueue(songIds: pending.map(\.id))
         }
+    }
+}
+
+private struct MostPlayedHeaderMenu: View {
+    let colors: OpenfyColors
+    let canPlay: Bool
+    let hasPlayableSongs: Bool
+    let hasDownloadableSongs: Bool
+    let onPlay: () -> Void
+    let onShuffle: () -> Void
+    let onPlayNext: () -> Void
+    let onAddToQueue: () -> Void
+    let onDownload: () -> Void
+
+    var body: some View {
+        Menu {
+            MacOnDemandMenu {
+                Button("Reproducir", systemImage: "play.fill", action: onPlay)
+                    .disabled(!canPlay)
+                Button("Aleatorio", systemImage: "shuffle", action: onShuffle)
+                    .disabled(!canPlay)
+                if hasPlayableSongs {
+                    Divider()
+                    Button("Reproducir a continuación", systemImage: "text.insert", action: onPlayNext)
+                    Button("Añadir a la cola", systemImage: "text.append", action: onAddToQueue)
+                }
+                if hasDownloadableSongs {
+                    Divider()
+                    Button("Descargar", systemImage: "arrow.down.to.line", action: onDownload)
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(colors.text)
+                .frame(width: 30, height: 30)
+                .openfySurface(.control, cornerRadius: 15)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: 30, height: 30)
+        .accessibilityLabel("Opciones de la colección")
+    }
+}
+
+private struct MostPlayedRefreshDriver: View {
+    let navigation: MacNavigation
+    let library: LibraryRepository
+    let isPageVisible: Bool
+    let selectedPeriod: ListeningPeriod
+    let byMinutes: Bool
+    let hasRanking: Bool
+    let rankingRevision: Int
+    let filterState: CollectionFilterState
+    let visibleLimit: Int
+    let onReloadRanking: @MainActor (MostPlayedPage.ReloadKey) async -> Void
+    let onRebuildFiltered: @MainActor (MostPlayedPage.FilterKey) async -> Void
+    let onReloadAnnual: @MainActor (Int) async -> Void
+
+    private var isActive: Bool {
+        isPageVisible && !navigation.expanded
+    }
+
+    private var activeReloadKey: MostPlayedPage.ReloadKey? {
+        guard isActive else { return nil }
+        return MostPlayedPage.ReloadKey(
+            period: selectedPeriod,
+            byMinutes: byMinutes,
+            revision: library.listeningRevision
+        )
+    }
+
+    private var activeFilterKey: MostPlayedPage.FilterKey? {
+        guard isActive, hasRanking else { return nil }
+        return MostPlayedPage.FilterKey(
+            rankingRevision: rankingRevision,
+            filterState: filterState,
+            downloadRevision: library.downloadRevision,
+            visibleLimit: visibleLimit
+        )
+    }
+
+    private var annualRevision: Int {
+        isActive ? library.listeningRevision : -1
+    }
+
+    var body: some View {
+        let rankingKey = activeReloadKey
+        let filterKey = activeFilterKey
+        let annualRev = annualRevision
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: rankingKey) {
+                guard let rankingKey else { return }
+                await onReloadRanking(rankingKey)
+            }
+            .task(id: filterKey) {
+                guard let filterKey else { return }
+                await onRebuildFiltered(filterKey)
+            }
+            .task(id: annualRev) {
+                guard annualRev >= 0 else { return }
+                await onReloadAnnual(annualRev)
+            }
     }
 }

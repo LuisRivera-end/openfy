@@ -246,17 +246,14 @@ struct MainWindow<SideContent: View>: View {
         .navigationSplitViewStyle(.balanced)
         .navigationTitle("")
         .background(windowBackground)
-        .accessibilityHidden(mac.navigation.expanded)
+        .modifier(ExpandedBackgroundAccessibility(navigation: mac.navigation))
         .overlay {
-            if mac.navigation.expanded {
-                ExpandedPlayer()
-                    .environment(\.openfyColors, baseColors)
-                    .windowScenePhase()
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
+            ExpandedPlayerOverlay(
+                navigation: mac.navigation,
+                baseColors: baseColors,
+                reduceMotion: reduceMotion
+            )
         }
-        .animation(reduceMotion ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
-                       : .easeOut(duration: ShellMetrics.sidePanelDuration), value: mac.navigation.expanded)
     }
 
     @ViewBuilder
@@ -314,17 +311,20 @@ struct MainWindow<SideContent: View>: View {
             }
         }
         .overlay(alignment: .bottom) {
-            // Behind the expanded player it would keep redrawing the clock for nobody.
-            if !mac.navigation.expanded {
-                floatingBottomStack
-                    .windowScenePhase()
-            }
+            MainWindowFloatingOverlay(
+                intent: mac.intent,
+                link: mac.link,
+                navigation: mac.navigation,
+                windows: mac.windows,
+                isNarrow: isNarrow
+            )
         }
-        .noticeOverlay(
-            edge: .bottom,
-            inset: bottomClearance + Theme.Spacing.xs,
-            failures: !mac.navigation.expanded
-        )
+        .overlay {
+            MainWindowNoticeOverlay(
+                navigation: mac.navigation,
+                inset: bottomClearance + Theme.Spacing.xs
+            )
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: ShellMetrics.popoverDuration), value: searchDropdown.isOpen)
     }
 
@@ -434,24 +434,6 @@ struct MainWindow<SideContent: View>: View {
         .padding(.top, (mac.services.libraryWarning != nil && !isLibraryWarningBannerDismissed) || NoticeCenter.shared.failure != nil ? Theme.Spacing.sm : 0)
     }
 
-    // MARK: - Bottom Floating Stack (ContinueBanner + FloatingPlayer)
-
-    private var floatingBottomStack: some View {
-        VStack(spacing: ShellMetrics.continueBannerGap) {
-            ContinueBanner(link: mac.link)
-            FloatingPlayer(
-                intent: mac.intent,
-                link: mac.link,
-                navigation: mac.navigation,
-                windows: mac.windows,
-                isNarrow: isNarrow
-            )
-        }
-        .padding(.horizontal, ShellMetrics.floatingHorizontalMargin)
-        .padding(.bottom, ShellMetrics.floatingBottomGap(isNarrow: isNarrow))
-        .zIndex(30)
-    }
-
     // MARK: - Audio Drop Overlay & Import Handling
 
     private var audioDropOverlay: some View {
@@ -535,6 +517,98 @@ struct MainWindow<SideContent: View>: View {
 extension MainWindow where SideContent == EmptyView {
     init(mac: MacServices? = nil) {
         self.init(mac: mac) { _ in EmptyView() }
+    }
+}
+
+// MARK: - Isolated Expanded Player, Floating Capsule & Notice Overlays
+
+/// Keeps `NavigationSplitView` accessibility hidden while `ExpandedPlayer` covers it without
+/// subscribing `MainWindow.body` to `navigation.expanded`.
+private struct ExpandedBackgroundAccessibility: ViewModifier {
+    let navigation: MacNavigation
+
+    func body(content: Content) -> some View {
+        content.accessibilityHidden(navigation.expanded)
+    }
+}
+
+/// Hosts `ExpandedPlayer` and its open/close animation independently so toggling `expanded`
+/// never animates or re-evaluates `NavigationSplitView`.
+private struct ExpandedPlayerOverlay: View {
+    let navigation: MacNavigation
+    let baseColors: OpenfyColors
+    let reduceMotion: Bool
+
+    var body: some View {
+        ZStack {
+            if navigation.expanded {
+                ExpandedPlayer()
+                    .environment(\.openfyColors, baseColors)
+                    .windowScenePhase()
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(navigation.expanded)
+        .animation(
+            reduceMotion
+                ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
+                : .easeOut(duration: ShellMetrics.sidePanelDuration),
+            value: navigation.expanded
+        )
+    }
+}
+
+/// Keeps `FloatingPlayer` and its glass chrome mounted while covered by `ExpandedPlayer`,
+/// silencing live state/position observation until visible again.
+private struct MainWindowFloatingOverlay: View {
+    let intent: PlaybackIntent
+    let link: LinkModel
+    let navigation: MacNavigation
+    let windows: (any MacWindows)?
+    let isNarrow: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let covered = navigation.expanded
+        VStack(spacing: ShellMetrics.continueBannerGap) {
+            ContinueBanner(link: link)
+            FloatingPlayer(
+                intent: intent,
+                link: link,
+                navigation: navigation,
+                windows: windows,
+                isNarrow: isNarrow,
+                isCovered: covered
+            )
+        }
+        .padding(.horizontal, ShellMetrics.floatingHorizontalMargin)
+        .padding(.bottom, ShellMetrics.floatingBottomGap(isNarrow: isNarrow))
+        .zIndex(30)
+        .windowScenePhase()
+        .opacity(covered ? 0 : 1)
+        .animation(.easeOut(duration: reduceMotion ? ShellMetrics.reducedFadeDuration : ShellMetrics.sidePanelDuration),
+                   value: covered)
+        .allowsHitTesting(!covered)
+        .accessibilityHidden(covered)
+    }
+}
+
+/// Isolates `.noticeOverlay`'s `failures` flag from `MainWindow.body`.
+private struct MainWindowNoticeOverlay: View {
+    let navigation: MacNavigation
+    let inset: CGFloat
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .noticeOverlay(
+                edge: .bottom,
+                inset: inset,
+                failures: !navigation.expanded
+            )
     }
 }
 

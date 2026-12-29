@@ -436,4 +436,34 @@ final class SongTableTests: XCTestCase {
         XCTAssertEqual(sortedByTitle.first?.title, "Pista 0001")
         XCTAssertEqual(sortedByTitle.last?.title, "Pista 5000")
     }
+
+    func testListeningPatchesUpdateOnlyChangedRows() {
+        let rows = [
+            makeRow(index: 1, title: "Uno", artist: "A", plays: 2, listenedMs: 120_000),
+            makeRow(index: 2, title: "Dos", artist: "B", plays: 5, listenedMs: 300_000),
+            makeRow(index: 3, title: "Tres", artist: "C", plays: 0, listenedMs: 0),
+        ]
+
+        let unchangedStats: [String: SongListeningStats] = [
+            rows[0].songId: SongListeningStats(plays: 2, listenedMs: 120_000),
+            rows[1].songId: SongListeningStats(plays: 5, listenedMs: 300_000),
+        ]
+        XCTAssertTrue(SongTableRowItem.listeningPatches(in: rows, stats: unchangedStats).isEmpty)
+
+        var updatedStats = unchangedStats
+        updatedStats[rows[1].songId] = SongListeningStats(plays: 6, listenedMs: 450_000)
+
+        let patches = SongTableRowItem.listeningPatches(in: rows, stats: updatedStats)
+        XCTAssertEqual(patches.count, 1)
+        XCTAssertEqual(patches[0].0, 1)
+        let patched = patches[0].1
+        XCTAssertEqual(patched.id, rows[1].id)
+        XCTAssertEqual(patched.songId, rows[1].songId)
+        XCTAssertEqual(patched.title, rows[1].title)
+        XCTAssertEqual(patched.trackNumber, rows[1].trackNumber)
+        XCTAssertEqual(patched.plays, 6)
+        XCTAssertEqual(patched.listenedMs, 450_000)
+        XCTAssertEqual(patched.formattedPlays, "6")
+        XCTAssertEqual(patched.formattedMinutes, "7.5")
+    }
 }

@@ -87,7 +87,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private func observe(_ epoch: Int) {
         guard epoch == generation, let button = item?.button else { return }
         let title = withObservationTracking {
-            mac.intent.state.track?.title
+            mac.link.target == nil ? mac.services.playback.current?.title : mac.intent.state.track?.title
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observe(epoch) }
         }

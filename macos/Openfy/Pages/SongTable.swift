@@ -421,6 +421,61 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
         self.albumAccessibilityLabel = labels.album
     }
 
+    private init(copying item: SongTableRowItem, plays: Int, listenedMs: Int64) {
+        self.id = item.id
+        self.songId = item.songId
+        self.trackNumber = item.trackNumber
+        self.title = item.title
+        self.artistLine = item.artistLine
+        self.albumTitle = item.albumTitle
+        self.genre = item.genre
+        self.durationSeconds = item.durationSeconds
+        self.plays = plays
+        self.listenedMs = listenedMs
+        self.artwork = item.artwork
+        self.isLocal = item.isLocal
+        self.isDownloaded = item.isDownloaded
+        self.isFavorite = item.isFavorite
+        self.canDownload = item.canDownload
+        self.actionTarget = item.actionTarget
+        self.track = item.track
+        self.playlistRawIndex = item.playlistRawIndex
+        self.formatBadge = item.formatBadge
+        self.trackNumberText = item.trackNumberText
+        self.formattedDuration = item.formattedDuration
+        self.formattedPlays = MacPageFormat.groupedInteger(plays)
+        self.formattedMinutes = MacPageFormat.minutesDecimal(listenedMs)
+        self.hasArtistTarget = item.hasArtistTarget
+        self.hasAlbumTarget = item.hasAlbumTarget
+        self.baseAccessibilityLabel = item.baseAccessibilityLabel
+        self.albumAccessibilityLabel = item.albumAccessibilityLabel
+    }
+
+    /// Returns a copy with updated listening metrics, or `self` when unchanged.
+    func updatingListeningStats(_ stats: SongListeningStats?) -> SongTableRowItem {
+        let nextPlays = stats?.plays ?? 0
+        let nextMs = stats?.listenedMs ?? 0
+        guard nextPlays != plays || nextMs != listenedMs else { return self }
+        return SongTableRowItem(copying: self, plays: nextPlays, listenedMs: nextMs)
+    }
+
+    /// Computes minimal in-place row patches for listening-only updates when row order is unaffected.
+    static func listeningPatches(
+        in rows: [SongTableRowItem],
+        stats: [String: SongListeningStats]
+    ) -> [(Int, SongTableRowItem)] {
+        var patches: [(Int, SongTableRowItem)] = []
+        for (index, row) in rows.enumerated() {
+            let next = stats[row.songId]
+            let nextPlays = next?.plays ?? 0
+            let nextMs = next?.listenedMs ?? 0
+            if nextPlays != row.plays || nextMs != row.listenedMs {
+                patches.append((index, SongTableRowItem(copying: row, plays: nextPlays, listenedMs: nextMs)))
+            }
+        }
+        return patches
+    }
+
     private static func makeAccessibilityLabels(
         trackNumberText: String,
         title: String,
@@ -1057,6 +1112,7 @@ struct SongTable: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ScaledMetric(relativeTo: .caption2) private var headerSize: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 13
     @ScaledMetric(relativeTo: .caption) private var inlineArtistSize: CGFloat = 11.5
@@ -1064,7 +1120,7 @@ struct SongTable: View {
 
     @State private var selectionTracker = SongTableSelectionTracker()
     @State private var actions = SongTableActions()
-    @State private var bucketWidth: CGFloat = 880
+    @State private var bucketWidth: CGFloat = 960
     @State private var addToPlaylistSheet: SongBatchSheetItem?
     @State private var pendingLocalDeleteItems: [SongTableRowItem]?
     @State private var isLocalDeleteAlertPresented = false
@@ -1105,6 +1161,7 @@ struct SongTable: View {
         let rowStyle = SongRowStyle(
             colors: colors,
             fontChoice: fontChoice,
+            headerSize: headerSize,
             captionSize: captionSize,
             titleSize: titleSize,
             inlineArtistSize: inlineArtistSize,
@@ -1185,6 +1242,8 @@ struct SongTable: View {
                     columns: columnLayout.columns,
                     sort: sort,
                     isSortable: onSortChange != nil,
+                    style: rowStyle,
+                    localized: localized,
                     onHeaderClick: { column in onSortChange?(column) }
                 )
             }
@@ -1827,10 +1886,9 @@ private struct SongTableHeaderBar: View {
     let columns: [SongTableColumn]
     let sort: SongTableSort
     let isSortable: Bool
+    let style: SongRowStyle
+    let localized: SongRowLocalizedStrings
     let onHeaderClick: (SongTableColumn) -> Void
-
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1839,10 +1897,10 @@ private struct SongTableHeaderBar: View {
                     headerCell(column)
                 }
             }
-            .background(colors.surface)
+            .background(style.colors.surface)
 
-            colors.line
-                .frame(height: 1.0 / max(displayScale, 1.0))
+            style.colors.line
+                .frame(height: style.hairline)
                 .accessibilityHidden(true)
         }
     }
@@ -1851,6 +1909,7 @@ private struct SongTableHeaderBar: View {
     private func headerCell(_ column: SongTableColumn) -> some View {
         let isSorted = (sort.column == column) || (column == .number && sort.column == nil && sort.descending)
         let alignment: Alignment = column.isRightAligned ? .trailing : (column.isCentered ? .center : .leading)
+        let title = localized.headerTitle(for: column)
 
         if isSortable && column.isSortable {
             Button {
@@ -1860,9 +1919,9 @@ private struct SongTableHeaderBar: View {
                     if column.isRightAligned, isSorted {
                         sortGlyph
                     }
-                    Text(LocalizedStringKey(column.headerTitle))
-                        .appFont(Theme.Typography(size: 11, relativeTo: .caption2, emphasis: .semibold))
-                        .foregroundStyle(isSorted ? colors.text : colors.secondaryForeground)
+                    Text(verbatim: title)
+                        .font(style.headerFont)
+                        .foregroundStyle(isSorted ? style.colors.text : style.colors.secondaryForeground)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     if !column.isRightAligned, isSorted {
@@ -1873,22 +1932,20 @@ private struct SongTableHeaderBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .modifier(SongTableColumnFrame(column: column))
             .accessibilityAddTraits(isSorted ? [.isButton, .isSelected] : .isButton)
         } else {
-            Text(LocalizedStringKey(column.headerTitle))
-                .appFont(Theme.Typography(size: 11, relativeTo: .caption2, emphasis: .semibold))
-                .foregroundStyle(colors.secondaryForeground)
+            Text(verbatim: title)
+                .font(style.headerFont)
+                .foregroundStyle(style.colors.secondaryForeground)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: alignment)
-                .modifier(SongTableColumnFrame(column: column))
         }
     }
 
     private var sortGlyph: some View {
         Image(systemName: sort.descending ? "chevron.down" : "chevron.up")
             .font(.system(size: 8.5, weight: .bold))
-            .foregroundStyle(colors.accentText)
+            .foregroundStyle(style.colors.accentText)
             .accessibilityHidden(true)
     }
 }
@@ -1907,6 +1964,13 @@ private struct SongRowLocalizedStrings: Equatable, Sendable {
     let addFavorite: String
     let removeFavorite: String
     let addToQueue: String
+    let headerTitle: String
+    let headerArtist: String
+    let headerAlbum: String
+    let headerGenre: String
+    let headerDuration: String
+    let headerPlays: String
+    let headerMinutes: String
 
     @MainActor private static var cache: [String: SongRowLocalizedStrings] = [:]
 
@@ -1932,6 +1996,28 @@ private struct SongRowLocalizedStrings: Equatable, Sendable {
         self.addFavorite = AppearancePreferences.localized("Añadir a favoritas", locale: locale)
         self.removeFavorite = AppearancePreferences.localized("Quitar de favoritas", locale: locale)
         self.addToQueue = AppearancePreferences.localized("Añadir a la cola", locale: locale)
+        self.headerTitle = AppearancePreferences.localized("Título", locale: locale)
+        self.headerArtist = AppearancePreferences.localized("Artista", locale: locale)
+        self.headerAlbum = AppearancePreferences.localized("Álbum", locale: locale)
+        self.headerGenre = AppearancePreferences.localized("Género", locale: locale)
+        self.headerDuration = AppearancePreferences.localized("Duración", locale: locale)
+        self.headerPlays = AppearancePreferences.localized("Reproducciones", locale: locale)
+        self.headerMinutes = AppearancePreferences.localized("Minutos", locale: locale)
+    }
+
+    func headerTitle(for column: SongTableColumn) -> String {
+        switch column {
+        case .number: return "#"
+        case .title: return headerTitle
+        case .artist: return headerArtist
+        case .album: return headerAlbum
+        case .genre: return headerGenre
+        case .duration: return headerDuration
+        case .favorite: return "☆"
+        case .plays: return headerPlays
+        case .minutes: return headerMinutes
+        case .more: return ""
+        }
     }
 }
 
@@ -1947,6 +2033,7 @@ private enum SongRowStaticFonts {
 private enum SongRowFontCache {
     struct Key: Hashable {
         let choice: AppearancePreferences.FontChoice
+        let header: CGFloat
         let caption: CGFloat
         let title: CGFloat
         let inlineArtist: CGFloat
@@ -1954,6 +2041,7 @@ private enum SongRowFontCache {
     }
 
     struct Resolved {
+        let headerSemibold: Font
         let caption: Font
         let captionDigits: Font
         let captionMediumDigits: Font
@@ -1970,6 +2058,7 @@ private enum SongRowFontCache {
         if entries.count >= 16 { entries.removeAll(keepingCapacity: true) }
         let caption = Font(AppearancePreferences.uiFont(key.choice, size: key.caption, weight: .regular))
         let resolved = Resolved(
+            headerSemibold: Font(AppearancePreferences.uiFont(key.choice, size: key.header, weight: .semibold)),
             caption: caption,
             captionDigits: caption.monospacedDigit(),
             captionMediumDigits: Font(AppearancePreferences.uiFont(key.choice, size: key.caption, weight: .medium)).monospacedDigit(),
@@ -1987,6 +2076,7 @@ private enum SongRowFontCache {
 private struct SongRowStyle: Equatable, Sendable {
     let colors: OpenfyColors
     let fontChoice: AppearancePreferences.FontChoice
+    let headerSize: CGFloat
     let captionSize: CGFloat
     let titleSize: CGFloat
     let inlineArtistSize: CGFloat
@@ -1996,6 +2086,7 @@ private struct SongRowStyle: Equatable, Sendable {
     let displayScale: CGFloat
     let reduceMotion: Bool
 
+    let headerFont: Font
     let captionFont: Font
     let captionDigitsFont: Font
     let captionMediumDigitsFont: Font
@@ -2018,6 +2109,7 @@ private struct SongRowStyle: Equatable, Sendable {
     init(
         colors: OpenfyColors,
         fontChoice: AppearancePreferences.FontChoice,
+        headerSize: CGFloat,
         captionSize: CGFloat,
         titleSize: CGFloat,
         inlineArtistSize: CGFloat,
@@ -2030,6 +2122,7 @@ private struct SongRowStyle: Equatable, Sendable {
         let fonts = SongRowFontCache.resolve(
             SongRowFontCache.Key(
                 choice: fontChoice,
+                header: headerSize,
                 caption: captionSize,
                 title: titleSize,
                 inlineArtist: inlineArtistSize,
@@ -2038,6 +2131,7 @@ private struct SongRowStyle: Equatable, Sendable {
         )
         self.colors = colors
         self.fontChoice = fontChoice
+        self.headerSize = headerSize
         self.captionSize = captionSize
         self.titleSize = titleSize
         self.inlineArtistSize = inlineArtistSize
@@ -2046,6 +2140,7 @@ private struct SongRowStyle: Equatable, Sendable {
         self.hairline = hairline
         self.displayScale = displayScale
         self.reduceMotion = reduceMotion
+        self.headerFont = fonts.headerSemibold
         self.captionFont = fonts.caption
         self.captionDigitsFont = fonts.captionDigits
         self.captionMediumDigitsFont = fonts.captionMediumDigits
@@ -2067,6 +2162,7 @@ private struct SongRowStyle: Equatable, Sendable {
     static func == (lhs: SongRowStyle, rhs: SongRowStyle) -> Bool {
         lhs.colors == rhs.colors
             && lhs.fontChoice == rhs.fontChoice
+            && lhs.headerSize == rhs.headerSize
             && lhs.captionSize == rhs.captionSize
             && lhs.titleSize == rhs.titleSize
             && lhs.inlineArtistSize == rhs.inlineArtistSize
@@ -2678,27 +2774,6 @@ private struct ClayTableSurface: View {
     private func relief(_ stops: [Color]) -> some View {
         shape.strokeBorder(LinearGradient(colors: stops, startPoint: .top, endPoint: .bottom), lineWidth: 1.25)
             .frame(maxHeight: Self.edge)
-    }
-}
-
-private struct SongTableColumnFrame: ViewModifier {
-    let column: SongTableColumn
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let width = column.width, !column.grows {
-            content.frame(width: width, alignment: alignment)
-        } else {
-            content.frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var alignment: Alignment {
-        switch column {
-        case .number, .favorite: return .center
-        case .duration, .plays, .minutes, .more: return .trailing
-        case .title, .artist, .album, .genre: return .leading
-        }
     }
 }
 

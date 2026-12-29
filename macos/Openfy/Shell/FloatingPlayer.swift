@@ -10,15 +10,17 @@ struct FloatingPlayer: View {
     let navigation: MacNavigation
     let windows: (any MacWindows)?
     let isNarrow: Bool
+    var isCovered: Bool = false
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var isVolumePopoverPresented = false
+    @State private var frozenState = FloatingPlayerFrozenState()
 
     var body: some View {
-        let state = intent.state
+        let state = shownState()
         Group {
             if let track = state.track {
                 activeCapsule(track: track, state: state)
@@ -30,6 +32,14 @@ struct FloatingPlayer: View {
             reduceMotion ? nil : .spring(response: ShellMetrics.capsuleDuration, dampingFraction: 0.86),
             value: state.track != nil
         )
+    }
+
+    /// Behind the expanded player it keeps the last state, so nothing redraws for nobody.
+    private func shownState() -> RemoteState {
+        guard !isCovered else { return frozenState.last }
+        let live = intent.state
+        frozenState.last = live
+        return live
     }
 
     // MARK: - Empty Collapsed State
@@ -282,6 +292,7 @@ struct FloatingPlayer: View {
                 duration: state.duration,
                 isPlaying: state.status == .playing,
                 isRemote: link.target != nil,
+                isCovered: isCovered,
                 onSeek: { seconds in intent.perform(.seek(seconds)) }
             )
         }
@@ -395,7 +406,20 @@ struct FloatingPlayer: View {
                 navigation.expanded = true
             }
 
-            moreMenuButton(state: state, size: btnSize)
+            FloatingMoreMenuButton(
+                intent: intent,
+                navigation: navigation,
+                windows: windows,
+                isNarrow: isNarrow,
+                shuffle: state.shuffle,
+                repeatMode: state.repeatMode,
+                hasVolume: state.volume != nil,
+                muted: state.muted,
+                panel: navigation.panel,
+                size: btnSize,
+                shuffleLabel: shuffleAccessibilityLabel(for: state.shuffle),
+                repeatLabel: repeatAccessibilityLabel(for: state.repeatMode)
+            )
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -430,59 +454,6 @@ struct FloatingPlayer: View {
             )
             .environment(\.openfyColors, colors)
         }
-    }
-
-    private func moreMenuButton(state: RemoteState, size: CGFloat) -> some View {
-        Menu {
-            if isNarrow {
-                Button(shuffleAccessibilityLabel(for: state.shuffle)) {
-                    intent.perform(.shuffle(MixAnalysis.nextShuffleMode(state.shuffle)))
-                }
-                Button(repeatAccessibilityLabel(for: state.repeatMode)) {
-                    intent.perform(.repeatMode(state.repeatMode.next))
-                }
-                Divider()
-            }
-
-            Button(navigation.panel == .lyrics ? "Ocultar letras" : "Letras") {
-                navigation.togglePanel(.lyrics)
-            }
-            Button(navigation.panel == .queue ? "Ocultar cola" : "Cola de reproducción") {
-                navigation.togglePanel(.queue)
-            }
-
-            if state.volume != nil {
-                Divider()
-                Button(state.muted ? "Activar sonido" : "Silenciar") {
-                    intent.perform(.mute(!state.muted))
-                }
-            }
-
-            Divider()
-
-            Button("Ampliar reproductor") {
-                navigation.expanded = true
-            }
-            Button("Minirreproductor") {
-                windows?.toggleMiniPlayer()
-            }
-            Button("Big Picture") {
-                windows?.openBigPicture()
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(colors.secondaryForeground)
-                .frame(width: size, height: size)
-                .contentShape(Circle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .frame(width: size, height: size)
-        .help(AppearancePreferences.localized("Más opciones", locale: locale))
-        .accessibilityLabel(Text("Más opciones"))
-        .accessibilityIdentifier(MacShellIdentifiers.floatingMore)
     }
 
     // MARK: - Formatting Helpers
@@ -538,6 +509,7 @@ private struct FloatingPlayerProgressBar: View {
     let duration: Double
     let isPlaying: Bool
     let isRemote: Bool
+    let isCovered: Bool
     let onSeek: (Double) -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -546,6 +518,7 @@ private struct FloatingPlayerProgressBar: View {
 
     @State private var dragFraction: Double?
     @State private var isHovered = false
+    @State private var frozenPosition = FloatingPlayerFrozenPosition()
 
     private var trackFill: Color {
         if colors.style == .clay, let clay = colors.clay {
@@ -568,14 +541,22 @@ private struct FloatingPlayerProgressBar: View {
     }
 
     var body: some View {
-        // Remote state extrapolates time from `now()`; only schedule periodic ticks while visible & playing.
-        if isRemote && isPlaying && scenePhase == .active {
+        // When covered by `ExpandedPlayer`, skip live position observation so ticks never redraw this capsule.
+        if isCovered {
+            interactiveBar(livePosition: frozenPosition.last)
+        } else if isRemote && isPlaying && scenePhase == .active {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                interactiveBar(livePosition: intent.position)
+                liveBar()
             }
         } else {
-            interactiveBar(livePosition: intent.position)
+            liveBar()
         }
+    }
+
+    private func liveBar() -> some View {
+        let pos = intent.position
+        frozenPosition.last = pos
+        return interactiveBar(livePosition: pos)
     }
 
     private func interactiveBar(livePosition: Double) -> some View {
@@ -742,5 +723,87 @@ private struct FloatingVolumePopover: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+}
+
+@MainActor
+private final class FloatingPlayerFrozenState {
+    var last = RemoteState()
+}
+
+@MainActor
+private final class FloatingPlayerFrozenPosition {
+    var last: Double = 0
+}
+
+/// Narrow-input native `Menu` so track switches and favorite toggles do not rebuild the pop-up menu.
+private struct FloatingMoreMenuButton: View {
+    let intent: PlaybackIntent
+    let navigation: MacNavigation
+    let windows: (any MacWindows)?
+    let isNarrow: Bool
+    let shuffle: ShuffleMode
+    let repeatMode: RepeatMode
+    let hasVolume: Bool
+    let muted: Bool
+    let panel: PlayerPanel?
+    let size: CGFloat
+    let shuffleLabel: String
+    let repeatLabel: String
+
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        Menu {
+            if isNarrow {
+                Button(shuffleLabel) {
+                    intent.perform(.shuffle(MixAnalysis.nextShuffleMode(shuffle)))
+                }
+                Button(repeatLabel) {
+                    intent.perform(.repeatMode(repeatMode.next))
+                }
+                Divider()
+            }
+
+            Button(panel == .lyrics ? "Ocultar letras" : "Letras") {
+                navigation.togglePanel(.lyrics)
+            }
+            Button(panel == .queue ? "Ocultar cola" : "Cola de reproducción") {
+                navigation.togglePanel(.queue)
+            }
+
+            if hasVolume {
+                Divider()
+                Button(muted ? "Activar sonido" : "Silenciar") {
+                    intent.perform(.mute(!muted))
+                }
+            }
+
+            Divider()
+
+            Button("Ampliar reproductor") {
+                navigation.expanded = true
+            }
+            Button("Minirreproductor") {
+                windows?.toggleMiniPlayer()
+            }
+            Button("Big Picture") {
+                windows?.openBigPicture()
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(colors.secondaryForeground)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: size, height: size)
+        .help(AppearancePreferences.localized("Más opciones", locale: locale))
+        .accessibilityLabel(Text("Más opciones"))
+        .accessibilityIdentifier(MacShellIdentifiers.floatingMore)
     }
 }

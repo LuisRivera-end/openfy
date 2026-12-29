@@ -219,8 +219,135 @@ private struct MacNavigationCommands: View {
     }
 }
 
-/// Only the playback transport items observe `intent.state`, leaving the other five menu groups untouched.
+/// Splits local transport items by individual observable fields so track changes and mixes
+/// never rebuild the entire Playback menu.
 private struct MacTransportCommands: View {
+    let mac: MacServices
+    let labels: MacCommandLabels
+
+    var body: some View {
+        if mac.link.target == nil {
+            MacLocalTransportCommands(
+                playback: mac.services.playback,
+                library: mac.services.library,
+                labels: labels
+            )
+        } else {
+            MacRemoteTransportCommands(mac: mac, labels: labels)
+        }
+    }
+}
+
+private struct MacLocalTransportCommands: View {
+    let playback: PlaybackController
+    let library: LibraryRepository
+    let labels: MacCommandLabels
+
+    var body: some View {
+        let hasTrack = playback.hasCurrent
+        Group {
+            MacLocalPlayPauseCommand(playback: playback, labels: labels)
+            Button { ShortcutRouter.shared.perform("next") } label: { Text(verbatim: labels.nextTrack) }
+            Button { ShortcutRouter.shared.perform("previous") } label: { Text(verbatim: labels.previousTrack) }
+            MacLocalSeekCommands(playback: playback, labels: labels)
+            Divider()
+            MacLocalShuffleCommand(playback: playback, labels: labels, hasTrack: hasTrack)
+            MacLocalRepeatCommand(playback: playback, labels: labels, hasTrack: hasTrack)
+            MacLocalFavoriteCommand(playback: playback, library: library, title: labels.favorite, hasTrack: hasTrack)
+        }
+        .disabled(!hasTrack)
+        Divider()
+        Group {
+            Button { ShortcutRouter.shared.perform("volume-up") } label: { Text(verbatim: labels.volumeUp) }
+            Button { ShortcutRouter.shared.perform("volume-down") } label: { Text(verbatim: labels.volumeDown) }
+            MacLocalMuteCommand(playback: playback, labels: labels, hasTrack: hasTrack)
+        }
+        .disabled(!hasTrack)
+    }
+}
+
+private struct MacLocalPlayPauseCommand: View {
+    let playback: PlaybackController
+    let labels: MacCommandLabels
+
+    var body: some View {
+        Button { ShortcutRouter.shared.perform("toggle-playback") } label: {
+            Text(verbatim: playback.status == .playing ? labels.pause : labels.play)
+        }
+    }
+}
+
+private struct MacLocalSeekCommands: View {
+    let playback: PlaybackController
+    let labels: MacCommandLabels
+
+    var body: some View {
+        let disabled = playback.duration <= 0
+        Button { ShortcutRouter.shared.perform("seek-forward") } label: { Text(verbatim: labels.seekForward) }
+            .disabled(disabled)
+        Button { ShortcutRouter.shared.perform("seek-backward") } label: { Text(verbatim: labels.seekBackward) }
+            .disabled(disabled)
+    }
+}
+
+private struct MacLocalShuffleCommand: View {
+    let playback: PlaybackController
+    let labels: MacCommandLabels
+    let hasTrack: Bool
+
+    var body: some View {
+        let mode = playback.shuffleMode
+        Toggle(isOn: Binding(get: { mode != .off }, set: { _ in ShortcutRouter.shared.perform("shuffle") })) {
+            Text(verbatim: mode == .smart ? labels.smartShuffle : labels.shuffle)
+        }
+        .disabled(!hasTrack)
+    }
+}
+
+private struct MacLocalRepeatCommand: View {
+    let playback: PlaybackController
+    let labels: MacCommandLabels
+    let hasTrack: Bool
+
+    var body: some View {
+        let mode = playback.repeatMode
+        Toggle(isOn: Binding(get: { mode != .off }, set: { _ in ShortcutRouter.shared.perform("repeat") })) {
+            Text(verbatim: mode == .one ? labels.repeatOne : labels.repeatAll)
+        }
+        .disabled(!hasTrack)
+    }
+}
+
+private struct MacLocalFavoriteCommand: View {
+    let playback: PlaybackController
+    @ObservedObject var library: LibraryRepository
+    let title: String
+    let hasTrack: Bool
+
+    var body: some View {
+        let isFav = playback.current.map { library.favoriteIds.contains($0.songId) } ?? false
+        Toggle(isOn: Binding(get: { isFav }, set: { _ in ShortcutRouter.shared.perform("favorite") })) {
+            Text(verbatim: title)
+        }
+        .disabled(!hasTrack)
+    }
+}
+
+private struct MacLocalMuteCommand: View {
+    @ObservedObject var playback: PlaybackController
+    let labels: MacCommandLabels
+    let hasTrack: Bool
+
+    var body: some View {
+        let muted = playback.isMuted
+        Toggle(isOn: Binding(get: { muted }, set: { _ in ShortcutRouter.shared.perform("mute") })) {
+            Text(verbatim: muted ? labels.unmute : labels.mute)
+        }
+        .disabled(!hasTrack)
+    }
+}
+
+private struct MacRemoteTransportCommands: View {
     let mac: MacServices
     let labels: MacCommandLabels
 

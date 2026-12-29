@@ -209,7 +209,6 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
-    @Environment(\.displayScale) private var displayScale
     @FocusState private var isFocused: Bool
 
     init(
@@ -841,6 +840,25 @@ enum MacPlaylistCache {
     private static var coversSongRevision: UInt64 = 0
     private static var coversByPlaylist: [String: (raw: String, covers: [String])] = [:]
 
+    static func cachedEntryCount(for playlist: PlaylistRecord) -> Int? {
+        guard let cached = entriesByPlaylist[playlist.id], cached.raw == playlist.entries else {
+            return nil
+        }
+        return cached.ids.count
+    }
+
+    static func cachedMosaicCovers(
+        for playlist: PlaylistRecord,
+        songRevision: UInt64
+    ) -> [String]? {
+        guard coversSongRevision == songRevision,
+              let cached = coversByPlaylist[playlist.id],
+              cached.raw == playlist.entries else {
+            return nil
+        }
+        return cached.covers
+    }
+
     static func entryIds(for playlist: PlaylistRecord) -> [String] {
         if let cached = entriesByPlaylist[playlist.id], cached.raw == playlist.entries {
             return cached.ids
@@ -962,5 +980,28 @@ enum MacRecapCache {
     static func reset() {
         cachedKey = nil
         cachedValue = nil
+    }
+}
+
+/// Advances a page's mount stage one step per frame so heavy subtrees (header, filters, table, native menus)
+/// never land in the same frame while keeping the view mounted across navigation stack pushes.
+private struct MacStagedMount: ViewModifier {
+    @Binding var stage: Int
+    let target: Int
+    let intervalMs: Int
+
+    func body(content: Content) -> some View {
+        content.task {
+            while stage < target {
+                do { try await Task.sleep(for: .milliseconds(intervalMs)) } catch { return }
+                stage += 1
+            }
+        }
+    }
+}
+
+extension View {
+    func macStagedMount(_ stage: Binding<Int>, upTo target: Int, intervalMs: Int = 16) -> some View {
+        modifier(MacStagedMount(stage: stage, target: target, intervalMs: intervalMs))
     }
 }

@@ -75,9 +75,10 @@ struct Sidebar: View {
     var body: some View {
         sidebarSurface
             .accessibilityIdentifier(MacShellIdentifiers.sidebar)
-            .task(id: navigation.expanded ? -1 : library.listeningRevision) {
-                guard !navigation.expanded else { return }
-                await refreshRecapAvailability(revision: library.listeningRevision)
+            .background {
+                SidebarRecapDriver(navigation: navigation, library: library) { revision in
+                    await refreshRecapAvailability(revision: revision)
+                }
             }
             .alert("Crear playlist", isPresented: $showCreatePlaylist) {
                 TextField("Nombre", text: $newPlaylistName)
@@ -378,6 +379,10 @@ struct Sidebar: View {
 
     private func refreshRecapAvailability(revision: Int) async {
         guard lastRecapRevision != revision else { return }
+        if lastRecapRevision != nil {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+        }
         do {
             let annual = try await MacRecapCache.annual(library: library)
             guard !Task.isCancelled else { return }
@@ -974,5 +979,24 @@ private struct SidebarClip: Shape {
     func path(in rect: CGRect) -> Path {
         guard let radius else { return Path(rect.insetBy(dx: -4_000, dy: -4_000)) }
         return Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
+    }
+}
+
+/// Observes `navigation.expanded` and `library.listeningRevision` outside `Sidebar.body`
+/// so opening/closing `ExpandedPlayer` or listening updates never re-evaluate the sidebar.
+private struct SidebarRecapDriver: View {
+    let navigation: MacNavigation
+    let library: LibraryRepository
+    let onRefresh: @MainActor (Int) async -> Void
+
+    var body: some View {
+        let revision = navigation.expanded ? -1 : library.listeningRevision
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: revision) {
+                guard revision >= 0 else { return }
+                await onRefresh(revision)
+            }
     }
 }

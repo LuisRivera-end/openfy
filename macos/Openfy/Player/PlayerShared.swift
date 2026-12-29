@@ -72,15 +72,29 @@ enum PlayerTrackHelper {
         }
     }
 
+    private static var artistRefsCache: [String: (metadata: String, refs: [YouTubeArtistRef])] = [:]
+
     static func artistRefs(for target: SongActionTarget) -> [YouTubeArtistRef] {
-        let song: YouTubeSong?
         switch target {
         case let .youtube(remote):
-            song = remote
+            return (remote.artistRefs ?? []).filter { !($0.id ?? "").isEmpty && !$0.name.isEmpty }
         case let .record(record):
-            song = try? JSONDecoder().decode(YouTubeSong.self, from: Data(record.metadata.utf8))
+            if let hit = artistRefsCache[record.id], hit.metadata == record.metadata {
+                return hit.refs
+            }
+            let refs: [YouTubeArtistRef]
+            if record.metadata.contains("\"artistRefs\""),
+               let song = try? JSONDecoder().decode(YouTubeSong.self, from: Data(record.metadata.utf8)) {
+                refs = (song.artistRefs ?? []).filter { !($0.id ?? "").isEmpty && !$0.name.isEmpty }
+            } else {
+                refs = []
+            }
+            if artistRefsCache.count >= 64 {
+                artistRefsCache.removeAll(keepingCapacity: true)
+            }
+            artistRefsCache[record.id] = (record.metadata, refs)
+            return refs
         }
-        return (song?.artistRefs ?? []).filter { !($0.id ?? "").isEmpty && !$0.name.isEmpty }
     }
 
     static func shareURL(for target: SongActionTarget) -> URL? {
@@ -131,6 +145,7 @@ enum PlayerTrackHelper {
 struct PlayerProgressBar: View {
     let intent: PlaybackIntent
     let link: LinkModel
+    var playback: PlaybackController? = nil
     var compact: Bool = false
     var showTimestamps: Bool = true
     var onSeekPerformed: (() -> Void)? = nil
@@ -138,12 +153,37 @@ struct PlayerProgressBar: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let state = intent.state
-        let isPlaying = state.status == .playing || state.status == .loading
-        let isRemoteTicking = link.target != nil && state.status == .playing && scenePhase == .active
+        if link.target == nil, let playback {
+            let isPlaying = playback.status == .playing || playback.status == .loading
+            WavyProgress(
+                position: playback.songPosition,
+                duration: playback.duration,
+                isPlaying: isPlaying,
+                compact: compact,
+                showTimestamps: showTimestamps
+            ) { seconds in
+                intent.perform(.seek(seconds))
+                onSeekPerformed?()
+            }
+        } else {
+            let state = intent.state
+            let isPlaying = state.status == .playing || state.status == .loading
+            let isRemoteTicking = link.target != nil && state.status == .playing && scenePhase == .active
 
-        if isRemoteTicking {
-            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            if isRemoteTicking {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    WavyProgress(
+                        position: intent.position,
+                        duration: state.duration,
+                        isPlaying: isPlaying,
+                        compact: compact,
+                        showTimestamps: showTimestamps
+                    ) { seconds in
+                        intent.perform(.seek(seconds))
+                        onSeekPerformed?()
+                    }
+                }
+            } else {
                 WavyProgress(
                     position: intent.position,
                     duration: state.duration,
@@ -154,17 +194,6 @@ struct PlayerProgressBar: View {
                     intent.perform(.seek(seconds))
                     onSeekPerformed?()
                 }
-            }
-        } else {
-            WavyProgress(
-                position: intent.position,
-                duration: state.duration,
-                isPlaying: isPlaying,
-                compact: compact,
-                showTimestamps: showTimestamps
-            ) { seconds in
-                intent.perform(.seek(seconds))
-                onSeekPerformed?()
             }
         }
     }
@@ -195,6 +224,8 @@ struct PlayerMiniProgress: View {
 struct PlayerMacModeButton: View {
     let shuffle: Bool
     let intent: PlaybackIntent
+    var link: LinkModel? = nil
+    var playback: PlaybackController? = nil
     var compact: Bool = false
     var onAction: (() -> Void)? = nil
 
@@ -202,22 +233,28 @@ struct PlayerMacModeButton: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let state = intent.state
-        let active = shuffle ? state.shuffle != .off : state.repeatMode != .off
-        let symbol = shuffle ? "shuffle" : (state.repeatMode == .one ? "repeat.1" : "repeat")
+        let isLocal = link != nil && link?.target == nil && playback != nil
+        let shuffleMode: ShuffleMode = shuffle
+            ? (isLocal ? (playback?.shuffleMode ?? .off) : intent.state.shuffle)
+            : .off
+        let repeatMode: RepeatMode = !shuffle
+            ? (isLocal ? (playback?.repeatMode ?? .off) : intent.state.repeatMode)
+            : .off
+        let active = shuffle ? shuffleMode != .off : repeatMode != .off
+        let symbol = shuffle ? "shuffle" : (repeatMode == .one ? "repeat.1" : "repeat")
         let size: CGFloat = compact ? 32 : 36
         let valueText = shuffle
-            ? PlayerTrackHelper.shuffleValue(state.shuffle, locale: locale)
-            : PlayerTrackHelper.repeatValue(state.repeatMode, locale: locale)
+            ? PlayerTrackHelper.shuffleValue(shuffleMode, locale: locale)
+            : PlayerTrackHelper.repeatValue(repeatMode, locale: locale)
         let helpText = shuffle
             ? PlayerText.format("Aleatorio: %@", locale: locale, valueText)
             : valueText
 
         Button {
             if shuffle {
-                intent.perform(.shuffle(MixAnalysis.nextShuffleMode(state.shuffle)))
+                intent.perform(.shuffle(MixAnalysis.nextShuffleMode(shuffleMode)))
             } else {
-                intent.perform(.repeatMode(state.repeatMode.next))
+                intent.perform(.repeatMode(repeatMode.next))
             }
             onAction?()
         } label: {
@@ -233,7 +270,7 @@ struct PlayerMacModeButton: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if shuffle && state.shuffle == .smart {
+                    if shuffle && shuffleMode == .smart {
                         Image(systemName: "sparkles")
                             .font(.system(size: 10, weight: .bold))
                             .padding(2)
@@ -532,13 +569,23 @@ struct PlayerFailureBanner: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: activeMessage)
-        .onChange(of: intent.state.status) { _, status in
+        .onChange(of: currentIsFailed) { _, failed in
             online = NetworkReachability.shared.isOnline
-            if status != .failed { dismissedMessage = nil }
+            if !failed { dismissedMessage = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openfyNetworkBecameOnline)) { _ in
             online = true
         }
+    }
+
+    private var currentIsFailed: Bool {
+        if link.target != nil {
+            return intent.state.status == .failed
+        }
+        if case .failed = playback.status {
+            return true
+        }
+        return false
     }
 }
 
@@ -786,9 +833,9 @@ struct PlayerOptionsMenu: View {
     let intent: PlaybackIntent
     let link: LinkModel
     let playback: PlaybackController
-    @ObservedObject var library: LibraryRepository
-    @ObservedObject var downloads: DownloadManager
-    @ObservedObject var search: SearchModel
+    let library: LibraryRepository
+    let downloads: DownloadManager
+    let search: SearchModel
     var accessibilityID: String = "openfy.player.options"
     var onAddToPlaylist: ((SongActionTarget) -> Void)? = nil
     var onDeleteLocal: ((SongActionTarget) -> Void)? = nil
@@ -800,17 +847,26 @@ struct PlayerOptionsMenu: View {
     var onNotice: ((String) -> Void)? = nil
 
     @Environment(\.openfyColors) private var colors
-    @Environment(\.locale) private var locale
-    @AppStorage("openfy.bigPictureStyle") private var storedBigPictureStyle = BigPictureStyle.classic.rawValue
 
     var body: some View {
-        let state = intent.state
-
         Menu {
-            if let peer = link.target {
-                remoteMenu(peer: peer, state: state)
-            } else if let track = playback.current {
-                localMenu(track: track, state: state)
+            MacOnDemandMenu {
+                PlayerOptionsMenuContent(
+                    intent: intent,
+                    link: link,
+                    playback: playback,
+                    library: library,
+                    downloads: downloads,
+                    search: search,
+                    onAddToPlaylist: onAddToPlaylist,
+                    onDeleteLocal: onDeleteLocal,
+                    onRemoveDownload: onRemoveDownload,
+                    onOpenScenesEditor: onOpenScenesEditor,
+                    onOpenTransitions: onOpenTransitions,
+                    onOpenEqualizer: onOpenEqualizer,
+                    onDismissPlayer: onDismissPlayer,
+                    onNotice: onNotice
+                )
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -828,6 +884,36 @@ struct PlayerOptionsMenu: View {
         .help("Opciones de la canción")
         .accessibilityLabel("Opciones de la canción")
         .accessibilityIdentifier(accessibilityID)
+    }
+}
+
+/// Evaluates track/library/download menu items only inside the `Menu` body so the outer button label
+/// never invalidates during track switches, mixes, or download progress updates.
+private struct PlayerOptionsMenuContent: View {
+    let intent: PlaybackIntent
+    let link: LinkModel
+    let playback: PlaybackController
+    @ObservedObject var library: LibraryRepository
+    @ObservedObject var downloads: DownloadManager
+    @ObservedObject var search: SearchModel
+    var onAddToPlaylist: ((SongActionTarget) -> Void)? = nil
+    var onDeleteLocal: ((SongActionTarget) -> Void)? = nil
+    var onRemoveDownload: ((String) -> Void)? = nil
+    var onOpenScenesEditor: (() -> Void)? = nil
+    var onOpenTransitions: (() -> Void)? = nil
+    var onOpenEqualizer: (() -> Void)? = nil
+    var onDismissPlayer: (() -> Void)? = nil
+    var onNotice: ((String) -> Void)? = nil
+
+    @Environment(\.locale) private var locale
+    @AppStorage("openfy.bigPictureStyle") private var storedBigPictureStyle = BigPictureStyle.classic.rawValue
+
+    var body: some View {
+        if let peer = link.target {
+            remoteMenu(peer: peer, state: intent.state)
+        } else if let track = playback.current {
+            localMenu(track: track, isFavorite: library.favoriteIds.contains(track.songId))
+        }
     }
 
     @ViewBuilder
@@ -874,15 +960,15 @@ struct PlayerOptionsMenu: View {
     }
 
     @ViewBuilder
-    private func localMenu(track: Track, state: RemoteState) -> some View {
+    private func localMenu(track: Track, isFavorite: Bool) -> some View {
         let target = PlayerTrackHelper.actionTarget(track, library: library, search: search)
 
         Button {
-            intent.perform(.favorite(!state.favorite))
+            intent.perform(.favorite(!isFavorite))
         } label: {
             Label(
-                state.favorite ? LocalizedStringKey("Quitar de favoritas") : LocalizedStringKey("Añadir a favoritas"),
-                systemImage: state.favorite ? "heart.fill" : "heart"
+                isFavorite ? LocalizedStringKey("Quitar de favoritas") : LocalizedStringKey("Añadir a favoritas"),
+                systemImage: isFavorite ? "heart.fill" : "heart"
             )
         }
 

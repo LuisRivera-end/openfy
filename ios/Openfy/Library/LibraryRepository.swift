@@ -1064,13 +1064,23 @@ final class LibraryRepository: ObservableObject {
     ) async -> MostPlayedSnapshot {
         let database = self.database
         return await Task.detached(priority: .userInitiated) {
-            (try? database.writer.read { db in
-                let totals = try Self.readListeningTotals(db: db, since: day)
-                let songs = try Self.readMostPlayed(db: db, since: day, limit: songLimit)
-                let artists = try Self.readTopArtists(db: db, since: day, limit: artistLimit)
-                return MostPlayedSnapshot(totals: totals, songs: songs, artists: artists)
-            }) ?? .empty
+            Self.mostPlayedSnapshot(database: database, since: day, songLimit: songLimit, artistLimit: artistLimit)
         }.value
+    }
+
+    /// Reads on the calling thread. Never call it from the main one.
+    nonisolated static func mostPlayedSnapshot(
+        database: LibraryDatabase,
+        since day: String?,
+        songLimit: Int,
+        artistLimit: Int
+    ) -> MostPlayedSnapshot {
+        (try? database.writer.read { db in
+            let totals = try readListeningTotals(db: db, since: day)
+            let songs = try readMostPlayed(db: db, since: day, limit: songLimit)
+            let artists = try readTopArtists(db: db, since: day, limit: artistLimit)
+            return MostPlayedSnapshot(totals: totals, songs: songs, artists: artists)
+        }) ?? .empty
     }
 
     /// Returns all-time plays and listened milliseconds keyed by `songId` for library sorting.

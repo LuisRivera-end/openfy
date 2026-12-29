@@ -8,8 +8,8 @@ struct SongRowWindow<Row: View>: View {
     let rowHeight: CGFloat
     @ViewBuilder let content: (SongTableRowItem) -> Row
     @State private var window = 0..<SongRowRange.initial
-    /// Rows drawn so far. Building all of them in one turn blocks the page for a third of a second when it opens.
-    @State private var built = SongRowRange.step
+    /// Rows drawn so far. Starting at 0 lets the table container and header finish their frame before rows build.
+    @State private var built = 0
 
     var body: some View {
         let count = rows.count
@@ -24,7 +24,7 @@ struct SongRowWindow<Row: View>: View {
             SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
         } action: { window = $0 }
         .task {
-            while built < count, built < SongRowRange.staged {
+            while built < rows.count, built < SongRowRange.staged {
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 built += SongRowRange.step
             }

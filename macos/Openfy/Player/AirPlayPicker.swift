@@ -5,6 +5,9 @@ import SwiftUI
 
 /// AirPlay routes the audible deck. The video renderer is always muted.
 struct AirPlayPicker: NSViewRepresentable {
+    /// One idle picker kept across openings so `AVRoutePickerView.init` does not block `ExpandedPlayer` each time.
+    @MainActor private static var idle: AVRoutePickerView?
+
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
 
@@ -16,6 +19,10 @@ struct AirPlayPicker: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> AVRoutePickerView {
+        if let reused = Self.idle, reused.superview == nil {
+            Self.idle = nil
+            return reused
+        }
         let picker = AVRoutePickerView(frame: .zero)
         picker.setAccessibilityLabel("AirPlay")
         picker.toolTip = "AirPlay"
@@ -50,5 +57,8 @@ struct AirPlayPicker: NSViewRepresentable {
         picker.player = nil
         coordinator.lastDeck = nil
         coordinator.lastColors = nil
+        if Self.idle == nil {
+            Self.idle = picker
+        }
     }
 }

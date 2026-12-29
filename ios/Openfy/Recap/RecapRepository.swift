@@ -4,12 +4,23 @@ import GRDB
 enum RecapRepository {
     @MainActor
     static func ranking(library: LibraryRepository, period: ListeningPeriod, byMinutes: Bool) async -> RecapRanking {
-        let snapshot = await library.mostPlayedSnapshot(
-            since: period.cutoffDay(), songLimit: Int.max, artistLimit: Int.max
-        )
-        return await Task.detached(priority: .userInitiated) {
-            LibraryQuery.recapRanking(snapshot, byMinutes: byMinutes)
+        let database = library.database
+        return await ranking(database: database, period: period, byMinutes: byMinutes)
+    }
+
+    static func ranking(database: LibraryDatabase, period: ListeningPeriod, byMinutes: Bool) async -> RecapRanking {
+        await Task.detached(priority: .userInitiated) {
+            rankingSync(database: database, period: period, byMinutes: byMinutes)
         }.value
+    }
+
+    /// Reads the period snapshot and computes the full ranking synchronously off the main thread.
+    static func rankingSync(database: LibraryDatabase, period: ListeningPeriod, byMinutes: Bool) -> RecapRanking {
+        let since = period.cutoffDay()
+        let snapshot = LibraryRepository.mostPlayedSnapshot(
+            database: database, since: since, songLimit: Int.max, artistLimit: Int.max
+        )
+        return LibraryQuery.recapRanking(snapshot, byMinutes: byMinutes)
     }
 
     @MainActor
