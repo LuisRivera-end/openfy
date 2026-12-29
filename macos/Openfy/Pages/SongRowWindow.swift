@@ -6,6 +6,7 @@ import SwiftUI
 struct SongRowWindow<Row: View>: View {
     let rows: [SongTableRowItem]
     let rowHeight: CGFloat
+    var showsArtwork = true
     @ViewBuilder let content: (SongTableRowItem) -> Row
     @State private var window = 0..<SongRowRange.initial
     /// Rows drawn so far. Starting at 0 lets the table container and header finish their frame before rows build.
@@ -23,7 +24,7 @@ struct SongRowWindow<Row: View>: View {
         .background(alignment: .top) {
             let first = min(count, SongRowRange.initial)
             if built < first {
-                SongRowPlaceholders(count: first, rowHeight: height, skipping: built)
+                SongRowPlaceholders(count: first, rowHeight: height, skipping: built, showsArtwork: showsArtwork)
             }
         }
         .onGeometryChange(for: Range<Int>.self) { proxy in
@@ -44,6 +45,7 @@ struct SongRowPlaceholders: View {
     var count = SongRowRange.initial
     var rowHeight: CGFloat = 52
     var skipping = 0
+    var showsArtwork = true
 
     @Environment(\.openfyColors) private var colors
 
@@ -55,8 +57,8 @@ struct SongRowPlaceholders: View {
             }
             for row in skipping..<max(skipping, count) {
                 let middle = (CGFloat(row) + 0.5) * rowHeight
-                bar(48, middle - 17, 34, 34, radius: min(6, colors.radii.art))
-                bar(94, middle - 6, row.isMultiple(of: 2) ? 170 : 130, 12)
+                if showsArtwork { bar(48, middle - 17, 34, 34, radius: min(6, colors.radii.art)) }
+                bar(showsArtwork ? 94 : 48, middle - 6, row.isMultiple(of: 2) ? 170 : 130, 12)
                 if size.width > 700 {
                     bar(size.width * 0.42, middle - 5, row.isMultiple(of: 2) ? 90 : 110, 10)
                 }
@@ -65,6 +67,31 @@ struct SongRowPlaceholders: View {
         .frame(height: CGFloat(count) * rowHeight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Holds the place of a song table while it loads, so its rows arrive where the gray ones were.
+struct SongTablePlaceholder: View {
+    /// The songs that will come. Without a count, the height exceeds the window, like most tables: a scroll bar that
+    /// arrives with the table takes 17 points of width and moves the filters.
+    var count: Int?
+    /// Pages that show the filter bar only once they have songs.
+    var reservesFilters = false
+    var mode: SongTableMode = .standard
+    var label: LocalizedStringKey = "Cargando canciones…"
+
+    private static let header: CGFloat = 37
+    private static let filters: CGFloat = 50
+
+    var body: some View {
+        let top = Self.header + (reservesFilters ? Self.filters : 0)
+        let rowHeight = mode.rowHeight
+        SongRowPlaceholders(count: min(count ?? SongRowRange.initial, SongRowRange.initial), rowHeight: rowHeight,
+                            showsArtwork: mode != .album)
+            .padding(.top, top)
+            .frame(minHeight: count.map { top + CGFloat($0) * rowHeight } ?? 1600, alignment: .top)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
     }
 }
 

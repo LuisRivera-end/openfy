@@ -187,12 +187,8 @@ struct PlaylistPage: View {
 
                 if hasLoadedEntries && entries.isEmpty {
                     emptyPlaylistView
-                } else if stage < 2 {
-                    Color.clear
-                        .frame(minHeight: 360)
-                        .accessibilityHidden(true)
-                } else if rows.isEmpty && !hasLoadedRows {
-                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                } else if stage < 2 || (rows.isEmpty && !hasLoadedRows) {
+                    SongTablePlaceholder(count: isKnownNonEmpty ? displayedEntryCount : nil, reservesFilters: !isKnownNonEmpty)
                 } else if rows.isEmpty {
                     DetailEmptyMatchesState { filterState.reset() }
                 } else {

@@ -71,6 +71,9 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
 enum SongTableMode: Equatable, Hashable, Sendable {
     case standard
     case album
+
+    /// Album rows have no artwork.
+    var rowHeight: CGFloat { self == .album ? 46 : 52 }
 }
 
 /// Pure responsive column-visibility calculator.
@@ -1154,7 +1157,7 @@ struct SongTable: View {
 
     var body: some View {
         let columnLayout = SongTableColumnLayout(width: bucketWidth, mode: mode)
-        let rowHeight: CGFloat = mode == .album ? 46 : 52
+        let rowHeight = mode.rowHeight
         let hairline = 1.0 / max(displayScale, 1.0)
         let localized = SongRowLocalizedStrings.cached(for: locale)
         let rowMetrics = SongRowMetrics(
@@ -1224,7 +1227,7 @@ struct SongTable: View {
     ) -> some View {
         LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
             Section {
-                SongRowWindow(rows: rows, rowHeight: rowMetrics.rowHeight) { row in
+                SongRowWindow(rows: rows, rowHeight: rowMetrics.rowHeight, showsArtwork: mode != .album) { row in
                     songRowView(
                         row: row,
                         columnLayout: columnLayout,

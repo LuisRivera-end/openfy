@@ -60,7 +60,10 @@ struct HistoryPage: View {
                 PageHeader(
                     eyebrow: AppearancePreferences.localized("Tu historial de escucha", locale: locale),
                     title: AppearancePreferences.localized("Historial", locale: locale),
-                    subtitle: rawSongs.isEmpty ? nil : MacPageFormat.songCount(rawSongs.count, locale: locale)
+                    // The blank line keeps the rows still when the count arrives.
+                    subtitle: rawSongs.isEmpty
+                        ? (hasLoaded ? nil : " ")
+                        : MacPageFormat.songCount(rawSongs.count, locale: locale)
                 ) {
                     HStack(spacing: 8) {
                         MacActionPill("Reproducir", systemImage: "play.fill", style: .primary) {
@@ -97,7 +100,7 @@ struct HistoryPage: View {
                 }
 
                 if !hasLoaded {
-                    SongRowsSkeleton(count: 6, label: "Cargando historial…")
+                    SongTablePlaceholder(reservesFilters: rawSongs.isEmpty, label: "Cargando historial…")
                 } else if rawSongs.isEmpty {
                     emptyHistoryView
                 } else if rows.isEmpty {

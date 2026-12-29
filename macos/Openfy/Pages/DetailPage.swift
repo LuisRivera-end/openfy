@@ -120,7 +120,7 @@ struct ArtistAllSongsPage: View {
                 }
 
                 if model.isLoading && !model.hasLoaded {
-                    SongRowsSkeleton(count: 8, label: "Cargando canciones…")
+                    SongTablePlaceholder(reservesFilters: true)
                 } else if let error = model.errorMessage, !model.hasLoaded {
                     DetailErrorState(message: error) {
                         Task { await model.load() }
@@ -154,7 +154,7 @@ struct ArtistAllSongsPage: View {
                     }
 
                     if rows.isEmpty && rowsSource != model.songs {
-                        SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                        SongTablePlaceholder(count: model.songs.count)
                     } else if rows.isEmpty {
                         DetailEmptyMatchesState { filterState.reset() }
                     } else {

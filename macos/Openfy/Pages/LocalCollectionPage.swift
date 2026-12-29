@@ -129,7 +129,9 @@ struct LocalCollectionPage: View {
                 }
 
                 if !hasLoadedRows {
-                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                    SongTablePlaceholder(count: collectionSongs.isEmpty ? nil : collectionSongs.count,
+                                         reservesFilters: collectionSongs.isEmpty,
+                                         mode: kind == .album ? .album : .standard)
                 } else if collectionSongs.isEmpty {
                     Text("No hay canciones en esta colección.")
                         .openfyFont(.bodyMedium)

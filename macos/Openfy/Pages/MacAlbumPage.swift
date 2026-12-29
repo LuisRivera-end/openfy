@@ -530,7 +530,7 @@ struct MacAlbumPage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
         } else if rows.isEmpty && rowsSource != model.songs {
-            SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+            SongTablePlaceholder(count: model.songs.count, mode: .album)
         } else if rows.isEmpty {
             DetailEmptyMatchesState { filterState.reset() }
         } else {

@@ -382,9 +382,20 @@ struct SceneStudio: PlatformViewRepresentable {
                 "await new Promise(done => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250) })",
                 in: nil, in: .page
             ) { [weak self, weak web] _ in
-                guard let self, let web, self.web === web, self.revision == token,
-                      self.lastTrack?.track?.songId == id else { return }
-                self.host.onShown(hasLyrics)
+                let shown: @MainActor () -> Void = { [weak self, weak web] in
+                    guard let self, let web, self.web === web, self.revision == token,
+                          self.lastTrack?.track?.songId == id else { return }
+                    self.host.onShown(hasLyrics)
+                }
+                // The page draws in another process: its frame reaches the window some frames later. A snapshot, here
+                // of one point, waits for that. It may never answer for an occluded window; reporting twice is harmless.
+                let point = WKSnapshotConfiguration()
+                point.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                web?.takeSnapshot(with: point) { _, _ in shown() }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    shown()
+                }
             }
         }
         #endif

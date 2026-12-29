@@ -115,16 +115,6 @@ struct MostPlayedPage: View {
         return row1 + 10 + (isNarrow ? 58 : 24)
     }
 
-    private static let loadingHeight: CGFloat = 1600
-
-    private var loadingRows: some View {
-        SongRowPlaceholders()
-            .padding(.top, 37)
-            .frame(minHeight: Self.loadingHeight, alignment: .top)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Cargando canciones…")
-    }
-
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
@@ -141,13 +131,11 @@ struct MostPlayedPage: View {
                 }
 
                 if stage < 2 {
-                    // Taller than the window, like the table that follows: a scroll bar that arrives with the table
-                    // takes 17 points of width and moves the filters.
-                    loadingRows
+                    SongTablePlaceholder()
                 } else if hasRanking && !hasAnyHistoryInPeriod {
                     emptyPeriodView
                 } else if !hasRanking || !hasFilteredData {
-                    loadingRows
+                    SongTablePlaceholder()
                 } else {
                     facetContent
                 }

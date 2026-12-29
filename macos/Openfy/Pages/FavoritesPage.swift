@@ -128,12 +128,8 @@ struct FavoritesPage: View {
 
                 if library.favorites.isEmpty {
                     emptyFavoritesView(colors: active)
-                } else if stage < 2 {
-                    Color.clear
-                        .frame(minHeight: 360)
-                        .accessibilityHidden(true)
-                } else if rows.isEmpty && !hasLoadedRows {
-                    SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+                } else if stage < 2 || (rows.isEmpty && !hasLoadedRows) {
+                    SongTablePlaceholder(count: library.favorites.count)
                 } else if rows.isEmpty {
                     DetailEmptyMatchesState {
                         filterState.reset()

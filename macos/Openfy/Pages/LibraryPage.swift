@@ -184,6 +184,8 @@ struct LibraryPage: View {
 
                 if stage > 1 {
                     activeSectionContent
+                } else if selectedSection == .songs, !library.songs.isEmpty {
+                    SongTablePlaceholder(count: library.songs.count)
                 } else {
                     Color.clear
                         .frame(minHeight: 360)
@@ -252,7 +254,11 @@ struct LibraryPage: View {
     @ViewBuilder
     private var activeSectionContent: some View {
         if loadedSection != selectedSection && !hasContent {
-            SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+            if selectedSection == .songs {
+                SongTablePlaceholder(count: library.songs.isEmpty ? nil : library.songs.count)
+            } else {
+                SongRowsSkeleton(count: 6, label: "Cargando canciones…")
+            }
         } else {
             switch selectedSection {
             case .songs:

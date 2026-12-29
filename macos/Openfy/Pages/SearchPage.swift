@@ -612,7 +612,7 @@ struct SearchPage: View {
     @ViewBuilder
     private var songsCategoryContent: some View {
         if (search.isAnySectionLoading || search.submittedQuery.isEmpty) && search.songs.isEmpty {
-            SongRowsSkeleton(count: 8, label: "Buscando canciones…")
+            SongTablePlaceholder(label: "Buscando canciones…")
         } else if let error = search.songsState.errorMessage, search.songs.isEmpty {
             searchErrorView(message: error, isOffline: search.songsState.isOfflineError)
         } else if search.isEmptyResult {
