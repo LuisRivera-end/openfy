@@ -297,16 +297,24 @@ private struct RecapRoot: View {
             if let failure = session.failure {
                 VStack {
                     Text(LocalizedStringKey(failure))
-                    Button("Cerrar", action: session.dismiss)
-                }.foregroundStyle(colors.overlay)
+                    Button("Cerrar", action: session.dismiss).tint(colors.overlay)
+                }
+                .foregroundStyle(colors.overlay)
+                .environment(\.colorScheme, .dark)
             } else if !session.closed {
                 if session.summary != nil { story.accessibilityHidden(!session.presented) }
                 if !session.presented {
                     colors.scrim.ignoresSafeArea()
                     VStack(spacing: Theme.Spacing.md) {
-                        if phase == .active { ProgressView("Preparando tu resumen…").tint(colors.overlay) }
-                        Button("Cerrar", action: session.dismiss)
-                    }.foregroundStyle(colors.overlay)
+                        if phase == .active {
+                            ProgressView { Text("Preparando tu resumen…").foregroundStyle(colors.overlay) }
+                                .tint(colors.overlay)
+                        }
+                        Button("Cerrar", action: session.dismiss).tint(colors.overlay)
+                    }
+                    .foregroundStyle(colors.overlay)
+                    // The backdrop is dark in every theme, and the system indicator and button follow the window.
+                    .environment(\.colorScheme, .dark)
                 }
             }
         }
