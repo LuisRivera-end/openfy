@@ -140,6 +140,8 @@ jobs:
             }
             process.exit(1);')
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          # It settles while the project compiles: the first minutes of a simulator slow the tests down.
+          xcrun simctl boot "$udid"
       - name: Pruebas
         # A hung test fails on its own (per-test allowance) and the step stops before the job does,
         # so the summary and the result bundle below still run.

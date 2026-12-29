@@ -130,7 +130,23 @@ final class RecapContractTests: XCTestCase {
     }
 
     @MainActor
+    /// A simulator that has just started needs from seconds to more than half a minute to launch its first WebKit
+    /// process, before asking for any file of the player. The 40 seconds of the player are not for that.
+    @MainActor
+    private func startWebKit() async throws {
+        let web = WKWebView(frame: .zero)
+        web.loadHTMLString("<title>ready</title>", baseURL: nil)
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            if (try? await web.evaluateJavaScript("document.title")) as? String == "ready" { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTFail("El simulador no puso en marcha WebKit en 60 segundos.")
+    }
+
     func testBundledPlayerRendersAndExportsOnWebKit() async throws {
+        executionTimeAllowance = 120
+        try await startWebKit()
         let (_, summary) = try fixture()
         let controller = RecapWebController()
         let firstSlide = expectation(description: "Native player rendered the first story")
