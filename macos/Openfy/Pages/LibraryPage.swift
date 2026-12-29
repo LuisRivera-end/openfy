@@ -48,6 +48,7 @@ struct LibraryPage: View {
     @State private var songRows: [SongTableRowItem] = []
     /// The section whose content is ready. Before that an empty list means nothing yet.
     @State private var loadedSection: SectionKind?
+    @State private var lastCompletedQuery: Query?
     @State private var filteredSongs: [SongRecord] = []
     @State private var albumGroups: [LocalCollectionGroup] = []
     @State private var artistGroups: [LocalCollectionGroup] = []
@@ -78,7 +79,7 @@ struct LibraryPage: View {
     }
 
     private var activeQuery: Query? {
-        guard isPageVisible else { return nil }
+        guard isPageVisible, !navigation.expanded else { return nil }
         return Query(
             section: selectedSection,
             search: searchQuery,
@@ -445,6 +446,7 @@ struct LibraryPage: View {
     // MARK: - Data Pipeline (Off-Main-Thread)
 
     private func refresh(_ request: Query) async {
+        guard request != lastCompletedQuery else { return }
         let songs = library.songs
         let savedAlbums = request.section == .albums ? library.savedAlbums : []
         let byID = library.songsById
@@ -503,6 +505,7 @@ struct LibraryPage: View {
         }.value
 
         guard !Task.isCancelled, request == activeQuery else { return }
+        lastCompletedQuery = request
         filteredSongs = result.0
         loadedSection = request.section
         switch request.section {

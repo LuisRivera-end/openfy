@@ -1,10 +1,30 @@
 import AppKit
+import Observation
 import SwiftUI
+
+/// Observable visibility flag driven by AppKit window occlusion so animated subtrees can pause
+/// when hidden without mutating `scenePhase` at the root of `MainWindow`.
+@MainActor
+@Observable
+final class WindowVisibilityState {
+    var isVisible = true
+}
+
+private struct WindowVisibilityStateKey: EnvironmentKey {
+    static let defaultValue: WindowVisibilityState? = nil
+}
+
+extension EnvironmentValues {
+    var windowVisibility: WindowVisibilityState? {
+        get { self[WindowVisibilityStateKey.self] }
+        set { self[WindowVisibilityStateKey.self] = newValue }
+    }
+}
 
 /// SwiftUI turns `scenePhase` inactive as soon as another Mac app takes the focus, which would freeze the scenes,
 /// video, ambient background and progress wave of a window that is still in sight. Inside this modifier the phase
 /// means what it means on iPhone: active while the window can be seen, inactive when it is hidden, minimised or
-/// fully covered. Apply it to the root of every window.
+/// fully covered. Apply it to the root of every secondary window.
 struct WindowPhase: ViewModifier {
     @State private var visible = true
 
@@ -15,12 +35,42 @@ struct WindowPhase: ViewModifier {
     }
 }
 
+/// Keeps `scenePhase` constant at the root of `MainWindow` so hiding and restoring the window never
+/// invalidates static pages or song tables, while publishing occlusion state to `.windowScenePhase()`.
+struct ScopedWindowPhase: ViewModifier {
+    @State private var visibility = WindowVisibilityState()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.scenePhase, .active)
+            .environment(\.windowVisibility, visibility)
+            .background(WindowVisibility { visibility.isVisible = $0 })
+    }
+}
+
+private struct WindowScenePhaseModifier: ViewModifier {
+    @Environment(\.windowVisibility) private var visibility
+
+    func body(content: Content) -> some View {
+        if let visibility {
+            let isVisible = visibility.isVisible
+            content.transformEnvironment(\.scenePhase) { phase in
+                if !isVisible { phase = .inactive }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
     func windowPhase() -> some View { modifier(WindowPhase()) }
+    func scopedWindowPhase() -> some View { modifier(ScopedWindowPhase()) }
+    func windowScenePhase() -> some View { modifier(WindowScenePhaseModifier()) }
 }
 
 private struct WindowVisibility: NSViewRepresentable {
-    let onChange: (Bool) -> Void
+    let onChange: @MainActor (Bool) -> Void
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) { view.onChange = onChange }
@@ -28,7 +78,7 @@ private struct WindowVisibility: NSViewRepresentable {
 
     @MainActor
     final class Probe: NSView {
-        var onChange: (Bool) -> Void = { _ in }
+        var onChange: @MainActor (Bool) -> Void = { _ in }
         private var last: Bool?
         /// AppKit covers the window with its own animation while it changes to or from full screen. Reacting to that
         /// would take down and rebuild what the animation is showing.

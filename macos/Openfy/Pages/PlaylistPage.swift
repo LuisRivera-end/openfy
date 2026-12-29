@@ -6,12 +6,11 @@ import SwiftUI
 struct PlaylistPage: View {
     private struct ReloadKey: Equatable {
         let playlistId: String
-        let entries: [PlaylistEntry]
+        let entriesRevision: Int
         let downloadRevision: UInt64
         let listeningRevision: Int
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
     }
 
     let playlistId: String
@@ -28,13 +27,15 @@ struct PlaylistPage: View {
     @Environment(\.locale) private var locale
 
     @State private var entries: [PlaylistEntry] = []
+    @State private var entriesRevision = 0
     @State private var entryIdsCount = 0
     @State private var songIdSet: Set<String> = []
     @State private var mosaicArtworks: [String] = []
     @State private var totalDurationSeconds: Double = 0
     @State private var rows: [SongTableRowItem] = []
-    /// Entries the current rows were built from. Raw indices in `rows` are only valid while it equals `entries`.
-    @State private var rowsSource: [PlaylistEntry]?
+    /// Revision of `entries` the current rows were built from. Raw indices in `rows` are only valid while equal.
+    @State private var rowsSourceRevision: Int?
+    @State private var lastCompletedKey: ReloadKey?
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
@@ -92,15 +93,15 @@ struct PlaylistPage: View {
         !filterState.isFilteringOrSearching && tableSort == .original && entries.count > 1
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return ReloadKey(
             playlistId: playlistId,
-            entries: entries,
+            entriesRevision: entriesRevision,
             downloadRevision: library.downloadRevision,
             listeningRevision: library.listeningRevision,
             filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
+            tableSort: tableSort
         )
     }
 
@@ -135,7 +136,8 @@ struct PlaylistPage: View {
                                 locale: locale
                             )
                             : MacPageFormat.songCount(
-                                rows.isEmpty && rowsSource != entries ? entries.count : rows.count, locale: locale
+                                rows.isEmpty && rowsSourceRevision != entriesRevision ? entries.count : rows.count,
+                                locale: locale
                             ),
                         isFilterPopoverPresented: $isFilterPopoverPresented
                     ) {
@@ -149,7 +151,7 @@ struct PlaylistPage: View {
 
                 if entries.isEmpty {
                     emptyPlaylistView
-                } else if rows.isEmpty && rowsSource != entries {
+                } else if rows.isEmpty && rowsSourceRevision != entriesRevision {
                     SongRowsSkeleton(count: 6, label: "Cargando canciones…")
                 } else if rows.isEmpty {
                     DetailEmptyMatchesState { filterState.reset() }
@@ -184,15 +186,15 @@ struct PlaylistPage: View {
             wireKeepDownloadedEnqueuer()
             reloadEntries()
         }
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadRows()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadRows(for: request)
         }
         .onChange(of: playlist) { _, _ in
             reloadEntries()
             syncKeepDownloadedIfActive()
         }
-        .onChange(of: library.songsById) { _, _ in
+        .onChange(of: library.songRevision) { _, _ in
             guard isPageVisible else { return }
             reloadEntries()
         }
@@ -321,37 +323,42 @@ struct PlaylistPage: View {
                     }
 
                     Menu {
-                        Button("Cambiar nombre", systemImage: "pencil") {
-                            renameText = playlistName
-                            showRenameAlert = true
-                        }
-                        Button {
-                            toggleKeepDownloaded()
-                        } label: {
-                            Label(
-                                isKeepDownloaded
-                                    ? LocalizedStringKey("Dejar de mantener descargada")
-                                    : LocalizedStringKey("Mantener descargada"),
-                                systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
-                            )
-                        }
+                        MacOnDemandMenu {
+                            Button("Cambiar nombre", systemImage: "pencil") {
+                                renameText = playlistName
+                                showRenameAlert = true
+                            }
+                            Button {
+                                toggleKeepDownloaded()
+                            } label: {
+                                Label(
+                                    isKeepDownloaded
+                                        ? LocalizedStringKey("Dejar de mantener descargada")
+                                        : LocalizedStringKey("Mantener descargada"),
+                                    systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                                )
+                            }
 
-                        let visibleTracks = rows.compactMap(\.track)
-                        if !visibleTracks.isEmpty {
+                            if rows.contains(where: { $0.track != nil }) {
+                                Divider()
+                                Button("Reproducir a continuación", systemImage: "text.insert") {
+                                    let visibleTracks = rows.compactMap(\.track)
+                                    guard !visibleTracks.isEmpty else { return }
+                                    recordRecentContext()
+                                    playback.userPlayNext(visibleTracks)
+                                }
+                                Button("Añadir a la cola", systemImage: "text.append") {
+                                    let visibleTracks = rows.compactMap(\.track)
+                                    guard !visibleTracks.isEmpty else { return }
+                                    recordRecentContext()
+                                    playback.userAddToQueue(visibleTracks)
+                                }
+                            }
+
                             Divider()
-                            Button("Reproducir a continuación", systemImage: "text.insert") {
-                                recordRecentContext()
-                                playback.userPlayNext(visibleTracks)
+                            Button("Eliminar", systemImage: "trash", role: .destructive) {
+                                showDeleteConfirmation = true
                             }
-                            Button("Añadir a la cola", systemImage: "text.append") {
-                                recordRecentContext()
-                                playback.userAddToQueue(visibleTracks)
-                            }
-                        }
-
-                        Divider()
-                        Button("Eliminar", systemImage: "trash", role: .destructive) {
-                            showDeleteConfirmation = true
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -404,7 +411,10 @@ struct PlaylistPage: View {
 
     private func reloadEntries() {
         guard let current = playlist else {
-            if !entries.isEmpty { entries = [] }
+            if !entries.isEmpty {
+                entries = []
+                entriesRevision &+= 1
+            }
             if entryIdsCount != 0 { entryIdsCount = 0 }
             if !songIdSet.isEmpty { songIdSet = [] }
             if !mosaicArtworks.isEmpty { mosaicArtworks = [] }
@@ -425,6 +435,7 @@ struct PlaylistPage: View {
         }
         guard updated != entries else { return }
         entries = updated
+        entriesRevision &+= 1
         var nextIds = Set<String>()
         nextIds.reserveCapacity(updated.count)
         var seenArt = Set<String>()
@@ -443,8 +454,10 @@ struct PlaylistPage: View {
         totalDurationSeconds = durationTotal
     }
 
-    private func reloadRows() async {
+    private func reloadRows(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
         let sourceEntries = entries
+        let sourceRevision = request.entriesRevision
         let downloadsMap = library.downloads
         let currentFilter = filterState
         let currentSort = tableSort
@@ -484,9 +497,10 @@ struct PlaylistPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastCompletedKey = request
         filterStats = stats
         rows = built
-        rowsSource = sourceEntries
+        rowsSourceRevision = sourceRevision
     }
 
     private func playAll(shuffled: Bool) {
@@ -523,7 +537,7 @@ struct PlaylistPage: View {
 
     private func reorderEntries(from sourceRawIndices: [Int], onto targetRaw: Int) -> Bool {
         // Rows are rebuilt off the main thread: ignore a repeated key or drop that still carries old indices.
-        guard rowsSource == entries else { return false }
+        guard rowsSourceRevision == entriesRevision else { return false }
         let total = playlist.map { MacPlaylistCache.entryIds(for: $0).count } ?? entries.count
         let steps = PlaylistReorderLogic.moveSteps(from: sourceRawIndices, onto: targetRaw, count: total)
         guard !steps.isEmpty else { return false }
@@ -540,7 +554,7 @@ struct PlaylistPage: View {
     }
 
     private func removeEntries(at rawIndices: [Int]) -> Set<Int> {
-        guard rowsSource == entries else { return [] }
+        guard rowsSourceRevision == entriesRevision else { return [] }
         let descending = rawIndices.sorted(by: >)
         var removed = Set<Int>()
         var firstError: Error?

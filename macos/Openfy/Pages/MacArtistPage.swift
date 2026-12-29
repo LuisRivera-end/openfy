@@ -22,6 +22,7 @@ struct MacArtistPage: View {
     @State private var toolbarWashOpacity: Double = 0
     @State private var showBiographySheet = false
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var playlistTarget: SongActionTarget?
     @State private var errorMessage: String?
 
@@ -157,7 +158,7 @@ struct MacArtistPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadablePopularSongs.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -206,6 +207,7 @@ struct MacArtistPage: View {
                                 isPlaying: true,
                                 isDownloaded: hasDownloadedArtistSong
                             )
+                            .windowScenePhase()
                         }
                     }
                     .clipped()
@@ -325,46 +327,48 @@ struct MacArtistPage: View {
             .accessibilityLabel(Text("Aleatorio"))
 
             Menu {
-                if !model.songs.isEmpty {
-                    let pending = downloadablePopularSongs.count
-                    Button {
-                        handleDownloadPopularTap()
-                    } label: {
-                        Label(
-                            pending == 0
-                                ? LocalizedStringKey("Ya descargadas")
-                                : LocalizedStringKey("Descargar populares"),
-                            systemImage: pending == 0 ? "checkmark.circle" : "arrow.down.to.line"
-                        )
-                    }
-                    .disabled(pending == 0)
+                MacOnDemandMenu {
+                    if !model.songs.isEmpty {
+                        let pending = downloadablePopularSongs.count
+                        Button {
+                            handleDownloadPopularTap()
+                        } label: {
+                            Label(
+                                pending == 0
+                                    ? LocalizedStringKey("Ya descargadas")
+                                    : LocalizedStringKey("Descargar populares"),
+                                systemImage: pending == 0 ? "checkmark.circle" : "arrow.down.to.line"
+                            )
+                        }
+                        .disabled(pending == 0)
 
-                    Button("Reproducir a continuación", systemImage: "text.insert") {
-                        recordRecentContext()
-                        playback.userPlayNext(model.songs.map(Track.init(song:)))
+                        Button("Reproducir a continuación", systemImage: "text.insert") {
+                            recordRecentContext()
+                            playback.userPlayNext(model.songs.map(Track.init(song:)))
+                        }
+                        Button("Añadir a la cola", systemImage: "text.append") {
+                            recordRecentContext()
+                            playback.userAddToQueue(model.songs.map(Track.init(song:)))
+                        }
                     }
-                    Button("Añadir a la cola", systemImage: "text.append") {
-                        recordRecentContext()
-                        playback.userAddToQueue(model.songs.map(Track.init(song:)))
+                    if let url = shareURL {
+                        Divider()
+                        Button("Compartir", systemImage: "square.and.arrow.up") {
+                            PlatformActions.share([url])
+                        }
                     }
-                }
-                if let url = shareURL {
-                    Divider()
-                    Button("Compartir", systemImage: "square.and.arrow.up") {
-                        PlatformActions.share([url])
-                    }
-                }
-                if hasBio {
-                    Button {
-                        showBiographySheet = true
-                    } label: {
-                        Label {
-                            Text(verbatim: String(
-                                format: AppearancePreferences.localized("Acerca de %@", locale: locale),
-                                model.title
-                            ))
-                        } icon: {
-                            Image(systemName: "info.circle")
+                    if hasBio {
+                        Button {
+                            showBiographySheet = true
+                        } label: {
+                            Label {
+                                Text(verbatim: String(
+                                    format: AppearancePreferences.localized("Acerca de %@", locale: locale),
+                                    model.title
+                                ))
+                            } icon: {
+                                Image(systemName: "info.circle")
+                            }
                         }
                     }
                 }
@@ -643,6 +647,7 @@ struct MacArtistPage: View {
         let pending = downloadablePopularSongs
         guard !pending.isEmpty else { return }
         if pending.count > 10 {
+            pendingDownloadCount = pending.count
             showDownloadConfirmation = true
         } else {
             for song in pending { downloads.enqueue(song) }

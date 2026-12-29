@@ -12,7 +12,6 @@ struct MacAlbumPage: View {
         let listeningRevision: Int
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
     }
 
     @ObservedObject var model: DetailModel
@@ -37,9 +36,11 @@ struct MacAlbumPage: View {
     @State private var rows: [SongTableRowItem] = []
     /// Songs the current rows were built from; until it matches, an empty table means "still loading".
     @State private var rowsSource: [YouTubeSong]?
+    @State private var lastCompletedKey: ReloadKey?
     @State private var isFilterPopoverPresented = false
     @State private var showDescriptionSheet = false
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var enableKeepDownloadedOnConfirm = false
     @State private var showKeepDownloadedDialog = false
     @State private var errorMessage: String?
@@ -75,16 +76,16 @@ struct MacAlbumPage: View {
         }
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return ReloadKey(
             songs: model.songs,
             songRevision: library.songRevision,
             downloadRevision: library.downloadRevision,
             favoriteIds: library.favoriteIds,
             listeningRevision: library.listeningRevision,
             filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
+            tableSort: tableSort
         )
     }
 
@@ -190,9 +191,9 @@ struct MacAlbumPage: View {
             }
             syncKeepDownloadedIfNeeded()
         }
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadRows()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadRows(for: request)
         }
         .onChange(of: model.songs) { _, _ in
             syncKeepDownloadedIfNeeded()
@@ -228,7 +229,7 @@ struct MacAlbumPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadableAlbumSongs.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -303,6 +304,7 @@ struct MacAlbumPage: View {
                                 isPlaying: true,
                                 isDownloaded: isAlbumDownloadedForMotion
                             )
+                            .windowScenePhase()
                             .clipShape(RoundedRectangle(cornerRadius: coverRadius, style: .continuous))
                         }
                     }
@@ -453,49 +455,54 @@ struct MacAlbumPage: View {
             .disabled(model.songs.isEmpty || isPlaceholder)
 
             Menu {
-                if !model.songs.isEmpty {
-                    let visibleTracks = rows.compactMap(\.track)
-                    if !visibleTracks.isEmpty {
-                        Button("Reproducir a continuación", systemImage: "text.insert") {
-                            recordRecentContext()
-                            playback.userPlayNext(visibleTracks)
+                MacOnDemandMenu {
+                    if !model.songs.isEmpty {
+                        if rows.contains(where: { $0.track != nil }) {
+                            Button("Reproducir a continuación", systemImage: "text.insert") {
+                                let visibleTracks = rows.compactMap(\.track)
+                                guard !visibleTracks.isEmpty else { return }
+                                recordRecentContext()
+                                playback.userPlayNext(visibleTracks)
+                            }
+                            Button("Añadir a la cola", systemImage: "text.append") {
+                                let visibleTracks = rows.compactMap(\.track)
+                                guard !visibleTracks.isEmpty else { return }
+                                recordRecentContext()
+                                playback.userAddToQueue(visibleTracks)
+                            }
+                            Divider()
                         }
-                        Button("Añadir a la cola", systemImage: "text.append") {
-                            recordRecentContext()
-                            playback.userAddToQueue(visibleTracks)
+                        Button {
+                            requestToggleKeepDownloaded()
+                        } label: {
+                            Label(
+                                isKeepDownloaded
+                                    ? LocalizedStringKey("Dejar de mantener descargado")
+                                    : LocalizedStringKey("Mantener descargado"),
+                                systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                            )
                         }
+                        Button {
+                            toggleSaved()
+                        } label: {
+                            Label(
+                                isSaved
+                                    ? LocalizedStringKey("Quitar de tu biblioteca")
+                                    : LocalizedStringKey("Guardar en tu biblioteca"),
+                                systemImage: isSaved ? "bookmark.fill" : "bookmark"
+                            )
+                        }
+                    }
+                    if let url = shareURL {
                         Divider()
+                        Button("Compartir", systemImage: "square.and.arrow.up") {
+                            PlatformActions.share([url])
+                        }
                     }
-                    Button {
-                        requestToggleKeepDownloaded()
-                    } label: {
-                        Label(
-                            isKeepDownloaded
-                                ? LocalizedStringKey("Dejar de mantener descargado")
-                                : LocalizedStringKey("Mantener descargado"),
-                            systemImage: isKeepDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
-                        )
-                    }
-                    Button {
-                        toggleSaved()
-                    } label: {
-                        Label(
-                            isSaved
-                                ? LocalizedStringKey("Quitar de tu biblioteca")
-                                : LocalizedStringKey("Guardar en tu biblioteca"),
-                            systemImage: isSaved ? "bookmark.fill" : "bookmark"
-                        )
-                    }
-                }
-                if let url = shareURL {
-                    Divider()
-                    Button("Compartir", systemImage: "square.and.arrow.up") {
-                        PlatformActions.share([url])
-                    }
-                }
-                if model.descriptionText != nil {
-                    Button("Acerca de este álbum", systemImage: "info.circle") {
-                        showDescriptionSheet = true
+                    if model.descriptionText != nil {
+                        Button("Acerca de este álbum", systemImage: "info.circle") {
+                            showDescriptionSheet = true
+                        }
                     }
                 }
             } label: {
@@ -541,7 +548,8 @@ struct MacAlbumPage: View {
 
     // MARK: - Actions
 
-    private func reloadRows() async {
+    private func reloadRows(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
         let sourceSongs = model.songs
         let songsById = library.songsById
         let downloadsMap = library.downloads
@@ -582,6 +590,7 @@ struct MacAlbumPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastCompletedKey = request
         filterStats = stats
         rows = built
         rowsSource = sourceSongs
@@ -664,6 +673,7 @@ struct MacAlbumPage: View {
                 return
             }
             if pending.count > 10 {
+                pendingDownloadCount = pending.count
                 enableKeepDownloadedOnConfirm = false
                 showDownloadConfirmation = true
             } else {
@@ -680,10 +690,14 @@ struct MacAlbumPage: View {
 
     private func requestToggleKeepDownloaded() {
         let next = !isKeepDownloaded
-        if next && downloadableAlbumSongs.count > 10 {
-            enableKeepDownloadedOnConfirm = true
-            showDownloadConfirmation = true
-            return
+        if next {
+            let pendingCount = downloadableAlbumSongs.count
+            if pendingCount > 10 {
+                pendingDownloadCount = pendingCount
+                enableKeepDownloadedOnConfirm = true
+                showDownloadConfirmation = true
+                return
+            }
         }
         applyKeepDownloaded(next)
     }

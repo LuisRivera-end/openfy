@@ -47,7 +47,9 @@ final class ShellActions {
     private func report(_ id: UUID, _ surface: MacDetailSurface?) {
         guard let navigation, let surfaces else { return }
         if let surface {
-            surfaces.wrappedValue[navigation.section] = surface
+            if surfaces.wrappedValue[navigation.section] != surface {
+                surfaces.wrappedValue[navigation.section] = surface
+            }
         } else if surfaces.wrappedValue.contains(where: { $0.value.id == id }) {
             // The section may already have changed when the page goes away.
             surfaces.wrappedValue = surfaces.wrappedValue.filter { $0.value.id != id }
@@ -60,8 +62,9 @@ final class ShellActions {
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
 /// mouse side-button and two-finger swipe navigation, and frame-wide Album/Artist tinting.
 ///
-/// The root scene (`OpenfyMacApp`) already applies `.windowPhase()`, so visibility is read via `scenePhase`.
+/// The root scene (`OpenfyMacApp`) applies `.scopedWindowPhase()`, so animated subtrees opt in via `.windowScenePhase()`.
 struct MainWindow<SideContent: View>: View {
+    private static let favoritesSurfaceId = UUID()
     private let macOverride: MacServices?
     @ViewBuilder private let sidePanelContent: (PlayerPanel) -> SideContent
 
@@ -97,7 +100,19 @@ struct MainWindow<SideContent: View>: View {
     }
 
     private var activeDetailSurface: MacDetailSurface? {
-        detailSurfaces[mac.navigation.section]
+        if let reported = detailSurfaces[mac.navigation.section] {
+            return reported
+        }
+        if mac.navigation.section == .favorites, mac.navigation.path.isEmpty {
+            let active = FavoritesThemeColors.resolve(from: baseColors)
+            return MacDetailSurface(
+                id: Self.favoritesSurfaceId,
+                kind: .favorites,
+                colors: active,
+                sidebarBleedColor: active.isDark ? active.raised : nil
+            )
+        }
+        return nil
     }
 
     private var activeColors: OpenfyColors {
@@ -236,6 +251,7 @@ struct MainWindow<SideContent: View>: View {
             if mac.navigation.expanded {
                 ExpandedPlayer()
                     .environment(\.openfyColors, baseColors)
+                    .windowScenePhase()
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -299,7 +315,10 @@ struct MainWindow<SideContent: View>: View {
         }
         .overlay(alignment: .bottom) {
             // Behind the expanded player it would keep redrawing the clock for nobody.
-            if !mac.navigation.expanded { floatingBottomStack }
+            if !mac.navigation.expanded {
+                floatingBottomStack
+                    .windowScenePhase()
+            }
         }
         .noticeOverlay(
             edge: .bottom,
@@ -360,6 +379,7 @@ struct MainWindow<SideContent: View>: View {
                     ) {
                         sidePanelContent(activePanel)
                     }
+                    .windowScenePhase()
                     .padding(.top, activeColors.style == .minimal ? 0 : panelInset)
                     .padding(.trailing, activeColors.style == .minimal ? 0 : panelInset)
                     .padding(.bottom, activeColors.style == .minimal ? 0 : panelBottom)
@@ -376,6 +396,7 @@ struct MainWindow<SideContent: View>: View {
                 ) {
                     sidePanelContent(activePanel)
                 }
+                .windowScenePhase()
                 .padding(.top, activeColors.style == .minimal ? 0 : panelInset)
                 .padding(.trailing, activeColors.style == .minimal ? 0 : panelInset)
                 .padding(.bottom, activeColors.style == .minimal ? 0 : panelBottom)

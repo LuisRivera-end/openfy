@@ -476,6 +476,7 @@ private struct MacFilterValuePickerList: View {
             if values.count > Self.searchableThreshold {
                 TextField("Buscar", text: $search)
                     .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled(true)
                     .accessibilityLabel("Buscar")
             }
 

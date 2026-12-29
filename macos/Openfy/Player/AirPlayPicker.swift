@@ -8,6 +8,13 @@ struct AirPlayPicker: NSViewRepresentable {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
 
+    final class Coordinator {
+        weak var lastDeck: AVPlayer?
+        var lastColors: OpenfyColors?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView(frame: .zero)
         picker.setAccessibilityLabel("AirPlay")
@@ -21,22 +28,27 @@ struct AirPlayPicker: NSViewRepresentable {
         _ = playback.current
         _ = playback.isTransitionActive
         _ = playback.status
-        if picker.player !== playback.activeDeck { picker.player = playback.activeDeck }
+        let deck = playback.activeDeck
+        if context.coordinator.lastDeck !== deck || picker.player !== deck {
+            picker.player = deck
+            context.coordinator.lastDeck = deck
+        }
         // The system draws it for the window's appearance, and the player is dark in both.
-        let normal = NSColor(colors.text), active = NSColor(colors.accentText)
-        if picker.routePickerButtonColor(for: .normal) != normal {
+        if context.coordinator.lastColors != colors {
+            let normal = NSColor(colors.text), active = NSColor(colors.accentText)
             for state in [AVRoutePickerView.ButtonState.normal, .normalHighlighted] {
                 picker.setRoutePickerButtonColor(normal, for: state)
             }
-        }
-        if picker.routePickerButtonColor(for: .active) != active {
             for state in [AVRoutePickerView.ButtonState.active, .activeHighlighted] {
                 picker.setRoutePickerButtonColor(active, for: state)
             }
+            context.coordinator.lastColors = colors
         }
     }
 
-    static func dismantleNSView(_ picker: AVRoutePickerView, coordinator: ()) {
+    static func dismantleNSView(_ picker: AVRoutePickerView, coordinator: Coordinator) {
         picker.player = nil
+        coordinator.lastDeck = nil
+        coordinator.lastColors = nil
     }
 }

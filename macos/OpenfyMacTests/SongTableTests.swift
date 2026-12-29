@@ -138,6 +138,40 @@ final class SongTableTests: XCTestCase {
         XCTAssertFalse(localRow.hasAlbumTarget)
     }
 
+    func testRowItemPrecomputesAccessibilityLabelsForStandardAndAlbumModes() {
+        let full = makeRow(index: 3, title: "Brisa", artist: "Solsticio", album: "Horizontes", durationMs: 185_000)
+        XCTAssertEqual(full.baseAccessibilityLabel, "3. Brisa, Solsticio, Horizontes, 3:05")
+        XCTAssertEqual(full.albumAccessibilityLabel, "3. Brisa, Solsticio, 3:05")
+
+        let minimal = makeRow(index: 1, title: "Intro", artist: "", album: nil, durationMs: 0)
+        XCTAssertEqual(minimal.baseAccessibilityLabel, "1. Intro")
+        XCTAssertEqual(minimal.albumAccessibilityLabel, "1. Intro")
+    }
+
+    func testSelectionTrackerHasPendingSelectionLifecycle() {
+        let tracker = SongTableSelectionTracker()
+        let before = [makeRow(index: 1), makeRow(index: 2)]
+        tracker.syncRows(before)
+        XCTAssertFalse(tracker.hasPendingSelection)
+
+        tracker.click(id: before[0].id, command: false, shift: false)
+        let after = [before[1], makeRow(index: 3)]
+        tracker.selectAfterReload(id: after[1].id)
+        XCTAssertTrue(tracker.hasPendingSelection)
+
+        tracker.syncRows(before)
+        XCTAssertTrue(tracker.hasPendingSelection)
+
+        tracker.syncRows(after)
+        XCTAssertFalse(tracker.hasPendingSelection)
+        XCTAssertEqual(tracker.selectedIds, [after[1].id])
+
+        tracker.selectAfterReload(id: after[0].id)
+        XCTAssertTrue(tracker.hasPendingSelection)
+        tracker.click(id: after[0].id, command: false, shift: false)
+        XCTAssertFalse(tracker.hasPendingSelection)
+    }
+
     func testSelectionTrackerHasSelectionFastPathTransitionsCleanly() {
         let rows = [makeRow(index: 1), makeRow(index: 2), makeRow(index: 3)]
         let tracker = SongTableSelectionTracker()

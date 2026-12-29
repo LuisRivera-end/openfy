@@ -7,12 +7,12 @@ struct ExpandedPlayer: View {
     private let intent: PlaybackIntent
     private let link: LinkModel
     private let playback: PlaybackController
+    private let downloads: DownloadManager
+    private let search: SearchModel
+    private let lyrics: LyricsModel
     @ObservedObject private var mixSettings: MixSettings
     @ObservedObject private var library: LibraryRepository
-    @ObservedObject private var downloads: DownloadManager
-    @ObservedObject private var search: SearchModel
     @ObservedObject private var musicVideo: MusicVideoPlayer
-    @ObservedObject private var lyrics: LyricsModel
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,11 +25,13 @@ struct ExpandedPlayer: View {
     @State private var showEqualizer = false
     @State private var playlistTarget: SongActionTarget?
     @State private var deleteLocalTarget: SongActionTarget?
+    @State private var isDeleteLocalPresented = false
     @State private var downloadRemoval: String?
     @State private var notice: String?
     /// The lyrics or queue and the AirPlay control are built one frame later each: with the rest they block the opening.
     @State private var stage = 0
     @State private var actionError: String?
+    @State private var isActionErrorPresented = false
 
     init() {
         let mac = MacServices.shared
@@ -37,12 +39,12 @@ struct ExpandedPlayer: View {
         self.intent = mac.intent
         self.link = mac.link
         self.playback = mac.services.playback
+        self.downloads = mac.services.downloads
+        self.search = mac.services.search
+        self.lyrics = mac.services.lyrics
         _mixSettings = ObservedObject(wrappedValue: mac.services.mixSettings)
         _library = ObservedObject(wrappedValue: mac.services.library)
-        _downloads = ObservedObject(wrappedValue: mac.services.downloads)
-        _search = ObservedObject(wrappedValue: mac.services.search)
         _musicVideo = ObservedObject(wrappedValue: mac.services.musicVideo)
-        _lyrics = ObservedObject(wrappedValue: mac.services.lyrics)
     }
 
     init(
@@ -61,12 +63,12 @@ struct ExpandedPlayer: View {
         self.intent = intent
         self.link = link
         self.playback = playback
+        self.downloads = downloads
+        self.search = search
+        self.lyrics = lyrics
         _mixSettings = ObservedObject(wrappedValue: mixSettings)
         _library = ObservedObject(wrappedValue: library)
-        _downloads = ObservedObject(wrappedValue: downloads)
-        _search = ObservedObject(wrappedValue: search)
         _musicVideo = ObservedObject(wrappedValue: musicVideo)
-        _lyrics = ObservedObject(wrappedValue: lyrics)
     }
 
     private var playerColors: OpenfyColors {
@@ -79,8 +81,12 @@ struct ExpandedPlayer: View {
         !isRemote && musicVideo.stage != .song && playback.current?.source == "youtube"
     }
 
+    private var tracksMixAnchors: Bool {
+        !isRemote && !showingVideo && panel == nil
+    }
+
     private var activeMixScene: MixSceneSnapshot? {
-        guard !isRemote, !showingVideo, panel == nil else { return nil }
+        guard tracksMixAnchors else { return nil }
         if ScreenshotFixtures.mixScene != nil, playback.queue.count >= 2 {
             let input = MixScene.DescribeInput(
                 mode: "crossfade",
@@ -130,7 +136,6 @@ struct ExpandedPlayer: View {
                         centerArea(track: track, state: state, layout: layout, size: proxy.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.horizontal, 28)
-                            .mixAnchor(.stage)
 
                         bottomDock(state: state, compact: compact)
                             .padding(.horizontal, 24)
@@ -252,10 +257,7 @@ struct ExpandedPlayer: View {
         }
         .alert(
             PlayerText.format("Eliminar «%@»", locale: locale, deleteLocalTarget?.title ?? ""),
-            isPresented: Binding(
-                get: { deleteLocalTarget != nil },
-                set: { if !$0 { deleteLocalTarget = nil } }
-            )
+            isPresented: $isDeleteLocalPresented
         ) {
             Button("Cancelar", role: .cancel) { deleteLocalTarget = nil }
             Button("Eliminar", role: .destructive) {
@@ -266,21 +268,25 @@ struct ExpandedPlayer: View {
                     _ = try library.deleteLocalSong(id: target.songId)
                 } catch {
                     actionError = libraryErrorMessage(error)
+                    isActionErrorPresented = true
                 }
             }
         } message: {
             Text("Se eliminará esta canción importada de tu biblioteca y de las playlists donde aparezca.")
         }
+        .onChange(of: isDeleteLocalPresented) { _, presented in
+            if !presented { deleteLocalTarget = nil }
+        }
         .alert(
             "No se pudo guardar",
-            isPresented: Binding(
-                get: { actionError != nil },
-                set: { if !$0 { actionError = nil } }
-            )
+            isPresented: $isActionErrorPresented
         ) {
-            Button("Aceptar", role: .cancel) {}
+            Button("Aceptar", role: .cancel) { actionError = nil }
         } message: {
             Text(verbatim: actionError ?? "")
+        }
+        .onChange(of: isActionErrorPresented) { _, presented in
+            if !presented { actionError = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("openfy.expandedPlayer")
@@ -385,7 +391,10 @@ struct ExpandedPlayer: View {
                     search: search,
                     accessibilityID: "openfy.expandedPlayer.options",
                     onAddToPlaylist: { playlistTarget = $0 },
-                    onDeleteLocal: { deleteLocalTarget = $0 },
+                    onDeleteLocal: {
+                        deleteLocalTarget = $0
+                        isDeleteLocalPresented = true
+                    },
                     onRemoveDownload: { downloadRemoval = $0 },
                     onOpenScenesEditor: { showScenesSheet = true },
                     onOpenTransitions: { showTransitions = true },
@@ -577,7 +586,12 @@ struct ExpandedPlayer: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 Spacer(minLength: 0)
 
-                artworkSquare(track: track, side: coverSide, isPlaying: state.status == .playing || state.status == .loading)
+                artworkSquare(
+                    track: track,
+                    side: coverSide,
+                    isPlaying: state.status == .playing || state.status == .loading,
+                    tracksMixAnchor: false
+                )
 
                 trackMetadata(track: track, state: state, compact: false)
                     .frame(width: coverSide)
@@ -628,7 +642,12 @@ struct ExpandedPlayer: View {
         return VStack(spacing: Theme.Spacing.md) {
             Spacer(minLength: 0)
 
-            artworkSquare(track: track, side: side, isPlaying: state.status == .playing || state.status == .loading)
+            artworkSquare(
+                track: track,
+                side: side,
+                isPlaying: state.status == .playing || state.status == .loading,
+                tracksMixAnchor: tracksMixAnchors
+            )
 
             trackMetadata(track: track, state: state, compact: false)
                 .frame(width: side)
@@ -642,6 +661,7 @@ struct ExpandedPlayer: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(ConditionalMixAnchor(active: tracksMixAnchors, anchor: .stage))
     }
 
     @ViewBuilder
@@ -693,7 +713,12 @@ struct ExpandedPlayer: View {
             .clipShape(shape)
     }
 
-    private func artworkSquare(track: RemoteTrack, side: CGFloat, isPlaying: Bool) -> some View {
+    private func artworkSquare(
+        track: RemoteTrack,
+        side: CGFloat,
+        isPlaying: Bool,
+        tracksMixAnchor: Bool
+    ) -> some View {
         let localTrack = isRemote ? nil : playback.current
         let primaryArtist = localTrack?.artists.first ?? track.artist
         let isDownloaded = localTrack.map { PlayerTrackHelper.isDownloaded($0, library: library) } ?? false
@@ -718,7 +743,7 @@ struct ExpandedPlayer: View {
                     .shadow(color: playerColors.scrim.opacity(0.42), radius: 22, y: 10)
             }
             .scaleEffect(isPlaying || reduceMotion ? 1.0 : 0.94)
-            .mixAnchor(.art)
+            .modifier(ConditionalMixAnchor(active: tracksMixAnchor, anchor: .art))
             .opacity(activeMixScene == nil ? 1 : 0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isPlaying)
             .accessibilityHidden(true)
@@ -998,7 +1023,7 @@ struct ExpandedPlayer: View {
 
                     PlayerMacModeButton(shuffle: false, intent: intent, compact: compact)
                 }
-                .mixAnchor(.buttons)
+                .modifier(ConditionalMixAnchor(active: tracksMixAnchors, anchor: .buttons))
             }
         }
     }
@@ -1050,6 +1075,22 @@ struct ExpandedPlayer: View {
             panel = nil
         } else {
             navigation.expanded = false
+        }
+    }
+}
+
+/// Only publishes `MixAnchorKey` preferences when cover-only mix transitions can actually render,
+/// eliminating `MixAnchorKey.reduce` preference passes while Lyrics or Queue panels are open.
+private struct ConditionalMixAnchor: ViewModifier {
+    let active: Bool
+    let anchor: MixAnchor
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            content.mixAnchor(anchor)
+        } else {
+            content
         }
     }
 }

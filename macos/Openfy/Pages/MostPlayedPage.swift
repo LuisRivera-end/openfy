@@ -32,15 +32,13 @@ struct MostPlayedPage: View {
         let period: ListeningPeriod
         let byMinutes: Bool
         let revision: Int
-        let visible: Bool
     }
 
     private struct FilterKey: Equatable {
-        let ranking: RecapRanking
+        let rankingRevision: Int
         let filterState: CollectionFilterState
         let downloadRevision: UInt64
         let visibleLimit: Int
-        let visible: Bool
     }
 
     static let pageSize = 50
@@ -63,8 +61,12 @@ struct MostPlayedPage: View {
     /// The header, the filters and the ranking are built in separate frames: together they block for half a second.
     @State private var stage = 0
     @State private var ranking: RecapRanking = .empty
+    @State private var rankingRevision = 0
     @State private var hasRanking = false
+    @State private var lastRankingKey: ReloadKey?
+    @State private var lastFilterKey: FilterKey?
     @State private var annualRecap: RecapAnnual?
+    @State private var lastAnnualRevision: Int?
     @State private var filterState = CollectionFilterState()
     @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var filterOptions = SongFilterOptions()
@@ -76,6 +78,7 @@ struct MostPlayedPage: View {
     @State private var filteredAlbums: [MostPlayedAlbum] = []
     @State private var albumRanks: [String: Int] = [:]
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var errorMessage: String?
 
     private var isNarrow: Bool {
@@ -86,14 +89,29 @@ struct MostPlayedPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var filterKey: FilterKey {
-        FilterKey(
-            ranking: ranking,
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return ReloadKey(
+            period: selectedPeriod,
+            byMinutes: sortMetric == .minutes,
+            revision: library.listeningRevision
+        )
+    }
+
+    private var activeFilterKey: FilterKey? {
+        guard isPageVisible, !navigation.expanded, hasRanking else { return nil }
+        return FilterKey(
+            rankingRevision: rankingRevision,
             filterState: filterState,
             downloadRevision: library.downloadRevision,
-            visibleLimit: visibleLimit,
-            visible: isPageVisible
+            visibleLimit: visibleLimit
         )
+    }
+
+    private var displayedAnnualRecap: RecapAnnual? {
+        if let annualRecap { return annualRecap }
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return MacRecapCache.cachedAnnual(for: library)
     }
 
     @State private var downloadable = DownloadableSongs<MostPlayedSong>()
@@ -115,12 +133,13 @@ struct MostPlayedPage: View {
     }
 
     var body: some View {
+        let effectiveAnnual = displayedAnnualRecap
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
                 if isNarrow { facetPicker }
-                totalsAndRecapRow
-                if isNarrow, let annual = annualRecap { recapInlineCard(annual: annual, wide: true) }
+                totalsAndRecapRow(annual: effectiveAnnual)
+                if isNarrow, let annual = effectiveAnnual { recapInlineCard(annual: annual, wide: true) }
                 if stage > 0 { filtersPanel }
 
                 if stage < 2 {
@@ -145,25 +164,23 @@ struct MostPlayedPage: View {
                 stage += 1
             }
         }
-        .task(id: ReloadKey(
-            period: selectedPeriod,
-            byMinutes: sortMetric == .minutes,
-            revision: library.listeningRevision,
-            visible: isPageVisible
-        )) {
-            guard isPageVisible else { return }
-            await reloadRanking()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadRanking(for: request)
         }
-        .task(id: filterKey) {
-            guard isPageVisible else { return }
-            await rebuildFilteredData()
+        .task(id: activeFilterKey) {
+            guard let request = activeFilterKey else { return }
+            await rebuildFilteredData(for: request)
         }
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
-            guard isPageVisible else { return }
+        .task(id: (isPageVisible && !navigation.expanded) ? library.listeningRevision : -1) {
+            guard isPageVisible, !navigation.expanded else { return }
+            let revision = library.listeningRevision
+            guard lastAnnualRevision != revision || annualRecap == nil else { return }
             do {
-                let result = try await RecapRepository.annual(library: library)
+                let result = try await MacRecapCache.annual(library: library)
                 guard !Task.isCancelled else { return }
                 annualRecap = result
+                lastAnnualRevision = revision
             } catch is CancellationError {
                 return
             } catch {
@@ -180,7 +197,7 @@ struct MostPlayedPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -265,7 +282,7 @@ struct MostPlayedPage: View {
 
     // MARK: - Totals & Recap Banner
 
-    private var totalsAndRecapRow: some View {
+    private func totalsAndRecapRow(annual: RecapAnnual?) -> some View {
         let minutesText = hasRanking ? RecapStoryFormat.integer(ranking.totals.minutes) : "–"
         let playsText = hasRanking ? RecapStoryFormat.integer(ranking.totals.plays) : "–"
 
@@ -310,7 +327,7 @@ struct MostPlayedPage: View {
 
             Spacer(minLength: 8)
 
-            if !isNarrow, let annual = annualRecap {
+            if !isNarrow, let annual {
                 recapInlineCard(annual: annual, wide: false)
             }
         }
@@ -435,6 +452,7 @@ struct MostPlayedPage: View {
                         prompt: Text("Buscar en esta colección").foregroundStyle(colors.secondaryForeground)
                     )
                     .textFieldStyle(.plain)
+                    .autocorrectionDisabled(true)
                     .appFont(.footnote)
                     .foregroundStyle(colors.text)
                     if !filterState.query.isEmpty {
@@ -561,24 +579,27 @@ struct MostPlayedPage: View {
 
         // Play / Shuffle / Options menu
         Menu {
-            let tracks = filteredSongs.compactMap(\.song.track)
-            Button("Reproducir", systemImage: "play.fill") { playAll(shuffled: false) }
-                .disabled(!canPlay)
-            Button("Aleatorio", systemImage: "shuffle") { playAll(shuffled: true) }
-                .disabled(!canPlay)
-            if !tracks.isEmpty {
-                Divider()
-                Button("Reproducir a continuación", systemImage: "text.insert") {
-                    playback.userPlayNext(tracks)
+            MacOnDemandMenu {
+                Button("Reproducir", systemImage: "play.fill") { playAll(shuffled: false) }
+                    .disabled(!canPlay)
+                Button("Aleatorio", systemImage: "shuffle") { playAll(shuffled: true) }
+                    .disabled(!canPlay)
+                if filteredSongs.contains(where: { $0.song.track != nil }) {
+                    Divider()
+                    Button("Reproducir a continuación", systemImage: "text.insert") {
+                        let tracks = filteredSongs.compactMap(\.song.track)
+                        if !tracks.isEmpty { playback.userPlayNext(tracks) }
+                    }
+                    Button("Añadir a la cola", systemImage: "text.append") {
+                        let tracks = filteredSongs.compactMap(\.song.track)
+                        if !tracks.isEmpty { playback.userAddToQueue(tracks) }
+                    }
                 }
-                Button("Añadir a la cola", systemImage: "text.append") {
-                    playback.userAddToQueue(tracks)
-                }
-            }
-            if !downloadableSongs.isEmpty {
-                Divider()
-                Button("Descargar", systemImage: "arrow.down.to.line") {
-                    requestDownloadAll()
+                if !downloadableSongs.isEmpty {
+                    Divider()
+                    Button("Descargar", systemImage: "arrow.down.to.line") {
+                        requestDownloadAll()
+                    }
                 }
             }
         } label: {
@@ -832,9 +853,10 @@ struct MostPlayedPage: View {
 
     // MARK: - Data & Actions
 
-    private func reloadRanking() async {
-        let period = selectedPeriod
-        let byMinutes = sortMetric == .minutes
+    private func reloadRanking(for request: ReloadKey) async {
+        guard request != lastRankingKey else { return }
+        let period = request.period
+        let byMinutes = request.byMinutes
         let language = locale
         let result = await RecapRepository.ranking(library: library, period: period, byMinutes: byMinutes)
         guard !Task.isCancelled else { return }
@@ -844,16 +866,19 @@ struct MostPlayedPage: View {
         }.value
         guard !Task.isCancelled else { return }
 
+        lastRankingKey = request
         ranking = result
+        rankingRevision &+= 1
         hasRanking = true
         filterOptions = computedOptions
     }
 
-    private func rebuildFilteredData() async {
+    private func rebuildFilteredData(for request: FilterKey) async {
+        guard request != lastFilterKey else { return }
         let currentRanking = ranking
-        let currentFilter = filterState
+        let currentFilter = request.filterState
         let downloadsMap = library.downloads
-        let limit = visibleLimit
+        let limit = request.visibleLimit
         let stats = await library.fetchListeningStatsBySong()
         guard !Task.isCancelled else { return }
 
@@ -917,8 +942,9 @@ struct MostPlayedPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastFilterKey = request
         filterStats = stats
-        hasFilteredData = hasFilteredData || !currentRanking.songs.isEmpty || !currentRanking.artists.isEmpty || !currentRanking.albums.isEmpty
+        hasFilteredData = true
         filteredSongs = computed.0
         visibleSongRows = computed.1
         filteredArtists = computed.2
@@ -961,6 +987,7 @@ struct MostPlayedPage: View {
         let pending = downloadableSongs
         guard !pending.isEmpty else { return }
         if pending.count > 10 {
+            pendingDownloadCount = pending.count
             showDownloadConfirmation = true
         } else {
             downloads.enqueue(songIds: pending.map(\.id))

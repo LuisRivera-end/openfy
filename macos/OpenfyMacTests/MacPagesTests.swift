@@ -242,4 +242,39 @@ final class MacPagesTests: XCTestCase {
         )
         XCTAssertEqual(PlayerThemeColors.resolve(from: lightClayB), expectedClayB)
     }
+
+    func testFavoritesThemeColorsCachePreservesIdentityAndLightMode() {
+        FavoritesThemeColors.reset()
+        defer { FavoritesThemeColors.reset() }
+
+        let lightClassic = OpenfyColors.resolve(
+            style: .classic,
+            mode: .light,
+            colorScheme: .light,
+            selection: nil
+        )
+        XCTAssertTrue(FavoritesThemeColors.resolve(from: lightClassic) === lightClassic)
+
+        let darkGlassA = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        let first = FavoritesThemeColors.resolve(from: darkGlassA)
+        let second = FavoritesThemeColors.resolve(from: darkGlassA)
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(first, darkGlassA.resolvedFavoritesTintedDark())
+        XCTAssertTrue(FavoritesThemeColors.resolve(from: first) === first)
+
+        let darkGlassB = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#10B981")
+        )
+        let third = FavoritesThemeColors.resolve(from: darkGlassB)
+        XCTAssertFalse(first === third)
+        XCTAssertEqual(third, darkGlassB.resolvedFavoritesTintedDark())
+    }
 }

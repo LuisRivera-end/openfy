@@ -19,6 +19,7 @@ struct Sidebar: View {
     @Environment(\.displayScale) private var displayScale
 
     @State private var recapPeriodId: String?
+    @State private var lastRecapRevision: Int?
     @State private var showCreatePlaylist = false
     @State private var newPlaylistName = ""
     @State private var renamingPlaylist: PlaylistRecord?
@@ -74,8 +75,9 @@ struct Sidebar: View {
     var body: some View {
         sidebarSurface
             .accessibilityIdentifier(MacShellIdentifiers.sidebar)
-            .task(id: library.listeningRevision) {
-                await refreshRecapAvailability()
+            .task(id: navigation.expanded ? -1 : library.listeningRevision) {
+                guard !navigation.expanded else { return }
+                await refreshRecapAvailability(revision: library.listeningRevision)
             }
             .alert("Crear playlist", isPresented: $showCreatePlaylist) {
                 TextField("Nombre", text: $newPlaylistName)
@@ -374,10 +376,12 @@ struct Sidebar: View {
         )
     }
 
-    private func refreshRecapAvailability() async {
+    private func refreshRecapAvailability(revision: Int) async {
+        guard lastRecapRevision != revision else { return }
         do {
-            let annual = try await RecapRepository.annual(library: library)
+            let annual = try await MacRecapCache.annual(library: library)
             guard !Task.isCancelled else { return }
+            lastRecapRevision = revision
             recapPeriodId = annual.summary?.periodId
         } catch {
             guard !Task.isCancelled else { return }

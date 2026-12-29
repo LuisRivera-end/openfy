@@ -10,7 +10,6 @@ struct PageContent: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var musicVideo: MusicVideoPlayer
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let entries = navigation.stackEntries
@@ -19,13 +18,13 @@ struct PageContent: View {
         ZStack(alignment: .topLeading) {
             sectionView(for: navigation.section)
                 .id(navigation.section)
-                .modifier(StackLayerVisibility(isVisible: rootVisible, parentScenePhase: scenePhase))
+                .modifier(StackLayerVisibility(isVisible: rootVisible))
 
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 let isTop = index == entries.count - 1
                 routeView(for: entry.route)
                     .id(entry.id)
-                    .modifier(StackLayerVisibility(isVisible: isTop, parentScenePhase: scenePhase))
+                    .modifier(StackLayerVisibility(isVisible: isTop))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -44,7 +43,7 @@ struct PageContent: View {
         case .downloads:
             DownloadsPage(navigation: navigation)
         case .favorites:
-            FavoritesPage()
+            FavoritesPage(navigation: navigation)
         case .mostPlayed:
             MostPlayedPage(navigation: navigation)
         case let .playlist(id):
@@ -86,10 +85,11 @@ struct PageContent: View {
             LocalCollectionPage(
                 kind: .album,
                 title: title,
-                albumArtist: artist.isEmpty ? nil : artist
+                albumArtist: artist.isEmpty ? nil : artist,
+                navigation: navigation
             )
         case let .localArtist(name):
-            LocalCollectionPage(kind: .artist, title: name)
+            LocalCollectionPage(kind: .artist, title: name, navigation: navigation)
         case .mostPlayed:
             MostPlayedPage(navigation: navigation)
         case .history:
@@ -102,7 +102,6 @@ struct PageContent: View {
 /// animations, motion artwork video, polling tasks, hit testing, and VoiceOver focus.
 private struct StackLayerVisibility: ViewModifier {
     let isVisible: Bool
-    let parentScenePhase: ScenePhase
 
     func body(content: Content) -> some View {
         content
@@ -110,7 +109,9 @@ private struct StackLayerVisibility: ViewModifier {
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)
             .environment(\.macPageVisible, isVisible)
-            .environment(\.scenePhase, isVisible ? parentScenePhase : .inactive)
+            .transformEnvironment(\.scenePhase) { phase in
+                if !isVisible { phase = .inactive }
+            }
             .zIndex(isVisible ? 1 : 0)
     }
 }

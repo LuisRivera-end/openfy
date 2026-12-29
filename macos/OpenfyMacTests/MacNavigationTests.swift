@@ -59,6 +59,37 @@ final class MacNavigationTests: XCTestCase {
         XCTAssertTrue(state.surfaces.isEmpty)
     }
 
+    func testShellActionsSkipsDuplicateSurfaceWrites() {
+        let navigation = MacNavigation()
+        navigation.section = .library
+        final class State {
+            var importing = false
+            var surfaces: [SidebarItem: MacDetailSurface] = [:]
+            var writes = 0
+        }
+        let state = State()
+        let actions = ShellActions()
+        actions.connect(
+            navigation: navigation,
+            importer: Binding(get: { state.importing }, set: { state.importing = $0 }),
+            surfaces: Binding(get: { state.surfaces }, set: {
+                state.writes += 1
+                state.surfaces = $0
+            })
+        )
+        let id = UUID()
+        let surface = MacDetailSurface(id: id, kind: .album, colors: OpenfyColors.classicDark)
+        actions.reportSurface(id, surface)
+        XCTAssertEqual(state.writes, 1)
+
+        actions.reportSurface(id, surface)
+        XCTAssertEqual(state.writes, 1)
+
+        actions.reportSurface(id, nil)
+        XCTAssertEqual(state.writes, 2)
+        XCTAssertTrue(state.surfaces.isEmpty)
+    }
+
     func testBackAndForwardTraverseHistoryAndIgnoreEmptyEnds() {
         let navigation = MacNavigation()
         XCTAssertFalse(navigation.canGoBack)

@@ -288,6 +288,7 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
 
             TextField("", text: $searchText, prompt: prompt)
                 .textFieldStyle(.plain)
+                .autocorrectionDisabled(true)
                 .appFont(Theme.Typography(size: 12.5, relativeTo: .body))
                 .foregroundStyle(colors.text)
                 .focused($isFocused)
@@ -883,5 +884,84 @@ enum MacPlaylistCache {
         entriesByPlaylist.removeAll()
         coversByPlaylist.removeAll()
         coversSongRevision = 0
+    }
+}
+
+/// Defers `Menu` content construction until the menu opens so collection headers never
+/// allocate `[Track]` arrays across hundreds or thousands of rows during every view redraw.
+struct MacOnDemandMenu<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
+/// Bounded main-actor cache for `OpenfyColors.resolvedFavoritesTintedDark()` so `MainWindow` and
+/// `FavoritesPage` share the exact same `OpenfyColors` reference (`===`) from the first frame.
+@MainActor
+enum FavoritesThemeColors {
+    private struct Key: Hashable {
+        let style: ThemeStyle
+        let seed: String
+    }
+
+    private static var cache: [Key: OpenfyColors] = [:]
+
+    static func resolve(from colors: OpenfyColors) -> OpenfyColors {
+        guard colors.isDark else { return colors }
+        let key = Key(style: colors.style, seed: colors.seed)
+        if let cached = cache[key] { return cached }
+        if cache.count >= 16 { cache.removeAll(keepingCapacity: true) }
+        let resolved = colors.resolvedFavoritesTintedDark()
+        cache[key] = resolved
+        return resolved
+    }
+
+    static func reset() {
+        cache.removeAll()
+    }
+}
+
+/// Single-entry cache for `RecapRepository.annual` shared across `Sidebar`, `HomePage`, and `MostPlayedPage`
+/// so opening Most Played or Home reuses the already computed annual summary without a duplicate SQLite read.
+@MainActor
+enum MacRecapCache {
+    private struct Key: Equatable {
+        let libraryId: ObjectIdentifier
+        let listeningRevision: Int
+        let songRevision: UInt64
+        let day: String
+    }
+
+    private static var cachedKey: Key?
+    private static var cachedValue: RecapAnnual?
+
+    static func cachedAnnual(for library: LibraryRepository, now: Date = Date()) -> RecapAnnual? {
+        let key = Key(
+            libraryId: ObjectIdentifier(library),
+            listeningRevision: library.listeningRevision,
+            songRevision: library.songRevision,
+            day: ListeningClock.dayString(for: now)
+        )
+        return cachedKey == key ? cachedValue : nil
+    }
+
+    static func annual(library: LibraryRepository, now: Date = Date()) async throws -> RecapAnnual {
+        let key = Key(
+            libraryId: ObjectIdentifier(library),
+            listeningRevision: library.listeningRevision,
+            songRevision: library.songRevision,
+            day: ListeningClock.dayString(for: now)
+        )
+        if cachedKey == key, let cachedValue {
+            return cachedValue
+        }
+        let result = try await RecapRepository.annual(library: library, now: now)
+        cachedKey = key
+        cachedValue = result
+        return result
+    }
+
+    static func reset() {
+        cachedKey = nil
+        cachedValue = nil
     }
 }
