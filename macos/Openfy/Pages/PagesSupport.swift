@@ -1103,9 +1103,7 @@ struct StagedLoadingIndicator: View {
     let tint: Color
 
     var body: some View {
-        ProgressView()
-            .controlSize(.small)
-            .tint(tint)
+        OpenfySpinner(tint: tint, small: true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityLabel("Cargando…")
     }
@@ -1129,5 +1127,21 @@ struct StagedPickerPlaceholder: View {
         .background(colors.text.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
+    }
+}
+
+/// The system indicator is painted for the appearance of the window, and the player is dark over a light window too:
+/// this one follows the colors it is drawn on.
+struct OpenfySpinner: View {
+    var tint: Color?
+    var small = false
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        ProgressView()
+            .controlSize(small ? .small : .regular)
+            .tint(tint ?? colors.overlay)
+            .environment(\.colorScheme, colors.isDark ? .dark : .light)
     }
 }

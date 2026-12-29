@@ -225,7 +225,7 @@ struct DevicePicker: View {
                 } label: {
                     Group {
                         if isBusy {
-                            ProgressView().controlSize(.small)
+                            OpenfySpinner(small: true)
                         } else {
                             Text("Cambiar aquí")
                                 .openfyFont(.labelSmall)
@@ -318,7 +318,7 @@ struct DevicePicker: View {
                 } label: {
                     Group {
                         if isBusy {
-                            ProgressView().controlSize(.small)
+                            OpenfySpinner(small: true)
                         } else {
                             Text("Enviar")
                                 .openfyFont(.labelSmall)

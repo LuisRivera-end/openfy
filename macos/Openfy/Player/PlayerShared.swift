@@ -328,7 +328,7 @@ struct PlayerRemoteStatusPill: View {
                 } label: {
                     Group {
                         if handingOff {
-                            ProgressView().controlSize(.small)
+                            OpenfySpinner(small: true)
                         } else {
                             Text("Continuar en esta Mac")
                                 .openfyFont(.labelSmall)
@@ -750,8 +750,7 @@ struct PlayerVideoNoticeOverlay: View {
         ZStack {
             switch musicVideo.access {
             case .checking:
-                ProgressView()
-                    .tint(colors.overlay)
+                OpenfySpinner()
                     .padding(12)
                     .background(colors.scrim.opacity(0.75), in: Circle())
                     .accessibilityLabel("Cargando vídeo")

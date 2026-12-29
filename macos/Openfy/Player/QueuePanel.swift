@@ -732,9 +732,7 @@ struct QueuePanel: View {
 
                 if remoteQueue == nil {
                     HStack(spacing: Theme.Spacing.sm) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(colors.accentText)
+                        OpenfySpinner(tint: colors.accentText, small: true)
                         Text("Cargando cola…")
                             .openfyFont(.bodyMedium)
                             .foregroundStyle(colors.text.opacity(0.76))

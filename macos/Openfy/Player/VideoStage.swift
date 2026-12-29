@@ -202,7 +202,7 @@ struct VideoStage: View {
                         .accessibilityIdentifier("openfy.video.playing")
                     VideoSynchronization()
                 } else {
-                    ProgressView().tint(colors.overlay).accessibilityLabel("Cargando vídeo")
+                    OpenfySpinner().accessibilityLabel("Cargando vídeo")
                 }
             }
         }

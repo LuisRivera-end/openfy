@@ -342,8 +342,7 @@ private struct LyricsLoadingSpinner: View {
     var body: some View {
         ZStack {
             if showSpinner {
-                ProgressView()
-                    .tint(tint)
+                OpenfySpinner(tint: tint)
             }
         }
         .frame(width: 32, height: 32)
