@@ -24,7 +24,7 @@ recorder=
 if [ "$attempt" = 3 ]; then
   rm -f "$spare".*
   ( while [ ! -e "$spare.stop" ]; do sleep 1; done; printf q ) | ffmpeg -v error -y -f avfoundation -framerate 30 \
-    -capture_cursor 1 -pixel_format nv12 -i 'Capture screen 0:none' -t 300 -c:v libx264 -preset ultrafast -crf 20 \
+    -capture_cursor 1 -pixel_format nv12 -i 'Capture screen 0:none' -t 900 -c:v libx264 -preset ultrafast -crf 20 \
     -pix_fmt yuv420p -flush_packets 1 "$spare.mov" > "$spare.log" 2>&1 &
   recorder=$!
   # The file appears once the screen is being read.
