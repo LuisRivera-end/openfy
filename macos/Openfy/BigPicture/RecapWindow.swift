@@ -58,6 +58,7 @@ final class RecapPresentation {
     private(set) var failure: String?
     private(set) var slide = 0
     private(set) var total = 1
+    @ObservationIgnored private var presenting: Task<Void, Never>?
     @ObservationIgnored private var paused = false
     @ObservationIgnored private var heldByWindow = false
     @ObservationIgnored private var exporter: RecapExporter?
@@ -198,7 +199,7 @@ final class RecapPresentation {
                                            capabilities: capabilities)
             controller.send(.initPlayer(payload))
         case let .slideChanged(index, count, id, key, dwell, announcement, cue, position):
-            presented = true
+            present()
             total = max(1, count)
             slide = min(total - 1, max(0, index))
             if voiceOver && !heldByWindow && !announcement.isEmpty { PlatformFeedback.announce(announcement) }
@@ -231,6 +232,15 @@ final class RecapPresentation {
         }
     }
 
+    private func present() {
+        guard !presented, presenting == nil else { return }
+        presenting = Task { [weak self, controller] in
+            await controller.waitForPaint()
+            guard !Task.isCancelled else { return }
+            self?.presented = true
+        }
+    }
+
     private func markSeen() {
         guard let id = summary?.periodId, let defaults = seenDefaults else { return }
         let key = RecapSeenStore.storageKey
@@ -247,6 +257,8 @@ final class RecapPresentation {
 
     private func releasePlayer() {
         ready = false
+        presenting?.cancel()
+        presenting = nil
         presented = false
         exporter?.close()
         exporter = nil

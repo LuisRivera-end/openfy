@@ -26,6 +26,11 @@ final class RecapWebController: ObservableObject {
         RecapWindowLayout.install(in: webView, locale: locale, radii: radii)
     }
 
+    func waitForPaint() async {
+        guard let webView else { return }
+        await RecapWindowLayout.waitForPaint(in: webView)
+    }
+
     func handlesKeys(in window: NSWindow?) -> Bool {
         guard let webView, let responder = window?.firstResponder as? NSView else { return false }
         return responder === webView || responder.isDescendant(of: webView)
