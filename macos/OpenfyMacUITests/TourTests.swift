@@ -253,6 +253,35 @@ final class TourTests: TourCase {
 
     func testV11() {
         launch("V11", library: 50)
+        // The song keeps playing, so the table, the sidebar and the player change with their active states on screen.
+        step("Cambiar de tema en Biblioteca", expect: "Todo cambia a la vez, sin restos del anterior", rows: "F091") {
+            guard click("openfy.mac.sidebar.library"), playSong(1) else { return false }
+            rest(1)
+            for style in ["classic", "glass", "clay", "minimal"] {
+                for mode in ["light", "dark"] {
+                    send(["cmd": "theme", "value": "\(style) \(mode) -"])
+                    rest(1.2)
+                }
+            }
+            return true
+        }
+        step("Cambiar de color", expect: "Acentos, texto y fondos con el color nuevo", rows: "F091") {
+            for theme in ["glass light COLOR1", "glass dark COLOR2", "clay light COLOR1", "minimal dark COLOR2"] {
+                send(["cmd": "theme", "value": theme])
+                rest(1.2)
+            }
+            return true
+        }
+        step("Cambiar de tema en Inicio", expect: "Tarjetas y portadas cambian a la vez", rows: "F091") {
+            guard click("openfy.mac.sidebar.home") else { return false }
+            for style in ["classic", "glass", "clay", "minimal"] {
+                send(["cmd": "theme", "value": "\(style) light -"])
+                rest(1.2)
+                send(["cmd": "theme", "value": "\(style) dark -"])
+                rest(1.2)
+            }
+            return true
+        }
         for page in ["appearance", "playback", "equalizer", "lyrics", "library", "downloads", "devices",
                      "scenes", "mac", "shortcuts", "updates", "contact", "about"] {
             step("Ajustes: \(page)", expect: "La página completa, sin textos cortados", rows: "F090") {

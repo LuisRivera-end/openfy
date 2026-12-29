@@ -94,10 +94,21 @@ final class TourOverlay: NSObject {
             }
         case "resize": resize(command.value ?? "")
         case "fullscreen": MacDiagnostics.mainWindow?.toggleFullScreen(nil)
+        case "theme": theme(command.value ?? "")
         case "snapshot": snapshot(command.value ?? "scene")
         default: return
         }
         write()
+    }
+
+    /// "style mode color", as choosing them one after another in Settings. A dash leaves that part as it is.
+    private func theme(_ value: String) {
+        let store = MacServices.shared.services.themeStore
+        let parts = value.split(separator: " ").map(String.init)
+        guard parts.count == 3 else { return }
+        if let style = ThemeStyle(rawValue: parts[0]) { store.select(style: style) }
+        if let mode = ThemeMode(rawValue: parts[1]) { store.select(mode: mode) }
+        if parts[2] != "-" { store.select(preset: parts[2], for: store.style) }
     }
 
     private func step(_ command: Command) {
