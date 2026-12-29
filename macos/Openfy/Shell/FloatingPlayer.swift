@@ -592,7 +592,7 @@ private struct FloatingPlayPauseVisual: View {
 }
 
 private struct FloatingTrackCover: View {
-    let source: ArtworkSource
+    let source: String?
     let size: CGFloat
 
     @Environment(\.openfyColors) private var colors
