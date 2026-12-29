@@ -479,6 +479,12 @@ private struct LyricsSyncedViewport: View {
                         syncImmediately()
                         scrollToActive(activeIndex: clockStore.activeIndex, using: proxy, animated: false)
                     }
+                    // In the same update as the new size: a task runs after drawing, and a busy window would show the
+                    // list at its beginning until then.
+                    .onChange(of: viewport.size) {
+                        guard !follow.autoScrollPaused else { return }
+                        scrollToActive(activeIndex: currentIndex(), using: proxy, animated: false)
+                    }
                     // Lines wrap differently in another width, and the next one can be seconds away. Skip the
                     // initial mount pass (already positioned by `.onAppear`) and only re-center on real resizes.
                     .task(id: viewport.size) {

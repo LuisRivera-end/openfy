@@ -489,29 +489,35 @@ struct MostPlayedPage: View {
 
     @ViewBuilder
     private var filterPickersRow: some View {
-        if stage < 3 {
-            Color.clear
-                .frame(height: isNarrow ? 58 : 24)
-                .accessibilityHidden(true)
-        } else if isNarrow {
+        if isNarrow {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
-                    artistFilterPicker
+                    artistFilterPickerSlot
                     albumFilterPickerSlot
                 }
                 HStack(spacing: 10) {
                     genreFilterPickerSlot
-                    sourceFilterPicker
+                    sourceFilterPickerSlot
                 }
             }
         } else {
             HStack(spacing: 10) {
-                artistFilterPicker
+                artistFilterPickerSlot
                 albumFilterPickerSlot
                 genreFilterPickerSlot
-                sourceFilterPicker
+                sourceFilterPickerSlot
             }
         }
+    }
+
+    @ViewBuilder
+    private var artistFilterPickerSlot: some View {
+        if stage >= 3 { artistFilterPicker } else { StagedPickerPlaceholder(title: "Todos los artistas") }
+    }
+
+    @ViewBuilder
+    private var sourceFilterPickerSlot: some View {
+        if stage >= 3 { sourceFilterPicker } else { StagedPickerPlaceholder(title: "Todas las fuentes") }
     }
 
     private var artistFilterPicker: some View {
@@ -539,9 +545,7 @@ struct MostPlayedPage: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Filtrar por álbum")
         } else {
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .accessibilityHidden(true)
+            StagedPickerPlaceholder(title: "Todos los álbumes")
         }
     }
 
@@ -562,9 +566,7 @@ struct MostPlayedPage: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Filtrar por género")
         } else {
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .accessibilityHidden(true)
+            StagedPickerPlaceholder(title: "Todos los géneros")
         }
     }
 

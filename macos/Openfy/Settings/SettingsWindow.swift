@@ -277,7 +277,7 @@ private struct SettingsDetailColumn: View {
             }
 
             Group {
-                if showContent { detailContent } else { Color.clear }
+                if showContent { detailContent } else { StagedLoadingIndicator(tint: colors.accentText) }
             }
             .frame(maxWidth: activePage.usesFullWidth ? .infinity : 780, maxHeight: .infinity, alignment: .topLeading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

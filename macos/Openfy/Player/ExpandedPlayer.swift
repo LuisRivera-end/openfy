@@ -609,7 +609,7 @@ struct ExpandedPlayer: View {
 
     @ViewBuilder
     private var activePanelView: some View {
-        if stage > 0 { builtPanelView } else { Color.clear }
+        if stage > 0 { builtPanelView } else { StagedLoadingIndicator(tint: playerColors.accentText) }
     }
 
     @ViewBuilder

@@ -1097,3 +1097,37 @@ extension View {
         modifier(MacStagedMount(stage: stage, target: target, intervalMs: intervalMs))
     }
 }
+
+/// Shown where a page, a settings section or a player panel is about to be built, so its place is never empty.
+struct StagedLoadingIndicator: View {
+    let tint: Color
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .tint(tint)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityLabel("Cargando…")
+    }
+}
+
+/// Holds the place and look of a pop-up button until the real one is built a few frames later.
+struct StagedPickerPlaceholder: View {
+    let title: LocalizedStringKey
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 13)).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+        }
+        .foregroundStyle(colors.text)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: 24)
+        .background(colors.text.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
