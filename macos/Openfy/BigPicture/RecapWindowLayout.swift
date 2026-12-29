@@ -30,6 +30,24 @@ enum RecapWindowLayout {
         web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world, completionHandler: nil)
     }
 
+    /// Returns once the first card can be seen. The page reports it before WebKit rasterizes the canvas,
+    /// which can take over a second: reading a pixel back waits for that work.
+    static func waitForPaint(in web: WKWebView) async {
+        _ = try? await web.callAsyncJavaScript(paintScript, arguments: [:], in: nil, contentWorld: world)
+    }
+
+    private static let paintScript = """
+    const canvas = document.querySelector('.screen canvas');
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const drawn = async () => {
+        await frame();
+        canvas?.getContext('2d')?.getImageData(0, 0, 1, 1);
+        await frame();
+        await frame();
+    };
+    await Promise.race([drawn(), new Promise(resolve => setTimeout(resolve, 2500))]);
+    """
+
     private static let script = """
     const root = document.querySelector('.recap-cinema-root');
     if (!root || root.querySelector('#macShare')) return;
