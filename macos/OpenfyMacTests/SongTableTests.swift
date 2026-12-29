@@ -138,6 +138,40 @@ final class SongTableTests: XCTestCase {
         XCTAssertFalse(localRow.hasAlbumTarget)
     }
 
+    func testRowItemPrecomputesAccessibilityLabelsForStandardAndAlbumModes() {
+        let full = makeRow(index: 3, title: "Brisa", artist: "Solsticio", album: "Horizontes", durationMs: 185_000)
+        XCTAssertEqual(full.baseAccessibilityLabel, "3. Brisa, Solsticio, Horizontes, 3:05")
+        XCTAssertEqual(full.albumAccessibilityLabel, "3. Brisa, Solsticio, 3:05")
+
+        let minimal = makeRow(index: 1, title: "Intro", artist: "", album: nil, durationMs: 0)
+        XCTAssertEqual(minimal.baseAccessibilityLabel, "1. Intro")
+        XCTAssertEqual(minimal.albumAccessibilityLabel, "1. Intro")
+    }
+
+    func testSelectionTrackerHasPendingSelectionLifecycle() {
+        let tracker = SongTableSelectionTracker()
+        let before = [makeRow(index: 1), makeRow(index: 2)]
+        tracker.syncRows(before)
+        XCTAssertFalse(tracker.hasPendingSelection)
+
+        tracker.click(id: before[0].id, command: false, shift: false)
+        let after = [before[1], makeRow(index: 3)]
+        tracker.selectAfterReload(id: after[1].id)
+        XCTAssertTrue(tracker.hasPendingSelection)
+
+        tracker.syncRows(before)
+        XCTAssertTrue(tracker.hasPendingSelection)
+
+        tracker.syncRows(after)
+        XCTAssertFalse(tracker.hasPendingSelection)
+        XCTAssertEqual(tracker.selectedIds, [after[1].id])
+
+        tracker.selectAfterReload(id: after[0].id)
+        XCTAssertTrue(tracker.hasPendingSelection)
+        tracker.click(id: after[0].id, command: false, shift: false)
+        XCTAssertFalse(tracker.hasPendingSelection)
+    }
+
     func testSelectionTrackerHasSelectionFastPathTransitionsCleanly() {
         let rows = [makeRow(index: 1), makeRow(index: 2), makeRow(index: 3)]
         let tracker = SongTableSelectionTracker()
@@ -401,5 +435,35 @@ final class SongTableTests: XCTestCase {
         let sortedByTitle = SongTableSort.sort(rows, by: sort)
         XCTAssertEqual(sortedByTitle.first?.title, "Pista 0001")
         XCTAssertEqual(sortedByTitle.last?.title, "Pista 5000")
+    }
+
+    func testListeningPatchesUpdateOnlyChangedRows() {
+        let rows = [
+            makeRow(index: 1, title: "Uno", artist: "A", plays: 2, listenedMs: 120_000),
+            makeRow(index: 2, title: "Dos", artist: "B", plays: 5, listenedMs: 300_000),
+            makeRow(index: 3, title: "Tres", artist: "C", plays: 0, listenedMs: 0),
+        ]
+
+        let unchangedStats: [String: SongListeningStats] = [
+            rows[0].songId: SongListeningStats(plays: 2, listenedMs: 120_000),
+            rows[1].songId: SongListeningStats(plays: 5, listenedMs: 300_000),
+        ]
+        XCTAssertTrue(SongTableRowItem.listeningPatches(in: rows, stats: unchangedStats).isEmpty)
+
+        var updatedStats = unchangedStats
+        updatedStats[rows[1].songId] = SongListeningStats(plays: 6, listenedMs: 450_000)
+
+        let patches = SongTableRowItem.listeningPatches(in: rows, stats: updatedStats)
+        XCTAssertEqual(patches.count, 1)
+        XCTAssertEqual(patches[0].0, 1)
+        let patched = patches[0].1
+        XCTAssertEqual(patched.id, rows[1].id)
+        XCTAssertEqual(patched.songId, rows[1].songId)
+        XCTAssertEqual(patched.title, rows[1].title)
+        XCTAssertEqual(patched.trackNumber, rows[1].trackNumber)
+        XCTAssertEqual(patched.plays, 6)
+        XCTAssertEqual(patched.listenedMs, 450_000)
+        XCTAssertEqual(patched.formattedPlays, "6")
+        XCTAssertEqual(patched.formattedMinutes, "7.5")
     }
 }

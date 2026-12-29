@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 /// Pure following state machine for synchronized lyrics, tested by `MacPlayerTests`.
@@ -139,6 +140,7 @@ struct LyricsPanel: View {
                     source: .none,
                     intent: intent,
                     link: link,
+                    playback: playback,
                     fontSize: fontSize,
                     topPaddingFraction: topPaddingFraction,
                     edgeFadeFraction: edgeFadeFraction,
@@ -183,8 +185,7 @@ struct LyricsPanel: View {
 
     private var loadingView: some View {
         VStack(spacing: Theme.Spacing.md) {
-            ProgressView()
-                .tint(colors.accentText)
+            LyricsLoadingSpinner(tint: colors.accentText)
             Text("Buscando letra…")
                 .openfyFont(.bodyMedium)
                 .foregroundStyle(colors.text.opacity(0.76))
@@ -229,6 +230,7 @@ struct LyricsPanel: View {
                 source: result.source,
                 intent: intent,
                 link: link,
+                playback: playback,
                 fontSize: fontSize,
                 topPaddingFraction: topPaddingFraction,
                 edgeFadeFraction: edgeFadeFraction,
@@ -331,14 +333,81 @@ struct LyricsPanel: View {
     }
 }
 
+/// Defers mounting `NSProgressIndicator` briefly so fast local lyrics loads during track switches
+/// do not create and tear down CoreUI spinner layers on the main thread.
+private struct LyricsLoadingSpinner: View {
+    let tint: Color
+    @State private var showSpinner = false
+
+    var body: some View {
+        ZStack {
+            if showSpinner {
+                ProgressView()
+                    .tint(tint)
+            }
+        }
+        .frame(width: 32, height: 32)
+        .task {
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            showSpinner = true
+        }
+    }
+}
+
 // MARK: - Synchronized Viewport (isolated playhead reader)
 
-/// Leaf view that reads `PlaybackIntent.position` and drives smooth line/word progression (both local and remote).
+/// Holds the smooth `LyricsClock` (updated every 0.5 s) separately from `activeIndex` so the non-lazy
+/// verse list only redraws when the highlighted verse actually changes, while the active word-timed
+/// line reads `clock` directly.
+@MainActor
+@Observable
+private final class LyricsClockStore {
+    var clock = LyricsClock(position: 0, playing: false)
+    var activeIndex: Int?
+    private var hasSynced = false
+
+    func sync(lines: [LyricsLine], position: Double, playing: Bool, smooth: Bool) {
+        let nextClock = LyricsClock(position: position, playing: playing, previous: (smooth && hasSynced) ? clock : nil)
+        clock = nextClock
+        hasSynced = true
+        let sampleTime = smooth ? nextClock.time(at: Date()) : position
+        let nextIndex = LyricsFollowState.resolvedActiveIndex(
+            lines: lines,
+            time: sampleTime,
+            isPlaying: nextClock.playing
+        )
+        if activeIndex != nextIndex {
+            activeIndex = nextIndex
+        }
+    }
+
+    func advanceBoundary(lines: [LyricsLine], at date: Date = Date()) {
+        let nextIndex = LyricsFollowState.resolvedActiveIndex(
+            lines: lines,
+            time: clock.time(at: date),
+            isPlaying: clock.playing
+        )
+        if activeIndex != nextIndex {
+            activeIndex = nextIndex
+        }
+    }
+
+    func resolvedIndex(lines: [LyricsLine], isRemote: Bool, remotePosition: Double, remotePlaying: Bool) -> Int? {
+        if isRemote {
+            return LyricsFollowState.resolvedActiveIndex(lines: lines, time: remotePosition, isPlaying: remotePlaying)
+        }
+        return LyricsFollowState.resolvedActiveIndex(lines: lines, time: clock.time(at: Date()), isPlaying: clock.playing)
+    }
+}
+
+/// Renders synchronized lyrics with a non-lazy `VStack` while isolating 0.5 s playhead ticks inside
+/// `LyricsClockDriver` and `ActiveTimedLyricsLine`.
 private struct LyricsSyncedViewport: View {
     let lines: [LyricsLine]
     let source: LyricsSource
     let intent: PlaybackIntent
     let link: LinkModel
+    let playback: PlaybackController
     let fontSize: CGFloat
     let topPaddingFraction: CGFloat
     let edgeFadeFraction: CGFloat
@@ -347,36 +416,17 @@ private struct LyricsSyncedViewport: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
 
-    @State private var clock: LyricsClock?
-    @State private var lastBoundary = Date.distantPast
+    @State private var clockStore = LyricsClockStore()
     @State private var follow = LyricsFollowState()
     @State private var hoveredIndex: Int?
+    @State private var lastViewportSize: CGSize?
 
     var body: some View {
-        let state = intent.state
-        let playing = state.status == .playing
-        let isRemoteTicking = link.target != nil && playing && scenePhase == .active
+        let activeIndex = clockStore.activeIndex
 
-        // One tree for playing and paused, so the scroll position survives a pause.
-        TimelineView(.animation(minimumInterval: 0.25, paused: !isRemoteTicking)) { _ in
-            syncedBody(state: state, playing: playing, position: intent.position)
-        }
-    }
-
-    private func syncedBody(state: RemoteState, playing: Bool, position: Double) -> some View {
-        let activeClock: LyricsClock = {
-            if link.target != nil {
-                return LyricsClock(position: position, playing: playing)
-            }
-            return clock ?? LyricsClock(position: position, playing: playing)
-        }()
-        let nowTime = link.target != nil ? position : activeClock.time(at: lastBoundary)
-        let activeIndex = LyricsFollowState.resolvedActiveIndex(lines: lines, time: nowTime, isPlaying: activeClock.playing)
-
-        return ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottom) {
             GeometryReader { viewport in
                 let anchorTop = max(24, viewport.size.height * topPaddingFraction)
                 let anchorBottom = max(48, viewport.size.height - anchorTop - 56) + bottomInset
@@ -389,7 +439,7 @@ private struct LyricsSyncedViewport: View {
                         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                             ForEach(lines.indices, id: \.self) { index in
                                 VStack(alignment: .leading, spacing: 0) {
-                                    lineRow(index: index, line: lines[index], activeIndex: activeIndex, clock: activeClock)
+                                    lineRow(index: index, line: lines[index], activeIndex: activeIndex)
                                 }
                                 .id(index)
                             }
@@ -426,24 +476,32 @@ private struct LyricsSyncedViewport: View {
                             }
                     )
                     .onAppear {
-                        scrollToActive(activeIndex: activeIndex, using: proxy, animated: false)
+                        syncImmediately()
+                        scrollToActive(activeIndex: clockStore.activeIndex, using: proxy, animated: false)
                     }
-                    // Lines wrap differently in another width, and the next one can be seconds away. The second pass
-                    // runs once the new size is laid out.
+                    // Lines wrap differently in another width, and the next one can be seconds away. Skip the
+                    // initial mount pass (already positioned by `.onAppear`) and only re-center on real resizes.
                     .task(id: viewport.size) {
+                        guard let previous = lastViewportSize else {
+                            lastViewportSize = viewport.size
+                            return
+                        }
+                        guard previous != viewport.size else { return }
+                        lastViewportSize = viewport.size
                         for wait in [0, 60] {
                             do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
                             guard !follow.autoScrollPaused else { return }
                             scrollToActive(activeIndex: currentIndex(), using: proxy, animated: false)
                         }
                     }
-                    .onChange(of: activeIndex) { _, next in
+                    .onChange(of: activeIndex) { previous, next in
                         guard !follow.autoScrollPaused else { return }
-                        scrollToActive(activeIndex: next, using: proxy, animated: !reduceMotion)
+                        // The first line is set as the list appears, already in its place.
+                        scrollToActive(activeIndex: next, using: proxy, animated: !reduceMotion && previous != nil)
                     }
                     .onChange(of: follow.autoScrollPaused) { _, paused in
                         guard !paused else { return }
-                        scrollToActive(activeIndex: activeIndex, using: proxy, animated: !reduceMotion)
+                        scrollToActive(activeIndex: clockStore.activeIndex, using: proxy, animated: !reduceMotion)
                     }
                 }
             }
@@ -471,43 +529,20 @@ private struct LyricsSyncedViewport: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: follow.autoScrollPaused)
-        .onAppear {
-            follow.onTrackChanged(state.track?.id)
-            syncClock(position: position, playing: playing, smooth: false)
+        .background {
+            LyricsClockDriver(
+                lines: lines,
+                intent: intent,
+                link: link,
+                playback: playback,
+                store: clockStore,
+                onTrackChanged: { follow.onTrackChanged($0) }
+            )
         }
-        .onChange(of: position) { _, updated in
-            if link.target == nil {
-                syncClock(position: updated, playing: playing, smooth: true)
-            }
-        }
-        .onChange(of: state.status) { _, _ in
-            syncClock(position: intent.position, playing: intent.state.status == .playing, smooth: false)
-        }
-        .onChange(of: state.track?.id) { _, nextId in
-            follow.onTrackChanged(nextId)
-            syncClock(position: intent.position, playing: intent.state.status == .playing, smooth: false)
-        }
-        .task(id: LyricsWakeKey(clock: activeClock, active: scenePhase == .active && link.target == nil)) {
-            guard scenePhase == .active, link.target == nil, activeClock.playing else { return }
-            var index = (activeIndex ?? -1) + 1
-            while index < lines.count, let wake = activeClock.wakeDate(for: lines[index].time) {
-                do {
-                    try await Task.sleep(for: .seconds(max(0, wake.timeIntervalSinceNow)))
-                } catch { return }
-                guard !Task.isCancelled else { return }
-                lastBoundary = Date()
-                index += 1
-            }
-        }
-    }
-
-    private struct LyricsWakeKey: Equatable {
-        let clock: LyricsClock
-        let active: Bool
     }
 
     @ViewBuilder
-    private func lineRow(index: Int, line: LyricsLine, activeIndex: Int?, clock: LyricsClock) -> some View {
+    private func lineRow(index: Int, line: LyricsLine, activeIndex: Int?) -> some View {
         let isActive = activeIndex == index
         let isPast = activeIndex.map { index < $0 } ?? false
         let isHovered = hoveredIndex == index
@@ -525,12 +560,13 @@ private struct LyricsSyncedViewport: View {
                 : (isPast ? 0.56 : 0.66)
 
             Button {
+                let playing = link.target == nil ? (playback.status == .playing) : (intent.state.status == .playing)
                 intent.perform(.seek(line.time))
-                syncClock(position: line.time, playing: intent.state.status == .playing, smooth: false)
+                clockStore.sync(lines: lines, position: line.time, playing: playing, smooth: false)
                 follow.onSelectLine()
                 onUserActivity?()
             } label: {
-                lineText(index: index, line: line, isActive: isActive, idleOpacity: isHovered ? 0.92 : idleOpacity, clock: clock)
+                lineText(index: index, line: line, isActive: isActive, idleOpacity: isHovered ? 0.92 : idleOpacity)
                     .appFont(.init(size: fontSize, relativeTo: .title2, emphasis: .bold))
                     .lineSpacing(4)
                     .multilineTextAlignment(.leading)
@@ -563,15 +599,14 @@ private struct LyricsSyncedViewport: View {
         index: Int,
         line: LyricsLine,
         isActive: Bool,
-        idleOpacity: Double,
-        clock: LyricsClock
+        idleOpacity: Double
     ) -> some View {
         if isActive && !line.words.isEmpty {
             let next = lines[(index + 1)...].first(where: { $0.time > line.time })?.time
-            TimedLyricsText(
+            ActiveTimedLyricsLine(
                 line: line,
                 nextTime: next,
-                clock: clock,
+                store: clockStore,
                 ink: colors.isDark ? .white : colors.text,
                 reduceMotion: reduceMotion
             )
@@ -599,17 +634,24 @@ private struct LyricsSyncedViewport: View {
         .padding(.top, Theme.Spacing.lg)
     }
 
-    /// The line for this moment. The one a pending task captured may have passed already.
-    private func currentIndex() -> Int? {
-        let playing = intent.state.status == .playing
-        guard link.target == nil, let clock else {
-            return LyricsFollowState.resolvedActiveIndex(lines: lines, time: intent.position, isPlaying: playing)
-        }
-        return LyricsFollowState.resolvedActiveIndex(lines: lines, time: clock.time(at: Date()), isPlaying: clock.playing)
+    private func syncImmediately() {
+        let isRemote = link.target != nil
+        let trackId = isRemote ? intent.state.track?.id : playback.current?.songId
+        let position = isRemote ? intent.position : playback.songPosition
+        let playing = isRemote ? (intent.state.status == .playing) : (playback.status == .playing)
+        follow.onTrackChanged(trackId)
+        clockStore.sync(lines: lines, position: position, playing: playing, smooth: false)
     }
 
-    private func syncClock(position: Double, playing: Bool, smooth: Bool) {
-        clock = LyricsClock(position: position, playing: playing, previous: smooth ? clock : nil)
+    /// The line for this moment. The one a pending task captured may have passed already.
+    private func currentIndex() -> Int? {
+        let isRemote = link.target != nil
+        return clockStore.resolvedIndex(
+            lines: lines,
+            isRemote: isRemote,
+            remotePosition: isRemote ? intent.position : 0,
+            remotePlaying: isRemote ? (intent.state.status == .playing) : false
+        )
     }
 
     private func scrollToActive(activeIndex: Int?, using proxy: ScrollViewProxy, animated: Bool) {
@@ -624,6 +666,104 @@ private struct LyricsSyncedViewport: View {
         } else {
             proxy.scrollTo(target, anchor: anchor)
         }
+    }
+}
+
+/// Only the active word-timed verse observes `LyricsClockStore.clock` so 0.5 s resyncs never rebuild the full list.
+private struct ActiveTimedLyricsLine: View {
+    let line: LyricsLine
+    let nextTime: Double?
+    let store: LyricsClockStore
+    let ink: Color
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimedLyricsText(
+            line: line,
+            nextTime: nextTime,
+            clock: store.clock,
+            ink: ink,
+            reduceMotion: reduceMotion
+        )
+    }
+}
+
+/// Zero-layout background driver that absorbs 0.5 s playhead ticks and boundary wakes,
+/// publishing into `LyricsClockStore` without re-evaluating `LyricsSyncedViewport`'s `VStack`.
+private struct LyricsClockDriver: View {
+    let lines: [LyricsLine]
+    let intent: PlaybackIntent
+    let link: LinkModel
+    let playback: PlaybackController
+    let store: LyricsClockStore
+    let onTrackChanged: (String?) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct WakeKey: Equatable {
+        let clock: LyricsClock
+        let active: Bool
+        let lineCount: Int
+    }
+
+    var body: some View {
+        let isRemote = link.target != nil
+        let isPlaying = isRemote ? (intent.state.status == .playing) : (playback.status == .playing)
+        let trackId = isRemote ? intent.state.track?.id : playback.current?.songId
+        let isRemoteTicking = isRemote && isPlaying && scenePhase == .active
+        // A seek on the paused remote player arrives only as a new position.
+        let observedPosition = isRemote ? (isRemoteTicking ? 0 : intent.position) : playback.songPosition
+        let wakeKey = WakeKey(
+            clock: store.clock,
+            active: scenePhase == .active && !isRemote,
+            lineCount: lines.count
+        )
+
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: observedPosition) { _, updated in
+                guard !isRemoteTicking else { return }
+                store.sync(lines: lines, position: updated, playing: isPlaying, smooth: !isRemote)
+            }
+            .onChange(of: isRemote) { _, remote in
+                store.sync(lines: lines, position: remote ? intent.position : playback.songPosition,
+                           playing: isPlaying, smooth: false)
+            }
+            .onChange(of: isPlaying) { _, playing in
+                let pos = isRemote ? intent.position : playback.songPosition
+                store.sync(lines: lines, position: pos, playing: playing, smooth: false)
+            }
+            .onChange(of: trackId) { _, nextId in
+                onTrackChanged(nextId)
+                let pos = isRemote ? intent.position : playback.songPosition
+                let playing = isRemote ? (intent.state.status == .playing) : (playback.status == .playing)
+                store.sync(lines: lines, position: pos, playing: playing, smooth: false)
+            }
+            .onChange(of: lines) { _, updatedLines in
+                let pos = isRemote ? intent.position : playback.songPosition
+                let playing = isRemote ? (intent.state.status == .playing) : (playback.status == .playing)
+                store.sync(lines: updatedLines, position: pos, playing: playing, smooth: false)
+            }
+            .task(id: wakeKey) {
+                guard wakeKey.active, wakeKey.clock.playing else { return }
+                var index = (store.activeIndex ?? -1) + 1
+                while index < lines.count, let wake = wakeKey.clock.wakeDate(for: lines[index].time) {
+                    do {
+                        try await Task.sleep(for: .seconds(max(0, wake.timeIntervalSinceNow)))
+                    } catch { return }
+                    guard !Task.isCancelled else { return }
+                    store.advanceBoundary(lines: lines)
+                    index += 1
+                }
+            }
+            .task(id: isRemoteTicking) {
+                guard isRemoteTicking else { return }
+                while !Task.isCancelled {
+                    store.sync(lines: lines, position: intent.position, playing: true, smooth: false)
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                }
+            }
     }
 }
 

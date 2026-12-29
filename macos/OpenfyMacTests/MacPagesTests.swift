@@ -1,3 +1,4 @@
+import GRDB
 import SwiftUI
 import XCTest
 @testable import Openfy
@@ -241,5 +242,165 @@ final class MacPagesTests: XCTestCase {
             selection: .custom("#10B981")
         )
         XCTAssertEqual(PlayerThemeColors.resolve(from: lightClayB), expectedClayB)
+    }
+
+    func testFavoritesThemeColorsCachePreservesIdentityAndLightMode() {
+        FavoritesThemeColors.reset()
+        defer { FavoritesThemeColors.reset() }
+
+        let lightClassic = OpenfyColors.resolve(
+            style: .classic,
+            mode: .light,
+            colorScheme: .light,
+            selection: nil
+        )
+        XCTAssertTrue(FavoritesThemeColors.resolve(from: lightClassic) === lightClassic)
+
+        let darkGlassA = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#6366F1")
+        )
+        let first = FavoritesThemeColors.resolve(from: darkGlassA)
+        let second = FavoritesThemeColors.resolve(from: darkGlassA)
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(first, darkGlassA.resolvedFavoritesTintedDark())
+        XCTAssertTrue(FavoritesThemeColors.resolve(from: first) === first)
+
+        let darkGlassB = OpenfyColors.resolve(
+            style: .glass,
+            mode: .dark,
+            colorScheme: .dark,
+            selection: .custom("#10B981")
+        )
+        let third = FavoritesThemeColors.resolve(from: darkGlassB)
+        XCTAssertFalse(first === third)
+        XCTAssertEqual(third, darkGlassB.resolvedFavoritesTintedDark())
+    }
+
+    func testFavoritesDurationCacheReusesAndInvalidatesOnChanges() {
+        FavoritesDurationCache.reset()
+        defer { FavoritesDurationCache.reset() }
+
+        let songA = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", duration: 180_000)
+        let songB = SongRecord(id: "youtube:bbb22222222", title: "B", artist: "Art", duration: 240_000)
+        let songNegative = SongRecord(id: "youtube:ccc33333333", title: "C", artist: "Art", duration: -5_000)
+
+        XCTAssertEqual(FavoritesDurationCache.totalSeconds(for: [], songRevision: 1), 0, accuracy: 0.001)
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songA, songB, songNegative], songRevision: 1),
+            420.0,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songA, songB, songNegative], songRevision: 1),
+            420.0,
+            accuracy: 0.001
+        )
+
+        let songAUpdated = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", duration: 200_000)
+        XCTAssertEqual(
+            FavoritesDurationCache.totalSeconds(for: [songAUpdated, songB], songRevision: 2),
+            440.0,
+            accuracy: 0.001
+        )
+    }
+
+    func testPlaylistCacheReadOnlyLookupsAvoidDecodingUntilWarmed() {
+        MacPlaylistCache.reset()
+        defer { MacPlaylistCache.reset() }
+
+        let songA = SongRecord(id: "youtube:aaa11111111", title: "A", artist: "Art", artwork: "https://example.com/a.jpg")
+        let playlist = PlaylistRecord(
+            id: "pl-readonly-1",
+            name: "Lista",
+            entries: #"["youtube:aaa11111111","youtube:bbb22222222"]"#
+        )
+
+        XCTAssertNil(MacPlaylistCache.cachedEntryCount(for: playlist))
+        XCTAssertNil(MacPlaylistCache.cachedMosaicCovers(for: playlist, songRevision: 1))
+
+        _ = MacPlaylistCache.mosaicCovers(for: playlist, songsById: [songA.id: songA], songRevision: 1)
+        XCTAssertEqual(MacPlaylistCache.cachedEntryCount(for: playlist), 2)
+        XCTAssertEqual(MacPlaylistCache.cachedMosaicCovers(for: playlist, songRevision: 1), ["https://example.com/a.jpg"])
+        XCTAssertNil(MacPlaylistCache.cachedMosaicCovers(for: playlist, songRevision: 2))
+    }
+
+    @MainActor
+    func testRecapRepositoryRankingMatchesMostPlayedSnapshotAcrossPeriodsAndMetrics() async throws {
+        let database = try LibraryDatabase.inMemory()
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-recap-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let defaults = UserDefaults(suiteName: "openfy.recap.test.\(UUID().uuidString)") ?? .standard
+
+        let now = Date()
+        let today = ListeningClock.dayString(for: now)
+        let tenDaysAgo = ListeningClock.dayString(for: now.addingTimeInterval(-10 * 86_400))
+        let oldDay = "2023-05-15"
+
+        let songs: [SongRecord] = [
+            SongRecord(
+                id: "youtube:aaa11111111",
+                title: "Brisa",
+                artist: "Luna, Sol",
+                album: "Horizontes",
+                duration: 210_000,
+                artwork: "https://example.com/a.jpg",
+                metadata: #"{"artists":["Luna","Sol"]}"#,
+                artistId: "UC-luna",
+                albumId: "MPREb_1"
+            ),
+            SongRecord(
+                id: "youtube:bbb22222222",
+                title: "Olas",
+                artist: "Luna",
+                album: "Horizontes",
+                duration: 195_000,
+                artwork: "https://example.com/b.jpg",
+                metadata: "{}",
+                artistId: "UC-luna",
+                albumId: "MPREb_1"
+            ),
+            SongRecord(
+                id: "local:ccc33333333",
+                title: "Atardecer",
+                artist: "Costa",
+                album: nil,
+                duration: 320_000,
+                artwork: nil,
+                source: "local",
+                metadata: "{}"
+            )
+        ]
+
+        let records: [ListeningRecord] = [
+            ListeningRecord(id: "r1", songId: "youtube:aaa11111111", day: today, listenedMs: 420_000, plays: 2, lastPlayedAt: 3_000),
+            ListeningRecord(id: "r2", songId: "youtube:bbb22222222", day: tenDaysAgo, listenedMs: 900_000, plays: 4, lastPlayedAt: 2_000),
+            ListeningRecord(id: "r3", songId: "local:ccc33333333", day: oldDay, listenedMs: 1_800_000, plays: 1, lastPlayedAt: 1_000)
+        ]
+
+        try await database.writer.write { db in
+            for song in songs { try song.insert(db) }
+            for row in records { try row.insert(db) }
+        }
+
+        let library = LibraryRepository(database: database, filesRoot: tempRoot, defaults: defaults)
+
+        for period in ListeningPeriod.allCases {
+            for byMinutes in [false, true] {
+                let snapshot = await library.mostPlayedSnapshot(
+                    since: period.cutoffDay(),
+                    songLimit: Int.max,
+                    artistLimit: Int.max
+                )
+                let expected = LibraryQuery.recapRanking(snapshot, byMinutes: byMinutes)
+                let actual = await RecapRepository.ranking(library: library, period: period, byMinutes: byMinutes)
+                let sync = RecapRepository.rankingSync(database: database, period: period, byMinutes: byMinutes)
+                XCTAssertEqual(actual, expected, "Mismatch for period \(period) byMinutes=\(byMinutes)")
+                XCTAssertEqual(sync, expected, "Sync mismatch for period \(period) byMinutes=\(byMinutes)")
+            }
+        }
     }
 }

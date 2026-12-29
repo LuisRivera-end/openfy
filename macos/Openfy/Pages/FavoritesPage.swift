@@ -3,33 +3,26 @@ import SwiftUI
 /// macOS Favorites page ("Tus favoritas") with frame-wide dark tinting via `macDetailSurface`,
 /// desktop horizontal header, "Mantener descargadas", inline filter bar, and `SongTable`.
 struct FavoritesPage: View {
-    private struct ReloadKey: Equatable {
+    fileprivate struct ReloadKey: Equatable {
+        let songRevision: UInt64
+        // The player can change them while it covers the page. The same array compares without walking it.
         let favorites: [SongRecord]
         let downloadRevision: UInt64
         let listeningRevision: Int
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
-    }
 
-    @MainActor
-    private final class DurationCache {
-        private var lastKey: (count: Int, revision: UInt64)?
-        private var lastSeconds: Double = 0
-
-        func totalSeconds(for favorites: [SongRecord], songRevision: UInt64) -> Double {
-            if let lastKey, lastKey.count == favorites.count, lastKey.revision == songRevision {
-                return lastSeconds
-            }
-            var total: Double = 0
-            for song in favorites {
-                total += Double(max(0, song.duration)) / 1000.0
-            }
-            lastKey = (favorites.count, songRevision)
-            lastSeconds = total
-            return total
+        func isListeningOnlyChange(from previous: ReloadKey) -> Bool {
+            songRevision == previous.songRevision
+                && favorites == previous.favorites
+                && downloadRevision == previous.downloadRevision
+                && filterState == previous.filterState
+                && tableSort == previous.tableSort
+                && listeningRevision != previous.listeningRevision
         }
     }
+
+    var navigation: MacNavigation? = nil
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
@@ -42,11 +35,13 @@ struct FavoritesPage: View {
     @Environment(\.locale) private var locale
 
     @State private var filterState = CollectionFilterState()
-    @State private var filterStats: [String: SongListeningStats] = [:]
     @State private var tableSort = SongTableSort.original
+    /// Stages header, filter bar, table, and native options menu across separate frames.
+    @State private var stage = 0
     @State private var rows: [SongTableRowItem] = []
+    @State private var hasPlayableRows = false
     @State private var hasLoadedRows = false
-    @State private var durationCache = DurationCache()
+    @State private var lastCompletedKey: ReloadKey?
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
     @State private var pendingDownloadCount = 0
@@ -63,7 +58,7 @@ struct FavoritesPage: View {
     }
 
     private var activeColors: OpenfyColors {
-        colors.isDark ? colors.resolvedFavoritesTintedDark() : colors
+        FavoritesThemeColors.resolve(from: colors)
     }
 
     @State private var downloadable = DownloadableSongs<SongRecord>()
@@ -84,7 +79,7 @@ struct FavoritesPage: View {
 
     private var headerMeta: String {
         var parts = [MacPageFormat.songCount(library.favorites.count, locale: locale)]
-        let totalSeconds = durationCache.totalSeconds(for: library.favorites, songRevision: library.songRevision)
+        let totalSeconds = FavoritesDurationCache.totalSeconds(for: library.favorites, songRevision: library.songRevision)
         let duration = DetailModel.formatCollectionDuration(totalSeconds)
         if !duration.isEmpty { parts.append(duration) }
         if library.keepFavoritesDownloaded {
@@ -93,52 +88,50 @@ struct FavoritesPage: View {
         return parts.joined(separator: " · ")
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
-            favorites: library.favorites,
-            downloadRevision: library.downloadRevision,
-            listeningRevision: library.listeningRevision,
-            filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
-        )
-    }
-
     private var errorBinding: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
     var body: some View {
         let active = activeColors
-        let songIdSet = library.favoriteIds
 
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
-                favoritesHeader(colors: active, songIdSet: songIdSet)
+                favoritesHeader(colors: active)
 
                 if !library.favorites.isEmpty {
-                    MacCollectionFilterBar(
-                        searchText: $filterState.query,
-                        onlyDownloaded: $filterState.onlyDownloaded,
-                        activeFilterCount: MacFilterBadgeCount.count(for: filterState),
-                        countText: filterState.isFilteringOrSearching
-                            ? MacPageFormat.filteredCount(
-                                rows.count,
-                                of: MacPageFormat.songCount(library.favorites.count, locale: locale),
-                                locale: locale
+                    if stage > 0 {
+                        MacCollectionFilterBar(
+                            searchText: $filterState.query,
+                            onlyDownloaded: $filterState.onlyDownloaded,
+                            activeFilterCount: MacFilterBadgeCount.count(for: filterState),
+                            countText: filterState.isFilteringOrSearching
+                                ? MacPageFormat.filteredCount(
+                                    rows.count,
+                                    of: MacPageFormat.songCount(library.favorites.count, locale: locale),
+                                    locale: locale
+                                )
+                                : MacPageFormat.songCount(hasLoadedRows ? rows.count : library.favorites.count, locale: locale),
+                            isFilterPopoverPresented: $isFilterPopoverPresented
+                        ) {
+                            CollectionFilterPopover(
+                                state: $filterState,
+                                songs: library.favorites.map(SongFilterOptions.Song.init(record:))
                             )
-                            : MacPageFormat.songCount(hasLoadedRows ? rows.count : library.favorites.count, locale: locale),
-                        isFilterPopoverPresented: $isFilterPopoverPresented
-                    ) {
-                        CollectionFilterPopover(
-                            state: $filterState,
-                            songs: library.favorites.map(SongFilterOptions.Song.init(record:))
-                        )
+                        }
+                    } else {
+                        Color.clear
+                            .frame(height: 32)
+                            .accessibilityHidden(true)
                     }
                 }
 
                 if library.favorites.isEmpty {
                     emptyFavoritesView(colors: active)
+                } else if stage < 2 {
+                    Color.clear
+                        .frame(minHeight: 360)
+                        .accessibilityHidden(true)
                 } else if rows.isEmpty && !hasLoadedRows {
                     SongRowsSkeleton(count: 6, label: "Cargando canciones…")
                 } else if rows.isEmpty {
@@ -163,17 +156,21 @@ struct FavoritesPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.openfyColors, active)
-        .macVisibleDetailSurface(
-            isVisible: isPageVisible,
-            kind: .favorites,
-            colors: active,
-            sidebarBleedColor: active.isDark ? active.raised : nil
-        )
-        .remembersFilters($filterState, stats: $filterStats, key: "favorites")
+        .remembersFilters($filterState, stats: .constant([:]), key: "favorites")
+        .macStagedMount($stage, upTo: 4)
         .onAppear { wireKeepDownloadedEnqueuer() }
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadRows()
+        .background {
+            FavoritesRefreshDriver(
+                navigation: navigation,
+                library: library,
+                favorites: library.favorites,
+                isPageVisible: isPageVisible,
+                filterState: filterState,
+                tableSort: tableSort,
+                onReload: { request in
+                    await reloadRows(for: request)
+                }
+            )
         }
         .confirmationDialog(
             String(
@@ -226,7 +223,7 @@ struct FavoritesPage: View {
 
     // MARK: - Horizontal Desktop Header
 
-    private func favoritesHeader(colors active: OpenfyColors, songIdSet: Set<String>) -> some View {
+    private func favoritesHeader(colors active: OpenfyColors) -> some View {
         let coverSize: CGFloat = isNarrow ? 116 : 144
 
         return HStack(alignment: .bottom, spacing: 20) {
@@ -252,21 +249,21 @@ struct FavoritesPage: View {
                     .appFont(.footnote.monospacedDigit())
                     .foregroundStyle(active.secondaryForeground)
 
-                favoritesActionButtons(songIdSet: songIdSet)
+                favoritesActionButtons(colors: active)
                     .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func favoritesActionButtons(songIdSet: Set<String>) -> some View {
+    private func favoritesActionButtons(colors active: OpenfyColors) -> some View {
         let canPlay = !rows.isEmpty
         let downloadLabel: LocalizedStringKey = library.keepFavoritesDownloaded
             ? "Mantener descargadas"
             : "Descargar favoritas"
 
         return HStack(spacing: 10) {
-            MacPlayingScope(songIds: songIdSet) { isPlaying in
+            MacFavoritesPlayingScope { isPlaying in
                 MacActionPill(
                     isPlaying ? LocalizedStringKey("Pausar") : LocalizedStringKey("Reproducir"),
                     systemImage: isPlaying ? "pause.fill" : "play.fill",
@@ -290,47 +287,33 @@ struct FavoritesPage: View {
             }
             .disabled(library.favorites.isEmpty)
 
-            Menu {
-                Button {
-                    requestToggleKeepDownloaded()
-                } label: {
-                    Label(
-                        library.keepFavoritesDownloaded
-                            ? LocalizedStringKey("Dejar de mantener descargadas")
-                            : LocalizedStringKey("Mantener descargadas"),
-                        systemImage: library.keepFavoritesDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
-                    )
-                }
-
-                let tracks = rows.compactMap(\.track)
-                if !tracks.isEmpty {
-                    Divider()
-                    Button {
+            if stage >= 4 {
+                FavoritesHeaderMenu(
+                    active: active,
+                    keepFavoritesDownloaded: library.keepFavoritesDownloaded,
+                    hasPlayableRows: hasPlayableRows,
+                    onToggleKeepDownloaded: { requestToggleKeepDownloaded() },
+                    onPlayNext: {
+                        let tracks = rows.compactMap(\.track)
+                        guard !tracks.isEmpty else { return }
                         recents.record(.favorites)
                         playback.userPlayNext(tracks)
-                    } label: {
-                        Label("Reproducir a continuación", systemImage: "text.insert")
-                    }
-
-                    Button {
+                    },
+                    onAddToQueue: {
+                        let tracks = rows.compactMap(\.track)
+                        guard !tracks.isEmpty else { return }
                         recents.record(.favorites)
                         playback.userAddToQueue(tracks)
-                    } label: {
-                        Label("Añadir a la cola", systemImage: "text.append")
                     }
-                }
-            } label: {
+                )
+            } else {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(activeColors.text)
+                    .foregroundStyle(active.text)
                     .frame(width: 34, height: 34)
                     .openfySurface(.control, cornerRadius: 17)
+                    .accessibilityHidden(true)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .frame(width: 34, height: 34)
-            .accessibilityLabel(Text("Opciones de la colección"))
         }
     }
 
@@ -357,15 +340,44 @@ struct FavoritesPage: View {
 
     // MARK: - Data & Actions
 
-    private func reloadRows() async {
-        let favorites = library.favorites
+    private func reloadRows(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
+        if let previous = lastCompletedKey, request.isListeningOnlyChange(from: previous) {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            let sortNeedsStats = request.filterState.sort == .plays
+                || request.filterState.sort == .minutes
+                || request.tableSort.column == .plays
+                || request.tableSort.column == .minutes
+            if !sortNeedsStats, !rows.isEmpty {
+                let stats = await library.fetchListeningStatsBySong()
+                guard !Task.isCancelled else { return }
+                let existingRows = rows
+                let patches = await Task.detached(priority: .userInitiated) {
+                    SongTableRowItem.listeningPatches(in: existingRows, stats: stats)
+                }.value
+                guard !Task.isCancelled else { return }
+                lastCompletedKey = request
+                if !patches.isEmpty {
+                    // One write: each write to the state copies the whole list.
+                    var next = rows
+                    for (index, updated) in patches where next.indices.contains(index) {
+                        next[index] = updated
+                    }
+                    rows = next
+                }
+                return
+            }
+        }
+
+        let favorites = request.favorites
         let downloadsMap = library.downloads
-        let currentFilter = filterState
-        let currentSort = tableSort
+        let currentFilter = request.filterState
+        let currentSort = request.tableSort
         let stats = await library.fetchListeningStatsBySong()
         guard !Task.isCancelled else { return }
 
-        let built = await Task.detached(priority: .userInitiated) { () -> [SongTableRowItem] in
+        let built = await Task.detached(priority: .userInitiated) { () -> ([SongTableRowItem], Bool) in
             let filtered = CollectionFilterEngine.apply(
                 records: favorites,
                 state: currentFilter,
@@ -381,12 +393,15 @@ struct FavoritesPage: View {
                     genre: LibraryQuery.genres(for: record).first
                 )
             }
-            return SongTableSort.sort(mapped, by: currentSort)
+            let sorted = SongTableSort.sort(mapped, by: currentSort)
+            let playable = sorted.contains(where: { $0.track != nil })
+            return (sorted, playable)
         }.value
 
         guard !Task.isCancelled else { return }
-        filterStats = stats
-        rows = built
+        lastCompletedKey = request
+        rows = built.0
+        hasPlayableRows = built.1
         hasLoadedRows = true
     }
 
@@ -460,5 +475,84 @@ struct FavoritesPage: View {
         } else {
             library.setKeepFavoritesDownloaded(true)
         }
+    }
+}
+
+private struct FavoritesHeaderMenu: View {
+    let active: OpenfyColors
+    let keepFavoritesDownloaded: Bool
+    let hasPlayableRows: Bool
+    let onToggleKeepDownloaded: () -> Void
+    let onPlayNext: () -> Void
+    let onAddToQueue: () -> Void
+
+    var body: some View {
+        Menu {
+            MacOnDemandMenu {
+                Button(action: onToggleKeepDownloaded) {
+                    Label(
+                        keepFavoritesDownloaded
+                            ? LocalizedStringKey("Dejar de mantener descargadas")
+                            : LocalizedStringKey("Mantener descargadas"),
+                        systemImage: keepFavoritesDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                    )
+                }
+
+                if hasPlayableRows {
+                    Divider()
+                    Button(action: onPlayNext) {
+                        Label("Reproducir a continuación", systemImage: "text.insert")
+                    }
+
+                    Button(action: onAddToQueue) {
+                        Label("Añadir a la cola", systemImage: "text.append")
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(active.text)
+                .frame(width: 34, height: 34)
+                .openfySurface(.control, cornerRadius: 17)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: 34, height: 34)
+        .accessibilityLabel(Text("Opciones de la colección"))
+    }
+}
+
+private struct FavoritesRefreshDriver: View {
+    let navigation: MacNavigation?
+    let library: LibraryRepository
+    let favorites: [SongRecord]
+    let isPageVisible: Bool
+    let filterState: CollectionFilterState
+    let tableSort: SongTableSort
+    let onReload: @MainActor (FavoritesPage.ReloadKey) async -> Void
+
+    private var activeReloadKey: FavoritesPage.ReloadKey? {
+        guard isPageVisible, !(navigation?.expanded ?? false) else { return nil }
+        return FavoritesPage.ReloadKey(
+            songRevision: library.songRevision,
+            favorites: favorites,
+            downloadRevision: library.downloadRevision,
+            listeningRevision: library.listeningRevision,
+            filterState: filterState,
+            tableSort: tableSort
+        )
+    }
+
+    var body: some View {
+        let request = activeReloadKey
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: request) {
+                guard let request else { return }
+                await onReload(request)
+            }
     }
 }

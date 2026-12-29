@@ -18,7 +18,7 @@ struct LibraryPage: View {
         }
     }
 
-    private struct Query: Equatable, Sendable {
+    fileprivate struct Query: Equatable, Sendable {
         let section: SectionKind
         let search: String
         let filters: LibraryFilters
@@ -28,6 +28,18 @@ struct LibraryPage: View {
         let playlists: [PlaylistRecord]
         let savedAlbums: UInt64
         let listening: Int
+
+        func isListeningOnlyChange(from previous: Query) -> Bool {
+            section == previous.section
+                && search == previous.search
+                && filters == previous.filters
+                && sort == previous.sort
+                && songs == previous.songs
+                && downloads == previous.downloads
+                && playlists == previous.playlists
+                && savedAlbums == previous.savedAlbums
+                && listening != previous.listening
+        }
     }
 
     let navigation: MacNavigation
@@ -45,9 +57,12 @@ struct LibraryPage: View {
     @State private var searchQuery = ""
     @State private var filters: LibraryFilters = LibraryFilters.load()
     @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
+    /// Mounts header, filter bar, and table across separate frames while reserving heights.
+    @State private var stage = 0
     @State private var songRows: [SongTableRowItem] = []
     /// The section whose content is ready. Before that an empty list means nothing yet.
     @State private var loadedSection: SectionKind?
+    @State private var lastCompletedQuery: Query?
     @State private var filteredSongs: [SongRecord] = []
     @State private var albumGroups: [LocalCollectionGroup] = []
     @State private var artistGroups: [LocalCollectionGroup] = []
@@ -75,21 +90,6 @@ struct LibraryPage: View {
         }
         let ids = Set(library.playlists.flatMap { MacPlaylistCache.entryIds(for: $0) })
         return ids.compactMap { library.songsById[$0] }.map(SongFilterOptions.Song.init(record:))
-    }
-
-    private var activeQuery: Query? {
-        guard isPageVisible else { return nil }
-        return Query(
-            section: selectedSection,
-            search: searchQuery,
-            filters: filters,
-            sort: collectionSortOrder,
-            songs: library.songRevision,
-            downloads: library.downloadRevision,
-            playlists: selectedSection == .playlists ? library.playlists : [],
-            savedAlbums: selectedSection == .albums ? library.savedAlbumRevision : 0,
-            listening: library.listeningRevision
-        )
     }
 
     private var hasContent: Bool {
@@ -162,31 +162,55 @@ struct LibraryPage: View {
 
                 sectionTabsBar
 
-                MacCollectionFilterBar(
-                    searchText: $searchQuery,
-                    placeholder: "Buscar en tu biblioteca",
-                    onlyDownloaded: onlyDownloadedBinding,
-                    activeFilterCount: MacFilterBadgeCount.count(for: filters),
-                    countText: countText,
-                    isFilterPopoverPresented: $isFilterPopoverPresented
-                ) {
-                    LibraryFilterPopover(
-                        filters: $filters,
-                        collectionSort: selectedSection == .songs ? nil : $collectionSortOrder,
-                        songs: filterableSongs
-                    )
+                if stage > 0 {
+                    MacCollectionFilterBar(
+                        searchText: $searchQuery,
+                        placeholder: "Buscar en tu biblioteca",
+                        onlyDownloaded: onlyDownloadedBinding,
+                        activeFilterCount: MacFilterBadgeCount.count(for: filters),
+                        countText: countText,
+                        isFilterPopoverPresented: $isFilterPopoverPresented
+                    ) {
+                        LibraryFilterPopover(
+                            filters: $filters,
+                            collectionSort: selectedSection == .songs ? nil : $collectionSortOrder,
+                            songs: filterableSongs
+                        )
+                    }
+                } else {
+                    Color.clear
+                        .frame(height: 32)
+                        .accessibilityHidden(true)
                 }
 
-                activeSectionContent
+                if stage > 1 {
+                    activeSectionContent
+                } else {
+                    Color.clear
+                        .frame(minHeight: 360)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.top, isNarrow ? ShellMetrics.pageTopPaddingCompact : ShellMetrics.pageTopPaddingWide)
             .padding(.bottom, bottomInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: activeQuery) {
-            guard let request = activeQuery else { return }
-            await refresh(request)
+        .macStagedMount($stage, upTo: 2)
+        .background {
+            LibraryRefreshDriver(
+                navigation: navigation,
+                library: library,
+                isPageVisible: isPageVisible,
+                selectedSection: selectedSection,
+                searchQuery: searchQuery,
+                filters: filters,
+                collectionSortOrder: collectionSortOrder,
+                playlists: selectedSection == .playlists ? library.playlists : [],
+                onRefresh: { request in
+                    await refresh(request)
+                }
+            )
         }
         .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
             TextField("Nombre", text: $newPlaylistName)
@@ -445,11 +469,39 @@ struct LibraryPage: View {
     // MARK: - Data Pipeline (Off-Main-Thread)
 
     private func refresh(_ request: Query) async {
+        guard request != lastCompletedQuery else { return }
+        if let previous = lastCompletedQuery, request.isListeningOnlyChange(from: previous) {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            if request.section == .songs,
+               request.filters.sortOrder != .plays,
+               request.filters.sortOrder != .minutes,
+               !songRows.isEmpty {
+                let stats = await library.fetchListeningStatsBySong()
+                guard !Task.isCancelled else { return }
+                let existingRows = songRows
+                let patches = await Task.detached(priority: .userInitiated) {
+                    SongTableRowItem.listeningPatches(in: existingRows, stats: stats)
+                }.value
+                guard !Task.isCancelled else { return }
+                lastCompletedQuery = request
+                if !patches.isEmpty {
+                    // One write: each write to the state copies the whole list.
+                    var next = songRows
+                    for (index, updated) in patches where next.indices.contains(index) {
+                        next[index] = updated
+                    }
+                    songRows = next
+                }
+                return
+            }
+        }
+
         let songs = library.songs
         let savedAlbums = request.section == .albums ? library.savedAlbums : []
         let byID = library.songsById
         let downloads = library.downloads
-        let stats = await library.fetchListeningStatsBySong()
+        let stats = request.section == .songs ? await library.fetchListeningStatsBySong() : [:]
         guard !Task.isCancelled else { return }
 
         let result = await Task.detached(priority: .userInitiated) { () -> ([SongRecord], [SongTableRowItem], [LocalCollectionGroup], [PlaylistRecord]) in
@@ -502,7 +554,8 @@ struct LibraryPage: View {
             return (filtered, rows, [], [])
         }.value
 
-        guard !Task.isCancelled, request == activeQuery else { return }
+        guard !Task.isCancelled else { return }
+        lastCompletedQuery = request
         filteredSongs = result.0
         loadedSection = request.section
         switch request.section {
@@ -606,5 +659,45 @@ struct LibraryPage: View {
         } catch {
             errorMessage = libraryErrorMessage(error)
         }
+    }
+}
+
+/// Observes `navigation.expanded` and revision counters in a zero-layout background view so
+/// opening/closing `ExpandedPlayer` or listening updates during a mix never invalidate `LibraryPage.body`.
+private struct LibraryRefreshDriver: View {
+    let navigation: MacNavigation
+    let library: LibraryRepository
+    let isPageVisible: Bool
+    let selectedSection: LibraryPage.SectionKind
+    let searchQuery: String
+    let filters: LibraryFilters
+    let collectionSortOrder: CollectionSortOrder
+    let playlists: [PlaylistRecord]
+    let onRefresh: @MainActor (LibraryPage.Query) async -> Void
+
+    private var activeQuery: LibraryPage.Query? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return LibraryPage.Query(
+            section: selectedSection,
+            search: searchQuery,
+            filters: filters,
+            sort: collectionSortOrder,
+            songs: library.songRevision,
+            downloads: library.downloadRevision,
+            playlists: playlists,
+            savedAlbums: selectedSection == .albums ? library.savedAlbumRevision : 0,
+            listening: selectedSection == .songs ? library.listeningRevision : 0
+        )
+    }
+
+    var body: some View {
+        let request = activeQuery
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: request) {
+                guard let request else { return }
+                await onRefresh(request)
+            }
     }
 }

@@ -50,6 +50,24 @@ struct MacPlayingScope<Content: View>: View {
     }
 }
 
+/// Evaluates whether the currently playing song is a favorite without copying or diffing a
+/// multi-thousand-entry `Set<String>` through the view graph on every Favorites redraw.
+struct MacFavoritesPlayingScope<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var playback: PlaybackController
+
+    private var isActive: Bool {
+        guard playback.status == .playing, let id = playback.current?.songId else { return false }
+        return library.favoriteIds.contains(id)
+    }
+
+    var body: some View {
+        content(isActive)
+    }
+}
+
 // MARK: - Desktop Horizontal Carousel with < > Scroll Arrows
 
 /// Horizontal shelf with left/right desktop scroll arrows, keyboard-accessible controls,
@@ -209,8 +227,6 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
-    @Environment(\.displayScale) private var displayScale
-    @FocusState private var isFocused: Bool
 
     init(
         searchText: Binding<String>,
@@ -233,9 +249,14 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
     }
 
     var body: some View {
+        let strings = MacCollectionFilterStrings.forLocale(locale)
         HStack(spacing: 10) {
-            searchInput
-                .frame(minWidth: 180, maxWidth: 300)
+            MacCollectionSearchField(
+                searchText: $searchText,
+                placeholder: placeholder,
+                colors: colors
+            )
+            .frame(minWidth: 180, maxWidth: 300)
 
             MacTogglePill(
                 title: "Solo descargadas",
@@ -247,15 +268,12 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
                 Button {
                     isFilterPopoverPresented.toggle()
                 } label: {
-                    filterButtonLabel
+                    filterButtonLabel(strings: strings)
                 }
                 .buttonStyle(OpenfyPressButtonStyle())
                 .accessibilityLabel(
                     activeFilterCount > 0
-                        ? Text(verbatim: String(
-                            format: AppearancePreferences.localized("Filtros y orden, %lld activos", locale: locale),
-                            activeFilterCount
-                        ))
+                        ? Text(verbatim: String(format: strings.filtersActiveAccessibilityFormat, activeFilterCount))
                         : Text("Filtros y orden")
                 )
                 .popover(isPresented: $isFilterPopoverPresented, arrowEdge: .bottom) {
@@ -275,53 +293,11 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
         }
     }
 
-    private var searchInput: some View {
-        let radius: CGFloat = colors.style == .minimal ? 8 : 999
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let prompt = Text(LocalizedStringKey(placeholder)).foregroundStyle(colors.secondaryForeground)
-
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(colors.secondaryForeground)
-                .accessibilityHidden(true)
-
-            TextField("", text: $searchText, prompt: prompt)
-                .textFieldStyle(.plain)
-                .appFont(Theme.Typography(size: 12.5, relativeTo: .body))
-                .foregroundStyle(colors.text)
-                .focused($isFocused)
-                .accessibilityLabel(Text(LocalizedStringKey(placeholder)))
-
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(colors.secondaryForeground)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Borrar búsqueda"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .openfySurface(colors.style == .clay ? .well : .control, cornerRadius: radius)
-        .overlay {
-            if isFocused {
-                shape.strokeBorder(colors.focus, lineWidth: 1.5)
-            }
-        }
-    }
-
-    private var filterButtonLabel: some View {
+    private func filterButtonLabel(strings: MacCollectionFilterStrings) -> some View {
         let isActive = activeFilterCount > 0
         let labelText = isActive
-            ? String(format: AppearancePreferences.localized("Filtros (%lld)", locale: locale), activeFilterCount)
-            : AppearancePreferences.localized("Filtros", locale: locale)
+            ? String(format: strings.filtersCountFormat, activeFilterCount)
+            : strings.filters
         let radius: CGFloat = colors.style == .minimal ? 8 : 999
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
@@ -350,6 +326,81 @@ struct MacCollectionFilterBar<PopoverContent: View>: View {
             }
         }
         .contentShape(shape)
+    }
+}
+
+/// Isolates `@FocusState` to the search input so AppKit key-window focus changes when showing or
+/// activating `MainWindow` never re-evaluate the entire `MacCollectionFilterBar`.
+private struct MacCollectionSearchField: View {
+    @Binding var searchText: String
+    let placeholder: String
+    let colors: OpenfyColors
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        let radius: CGFloat = colors.style == .minimal ? 8 : 999
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let prompt = Text(LocalizedStringKey(placeholder)).foregroundStyle(colors.secondaryForeground)
+
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(colors.secondaryForeground)
+                .accessibilityHidden(true)
+
+            TextField("", text: $searchText, prompt: prompt)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled(true)
+                .appFont(Theme.Typography(size: 12.5, relativeTo: .body))
+                .foregroundStyle(colors.text)
+                .focused($isFocused)
+                .accessibilityLabel(Text(LocalizedStringKey(placeholder)))
+
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(colors.secondaryForeground)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Borrar búsqueda"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .openfySurface(colors.style == .clay ? .well : .control, cornerRadius: radius)
+        .overlay {
+            if isFocused {
+                shape.strokeBorder(colors.focus, lineWidth: 1.5)
+            }
+        }
+    }
+}
+
+@MainActor
+private struct MacCollectionFilterStrings {
+    let filters: String
+    let filtersCountFormat: String
+    let filtersActiveAccessibilityFormat: String
+
+    private static var cache: [String: MacCollectionFilterStrings] = [:]
+
+    static func forLocale(_ locale: Locale) -> MacCollectionFilterStrings {
+        let key = locale.identifier
+        if let cached = cache[key] { return cached }
+        if cache.count >= 8 { cache.removeAll(keepingCapacity: true) }
+        let built = MacCollectionFilterStrings(
+            filters: AppearancePreferences.localized("Filtros", locale: locale),
+            filtersCountFormat: AppearancePreferences.localized("Filtros (%lld)", locale: locale),
+            filtersActiveAccessibilityFormat: AppearancePreferences.localized("Filtros y orden, %lld activos", locale: locale)
+        )
+        cache[key] = built
+        return built
     }
 }
 
@@ -840,6 +891,25 @@ enum MacPlaylistCache {
     private static var coversSongRevision: UInt64 = 0
     private static var coversByPlaylist: [String: (raw: String, covers: [String])] = [:]
 
+    static func cachedEntryCount(for playlist: PlaylistRecord) -> Int? {
+        guard let cached = entriesByPlaylist[playlist.id], cached.raw == playlist.entries else {
+            return nil
+        }
+        return cached.ids.count
+    }
+
+    static func cachedMosaicCovers(
+        for playlist: PlaylistRecord,
+        songRevision: UInt64
+    ) -> [String]? {
+        guard coversSongRevision == songRevision,
+              let cached = coversByPlaylist[playlist.id],
+              cached.raw == playlist.entries else {
+            return nil
+        }
+        return cached.covers
+    }
+
     static func entryIds(for playlist: PlaylistRecord) -> [String] {
         if let cached = entriesByPlaylist[playlist.id], cached.raw == playlist.entries {
             return cached.ids
@@ -883,5 +953,147 @@ enum MacPlaylistCache {
         entriesByPlaylist.removeAll()
         coversByPlaylist.removeAll()
         coversSongRevision = 0
+    }
+}
+
+/// Defers `Menu` content construction until the menu opens so collection headers never
+/// allocate `[Track]` arrays across hundreds or thousands of rows during every view redraw.
+struct MacOnDemandMenu<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
+/// Bounded main-actor cache for `OpenfyColors.resolvedFavoritesTintedDark()` so `MainWindow` and
+/// `FavoritesPage` share the exact same `OpenfyColors` reference (`===`) from the first frame.
+@MainActor
+enum FavoritesThemeColors {
+    private struct Key: Hashable {
+        let style: ThemeStyle
+        let seed: String
+    }
+
+    private static var cache: [Key: OpenfyColors] = [:]
+
+    static func resolve(from colors: OpenfyColors) -> OpenfyColors {
+        guard colors.isDark else { return colors }
+        let key = Key(style: colors.style, seed: colors.seed)
+        if let cached = cache[key] { return cached }
+        if cache.count >= 16 { cache.removeAll(keepingCapacity: true) }
+        let resolved = colors.resolvedFavoritesTintedDark()
+        cache[key] = resolved
+        return resolved
+    }
+
+    static func reset() {
+        cache.removeAll()
+    }
+}
+
+/// Single-entry main-actor cache for Favorites total duration so reopening `FavoritesPage`
+/// reuses the computed sum instead of summing thousands of `SongRecord` durations in frame 0.
+@MainActor
+enum FavoritesDurationCache {
+    private struct Key: Equatable {
+        let count: Int
+        let songRevision: UInt64
+        let firstId: String?
+        let lastId: String?
+        let firstDuration: Int64?
+    }
+
+    private static var cachedKey: Key?
+    private static var cachedSeconds: Double = 0
+
+    static func totalSeconds(for favorites: [SongRecord], songRevision: UInt64) -> Double {
+        let key = Key(
+            count: favorites.count,
+            songRevision: songRevision,
+            firstId: favorites.first?.id,
+            lastId: favorites.last?.id,
+            firstDuration: favorites.first?.duration
+        )
+        if cachedKey == key {
+            return cachedSeconds
+        }
+        var total: Double = 0
+        for song in favorites {
+            total += Double(max(0, song.duration)) / 1000.0
+        }
+        cachedKey = key
+        cachedSeconds = total
+        return total
+    }
+
+    static func reset() {
+        cachedKey = nil
+        cachedSeconds = 0
+    }
+}
+
+/// Single-entry cache for `RecapRepository.annual` shared across `Sidebar`, `HomePage`, and `MostPlayedPage`
+/// so opening Most Played or Home reuses the already computed annual summary without a duplicate SQLite read.
+@MainActor
+enum MacRecapCache {
+    private struct Key: Equatable {
+        let listeningRevision: Int
+        let songRevision: UInt64
+        let day: String
+    }
+
+    private static weak var cachedLibrary: LibraryRepository?
+    private static var cachedKey: Key?
+    private static var cachedValue: RecapAnnual?
+
+    static func cachedAnnual(for library: LibraryRepository, now: Date = Date()) -> RecapAnnual? {
+        let key = Key(
+            listeningRevision: library.listeningRevision,
+            songRevision: library.songRevision,
+            day: ListeningClock.dayString(for: now)
+        )
+        return cachedLibrary === library && cachedKey == key ? cachedValue : nil
+    }
+
+    static func annual(library: LibraryRepository, now: Date = Date()) async throws -> RecapAnnual {
+        let key = Key(
+            listeningRevision: library.listeningRevision,
+            songRevision: library.songRevision,
+            day: ListeningClock.dayString(for: now)
+        )
+        if cachedLibrary === library, cachedKey == key, let cachedValue {
+            return cachedValue
+        }
+        let result = try await RecapRepository.annual(library: library, now: now)
+        cachedLibrary = library
+        cachedKey = key
+        cachedValue = result
+        return result
+    }
+
+    static func reset() {
+        cachedKey = nil
+        cachedValue = nil
+    }
+}
+
+/// Advances a page's mount stage one step per frame so heavy subtrees (header, filters, table, native menus)
+/// never land in the same frame while keeping the view mounted across navigation stack pushes.
+private struct MacStagedMount: ViewModifier {
+    @Binding var stage: Int
+    let target: Int
+    let intervalMs: Int
+
+    func body(content: Content) -> some View {
+        content.task {
+            while stage < target {
+                do { try await Task.sleep(for: .milliseconds(intervalMs)) } catch { return }
+                stage += 1
+            }
+        }
+    }
+}
+
+extension View {
+    func macStagedMount(_ stage: Binding<Int>, upTo target: Int, intervalMs: Int = 16) -> some View {
+        modifier(MacStagedMount(stage: stage, target: target, intervalMs: intervalMs))
     }
 }

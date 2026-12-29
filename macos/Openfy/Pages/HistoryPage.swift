@@ -9,7 +9,6 @@ struct HistoryPage: View {
         let downloadRevision: UInt64
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
     }
 
     let navigation: MacNavigation
@@ -29,6 +28,7 @@ struct HistoryPage: View {
     @State private var tableSort = SongTableSort.original
     @State private var isFilterPopoverPresented = false
     @State private var hasLoaded = false
+    @State private var lastCompletedKey: ReloadKey?
     @State private var errorMessage: String?
 
     private var isNarrow: Bool {
@@ -39,14 +39,14 @@ struct HistoryPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return ReloadKey(
             revision: library.listeningRevision,
             songRevision: library.songRevision,
             downloadRevision: library.downloadRevision,
             filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
+            tableSort: tableSort
         )
     }
 
@@ -122,9 +122,9 @@ struct HistoryPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .remembersFilters($filterState, stats: $filterStats, key: "history")
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadHistory()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadHistory(for: request)
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
@@ -159,7 +159,8 @@ struct HistoryPage: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func reloadHistory() async {
+    private func reloadHistory(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
         let database = library.database
         let downloads = library.downloads
         let currentFilter = filterState
@@ -204,6 +205,7 @@ struct HistoryPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastCompletedKey = request
         filterStats = stats
         rawSongs = result.0
         rows = result.1

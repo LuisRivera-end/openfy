@@ -22,7 +22,7 @@ struct OpenfyMacApp: App {
                 MainWindowRoot(coordinator: coordinator, themeStore: services.themeStore)
             }
             .defaultAppStorage(services.preferencesDefaults)
-            .windowPhase()
+            .scopedWindowPhase()
         }
         .defaultSize(width: 1180, height: 760)
         .commands { MacCommands(coordinator: coordinator) }

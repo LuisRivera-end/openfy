@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,18 +23,88 @@ struct FillingLayout: Layout {
     }
 }
 
+/// Same non-measuring fill behavior as `FillingLayout` with an explicit fallback size for hosts
+/// such as `ExpandedPlayerOverlay` and `SettingsWindow`.
+struct SizedFillingLayout: Layout {
+    let fallback: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: fallback)
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
+/// Holds reported tinted detail surfaces so only chrome slots (sidebar, toolbar, background,
+/// floating capsule, side panel) subscribe to surface changes without mutating `openfyColors`
+/// at `MainWindow` root or invalidating `PageContent`.
+@MainActor
+@Observable
+final class ShellDetailSurfaceStore {
+    private(set) var reported: [SidebarItem: MacDetailSurface] = [:]
+
+    func report(id: UUID, surface: MacDetailSurface?, section: SidebarItem) {
+        if let surface {
+            if reported[section] != surface {
+                reported[section] = surface
+            }
+        } else if reported.contains(where: { $0.value.id == id }) {
+            // The section may already have changed when the page goes away.
+            reported = reported.filter { $0.value.id != id }
+        }
+    }
+
+    func activeSurface(navigation: MacNavigation, baseColors: OpenfyColors) -> MacDetailSurface? {
+        if let surface = reported[navigation.section] {
+            return surface
+        }
+        if navigation.section == .favorites, navigation.path.isEmpty {
+            let active = FavoritesThemeColors.resolve(from: baseColors)
+            return MacDetailSurface(
+                id: ShellActions.favoritesSurfaceId,
+                kind: .favorites,
+                colors: active,
+                sidebarBleedColor: active.isDark ? active.raised : nil
+            )
+        }
+        return nil
+    }
+
+    func isToolbarOverlay(navigation: MacNavigation) -> Bool {
+        guard !reported.isEmpty else { return false }
+        return reported[navigation.section]?.toolbarOverlay == true
+    }
+}
+
 /// The actions the window puts in the environment, created once. A closure written in `body` is a new value on every
 /// update, and a changed environment makes every view of the window check what it read from it.
 @MainActor
 final class ShellActions {
+    static let favoritesSurfaceId = UUID()
     private var navigation: MacNavigation?
     private var importer: Binding<Bool>?
-    private var surfaces: Binding<[SidebarItem: MacDetailSurface]>?
+    private var surfaceStore: ShellDetailSurfaceStore?
+    private var dropdown: ShellSearchDropdownState?
 
-    func connect(navigation: MacNavigation, importer: Binding<Bool>, surfaces: Binding<[SidebarItem: MacDetailSurface]>) {
+    /// Takes the objects and not a closure of the window: the window holds these actions, and they would hold it back.
+    func connect(
+        navigation: MacNavigation,
+        importer: Binding<Bool>,
+        surfaceStore: ShellDetailSurfaceStore,
+        dropdown: ShellSearchDropdownState
+    ) {
         self.navigation = navigation
         self.importer = importer
-        self.surfaces = surfaces
+        self.surfaceStore = surfaceStore
+        self.dropdown = dropdown
     }
 
     private(set) lazy var openImporter: () -> Void = { [weak self] in
@@ -44,14 +115,35 @@ final class ShellActions {
         MainActor.assumeIsolated { self?.report(id, surface) }
     }
 
-    private func report(_ id: UUID, _ surface: MacDetailSurface?) {
-        guard let navigation, let surfaces else { return }
-        if let surface {
-            surfaces.wrappedValue[navigation.section] = surface
-        } else if surfaces.wrappedValue.contains(where: { $0.value.id == id }) {
-            // The section may already have changed when the page goes away.
-            surfaces.wrappedValue = surfaces.wrappedValue.filter { $0.value.id != id }
+    private(set) lazy var goBack: () -> Bool = { [weak self] in
+        MainActor.assumeIsolated {
+            guard let navigation = self?.navigation, navigation.canGoBack else { return false }
+            navigation.back()
+            return true
         }
+    }
+
+    private(set) lazy var goForward: () -> Bool = { [weak self] in
+        MainActor.assumeIsolated {
+            guard let navigation = self?.navigation, navigation.canGoForward else { return false }
+            navigation.forward()
+            return true
+        }
+    }
+
+    private(set) lazy var handleEscape: () -> Bool = { [weak self] in
+        MainActor.assumeIsolated {
+            if let dropdown = self?.dropdown, dropdown.isOpen {
+                dropdown.close()
+                return true
+            }
+            return self?.navigation?.handleEscape() ?? false
+        }
+    }
+
+    private func report(_ id: UUID, _ surface: MacDetailSurface?) {
+        guard let navigation else { return }
+        surfaceStore?.report(id: id, surface: surface, section: navigation.section)
     }
 }
 
@@ -60,7 +152,7 @@ final class ShellActions {
 /// `ContinueBanner` + `FloatingPlayer` capsule, `NoticeCenter` overlays, audio file drop import,
 /// mouse side-button and two-finger swipe navigation, and frame-wide Album/Artist tinting.
 ///
-/// The root scene (`OpenfyMacApp`) already applies `.windowPhase()`, so visibility is read via `scenePhase`.
+/// The root scene (`OpenfyMacApp`) applies `.scopedWindowPhase()`, so animated subtrees opt in via `.windowScenePhase()`.
 struct MainWindow<SideContent: View>: View {
     private let macOverride: MacServices?
     @ViewBuilder private let sidePanelContent: (PlayerPanel) -> SideContent
@@ -72,7 +164,7 @@ struct MainWindow<SideContent: View>: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isNarrow = false
     @State private var searchDropdown = ShellSearchDropdownState()
-    @State private var detailSurfaces: [SidebarItem: MacDetailSurface] = [:]
+    @State private var surfaceStore = ShellDetailSurfaceStore()
     @State private var actions = ShellActions()
     @State private var isImporterPresented = false
     @State private var isImporting = false
@@ -96,14 +188,6 @@ struct MainWindow<SideContent: View>: View {
         macOverride ?? MacServices.shared
     }
 
-    private var activeDetailSurface: MacDetailSurface? {
-        detailSurfaces[mac.navigation.section]
-    }
-
-    private var activeColors: OpenfyColors {
-        activeDetailSurface?.colors ?? baseColors
-    }
-
     private var hasContinueBanner: Bool {
         mac.link.target == nil && mac.link.suggestion != nil
     }
@@ -122,9 +206,13 @@ struct MainWindow<SideContent: View>: View {
 
     var body: some View {
         let services = mac.services
-        let _ = actions.connect(navigation: mac.navigation, importer: $isImporterPresented, surfaces: $detailSurfaces)
+        let _ = actions.connect(
+            navigation: mac.navigation,
+            importer: $isImporterPresented,
+            surfaceStore: surfaceStore,
+            dropdown: searchDropdown
+        )
         shellRoot
-            .environment(\.openfyColors, activeColors)
             .environment(\.openfyWindowWidth, isNarrow ? ShellMetrics.windowMinWidth : ShellMetrics.windowDefaultWidth)
             .environment(\.openfyShellBottomInset, bottomClearance)
             .environment(\.macOpenImportFiles, actions.openImporter)
@@ -151,19 +239,9 @@ struct MainWindow<SideContent: View>: View {
             }
             .background {
                 ShellInputMonitor(
-                    onBack: {
-                        guard mac.navigation.canGoBack else { return false }
-                        mac.navigation.back()
-                        return true
-                    },
-                    onForward: {
-                        guard mac.navigation.canGoForward else { return false }
-                        mac.navigation.forward()
-                        return true
-                    },
-                    onEscape: {
-                        handleEscape()
-                    }
+                    onBack: actions.goBack,
+                    onForward: actions.goForward,
+                    onEscape: actions.handleEscape
                 )
             }
             .background { PlaybackFailureAnnouncer() }
@@ -212,11 +290,12 @@ struct MainWindow<SideContent: View>: View {
 
     private var shellRoot: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            Sidebar(
+            MainWindowSidebarSlot(
                 navigation: mac.navigation,
                 link: mac.link,
                 windows: mac.windows,
-                detailSurface: activeDetailSurface,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors,
                 isNarrow: isNarrow
             )
             .navigationSplitViewColumnWidth(
@@ -230,210 +309,106 @@ struct MainWindow<SideContent: View>: View {
         }
         .navigationSplitViewStyle(.balanced)
         .navigationTitle("")
-        .background(windowBackground)
-        .accessibilityHidden(mac.navigation.expanded)
-        .overlay {
-            if mac.navigation.expanded {
-                ExpandedPlayer()
-                    .environment(\.openfyColors, baseColors)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(reduceMotion ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
-                       : .easeOut(duration: ShellMetrics.sidePanelDuration), value: mac.navigation.expanded)
-    }
-
-    @ViewBuilder
-    private var windowBackground: some View {
-        if let surface = activeDetailSurface {
-            LinearGradient(
-                colors: [surface.colors.bg, surface.bottomColor],
-                startPoint: .top,
-                endPoint: .bottom
+        .background {
+            MainWindowBackgroundSlot(
+                navigation: mac.navigation,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors
             )
-            .ignoresSafeArea()
-        } else {
-            OpenfyScreenBackground()
+        }
+        .modifier(ExpandedBackgroundAccessibility(navigation: mac.navigation))
+        .overlay {
+            ExpandedPlayerOverlay(
+                navigation: mac.navigation,
+                reduceMotion: reduceMotion
+            )
         }
     }
 
     // MARK: - Main Detail Pane (Toolbar + Content + Side Panel + Floating Player + Notices)
 
     private var detailPane: some View {
-        let isToolbarOverlay = activeDetailSurface?.toolbarOverlay == true
+        ZStack(alignment: .topLeading) {
+            MainWindowBackgroundSlot(
+                navigation: mac.navigation,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors
+            )
 
-        return ZStack(alignment: .topLeading) {
-            windowBackground
-
-            if isToolbarOverlay {
-                ZStack(alignment: .top) {
-                    contentAndSidePanelArea
-                    toolbarView
-                }
-            } else {
-                VStack(spacing: 0) {
-                    toolbarView
-                    contentAndSidePanelArea
-                }
-            }
-
-            if searchDropdown.isOpen {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        searchDropdown.close()
-                    }
-                    .zIndex(39)
-
-                SearchSuggestionsDropdown(
+            ZStack(alignment: .top) {
+                MainWindowToolbarSlot(
+                    navigation: mac.navigation,
                     search: mac.services.search,
                     dropdown: searchDropdown,
-                    navigation: mac.navigation,
-                    isNarrow: isNarrow
+                    windows: mac.windows,
+                    surfaceStore: surfaceStore,
+                    baseColors: baseColors,
+                    isNarrow: isNarrow,
+                    isImporting: isImporting,
+                    onImportFiles: actions.openImporter
                 )
-                .padding(.top, ShellMetrics.toolbarHeight - 4 + ShellMetrics.searchDropdownTopOffset)
-                .padding(.leading, searchDropdownLeadingOffset)
-                .zIndex(42)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity))
+                .zIndex(12)
+
+                contentAndSidePanelArea
+                    .modifier(MainWindowContentTopInset(
+                        navigation: mac.navigation,
+                        surfaceStore: surfaceStore
+                    ))
             }
+
+            MainWindowSearchDropdownOverlay(
+                search: mac.services.search,
+                dropdown: searchDropdown,
+                navigation: mac.navigation,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors,
+                isNarrow: isNarrow,
+                reduceMotion: reduceMotion
+            )
         }
         .overlay(alignment: .bottom) {
-            // Behind the expanded player it would keep redrawing the clock for nobody.
-            if !mac.navigation.expanded { floatingBottomStack }
+            MainWindowFloatingOverlay(
+                intent: mac.intent,
+                link: mac.link,
+                navigation: mac.navigation,
+                windows: mac.windows,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors,
+                isNarrow: isNarrow
+            )
         }
-        .noticeOverlay(
-            edge: .bottom,
-            inset: bottomClearance + Theme.Spacing.xs,
-            failures: !mac.navigation.expanded
-        )
-        .animation(reduceMotion ? nil : .easeOut(duration: ShellMetrics.popoverDuration), value: searchDropdown.isOpen)
-    }
-
-    private var searchDropdownLeadingOffset: CGFloat {
-        let toolbarPad = isNarrow ? ShellMetrics.toolbarPaddingCompact : ShellMetrics.toolbarPaddingWide
-        // Back (30) + gap (4) + Forward (30) + toolbar spacing (12 or 8)
-        let arrowsWidth = ShellMetrics.toolbarIconSize * 2 + 4 + (isNarrow ? 8 : 12)
-        return toolbarPad + arrowsWidth
-    }
-
-    private var toolbarView: some View {
-        Toolbar(
-            navigation: mac.navigation,
-            search: mac.services.search,
-            dropdown: searchDropdown,
-            windows: mac.windows,
-            detailSurface: activeDetailSurface,
-            isNarrow: isNarrow,
-            isImporting: isImporting,
-            onImportFiles: { isImporterPresented = true }
-        )
-        .zIndex(12)
+        .overlay {
+            MainWindowNoticeOverlay(
+                navigation: mac.navigation,
+                surfaceStore: surfaceStore,
+                baseColors: baseColors,
+                inset: bottomClearance + Theme.Spacing.xs
+            )
+        }
     }
 
     // MARK: - Content Area + Row 15 Side Panel
 
     private var contentAndSidePanelArea: some View {
-        FillingLayout { contentAndSidePanel }
-    }
-
-    private var contentAndSidePanel: some View {
-        let panelInset = ShellMetrics.sidePanelInset(isNarrow: isNarrow)
-        let panelBottom = ShellMetrics.sidePanelBottomClearance(isNarrow: isNarrow)
-        let panelTransition: AnyTransition = reduceMotion
-            ? .opacity
-            : .move(edge: .trailing).combined(with: .opacity)
-
-        return ZStack(alignment: .trailing) {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    topBanners
-                    PageContent(navigation: mac.navigation)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                // Row 15: When wide enough (>= 1000 pt), content narrows to accommodate the side panel.
-                if !isNarrow, let activePanel = mac.navigation.panel {
-                    SidePanel(
-                        panel: activePanel,
-                        isOverlay: false,
-                        onClose: { mac.navigation.closePanel() }
-                    ) {
-                        sidePanelContent(activePanel)
-                    }
-                    .padding(.top, activeColors.style == .minimal ? 0 : panelInset)
-                    .padding(.trailing, activeColors.style == .minimal ? 0 : panelInset)
-                    .padding(.bottom, activeColors.style == .minimal ? 0 : panelBottom)
-                    .transition(panelTransition)
-                }
-            }
-
-            // Row 15: Only at narrow widths (< 1000 pt, e.g. 860 pt) does the side panel overlay content.
-            if isNarrow, let activePanel = mac.navigation.panel {
-                SidePanel(
-                    panel: activePanel,
-                    isOverlay: true,
-                    onClose: { mac.navigation.closePanel() }
-                ) {
-                    sidePanelContent(activePanel)
-                }
-                .padding(.top, activeColors.style == .minimal ? 0 : panelInset)
-                .padding(.trailing, activeColors.style == .minimal ? 0 : panelInset)
-                .padding(.bottom, activeColors.style == .minimal ? 0 : panelBottom)
-                .zIndex(26)
-                .transition(panelTransition)
-            }
-        }
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
-                : .easeOut(duration: ShellMetrics.sidePanelDuration),
-            value: mac.navigation.panel
-        )
-    }
-
-    @ViewBuilder
-    private var topBanners: some View {
-        VStack(spacing: Theme.Spacing.xs) {
-            if let warning = mac.services.libraryWarning, !isLibraryWarningBannerDismissed {
-                ShellWarningBanner(
-                    title: AppearancePreferences.localized("Biblioteca temporal", locale: locale),
-                    message: warning,
-                    onDismiss: { isLibraryWarningBannerDismissed = true }
-                )
-            }
-
-            if let failure = NoticeCenter.shared.failure {
-                ShellFailureBanner(
-                    failure: failure,
-                    onDismiss: { NoticeCenter.shared.dismissFailure() }
-                )
-            }
-        }
-        .padding(.horizontal, isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide)
-        .padding(.top, (mac.services.libraryWarning != nil && !isLibraryWarningBannerDismissed) || NoticeCenter.shared.failure != nil ? Theme.Spacing.sm : 0)
-    }
-
-    // MARK: - Bottom Floating Stack (ContinueBanner + FloatingPlayer)
-
-    private var floatingBottomStack: some View {
-        VStack(spacing: ShellMetrics.continueBannerGap) {
-            ContinueBanner(link: mac.link)
-            FloatingPlayer(
-                intent: mac.intent,
-                link: mac.link,
+        FillingLayout {
+            MainWindowContentArea(
                 navigation: mac.navigation,
-                windows: mac.windows,
-                isNarrow: isNarrow
+                surfaceStore: surfaceStore,
+                baseColors: baseColors,
+                isNarrow: isNarrow,
+                reduceMotion: reduceMotion,
+                libraryWarning: isLibraryWarningBannerDismissed ? nil : mac.services.libraryWarning,
+                locale: locale,
+                onDismissLibraryWarning: { isLibraryWarningBannerDismissed = true },
+                sidePanelContent: sidePanelContent
             )
         }
-        .padding(.horizontal, ShellMetrics.floatingHorizontalMargin)
-        .padding(.bottom, ShellMetrics.floatingBottomGap(isNarrow: isNarrow))
-        .zIndex(30)
     }
 
     // MARK: - Audio Drop Overlay & Import Handling
 
     private var audioDropOverlay: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: mac.navigation, baseColors: baseColors)?.colors ?? baseColors
         let shape = RoundedRectangle(cornerRadius: activeColors.radii.shell, style: .continuous)
         return ZStack {
             activeColors.scrim.opacity(0.32)
@@ -455,6 +430,7 @@ struct MainWindow<SideContent: View>: View {
                 shape.strokeBorder(activeColors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             }
         }
+        .environment(\.openfyColors, activeColors)
         .allowsHitTesting(false)
         .ignoresSafeArea()
     }
@@ -487,14 +463,6 @@ struct MainWindow<SideContent: View>: View {
 
     // MARK: - Escape & Startup Notices
 
-    private func handleEscape() -> Bool {
-        if searchDropdown.isOpen {
-            searchDropdown.close()
-            return true
-        }
-        return mac.navigation.handleEscape()
-    }
-
     private func checkStartupNoticesIfNeeded() {
         guard !hasCheckedStartupNotices else { return }
         hasCheckedStartupNotices = true
@@ -514,6 +482,372 @@ struct MainWindow<SideContent: View>: View {
 extension MainWindow where SideContent == EmptyView {
     init(mac: MacServices? = nil) {
         self.init(mac: mac) { _ in EmptyView() }
+    }
+}
+
+// MARK: - Isolated Chrome, Surface, Expanded Player, Floating Capsule & Notice Slots
+
+private struct MainWindowBackgroundSlot: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+
+    var body: some View {
+        if let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors) {
+            LinearGradient(
+                colors: [surface.colors.bg, surface.bottomColor],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        } else {
+            OpenfyScreenBackground()
+        }
+    }
+}
+
+private struct MainWindowSidebarSlot: View {
+    let navigation: MacNavigation
+    let link: LinkModel
+    let windows: (any MacWindows)?
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+
+    var body: some View {
+        let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
+        Sidebar(
+            navigation: navigation,
+            link: link,
+            windows: windows,
+            detailSurface: surface,
+            isNarrow: isNarrow
+        )
+        .environment(\.openfyColors, surface?.colors ?? baseColors)
+    }
+}
+
+private struct MainWindowToolbarSlot: View {
+    let navigation: MacNavigation
+    let search: SearchModel
+    let dropdown: ShellSearchDropdownState
+    let windows: (any MacWindows)?
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+    let isImporting: Bool
+    let onImportFiles: () -> Void
+
+    var body: some View {
+        let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
+        Toolbar(
+            navigation: navigation,
+            search: search,
+            dropdown: dropdown,
+            windows: windows,
+            detailSurface: surface,
+            isNarrow: isNarrow,
+            isImporting: isImporting,
+            onImportFiles: onImportFiles
+        )
+        .environment(\.openfyColors, surface?.colors ?? baseColors)
+    }
+}
+
+private struct MainWindowContentTopInset: ViewModifier {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+
+    func body(content: Content) -> some View {
+        content.padding(.top, surfaceStore.isToolbarOverlay(navigation: navigation) ? 0 : ShellMetrics.toolbarHeight)
+    }
+}
+
+private struct MainWindowSearchDropdownOverlay: View {
+    let search: SearchModel
+    let dropdown: ShellSearchDropdownState
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+    let reduceMotion: Bool
+
+    private var leadingOffset: CGFloat {
+        let toolbarPad = isNarrow ? ShellMetrics.toolbarPaddingCompact : ShellMetrics.toolbarPaddingWide
+        // Back (30) + gap (4) + Forward (30) + toolbar spacing (12 or 8)
+        let arrowsWidth = ShellMetrics.toolbarIconSize * 2 + 4 + (isNarrow ? 8 : 12)
+        return toolbarPad + arrowsWidth
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if dropdown.isOpen {
+                let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        dropdown.close()
+                    }
+                    .zIndex(39)
+
+                SearchSuggestionsDropdown(
+                    search: search,
+                    dropdown: dropdown,
+                    navigation: navigation,
+                    isNarrow: isNarrow
+                )
+                .environment(\.openfyColors, activeColors)
+                .padding(.top, ShellMetrics.toolbarHeight - 4 + ShellMetrics.searchDropdownTopOffset)
+                .padding(.leading, leadingOffset)
+                .zIndex(42)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(dropdown.isOpen)
+        .animation(reduceMotion ? nil : .easeOut(duration: ShellMetrics.popoverDuration), value: dropdown.isOpen)
+    }
+}
+
+private struct MainWindowContentArea<SideContent: View>: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+    let reduceMotion: Bool
+    let libraryWarning: String?
+    let locale: Locale
+    let onDismissLibraryWarning: () -> Void
+    @ViewBuilder let sidePanelContent: (PlayerPanel) -> SideContent
+
+    var body: some View {
+        let panelInset = ShellMetrics.sidePanelInset(isNarrow: isNarrow)
+        let panelBottom = ShellMetrics.sidePanelBottomClearance(isNarrow: isNarrow)
+        let panelTransition: AnyTransition = reduceMotion
+            ? .opacity
+            : .move(edge: .trailing).combined(with: .opacity)
+
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    MainWindowTopBanners(
+                        navigation: navigation,
+                        surfaceStore: surfaceStore,
+                        baseColors: baseColors,
+                        isNarrow: isNarrow,
+                        libraryWarning: libraryWarning,
+                        locale: locale,
+                        onDismissLibraryWarning: onDismissLibraryWarning
+                    )
+                    PageContent(navigation: navigation)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                // Row 15: When wide enough (>= 1000 pt), content narrows to accommodate the side panel.
+                if !isNarrow, let activePanel = navigation.panel {
+                    MainWindowSidePanelSlot(
+                        panel: activePanel,
+                        isOverlay: false,
+                        panelInset: panelInset,
+                        panelBottom: panelBottom,
+                        navigation: navigation,
+                        surfaceStore: surfaceStore,
+                        baseColors: baseColors,
+                        sidePanelContent: sidePanelContent
+                    )
+                    .transition(panelTransition)
+                }
+            }
+
+            // Row 15: Only at narrow widths (< 1000 pt, e.g. 860 pt) does the side panel overlay content.
+            if isNarrow, let activePanel = navigation.panel {
+                MainWindowSidePanelSlot(
+                    panel: activePanel,
+                    isOverlay: true,
+                    panelInset: panelInset,
+                    panelBottom: panelBottom,
+                    navigation: navigation,
+                    surfaceStore: surfaceStore,
+                    baseColors: baseColors,
+                    sidePanelContent: sidePanelContent
+                )
+                .zIndex(26)
+                .transition(panelTransition)
+            }
+        }
+        .animation(
+            reduceMotion
+                ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
+                : .easeOut(duration: ShellMetrics.sidePanelDuration),
+            value: navigation.panel
+        )
+    }
+}
+
+private struct MainWindowSidePanelSlot<SideContent: View>: View {
+    let panel: PlayerPanel
+    let isOverlay: Bool
+    let panelInset: CGFloat
+    let panelBottom: CGFloat
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    @ViewBuilder let sidePanelContent: (PlayerPanel) -> SideContent
+
+    var body: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        SidePanel(
+            panel: panel,
+            isOverlay: isOverlay,
+            onClose: { navigation.closePanel() }
+        ) {
+            sidePanelContent(panel)
+        }
+        .environment(\.openfyColors, activeColors)
+        .windowScenePhase()
+        .padding(.top, activeColors.style == .minimal ? 0 : panelInset)
+        .padding(.trailing, activeColors.style == .minimal ? 0 : panelInset)
+        .padding(.bottom, activeColors.style == .minimal ? 0 : panelBottom)
+    }
+}
+
+private struct MainWindowTopBanners: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+    let libraryWarning: String?
+    let locale: Locale
+    let onDismissLibraryWarning: () -> Void
+
+    var body: some View {
+        let failure = NoticeCenter.shared.failure
+        if libraryWarning != nil || failure != nil {
+            let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+            VStack(spacing: Theme.Spacing.xs) {
+                if let warning = libraryWarning {
+                    ShellWarningBanner(
+                        title: AppearancePreferences.localized("Biblioteca temporal", locale: locale),
+                        message: warning,
+                        onDismiss: onDismissLibraryWarning
+                    )
+                }
+
+                if let failure {
+                    ShellFailureBanner(
+                        failure: failure,
+                        onDismiss: { NoticeCenter.shared.dismissFailure() }
+                    )
+                }
+            }
+            .environment(\.openfyColors, activeColors)
+            .padding(.horizontal, isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide)
+            .padding(.top, Theme.Spacing.sm)
+        }
+    }
+}
+
+/// Keeps `NavigationSplitView` accessibility hidden while `ExpandedPlayer` covers it without
+/// subscribing `MainWindow.body` to `navigation.expanded`.
+private struct ExpandedBackgroundAccessibility: ViewModifier {
+    let navigation: MacNavigation
+
+    func body(content: Content) -> some View {
+        content.accessibilityHidden(navigation.expanded)
+    }
+}
+
+/// Hosts `ExpandedPlayer` and its open/close animation independently so toggling `expanded`
+/// never animates or re-evaluates `NavigationSplitView`. `SizedFillingLayout` keeps track and
+/// lyrics changes inside `ExpandedPlayer` from asking `MainWindow` to re-measure its minimum size.
+private struct ExpandedPlayerOverlay: View {
+    let navigation: MacNavigation
+    let reduceMotion: Bool
+
+    var body: some View {
+        ZStack {
+            if navigation.expanded {
+                SizedFillingLayout(fallback: CGSize(
+                    width: ShellMetrics.windowMinWidth,
+                    height: ShellMetrics.windowMinHeight
+                )) {
+                    ExpandedPlayer()
+                        .windowScenePhase()
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(navigation.expanded)
+        .animation(
+            reduceMotion
+                ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
+                : .easeOut(duration: ShellMetrics.sidePanelDuration),
+            value: navigation.expanded
+        )
+    }
+}
+
+/// Keeps `FloatingPlayer` and its glass chrome mounted while covered by `ExpandedPlayer`,
+/// silencing live state/position observation until visible again. Window occlusion is observed
+/// inside `FloatingPlayerProgressBar` only during remote playback so showing or hiding the
+/// window never invalidates `.openfyShellChrome` Liquid Glass.
+private struct MainWindowFloatingOverlay: View {
+    let intent: PlaybackIntent
+    let link: LinkModel
+    let navigation: MacNavigation
+    let windows: (any MacWindows)?
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let isNarrow: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let covered = navigation.expanded
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        VStack(spacing: ShellMetrics.continueBannerGap) {
+            ContinueBanner(link: link)
+            FloatingPlayer(
+                intent: intent,
+                link: link,
+                navigation: navigation,
+                windows: windows,
+                isNarrow: isNarrow,
+                isCovered: covered
+            )
+        }
+        .environment(\.openfyColors, activeColors)
+        .padding(.horizontal, ShellMetrics.floatingHorizontalMargin)
+        .padding(.bottom, ShellMetrics.floatingBottomGap(isNarrow: isNarrow))
+        .zIndex(30)
+        .opacity(covered ? 0 : 1)
+        .animation(.easeOut(duration: reduceMotion ? ShellMetrics.reducedFadeDuration : ShellMetrics.sidePanelDuration),
+                   value: covered)
+        .allowsHitTesting(!covered)
+        .accessibilityHidden(covered)
+    }
+}
+
+/// Isolates `.noticeOverlay`'s `failures` flag from `MainWindow.body`.
+private struct MainWindowNoticeOverlay: View {
+    let navigation: MacNavigation
+    let surfaceStore: ShellDetailSurfaceStore
+    let baseColors: OpenfyColors
+    let inset: CGFloat
+
+    var body: some View {
+        let activeColors = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)?.colors ?? baseColors
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .noticeOverlay(
+                edge: .bottom,
+                inset: inset,
+                failures: !navigation.expanded
+            )
+            .environment(\.openfyColors, activeColors)
     }
 }
 

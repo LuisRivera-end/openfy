@@ -168,6 +168,7 @@ struct HomePage: View {
     @AppStorage(RecapSeenStore.storageKey) private var seenRecapPeriods = ""
 
     @State private var annualRecap: RecapAnnual?
+    @State private var lastAnnualRevision: Int?
     @State private var eligibleHomeRecap: RecapSummary?
     @State private var derivedCache = DerivedCache()
     @State private var playlistTarget: SongActionTarget?
@@ -294,13 +295,16 @@ struct HomePage: View {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
         }
-        .task(id: isPageVisible ? library.listeningRevision : -1) {
-            guard isPageVisible else { return }
+        .task(id: (isPageVisible && !navigation.expanded) ? library.listeningRevision : -1) {
+            guard isPageVisible, !navigation.expanded else { return }
+            let revision = library.listeningRevision
+            guard lastAnnualRevision != revision || annualRecap == nil else { return }
             do {
                 if annualRecap != nil { try await Task.sleep(for: .milliseconds(450)) }
-                let result = try await RecapRepository.annual(library: library)
+                let result = try await MacRecapCache.annual(library: library)
                 guard !Task.isCancelled else { return }
                 annualRecap = result
+                lastAnnualRevision = revision
                 eligibleHomeRecap = result.summary.flatMap { Recap.isHomePeriodEligible($0.periodId) ? $0 : nil }
             } catch is CancellationError {
                 return

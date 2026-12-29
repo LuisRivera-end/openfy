@@ -221,6 +221,7 @@ struct Toolbar: View {
 
             TextField("", text: $search.query, prompt: prompt)
             .textFieldStyle(.plain)
+            .autocorrectionDisabled(true)
             .appFont(Theme.Typography(size: isNarrow ? 12 : 12.5, relativeTo: .body))
             .foregroundStyle(colors.text)
             .focused($isSearchFocused)

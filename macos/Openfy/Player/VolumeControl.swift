@@ -60,7 +60,80 @@ enum VolumeControlLogic {
 /// Disappears automatically when the active target does not expose remote volume (such as iPhone).
 struct VolumeControl: View {
     private let intent: PlaybackIntent
+    private let link: LinkModel?
+    private let playback: PlaybackController?
     private let sliderWidth: CGFloat
+
+    init() {
+        let mac = MacServices.shared
+        self.intent = mac.intent
+        self.link = mac.link
+        self.playback = mac.services.playback
+        self.sliderWidth = 88
+    }
+
+    init(intent: PlaybackIntent, sliderWidth: CGFloat = 88) {
+        self.intent = intent
+        self.link = nil
+        self.playback = nil
+        self.sliderWidth = sliderWidth
+    }
+
+    init(intent: PlaybackIntent, link: LinkModel, playback: PlaybackController, sliderWidth: CGFloat = 88) {
+        self.intent = intent
+        self.link = link
+        self.playback = playback
+        self.sliderWidth = sliderWidth
+    }
+
+    var body: some View {
+        if let link, let playback, link.target == nil {
+            LocalVolumeControl(intent: intent, playback: playback, sliderWidth: sliderWidth)
+        } else {
+            RemoteVolumeControl(intent: intent, sliderWidth: sliderWidth)
+        }
+    }
+}
+
+/// Observes only `PlaybackController`'s `@Published` `volume` and `isMuted`, so local track switches
+/// and mixes never invalidate this control.
+private struct LocalVolumeControl: View {
+    let intent: PlaybackIntent
+    @ObservedObject var playback: PlaybackController
+    let sliderWidth: CGFloat
+
+    var body: some View {
+        VolumeControlBody(
+            rawVolume: playback.volume,
+            isTargetMuted: playback.isMuted,
+            sliderWidth: sliderWidth,
+            intent: intent
+        )
+    }
+}
+
+private struct RemoteVolumeControl: View {
+    let intent: PlaybackIntent
+    let sliderWidth: CGFloat
+
+    var body: some View {
+        let state = intent.state
+        if VolumeControlLogic.isAvailable(state: state), let rawVolume = state.volume {
+            VolumeControlBody(
+                rawVolume: rawVolume,
+                isTargetMuted: state.muted,
+                sliderWidth: sliderWidth,
+                intent: intent
+            )
+        }
+    }
+}
+
+private struct VolumeControlBody: View {
+    let rawVolume: Float
+    let isTargetMuted: Bool
+    let sliderWidth: CGFloat
+    let intent: PlaybackIntent
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,41 +145,29 @@ struct VolumeControl: View {
     @State private var isHovering = false
     @FocusState private var isSliderFocused: Bool
 
-    init() {
-        self.intent = MacServices.shared.intent
-        self.sliderWidth = 88
-    }
-
-    init(intent: PlaybackIntent, sliderWidth: CGFloat = 88) {
-        self.intent = intent
-        self.sliderWidth = sliderWidth
-    }
-
     var body: some View {
-        let state = intent.state
-        if VolumeControlLogic.isAvailable(state: state), let rawVolume = state.volume {
-            let clamped = VolumeControlLogic.normalized(rawVolume)
-            let shown = dragLevel ?? VolumeControlLogic.effectiveVolume(state: state)
-            let isMuted = state.muted || shown <= 0.001
+        let clamped = VolumeControlLogic.normalized(rawVolume)
+        let effective = isTargetMuted ? 0 : clamped
+        let shown = dragLevel ?? effective
+        let isMuted = isTargetMuted || shown <= 0.001
 
-            HStack(spacing: 6) {
-                muteButton(volume: clamped, isMuted: isMuted)
-                slider(shown: shown, isMuted: isMuted)
-            }
-            .onChange(of: rawVolume) { _, updated in
-                let clean = VolumeControlLogic.normalized(updated)
-                if clean > 0.001 {
-                    rememberedVolume = clean
-                }
-            }
-            .onAppear {
-                if clamped > 0.001 {
-                    rememberedVolume = clamped
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("openfy.player.volume")
+        HStack(spacing: 6) {
+            muteButton(volume: clamped, isMuted: isMuted)
+            slider(shown: shown, isMuted: isMuted)
         }
+        .onChange(of: rawVolume) { _, updated in
+            let clean = VolumeControlLogic.normalized(updated)
+            if clean > 0.001 {
+                rememberedVolume = clean
+            }
+        }
+        .onAppear {
+            if clamped > 0.001 {
+                rememberedVolume = clamped
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("openfy.player.volume")
     }
 
     private func muteButton(volume: Float, isMuted: Bool) -> some View {
@@ -230,7 +291,7 @@ struct VolumeControl: View {
             intent.perform(.mute(true))
         } else {
             rememberedVolume = clamped
-            if intent.state.muted {
+            if isTargetMuted {
                 intent.perform(.mute(false))
             }
             intent.perform(.volume(clamped))

@@ -35,7 +35,6 @@ struct ArtistAllSongsPage: View {
         let listeningRevision: Int
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
     }
 
     let artistId: String
@@ -57,6 +56,7 @@ struct ArtistAllSongsPage: View {
     @State private var tableSort = SongTableSort.original
     @State private var rows: [SongTableRowItem] = []
     @State private var rowsSource: [YouTubeSong]?
+    @State private var lastCompletedKey: ReloadKey?
     @State private var isFilterPopoverPresented = false
     @State private var errorMessage: String?
 
@@ -81,16 +81,16 @@ struct ArtistAllSongsPage: View {
         isNarrow ? ShellMetrics.pageHorizontalPaddingCompact : ShellMetrics.pageHorizontalPaddingWide
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !navigation.expanded else { return nil }
+        return ReloadKey(
             songs: model.songs,
             songRevision: library.songRevision,
             downloadRevision: library.downloadRevision,
             favoriteIds: library.favoriteIds,
             listeningRevision: library.listeningRevision,
             filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
+            tableSort: tableSort
         )
     }
 
@@ -199,9 +199,9 @@ struct ArtistAllSongsPage: View {
                 }
             }
         }
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadRows()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadRows(for: request)
         }
         .alert("No se pudo completar", isPresented: errorBinding) {
             Button("Aceptar", role: .cancel) {}
@@ -214,7 +214,8 @@ struct ArtistAllSongsPage: View {
         RecentContext(kind: .artist, id: artistId, title: model.title, subtitle: "Artista", artwork: model.artwork)
     }
 
-    private func reloadRows() async {
+    private func reloadRows(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
         let songs = model.songs
         let songsById = library.songsById
         let downloadsMap = library.downloads
@@ -249,6 +250,7 @@ struct ArtistAllSongsPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastCompletedKey = request
         filterStats = stats
         rows = built
         rowsSource = songs

@@ -26,17 +26,20 @@ struct ShortcutGuideEntry: Identifiable, Hashable, Sendable {
 /// macOS specification guide until block C3 expands `ShortcutRouter` and the contract, and accepts
 /// an explicit list parameter so callers or tests can pass a custom guide directly.
 struct ShortcutsPage: View {
-    private let entries: [ShortcutGuideEntry]
+    private static let resolvedDefaultSections: [(group: ShortcutGuideEntry.Group, items: [ShortcutGuideEntry])] =
+        group(loadContractGuide() ?? defaultMacGuide)
+
+    private let sections: [(group: ShortcutGuideEntry.Group, items: [ShortcutGuideEntry])]
     @Environment(\.openfyColors) private var colors
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
 
     init() {
-        self.entries = Self.loadContractGuide() ?? Self.defaultMacGuide
+        self.sections = Self.resolvedDefaultSections
     }
 
     init(entries: [ShortcutGuideEntry]) {
-        self.entries = entries
+        self.sections = Self.group(entries)
     }
 
     var body: some View {
@@ -46,7 +49,7 @@ struct ShortcutsPage: View {
                     .appFont(.footnote)
                     .foregroundStyle(colors.secondaryForeground)
 
-                ForEach(groupedEntries, id: \.group) { section in
+                ForEach(sections, id: \.group) { section in
                     SettingsSectionCard(LocalizedStringKey(section.group.rawValue)) {
                         VStack(spacing: 0) {
                             ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
@@ -66,7 +69,7 @@ struct ShortcutsPage: View {
         .accessibilityIdentifier(SettingsIdentifiers.shortcutsList)
     }
 
-    private var groupedEntries: [(group: ShortcutGuideEntry.Group, items: [ShortcutGuideEntry])] {
+    private static func group(_ entries: [ShortcutGuideEntry]) -> [(group: ShortcutGuideEntry.Group, items: [ShortcutGuideEntry])] {
         ShortcutGuideEntry.Group.allCases.compactMap { group in
             let items = entries.filter { $0.group == group }
             return items.isEmpty ? nil : (group, items)

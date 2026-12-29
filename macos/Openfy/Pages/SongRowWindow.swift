@@ -8,8 +8,8 @@ struct SongRowWindow<Row: View>: View {
     let rowHeight: CGFloat
     @ViewBuilder let content: (SongTableRowItem) -> Row
     @State private var window = 0..<SongRowRange.initial
-    /// Rows drawn so far. Building all of them in one turn blocks the page for a third of a second when it opens.
-    @State private var built = SongRowRange.step
+    /// Rows drawn so far. Starting at 0 lets the table container and header finish their frame before rows build.
+    @State private var built = 0
 
     var body: some View {
         let count = rows.count
@@ -24,7 +24,7 @@ struct SongRowWindow<Row: View>: View {
             SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
         } action: { window = $0 }
         .task {
-            while built < count, built < SongRowRange.staged {
+            while built < rows.count, built < SongRowRange.staged {
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 built += SongRowRange.step
             }
@@ -70,6 +70,7 @@ struct SongRowColumns: Layout {
     static let widestShared: CGFloat = 220
     let columns: [SongTableColumn]
     let height: CGFloat
+    var horizontalPadding: CGFloat = 0
 
     /// The title takes what the others leave. Above a comfortable width, the artist and the album get half of the rest.
     static func resolved(_ columns: [SongTableColumn], available: CGFloat) -> [CGFloat] {
@@ -105,10 +106,55 @@ struct SongRowColumns: Layout {
                            subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        for (view, width) in zip(subviews, Self.resolved(columns, available: bounds.width)) {
-            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
-                       proposal: ProposedViewSize(width: width, height: height))
+        let count = min(subviews.count, columns.count)
+        guard count > 0 else { return }
+        let available = max(0, bounds.width - horizontalPadding * 2)
+        var fixed = Self.spacing * CGFloat(max(0, columns.count - 1))
+        var sharing = 0
+        for column in columns {
+            fixed += column.width ?? 0
+            if column.grows { sharing += 1 }
+        }
+        let flexible = max(Self.minimumTitle, available - fixed)
+        let extra = sharing == 0 ? 0 : max(0, flexible - Self.comfortableTitle) / 2 / CGFloat(sharing)
+        var titleWidth = flexible
+        if sharing > 0 {
+            for column in columns where column.grows {
+                if let base = column.width {
+                    let grown = min(Self.widestShared, base + extra)
+                    titleWidth -= grown - base
+                }
+            }
+        }
+        var x = bounds.minX + horizontalPadding
+        for index in 0..<count {
+            let column = columns[index]
+            let width: CGFloat
+            if column == .title {
+                width = titleWidth
+            } else if let base = column.width {
+                width = column.grows ? min(Self.widestShared, base + extra) : base
+            } else {
+                width = 0
+            }
+            let anchorX: CGFloat
+            let anchor: UnitPoint
+            switch column {
+            case .number, .favorite:
+                anchorX = x + width * 0.5
+                anchor = .center
+            case .duration, .plays, .minutes, .more:
+                anchorX = x + width
+                anchor = .trailing
+            case .title, .artist, .album, .genre:
+                anchorX = x
+                anchor = .leading
+            }
+            subviews[index].place(
+                at: CGPoint(x: anchorX, y: bounds.midY),
+                anchor: anchor,
+                proposal: ProposedViewSize(width: width, height: height)
+            )
             x += width + Self.spacing
         }
     }

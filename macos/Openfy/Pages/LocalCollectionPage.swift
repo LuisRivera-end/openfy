@@ -11,12 +11,12 @@ struct LocalCollectionPage: View {
         let listeningRevision: Int
         let filterState: CollectionFilterState
         let tableSort: SongTableSort
-        let visible: Bool
     }
 
     let kind: LocalCollectionGroup.Kind
     let title: String
     var albumArtist: String?
+    var navigation: MacNavigation? = nil
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
@@ -35,8 +35,10 @@ struct LocalCollectionPage: View {
     @State private var collectionSongs: [SongRecord] = []
     @State private var rows: [SongTableRowItem] = []
     @State private var hasLoadedRows = false
+    @State private var lastCompletedKey: ReloadKey?
     @State private var isFilterPopoverPresented = false
     @State private var showDownloadConfirmation = false
+    @State private var pendingDownloadCount = 0
     @State private var errorMessage: String?
 
     private var isNarrow: Bool {
@@ -79,8 +81,9 @@ struct LocalCollectionPage: View {
         return parts.joined(separator: " · ")
     }
 
-    private var reloadKey: ReloadKey {
-        ReloadKey(
+    private var activeReloadKey: ReloadKey? {
+        guard isPageVisible, !(navigation?.expanded ?? false) else { return nil }
+        return ReloadKey(
             kind: kind,
             title: title,
             albumArtist: albumArtist,
@@ -88,8 +91,7 @@ struct LocalCollectionPage: View {
             downloadRevision: library.downloadRevision,
             listeningRevision: library.listeningRevision,
             filterState: filterState,
-            tableSort: tableSort,
-            visible: isPageVisible
+            tableSort: tableSort
         )
     }
 
@@ -165,9 +167,9 @@ struct LocalCollectionPage: View {
             stats: $filterStats,
             key: "\(kind):\(LibraryQuery.artistKey(title)):\(LibraryQuery.artistKey(albumArtist ?? ""))"
         )
-        .task(id: reloadKey) {
-            guard isPageVisible else { return }
-            await reloadRows()
+        .task(id: activeReloadKey) {
+            guard let request = activeReloadKey else { return }
+            await reloadRows(for: request)
         }
         .task(id: artwork ?? "none") {
             guard isTintedAlbum else { return }
@@ -188,7 +190,7 @@ struct LocalCollectionPage: View {
         .confirmationDialog(
             String(
                 format: AppearancePreferences.localized("¿Descargar %@?", locale: locale),
-                MacPageFormat.songCount(downloadableSongs.count, locale: locale)
+                MacPageFormat.songCount(pendingDownloadCount, locale: locale)
             ),
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
@@ -256,19 +258,22 @@ struct LocalCollectionPage: View {
                     .disabled(!canPlay)
 
                     Menu {
-                        let tracks = rows.compactMap(\.track)
-                        if !tracks.isEmpty {
-                            Button("Reproducir a continuación", systemImage: "text.insert") {
-                                playback.userPlayNext(tracks)
+                        MacOnDemandMenu {
+                            if rows.contains(where: { $0.track != nil }) {
+                                Button("Reproducir a continuación", systemImage: "text.insert") {
+                                    let tracks = rows.compactMap(\.track)
+                                    if !tracks.isEmpty { playback.userPlayNext(tracks) }
+                                }
+                                Button("Añadir a la cola", systemImage: "text.append") {
+                                    let tracks = rows.compactMap(\.track)
+                                    if !tracks.isEmpty { playback.userAddToQueue(tracks) }
+                                }
                             }
-                            Button("Añadir a la cola", systemImage: "text.append") {
-                                playback.userAddToQueue(tracks)
-                            }
-                        }
-                        if !downloadableSongs.isEmpty {
-                            Divider()
-                            Button("Descargar", systemImage: "arrow.down.to.line") {
-                                requestDownloadAll()
+                            if !downloadableSongs.isEmpty {
+                                Divider()
+                                Button("Descargar", systemImage: "arrow.down.to.line") {
+                                    requestDownloadAll()
+                                }
                             }
                         }
                     } label: {
@@ -291,7 +296,8 @@ struct LocalCollectionPage: View {
         }
     }
 
-    private func reloadRows() async {
+    private func reloadRows(for request: ReloadKey) async {
+        guard request != lastCompletedKey else { return }
         let allSongs = library.songs
         let downloadsMap = library.downloads
         let currentKind = kind
@@ -331,6 +337,7 @@ struct LocalCollectionPage: View {
         }.value
 
         guard !Task.isCancelled else { return }
+        lastCompletedKey = request
         filterStats = stats
         collectionSongs = result.0
         rows = result.1
@@ -371,6 +378,7 @@ struct LocalCollectionPage: View {
         let pending = downloadableSongs
         guard !pending.isEmpty else { return }
         if pending.count > 10 {
+            pendingDownloadCount = pending.count
             showDownloadConfirmation = true
         } else {
             downloads.enqueue(songIds: pending.map(\.id))

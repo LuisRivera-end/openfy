@@ -161,6 +161,8 @@ final class StressDriver {
             navigation.popToRoot()
         }
         navigation.select(.home)
+        // A block is filed under the screen seen before it: without this, opening Settings counts as the artist page.
+        try await pause(200)
         let baseline = windowSet()
         for page in SettingsPage.allCases {
             mac.windows?.openSettings(page)

@@ -554,6 +554,31 @@ final class MacPlayerTests: XCTestCase {
             .queueMove(id: "e1", before: "e3")
         )
     }
+
+    func testMixAnchorFramesStoresAndUpdatesDistinctRects() {
+        let frames = MixAnchorFrames()
+        XCTAssertNil(frames.stage)
+        XCTAssertNil(frames.art)
+        XCTAssertNil(frames.buttons)
+
+        let stageRect = CGRect(x: 0, y: 60, width: 960, height: 520)
+        let artRect = CGRect(x: 320, y: 140, width: 320, height: 320)
+        let buttonsRect = CGRect(x: 24, y: 600, width: 912, height: 56)
+
+        frames.update(.stage, to: stageRect)
+        frames.update(.art, to: artRect)
+        frames.update(.buttons, to: buttonsRect)
+
+        XCTAssertEqual(frames.stage, stageRect)
+        XCTAssertEqual(frames.art, artRect)
+        XCTAssertEqual(frames.buttons, buttonsRect)
+
+        let resizedArt = CGRect(x: 300, y: 120, width: 360, height: 360)
+        frames.update(.art, to: artRect)
+        XCTAssertEqual(frames.art, artRect)
+        frames.update(.art, to: resizedArt)
+        XCTAssertEqual(frames.art, resizedArt)
+    }
 }
 
 @MainActor

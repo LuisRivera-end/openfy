@@ -304,6 +304,8 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
     let formattedMinutes: String
     let hasArtistTarget: Bool
     let hasAlbumTarget: Bool
+    let baseAccessibilityLabel: String
+    let albumAccessibilityLabel: String
 
     init(
         record: SongRecord,
@@ -318,15 +320,26 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
         let resolvedGenre = genre
         let ready = record.isLocal || record.offlineReady || downloads[record.id]?.downloadState == .ready
         let joinedArtists = record.artists.joined(separator: ", ")
+        let artistLine = joinedArtists.isEmpty ? record.artist : joinedArtists
         let resolvedDuration = record.duration > 0 ? Double(record.duration) / 1000.0 : nil
         let resolvedPlays = stats?.plays ?? 0
         let resolvedListenedMs = stats?.listenedMs ?? 0
         let target = SongActionTarget.record(record)
+        let trackNumberText = String(number)
+        let formattedDuration = Self.formatDuration(resolvedDuration)
+        let labels = Self.makeAccessibilityLabels(
+            trackNumberText: trackNumberText,
+            title: record.title,
+            artistLine: artistLine,
+            albumTitle: record.album,
+            durationSeconds: resolvedDuration,
+            formattedDuration: formattedDuration
+        )
         self.id = rowId ?? record.id
         self.songId = record.id
         self.trackNumber = number
         self.title = record.title
-        self.artistLine = joinedArtists.isEmpty ? record.artist : joinedArtists
+        self.artistLine = artistLine
         self.albumTitle = record.album
         self.genre = resolvedGenre
         self.durationSeconds = resolvedDuration
@@ -341,12 +354,14 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
         self.track = record.track
         self.playlistRawIndex = playlistRawIndex
         self.formatBadge = showFormatBadge && record.isLocal ? MacPageFormat.localFileExtensionBadge(for: record.path) : nil
-        self.trackNumberText = String(number)
-        self.formattedDuration = Self.formatDuration(resolvedDuration)
+        self.trackNumberText = trackNumberText
+        self.formattedDuration = formattedDuration
         self.formattedPlays = MacPageFormat.groupedInteger(resolvedPlays)
         self.formattedMinutes = MacPageFormat.minutesDecimal(resolvedListenedMs)
         self.hasArtistTarget = target.artistTarget != nil
         self.hasAlbumTarget = target.albumTarget != nil
+        self.baseAccessibilityLabel = labels.standard
+        self.albumAccessibilityLabel = labels.album
     }
 
     init(
@@ -361,16 +376,28 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
         let songId = SongRecord.youtubeId(song.videoId)
         let stored = library[songId]
         let ready = stored?.offlineReady == true || downloads[songId]?.downloadState == .ready
+        let artistLine = song.artists.joined(separator: ", ")
+        let albumTitle = song.album ?? stored?.album
         let resolvedDuration = song.duration ?? (stored.flatMap { $0.duration > 0 ? Double($0.duration) / 1000.0 : nil })
         let resolvedPlays = stats?.plays ?? 0
         let resolvedListenedMs = stats?.listenedMs ?? 0
         let target = SongActionTarget.youtube(song)
+        let trackNumberText = String(number)
+        let formattedDuration = Self.formatDuration(resolvedDuration)
+        let labels = Self.makeAccessibilityLabels(
+            trackNumberText: trackNumberText,
+            title: song.title,
+            artistLine: artistLine,
+            albumTitle: albumTitle,
+            durationSeconds: resolvedDuration,
+            formattedDuration: formattedDuration
+        )
         self.id = songId
         self.songId = songId
         self.trackNumber = number
         self.title = song.title
-        self.artistLine = song.artists.joined(separator: ", ")
-        self.albumTitle = song.album ?? stored?.album
+        self.artistLine = artistLine
+        self.albumTitle = albumTitle
         self.genre = genre
         self.durationSeconds = resolvedDuration
         self.plays = resolvedPlays
@@ -384,12 +411,89 @@ struct SongTableRowItem: Identifiable, Hashable, Sendable {
         self.track = Track(song: song)
         self.playlistRawIndex = nil
         self.formatBadge = nil
-        self.trackNumberText = String(number)
-        self.formattedDuration = Self.formatDuration(resolvedDuration)
+        self.trackNumberText = trackNumberText
+        self.formattedDuration = formattedDuration
         self.formattedPlays = MacPageFormat.groupedInteger(resolvedPlays)
         self.formattedMinutes = MacPageFormat.minutesDecimal(resolvedListenedMs)
         self.hasArtistTarget = target.artistTarget != nil
         self.hasAlbumTarget = target.albumTarget != nil
+        self.baseAccessibilityLabel = labels.standard
+        self.albumAccessibilityLabel = labels.album
+    }
+
+    private init(copying item: SongTableRowItem, plays: Int, listenedMs: Int64) {
+        self.id = item.id
+        self.songId = item.songId
+        self.trackNumber = item.trackNumber
+        self.title = item.title
+        self.artistLine = item.artistLine
+        self.albumTitle = item.albumTitle
+        self.genre = item.genre
+        self.durationSeconds = item.durationSeconds
+        self.plays = plays
+        self.listenedMs = listenedMs
+        self.artwork = item.artwork
+        self.isLocal = item.isLocal
+        self.isDownloaded = item.isDownloaded
+        self.isFavorite = item.isFavorite
+        self.canDownload = item.canDownload
+        self.actionTarget = item.actionTarget
+        self.track = item.track
+        self.playlistRawIndex = item.playlistRawIndex
+        self.formatBadge = item.formatBadge
+        self.trackNumberText = item.trackNumberText
+        self.formattedDuration = item.formattedDuration
+        self.formattedPlays = MacPageFormat.groupedInteger(plays)
+        self.formattedMinutes = MacPageFormat.minutesDecimal(listenedMs)
+        self.hasArtistTarget = item.hasArtistTarget
+        self.hasAlbumTarget = item.hasAlbumTarget
+        self.baseAccessibilityLabel = item.baseAccessibilityLabel
+        self.albumAccessibilityLabel = item.albumAccessibilityLabel
+    }
+
+    /// Returns a copy with updated listening metrics, or `self` when unchanged.
+    func updatingListeningStats(_ stats: SongListeningStats?) -> SongTableRowItem {
+        let nextPlays = stats?.plays ?? 0
+        let nextMs = stats?.listenedMs ?? 0
+        guard nextPlays != plays || nextMs != listenedMs else { return self }
+        return SongTableRowItem(copying: self, plays: nextPlays, listenedMs: nextMs)
+    }
+
+    /// Computes minimal in-place row patches for listening-only updates when row order is unaffected.
+    static func listeningPatches(
+        in rows: [SongTableRowItem],
+        stats: [String: SongListeningStats]
+    ) -> [(Int, SongTableRowItem)] {
+        var patches: [(Int, SongTableRowItem)] = []
+        for (index, row) in rows.enumerated() {
+            let next = stats[row.songId]
+            let nextPlays = next?.plays ?? 0
+            let nextMs = next?.listenedMs ?? 0
+            if nextPlays != row.plays || nextMs != row.listenedMs {
+                patches.append((index, SongTableRowItem(copying: row, plays: nextPlays, listenedMs: nextMs)))
+            }
+        }
+        return patches
+    }
+
+    private static func makeAccessibilityLabels(
+        trackNumberText: String,
+        title: String,
+        artistLine: String,
+        albumTitle: String?,
+        durationSeconds: Double?,
+        formattedDuration: String
+    ) -> (standard: String, album: String) {
+        var prefix = "\(trackNumberText). \(title)"
+        if !artistLine.isEmpty { prefix += ", \(artistLine)" }
+        var standard = prefix
+        if let albumTitle, !albumTitle.isEmpty { standard += ", \(albumTitle)" }
+        var albumMode = prefix
+        if durationSeconds != nil {
+            standard += ", \(formattedDuration)"
+            albumMode += ", \(formattedDuration)"
+        }
+        return (standard, albumMode)
     }
 
     private static func formatDuration(_ seconds: Double?) -> String {
@@ -812,6 +916,7 @@ final class SongTableSelectionTracker {
     @ObservationIgnored private var pendingSelectionId: String?
     private(set) var selectionCount = 0
     private(set) var hasSelection = false
+    private(set) var hasPendingSelection = false
 
     subscript(_ rowId: String) -> Bool {
         guard hasSelection else { return false }
@@ -844,6 +949,9 @@ final class SongTableSelectionTracker {
         cachedIndexById = map
         let movedId = pendingSelectionId
         pendingSelectionId = nil
+        if hasPendingSelection {
+            hasPendingSelection = false
+        }
         mutate { selection in
             if let movedId, map[movedId] != nil {
                 selection.selectedIds = [movedId]
@@ -857,10 +965,16 @@ final class SongTableSelectionTracker {
     /// Playlist row ids contain their index, so a moved row gets a new id once the table reloads.
     func selectAfterReload(id: String) {
         pendingSelectionId = id
+        if !hasPendingSelection {
+            hasPendingSelection = true
+        }
     }
 
     func click(id: String, command: Bool, shift: Bool) {
         pendingSelectionId = nil
+        if hasPendingSelection {
+            hasPendingSelection = false
+        }
         mutate {
             $0.click(
                 id: id,
@@ -991,17 +1105,25 @@ struct SongTable: View {
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.openfyColors) private var colors
+    @Environment(\.openfyFontChoice) private var fontChoice
     @Environment(\.openfyOpenSongDetail) private var openDetail
-    @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ScaledMetric(relativeTo: .caption2) private var headerSize: CGFloat = 11
+    @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
+    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .caption) private var inlineArtistSize: CGFloat = 11.5
+    @ScaledMetric(relativeTo: .footnote) private var metaSize: CGFloat = 12.5
 
     @State private var selectionTracker = SongTableSelectionTracker()
-    @State private var bucketWidth: CGFloat = 880
-    @State private var addToPlaylistItems: [SongTableRowItem]?
+    @State private var actions = SongTableActions()
+    @State private var bucketWidth: CGFloat = 960
+    @State private var addToPlaylistSheet: SongBatchSheetItem?
     @State private var pendingLocalDeleteItems: [SongTableRowItem]?
+    @State private var isLocalDeleteAlertPresented = false
     @State private var dropTargetedRowId: String?
 
     init(
@@ -1026,20 +1148,52 @@ struct SongTable: View {
         self.onError = onError
     }
 
-    private var localDeleteAlertBinding: Binding<Bool> {
-        Binding(
-            get: { pendingLocalDeleteItems != nil },
-            set: { if !$0 { pendingLocalDeleteItems = nil } }
-        )
+    private var selectionSyncToken: SongSelectionSyncToken? {
+        guard selectionTracker.hasSelection || selectionTracker.hasPendingSelection else { return nil }
+        return SongSelectionSyncToken(rows: rows)
     }
 
     var body: some View {
         let columnLayout = SongTableColumnLayout(width: bucketWidth, mode: mode)
         let rowHeight: CGFloat = mode == .album ? 46 : 52
         let hairline = 1.0 / max(displayScale, 1.0)
-        let localized = SongRowLocalizedStrings(locale: locale)
+        let localized = SongRowLocalizedStrings.cached(for: locale)
+        let rowStyle = SongRowStyle(
+            colors: colors,
+            fontChoice: fontChoice,
+            headerSize: headerSize,
+            captionSize: captionSize,
+            titleSize: titleSize,
+            inlineArtistSize: inlineArtistSize,
+            metaSize: metaSize,
+            rowHeight: rowHeight,
+            hairline: hairline,
+            displayScale: displayScale,
+            reduceMotion: reduceMotion
+        )
+        let addToPlaylistSheetBinding = $addToPlaylistSheet
+        let pendingDeleteBinding = $pendingLocalDeleteItems
+        let deleteAlertPresentedBinding = $isLocalDeleteAlertPresented
+        let _ = actions.update(SongTableActions.Snapshot(
+            rows: rows,
+            playlist: playlist,
+            onPlay: onPlay,
+            onToggleFavorite: onToggleFavorite,
+            onError: onError,
+            openDetail: openDetail,
+            playback: playback,
+            library: library,
+            selectionTracker: selectionTracker,
+            presentAddToPlaylist: { items in
+                addToPlaylistSheetBinding.wrappedValue = SongBatchSheetItem(items: items)
+            },
+            presentLocalDelete: { items in
+                pendingDeleteBinding.wrappedValue = items
+                deleteAlertPresentedBinding.wrappedValue = true
+            }
+        ))
 
-        tableContainer(columnLayout: columnLayout, rowHeight: rowHeight, hairline: hairline, localized: localized)
+        tableContainer(columnLayout: columnLayout, rowStyle: rowStyle, localized: localized)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 SongTableLayout.representativeWidth(for: proxy.size.width)
             } action: { nextBucket in
@@ -1047,47 +1201,39 @@ struct SongTable: View {
                     bucketWidth = nextBucket
                 }
             }
-            .onAppear {
+            .onChange(of: selectionSyncToken) { _, token in
+                guard token != nil else { return }
                 selectionTracker.syncRows(rows)
             }
-            .onChange(of: rows) { _, updated in
-                selectionTracker.syncRows(updated)
+            .sheet(item: $addToPlaylistSheet) { batch in
+                MacBatchAddToPlaylistSheet(items: batch.items, onError: onError)
+                    .environment(\.openfyColors, colors)
             }
-            .sheet(
-                isPresented: Binding(
-                    get: { addToPlaylistItems != nil },
-                    set: { if !$0 { addToPlaylistItems = nil } }
-                )
-            ) {
-                if let targets = addToPlaylistItems {
-                    MacBatchAddToPlaylistSheet(items: targets, onError: onError)
-                        .environment(\.openfyColors, colors)
-                }
-            }
-            .alert(localDeleteTitle, isPresented: localDeleteAlertBinding) {
+            .alert(localDeleteTitle, isPresented: $isLocalDeleteAlertPresented) {
                 Button("Cancelar", role: .cancel) { pendingLocalDeleteItems = nil }
                 Button("Eliminar", role: .destructive) { confirmDeleteLocalItems() }
             } message: {
                 Text(verbatim: localDeleteMessage)
             }
+            .onChange(of: isLocalDeleteAlertPresented) { _, presented in
+                if !presented { pendingLocalDeleteItems = nil }
+            }
     }
 
     private func tableContainer(
         columnLayout: SongTableColumnLayout,
-        rowHeight: CGFloat,
-        hairline: CGFloat,
+        rowStyle: SongRowStyle,
         localized: SongRowLocalizedStrings
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
 
         return LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
             Section {
-                SongRowWindow(rows: rows, rowHeight: rowHeight) { row in
+                SongRowWindow(rows: rows, rowHeight: rowStyle.rowHeight) { row in
                     songRowView(
                         row: row,
                         columnLayout: columnLayout,
-                        rowHeight: rowHeight,
-                        hairline: hairline,
+                        rowStyle: rowStyle,
                         localized: localized
                     )
                 }
@@ -1096,6 +1242,8 @@ struct SongTable: View {
                     columns: columnLayout.columns,
                     sort: sort,
                     isSortable: onSortChange != nil,
+                    style: rowStyle,
+                    localized: localized,
                     onHeaderClick: { column in onSortChange?(column) }
                 )
             }
@@ -1103,12 +1251,12 @@ struct SongTable: View {
         .background {
             if colors.style == .minimal {
                 shape.fill(colors.surface)
-                    .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
+                    .overlay(shape.strokeBorder(colors.line, lineWidth: rowStyle.hairline))
             } else if colors.style == .clay {
                 ClayTableSurface(shape: shape)
             } else {
                 shape.fill(colors.surface.opacity(colors.isDark ? 0.52 : 0.72))
-                    .overlay(shape.strokeBorder(colors.line, lineWidth: hairline))
+                    .overlay(shape.strokeBorder(colors.line, lineWidth: rowStyle.hairline))
             }
         }
         .clipShape(shape)
@@ -1131,93 +1279,49 @@ struct SongTable: View {
     private func songRowView(
         row: SongTableRowItem,
         columnLayout: SongTableColumnLayout,
-        rowHeight: CGFloat,
-        hairline: CGFloat,
+        rowStyle: SongRowStyle,
         localized: SongRowLocalizedStrings
     ) -> some View {
-        let canReorder = playlist?.canReorder == true
-        let baseRow = SongTableRowCell(
+        let isDownloaded = row.isLocal || row.isDownloaded || library.downloadRow(row.songId)?.downloadState == .ready
+        let cell = SongTableRowCell(
             row: row,
             columnLayout: columnLayout,
             mode: mode,
-            rowHeight: rowHeight,
-            hairline: hairline,
+            style: rowStyle,
             isFavorite: library.favoriteIds.contains(row.songId),
-            isDropTargeted: dropTargetedRowId == row.id,
+            isDownloaded: isDownloaded,
             localized: localized,
             playback: playback,
-            library: library,
             selectionTracker: selectionTracker,
-            onSingleClick: { handleRowClick(row) },
-            onDoubleClick: { playRow(row) },
-            onPlayToggle: { togglePlayRow(row) },
-            onToggleFavorite: { onToggleFavorite([row]) },
-            onQuickAddToQueue: { quickEnqueue(row) },
-            onOpenAlbum: {
-                if let album = row.actionTarget.albumTarget { openDetail(album) }
-            },
-            onOpenArtist: {
-                if let artist = row.actionTarget.artistTarget { openDetail(artist) }
-            },
-            menuContent: {
-                OnDemandMenu { rowContextMenu(for: row, multiSelectAware: false) }
-            }
+            actions: actions
         )
-        .draggable(
-            selectionTracker.beginDrag(
-                for: row,
-                rows: rows,
-                playlistId: canReorder ? playlist?.playlistId : nil
-            )
-        )
-        .contextMenu {
-            OnDemandMenu { rowContextMenu(for: row, multiSelectAware: true) }
-        }
+        .equatable()
 
-        if canReorder, let playlistBehavior = playlist {
-            baseRow.dropDestination(for: MacDraggedSongs.self) { payloads, _ in
-                dropTargetedRowId = nil
-                return handlePlaylistDrop(payloads, onto: row, playlist: playlistBehavior)
-            } isTargeted: { targeted in
-                if targeted {
-                    dropTargetedRowId = row.id
-                } else if dropTargetedRowId == row.id {
-                    dropTargetedRowId = nil
+        if playlist?.canReorder == true, let playlistBehavior = playlist {
+            cell
+                .overlay(alignment: .top) {
+                    if dropTargetedRowId == row.id {
+                        rowStyle.colors.accent
+                            .frame(height: 2)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
+                .dropDestination(for: MacDraggedSongs.self) { payloads, _ in
+                    dropTargetedRowId = nil
+                    return handlePlaylistDrop(payloads, onto: row, playlist: playlistBehavior)
+                } isTargeted: { targeted in
+                    if targeted {
+                        dropTargetedRowId = row.id
+                    } else if dropTargetedRowId == row.id {
+                        dropTargetedRowId = nil
+                    }
+                }
         } else {
-            baseRow
+            cell
         }
     }
 
     // MARK: - Selection, Playback & Keyboard Handlers
-
-    private func handleRowClick(_ row: SongTableRowItem) {
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
-        selectionTracker.syncRows(rows)
-        selectionTracker.click(
-            id: row.id,
-            command: flags.contains(.command),
-            shift: flags.contains(.shift)
-        )
-    }
-
-    private func playRow(_ row: SongTableRowItem) {
-        onPlay(row, rows)
-    }
-
-    private func togglePlayRow(_ row: SongTableRowItem) {
-        if playback.isCurrent(songId: row.songId) {
-            playback.togglePlayPause()
-        } else {
-            onPlay(row, rows)
-        }
-    }
-
-    private func quickEnqueue(_ row: SongTableRowItem) {
-        guard let track = row.track else { return }
-        playback.userAddToQueue([track])
-    }
 
     private func handleReturnKey() -> KeyPress.Result {
         selectionTracker.syncRows(rows)
@@ -1246,6 +1350,7 @@ struct SongTable: View {
         let localItems = selected.filter(\.isLocal)
         if !localItems.isEmpty && localItems.count == selected.count {
             pendingLocalDeleteItems = localItems
+            isLocalDeleteAlertPresented = true
             return .handled
         }
         return .ignored
@@ -1311,277 +1416,6 @@ struct SongTable: View {
         return playlist.onReorderIndices(sourceRawIndices, targetRaw)
     }
 
-    // MARK: - Context Menu Builder (Single & Multi-Selection)
-
-    @ViewBuilder
-    private func rowContextMenu(for row: SongTableRowItem, multiSelectAware: Bool) -> some View {
-        let items = selectionTracker.targetRows(for: row, in: rows, multiSelectAware: multiSelectAware)
-        let downloadStates = items.reduce(into: [String: DownloadState]()) { map, item in
-            if let state = library.downloadRow(item.songId)?.downloadState {
-                map[item.songId] = state
-            }
-        }
-        let actions = SongTableSelection.availableActions(
-            for: items,
-            inPlaylist: playlist != nil,
-            canReorderPlaylist: playlist?.canReorder == true,
-            playlistTotalCount: playlist?.totalCount ?? 0,
-            downloadStates: downloadStates
-        )
-
-        if items.count > 1 {
-            Text(verbatim: String(
-                format: AppearancePreferences.localized("%lld canciones seleccionadas", locale: locale),
-                items.count
-            ))
-            Divider()
-        }
-
-        contextActionItems(items: items, actions: actions)
-    }
-
-    @ViewBuilder
-    private func contextActionItems(
-        items: [SongTableRowItem],
-        actions: [SongTableContextAction]
-    ) -> some View {
-        let tracks = items.compactMap(\.track)
-        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
-
-        if actions.contains(.playNext) {
-            Button {
-                playback.userPlayNext(tracks)
-            } label: {
-                Label("Reproducir a continuación", systemImage: "text.insert")
-            }
-        }
-
-        if actions.contains(.addToQueue) {
-            Button {
-                playback.userAddToQueue(tracks)
-            } label: {
-                Label("Añadir a la cola", systemImage: "text.append")
-            }
-        }
-
-        Divider()
-
-        if actions.contains(.toggleFavorite) {
-            Button {
-                onToggleFavorite(items)
-            } label: {
-                Label(
-                    allFavorites ? "Quitar de favoritas" : "Añadir a favoritas",
-                    systemImage: allFavorites ? "heart.slash" : "heart"
-                )
-            }
-        }
-
-        if actions.contains(.addToPlaylist) {
-            addToPlaylistSubmenu(items: items)
-        }
-
-        downloadContextButtons(items: items, actions: actions)
-
-        if items.count == 1, let only = items.first {
-            singleItemNavigationAndShare(only: only, actions: actions)
-        }
-
-        if let playlistBehavior = playlist {
-            playlistContextButtons(items: items, actions: actions, playlist: playlistBehavior)
-        }
-
-        if actions.contains(.deleteLocal) {
-            Divider()
-            Button(role: .destructive) {
-                pendingLocalDeleteItems = items
-            } label: {
-                Label("Eliminar de la biblioteca", systemImage: "trash")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func addToPlaylistSubmenu(items: [SongTableRowItem]) -> some View {
-        Menu {
-            Button {
-                addToPlaylistItems = items
-            } label: {
-                Label("Nueva playlist…", systemImage: "plus.circle")
-            }
-
-            if !library.playlists.isEmpty {
-                Divider()
-                ForEach(library.playlists) { playlist in
-                    Button {
-                        addItems(items, to: playlist)
-                    } label: {
-                        Text(verbatim: playlist.name)
-                    }
-                }
-            }
-        } label: {
-            Label("Añadir a playlist", systemImage: "text.badge.plus")
-        }
-    }
-
-    @ViewBuilder
-    private func downloadContextButtons(
-        items: [SongTableRowItem],
-        actions: [SongTableContextAction]
-    ) -> some View {
-        if actions.contains(.download) {
-            Button {
-                enqueueDownloads(for: items)
-            } label: {
-                Label("Descargar", systemImage: "arrow.down.circle")
-            }
-        }
-        if actions.contains(.pauseDownload), let only = items.first {
-            Button {
-                downloads.pause(only.songId)
-            } label: {
-                Label("Pausar descarga", systemImage: "pause.circle")
-            }
-        }
-        if actions.contains(.resumeDownload), let only = items.first {
-            Button {
-                downloads.resume(only.songId)
-            } label: {
-                Label("Reanudar descarga", systemImage: "play.circle")
-            }
-        }
-        if actions.contains(.retryDownload), let only = items.first {
-            Button {
-                downloads.retry(only.songId)
-            } label: {
-                Label("Reintentar descarga", systemImage: "arrow.clockwise")
-            }
-        }
-        if actions.contains(.removeDownload), let only = items.first {
-            let state = only.actionTarget.resolvedDownloadState(library.downloadRow(only.songId)?.downloadState)
-            Button(role: .destructive) {
-                requestDownloadRemoval(only.songId)
-            } label: {
-                Label(LocalizedStringKey(DownloadRemoval.title(for: state)), systemImage: "trash")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func singleItemNavigationAndShare(
-        only: SongTableRowItem,
-        actions: [SongTableContextAction]
-    ) -> some View {
-        let hasAny = actions.contains(.goToAlbum) || actions.contains(.goToArtist) || actions.contains(.share)
-        if hasAny {
-            Divider()
-        }
-        if actions.contains(.goToAlbum), let album = only.actionTarget.albumTarget {
-            Button {
-                openDetail(album)
-            } label: {
-                Label("Ir al álbum", systemImage: "opticaldisc")
-            }
-        }
-        if actions.contains(.goToArtist) {
-            let artists = only.actionTarget.artistTargets
-            if artists.count > 1 {
-                Menu {
-                    ForEach(artists, id: \.self) { target in
-                        if case let .artist(_, name) = target {
-                            Button {
-                                openDetail(target)
-                            } label: {
-                                Text(verbatim: name)
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Ir al artista", systemImage: "person.circle")
-                }
-            } else if let first = artists.first {
-                Button {
-                    openDetail(first)
-                } label: {
-                    Label("Ir al artista", systemImage: "person.circle")
-                }
-            }
-        }
-        if actions.contains(.share),
-           let videoId = only.actionTarget.videoId,
-           let url = URL(string: "https://music.youtube.com/watch?v=\(videoId)") {
-            Button {
-                PlatformActions.share([url])
-            } label: {
-                Label("Compartir", systemImage: "square.and.arrow.up")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func playlistContextButtons(
-        items: [SongTableRowItem],
-        actions: [SongTableContextAction],
-        playlist: SongTablePlaylistBehavior
-    ) -> some View {
-        Divider()
-        if actions.contains(.moveUpInPlaylist), let rawIndex = items.first?.playlistRawIndex {
-            Button {
-                _ = playlist.onReorderIndices([rawIndex], rawIndex - 1)
-            } label: {
-                Label("Subir en la playlist", systemImage: "arrow.up")
-            }
-        }
-        if actions.contains(.moveDownInPlaylist), let rawIndex = items.first?.playlistRawIndex {
-            Button {
-                _ = playlist.onReorderIndices([rawIndex], rawIndex + 1)
-            } label: {
-                Label("Bajar en la playlist", systemImage: "arrow.down")
-            }
-        }
-        if actions.contains(.removeFromPlaylist) {
-            let indices = items.compactMap(\.playlistRawIndex).sorted(by: >)
-            Button(role: .destructive) {
-                let removedIndices = playlist.onRemoveIndices(indices)
-                let removedRowIds = Set(items.compactMap { row -> String? in
-                    guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
-                    return row.id
-                })
-                selectionTracker.deselect(ids: removedRowIds)
-            } label: {
-                Label("Quitar de esta playlist", systemImage: "minus.circle")
-            }
-        }
-    }
-
-    private func addItems(_ items: [SongTableRowItem], to playlist: PlaylistRecord) {
-        do {
-            for item in items {
-                switch item.actionTarget {
-                case let .youtube(song):
-                    try library.addToPlaylist(id: playlist.id, song: song)
-                case let .record(record):
-                    try library.addToPlaylist(id: playlist.id, songId: record.id)
-                }
-            }
-            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
-        } catch {
-            onError(libraryErrorMessage(error))
-        }
-    }
-
-    private func enqueueDownloads(for items: [SongTableRowItem]) {
-        for item in items where item.canDownload && !item.isDownloaded {
-            switch item.actionTarget {
-            case let .youtube(song):
-                downloads.enqueue(song)
-            case let .record(record):
-                downloads.enqueue(songId: record.id)
-            }
-        }
-    }
-
     private var localDeleteTitle: String {
         guard let items = pendingLocalDeleteItems else { return "" }
         if items.count == 1, let only = items.first {
@@ -1631,10 +1465,419 @@ struct SongTable: View {
     }
 }
 
-/// Menu builders run with every row. A nested body waits until the menu opens, so scrolling never walks all the songs.
-private struct OnDemandMenu<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View { content() }
+private struct SongBatchSheetItem: Identifiable {
+    let id = UUID()
+    let items: [SongTableRowItem]
+}
+
+private struct SongSelectionSyncToken: Equatable {
+    let count: Int
+    let hash: Int
+
+    init(rows: [SongTableRowItem]) {
+        self.count = rows.count
+        var hasher = Hasher()
+        hasher.combine(rows.count)
+        for row in rows {
+            hasher.combine(row.id)
+        }
+        self.hash = hasher.finalize()
+    }
+}
+
+/// Non-observable dispatch bridge owned by `SongTable` via `@State` so rows never receive fresh closures
+/// or capture `SongTable` (and its row array) inside per-row bindings.
+@MainActor
+private final class SongTableActions {
+    struct Snapshot {
+        var rows: [SongTableRowItem] = []
+        var playlist: SongTablePlaylistBehavior?
+        var onPlay: (SongTableRowItem, [SongTableRowItem]) -> Void = { _, _ in }
+        var onToggleFavorite: ([SongTableRowItem]) -> Void = { _ in }
+        var onError: (String) -> Void = { _ in }
+        var openDetail: (DetailModel.Target) -> Void = { _ in }
+        var playback: PlaybackController?
+        var library: LibraryRepository?
+        var selectionTracker: SongTableSelectionTracker?
+        var presentAddToPlaylist: ([SongTableRowItem]) -> Void = { _ in }
+        var presentLocalDelete: ([SongTableRowItem]) -> Void = { _ in }
+    }
+
+    private(set) var snapshot = Snapshot()
+
+    func update(_ next: Snapshot) { snapshot = next }
+
+    func handleRowClick(_ row: SongTableRowItem) {
+        guard let tracker = snapshot.selectionTracker else { return }
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        tracker.syncRows(snapshot.rows)
+        tracker.click(
+            id: row.id,
+            command: flags.contains(.command),
+            shift: flags.contains(.shift)
+        )
+    }
+
+    func playRow(_ row: SongTableRowItem) {
+        snapshot.onPlay(row, snapshot.rows)
+    }
+
+    func togglePlayRow(_ row: SongTableRowItem) {
+        guard let playback = snapshot.playback else { return }
+        if playback.isCurrent(songId: row.songId) {
+            playback.togglePlayPause()
+        } else {
+            snapshot.onPlay(row, snapshot.rows)
+        }
+    }
+
+    func toggleFavorite(_ items: [SongTableRowItem]) {
+        snapshot.onToggleFavorite(items)
+    }
+
+    func quickEnqueue(_ row: SongTableRowItem) {
+        guard let track = row.track, let playback = snapshot.playback else { return }
+        playback.userAddToQueue([track])
+    }
+
+    func openAlbum(_ row: SongTableRowItem) {
+        if let album = row.actionTarget.albumTarget {
+            snapshot.openDetail(album)
+        }
+    }
+
+    func openArtist(_ row: SongTableRowItem) {
+        if let artist = row.actionTarget.artistTarget {
+            snapshot.openDetail(artist)
+        }
+    }
+
+    func beginDrag(for row: SongTableRowItem) -> MacDraggedSongs {
+        guard let tracker = snapshot.selectionTracker else {
+            return MacDraggedSongs(songIds: [row.songId])
+        }
+        if tracker.hasSelection {
+            tracker.syncRows(snapshot.rows)
+        }
+        let playlistId = snapshot.playlist?.canReorder == true ? snapshot.playlist?.playlistId : nil
+        return tracker.beginDrag(for: row, rows: snapshot.rows, playlistId: playlistId)
+    }
+}
+
+/// Evaluates menu contents lazily only when the user actually opens a row's context or ellipsis menu.
+private struct SongRowContextMenu: View {
+    let actions: SongTableActions
+    let row: SongTableRowItem
+    let multiSelectAware: Bool
+
+    @EnvironmentObject private var downloads: DownloadManager
+    @Environment(\.requestDownloadRemoval) private var requestDownloadRemoval
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let snapshot = actions.snapshot
+        if let library = snapshot.library,
+           let playback = snapshot.playback,
+           let selectionTracker = snapshot.selectionTracker {
+            let items = selectionTracker.targetRows(
+                for: row,
+                in: snapshot.rows,
+                multiSelectAware: multiSelectAware
+            )
+            let downloadStates = items.reduce(into: [String: DownloadState]()) { map, item in
+                if let state = library.downloadRow(item.songId)?.downloadState {
+                    map[item.songId] = state
+                }
+            }
+            let available = SongTableSelection.availableActions(
+                for: items,
+                inPlaylist: snapshot.playlist != nil,
+                canReorderPlaylist: snapshot.playlist?.canReorder == true,
+                playlistTotalCount: snapshot.playlist?.totalCount ?? 0,
+                downloadStates: downloadStates
+            )
+
+            if items.count > 1 {
+                Text(verbatim: String(
+                    format: AppearancePreferences.localized("%lld canciones seleccionadas", locale: locale),
+                    items.count
+                ))
+                Divider()
+            }
+
+            contextActionItems(
+                items: items,
+                available: available,
+                snapshot: snapshot,
+                library: library,
+                playback: playback,
+                selectionTracker: selectionTracker
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func contextActionItems(
+        items: [SongTableRowItem],
+        available: [SongTableContextAction],
+        snapshot: SongTableActions.Snapshot,
+        library: LibraryRepository,
+        playback: PlaybackController,
+        selectionTracker: SongTableSelectionTracker
+    ) -> some View {
+        let tracks = items.compactMap(\.track)
+        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
+
+        if available.contains(.playNext) {
+            Button {
+                playback.userPlayNext(tracks)
+            } label: {
+                Label("Reproducir a continuación", systemImage: "text.insert")
+            }
+        }
+
+        if available.contains(.addToQueue) {
+            Button {
+                playback.userAddToQueue(tracks)
+            } label: {
+                Label("Añadir a la cola", systemImage: "text.append")
+            }
+        }
+
+        Divider()
+
+        if available.contains(.toggleFavorite) {
+            Button {
+                snapshot.onToggleFavorite(items)
+            } label: {
+                Label(
+                    allFavorites ? "Quitar de favoritas" : "Añadir a favoritas",
+                    systemImage: allFavorites ? "heart.slash" : "heart"
+                )
+            }
+        }
+
+        if available.contains(.addToPlaylist) {
+            addToPlaylistSubmenu(items: items, snapshot: snapshot, library: library)
+        }
+
+        downloadContextButtons(items: items, available: available, library: library)
+
+        if items.count == 1, let only = items.first {
+            singleItemNavigationAndShare(only: only, available: available, snapshot: snapshot)
+        }
+
+        if let playlistBehavior = snapshot.playlist {
+            playlistContextButtons(
+                items: items,
+                available: available,
+                playlist: playlistBehavior,
+                selectionTracker: selectionTracker
+            )
+        }
+
+        if available.contains(.deleteLocal) {
+            Divider()
+            Button(role: .destructive) {
+                snapshot.presentLocalDelete(items)
+            } label: {
+                Label("Eliminar de la biblioteca", systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func addToPlaylistSubmenu(
+        items: [SongTableRowItem],
+        snapshot: SongTableActions.Snapshot,
+        library: LibraryRepository
+    ) -> some View {
+        Menu {
+            Button {
+                snapshot.presentAddToPlaylist(items)
+            } label: {
+                Label("Nueva playlist…", systemImage: "plus.circle")
+            }
+
+            if !library.playlists.isEmpty {
+                Divider()
+                ForEach(library.playlists) { playlist in
+                    Button {
+                        addItems(items, to: playlist, library: library, onError: snapshot.onError)
+                    } label: {
+                        Text(verbatim: playlist.name)
+                    }
+                }
+            }
+        } label: {
+            Label("Añadir a playlist", systemImage: "text.badge.plus")
+        }
+    }
+
+    @ViewBuilder
+    private func downloadContextButtons(
+        items: [SongTableRowItem],
+        available: [SongTableContextAction],
+        library: LibraryRepository
+    ) -> some View {
+        if available.contains(.download) {
+            Button {
+                enqueueDownloads(for: items)
+            } label: {
+                Label("Descargar", systemImage: "arrow.down.circle")
+            }
+        }
+        if available.contains(.pauseDownload), let only = items.first {
+            Button {
+                downloads.pause(only.songId)
+            } label: {
+                Label("Pausar descarga", systemImage: "pause.circle")
+            }
+        }
+        if available.contains(.resumeDownload), let only = items.first {
+            Button {
+                downloads.resume(only.songId)
+            } label: {
+                Label("Reanudar descarga", systemImage: "play.circle")
+            }
+        }
+        if available.contains(.retryDownload), let only = items.first {
+            Button {
+                downloads.retry(only.songId)
+            } label: {
+                Label("Reintentar descarga", systemImage: "arrow.clockwise")
+            }
+        }
+        if available.contains(.removeDownload), let only = items.first {
+            let state = only.actionTarget.resolvedDownloadState(library.downloadRow(only.songId)?.downloadState)
+            Button(role: .destructive) {
+                requestDownloadRemoval(only.songId)
+            } label: {
+                Label(LocalizedStringKey(DownloadRemoval.title(for: state)), systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func singleItemNavigationAndShare(
+        only: SongTableRowItem,
+        available: [SongTableContextAction],
+        snapshot: SongTableActions.Snapshot
+    ) -> some View {
+        let hasAny = available.contains(.goToAlbum) || available.contains(.goToArtist) || available.contains(.share)
+        if hasAny {
+            Divider()
+        }
+        if available.contains(.goToAlbum), let album = only.actionTarget.albumTarget {
+            Button {
+                snapshot.openDetail(album)
+            } label: {
+                Label("Ir al álbum", systemImage: "opticaldisc")
+            }
+        }
+        if available.contains(.goToArtist) {
+            let artists = only.actionTarget.artistTargets
+            if artists.count > 1 {
+                Menu {
+                    ForEach(artists, id: \.self) { target in
+                        if case let .artist(_, name) = target {
+                            Button {
+                                snapshot.openDetail(target)
+                            } label: {
+                                Text(verbatim: name)
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Ir al artista", systemImage: "person.circle")
+                }
+            } else if let first = artists.first {
+                Button {
+                    snapshot.openDetail(first)
+                } label: {
+                    Label("Ir al artista", systemImage: "person.circle")
+                }
+            }
+        }
+        if available.contains(.share),
+           let videoId = only.actionTarget.videoId,
+           let url = URL(string: "https://music.youtube.com/watch?v=\(videoId)") {
+            Button {
+                PlatformActions.share([url])
+            } label: {
+                Label("Compartir", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func playlistContextButtons(
+        items: [SongTableRowItem],
+        available: [SongTableContextAction],
+        playlist: SongTablePlaylistBehavior,
+        selectionTracker: SongTableSelectionTracker
+    ) -> some View {
+        Divider()
+        if available.contains(.moveUpInPlaylist), let rawIndex = items.first?.playlistRawIndex {
+            Button {
+                _ = playlist.onReorderIndices([rawIndex], rawIndex - 1)
+            } label: {
+                Label("Subir en la playlist", systemImage: "arrow.up")
+            }
+        }
+        if available.contains(.moveDownInPlaylist), let rawIndex = items.first?.playlistRawIndex {
+            Button {
+                _ = playlist.onReorderIndices([rawIndex], rawIndex + 1)
+            } label: {
+                Label("Bajar en la playlist", systemImage: "arrow.down")
+            }
+        }
+        if available.contains(.removeFromPlaylist) {
+            let indices = items.compactMap(\.playlistRawIndex).sorted(by: >)
+            Button(role: .destructive) {
+                let removedIndices = playlist.onRemoveIndices(indices)
+                let removedRowIds = Set(items.compactMap { row -> String? in
+                    guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
+                    return row.id
+                })
+                selectionTracker.deselect(ids: removedRowIds)
+            } label: {
+                Label("Quitar de esta playlist", systemImage: "minus.circle")
+            }
+        }
+    }
+
+    private func addItems(
+        _ items: [SongTableRowItem],
+        to playlist: PlaylistRecord,
+        library: LibraryRepository,
+        onError: (String) -> Void
+    ) {
+        do {
+            for item in items {
+                switch item.actionTarget {
+                case let .youtube(song):
+                    try library.addToPlaylist(id: playlist.id, song: song)
+                case let .record(record):
+                    try library.addToPlaylist(id: playlist.id, songId: record.id)
+                }
+            }
+            NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
+        } catch {
+            onError(libraryErrorMessage(error))
+        }
+    }
+
+    private func enqueueDownloads(for items: [SongTableRowItem]) {
+        for item in items where item.canDownload && !item.isDownloaded {
+            switch item.actionTarget {
+            case let .youtube(song):
+                downloads.enqueue(song)
+            case let .record(record):
+                downloads.enqueue(songId: record.id)
+            }
+        }
+    }
 }
 
 // MARK: - Table Header Bar
@@ -1643,25 +1886,21 @@ private struct SongTableHeaderBar: View {
     let columns: [SongTableColumn]
     let sort: SongTableSort
     let isSortable: Bool
+    let style: SongRowStyle
+    let localized: SongRowLocalizedStrings
     let onHeaderClick: (SongTableColumn) -> Void
-
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         VStack(spacing: 0) {
-            SongRowColumns(columns: columns, height: 36) {
+            SongRowColumns(columns: columns, height: 36, horizontalPadding: SongTableLayout.rowPadding) {
                 ForEach(columns) { column in
                     headerCell(column)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(colors.surface)
+            .background(style.colors.surface)
 
-            Rectangle()
-                .fill(colors.line)
-                .frame(height: 1.0 / max(displayScale, 1.0))
+            style.colors.line
+                .frame(height: style.hairline)
                 .accessibilityHidden(true)
         }
     }
@@ -1670,6 +1909,7 @@ private struct SongTableHeaderBar: View {
     private func headerCell(_ column: SongTableColumn) -> some View {
         let isSorted = (sort.column == column) || (column == .number && sort.column == nil && sort.descending)
         let alignment: Alignment = column.isRightAligned ? .trailing : (column.isCentered ? .center : .leading)
+        let title = localized.headerTitle(for: column)
 
         if isSortable && column.isSortable {
             Button {
@@ -1679,9 +1919,9 @@ private struct SongTableHeaderBar: View {
                     if column.isRightAligned, isSorted {
                         sortGlyph
                     }
-                    Text(LocalizedStringKey(column.headerTitle))
-                        .appFont(Theme.Typography(size: 11, relativeTo: .caption2, emphasis: .semibold))
-                        .foregroundStyle(isSorted ? colors.text : colors.secondaryForeground)
+                    Text(verbatim: title)
+                        .font(style.headerFont)
+                        .foregroundStyle(isSorted ? style.colors.text : style.colors.secondaryForeground)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     if !column.isRightAligned, isSorted {
@@ -1692,22 +1932,20 @@ private struct SongTableHeaderBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .modifier(SongTableColumnFrame(column: column))
             .accessibilityAddTraits(isSorted ? [.isButton, .isSelected] : .isButton)
         } else {
-            Text(LocalizedStringKey(column.headerTitle))
-                .appFont(Theme.Typography(size: 11, relativeTo: .caption2, emphasis: .semibold))
-                .foregroundStyle(colors.secondaryForeground)
+            Text(verbatim: title)
+                .font(style.headerFont)
+                .foregroundStyle(style.colors.secondaryForeground)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: alignment)
-                .modifier(SongTableColumnFrame(column: column))
         }
     }
 
     private var sortGlyph: some View {
         Image(systemName: sort.descending ? "chevron.down" : "chevron.up")
             .font(.system(size: 8.5, weight: .bold))
-            .foregroundStyle(colors.accentText)
+            .foregroundStyle(style.colors.accentText)
             .accessibilityHidden(true)
     }
 }
@@ -1718,66 +1956,455 @@ private struct SongRowLocalizedStrings: Equatable, Sendable {
     let favorite: String
     let downloaded: String
     let playing: String
+    let currentTrack: String
     let moreOptionsFormat: String
+    let noGenre: String
+    let play: String
+    let pause: String
+    let addFavorite: String
+    let removeFavorite: String
+    let addToQueue: String
+    let headerTitle: String
+    let headerArtist: String
+    let headerAlbum: String
+    let headerGenre: String
+    let headerDuration: String
+    let headerPlays: String
+    let headerMinutes: String
+
+    @MainActor private static var cache: [String: SongRowLocalizedStrings] = [:]
+
+    @MainActor
+    static func cached(for locale: Locale) -> SongRowLocalizedStrings {
+        let key = locale.identifier
+        if let hit = cache[key] { return hit }
+        if cache.count >= 8 { cache.removeAll(keepingCapacity: true) }
+        let value = SongRowLocalizedStrings(locale: locale)
+        cache[key] = value
+        return value
+    }
 
     init(locale: Locale) {
         self.favorite = AppearancePreferences.localized("Favorita", locale: locale)
         self.downloaded = AppearancePreferences.localized("Descargada", locale: locale)
         self.playing = AppearancePreferences.localized("Reproduciendo", locale: locale)
+        self.currentTrack = AppearancePreferences.localized("Pista actual", locale: locale)
         self.moreOptionsFormat = AppearancePreferences.localized("Más opciones de %@", locale: locale)
+        self.noGenre = AppearancePreferences.localized(SongFilterOptions.noGenre, locale: locale)
+        self.play = AppearancePreferences.localized("Reproducir", locale: locale)
+        self.pause = AppearancePreferences.localized("Pausar", locale: locale)
+        self.addFavorite = AppearancePreferences.localized("Añadir a favoritas", locale: locale)
+        self.removeFavorite = AppearancePreferences.localized("Quitar de favoritas", locale: locale)
+        self.addToQueue = AppearancePreferences.localized("Añadir a la cola", locale: locale)
+        self.headerTitle = AppearancePreferences.localized("Título", locale: locale)
+        self.headerArtist = AppearancePreferences.localized("Artista", locale: locale)
+        self.headerAlbum = AppearancePreferences.localized("Álbum", locale: locale)
+        self.headerGenre = AppearancePreferences.localized("Género", locale: locale)
+        self.headerDuration = AppearancePreferences.localized("Duración", locale: locale)
+        self.headerPlays = AppearancePreferences.localized("Reproducciones", locale: locale)
+        self.headerMinutes = AppearancePreferences.localized("Minutos", locale: locale)
+    }
+
+    func headerTitle(for column: SongTableColumn) -> String {
+        switch column {
+        case .number: return "#"
+        case .title: return headerTitle
+        case .artist: return headerArtist
+        case .album: return headerAlbum
+        case .genre: return headerGenre
+        case .duration: return headerDuration
+        case .favorite: return "☆"
+        case .plays: return headerPlays
+        case .minutes: return headerMinutes
+        case .more: return ""
+        }
     }
 }
 
-/// Outside the row: a generic type cannot hold static stored properties.
-private enum SongRowFonts {
-    static let captionFont = Theme.Typography(size: 12, relativeTo: .caption)
-    static let captionDigitsFont = Theme.Typography(size: 12, relativeTo: .caption, digits: true)
-    static let captionMediumDigitsFont = Theme.Typography(size: 12, relativeTo: .caption, emphasis: .medium, digits: true)
-    static let titleMediumFont = Theme.Typography(size: 13, relativeTo: .body, emphasis: .medium)
-    static let titleSemiboldFont = Theme.Typography(size: 13, relativeTo: .body, emphasis: .semibold)
-    static let inlineArtistFont = Theme.Typography(size: 11.5, relativeTo: .caption)
-    static let metaFont = Theme.Typography(size: 12.5, relativeTo: .footnote)
+private enum SongRowStaticFonts {
+    static let badge = Font.system(size: 9.5, weight: .semibold, design: .monospaced)
+    static let iconSmallBold = Font.system(size: 11.5, weight: .bold)
+    static let iconSmallSemibold = Font.system(size: 11.5, weight: .semibold)
+    static let iconMediumBold = Font.system(size: 12, weight: .bold)
+    static let iconMediumSemibold = Font.system(size: 12.5, weight: .semibold)
 }
 
-private struct SongTableRowCell<MenuContent: View>: View {
+@MainActor
+private enum SongRowFontCache {
+    struct Key: Hashable {
+        let choice: AppearancePreferences.FontChoice
+        let header: CGFloat
+        let caption: CGFloat
+        let title: CGFloat
+        let inlineArtist: CGFloat
+        let meta: CGFloat
+    }
+
+    struct Resolved {
+        let headerSemibold: Font
+        let caption: Font
+        let captionDigits: Font
+        let captionMediumDigits: Font
+        let titleMedium: Font
+        let titleSemibold: Font
+        let inlineArtist: Font
+        let meta: Font
+    }
+
+    private static var entries: [Key: Resolved] = [:]
+
+    static func resolve(_ key: Key) -> Resolved {
+        if let cached = entries[key] { return cached }
+        if entries.count >= 16 { entries.removeAll(keepingCapacity: true) }
+        let caption = Font(AppearancePreferences.uiFont(key.choice, size: key.caption, weight: .regular))
+        let resolved = Resolved(
+            headerSemibold: Font(AppearancePreferences.uiFont(key.choice, size: key.header, weight: .semibold)),
+            caption: caption,
+            captionDigits: caption.monospacedDigit(),
+            captionMediumDigits: Font(AppearancePreferences.uiFont(key.choice, size: key.caption, weight: .medium)).monospacedDigit(),
+            titleMedium: Font(AppearancePreferences.uiFont(key.choice, size: key.title, weight: .medium)),
+            titleSemibold: Font(AppearancePreferences.uiFont(key.choice, size: key.title, weight: .semibold)),
+            inlineArtist: Font(AppearancePreferences.uiFont(key.choice, size: key.inlineArtist, weight: .regular)),
+            meta: Font(AppearancePreferences.uiFont(key.choice, size: key.meta, weight: .regular))
+        )
+        entries[key] = resolved
+        return resolved
+    }
+}
+
+/// Fonts, colors, and metrics resolved once per table so individual rows read zero environment keys.
+private struct SongRowStyle: Equatable, Sendable {
+    let colors: OpenfyColors
+    let fontChoice: AppearancePreferences.FontChoice
+    let headerSize: CGFloat
+    let captionSize: CGFloat
+    let titleSize: CGFloat
+    let inlineArtistSize: CGFloat
+    let metaSize: CGFloat
+    let rowHeight: CGFloat
+    let hairline: CGFloat
+    let displayScale: CGFloat
+    let reduceMotion: Bool
+
+    let headerFont: Font
+    let captionFont: Font
+    let captionDigitsFont: Font
+    let captionMediumDigitsFont: Font
+    let titleMediumFont: Font
+    let titleSemiboldFont: Font
+    let inlineArtistFont: Font
+    let metaFont: Font
+
+    let dividerColor: Color
+    let selectedBackground: Color
+    let hoveredBackground: Color
+    let clayCurrentBackground: Color
+    let inactiveHeartColor: Color
+    let thumbRadius: CGFloat
+    let thumbBorderWidth: CGFloat
+    let thumbScrim: Color
+    let isClay: Bool
+
+    @MainActor
+    init(
+        colors: OpenfyColors,
+        fontChoice: AppearancePreferences.FontChoice,
+        headerSize: CGFloat,
+        captionSize: CGFloat,
+        titleSize: CGFloat,
+        inlineArtistSize: CGFloat,
+        metaSize: CGFloat,
+        rowHeight: CGFloat,
+        hairline: CGFloat,
+        displayScale: CGFloat,
+        reduceMotion: Bool
+    ) {
+        let fonts = SongRowFontCache.resolve(
+            SongRowFontCache.Key(
+                choice: fontChoice,
+                header: headerSize,
+                caption: captionSize,
+                title: titleSize,
+                inlineArtist: inlineArtistSize,
+                meta: metaSize
+            )
+        )
+        self.colors = colors
+        self.fontChoice = fontChoice
+        self.headerSize = headerSize
+        self.captionSize = captionSize
+        self.titleSize = titleSize
+        self.inlineArtistSize = inlineArtistSize
+        self.metaSize = metaSize
+        self.rowHeight = rowHeight
+        self.hairline = hairline
+        self.displayScale = displayScale
+        self.reduceMotion = reduceMotion
+        self.headerFont = fonts.headerSemibold
+        self.captionFont = fonts.caption
+        self.captionDigitsFont = fonts.captionDigits
+        self.captionMediumDigitsFont = fonts.captionMediumDigits
+        self.titleMediumFont = fonts.titleMedium
+        self.titleSemiboldFont = fonts.titleSemibold
+        self.inlineArtistFont = fonts.inlineArtist
+        self.metaFont = fonts.meta
+        self.dividerColor = colors.line.opacity(0.65)
+        self.selectedBackground = colors.accent.opacity(colors.isDark ? 0.22 : 0.16)
+        self.hoveredBackground = colors.overlay.opacity(colors.isDark ? 0.06 : 0.05)
+        self.clayCurrentBackground = colors.accent.opacity(0.10)
+        self.inactiveHeartColor = colors.secondaryForeground.opacity(0.65)
+        self.thumbRadius = colors.style == .minimal ? 4 : 7
+        self.thumbBorderWidth = colors.style == .minimal ? hairline : 0.5
+        self.thumbScrim = colors.scrim.opacity(0.55)
+        self.isClay = colors.style == .clay
+    }
+
+    static func == (lhs: SongRowStyle, rhs: SongRowStyle) -> Bool {
+        lhs.colors == rhs.colors
+            && lhs.fontChoice == rhs.fontChoice
+            && lhs.headerSize == rhs.headerSize
+            && lhs.captionSize == rhs.captionSize
+            && lhs.titleSize == rhs.titleSize
+            && lhs.inlineArtistSize == rhs.inlineArtistSize
+            && lhs.metaSize == rhs.metaSize
+            && lhs.rowHeight == rhs.rowHeight
+            && lhs.hairline == rhs.hairline
+            && lhs.displayScale == rhs.displayScale
+            && lhs.reduceMotion == rhs.reduceMotion
+    }
+}
+
+/// Fast 34x34 row artwork view sharing `ArtworkImageCache` without environment lookups,
+/// `URL(fileURLWithPath:)` `lstat()` syscalls, or cache-hit `@State` churn.
+private struct SongRowThumbnail: View, Equatable {
+    private static let side: CGFloat = 34
+    private static let filesRoot: URL = PlatformArtwork.root
+
+    private struct SourceInfo: Sendable {
+        let key: String?
+        let primaryURLString: String?
+        let localURL: URL?
+        let localPixelLimit: Int?
+    }
+
+    let source: String?
+    let fallbackColor: Color
+    let secondaryForeground: Color
+    let lineColor: Color
+    let cornerRadius: CGFloat
+    let borderWidth: CGFloat
+    let displayScale: CGFloat
+    let reduceMotion: Bool
+
+    @State private var loadedImage: PlatformImage?
+    @State private var loadedKey: String?
+    @State private var failedKey: String?
+    @State private var imageOpacity: Double = 1
+
+    nonisolated static func == (lhs: SongRowThumbnail, rhs: SongRowThumbnail) -> Bool {
+        lhs.source == rhs.source
+            && lhs.cornerRadius == rhs.cornerRadius
+            && lhs.borderWidth == rhs.borderWidth
+            && lhs.displayScale == rhs.displayScale
+            && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.fallbackColor == rhs.fallbackColor
+            && lhs.secondaryForeground == rhs.secondaryForeground
+            && lhs.lineColor == rhs.lineColor
+    }
+
+    private static func pixelLimit(displayScale: CGFloat) -> Int? {
+        let pixels = side * displayScale * 2
+        return pixels <= 256 ? 256 : pixels <= 512 ? 512 : pixels <= 1024 ? 1024 : nil
+    }
+
+    private static func resolve(source: String?, displayScale: CGFloat) -> SourceInfo {
+        guard let source, !source.isEmpty else {
+            return SourceInfo(key: nil, primaryURLString: nil, localURL: nil, localPixelLimit: nil)
+        }
+        let limit = pixelLimit(displayScale: displayScale)
+        if source.hasPrefix("https://") || source.hasPrefix("http://") {
+            let pixels = max(1, Int((side * displayScale).rounded()))
+            let primary = ArtworkUrls.sized(source, px: pixels)
+            return SourceInfo(key: primary, primaryURLString: primary, localURL: nil, localPixelLimit: limit)
+        }
+        let localURL: URL?
+        if source.hasPrefix("file://") {
+            localURL = URL(string: source)
+        } else if source.hasPrefix("/") {
+            localURL = URL(fileURLWithPath: source, isDirectory: false)
+        } else {
+            localURL = filesRoot.appendingPathComponent(source, isDirectory: false)
+        }
+        guard let localURL else {
+            return SourceInfo(key: nil, primaryURLString: nil, localURL: nil, localPixelLimit: limit)
+        }
+        let key = limit.map { "thumbnail:\($0):\(localURL.path)" } ?? "file:\(localURL.path)"
+        return SourceInfo(key: key, primaryURLString: nil, localURL: localURL, localPixelLimit: limit)
+    }
+
+    var body: some View {
+        let resolved = Self.resolve(source: source, displayScale: displayScale)
+        let cached = resolved.key.flatMap { ArtworkImageCache.shared.image(forKey: $0) }
+        let pendingKey: String? = cached == nil ? resolved.key : nil
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        Group {
+            if let image = cached ?? (resolved.key != nil && loadedKey == resolved.key ? loadedImage : nil) {
+                Image(platformImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(resolved.key != nil && loadedKey == resolved.key ? imageOpacity : 1)
+            } else if resolved.key == nil || failedKey == resolved.key {
+                fallbackColor.overlay {
+                    Image(systemName: "music.note")
+                        .font(.body)
+                        .foregroundStyle(secondaryForeground)
+                }
+            } else {
+                fallbackColor
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(lineColor, lineWidth: borderWidth))
+        .accessibilityHidden(true)
+        .task(id: pendingKey) {
+            guard let key = pendingKey else { return }
+            await loadArtwork(key: key, resolved: resolved)
+        }
+    }
+
+    @MainActor
+    private func loadArtwork(key: String, resolved: SourceInfo) async {
+        if let cached = ArtworkImageCache.shared.image(forKey: key) {
+            if let source { ArtworkImageCache.shared.insertPreview(cached, for: source) }
+            loadedImage = cached
+            loadedKey = key
+            failedKey = nil
+            imageOpacity = 1
+            return
+        }
+
+        let fetched: PlatformImage?
+        if let primary = resolved.primaryURLString {
+            let offlineLimit = max(1, Int((Self.side * displayScale).rounded()))
+            let offline = await Task.detached(priority: .utility) { [source, offlineLimit] in
+                source.flatMap { OfflineArtwork.data(for: $0) }.flatMap { ArtworkDecoder.image($0, maxPixelSize: offlineLimit) }
+            }.value
+            if let offline {
+                fetched = offline
+            } else {
+                fetched = await fetchRemoteImage(primary: primary, decodeLimit: resolved.localPixelLimit)
+            }
+        } else if let fileURL = resolved.localURL {
+            let limit = resolved.localPixelLimit
+            fetched = await Task.detached(priority: .utility) {
+                guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else { return nil }
+                return ArtworkDecoder.image(data, maxPixelSize: limit)
+            }.value
+        } else {
+            fetched = nil
+        }
+
+        guard !Task.isCancelled else { return }
+
+        if let fetched {
+            ArtworkImageCache.shared.insert(fetched, forKey: key)
+            if let source { ArtworkImageCache.shared.insertPreview(fetched, for: source) }
+            if reduceMotion {
+                loadedImage = fetched
+                loadedKey = key
+                failedKey = nil
+                imageOpacity = 1
+            } else {
+                imageOpacity = 0
+                loadedImage = fetched
+                loadedKey = key
+                failedKey = nil
+                withAnimation(.easeOut(duration: 0.18)) {
+                    imageOpacity = 1
+                }
+            }
+        } else {
+            loadedImage = nil
+            loadedKey = nil
+            failedKey = key
+            imageOpacity = 1
+        }
+    }
+
+    private func fetchRemoteImage(primary: String, decodeLimit: Int?) async -> PlatformImage? {
+        if let image = await downloadImage(urlString: primary, decodeLimit: decodeLimit) {
+            return image
+        }
+        guard !Task.isCancelled,
+              let fallback = ArtworkUrls.fallback(primary),
+              fallback != primary else {
+            return nil
+        }
+        return await downloadImage(urlString: fallback, decodeLimit: decodeLimit)
+    }
+
+    private func downloadImage(urlString: String, decodeLimit: Int?) async -> PlatformImage? {
+        guard let url = URL(string: urlString) else { return nil }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                return nil
+            }
+            guard !Task.isCancelled else { return nil }
+            return await Task.detached(priority: .utility) {
+                ArtworkDecoder.image(data, maxPixelSize: decodeLimit)
+            }.value
+        } catch {
+            return nil
+        }
+    }
+}
+
+private struct SongTableRowCell: View, Equatable {
     let row: SongTableRowItem
     let columnLayout: SongTableColumnLayout
     let mode: SongTableMode
-    let rowHeight: CGFloat
-    let hairline: CGFloat
+    let style: SongRowStyle
     let isFavorite: Bool
-    let isDropTargeted: Bool
+    let isDownloaded: Bool
     let localized: SongRowLocalizedStrings
     let playback: PlaybackController
-    let library: LibraryRepository
     let selectionTracker: SongTableSelectionTracker
-    let onSingleClick: () -> Void
-    let onDoubleClick: () -> Void
-    let onPlayToggle: () -> Void
-    let onToggleFavorite: () -> Void
-    let onQuickAddToQueue: () -> Void
-    let onOpenAlbum: () -> Void
-    let onOpenArtist: () -> Void
-    @ViewBuilder let menuContent: () -> MenuContent
+    let actions: SongTableActions
 
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // The view is reused for other rows while scrolling.
     @State private var hoveredId: String?
+
+    nonisolated static func == (lhs: SongTableRowCell, rhs: SongTableRowCell) -> Bool {
+        lhs.row == rhs.row
+            && lhs.isFavorite == rhs.isFavorite
+            && lhs.isDownloaded == rhs.isDownloaded
+            && lhs.mode == rhs.mode
+            && lhs.columnLayout == rhs.columnLayout
+            && lhs.style == rhs.style
+            && lhs.localized == rhs.localized
+            && lhs.actions === rhs.actions
+            && lhs.playback === rhs.playback
+            && lhs.selectionTracker === rhs.selectionTracker
+    }
 
     var body: some View {
         let isHovered = hoveredId == row.id
         let isSelected = selectionTracker[row.id]
         let isCurrent = playback.hasCurrent && playback.isCurrent(songId: row.songId)
         let isPlaying = isCurrent && playback.isPlaying
-        let isDownloaded = row.isLocal || row.isDownloaded || library.downloadRow(row.songId)?.downloadState == .ready
+        let secondary = style.colors.secondaryForeground
 
-        SongRowColumns(columns: columnLayout.columns, height: rowHeight) {
+        SongRowColumns(
+            columns: columnLayout.columns,
+            height: style.rowHeight,
+            horizontalPadding: SongTableLayout.rowPadding
+        ) {
             numberCell(isCurrent: isCurrent, isPlaying: isPlaying, isHovered: isHovered)
-                .frame(width: SongTableColumn.number.width, alignment: .center)
 
-            titleCell(isCurrent: isCurrent, isPlaying: isPlaying, isHovered: isHovered, isDownloaded: isDownloaded)
-                .frame(minWidth: SongRowColumns.minimumTitle, maxWidth: .infinity, alignment: .leading)
+            titleCell(isCurrent: isCurrent, isPlaying: isPlaying, isHovered: isHovered)
 
             if columnLayout.hasArtist {
                 artistCell(isHovered: isHovered)
@@ -1793,191 +2420,208 @@ private struct SongTableRowCell<MenuContent: View>: View {
 
             if columnLayout.hasDuration {
                 Text(verbatim: row.formattedDuration)
-                    .appFont(SongRowFonts.captionDigitsFont)
-                    .foregroundStyle(colors.secondaryForeground)
+                    .font(style.captionDigitsFont)
+                    .foregroundStyle(secondary)
                     .lineLimit(1)
-                    .frame(width: SongTableColumn.duration.width, alignment: .trailing)
             }
 
             if columnLayout.hasFavorite {
                 favoriteCell(isHovered: isHovered)
-                    .frame(width: SongTableColumn.favorite.width, alignment: .center)
             }
 
             if columnLayout.hasPlays {
                 Text(verbatim: row.formattedPlays)
-                    .appFont(SongRowFonts.captionMediumDigitsFont)
-                    .foregroundStyle(colors.text)
+                    .font(style.captionMediumDigitsFont)
+                    .foregroundStyle(style.colors.text)
                     .lineLimit(1)
-                    .frame(width: SongTableColumn.plays.width, alignment: .trailing)
             }
 
             if columnLayout.hasMinutes {
                 Text(verbatim: row.formattedMinutes)
-                    .appFont(SongRowFonts.captionDigitsFont)
-                    .foregroundStyle(colors.secondaryForeground)
+                    .font(style.captionDigitsFont)
+                    .foregroundStyle(secondary)
                     .lineLimit(1)
-                    .frame(width: SongTableColumn.minutes.width, alignment: .trailing)
             }
 
             moreCell(isHovered: isHovered, isSelected: isSelected)
-                .frame(width: SongTableColumn.more.width, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .frame(height: rowHeight)
-        .background(rowBackground(isCurrent: isCurrent, isSelected: isSelected, isHovered: isHovered))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(colors.line.opacity(0.65))
-                .frame(height: hairline)
+        .background {
+            rowBackgroundColor(isCurrent: isCurrent, isSelected: isSelected, isHovered: isHovered)
+                .overlay(alignment: .bottom) {
+                    style.dividerColor.frame(height: style.hairline)
+                }
                 .accessibilityHidden(true)
         }
-        .overlay(alignment: .top) {
-            if isDropTargeted {
-                Rectangle()
-                    .fill(colors.accent)
-                    .frame(height: 2)
-                    .accessibilityHidden(true)
-            }
-        }
         .contentShape(Rectangle())
-        .gesture(TapGesture(count: 2).onEnded { onDoubleClick() })
-        .simultaneousGesture(TapGesture(count: 1).onEnded { onSingleClick() })
+        .gesture(TapGesture(count: 2).onEnded { actions.playRow(row) })
+        .simultaneousGesture(TapGesture(count: 1).onEnded { actions.handleRowClick(row) })
         .onHover { hovering in
             let next = hovering ? row.id : nil
-            if reduceMotion {
+            if style.reduceMotion {
                 hoveredId = next
             } else {
                 withAnimation(.easeOut(duration: ShellMetrics.selectionDuration)) { hoveredId = next }
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: accessibilityLabel(isCurrent: isCurrent, isDownloaded: isDownloaded)))
+        .accessibilityElement(children: (isHovered || isSelected) ? .combine : .ignore)
+        .accessibilityLabel(Text(verbatim: accessibilityLabel(isCurrent: isCurrent)))
         .accessibilityIdentifier(row.songId)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityAction(named: Text("Reproducir")) { onDoubleClick() }
-        .accessibilityAction(named: isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas")) {
-            onToggleFavorite()
+        .accessibilityAction(named: Text(verbatim: localized.play)) { actions.playRow(row) }
+        .accessibilityAction(named: Text(verbatim: isFavorite ? localized.removeFavorite : localized.addFavorite)) {
+            actions.toggleFavorite([row])
         }
-        .accessibilityAction(named: Text("Añadir a la cola")) { onQuickAddToQueue() }
+        .accessibilityAction(named: Text(verbatim: localized.addToQueue)) { actions.quickEnqueue(row) }
+        .draggable(actions.beginDrag(for: row))
+        .contextMenu {
+            SongRowContextMenu(actions: actions, row: row, multiSelectAware: true)
+        }
     }
 
-    @ViewBuilder
-    private func rowBackground(isCurrent: Bool, isSelected: Bool, isHovered: Bool) -> some View {
+    private func rowBackgroundColor(isCurrent: Bool, isSelected: Bool, isHovered: Bool) -> Color {
         if isSelected {
-            colors.accent.opacity(colors.isDark ? 0.22 : 0.16)
-        } else if isHovered {
-            colors.overlay.opacity(colors.isDark ? 0.06 : 0.05)
-        } else if isCurrent && colors.style == .clay {
-            colors.accent.opacity(0.10)
-        } else {
-            Color.clear
+            return style.selectedBackground
         }
+        if isHovered {
+            return style.hoveredBackground
+        }
+        if isCurrent && style.isClay {
+            return style.clayCurrentBackground
+        }
+        return .clear
     }
 
     private var genreCell: some View {
-        Group {
-            if let genre = row.genre, !genre.isEmpty, genre != SongFilterOptions.noGenre {
-                Text(verbatim: genre)
-            } else {
-                Text(LocalizedStringKey(SongFilterOptions.noGenre))
-            }
+        let text: String
+        if let genre = row.genre, !genre.isEmpty, genre != SongFilterOptions.noGenre {
+            text = genre
+        } else {
+            text = localized.noGenre
         }
-        .appFont(SongRowFonts.captionFont)
-        .foregroundStyle(colors.secondaryForeground)
-        .lineLimit(1)
-        .frame(width: SongTableColumn.genre.width, alignment: .leading)
+        return Text(verbatim: text)
+            .font(style.captionFont)
+            .foregroundStyle(style.colors.secondaryForeground)
+            .lineLimit(1)
     }
 
     @ViewBuilder
     private func numberCell(isCurrent: Bool, isPlaying: Bool, isHovered: Bool) -> some View {
         if mode == .album && isHovered {
-            Button(action: onPlayToggle) {
+            Button {
+                actions.togglePlayRow(row)
+            } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(colors.text)
+                    .font(SongRowStaticFonts.iconSmallBold)
+                    .foregroundStyle(style.colors.text)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isPlaying ? Text("Pausar") : Text("Reproducir"))
+            .accessibilityLabel(Text(verbatim: isPlaying ? localized.pause : localized.play))
         } else if isCurrent {
             Image(systemName: isPlaying ? "waveform" : "play.fill")
-                .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(colors.accentText)
-                .accessibilityLabel(isPlaying ? Text("Reproduciendo") : Text("Pista actual"))
+                .font(SongRowStaticFonts.iconSmallBold)
+                .foregroundStyle(style.colors.accentText)
+                .accessibilityLabel(Text(verbatim: isPlaying ? localized.playing : localized.currentTrack))
         } else {
             Text(verbatim: row.trackNumberText)
-                .appFont(SongRowFonts.captionDigitsFont)
-                .foregroundStyle(colors.secondaryForeground)
+                .font(style.captionDigitsFont)
+                .foregroundStyle(style.colors.secondaryForeground)
                 .lineLimit(1)
         }
     }
 
-    private func titleCell(isCurrent: Bool, isPlaying: Bool, isHovered: Bool, isDownloaded: Bool) -> some View {
-        HStack(spacing: 10) {
-            if mode != .album {
-                let thumbRadius: CGFloat = colors.style == .minimal ? 4 : 7
-                ZStack {
-                    ArtworkView(
-                        source: row.artwork,
-                        resolution: .sized(34),
-                        cornerRadius: thumbRadius
-                    )
-                    .frame(width: 34, height: 34)
-
+    @ViewBuilder
+    private func titleCell(isCurrent: Bool, isPlaying: Bool, isHovered: Bool) -> some View {
+        if mode == .album {
+            titleContent(isCurrent: isCurrent)
+        } else {
+            HStack(spacing: 10) {
+                SongRowThumbnail(
+                    source: row.artwork,
+                    fallbackColor: style.colors.artworkFallback,
+                    secondaryForeground: style.colors.secondaryForeground,
+                    lineColor: style.colors.line,
+                    cornerRadius: style.thumbRadius,
+                    borderWidth: style.thumbBorderWidth,
+                    displayScale: style.displayScale,
+                    reduceMotion: style.reduceMotion
+                )
+                .equatable()
+                .overlay {
                     if isHovered {
-                        Button(action: onPlayToggle) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: thumbRadius, style: .continuous)
-                                    .fill(colors.scrim.opacity(0.55))
-                                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
-                            .frame(width: 34, height: 34)
+                        Button {
+                            actions.togglePlayRow(row)
+                        } label: {
+                            RoundedRectangle(cornerRadius: style.thumbRadius, style: .continuous)
+                                .fill(style.thumbScrim)
+                                .overlay {
+                                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                        .font(SongRowStaticFonts.iconMediumBold)
+                                        .foregroundStyle(.white)
+                                }
+                                .frame(width: 34, height: 34)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHidden(true)
                     }
                 }
-            }
 
+                titleContent(isCurrent: isCurrent)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func titleContent(isCurrent: Bool) -> some View {
+        let showInlineArtist = columnLayout.showsInlineArtist && !row.artistLine.isEmpty
+        if showInlineArtist {
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(verbatim: row.title)
-                        .appFont(isCurrent ? SongRowFonts.titleSemiboldFont : SongRowFonts.titleMediumFont)
-                        .foregroundStyle(isCurrent ? colors.accentText : colors.text)
-                        .lineLimit(1)
+                titleLine(isCurrent: isCurrent)
+                Text(verbatim: row.artistLine)
+                    .font(style.inlineArtistFont)
+                    .foregroundStyle(style.colors.secondaryForeground)
+                    .lineLimit(1)
+            }
+        } else {
+            titleLine(isCurrent: isCurrent)
+        }
+    }
 
-                    if isDownloaded && !row.isLocal {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(colors.accent)
-                            .accessibilityLabel(Text("Descargada"))
-                    }
+    @ViewBuilder
+    private func titleLine(isCurrent: Bool) -> some View {
+        let showDownloadBadge = isDownloaded && !row.isLocal
+        if showDownloadBadge || row.formatBadge != nil {
+            HStack(spacing: 6) {
+                Text(verbatim: row.title)
+                    .font(isCurrent ? style.titleSemiboldFont : style.titleMediumFont)
+                    .foregroundStyle(isCurrent ? style.colors.accentText : style.colors.text)
+                    .lineLimit(1)
 
-                    if let badge = row.formatBadge {
-                        Text(verbatim: badge)
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(colors.secondaryForeground)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(colors.raised)
-                            )
-                    }
+                if showDownloadBadge {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(SongRowStaticFonts.iconSmallSemibold)
+                        .foregroundStyle(style.colors.accent)
+                        .accessibilityLabel(Text(verbatim: localized.downloaded))
                 }
 
-                if columnLayout.showsInlineArtist && !row.artistLine.isEmpty {
-                    Text(verbatim: row.artistLine)
-                        .appFont(SongRowFonts.inlineArtistFont)
-                        .foregroundStyle(colors.secondaryForeground)
-                        .lineLimit(1)
+                if let badge = row.formatBadge {
+                    Text(verbatim: badge)
+                        .font(SongRowStaticFonts.badge)
+                        .foregroundStyle(style.colors.secondaryForeground)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(style.colors.raised)
+                        )
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(verbatim: row.title)
+                .font(isCurrent ? style.titleSemiboldFont : style.titleMediumFont)
+                .foregroundStyle(isCurrent ? style.colors.accentText : style.colors.text)
+                .lineLimit(1)
         }
     }
 
@@ -1986,20 +2630,22 @@ private struct SongTableRowCell<MenuContent: View>: View {
     @ViewBuilder
     private func artistCell(isHovered: Bool) -> some View {
         if row.hasArtistTarget, isHovered {
-            Button(action: onOpenArtist) {
+            Button {
+                actions.openArtist(row)
+            } label: {
                 Text(verbatim: row.artistLine)
-                    .appFont(SongRowFonts.metaFont)
-                    .foregroundStyle(colors.secondaryForeground)
+                    .font(style.metaFont)
+                    .foregroundStyle(style.colors.secondaryForeground)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } else {
             Text(verbatim: row.artistLine)
-                .appFont(SongRowFonts.metaFont)
-                .foregroundStyle(colors.secondaryForeground)
+                .font(style.metaFont)
+                .foregroundStyle(style.colors.secondaryForeground)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -2007,43 +2653,44 @@ private struct SongTableRowCell<MenuContent: View>: View {
     private func albumCell(isHovered: Bool) -> some View {
         let text = row.albumTitle ?? ""
         if row.hasAlbumTarget, isHovered, !text.isEmpty {
-            Button(action: onOpenAlbum) {
+            Button {
+                actions.openAlbum(row)
+            } label: {
                 Text(verbatim: text)
-                    .appFont(SongRowFonts.metaFont)
-                    .foregroundStyle(colors.secondaryForeground)
+                    .font(style.metaFont)
+                    .foregroundStyle(style.colors.secondaryForeground)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } else {
             Text(verbatim: text)
-                .appFont(SongRowFonts.metaFont)
-                .foregroundStyle(colors.secondaryForeground)
+                .font(style.metaFont)
+                .foregroundStyle(style.colors.secondaryForeground)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder
     private func favoriteCell(isHovered: Bool) -> some View {
-        let icon = Image(systemName: isFavorite ? "heart.fill" : "heart")
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(isFavorite ? colors.accent : colors.secondaryForeground.opacity(isHovered ? 1 : 0.65))
-            .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
         if isHovered {
-            Button(action: onToggleFavorite) { icon.contentShape(Circle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? Text("Quitar de favoritas") : Text("Añadir a favoritas"))
+            Button {
+                actions.toggleFavorite([row])
+            } label: {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(SongRowStaticFonts.iconMediumSemibold)
+                    .foregroundStyle(isFavorite ? style.colors.accent : style.colors.secondaryForeground)
+                    .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: isFavorite ? localized.removeFavorite : localized.addFavorite))
         } else {
-            icon.accessibilityHidden(true)
+            Image(systemName: isFavorite ? "heart.fill" : "heart")
+                .font(SongRowStaticFonts.iconMediumSemibold)
+                .foregroundStyle(isFavorite ? style.colors.accent : style.inactiveHeartColor)
         }
-    }
-
-    private var moreIcon: some View {
-        Image(systemName: "ellipsis")
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(colors.secondaryForeground)
-            .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
     }
 
     @ViewBuilder
@@ -2051,23 +2698,29 @@ private struct SongTableRowCell<MenuContent: View>: View {
         if isHovered || isSelected {
             HStack(spacing: 2) {
                 if isHovered, row.track != nil {
-                    Button(action: onQuickAddToQueue) {
+                    Button {
+                        actions.quickEnqueue(row)
+                    } label: {
                         Image(systemName: "text.append")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(colors.secondaryForeground)
+                            .font(SongRowStaticFonts.iconSmallSemibold)
+                            .foregroundStyle(style.colors.secondaryForeground)
                             .frame(width: 24, height: 24)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Añadir a la cola")
-                    .accessibilityLabel(Text("Añadir a la cola"))
+                    .help(Text(verbatim: localized.addToQueue))
+                    .accessibilityLabel(Text(verbatim: localized.addToQueue))
                 }
 
                 // Each menu is a native control. Only the row in use needs one; the context menu covers the rest.
                 Menu {
-                    menuContent()
+                    SongRowContextMenu(actions: actions, row: row, multiSelectAware: false)
                 } label: {
-                    moreIcon.contentShape(Circle())
+                    Image(systemName: "ellipsis")
+                        .font(SongRowStaticFonts.iconMediumSemibold)
+                        .foregroundStyle(style.colors.secondaryForeground)
+                        .frame(width: ShellMetrics.minClickTarget, height: ShellMetrics.minClickTarget)
+                        .contentShape(Circle())
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -2078,17 +2731,20 @@ private struct SongTableRowCell<MenuContent: View>: View {
                 )
             }
         } else {
-            moreIcon.accessibilityHidden(true)
+            Image(systemName: "ellipsis")
+                .font(SongRowStaticFonts.iconMediumSemibold)
+                .foregroundStyle(style.colors.secondaryForeground)
+                .frame(width: ShellMetrics.minClickTarget)
         }
     }
 
-    private func accessibilityLabel(isCurrent: Bool, isDownloaded: Bool) -> String {
-        var result = "\(row.trackNumberText). \(row.title)"
-        if !row.artistLine.isEmpty { result += ", \(row.artistLine)" }
-        if let album = row.albumTitle, !album.isEmpty, mode != .album { result += ", \(album)" }
-        if row.durationSeconds != nil { result += ", \(row.formattedDuration)" }
+    private func accessibilityLabel(isCurrent: Bool) -> String {
+        let base = mode == .album ? row.albumAccessibilityLabel : row.baseAccessibilityLabel
+        let showDownloaded = isDownloaded && !row.isLocal
+        guard isFavorite || showDownloaded || isCurrent else { return base }
+        var result = base
         if isFavorite { result += ", \(localized.favorite)" }
-        if isDownloaded && !row.isLocal { result += ", \(localized.downloaded)" }
+        if showDownloaded { result += ", \(localized.downloaded)" }
         if isCurrent { result += ", \(localized.playing)" }
         return result
     }
@@ -2118,27 +2774,6 @@ private struct ClayTableSurface: View {
     private func relief(_ stops: [Color]) -> some View {
         shape.strokeBorder(LinearGradient(colors: stops, startPoint: .top, endPoint: .bottom), lineWidth: 1.25)
             .frame(maxHeight: Self.edge)
-    }
-}
-
-private struct SongTableColumnFrame: ViewModifier {
-    let column: SongTableColumn
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let width = column.width, !column.grows {
-            content.frame(width: width, alignment: alignment)
-        } else {
-            content.frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var alignment: Alignment {
-        switch column {
-        case .number, .favorite: return .center
-        case .duration, .plays, .minutes, .more: return .trailing
-        case .title, .artist, .album, .genre: return .leading
-        }
     }
 }
 
