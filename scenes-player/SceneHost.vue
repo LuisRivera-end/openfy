@@ -23,6 +23,22 @@ const label = computed(() => {
 })
 const progress = computed(() => Math.min(1, player.position / (player.duration || 1)))
 const idle = computed(() => options.idle && !menu.value)
+// On the Mac the app draws the cover of a song without lyrics, some frames after this page draws the song. Until
+// then the capsule stays with the new song: closing it at once would leave a moment with no song on screen.
+const handover = ref(false)
+let handoverTimer = 0
+function endHandover() {
+  window.clearTimeout(handoverTimer)
+  handover.value = false
+}
+watch(track, (next, previous) => {
+  if (next?.id === previous?.id && !next?.lines === !previous?.lines) return
+  endHandover()
+  if (!mac || !next || next.lines || !previous?.lines) return
+  handover.value = true
+  handoverTimer = window.setTimeout(endHandover, 600)
+})
+watch(visible, endHandover)
 let observer: ResizeObserver | undefined
 let lastActivity = 0
 function activity() {
@@ -54,6 +70,7 @@ onMounted(() => {
   window.addEventListener('keydown', keydown)
 })
 onBeforeUnmount(() => {
+  endHandover()
   observer?.disconnect()
   window.removeEventListener('keydown', keydown)
 })
@@ -72,7 +89,7 @@ onBeforeUnmount(() => {
       :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
       :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed"
       :show-context-line="appearance.scenesContextLine" @scene-change="active = $event" />
-    <div v-if="track?.lines" class="native-hud immersive-content is-scenes-lyrics" :style="stage?.paletteStyle">
+    <div v-if="track && (track.lines || handover)" class="native-hud immersive-content is-scenes-lyrics" :style="stage?.paletteStyle">
       <header>
         <div class="scenes-header-track" :data-hud-style="appearance.scenesHudStyle"
           :class="['is-hud-' + appearance.scenesHudStyle, { 'is-hide-idle': !appearance.scenesHudInIdle }]"

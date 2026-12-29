@@ -145,6 +145,23 @@ try {
         }))
       })
       assert.equal(hud, 'Song')
+      // The capsule names the next song at once, and leaves only when the app has had time to draw its cover.
+      const next = await page.evaluate(() => {
+        window.receiveScene({ type: 'track', track: {
+          id: 'next', title: 'Next', artist: 'Artist', favorite: false, artwork: null, palette: [], lines: null,
+        } })
+        return new Promise(resolve => requestAnimationFrame(() => resolve(document.querySelector('.native-hud h1')?.textContent)))
+      })
+      assert.equal(next, 'Next')
+      assert.equal(await page.evaluate(() => window.hudLost), false)
+      await page.locator('.native-hud').waitFor({ state: 'detached', timeout: 2000 })
+      await page.evaluate(() => {
+        window.receiveScene({ type: 'track', track: {
+          id: 'fixture', title: 'Song', artist: 'Artist', favorite: false, artwork: null, palette: [],
+          lines: [{ time: 0, end: 30, text: 'Still here' }],
+        } })
+        return new Promise(resolve => requestAnimationFrame(() => { window.hudLost = false; resolve() }))
+      })
       for (const [scene, variant] of [['caustics', 'original'], ['prism', 'glass-city'], ['orbit', 'original']]) {
         await page.evaluate(([scene, variant, spatial]) => window.receiveScene({ type: 'preferences', preferences: JSON.stringify({
           'openfy-big-picture-scene-mode': 'single', 'openfy-big-picture-scene': scene, 'openfy-big-picture-single-scene': scene,

@@ -48,7 +48,8 @@ enum SongTableColumn: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .favorite: return 30
         case .plays: return 100
         case .minutes: return 50
-        case .more: return 36
+        // The queue button and the menu that hovering adds.
+        case .more: return 24 + 2 + ShellMetrics.minClickTarget
         }
     }
 
@@ -81,16 +82,16 @@ enum SongTableMode: Equatable, Hashable, Sendable {
 /// columns need with the shortest title; below it the last ones would be cut off. The album, the minutes and the genre
 /// wait until the title keeps room for a few words.
 enum SongTableLayout {
-    static let standardArtistThreshold: CGFloat = 440
-    static let standardPlaysThreshold: CGFloat = 520
-    static let standardDurationThreshold: CGFloat = 580
+    static let standardArtistThreshold: CGFloat = 460
+    static let standardPlaysThreshold: CGFloat = 540
+    static let standardDurationThreshold: CGFloat = 600
     static let standardAlbumThreshold: CGFloat = 810
     static let standardMinutesThreshold: CGFloat = 810
     static let standardGenreThreshold: CGFloat = 890
 
-    static let albumDurationThreshold: CGFloat = 470
-    static let albumPlaysThreshold: CGFloat = 580
-    static let albumMinutesThreshold: CGFloat = 640
+    static let albumDurationThreshold: CGFloat = 490
+    static let albumPlaysThreshold: CGFloat = 600
+    static let albumMinutesThreshold: CGFloat = 660
 
     /// Space on both sides of a row.
     static let rowPadding: CGFloat = 14
@@ -143,11 +144,11 @@ enum SongTableLayout {
     static func representativeWidth(for width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return 960 }
         if width < standardArtistThreshold { return 380 }
-        if width < albumDurationThreshold { return 445 }
-        if width < standardPlaysThreshold { return 480 }
-        if width < standardDurationThreshold { return 540 }
-        if width < albumMinutesThreshold { return 600 }
-        if width < standardAlbumThreshold { return 680 }
+        if width < albumDurationThreshold { return 475 }
+        if width < standardPlaysThreshold { return 515 }
+        if width < standardDurationThreshold { return 570 }
+        if width < albumMinutesThreshold { return 630 }
+        if width < standardAlbumThreshold { return 735 }
         if width < standardGenreThreshold { return 850 }
         return 960
     }
@@ -2301,6 +2302,8 @@ private struct SongRowThumbnail: View, Equatable {
                     .resizable()
                     .scaledToFill()
                     .opacity(resolved.key != nil && loadedKey == resolved.key ? imageOpacity : 1)
+                    // The image fades in over its placeholder: alone, it would leave a hole first.
+                    .background { if loadedKey == resolved.key { SongRowThumbnailPlaceholder() } }
             } else if resolved.key == nil || failedKey == resolved.key {
                 SongRowThumbnailFallback()
             } else {

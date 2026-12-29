@@ -267,6 +267,8 @@ struct ArtworkView: View {
                 .resizable()
                 .scaledToFill()
                 .opacity(imageOpacity)
+                // The image fades in over its placeholder: alone, it would leave a hole first.
+                .background { if loadedKey == cacheKey { loadingPlaceholder } }
         } else if cacheKey == nil || loadState == .missing {
             missingPlaceholder
         } else {
