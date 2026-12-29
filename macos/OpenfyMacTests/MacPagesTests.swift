@@ -299,6 +299,7 @@ final class MacPagesTests: XCTestCase {
         XCTAssertNil(MacPlaylistCache.cachedMosaicCovers(for: playlist, songRevision: 2))
     }
 
+    @MainActor
     func testRecapRepositoryRankingMatchesMostPlayedSnapshotAcrossPeriodsAndMetrics() async throws {
         let database = try LibraryDatabase.inMemory()
         let tempRoot = FileManager.default.temporaryDirectory
