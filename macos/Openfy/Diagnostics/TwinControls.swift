@@ -60,9 +60,12 @@ final class TwinCensus {
 final class TwinModel: ObservableObject {
     @Published private(set) var page = 0
     private(set) var counts: [TwinKind: Int] = [:]
+    private(set) var programs: String?
 
-    func show(_ counts: [TwinKind: Int]) {
+    /// `programs` are the shaders that the web page of this step compiles, if any.
+    func show(_ counts: [TwinKind: Int], programs: String? = nil) {
         self.counts = counts
+        self.programs = programs
         page += 1
     }
 }
@@ -71,7 +74,7 @@ struct TwinRoot: View {
     @ObservedObject var model: TwinModel
 
     var body: some View {
-        TwinPage(counts: model.counts)
+        TwinPage(counts: model.counts, programs: model.programs)
             .id(model.page)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -80,6 +83,7 @@ struct TwinRoot: View {
 /// Stock controls with nothing of Openfy: no theme, no fonts and no data.
 private struct TwinPage: View {
     let counts: [TwinKind: Int]
+    let programs: String?
 
     var body: some View {
         ZStack {
@@ -101,7 +105,7 @@ private struct TwinPage: View {
         case .toggle: Toggle(isOn: .constant(true)) { EmptyView() }.toggleStyle(.switch)
         case .slider: Slider(value: .constant(0.5))
         case .progress: ProgressView()
-        case .web: TwinWebPage()
+        case .web: TwinWebPage(programs: programs)
         case .segmented:
             Picker(selection: .constant(0)) {
                 Text(verbatim: "A").tag(0)
@@ -113,11 +117,14 @@ private struct TwinPage: View {
 
 /// A blank page of WebKit with its own session, as Scenes and Recap open theirs.
 private struct TwinWebPage: NSViewRepresentable {
+    let programs: String?
+
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: .zero, configuration: configuration)
-        web.loadHTMLString("<!doctype html><title>Control</title><p>Control</p>", baseURL: nil)
+        let blank = "<!doctype html><title>Control</title><p>Control</p>"
+        web.loadHTMLString(programs.map(TwinShaders.page) ?? blank, baseURL: nil)
         return web
     }
 

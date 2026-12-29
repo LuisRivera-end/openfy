@@ -41,6 +41,7 @@ final class StressDriver {
     private var twinSteps: [[TwinKind: Int]] = []
     private var twinWindow: NSWindow?
     private let twinModel = TwinModel()
+    private var twinPrograms: [String] = []
     private static let twinPrefix = "gemelo-"
 
     private var mac: MacServices { .shared }
@@ -103,7 +104,7 @@ final class StressDriver {
     private func iterate(_ index: Int) async throws {
         if group.hasPrefix(Self.twinPrefix) {
             if twinWindow == nil { try await recordTwin(of: String(group.dropFirst(Self.twinPrefix.count))) }
-            try await twin()
+            try await twin(index)
             try Task.checkCancellation()
         } else {
             try await perform(group, index)
@@ -395,6 +396,14 @@ final class StressDriver {
         if twinSteps.isEmpty { notes.append("the twin found no controls") }
         write(twinSteps.map { step in Dictionary(uniqueKeysWithValues: step.map { ($0.key.rawValue, $0.value) }) },
               to: "controles.json")
+        if group == "bigpicture" {
+            twinPrograms = try await TwinShaders.record() ?? []
+            if twinPrograms.isEmpty { notes.append("the twin found no shaders") }
+            // More than one page each trip would compile them twice and discount too much.
+            let pages = twinSteps.reduce(0) { $0 + ($1[.web] ?? 0) }
+            if pages != 1 { notes.append("the twin opens \(pages) web pages instead of one") }
+            write(twinPrograms, to: "sombreadores.json")
+        }
         MacDiagnostics.mainWindow?.orderOut(nil)
         let window = NSWindow(contentRect: PlaybackWindowHost.frame(on: NSScreen.main?.visibleFrame ?? .zero),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -404,9 +413,10 @@ final class StressDriver {
         twinWindow = window
     }
 
-    private func twin() async throws {
+    private func twin(_ index: Int) async throws {
         for step in twinSteps {
-            twinModel.show(step)
+            let programs = twinPrograms.isEmpty ? nil : twinPrograms[index % twinPrograms.count]
+            twinModel.show(step, programs: step[.web] == nil ? nil : programs)
             // A page needs its process and its first load.
             try await pause(step[.web] == nil ? 120 : 900)
         }
