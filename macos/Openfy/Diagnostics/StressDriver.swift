@@ -426,6 +426,9 @@ final class StressDriver {
             twinModel.show(step, programs: step[.web] == nil ? nil : programs)
             // A page needs its process and its first load.
             try await pause(step[.web] == nil ? 120 : 900)
+            if step[.web] != nil, programs != nil, !(try await TwinShaders.finished(in: twinWindow)) {
+                notes.append("the twin page did not compile its shaders in round \(index)")
+            }
         }
         twinModel.show([:])
         // A checkpoint can follow: the process of a closed page takes a moment to go, as after the real trip.

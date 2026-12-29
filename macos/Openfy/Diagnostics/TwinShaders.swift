@@ -24,6 +24,22 @@ enum TwinShaders {
 
     /// What the page in these windows has compiled, as JSON.
     static func collect(in windows: [NSWindow]) async -> String? {
+        await ask("JSON.stringify(window.twinPrograms)", in: windows).flatMap { $0 as? String }?
+            .replacingOccurrences(of: "</", with: "<\\/")
+    }
+
+    /// The control page has compiled, drawn and let go of its programs. One that never started its process keeps
+    /// nothing, and the comparison would blame the app for what WebKit does.
+    static func finished(in window: NSWindow?) async throws -> Bool {
+        guard let window else { return false }
+        for _ in 0..<100 {
+            if await ask("window.twinDone === true", in: [window]) as? Bool == true { return true }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    private static func ask(_ script: String, in windows: [NSWindow]) async -> Any? {
         func page(_ view: NSView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             for child in view.subviews { if let web = page(child) { return web } }
@@ -31,8 +47,7 @@ enum TwinShaders {
         }
         for window in windows {
             guard let content = window.contentView, let web = page(content) else { continue }
-            let programs = try? await web.evaluateJavaScript("JSON.stringify(window.twinPrograms)") as? String
-            return programs?.replacingOccurrences(of: "</", with: "<\\/")
+            return try? await web.evaluateJavaScript(script)
         }
         return nil
     }
@@ -60,7 +75,9 @@ enum TwinShaders {
         requestAnimationFrame(() => requestAnimationFrame(() => {
           gl.useProgram(null)
           for (const program of programs) gl.deleteProgram(program)
+          const drawn = programs.length && programs.every(program => !gl.isProgram(program)) && !gl.getError()
           gl.getExtension('WEBGL_lose_context').loseContext()
+          window.twinDone = !!drawn
         }))
         </script>
         """
