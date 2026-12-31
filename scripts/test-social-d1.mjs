@@ -87,7 +87,8 @@ const service = new Miniflare(convertV4MiniflareOptions({
     const uid = tokens.get(input.idToken)
     if (!uid) return WorkerResponse.json({}, { status: 403 })
     if (url.pathname.endsWith('lookup'))
-      return WorkerResponse.json({ users: [{ localId: uid, email: uid + '@example.test', emailVerified: uid !== 'unverified' }] })
+      return WorkerResponse.json({ users: [{ localId: uid, email: uid + '@example.test', emailVerified: uid !== 'unverified',
+        providerUserInfo: [{ providerId: uid === googleAccount ? 'google.com' : 'password' }] }] })
     if (url.pathname.endsWith('delete')) {
       if (failRemoval) return WorkerResponse.json({}, { status: 503 })
       tokens.delete(input.idToken)
@@ -108,6 +109,7 @@ async function call(path, actor, fields = {}, expected = 200, op) {
   })
   const value = await response.json()
   const metrics = JSON.parse(response.headers.get('x-local-d1'))
+  simulation.sample?.(path, metrics, Buffer.byteLength(JSON.stringify(fields)), Buffer.byteLength(JSON.stringify(value)))
   assert.ok(metrics.queries <= 50, 'D1 per-request query ceiling')
   if (response.ok) measures.set(path, metrics)
   simulation.collect?.(path, metrics, actor?.owner ?? fields.handle, response.headers)
@@ -168,6 +170,9 @@ try {
   assert.equal(await db.prepare("SELECT COUNT(*) AS total FROM social_docs WHERE id LIKE 'user:%'").first('total'), 0)
   const a = await call('login', null, { ...fields, idToken: ownerToken })
   const b = await call('login', null, { ...fields, handle: 'viewer', idToken: provider('guest1') })
+  assert.equal((await call('me', a)).googleLinked, true)
+  assert.equal((await call('me', b)).googleLinked, false)
+  assert.equal('googleLinked' in await call('profile', b, { id: a.owner }), false)
   const invite = await call('invite/create', a)
   await call('invite/cancel', a, { type: 'invitation', id: invite.id })
   await call('invite/redeem', b, { id: invite.id }, 404)
@@ -242,6 +247,10 @@ try {
     }
   }
   if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex })
+  if (process.argv.includes('--playlists')) {
+    const { runPlaylists } = await import('./social-d1-playlists.mjs')
+    await runPlaylists({ simulation, db, provider, call, hex, legacy: process.argv.includes('--legacy') })
+  }
 } finally {
   await service.dispose()
 }

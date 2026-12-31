@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas y Amigos | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con Escenas, editor de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -14,7 +14,7 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 [Openfy Social](../../system/social.md) utiliza una vista local `WKWebView` con su propio puente de mensajes y una sesión ligada al reproductor. Admite enlaces de perfil y playlist, lectura de invitaciones QR y encuentros BLE en primer plano. Al abandonar Conectar cerca se detienen el anuncio y la exploración. El catálogo compartido excluye archivos importados.
 
-Antes de XcodeGen hay que ejecutar también `node scripts/build-social.mjs ios/build/social`. El flujo de iOS ya genera los recursos. La distribución toma el origen HTTPS de `OPENFY_SOCIAL_ORIGIN`. `SocialTests` abre el paquete en el simulador, comprueba el contrato y captura el acceso y el perfil con el servidor aislado del workflow. `OPENFY_SOCIAL_LOOPBACK` se reserva para esas pruebas. Validar Bluetooth y cámara en iPhones físicos.
+Antes de XcodeGen hay que ejecutar también `node scripts/build-social.mjs ios/build/social`. El flujo de iOS ya genera los recursos. La distribución puede fijar el origen HTTPS con `OPENFY_SOCIAL_ORIGIN`. En una instalación nueva sin ese ajuste se usa el oficial. El editor táctil y los enlaces se sirven desde el paquete local. Al reanudar la vista se comprueba el acceso antes de reutilizar los metadatos por versión. `SocialTests` abre el paquete en el simulador, comprueba el contrato y captura el acceso y el perfil con el servidor aislado del workflow. `OPENFY_SOCIAL_LOOPBACK` se reserva para esas pruebas. Validar Bluetooth y cámara en iPhones físicos.
 
 ## Arquitectura
 

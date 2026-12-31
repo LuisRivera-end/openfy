@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Search, X, Check } from '@lucide/vue'
-import type { Policy, VisibleProfile } from '../shared/policy'
+import { Search, X, Check, Globe, CircleUserRound, UsersRound, Heart, UserRoundCheck, LockKeyhole } from '@lucide/vue'
+import type { Audience, Policy, VisibleProfile } from '../shared/policy'
 import type { SocialController } from './controller'
 import { errorMessage } from './host'
-const props = defineProps<{ label: string, client: SocialController, modelValue: Policy, playlist?: boolean }>()
+const props = defineProps<{ label: string, client: SocialController, modelValue: Policy, playlist?: boolean, visual?: boolean }>()
+const choices = [
+  ['everyone', 'Todos', 'Incluso sin cuenta', Globe],
+  ['members', 'Con cuenta', 'Usuarios de Openfy', CircleUserRound],
+  ['followers', 'Seguidores', 'Quienes te siguen', UsersRound],
+  ['friends', 'Amigos', 'Se siguen mutuamente', Heart],
+  ['selected', 'Elegir personas', 'Solo tu selección', UserRoundCheck],
+  ['onlyMe', 'Solo yo', 'Sin compartir', LockKeyhole],
+] as const satisfies readonly (readonly [Audience, string, string, typeof Globe])[]
 const emit = defineEmits<{ 'update:modelValue': [value: Policy], identified: [id: string, handle: string] }>()
 const picker = computed({
   get: () => props.modelValue.audience,
@@ -32,7 +40,20 @@ function toggle(id: string) {
 </script>
 <template>
   <div>
-    <label class="of-line">
+    <fieldset v-if="visual" class="of-audience">
+      <legend>¿{{ label }}?</legend>
+      <div class="of-access-grid">
+        <label v-for="[id, title, description, icon] of choices" :key="id" class="of-access-choice"
+          :class="{ 'is-picked': picker === id }" :data-audience="id">
+          <input type="radio" name="playlist-access" :value="id" v-model="picker" :aria-label="title">
+          <component :is="icon" :size="21" aria-hidden="true"/>
+          <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+          <Check v-if="picker === id" class="of-picked" :size="16" aria-hidden="true"/>
+        </label>
+      </div>
+      <p class="of-audience-summary">{{ choices.find(([id]) => picker === id)?.[2] }}</p>
+    </fieldset>
+    <label v-else class="of-line">
       <span>{{ label }}</span>
       <select v-model="picker" :aria-label="label">
         <option value="everyone">Todos, incluidos invitados</option>
@@ -44,6 +65,7 @@ function toggle(id: string) {
       </select>
     </label>
     <div v-if="picker === 'selected'" class="of-picker">
+      <p v-if="visual && !modelValue.selected.length" class="of-hint">Elige al menos una persona. Si buscas sin escribir, verás a tus seguidores.</p>
       <div class="of-actions">
         <button v-for="id of modelValue.selected" :key="id" type="button" class="of-chip" @click="toggle(id)">{{ known[id] || (client.state.me?.audienceNames?.[id] ? '@' + client.state.me.audienceNames[id] : 'Cuenta no disponible') }} <X :size="14"/></button>
       </div>

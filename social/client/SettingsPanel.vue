@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref, computed, reactive, onBeforeUnmount } from 'vue'
-import { ArrowLeft, Check, LockKeyhole, ShieldCheck, Globe, Camera, Trash2, ChevronRight, LogOut, ShieldAlert, Eye, EyeOff, ArrowDownToLine } from '@lucide/vue'
+import { ArrowLeft, Check, LockKeyhole, ShieldCheck, Globe, Camera, Trash2, ChevronRight, LogOut, ShieldAlert, Eye, EyeOff, ArrowDownToLine, ImagePlus } from '@lucide/vue'
 import type { DeviceItem, SocialController } from './controller'
 import type { SelfProfile, ListPolicy, VisibleProfile, MediaKind, Protection } from '../shared/policy'
 import { signals, hidden } from '../shared/policy'
 import { randomId, recoveryCode, validRecovery } from '../shared/vault'
-import { encodeFile, type Frames } from './media'
+import { encodeFile, rememberUpload, validateMedia } from './media'
+import type { Crop } from './crop'
+import MediaCropper from './MediaCropper.vue'
+import SocialDialog from './SocialDialog.vue'
+import './editor.css'
 import { errorMessage } from './host'
 import type { ConflictChoice } from '../shared/catalog'
 import AudiencePicker from './AudiencePicker.vue'
@@ -66,8 +70,12 @@ const undecided = computed(() => s.conflicts.some(item => !choices.value[item.ke
 const picked = ref<MediaKind>('avatar')
 const selected = ref<File>()
 const avatarInput = ref<HTMLInputElement>(), bannerInput = ref<HTMLInputElement>()
-const crop = reactive({ x: 50, y: 50, zoom: 1 })
-const preview = ref<Frames>()
+const dialog = ref<'menu'|'view'|'remove'>()
+const selectedName = computed(() => picked.value === 'avatar' ? 'foto' : 'banner')
+const editingMedia = ref(false)
+const mediaError = ref('')
+const canRemove = computed(() => !!draft[picked.value] || me.value.pendingMedia.includes(picked.value))
+let mounted = true
 const signalsLabels = { online: 'En línea', now: 'Escuchando ahora', last: 'Última canción · 24 h' }
 const effects = { still: 'Sin efecto', aurora: 'Aurora', drift: 'Desplazamiento', pulse: 'Pulso', waves: 'Órbitas' }
 const { googlePending, googleCredential, cancelGoogle } = useGoogleAccess(c)
@@ -75,7 +83,7 @@ onMounted(() => {
   if (page.value === 'account') void refreshDevices()
   if (page.value === 'backup' && me.value.mode === 'advanced' && !existingCode.value) prepareCode()
 })
-onBeforeUnmount(() => { password.value = ''; generated.value = ''; code.value = '' })
+onBeforeUnmount(() => { mounted = false; password.value = ''; generated.value = ''; code.value = '' })
 async function refreshDevices() {
   try { devices.value = await c.request<DeviceItem[]>('devices') } catch (e) { s.error = errorMessage(e) }
 }
@@ -84,8 +92,7 @@ async function update(data: object) {
     if (e instanceof SocialError && (e.code === 'conflict' || e.code === 'review')) stale.value = true
     throw e
   })
-  s.me = next
-  await c.refresh()
+  await c.refresh(next)
   s.notice = 'Cambios guardados.'
   emit('saved')
 }
@@ -109,7 +116,14 @@ function privacy() {
       home: draft.home, reviewed: page.value === 'review', requests: decisions.value, lists: rules.value })
   })
 }
+function menu(kind: MediaKind) {
+  if (s.busy || editingMedia.value) return
+  picked.value = kind
+  mediaError.value = ''
+  dialog.value = 'menu'
+}
 function pick(kind: MediaKind) {
+  dialog.value = undefined
   if (c.host.pick) c.host.pick(kind)
   else (kind === 'avatar' ? avatarInput.value : bannerInput.value)?.click()
 }
@@ -117,37 +131,46 @@ function fileChanged(event: Event, kind: MediaKind) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
-  preview.value = undefined
+  if (!file || editingMedia.value) return
+  try { validateMedia(file) }
+  catch (e) { s.error = errorMessage(e); return }
+  s.error = s.notice = mediaError.value = ''
   picked.value = kind
   selected.value = file
-  Object.assign(crop, { x: 50, y: 50, zoom: 1 })
-  if (selected.value) makePreview()
 }
-function makePreview() {
-  preview.value = undefined
-  void c.run(async () => {
-    const file = selected.value
-    if (!file) return
-    const result = await encodeFile(file, picked.value, { ...crop })
-    if (selected.value === file) preview.value = { ...result, id: randomId() }
-  })
-}
-function media(remove?: MediaKind) {
-  void c.run(async () => {
-    if (remove) await c.request('media/remove', { kind: remove })
-    else {
-      if (!preview.value) return
-      const result = await c.request<{pending: boolean}>('media/upload', { kind: picked.value, parts: preview.value.parts, fps: preview.value.fps, poster: (preview.value as Frames & { poster?: string }).poster })
+async function media(crop?: Crop) {
+  if (editingMedia.value || !me.value) return
+  mediaError.value = ''
+  const kind = picked.value
+  const owner = me.value.id
+  const session = c.transport.auth
+  const current = () => mounted && me.value?.id === owner && c.transport.auth === session
+  editingMedia.value = true
+  try {
+    if (!crop) {
+      await c.request('media/remove', { kind })
+      if (current()) s.notice = kind === 'avatar' ? 'Se quitó la foto de perfil.' : 'Se quitó el banner.'
+    } else {
+      if (!selected.value) return
+      const encoded = await encodeFile(selected.value, kind, crop)
+      if (!current()) return
+      const result = await c.request<{id: string, pending: boolean}>('media/upload', encoded)
+      if (!current()) return
+      if (!result.pending) await rememberUpload(c, owner, { ...encoded, id: result.id })
       s.notice = result.pending ? 'Archivo enviado a revisión. Mientras tanto se mantiene la versión anterior.' : 'Perfil actualizado.'
     }
+    if (!current()) return
     selected.value = undefined
-    preview.value = undefined
+    dialog.value = undefined
     await c.refresh()
+    if (!current()) return
     draft.version = me.value.version
     draft.avatar = me.value.avatar
     draft.banner = me.value.banner
-  })
+  } catch (e) {
+    if (selected.value || dialog.value) mediaError.value = errorMessage(e)
+    else s.error = errorMessage(e)
+  } finally { editingMedia.value = false }
 }
 function prepareCode() { generated.value = recoveryCode(); saved.value = false }
 async function identity(google: boolean) {
@@ -185,7 +208,10 @@ function confirmAccess(google = false, link = false) {
       s.notice = result.pendingIdentities ? 'Perfil y biblioteca eliminados. Vuelve a entrar con cada acceso pendiente para completar su baja.' : 'Se ha eliminado tu cuenta de Openfy.'
       return
     }
-    try { await c.request(link ? 'link' : 'reauth', credentials) }
+    try {
+      await c.request(link ? 'link' : 'reauth', credentials)
+      if (link || me.value.googleLinked === undefined && s.config?.google) await c.refresh()
+    }
     catch (e) {
       if (link && e instanceof SocialError && e.code === 'reauth') requiresAuth.value = true
       throw e
@@ -253,38 +279,47 @@ function back() {
     </div>
     <template v-if="page === 'edit'">
       <div class="of-editor">
-        <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.banner" :mood="draft.mood" :preview="picked === 'banner' ? preview : undefined" banner />
-        <button class="of-icon of-edit-banner" aria-label="Cambiar banner" @click="pick('banner')"><Camera :size="18"/></button>
-        <button class="of-edit-avatar" aria-label="Cambiar foto de perfil" @click="pick('avatar')"><Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.avatar" :preview="picked === 'avatar' ? preview : undefined" /><Camera :size="18"/></button>
+        <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.banner" :mood="draft.mood" banner />
+        <button class="of-icon of-edit-banner" aria-label="Cambiar banner" aria-haspopup="dialog" @click="menu('banner')"><Camera :size="18"/></button>
+        <button class="of-edit-avatar" aria-label="Cambiar foto de perfil" aria-haspopup="dialog" @click="menu('avatar')">
+          <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft.avatar" :mood="draft.mood"/><Camera :size="18"/>
+        </button>
       </div>
       <input ref="avatarInput" hidden type="file" accept="image/*" @change="fileChanged($event, 'avatar')">
       <input ref="bannerInput" hidden type="file" accept="image/*,video/*" @change="fileChanged($event, 'banner')">
-      <div class="of-actions">
-        <button class="of-chip" @click="pick('avatar')">Elegir foto</button>
-        <button class="of-chip" @click="pick('banner')">Elegir banner</button>
-        <button v-if="draft.avatar || me.pendingMedia.includes('avatar')" class="of-link" @click="media('avatar')">Quitar foto</button>
-        <button v-if="draft.banner || me.pendingMedia.includes('banner')" class="of-link" @click="media('banner')">Quitar banner</button>
-      </div>
-      <p class="of-hint">El banner admite fotos, GIF y vídeos. Se prepara un clip de hasta seis segundos sin audio. Tu original permanece en el dispositivo.</p>
-      <p v-if="me.pendingMedia.length" class="of-note">Hay contenido pendiente de revisión.</p>
-      <div v-if="selected" class="of-stack">
-        <label class="of-line">Acercamiento<input v-model.number="crop.zoom" :disabled="s.busy" type="range" min="1" max="3" step="0.05" @change="makePreview"></label>
-        <label class="of-line">Horizontal<input v-model.number="crop.x" :disabled="s.busy" type="range" min="0" max="100" @change="makePreview"></label>
-        <label class="of-line">Vertical<input v-model.number="crop.y" :disabled="s.busy" type="range" min="0" max="100" @change="makePreview"></label>
-        <div class="of-actions">
-          <button class="of-primary" :disabled="!preview || s.busy" @click="media()">Enviar a revisión</button>
-          <button class="of-link" @click="selected = undefined; preview = undefined">Cancelar</button>
+      <SocialDialog v-if="dialog" :title="picked === 'avatar' ? 'Foto de perfil' : 'Banner'" :size="dialog === 'view' ? 'wide' : undefined"
+        :locked="editingMedia" @close="dialog = undefined">
+        <div v-if="dialog === 'menu'" class="of-photo-menu">
+          <button class="of-line" :disabled="!draft[picked]" @click="dialog = 'view'"><Eye :size="20"/> Ver {{ selectedName }}</button>
+          <button class="of-line" @click="pick(picked)"><ImagePlus :size="20"/> Elegir {{ selectedName }}</button>
+          <button class="of-line of-danger" :disabled="!canRemove" @click="dialog = 'remove'"><Trash2 :size="20"/> Quitar {{ selectedName }}</button>
+          <p v-if="picked === 'banner'" class="of-hint">Foto, GIF o vídeo de hasta 65 MB. Los clips se recortan a seis segundos sin sonido.</p>
         </div>
-      </div>
+        <div v-else-if="dialog === 'view'" class="of-media-view">
+          <Portrait :client="c" :owner="me.id" :name="draft.name" :media="draft[picked]" :banner="picked === 'banner'"/>
+        </div>
+        <div v-else class="of-stack">
+          <p>¿Quieres quitar {{ picked === 'avatar' ? 'tu foto de perfil' : 'tu banner' }}? También se descartará cualquier versión pendiente de revisión.</p>
+          <p v-if="mediaError" role="alert" class="of-danger">{{ mediaError }}</p>
+          <div class="of-actions">
+            <button class="of-chip" :disabled="editingMedia" @click="dialog = undefined">Cancelar</button>
+            <button class="of-outline of-danger" :disabled="editingMedia" @click="media()">Quitar {{ selectedName }}</button>
+          </div>
+        </div>
+      </SocialDialog>
+      <MediaCropper v-if="selected" :file="selected" :kind="picked" :pending="editingMedia" :error="mediaError" :moderator="me.moderator"
+        @cancel="selected = undefined" @confirm="media"/>
+      <p v-if="me.pendingMedia.length" class="of-note">Hay contenido pendiente de revisión.</p>
       <form class="of-stack" @submit.prevent="edit">
         <label>Nombre visible<input v-model="draft.name" maxlength="48" required></label>
         <label>Nombre de usuario<input v-model="draft.handle" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" required></label>
         <label>Biografía<textarea v-model="draft.bio" maxlength="240" rows="3" placeholder="Lo que te mueve…"/></label>
-        <template v-if="draft.mood">
+        <template v-if="draft.mood && !draft.banner">
+          <h3>Fondo del perfil</h3>
           <label class="of-line">Color del perfil<input v-model="draft.mood.color" type="color"></label>
           <label class="of-line">Efecto<select v-model="draft.mood.effect"><option v-for="(name, key) in effects" :key="key" :value="key">{{ name }}</option></select></label>
-          <label class="of-line">Velocidad<input v-model.number="draft.mood.speed" type="range" min="0.25" max="3" step=".25"></label>
-          <label class="of-line">Intensidad<input v-model.number="draft.mood.intensity" type="range" min="0" max="100"></label>
+          <label v-if="draft.mood.effect !== 'still'" class="of-line">Velocidad<input v-model.number="draft.mood.speed" type="range" min="0.25" max="3" step=".25"></label>
+          <label v-if="draft.mood.effect !== 'still'" class="of-line">Intensidad<input v-model.number="draft.mood.intensity" type="range" min="0" max="100"></label>
         </template>
         <button class="of-primary" :disabled="s.busy"><Check :size="18" /> Guardar perfil</button>
       </form>
@@ -389,7 +424,8 @@ function back() {
         <label class="of-toggle"><input type="checkbox" :checked="d.enabled" :disabled="s.busy" @change="manage(d.id, false)">{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</label>
         <button v-if="d.id !== me.device" class="of-link" :disabled="s.busy" @click="manage(d.id, true)">Desvincular</button>
       </div>
-      <button v-if="s.config?.google" class="of-line" :disabled="s.busy || requiresAuth" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
+      <div v-if="s.config?.google && me.googleLinked" class="of-line">Google vinculado <Check class="of-success" :size="19"/></div>
+      <button v-else-if="s.config?.google && me.googleLinked === false" class="of-line" :disabled="s.busy || requiresAuth" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
       <button class="of-line" :disabled="s.busy" @click="c.run(async () => { await c.logout(); emit('signout') })">Cerrar sesión <LogOut :size="18"/></button>
       <button class="of-line of-danger" :disabled="s.busy" @click="page = 'delete'">Eliminar cuenta <Trash2 :size="18"/></button>
     </template>

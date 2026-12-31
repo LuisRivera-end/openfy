@@ -1,5 +1,6 @@
 import { cachePut, readSecure, erase } from './storage'
 import { openGif } from './gif'
+import { cropRect, centered } from './crop'
 import { inspectJpeg } from '../shared/jpeg'
 import { base64, decode } from '../shared/vault'
 import type { MediaKind, MediaMode } from '../shared/policy'
@@ -7,8 +8,29 @@ import type { SocialController } from './controller'
 
 export interface Frames { id: string, parts: string[], fps: number, mode?: MediaMode, still?: boolean, cached?: boolean }
 export function dataUrl(bytes: string) { return 'data:image/jpeg;base64,' + bytes }
-export async function fetchFrames(client: SocialController, owner: string, id: string, kind: MediaKind, play = false) {
-  const key = client.state.origin + '/' + (client.state.me?.id || 'guest') + '/' + owner + '/' + id
+function mediaKey(client: SocialController, owner: string, id: string) {
+  return client.state.origin + '/' + (client.state.me?.id || 'guest') + '/' + owner + '/' + id
+}
+export async function rememberUpload(client: SocialController, owner: string, file: Frames) {
+  const session = client.transport.auth
+  if (session?.owner !== owner) return
+  const key = mediaKey(client, owner, file.id)
+  await cachePut(key, { id: file.id, parts: file.parts, fps: file.fps }).catch(() => undefined)
+  if (session !== client.transport.auth) await erase('media:' + key).catch(() => undefined)
+}
+const loading = new WeakMap<SocialController, Map<string, Promise<Frames | undefined>>>()
+export function fetchFrames(client: SocialController, owner: string, id: string, kind: MediaKind, play = false) {
+  const key = mediaKey(client, owner, id)
+  const slot = [key, client.state.generation, client.transport.auth?.device, kind, play].join(':')
+  let requests = loading.get(client)
+  if (!requests) { requests = new Map(); loading.set(client, requests) }
+  const existing = requests.get(slot)
+  if (existing) return existing
+  const task = readFrames(client, key, owner, id, kind, play).finally(() => requests.delete(slot))
+  requests.set(slot, task)
+  return task
+}
+async function readFrames(client: SocialController, key: string, owner: string, id: string, kind: MediaKind, play: boolean) {
   const session = client.transport.auth
   const origin = client.transport.origin
   const cache = await readSecure<Frames>('media:' + key).catch(() => undefined)
@@ -16,6 +38,12 @@ export async function fetchFrames(client: SocialController, owner: string, id: s
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
   const cached = !!cache?.parts?.length && (!cache.still || reduce && !play)
+  // Only the owner's own current version is authorized by /me. All visitors
+  // must re-check access on every visit, even with a decrypted local copy.
+  const me = client.state.me
+  if (cached && cache?.id === id && session?.owner === owner && me?.id === owner && me[kind]?.id === id) {
+    return reduce && !play ? { ...cache, still: true, parts: cache.parts.slice(0, 1) } : cache
+  }
   try {
     const result = await client.request<Frames>('media', { owner, id, kind, cached, poster: reduce && !play, play })
     if (result.id !== id) throw new Error('La versión ha cambiado.')
@@ -42,9 +70,12 @@ function waitEvent(node: EventTarget, name: string) {
     node.addEventListener('error', fail)
   })
 }
-export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y: 50, zoom: 1 }) {
+export function validateMedia(file: File) {
   if (!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$|^video\/(mp4|quicktime|webm|ogg)$/.test(file.type) || file.size > 65_000_000)
     throw new Error('Elige una foto, GIF o vídeo compatible de hasta 65 MB.')
+}
+export async function encodeFile(file: File, kind: MediaKind, crop = centered()) {
+  validateMedia(file)
   const video = file.type.startsWith('video/')
   const gif = file.type === 'image/gif' && kind === 'banner' ? await openGif(file) : undefined
   const url = URL.createObjectURL(file)
@@ -75,8 +106,8 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
     function frame(size: number, budget: number) {
       canvas.width = size
       canvas.height = banner ? Math.round(size / 3) : size
-      const scale = Math.max(size / w, canvas.height / h) * Math.max(1, crop.zoom)
-      ctx.drawImage(source, (size - scale * w) * crop.x / 100, (canvas.height - scale * h) * crop.y / 100, w * scale, h * scale)
+      const rect = cropRect(w, h, size, canvas.height, crop)
+      ctx.drawImage(source, rect.x, rect.y, rect.width, rect.height)
       for (const quality of [.86,.70,.56,.42,.32,.22]) {
         const base = canvas.toDataURL('image/jpeg', quality).split(',')[1]!
         if (base.length * .75 <= budget + 2048) {
@@ -87,7 +118,7 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
       }
       throw new Error('Demasiado detalle para este clip. Prueba con un recorte más corto.')
     }
-    const poster = frame(banner ? 600 : 256, banner ? 79_000 : 34_000)
+    const poster = banner ? frame(600, 79_000) : undefined
     const parts = []
     for (let i = 0; i < count; i++) {
       if (i && source instanceof HTMLVideoElement) {
@@ -98,7 +129,7 @@ export async function encodeFile(file: File, kind: MediaKind, crop = { x: 50, y:
       if (animated && document.visibilityState === 'hidden') throw new Error('Vuelve a abrir el editor para preparar el clip.')
       parts.push(frame(animated ? 480 : banner ? 1200 : 256, banner ? Math.min(160_000, Math.floor(895_000 / count)) : 34_000))
     }
-    return { kind, parts, poster, fps }
+    return { kind, parts, poster: poster === parts[0] ? undefined : poster, fps }
   } finally {
     source.removeAttribute('src')
     if (source instanceof HTMLVideoElement) source.load()

@@ -10,6 +10,14 @@ class SocialTest {
         val text = javaClass.classLoader!!.getResource("social-contract.json")!!.readText()
         val sample = Json.parseToJsonElement(text).jsonObject
         val code = sample.getValue("invite").jsonPrimitive.content
+        val sharing = sample.getValue("sharing").jsonObject
+        sharing.getValue("examples").jsonArray.forEach { item ->
+            val reference = item.jsonObject.getValue("reference").jsonPrimitive.content
+            val native = item.jsonObject.getValue("native").jsonPrimitive.content
+            assertTrue(SocialWire.socialLink(native))
+            assertEquals(reference, native.replace("openfy-social://", "openfy-").replace("/", ":v1:"))
+            assertFalse(SocialWire.socialLink(sharing.getValue("origin").jsonPrimitive.content + "/open#" + reference))
+        }
         sample.getValue("links").jsonArray.forEach { assertTrue(SocialWire.socialLink(it.jsonPrimitive.content)) }
         sample.getValue("invalidLinks").jsonArray.forEach { assertFalse(SocialWire.socialLink(it.jsonPrimitive.content)) }
         assertTrue(SocialWire.invitation(code))
@@ -23,6 +31,10 @@ class SocialTest {
         val library = SocialWire.catalog(sample)
         val lists = library.getValue("playlists").jsonArray
         assertEquals(1, lists.size)
+        val cache = sample.getValue("playlistCache").jsonObject
+        assertEquals(cache.getValue("order").jsonArray.map { "youtube:" + it.jsonPrimitive.content },
+            lists.first().jsonObject.getValue("trackIds").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(20000, cache.getValue("accessCheckMs").jsonPrimitive.int)
         assertEquals(sample.getValue("expectedTrackIds"), lists.first().jsonObject["trackIds"])
         assertFalse(library.toString().contains("localAudio"))
         assertFalse(library.toString().contains("cat33333333"))

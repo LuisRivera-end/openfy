@@ -1,5 +1,17 @@
 {
   "version": 1,
+  "sharing": {
+    "origin": "https://openfy-social.openfy.workers.dev",
+    "copyTimeoutMs": 1500,
+    "shareTimeoutMs": 5000,
+    "defaultAudience": "onlyMe",
+    "maxZoom": 3,
+    "bannerRatio": 3,
+    "examples": [
+      { "reference": "openfy-profile:v1:0123456789abcdef0123456789abcdef", "native": "openfy-social://profile/0123456789abcdef0123456789abcdef" },
+      { "reference": "openfy-playlist:v1:fedcba9876543210fedcba9876543210", "native": "openfy-social://playlist/fedcba9876543210fedcba9876543210" }
+    ]
+  },
   "privacy": {
     "viewers": ["guest", "member", "follower", "friend", "selected", "blocked", "self"],
     "everyone": [true, true, true, true, true, false, true],
@@ -25,6 +37,14 @@
     "savedAlbums": []
   },
   "expectedTrackIds": ["youtube:cat22222222","youtube:cat11111111"],
+  "playlistCache": {
+    "order": ["cat22222222","cat11111111"],
+    "maxEntries": 6,
+    "maxTracks": 10000,
+    "accessCheckMs": 20000,
+    "visibility": "foreground",
+    "revalidate": ["open","resume","play","copy"]
+  },
   "invite": "openfy-social:v1:0123456789abcdef0123456789abcdef",
   "links": [
     "openfy-social://profile/0123456789abcdef0123456789abcdef",

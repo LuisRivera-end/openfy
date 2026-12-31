@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import QRCode from 'qrcode'
+import sharp from 'sharp'
 import sample from '../fixtures/social-contract.json' with { type: 'json' }
 import { catalog } from '../../social/shared/catalog'
 
@@ -57,17 +58,20 @@ async function lookup(page: Page, query: string) {
 }
 async function visit(page: Page, seed = catalog(sample.library)) {
   // Each participant has an independent local library, even in a shared Playwright worker.
+  await page.addInitScript(origin => localStorage.setItem('openfy-social-origin', origin), address)
+  await page.route('https://openfy-social.openfy.workers.dev/**', route => route.abort('blockedbyclient'))
   await page.route('**/api/library', route => route.fulfill({ json: {
     tracks: [], playlists: seed.playlists.map(p => ({ ...p, revision: 1, updatedAt: 1 })), savedAlbums: [],
     youtubeSongs: seed.songs.map(song => ({ song, favorite: seed.favorites.includes('youtube:' + song.videoId), savedAt: 1 })),
   } }))
   await page.goto('/friends')
-  await expect(button(page, 'Conectar Openfy')).toBeVisible()
+  await expect(button(page, 'Iniciar sesión')).toBeVisible()
   await inspect(page, 'inicio')
-  await button(page, 'Conectar Openfy').click()
-  await field(page, 'Dirección del servicio').fill(address)
-  await button(page, 'Conectar').click()
+  await expect(page.locator('.of-social')).not.toContainText('Cambiar servidor')
+  await button(page, 'Iniciar sesión').click()
   await expect(button(page, 'Entrar en Openfy')).toBeVisible()
+  await expect(page.locator('.of-social input[type=url]')).toHaveCount(0)
+  await expect(page.locator('.of-social')).not.toContainText(address)
 }
 async function register(page: Page, user: string, advanced = false) {
   await visit(page)
@@ -89,6 +93,142 @@ async function register(page: Page, user: string, advanced = false) {
   await button(page, 'Crear perfil').click()
   await expect(button(page, 'Mi perfil')).toBeVisible()
 }
+test('a stalled share sheet, denied clipboard or cancelled share cannot block playlist actions', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: () => new Promise(() => {}) })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise(() => {}) } })
+  })
+  await register(page, username())
+  await button(page, 'Compartir perfil').click()
+  await expect(field(page, 'Enlace de Openfy')).toHaveValue(/^openfy-profile:v1:[0-9a-f]{32}$/)
+  await inspect(page, 'enlace')
+  await button(page, 'Compartir con…').click()
+  await expect(page.locator('.of-progress')).toHaveCount(0)
+  await button(page, 'Cerrar').click()
+  await button(page, 'Compartir playlist').click()
+  const row = page.locator('.of-row').filter({ hasText: 'Viaje' })
+  await row.click()
+  await expect(page.locator('[data-audience="' + sample.sharing.defaultAudience + '"] input')).toBeChecked()
+  await page.locator('[data-audience="selected"]').click()
+  await expect(button(page, 'Compartir playlist')).toBeDisabled()
+  await page.locator('[data-audience="friends"]').click()
+  await button(page, 'Compartir playlist').click()
+  await expect(button(page, 'Copiar enlace')).toBeVisible()
+  await inspect(page, 'publicada')
+  await button(page, 'Copiar enlace').click()
+  await expect(page.locator('.of-progress')).toHaveCount(0)
+  const link = field(page, 'Enlace de Openfy')
+  await expect(link).toHaveValue(/^openfy-playlist:v1:[0-9a-f]{32}$/, { timeout: sample.sharing.copyTimeoutMs + 3000 })
+  const text = await link.inputValue()
+  await expect(page.locator('.of-dialog [role=status]')).toContainText('cópialo')
+  await button(page, 'Cerrar').click()
+  const calls: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().startsWith(address + '/v1/')) calls.push(request.url().slice(address.length + 4))
+  })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value: string) => { document.documentElement.dataset.clip = value } } })
+  })
+  await button(page, 'Tu música').click()
+  await button(page, 'Copiar enlace de Viaje').click()
+  await expect(page.locator('html')).toHaveAttribute('data-clip', text)
+  await row.click()
+  await button(page, 'Permisos').click()
+  await expect(field(page, 'Amigos')).toBeChecked()
+  await page.locator('[data-audience="everyone"]').click()
+  await button(page, 'Volver').click()
+  await button(page, 'Permisos').click()
+  await expect(field(page, 'Amigos')).toBeChecked()
+  expect(calls.filter(k => ['playlist', 'subscriptions', 'playlist/publish'].includes(k))).toEqual([])
+  await page.locator('[data-audience="onlyMe"]').click()
+  await button(page, 'Dejar de compartir').click()
+  await expect(button(page, 'Confirmar')).toBeVisible()
+  await button(page, 'Cancelar').click()
+  await button(page, 'Volver').click()
+  await expect(button(page, 'Copiar enlace')).toBeVisible()
+})
+test('both cameras use a live crop, keep the source local until confirmation and hide effects on a custom banner', async ({ page }) => {
+  test.setTimeout(80000)
+  page.setDefaultTimeout(10000)
+  await register(page, 'moderador')
+  await button(page, 'Editar perfil').click()
+  const uploads: {kind: string, parts: string[], poster?: string}[] = []
+  let rereads = 0
+  page.on('request', r => {
+    if (r.method() !== 'POST') return
+    if (r.url() === address + '/v1/media/upload') uploads.push(r.postDataJSON())
+    if (r.url() === address + '/v1/media') rereads++
+  })
+  const editor = page.locator('.of-editor')
+  await expect(button(page, 'Elegir foto')).toHaveCount(0)
+  await expect(button(page, 'Elegir banner')).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Efecto', exact: true }).selectOption('still')
+  await expect(field(page, 'Velocidad')).toHaveCount(0)
+  await expect(field(page, 'Intensidad')).toHaveCount(0)
+  for (const effect of ['aurora', 'drift', 'pulse', 'waves']) {
+    await page.getByRole('combobox', { name: 'Efecto', exact: true }).selectOption(effect)
+    await expect.poll(() => editor.locator('.of-art').evaluate(node => node.getAnimations({ subtree: true }).length)).toBeGreaterThan(0)
+  }
+  const file = await sharp({ create: { width: 960, height: 320, channels: 3, background: '#205ab0' } })
+    .composite([{ input: { create: { width: 320, height: 320, channels: 3, background: '#db3947' } }, top: 0, left: 0 },
+      { input: { create: { width: 320, height: 320, channels: 3, background: '#00d38a' } }, top: 0, left: 320 }]).png().toBuffer()
+  const surface = page.locator('.of-crop-view')
+  const transform = () => surface.locator('img').evaluate(el => el.style.transform)
+  for (const banner of [false,true]) {
+    const name = banner ? 'banner' : 'foto'
+    const camera = button(page, banner ? 'Cambiar banner' : 'Cambiar foto de perfil')
+    await camera.click()
+    await expect(button(page, 'Ver ' + name)).toBeDisabled()
+    await expect(button(page, 'Quitar ' + name)).toBeDisabled()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button(page, 'Elegir ' + name).click()])
+    await chooser.setFiles({ name: 'muestra.png', mimeType: 'image/png', buffer: file })
+    const save = button(page, 'Guardar ' + name)
+    await expect(save).toBeEnabled()
+    const bounds = (await surface.boundingBox())!
+    expect(bounds.width / bounds.height).toBeCloseTo(banner ? sample.sharing.bannerRatio : 1, 1)
+    const original = await transform()
+    await button(page, 'Acercar').click()
+    await expect.poll(transform).not.toBe(original)
+    await button(page, 'Restablecer').click()
+    await expect.poll(transform).toBe(original)
+    if (banner) await field(page, 'Acercamiento').fill('2')
+    const before = await transform()
+    await page.mouse.move(bounds.x + .15 * bounds.width, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + .85 * bounds.width, bounds.y + bounds.height / 2, { steps: 4 })
+    await expect.poll(transform).not.toBe(before)
+    await inspect(page, 'recorte-' + name)
+    await page.mouse.up()
+    expect(uploads.length).toBe(banner ? 1 : 0)
+    await save.click()
+    await expect(editor.locator((banner ? '.of-art' : '.of-avatar') + ' img')).toBeVisible()
+    const upload = uploads.at(-1)!
+    expect(upload.kind).toBe(banner ? 'banner' : 'avatar')
+    if (!banner) {
+      expect(upload.poster).toBeUndefined()
+      const center = await sharp(Buffer.from(upload.parts[0]!, 'base64')).extract({ left: 128, top: 128, width: 1, height: 1 }).raw().toBuffer()
+      expect(center[0]).toBeGreaterThan(190)
+      expect(center[1]).toBeLessThan(85)
+    }
+    await camera.click()
+    await expect(button(page, 'Quitar ' + name)).toBeEnabled()
+    await inspect(page, 'menu-' + name)
+    await button(page, 'Ver ' + name).click()
+    await expect(page.locator('.of-media-view img')).toBeVisible()
+    await button(page, 'Cerrar').click()
+  }
+  expect(rereads).toBe(0)
+  await expect(page.getByRole('combobox', { name: 'Efecto', exact: true })).toHaveCount(0)
+  await expect(editor.locator('.of-art-light,.of-orbits,.of-motion')).toHaveCount(0)
+  await button(page, 'Cambiar banner').click()
+  await button(page, 'Quitar banner').click()
+  await button(page, 'Cancelar').click()
+  await expect(editor.locator('.of-art img')).toBeVisible()
+  await button(page, 'Cambiar banner').click()
+  await button(page, 'Quitar banner').click()
+  await button(page, 'Quitar banner').click()
+  await expect(page.getByRole('combobox', { name: 'Efecto', exact: true })).toHaveValue('waves')
+})
 test('publishes filtered catalog entries, keeps visibility decisions and locks the saved session', async ({ page }) => {
   const user = username()
   const errors: string[] = []
@@ -111,7 +251,19 @@ test('publishes filtered catalog entries, keeps visibility decisions and locks t
   await button(page, 'Guardar privacidad').click()
   await button(page, 'Compartir playlist').click()
   await page.locator('.of-row').filter({ hasText: 'Viaje' }).click()
-  await field(page, 'Quién puede abrirla').selectOption('everyone')
+  await expect(button(page, 'Compartir playlist')).toBeDisabled()
+  await expect(field(page, 'Solo yo')).toBeChecked()
+  await page.locator('[data-audience="everyone"]').click()
+  await expect(page.locator('.of-track')).toHaveCount(0)
+  // A floating player or the mobile tab bar can intercept clicks even when
+  // the button passes toBeVisible(). Check both edges before any auto-scroll.
+  await expect.poll(() => button(page, 'Compartir playlist').evaluate(node => {
+    const box = node.getBoundingClientRect()
+    return [box.top + 3, box.bottom - 3].every(y =>
+      node.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+  })).toBe(true)
+  await inspect(page, 'compartir-playlist')
+  await page.locator('.of-extra > summary').click()
   await page.locator('.of-access summary').click()
   await expect(viewer('Invitado').getByLabel('Sí', { exact: true })).toHaveCount(2)
   await expect(viewer('Con cuenta').getByLabel('Sí', { exact: true })).toHaveCount(3)
@@ -223,6 +375,61 @@ test('guest references preserve privacy in a neutral preview and access is check
   await expect(page.locator('.of-social [role=alert]')).toContainText('no está disponible')
   await expect(page.locator('.of-social')).not.toContainText('Plan en común')
 })
+test('the reader validates each play, reuses metadata by version, stops when hidden and discards a revoked list', async ({ page }) => {
+  await page.clock.install()
+  const person = await account(page, username())
+  const rule = { audience: 'everyone', selected: [], listed: true, copy: 'readers', follow: true }
+  const list = await service(page, 'playlist/publish', { source: sample.library.playlists[0]!.id, name: 'Control de lectura',
+    songs: sample.library.songs.slice(0, 2), rule }, person.session)
+  await register(page, username())
+  const query = () => field(page, 'Buscar por nombre, @usuario o referencia')
+  const open = async () => {
+    await page.locator('.of-head').getByRole('button', { name: 'Buscar personas' }).click()
+    await query().fill('openfy-playlist:v1:' + list.id)
+    await button(page, 'Buscar').click()
+  }
+  const endpoint = address + '/v1/playlist'
+  const payloads: unknown[] = []
+  page.on('request', req => {
+    if (req.url() === endpoint && req.method() === 'POST') payloads.push(req.postDataJSON())
+  })
+  const response = () => page.waitForResponse(res => res.url() === endpoint && res.request().method() === 'POST')
+  const [first] = await Promise.all([response(), open()])
+  expect((await first.json()).songs).toHaveLength(2)
+  await expect(page.locator('.of-track')).toHaveCount(2)
+  await button(page, 'Tu música').click()
+  await page.clock.fastForward(65_000)
+  expect(payloads).toHaveLength(1)
+  const [reopened] = await Promise.all([response(), open()])
+  expect(payloads[1]).toMatchObject({ ifVersion: list.version })
+  expect(await reopened.json()).toMatchObject({ unchanged: true })
+  await expect(page.locator('.of-track')).toHaveCount(2)
+  const hidden = async (value: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+  await hidden(true)
+  await expect(page.locator('.of-track')).toHaveCount(0)
+  await page.clock.fastForward(100_000)
+  expect(payloads).toHaveLength(2)
+  const [restored] = await Promise.all([response(), hidden(false)])
+  expect((await restored.json()).songs).toBeUndefined()
+  await expect(page.locator('.of-track')).toHaveCount(2)
+  const newer = await service(page, 'playlist/publish', { ...list, name: 'Orden nuevo',
+    songs: [sample.library.songs[1]!.videoId, sample.library.songs[0]!.videoId] }, person.session)
+  const [update] = await Promise.all([response(), page.clock.fastForward(sample.playlistCache.accessCheckMs + 500)])
+  expect(await update.json()).toMatchObject({ order: sample.playlistCache.order, songs: [] })
+  await expect(page.locator('.of-track').first()).toContainText('Sur')
+  await service(page, 'playlist/withdraw', { id: list.id, version: newer.version }, person.session)
+  const [denied] = await Promise.all([response(), button(page, 'Reproducir').click()])
+  expect(denied.status()).toBe(404)
+  expect(denied.request().postDataJSON()).toMatchObject({ ifVersion: newer.version })
+  await expect(page.locator('.of-track')).toHaveCount(0)
+  await expect(page.locator('.of-social')).not.toContainText('Orden nuevo')
+  await expect(button(page, 'Volver a comprobar')).toBeVisible()
+  await page.clock.fastForward(90_000)
+  expect(payloads).toHaveLength(5)
+})
 test('an open playlist refreshes without reusing a pending copy approval after a change or withdrawal', async ({ page }) => {
   await page.clock.install()
   const person = await account(page, username())
@@ -333,10 +540,13 @@ test('animated banner survives moderation, changes frames, is reused after autho
   for (const index of [0,1,2]) encoder.writeFrame(new Uint8Array(48 * 16).fill(index), 48, 16, { palette, delay: 200, repeat: 0 })
   encoder.finish()
   await page.locator('input[type=file][accept*=video]').setInputFiles({ name: 'colores.gif', mimeType: 'image/gif', buffer: Buffer.from(encoder.bytes()) })
-  const preview = page.locator('.of-editor .of-art img')
+  const preview = page.locator('.of-crop-view img')
   await expect(preview).toBeVisible()
-  const src = await preview.getAttribute('src')
-  await expect.poll(() => preview.getAttribute('src')).not.toBe(src)
+  await expect(button(page, 'Pausar vista previa')).toBeVisible()
+  await button(page, 'Pausar vista previa').click()
+  await expect(page.locator('.of-crop-view canvas')).toBeVisible()
+  await button(page, 'Reproducir vista previa').click()
+  await expect(preview).toBeVisible()
   await inspect(page, 'editor')
   await button(page, 'Enviar a revisión').click()
   await expect(page.locator('.of-social')).toContainText('Hay contenido pendiente de revisión')

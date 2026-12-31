@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowLeft, Music2, Play, Plus, Copy, Flag, Link2, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X } from '@lucide/vue'
+import { ArrowLeft, Music2, Play, Copy, Flag, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X, SlidersHorizontal, ChevronDown, ChevronRight, LockKeyhole } from '@lucide/vue'
 import { catalog, listSnapshot, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
-import { playlistId, randomId } from '../shared/vault'
-import type { Publication, PublicationSummary, ListPolicy } from '../shared/policy'
+import { checksum, playlistId, randomId } from '../shared/vault'
+import { PLAYLIST_CHECK_MS, type Publication, type PublicationSummary, type ListPolicy } from '../shared/policy'
 import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
-import { errorMessage, shareOrCopy } from './host'
-import { shareText } from '../shared/links'
+import { errorMessage } from './host'
+import ShareLink from './ShareLink.vue'
+import PlaylistArt from './PlaylistArt.vue'
+import './collection.css'
 import { SocialError } from './transport'
 import AudiencePicker from './AudiencePicker.vue'
 import PermissionPreview from './PermissionPreview.vue'
@@ -18,14 +20,35 @@ const c = props.client, s = c.state
 const selected = ref<Publication>()
 const source = ref<CatalogList>()
 const local = ref(false)
-const linked = ref<Publication>()
+const linked = ref<PublicationSummary>()
+const permissions = ref(false)
+const showTracks = ref(false)
+const publication = (id: string) => s.me?.lists?.find(row => row.source === id)
+const audienceLabels = { everyone: 'Todos, incluso sin cuenta', members: 'Personas con cuenta', followers: 'Seguidores', friends: 'Amigos', selected: 'Personas elegidas', onlyMe: 'Solo yo' }
+function audience(p?: PublicationSummary) {
+  if (!p?.rule) return 'Privada'
+  const group = p.rule.audience
+  return s.me?.visibility === 'private' && ['everyone', 'members', 'followers'].includes(group)
+    ? 'Seguidores aprobados' : audienceLabels[group]
+}
 const rule = ref<ListPolicy>({ audience: 'onlyMe', selected: [], copy: 'none', listed: true, follow: true })
 const subscriptions = ref<PublicationSummary[]>([])
+let indexTag: string | undefined
+function clearSubscriptions() {
+  indexTag = undefined
+  subscriptions.value = []
+}
 const confirm = ref<'copy'|'remove'|'deletePrivate'>()
 const tab = ref<'lists'|'favorites'|'albums'>('lists')
 const unavailable = ref(false)
 const lastFailure = ref('')
-const manual = ref('')
+const canPublish = computed(() => rule.value.audience === 'onlyMe' ? !!linked.value :
+  !!tracks.value.length && (rule.value.audience !== 'selected' || !!rule.value.selected.length))
+const details = computed(() => [
+  rule.value.listed ? 'En tu perfil' : 'Fuera del perfil',
+  rule.value.follow ? 'Se puede seguir' : 'Sin seguimiento',
+  rule.value.copy === 'none' ? 'Sin copias' : rule.value.copy === 'members' ? 'Copias con cuenta' : 'Copias con acceso',
+].join(' · '))
 const offline = computed(() => !s.me || !s.online)
 const localSource = computed(() => s.local.playlists.find(p => p.id === props.source?.toLowerCase()))
 const tracks = computed(() => source.value ? playlistTracks(local.value ? s.local : s.cloud, source.value) : selected.value?.songs || [])
@@ -38,11 +61,10 @@ const elsewhere = computed(() => {
 const name = ref('')
 const privateItems = ref<string[]>([])
 const editing = ref(false)
-let timer: ReturnType<typeof setInterval>
+let timer: ReturnType<typeof setTimeout>
 let revision = 0
 function clearPublication() {
   selected.value = undefined
-  manual.value = ''
   if (!source.value) confirm.value = undefined
 }
 function showPublication(p: Publication) {
@@ -53,44 +75,89 @@ function showPublication(p: Publication) {
   lastFailure.value = ''
   unavailable.value = false
 }
-async function refresh() {
-  const current = ++revision
+function schedule(started: number) {
+  clearTimeout(timer)
+  if (!s.foreground || source.value || unavailable.value) return
+  if (!props.list && (tab.value !== 'lists' || !s.me?.subscriptions.length)) return
+  // A play, copy, foreground event or successful reopen replaces the pending
+  // check. Do not extend the revocation window by the duration of a request.
+  const idle = lastFailure.value || !props.list && !subscriptions.value.length
+  const interval = idle ? PLAYLIST_CHECK_MS * 3 : PLAYLIST_CHECK_MS
+  timer = setTimeout(() => void refresh(), Math.max(1000, started + interval - Date.now()))
+}
+function failed(e: unknown) {
+  clearPublication()
+  clearSubscriptions()
+  unavailable.value = !!props.list && e instanceof SocialError && [403, 404].includes(e.status)
+  s.error = lastFailure.value = errorMessage(e)
+}
+async function live(copyVersion?: number) {
+  if (!props.list || !s.foreground) return
+  clearTimeout(timer)
+  const current = ++revision, started = Date.now()
   try {
-    if (props.list) {
-      const p = await c.request<Publication>('playlist', { id: props.list })
-      if (current === revision && s.foreground) showPublication(p)
-    } else if (!offline.value) {
-      subscriptions.value = await c.request('subscriptions')
-      if (props.source && !source.value && !s.locked) {
-        const p = localSource.value
-        if (p) await configure(p, true)
-      }
+    const p = await c.readPlaylist(props.list, copyVersion)
+    if (current !== revision || !s.foreground) return
+    showPublication(p)
+    return p
+  } catch (e) {
+    if (current === revision) failed(e)
+  } finally {
+    if (current === revision) schedule(started)
+  }
+}
+async function refresh() {
+  if (props.list) { await live(); return }
+  const current = ++revision, started = Date.now()
+  clearTimeout(timer)
+  try {
+    if (props.source && !source.value && !s.locked) {
+      const p = localSource.value
+      if (p) configure(p, true)
+    }
+    if (source.value || tab.value !== 'lists' || !s.me?.subscriptions.length || !s.foreground) {
+      clearSubscriptions()
+      return
+    }
+    const result = await c.readSubscriptions(indexTag)
+    if (current === revision && s.foreground) {
+      if (result.items) subscriptions.value = result.items
+      indexTag = result.tag
+      if (lastFailure.value && s.error === lastFailure.value) s.error = ''
+      lastFailure.value = ''
     }
   } catch (e) {
-    if (current !== revision) return
-    clearPublication()
-    subscriptions.value = []
-    unavailable.value = !!props.list && e instanceof SocialError && [403, 404].includes(e.status)
-    s.error = lastFailure.value = errorMessage(e)
+    if (current === revision) failed(e)
+  } finally {
+    if (current === revision) schedule(started)
   }
+}
+function suspend() {
+  clearTimeout(timer)
+  revision++
+  clearPublication()
+  clearSubscriptions()
 }
 watch(() => s.foreground, foreground => {
   if (source.value) return
-  if (!foreground) { revision++; clearPublication(); subscriptions.value = [] }
+  if (!foreground) suspend()
   else void refresh()
 })
-onMounted(() => {
-  if (s.foreground) void refresh()
-  timer = setInterval(() => {
-    if (s.foreground && !unavailable.value && !s.busy && !source.value) void refresh()
-  }, 20000)
+watch([tab, () => s.me?.subscriptions.join(',')], () => {
+  if (!props.list && !source.value && s.foreground) void refresh()
 })
-onBeforeUnmount(() => { clearInterval(timer); revision++ })
-async function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
-  linked.value = known
-  const link = s.me?.lists?.find(row => row.source === p.id)
-  if (!offline.value && !known && link) linked.value = await c.request<Publication>('playlist', { id: link.id })
-  rule.value = linked.value?.rule || { audience: 'onlyMe', selected: [], copy: 'none', listed: true, follow: true }
+onMounted(() => { if (s.foreground) void refresh() })
+onBeforeUnmount(suspend)
+function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
+  clearTimeout(timer)
+  clearSubscriptions()
+  revision++
+  linked.value = known || publication(p.id)
+  permissions.value = !linked.value || !!known
+  showTracks.value = false
+  const previous = linked.value?.rule
+  rule.value = previous ? { ...previous, selected: previous.selected.slice() } :
+    { audience: 'onlyMe', selected: [], copy: 'none', listed: true, follow: true }
   local.value = fromLocal
   source.value = p
   name.value = p.name
@@ -101,7 +168,7 @@ function manage(p: Publication) {
   const localList = s.local.playlists.find(t => t.id === p.source)
   const found = localList || s.cloud.playlists.find(t => t.id === p.source)
   if (!found) { s.error = 'Abre la biblioteca donde se creó esta lista para editarla.'; return }
-  void c.run(() => configure(found, !!localList, p))
+  configure(found, !!localList, p)
 }
 function submit() {
   void c.run(async () => {
@@ -112,19 +179,22 @@ function submit() {
       else s.notice = 'Esta lista ya es privada.'
       return
     }
-    const p = await c.request<Publication>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
-      rule: rule.value, songs: tracks.value }, randomId())
+    const reuse = linked.value?.compact && linked.value.fingerprint === await checksum(listSnapshot(list))
+    const p = await c.request<PublicationSummary>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
+      rule: rule.value, songs: reuse ? tracks.value.map(t => t.videoId) : tracks.value }, randomId())
     await c.refresh()
-    s.notice = 'Lista compartida. Los archivos locales quedan fuera.'
-    emit('open', p.id)
+    s.notice = linked.value ? 'Permisos guardados.' : 'Playlist compartida. Ya puedes copiar el enlace.'
+    linked.value = p
+    permissions.value = false
+    showTracks.value = false
   })
 }
-function withdraw(p: Publication) {
+function withdraw(p: PublicationSummary) {
   void c.run(async () => {
     await c.request('playlist/withdraw', { id: p.id, version: p.version }, randomId())
     await c.refresh()
-    s.notice = 'Se retiró la publicación. La lista original sigue en tu biblioteca.'
     emit('back')
+    s.notice = 'Se retiró la publicación. La lista original sigue en tu biblioteca.'
   })
 }
 function subscribe(p: Publication) {
@@ -136,9 +206,10 @@ function subscribe(p: Publication) {
 }
 function copy(p: Publication) {
   void c.run(async () => {
-    const live = await c.request<Publication>('playlist/copy', { id: p.id, version: p.version })
+    const authorized = await live(p.version)
+    if (!authorized) return
     const uuid = playlistId()
-    const value = catalog({ songs: live.songs, playlists: [{ id: uuid, name: live.name, trackIds: live.songs.map(trackKey) }] })
+    const value = catalog({ songs: authorized.songs, playlists: [{ id: uuid, name: authorized.name, trackIds: authorized.songs.map(trackKey) }] })
     if (s.me && s.otherLibrary) await c.synchronize({ edit: current => catalog({
       ...current, songs: [...current.songs, ...value.songs], playlists: [...current.playlists, ...value.playlists],
     }) })
@@ -147,27 +218,27 @@ function copy(p: Publication) {
     s.notice = 'Copia privada guardada en tu biblioteca.'
   })
 }
-function share(p: Publication) {
-  void c.run(async () => {
-    const text = shareText(c.transport.origin, 'playlist', p.id)
-    const done = await shareOrCopy(text, p.name)
-    if (done === 'copied') s.notice = 'Referencia copiada. Pégala en la búsqueda de Amigos.'
-    if (done === 'manual') manual.value = text
-  })
-}
 function play(items: YouTubeSong[], index = 0) {
   if (!props.list || source.value) { c.host.play(items, index); return }
   void c.run(async () => {
-    const p = await c.request<Publication>('playlist', { id: props.list })
+    const p = await live()
+    if (!p) return
     const n = p.songs.findIndex(x => x.videoId === items[index]?.videoId)
-    showPublication(p)
     if (n < 0) throw new Error('Esta canción ya no está en la lista.')
     c.host.play(p.songs, n)
   })
 }
 function back() {
   if (editing.value) editing.value = false
-  else if (source.value && !props.source) source.value = undefined
+  else if (source.value && permissions.value && linked.value?.rule) {
+    const previous = linked.value.rule
+    rule.value = { ...previous, selected: previous.selected.slice() }
+    permissions.value = false
+  } else if (source.value && !props.source) {
+    source.value = undefined
+    linked.value = undefined
+    void refresh()
+  }
   else emit('back')
   confirm.value = undefined
 }
@@ -187,17 +258,23 @@ function savePrivate(remove = false) {
     editing.value = false
     confirm.value = undefined
     source.value = s.cloud.playlists.find(x => x.id === p.id)
-    if (source.value) await configure(source.value, false)
+    if (source.value) configure(source.value, false)
     s.notice = 'Biblioteca actualizada.'
   })
 }
 </script>
 <template>
-  <div class="of-stack">
-    <button class="of-link" @click="back"><ArrowLeft :size="17"/> {{ source && !list ? 'Mis playlists' : 'Volver' }}</button>
+  <div class="of-stack of-library" :class="{ 'of-form': source || !list, 'of-sharing': source && permissions && !editing }">
+    <button class="of-link" @click="back"><ArrowLeft :size="17"/> {{ source && !list && !props.source && !(permissions && linked) ? 'Mis playlists' : 'Volver' }}</button>
     <template v-if="source">
-      <h2>{{ source.name }}</h2>
-      <p class="of-hint">{{ tracks.length }} canciones del catálogo. Los archivos locales, incluso su número, permanecen ocultos.</p>
+      <div class="of-share-heading">
+        <PlaylistArt :id="source.id"/>
+        <div class="of-grow">
+          <span class="of-kicker">{{ editing ? 'Biblioteca privada' : permissions ? linked ? 'Editar permisos' : 'Compartir playlist' : audience(linked) }}</span>
+          <h2>{{ source.name }}</h2>
+          <p class="of-hint">{{ tracks.length }} {{ tracks.length === 1 ? 'canción' : 'canciones' }} · {{ linked ? 'Actualización automática' : 'Solo del catálogo' }}</p>
+        </div>
+      </div>
       <form v-if="editing" class="of-stack" @submit.prevent="savePrivate()">
         <label>Nombre de la lista<input v-model="name" maxlength="100" required></label>
         <div v-for="(key, i) in privateItems" :key="key" class="of-row">
@@ -212,30 +289,58 @@ function savePrivate(remove = false) {
       <p v-else-if="offline" class="of-note">Estás viendo una copia de este equipo. Vuelve a conectarte para editarla o compartirla.</p>
       <template v-else>
         <button v-if="!local" class="of-link" @click="editing = true"><Pencil :size="16"/> Editar copia privada</button>
-        <h3>Permisos de la playlist</h3>
-        <AudiencePicker v-model="rule" label="Quién puede abrirla" :client="c" playlist @identified="(id, name) => names[id] = name"/>
-        <label class="of-toggle"><input v-model="rule.listed" type="checkbox"> Mostrar en mi perfil</label>
-        <label class="of-toggle"><input v-model="rule.follow" type="checkbox"> Permitir que la sigan</label>
-        <label class="of-line">Quién puede copiarla<select v-model="rule.copy"><option value="none">Nadie</option><option value="members">Con cuenta y acceso</option><option value="readers">Todos con acceso, incluso invitados</option></select></label>
-        <p v-if="s.me?.visibility === 'private'" class="of-hint">Tu cuenta privada restringe el acceso a los seguidores aprobados.</p>
-        <p v-if="rule.copy !== 'none'" class="of-hint">Las copias son independientes y se conservarán incluso si retiras tu lista.</p>
-        <PermissionPreview v-if="s.me" :me="s.me" :visibility="s.me.visibility" :names="names" :rule="rule"/>
-        <div class="of-actions">
-          <button class="of-primary" :disabled="s.busy || !tracks.length" @click="submit"><Share2 :size="17"/> {{ linked ? 'Guardar permisos' : 'Compartir playlist' }}</button>
-          <button v-if="linked" class="of-link of-danger" @click="confirm = 'remove'">Dejar de compartir</button>
+        <template v-if="permissions">
+          <AudiencePicker v-model="rule" label="Quién puede abrirla" :client="c" playlist visual @identified="(id, name) => names[id] = name"/>
+          <p v-if="s.me?.visibility === 'private' && rule.audience !== 'onlyMe'" class="of-note"><LockKeyhole :size="17"/> Tu cuenta es privada. El acceso se limita a tus seguidores aprobados dentro del grupo que elijas.</p>
+          <details class="of-extra">
+            <summary><SlidersHorizontal :size="19"/><span class="of-grow"><strong>Más opciones</strong><small>{{ details }}</small></span><ChevronDown :size="18"/></summary>
+            <div class="of-extra-body">
+              <label class="of-line">
+                <Eye v-if="rule.listed" :size="18"/><EyeOff v-else :size="18"/>
+                <span class="of-grow">Mostrar en mi perfil</span><input v-model="rule.listed" type="checkbox">
+              </label>
+              <label class="of-line"><Bookmark :size="18"/><span class="of-grow">Permitir que la sigan</span><input v-model="rule.follow" type="checkbox"></label>
+              <label class="of-line"><Copy :size="18"/><span class="of-grow">Quién puede copiarla</span>
+                <select v-model="rule.copy" aria-label="Quién puede copiarla">
+                  <option value="none">Nadie</option><option value="members">Con cuenta y acceso</option><option value="readers">Todos con acceso, incluso invitados</option>
+                </select>
+              </label>
+              <p v-if="rule.copy !== 'none'" class="of-hint">Las copias se conservan aunque dejes de compartir la playlist.</p>
+              <PermissionPreview v-if="s.me" :me="s.me" :visibility="s.me.visibility" :names="names" :rule="rule"/>
+            </div>
+          </details>
+          <button v-if="confirm !== 'remove'" :class="rule.audience === 'onlyMe' && linked ? 'of-outline of-danger' : 'of-primary'"
+            :disabled="s.busy || !canPublish" @click="submit">
+            <Check v-if="linked" :size="18"/><Share2 v-else :size="17"/>
+            {{ linked ? rule.audience === 'onlyMe' ? 'Dejar de compartir' : 'Guardar permisos' : 'Compartir playlist' }}
+          </button>
+          <p v-if="!linked" class="of-hint of-catalog-note"><LockKeyhole :size="15"/> Los archivos locales se quedan en este dispositivo.</p>
+          <button v-if="linked && rule.audience !== 'onlyMe' && confirm !== 'remove'" class="of-link of-danger" @click="confirm = 'remove'">Dejar de compartir</button>
+        </template>
+        <div v-else-if="linked" class="of-actions of-shared-tools">
+          <ShareLink :client="c" kind="playlist" :item="linked" quick/>
+          <ShareLink :client="c" kind="playlist" :item="linked" compact/>
+          <button class="of-chip" @click="permissions = true; showTracks = false"><SlidersHorizontal :size="17"/> Permisos</button>
+          <button class="of-chip" :disabled="!tracks.length" @click="play(tracks)"><Play :size="16" fill="currentColor"/> Reproducir</button>
         </div>
       </template>
     </template>
     <template v-else-if="selected">
-      <h2>{{ selected.name }}</h2>
-      <label v-if="manual">Copia esta referencia en Amigos<input readonly :value="manual" @click="($event.target as HTMLInputElement).select()"></label>
-      <p class="of-hint">{{ selected.count }} {{ selected.count === 1 ? 'canción' : 'canciones' }} · Actualización automática</p>
+      <div class="of-share-heading">
+        <PlaylistArt :id="selected.id"/>
+        <div class="of-grow">
+          <span class="of-kicker">{{ self ? audience(selected) : 'Playlist compartida' }}</span>
+          <h2>{{ selected.name }}</h2>
+          <p class="of-hint">{{ selected.count }} {{ selected.count === 1 ? 'canción' : 'canciones' }} · Actualización automática</p>
+        </div>
+      </div>
       <div class="of-actions">
         <button class="of-primary" @click="play(tracks)"><Play :size="16" fill="currentColor"/> Reproducir</button>
         <button v-if="self" class="of-chip" @click="manage(selected)"><Pencil :size="16"/> Permisos</button>
         <button v-if="selected.canFollow || selected.following" class="of-chip" @click="subscribe(selected)"><Bookmark :size="16"/>{{ selected.following ? 'Dejar de seguir' : 'Seguir playlist' }}</button>
         <button v-if="selected.canCopy && !self" class="of-chip" @click="confirm = 'copy'"><Copy :size="16"/> Guardar copia</button>
-        <button class="of-icon" aria-label="Compartir referencia" @click="share(selected)"><Link2 :size="18"/></button>
+        <ShareLink :client="c" kind="playlist" :item="selected" quick/>
+        <ShareLink :client="c" kind="playlist" :item="selected" compact/>
         <button v-if="!self" class="of-icon" aria-label="Denunciar playlist" @click="emit('report',selected)"><Flag :size="18"/></button>
         <button v-else class="of-link of-danger" @click="confirm = 'remove'">Retirar</button>
       </div>
@@ -253,7 +358,10 @@ function savePrivate(remove = false) {
         <button class="of-link" @click="confirm = undefined">Cancelar</button>
       </div>
     </div>
-    <div v-if="(selected || source) && !editing">
+    <button v-if="source && !editing && permissions && !offline" class="of-line of-review-tracks" :aria-expanded="showTracks" @click="showTracks = !showTracks">
+      <ListMusic :size="19"/><span class="of-grow">{{ showTracks ? 'Ocultar canciones' : 'Revisar canciones' }}</span><ChevronDown :size="17"/>
+    </button>
+    <div v-if="(selected || source) && !editing && (!source || !permissions || showTracks || offline)">
       <button v-for="(t, i) in tracks" :key="t.videoId" class="of-row of-track" @click="play(tracks, i)">
         <span class="of-number">{{ i + 1 }}</span><span class="of-grow"><strong>{{ t.title }}</strong><small>{{ t.artists.join(', ') }}</small></span><Play :size="17"/>
       </button>
@@ -274,12 +382,22 @@ function savePrivate(remove = false) {
           <button v-for="p in subscriptions" :key="p.id" class="of-row" @click="emit('open', p.id)"><Bookmark :size="19"/><span class="of-grow">{{ p.name }}</span><small>{{ p.count }} canciones</small></button>
         </template>
         <h3 v-if="s.me && !s.otherLibrary">En este dispositivo</h3>
-        <p v-if="s.me && !s.otherLibrary && !offline" class="of-hint">Elige una lista para compartirla. Solo aparecerán las canciones del catálogo.</p>
-        <button v-for="p in s.local.playlists" :key="p.id" class="of-row" @click="c.run(() => configure(p, true))"><ListMusic :size="20"/><span class="of-grow">{{ p.name }}</span><small>{{ p.trackIds.length }}</small><Share2 :size="17"/></button>
+        <p v-if="s.me && !s.otherLibrary && !offline" class="of-hint">Elige una playlist para compartirla o cambiar quién puede abrirla.</p>
+        <div v-for="p in s.local.playlists" :key="p.id" class="of-list-entry">
+          <button class="of-row" @click="configure(p, true)">
+            <PlaylistArt :id="p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.trackIds.length }} {{ p.trackIds.length === 1 ? 'canción' : 'canciones' }} · {{ audience(publication(p.id)) }}</small></span>
+            <span v-if="!offline && !publication(p.id)" class="of-list-invite"><Share2 :size="16"/> Compartir</span>
+            <ChevronRight v-else :size="17"/>
+          </button>
+          <ShareLink v-if="!offline && publication(p.id)" :client="c" :item="publication(p.id)!" kind="playlist" quick compact/>
+        </div>
         <p v-if="!s.local.playlists.length && !elsewhere.length" class="of-hint">Crea una playlist en tu biblioteca y añade música del catálogo.</p>
         <template v-if="elsewhere.length">
           <h3>En tu cuenta</h3>
-          <button v-for="p in elsewhere" :key="'cloud-' + p.id" class="of-row" @click="c.run(() => configure(p, false))"><Cloud :size="19"/><span class="of-grow">{{ p.name }}</span><small>{{ p.trackIds.length }}</small></button>
+          <div v-for="p in elsewhere" :key="'cloud-' + p.id" class="of-list-entry">
+            <button class="of-row" @click="configure(p, false)"><Cloud :size="19"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.trackIds.length }} · {{ audience(publication(p.id)) }}</small></span><ChevronRight :size="17"/></button>
+            <ShareLink v-if="!offline && publication(p.id)" :client="c" :item="publication(p.id)!" kind="playlist" quick compact/>
+          </div>
         </template>
       </template>
       <div v-else-if="tab === 'favorites'">

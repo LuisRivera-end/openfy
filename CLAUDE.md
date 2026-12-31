@@ -26,6 +26,8 @@ In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--
 
 After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.
 
+Run `node scripts/bench-social.mjs --test` for a synthetic registration, profile and publishing measurement. Use `node scripts/test-social-d1.mjs <miniflare> --playlists` for requests, JSON bytes, storage and D1 rows. Keep the `sharing` and `playlistCache` contract in sync across all four clients. Revalidate on open, resume, play and copy. Cache only metadata and limit the shared catalog to songs in published lists.
+
 See [Amigos](docs/system/social.md) and `tests/fixtures/social-contract.json`. All four clients use `social/client/` and `social/shared/`. The Worker and D1 database in `social/service/` remain separate from the player's SQLite database. Keep the account optional, exclude imported files, enforce audiences server-side and use free plans without billing. Only use fictitious identities with `node scripts/social-local.mjs --test --memory`.
 
 Run `vue-tsc -p social --noEmit`, the Social tests and `tests/e2e/social.spec.ts`. Also run `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` before a direct .NET build and `node scripts/build-social.mjs ios/build/social` before XcodeGen. Android uses `:app:buildSocial`. The public HTTPS origin is `OPENFY_SOCIAL_ORIGIN` for native bundles and `NUXT_PUBLIC_SOCIAL_ORIGIN` for Nitro. Keep provider credentials outside the repository and client bundles.

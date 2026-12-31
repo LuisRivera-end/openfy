@@ -90,6 +90,156 @@ test('two racing SQLite batches cannot both publish after a block', async () => 
   await expect(b.commit()).rejects.toMatchObject({ status: 409 })
   expect(await new Transaction(store.storage, 2).get('unrelated')).toBeUndefined()
 })
+test('conditional reads still verify the viewer, copy grant and current revision before returning a cache hit', async () => {
+  const a = await login('editora'), b = await login('lector')
+  const one = await publish(a)
+  const watch = { id: one.id, ifVersion: one.version, withStatus: true }
+  const hit = await call('playlist', b, watch)
+  expect(hit).toMatchObject({ unchanged: true, canCopy: true, following: false, status: { version: (await call('me', b)).version } })
+  expect(hit).not.toHaveProperty('songs')
+  expect(hit).not.toHaveProperty('source')
+  expect(await call('playlist', undefined, watch)).not.toHaveProperty('status')
+  await call('playlist/subscribe', b, { id: one.id, enabled: true })
+  expect((await call('playlist', b, watch)).following).toBe(true)
+  const index = await call('subscriptions', b, { conditional: true })
+  expect(index.items).toHaveLength(1)
+  const check = await call('subscriptions', b, { conditional: true, tag: index.tag, withStatus: true })
+  expect(check).not.toHaveProperty('items')
+  expect(check.status.version).toBe((await call('me', b)).version)
+  const refs = songs.map(t => t.videoId)
+  const two = await call('playlist/publish', a, { ...one, rule: { ...rule, copy: 'none' }, songs: refs })
+  const changed = await call('playlist', b, watch)
+  expect(changed).toMatchObject({ unchanged: true, canCopy: false, version: two.version })
+  expect((await call('subscriptions', b, { conditional: true, tag: index.tag })).items[0].canCopy).toBe(false)
+  await call('playlist/copy', b, { ...watch, version: two.version }, 404)
+  const extra = { ...songs[0]!, videoId: 'abcdefghijk', title: 'Nueva' }
+  const order = [extra, ...songs.slice().reverse()]
+  const three = await call('playlist/publish', a, { ...two, songs: [extra, ...refs.slice().reverse()], automatic: true })
+  const delta = await call('playlist', b, watch)
+  expect(delta).toMatchObject({ version: three.version, order: order.map(s => s.videoId), songs: [extra] })
+  expect((await call('playlist', b, { id: one.id })).songs).toEqual(order)
+  const four = await call('playlist/publish', a, { ...three, rule, songs: refs })
+  await call('playlist/copy', b, { ...watch, version: three.version }, 409)
+  expect((await call('playlist/copy', b, { ...watch, version: four.version, ifVersion: four.version })).unchanged).toBe(true)
+  await change(a, b, 'block')
+  await call('playlist', b, { ...watch, ifVersion: four.version }, 404)
+  await call('playlist/copy', b, { ...watch, ifVersion: four.version, version: four.version }, 404)
+  expect((await call('subscriptions', b))).toEqual([])
+  expect((await call('subscriptions', b, { conditional: true, tag: index.tag })).items).toEqual([])
+  await call('playlist/withdraw', a, { id: one.id, version: four.version })
+  await call('playlist', undefined, watch, 404)
+})
+test('the common catalog deduplicates across owners without exposing variants, private references or local data', async () => {
+  const a = await login('autora', 'private'), b = await login('lector')
+  const count = (prefix: string) => store.db.prepare('SELECT count(*) AS n FROM social_docs WHERE id GLOB ?').get(prefix + '*')!.n
+  const entryCount = () => store.db.prepare("SELECT count(*) AS n FROM social_docs d,json_each(d.data) t WHERE d.id GLOB 'part:directory:*' AND d.data <> 'true'").get()!.n
+  const one = await publish(a)
+  const refs = songs.map(s => s.videoId)
+  const raw = () => JSON.parse(store.db.prepare('SELECT data FROM social_docs WHERE id=?').get('list:' + one.id)!.data as string)
+  expect(raw().songs).toBeUndefined()
+  expect(raw().tracks.map((s: string) => s.slice(0, 11))).toEqual(refs)
+  expect(entryCount()).toBe(2)
+  expect(count('part:catalog:')).toBe(1)
+  await call('playlist', b, { id: one.id }, 404)
+  await call('playlist/publish', b, { source: list.id, name: 'Prueba', rule, songs: refs }, 400)
+  await call('playlist/publish', b, { source: list.id, name: 'Prueba', rule, songs: [raw().tracks[0]] }, 400)
+  await call('playlist/publish', b, { source: list.id, name: 'Prueba', rule, songs: [fixture.library.songs[2]] }, 400)
+  const pub = await publish(b)
+  expect(entryCount()).toBe(2)
+  expect(count('part:catalog:')).toBe(1)
+  const variant = { ...songs[0]!, title: 'Título alternativo' }
+  const edited = await call('playlist/publish', b, { ...pub, songs: [variant, refs[1]] })
+  expect((await call('playlist', a, { id: one.id })).songs).toEqual(songs)
+  expect((await call('playlist', undefined, { id: pub.id })).songs).toEqual([variant, songs[1]])
+  expect((await call('playlist', a, { id: pub.id, ifVersion: pub.version })).songs).toEqual([variant])
+  await call('delete', a, { confirm: 'autora', email: 'autora@example.test', password: pass })
+  expect(entryCount()).toBe(1)
+  expect((await call('playlist', undefined, { id: pub.id })).songs).toEqual([variant, songs[1]])
+  const data = store.db.prepare("SELECT data FROM social_docs WHERE id GLOB 'part:catalog:*'").all()
+  expect(JSON.stringify(data)).not.toContain('PERSONAL')
+  expect(JSON.stringify(data)).not.toContain(songs[0]!.videoId)
+  await call('playlist/withdraw', b, edited)
+  expect(entryCount()).toBe(0)
+  expect(count('part:catalog:')).toBe(0)
+  expect(count('part:directory:')).toBe(0)
+})
+test('existing inline publications open without a migration and convert only on a confirmed edit', async () => {
+  const a = await login('autora')
+  const p = await publish(a)
+  const { db } = store
+  const key = 'list:' + p.id
+  const raw = JSON.parse(db.prepare('SELECT data FROM social_docs WHERE id=?').get(key)!.data as string)
+  delete raw.tracks
+  delete raw.changed
+  delete raw.contentVersion
+  raw.songs = songs
+  raw.version = 4
+  db.prepare('UPDATE social_docs SET data=? WHERE id=?').run(JSON.stringify(raw), key)
+  db.exec("DELETE FROM social_docs WHERE id GLOB 'part:catalog:*' OR id GLOB 'part:directory:*'")
+  expect((await call('playlist', undefined, { id: p.id })).songs).toEqual(songs)
+  expect((await call('me', a)).lists[0].count).toBe(2)
+  expect((await call('playlist', undefined, { id: p.id, ifVersion: 4 })).unchanged).toBe(true)
+  const before = db.prepare('SELECT data FROM social_docs WHERE id=?').get(key)
+  options.storageBytes = 1
+  await call('playlist/publish', a, { ...p, version: 4, songs: songs.map(t => t.videoId) }, 429)
+  expect(db.prepare('SELECT data FROM social_docs WHERE id=?').get(key)).toEqual(before)
+  expect(db.prepare("SELECT id FROM social_docs WHERE id GLOB 'part:directory:*'").get()).toBeUndefined()
+  delete options.storageBytes
+  await call('playlist/publish', a, { ...p, version: 4, songs: songs.map(t => t.videoId) })
+  expect((await call('playlist', undefined, { id: p.id })).songs).toEqual(songs)
+  expect((await call('playlist', undefined, { id: p.id, ifVersion: 2 })).songs).toEqual(songs)
+  expect((await call('playlist', undefined, { id: p.id, ifVersion: 4 })).unchanged).toBe(true)
+})
+test('parallel publishers can reuse the same catalog without double counting operations or losing an edit', async () => {
+  const authors = await Promise.all(['ada', 'bert', 'cora', 'dan', 'eli'].map(h => login(h)))
+  const lists = await Promise.all(authors.map(a => publish(a)))
+  const docs = () => store.db.prepare("SELECT data FROM social_docs WHERE id GLOB 'part:catalog:*'").all()
+  expect(docs()).toHaveLength(1)
+  const counts = () => Object.values(JSON.parse(docs()[0]!.data as string) as Record<string, { uses: number }>).map(x => x.uses)
+  expect(counts()).toEqual([5, 5])
+  const op = token()
+  const edit = { ...lists[0], name: 'Cambios', songs: [songs[0]!.videoId] }
+  const a = authors[0]!
+  const changed = await call('playlist/publish', a, edit, 200, op)
+  expect(await call('playlist/publish', a, edit, 200, op)).toEqual(changed)
+  await call('playlist/publish', a, edit, 409)
+  expect(counts().sort()).toEqual([4, 5])
+  options.storageBytes = 1
+  await Promise.all(authors.map((who, i) => call('playlist/withdraw', who, i ? lists[i] : changed)))
+  expect(docs()).toHaveLength(0)
+})
+test('directory splits keep the correct order after overlapping publications, reordering and deletion', async () => {
+  const a = await login('autora'), b = await login('invitado')
+  const rows = Array.from({ length: 320 }, (_, i) => ({ ...songs[0]!, title: 'Tema ' + i, videoId: String(i).padStart(8, '0') + 'xyz' }))
+  const first = await call('playlist/publish', a, { name: 'A', source: list.id, rule, songs: rows })
+  const subset = rows.filter((_, i) => i % 3 === 0).reverse()
+  const second = await call('playlist/publish', b, { name: 'B', source: list.id, rule, songs: subset })
+  const count = () => store.db.prepare("SELECT count(*) AS n FROM social_docs d, json_each(d.data) t WHERE d.id GLOB 'part:catalog:*'").get()!.n
+  expect(count()).toBe(rows.length)
+  await call('playlist/withdraw', a, first)
+  expect(count()).toBe(subset.length)
+  expect((await call('playlist', a, { id: second.id })).songs).toEqual(subset)
+  await call('delete', b, { confirm: 'invitado', email: 'invitado@example.test', password: pass })
+  expect(count()).toBe(0)
+  expect(store.db.prepare("SELECT id FROM social_docs WHERE id GLOB 'part:directory:*' AND data<>'true'").get()).toBeUndefined()
+})
+test('a playlist assembled from many different pages resolves only its own entries and releases the last references', async () => {
+  const a = await login('artista'), b = await login('oyente')
+  const rows = Array.from({ length: 130 }, (_, i) => ({ ...songs[0]!, title: 'Canción ' + i, videoId: 'song' + String(i).padStart(7, '0') }))
+  // Simulate titles which entered the catalog on different dates.
+  for (const [i, song] of rows.entries()) {
+    if (i % 40 === 0) options.now! += 61_000
+    const source = 'f00d0000-0000-4000-9000-' + String(i).padStart(12, '0')
+    await call('playlist/publish', a, { name: 'Sesión ' + i, source, rule, songs: [song] })
+  }
+  const shared = await call('playlist/publish', b, { name: 'Todos', source: list.id, rule, songs: rows })
+  expect((await call('playlist', undefined, { id: shared.id })).songs).toEqual(rows)
+  await call('delete', a, { confirm: 'artista', email: 'artista@example.test', password: pass })
+  expect((await call('playlist', undefined, { id: shared.id })).songs).toEqual(rows)
+  await call('playlist/withdraw', b, shared)
+  expect(store.db.prepare("SELECT id FROM social_docs WHERE id GLOB 'part:catalog:*'").get()).toBeUndefined()
+  expect(store.db.prepare("SELECT id FROM social_docs WHERE id GLOB 'part:directory:*' AND data<>'true'").get()).toBeUndefined()
+})
 test('public guests, explicit copy policy, follow, updates, revocation, idempotent writes', async () => {
   const alice = await login('alice'), bob = await login('bob')
   const p = await publish(alice)
@@ -449,12 +599,15 @@ test('only the operator can review the reported resource, and revocation wins ov
   const appended = Buffer.concat([Buffer.from(jpeg, 'base64'), Buffer.from('extra')])
   await call('media/upload', a, { kind: 'banner', parts: [appended.toString('base64')] }, 400)
   const file = { kind: 'banner', parts: [jpeg], fps: 1 }
-  const m = await call('media/upload', a, file)
+  const m = await call('media/upload', a, { ...file, poster: jpeg })
+  const descriptor = store.db.prepare('SELECT json_type(data,\'$.poster\') AS poster FROM social_docs WHERE id=?').get('media:' + m.id)
+  expect(descriptor).toMatchObject({ poster: null })
   const request = { owner: a.owner, kind: 'banner', id: m.id }
   await call('media', b, request, 404)
   await call('moderation', b, {}, 404)
   await call('moderation/resolve', mod, { id: m.id, decision: 'approved', reason: 'Validada' })
   expect((await call('media', b, request)).parts).toEqual([jpeg])
+  expect((await call('media', b, { ...request, poster: true })).parts).toEqual([jpeg])
   const now = new Date(options.now!)
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)

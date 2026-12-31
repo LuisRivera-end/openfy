@@ -13,7 +13,9 @@ const frame = ref(0)
 const failed = ref(false)
 const color = computed(() => props.mood?.color || '#29976e')
 const image = computed(() => file.value?.parts[frame.value] || file.value?.parts[0])
-const animate = computed(() => (props.media?.frames || file.value?.parts.length || 0) > 1 || props.banner && props.mood?.effect && props.mood.effect !== 'still')
+const generated = computed(() => props.banner && !props.media && !props.preview)
+const animate = computed(() => (props.media?.frames || file.value?.parts.length || 0) > 1 ||
+  generated.value && props.mood?.effect && props.mood.effect !== 'still')
 function reduced() { if (motion.matches || lowData()) playing.value = false }
 motion.addEventListener?.('change', reduced)
 let request = 0, timer: ReturnType<typeof setInterval> | undefined
@@ -36,22 +38,22 @@ function toggle() {
 }
 watch([() => props.owner, () => props.media?.id, () => props.preview, () => props.client.state.generation,
   () => props.client.state.online, () => props.client.state.foreground], () => void load(), { immediate: true })
-watch(() => [file.value, playing.value, props.client.state.foreground, props.mood?.speed], () => {
+watch(() => [file.value, playing.value, props.client.state.foreground], () => {
   clearInterval(timer)
   const data = file.value
   if (playing.value && data && data.parts.length > 1 && props.client.state.foreground) {
-    timer = setInterval(() => { frame.value = (frame.value + 1) % data.parts.length }, 1000 / data.fps / (props.mood?.speed || 1))
+    timer = setInterval(() => { frame.value = (frame.value + 1) % data.parts.length }, 1000 / data.fps)
   }
 }, { immediate: true })
 onBeforeUnmount(() => { request++; clearInterval(timer); motion.removeEventListener?.('change', reduced) })
 </script>
 <template>
-  <div class="of-portrait" :class="[banner ? 'of-art' : 'of-avatar', banner && 'of-' + (mood?.effect || 'still'), { 'of-paused': !playing }]"
-    :style="{ '--of-color': color, '--of-intensity': (mood?.intensity ?? 65) / 100, '--of-speed': 9 / (mood?.speed || 1) + 's' }">
+  <div class="of-portrait" :class="[banner ? 'of-art' : 'of-avatar', generated && 'of-' + (mood?.effect || 'still'), { 'of-paused': !playing || !client.state.foreground }]"
+    :style="{ '--of-color': color, '--of-intensity': (mood?.intensity ?? 65) / 100, '--of-speed': 5 / (mood?.speed || 1) + 's' }">
     <img v-if="image" :src="dataUrl(image)" alt="" draggable="false">
     <template v-if="banner">
-      <div class="of-art-light"></div>
-      <svg v-if="!image || mood?.effect === 'waves'" class="of-orbits" aria-hidden="true" viewBox="0 0 800 250" preserveAspectRatio="xMidYMid slice">
+      <div v-if="generated" class="of-art-light"></div>
+      <svg v-if="generated" class="of-orbits" aria-hidden="true" viewBox="0 0 800 250" preserveAspectRatio="xMidYMid slice">
         <g transform="translate(580 140) rotate(-24)">
           <ellipse v-for="i in 19" :key="i" :cx="i * 3" cy="0" :rx="55 + i * 14" :ry="43 + i * 6" />
         </g>

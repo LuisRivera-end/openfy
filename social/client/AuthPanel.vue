@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, computed } from 'vue'
-import { ArrowRight, LockKeyhole, Globe, ArrowLeft, Mail, Server } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, ref, computed } from 'vue'
+import { ArrowRight, LockKeyhole, Globe, ArrowLeft, Mail, RefreshCw } from '@lucide/vue'
 import type { SocialController } from './controller'
 import { SocialError, type Credential } from './transport'
 import { useGoogleAccess } from './google'
-const props = defineProps<{ client: SocialController, setup?: boolean }>()
+const props = defineProps<{ client: SocialController }>()
 const emit = defineEmits<{ done: [], back: [] }>()
 const c = props.client, s = c.state
-const address = ref(s.origin)
-const server = ref(props.setup || !s.config)
 const action = ref<'login'|'register'|'reset'|'verify'>('login')
 const profile = ref(false)
 const email = ref('')
@@ -22,11 +20,10 @@ const { googlePending, googleCredential, cancelGoogle } = useGoogleAccess(c)
 const removal = ref(false)
 let identity: Credential | undefined
 const creating = computed(() => profile.value || action.value === 'register' && s.config?.local === true)
-const title = computed(() => server.value ? 'Servicio de Openfy' : profile.value ? 'Crea tu perfil' :
+const title = computed(() => profile.value ? 'Crea tu perfil' :
   ({ login: 'Inicia sesión', register: 'Crea una cuenta', reset: 'Recupera tu cuenta', verify: 'Confirma tu correo' })[action.value])
-function configure() {
-  void c.run(async () => { await c.configure(address.value); server.value = false })
-}
+function connect() { if (!s.config) void c.run(() => c.connect()) }
+onMounted(connect)
 async function finish(credentials: Credential) {
   let signedIn: boolean
   try {
@@ -76,12 +73,10 @@ onBeforeUnmount(() => { identity = undefined; password.value = '' })
   <div class="of-form of-login">
     <button class="of-link" :disabled="s.busy" @click="emit('back')"><ArrowLeft :size="17" /> Amigos</button>
     <h2>{{ title }}</h2>
-    <form v-if="server" class="of-stack" @submit.prevent="configure">
-      <p>Conecta la dirección que te dio el administrador de Openfy. El reproductor y tus archivos siguen disponibles sin cuenta.</p>
-      <label>Dirección del servicio<input v-model.trim="address" required type="url" placeholder="https://…" autocomplete="off" /></label>
-      <p class="of-hint">Usa solo un servidor de confianza. Gestionará el perfil y la copia del catálogo que decidas guardar.</p>
-      <button class="of-primary" :disabled="s.busy">Conectar <ArrowRight :size="17" /></button>
-    </form>
+    <div v-if="!s.config" class="of-stack">
+      <p role="status">{{ s.busy ? 'Preparando el acceso…' : 'No pudimos abrir Amigos. Tu música sigue disponible en este dispositivo.' }}</p>
+      <button v-if="!s.busy" class="of-primary" @click="connect"><RefreshCw :size="17"/> Reintentar</button>
+    </div>
     <div v-else-if="removal" class="of-stack">
       <p>Confirma que quieres eliminar esta credencial de Openfy. Tu cuenta personal de Google se conservará.</p>
       <button class="of-primary" :disabled="s.busy" @click="completeRemoval">Completar baja del acceso</button>
@@ -119,7 +114,6 @@ onBeforeUnmount(() => { identity = undefined; password.value = '' })
           <button class="of-link" :disabled="s.busy" @click="action = 'verify'"><Mail :size="15"/> Reenviar verificación</button>
         </div>
       </div>
-      <button class="of-link of-hint" :disabled="s.busy" @click="server = true"><Server :size="15" />{{ s.origin }}</button>
     </template>
   </div>
 </template>

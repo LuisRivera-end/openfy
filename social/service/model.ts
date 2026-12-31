@@ -8,7 +8,7 @@ export interface Account extends Owner {
   search: SearchMode, discover: boolean, home: boolean, privacy: Privacy, mood: Mood,
   avatar?: MediaRef, banner?: MediaRef, pending: Partial<Record<MediaKind, string>>,
   privateSession?: PrivateSession, mode: Protection, libraryRev: number, subscriptions: string[],
-  identities: string[], devices: string[], publications: string[], created: number
+  identities: string[], googleLinked?: boolean, devices: string[], publications: string[], created: number
 }
 export interface Device {
   owner: string, id: string, secret: string, name: string, expires: number,
@@ -18,9 +18,15 @@ export interface Activity {
   owner: string, device: string, onlineUntil: number, now?: YouTubeSong, last?: { at: number, song: YouTubeSong }, event?: string
 }
 export interface SharedList {
-  owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, songs: YouTubeSong[], fingerprint: string
+  owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, fingerprint: string
+  // Legacy documents keep inline songs until their next owner-authorized publication.
+  songs?: YouTubeSong[]
+  tracks?: (string | YouTubeSong)[]
+  changed?: Record<string, number>
+  contentVersion?: number
+  compactSince?: number
 }
-export type ListMetadata = Omit<SharedList, 'songs'> & { count: number }
+export type ListMetadata = Omit<SharedList, 'songs'|'tracks'|'changed'> & { count: number }
 export interface Invitation {
   owner: string, id: string, type: 'near'|'invite', expires: number, opened: number, redeemed?: boolean
 }
@@ -30,7 +36,7 @@ export interface Report {
   automatic?: boolean
 }
 export interface Identity {
-  uid: string, verified: boolean
+  uid: string, verified: boolean, googleLinked?: boolean
 }
 export interface Provider {
   authenticate(body: Body, tx: Transaction): Promise<Identity>

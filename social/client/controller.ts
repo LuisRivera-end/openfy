@@ -1,6 +1,7 @@
 import { shallowReactive } from 'vue'
 import { catalog, emptyCatalog, isUuid, portableSong, type ListConflict } from '../shared/catalog'
-import { DAY, FRIENDS_MS, HEARTBEAT_MS, REFRESH_MS, liveProfile, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
+import { DAY, FRIENDS_MS, HEARTBEAT_MS, PLAYLIST_CHECK_MS, REFRESH_MS, liveProfile, type PlaylistResponse, type PublicationSummary, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
+import { PlaylistCache } from './playlist-cache'
 import { randomId } from '../shared/vault'
 import { Backup } from './backup'
 import { BrowserRun } from './browser-run'
@@ -14,6 +15,7 @@ export type Status = { version: number, libraryRev: number, epoch: number, priva
   heartbeatMs?: number, friendsMs?: number, pausedUntil?: number, friends?: VisibleProfile[] }
 export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
 const sessionKey = 'active-session'
+export const officialOrigin = 'https://openfy-social.openfy.workers.dev'
 type Saved = { origin: string, login: Login, boot: string, pending?: boolean, discovery?: boolean }
 export class SocialController {
   state = shallowReactive({
@@ -26,6 +28,7 @@ export class SocialController {
     cachedLibrary: false, otherLibrary: false,
   })
   transport = new Transport('')
+  private playlists = new PlaylistCache()
   backup: Backup
   private lastBoot = ''
   private boot = ''
@@ -95,6 +98,7 @@ export class SocialController {
   async request<T>(action: string, body: object = {}, op?: string): Promise<T> {
     try {
       const r = await this.transport.send<T>(action, body, op)
+      if (action === 'relationship' || action === 'playlist/withdraw' || action === 'delete') this.playlists.clear()
       this.state.online = true
       return r
     } catch (e) {
@@ -103,13 +107,50 @@ export class SocialController {
       throw e
     }
   }
-  async configure(address: string) {
-    if (this.transport.auth) throw new Error('Cierra sesión antes de cambiar de servidor.')
-    const origin = serviceOrigin(address)
-    const candidate = new Transport(origin)
-    const cfg = await candidate.configuration()
+  private needsListStatus() {
+    return !!this.transport.auth && Date.now() - this.lastPoll >= REFRESH_MS - PLAYLIST_CHECK_MS
+  }
+  private receiveListStatus(actor?: Login, current?: Status) {
+    if (!current || !actor || actor !== this.transport.auth || current.now < this.lastStatus) return
+    this.applyStatus(current)
+    if (current.version === this.state.me?.version && !this.state.sync) this.lastPoll = Date.now()
+    else void this.pulse(true)
+  }
+  async readSubscriptions(tag?: string) {
+    const actor = this.transport.auth
+    const result = await this.request<PublicationSummary[] | { tag: string, items?: PublicationSummary[], status?: Status }>(
+      'subscriptions', { conditional: true, tag, withStatus: this.needsListStatus() || undefined })
+    if (Array.isArray(result)) return { items: result, tag: undefined }
+    this.receiveListStatus(actor, result.status)
+    if (result.tag !== tag && !result.items) throw new SocialError('catalog', 'No se pudieron actualizar las playlists.')
+    return result
+  }
+  async readPlaylist(id: string, copyVersion?: number) {
+    const actor = this.transport.auth
+    const scope = this.transport.origin + '/' + (actor?.device ?? 'guest')
+    // Reuse the authenticated read for the next account check. Never reuse the
+    // result of an earlier permission check for a new play or copy action.
+    const withStatus = !copyVersion && this.needsListStatus()
+    let current: Status | undefined
+    const publication = await this.playlists.read(scope, id, async ifVersion => {
+      const { status, ...row } = await this.request<PlaylistResponse & { status?: Status }>(
+        copyVersion ? 'playlist/copy' : 'playlist', { id, version: copyVersion, ifVersion, withStatus: withStatus || undefined })
+      current = status
+      if (copyVersion && (row.version !== copyVersion || !row.canCopy)) throw new SocialError('conflict', 'La playlist cambió. Revisa los permisos.', 409)
+      return row
+    })
+    this.receiveListStatus(actor, current)
+    return publication
+  }
+  private service() {
+    return serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || officialOrigin)
+  }
+  async connect() {
+    if (this.state.config || this.transport.auth) return
+    // Only a build setting or an existing installation can override this, never an incoming link.
+    const origin = this.service()
     this.transport.origin = this.state.origin = origin
-    this.state.config = cfg
+    this.state.config = await this.transport.configuration()
     localStorage.setItem('openfy-social-origin', origin)
     this.state.online = true
   }
@@ -119,7 +160,7 @@ export class SocialController {
   private async initialize() {
     if (this.state.ready || this.tick) return
     try {
-      const origin = serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || '')
+      const origin = this.service()
       this.state.origin = this.transport.origin = origin
       if (!origin) return
       const saved = await readSecure<Saved>(sessionKey)
@@ -138,7 +179,7 @@ export class SocialController {
         }
         if (!navigator.onLine) { this.state.online = false; return }
         await this.start()
-      } else this.state.config = await this.transport.configuration()
+      }
     } catch (e) { await this.handle(e) }
     finally {
       this.state.ready = true
@@ -172,7 +213,8 @@ export class SocialController {
     return true
   }
   private async persist() {
-    if (this.transport.auth) await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
+    if (!this.transport.auth) return
+    await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
       boot: this.lastBoot, pending: this.state.pending, discovery: this.state.offlineDiscovery } satisfies Saved)
   }
   private async start() {
@@ -190,10 +232,10 @@ export class SocialController {
     await updateInvites(this).catch(() => undefined)
     await this.publishPlayback().catch(() => undefined)
   }
-  async refresh() {
+  async refresh(confirmed?: SelfProfile) {
     const s = this.state
     if (!this.transport.auth) return
-    const me = await this.request<SelfProfile>('me')
+    const me = confirmed ?? await this.request<SelfProfile>('me')
     if (me.id !== this.transport.auth?.owner || me.device !== this.transport.auth.device)
       throw new SocialError('session', 'La cuenta no coincide con este dispositivo.', 401)
     if (me.epoch < this.epoch || s.me && me.version < s.me.version) return
@@ -396,7 +438,9 @@ export class SocialController {
       if (!s.me) { await this.start(); return }
       const reconnect = !s.online
       const now = Date.now()
-      const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500
+      const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500 &&
+        s.deviceEnabled && Math.max(this.pausedUntil, s.privateUntil) <= now + this.clockOffset &&
+        Object.values(s.me.privacy).some(p => p.audience !== 'onlyMe')
       const needsFriends = (s.home || s.active) && s.foreground && (force || reconnect || now - this.lastFriends >= this.friendsMs - 1500)
       const withFriends = needsFriends && s.me.followers.some(id => s.me!.following.includes(id))
       const revision = this.friendsRequest
@@ -433,6 +477,7 @@ export class SocialController {
     const device = this.transport.auth?.device
     const owner = this.transport.auth?.owner
     this.transport.auth = undefined
+    this.playlists.clear()
     this.backup.reset()
     this.epoch = this.seq = 0
     this.lastBoot = ''

@@ -21,3 +21,20 @@ useHead({ title: 'Amigos · Openfy' })
     <p v-else role="status">Abriendo Amigos…</p>
   </div>
 </template>
+
+<style>
+/* The PWA has a second header and a floating navigation bar outside Amigos. */
+@media (max-width: 580px) {
+  .social-page .of-library :is(button, summary, input, select) {
+    scroll-margin-block: 16px calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 580px) and (max-height: 740px) {
+  .social-page .of-social:has(.of-sharing) .of-head { margin-bottom: 4px; }
+  .social-page .of-social .of-library.of-sharing { gap: 8px; }
+  .social-page .of-sharing .of-audience legend { margin: 2px 0 8px; }
+  .social-page .of-sharing .of-access-choice { min-height: 57px; padding-block: 6px; }
+  .social-page .of-sharing .of-audience-summary { margin-top: 4px; }
+  .social-page .of-sharing .of-extra > summary { padding-block: 8px; }
+}
+</style>

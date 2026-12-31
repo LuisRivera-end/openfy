@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 con el estudio de Escenas y Amigos en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con el editor y la caché de Amigos del 31 de diciembre de 2026 | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -13,7 +13,7 @@ La presentación con controles nativos no cuenta como diferencia si las reglas y
 
 ## Amigos
 
-[Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. El servicio es opcional y requiere configuración independiente.
+[Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. La cuenta es opcional y el servicio se resuelve automáticamente. `sharing` fija el origen oficial, la audiencia inicial, los límites de espera y el encuadre. `playlistCache` fija el orden de las referencias, los límites de memoria y la revalidación en primer plano. Una respuesta sin cambios solo reutiliza canciones después de verificar la audiencia. Los archivos importados se excluyen antes de elaborar la lista.
 
 El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
 
@@ -25,6 +25,7 @@ La beta separada de macOS compila las reglas de intercambio y de almacenamiento 
 |---|---|---|
 | Sesión privada y Discord | Windows | La presencia de Discord está integrada en el cliente de escritorio. El resto de plataformas también puede iniciar la sesión privada para toda la cuenta |
 | Conectar cerca con Bluetooth en el navegador | Android, iOS y Windows nativos | La web no dispone de anuncio BLE interoperable y lectura GATT en todos los navegadores compatibles. Las cuatro plataformas permiten mostrar, escanear y pegar una invitación |
+| Compartir perfil o playlist | Web/PWA, Windows, Android, iOS | El enlace se puede seleccionar y copiar en todos. Se ofrece la hoja del sistema cuando está disponible fuera de WebView2 de Windows, donde una llamada pendiente podía bloquear el resto del panel |
 | Apertura del protocolo `openfy-social://` | Android, iOS y Windows instalado | El registro depende del SO y del instalador. La PWA y Windows de desarrollo admiten pegar la referencia en Amigos |
 | Android Auto | Android | Integración del sistema. Ver [Android Auto y CarPlay](../platforms/car-audio.md) |
 | CarPlay Audio | iOS | Integración del sistema. Requiere una firma autorizada por Apple |

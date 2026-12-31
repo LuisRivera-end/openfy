@@ -4,9 +4,9 @@ import { decode } from '../shared/vault'
 import { inspectJpeg } from '../shared/jpeg'
 import { digest, getAccount, save, strictId, token, type Account, type Context, type Identified, type Report, type SharedList } from './model'
 import { conflict, quota, requireThat, unavailable } from './storage'
-import { unpublish, playlist } from './playlists'
+import { unpublish, permittedList } from './playlists'
 
-export type Media = MediaRef & { owner: string, kind: MediaKind, parts: string[], poster: string, created: number }
+export type Media = MediaRef & { owner: string, kind: MediaKind, parts: string[], poster?: string, created: number }
 const KB = 1000
 // Only accept the subset written by the client's canvas encoder. No metadata, URLs, SVG, or scripts.
 export function jpeg(data: string) {
@@ -45,8 +45,9 @@ export async function upload(ctx: Identified) {
   requireThat(info.every(i => i.width === first.width && i.height === first.height))
   const size = info.reduce((sum, i) => sum + i.bytes, 0)
   requireThat(size <= (kind === 'avatar' ? 35 : 900) * KB, 'media', 'Elige un clip más corto o una imagen más ligera.', 413)
-  const poster = String(body.poster || parts[0])
-  requireThat(jpeg(poster).bytes <= 80 * KB)
+  // Keep a smaller cover only when it differs. Old clients send avatar pixels twice.
+  const poster = body.poster && body.poster !== parts[0] ? String(body.poster) : undefined
+  requireThat((poster ? jpeg(poster).bytes : first.bytes) <= 80 * KB)
   const id = token()
   const item: Media = { id, kind, owner: a.id, width: first.width, height: first.height, fps: Math.max(1, Math.min(12, Math.floor(Number(body.fps) || 1))),
     bytes: size, frames: parts.length, parts, poster, created: now }
@@ -88,7 +89,7 @@ export async function getMedia(ctx: Context) {
   const m = await tx.get<Media>('media:' + id)
   if (!m || m.owner !== a.id || m.kind !== kind) throw unavailable()
   const still = !review && (body.poster || mode === 'poster' || (mode === 'tap' && !body.play))
-  let parts = still ? [m.poster] : m.parts
+  let parts = still ? [m.poster ?? m.parts[0]!] : m.parts
   let fps = m.fps
   if (!review && !still && mode !== 'full' && parts.length > 1) {
     let step = 1
@@ -112,7 +113,7 @@ export async function report(ctx: Context) {
     version: String(owner.version), text: '@' + owner.handle + ' · ' + owner.name + ' · ' + owner.bio, reason,
     status: 'open', priority: /menor|amenaz|violencia|acoso|abuso/i.test(reason) ? 2 : 1 }
   if (body.kind === 'playlist') {
-    const p = await playlist(ctx)
+    const { info: p } = await permittedList(ctx)
     if (p.owner !== owner.id) throw unavailable()
     Object.assign(r, { kind: 'playlist', target: p.id, version: String(p.version), text: p.name })
   } else if (body.kind === 'avatar' || body.kind === 'banner') {
@@ -173,7 +174,7 @@ export async function moderation(ctx: Identified) {
     if (r.kind === 'playlist') {
       const p = await tx.get<SharedList>('list:' + r.target)
       if (!p || p.owner !== a.id || String(p.version) !== r.version) throw conflict()
-      unpublish(ctx, a, p)
+      await unpublish(ctx, a, p)
     } else if (r.kind === 'profile') {
       if (r.text !== '@' + a.handle + ' · ' + a.name + ' · ' + a.bio) throw conflict()
       a.bio = ''

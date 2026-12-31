@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, CircleUserRound, ListMusic, LockKeyhole, Play,
-  Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, Link2, RadioTower, Shield, AudioLines } from '@lucide/vue'
+  Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines } from '@lucide/vue'
 import type { SocialController } from './controller'
-import { liveProfile, type VisibleProfile, type Publication, type SelfProfile, type ProfileBase, type MediaKind } from '../shared/policy'
+import { liveProfile, type VisibleProfile, type Publication, type MediaKind } from '../shared/policy'
 import { randomId } from '../shared/vault'
-import { errorMessage, parseInvite, shareOrCopy } from './host'
-import { parseReference, shareText, type SocialTarget } from '../shared/links'
+import { errorMessage, parseInvite } from './host'
+import { parseReference, type SocialTarget } from '../shared/links'
+import ShareLink from './ShareLink.vue'
+import PlaylistArt from './PlaylistArt.vue'
 import Portrait from './Portrait.vue'
 import AuthPanel from './AuthPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
@@ -16,7 +18,7 @@ import CollectionPanel from './CollectionPanel.vue'
 import './social.css'
 const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget }>()
 const c = props.client, s = c.state
-type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'setup'|'moderation'
+type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
 type Group = 'friends'|'incoming'|'followers'|'following'
 const view = ref<View>('friends')
 const groups: Record<Group, string> = { friends: 'Amigos', incoming: 'Solicitudes', followers: 'Seguidores', following: 'Siguiendo' }
@@ -28,8 +30,8 @@ const profile = computed(() => {
   return row && liveProfile(row, s.now)
 })
 const list = ref(''), source = ref('')
+const collectionKey = ref(0)
 const menu = ref(false)
-const manual = ref('')
 const report = ref<{owner: string, kind: string, id?: string}>()
 const reason = ref(''), block = ref<VisibleProfile>()
 const focused = ref<HTMLElement>()
@@ -40,20 +42,19 @@ const displayed = computed(() => (view.value === 'friends' && group.value === 'f
 const locked = computed(() => s.pending || s.privateUntil > s.now)
 const timeLeft = computed(() => Math.max(0, Math.ceil((s.privateUntil - s.now) / 60000)))
 let serial = 0, timer: ReturnType<typeof setInterval>
-function go(next: View) {
+function go(next: View, refresh = true) {
   serial++
   if (view.value !== next) previous.value = view.value
   view.value = next
   menu.value = false
-  manual.value = ''
   block.value = report.value = undefined
   s.error = s.notice = ''
   focused.value?.closest('main')?.scrollTo(0, 0)
   document.scrollingElement?.scrollTo(0, 0)
-  if (next === 'collection') { list.value = ''; source.value = '' }
+  if (next === 'collection') { list.value = ''; source.value = ''; collectionKey.value++ }
   if (next === 'search') { people.value = []; searched.value = false }
   if (next === 'friends') { group.value = 'friends'; people.value = []; if (me.value) void c.refreshFriends().catch(e => { s.error = errorMessage(e) }) }
-  if (next === 'mine') void c.refresh().catch(e => { s.error = errorMessage(e) })
+  if (next === 'mine' && refresh) void c.refresh().catch(e => { s.error = errorMessage(e) })
 }
 async function openProfile(id: string) {
   if (id === me.value?.id) { go('mine'); return }
@@ -67,7 +68,10 @@ async function openProfile(id: string) {
 }
 function openList(id: string) { list.value = id; source.value = ''; go('playlist') }
 async function openTarget(target: SocialTarget) {
-  if (!s.config) { go('auth'); return }
+  if (!s.config) {
+    try { await c.connect() }
+    catch (err) { s.error = errorMessage(err); return }
+  }
   if (target.kind === 'profile') await openProfile(target.id)
   else openList(target.id)
 }
@@ -75,7 +79,7 @@ async function searchPeople() {
   const q = query.value.trim()
   const ref = parseReference(q, c.transport.origin)
   if (ref) return openTarget(ref)
-  if (/^(https?:|openfy[-:])/i.test(q) && !parseInvite(q)) throw new Error('La referencia no es válida para este servidor de Openfy.')
+  if (/^(https?:|openfy[-:])/i.test(q) && !parseInvite(q)) throw new Error('El enlace de Openfy no es válido.')
   if (parseInvite(q) && me.value) {
     const p = await c.request<VisibleProfile>('invite/redeem', { id: parseInvite(q) })
     await openProfile(p.id)
@@ -128,14 +132,6 @@ function sendReport() {
     s.notice = 'Denuncia enviada a revisión.'
   })
 }
-function share(p: ProfileBase) {
-  void c.run(async () => {
-    const text = shareText(c.transport.origin, 'profile', p.id)
-    const done = await shareOrCopy(text, p.name)
-    if (done === 'copied') s.notice = 'Referencia copiada. Pégala en la búsqueda de Amigos.'
-    if (done === 'manual') manual.value = text
-  })
-}
 function listen(p: VisibleProfile, last = false) {
   void c.run(async () => {
     const fresh = await c.request<VisibleProfile>('profile', { id: p.id })
@@ -153,7 +149,7 @@ function loginDone() {
   if (s.locked) go('backup')
   else if (props.target) void openTarget(props.target)
   else if (props.source) { go('collection'); source.value = props.source }
-  else go('mine')
+  else go('mine', false)
 }
 function privateAction() {
   void c.run(() => c.privateSession(s.pending ? true : !locked.value))
@@ -170,9 +166,6 @@ async function reload() {
   else if (view.value === 'search' && searched.value && query.value) await searchPeople().catch(() => { people.value = [] })
 }
 watch(() => s.generation, () => { detail.value = undefined; people.value = []; query.value = ''; go('friends') })
-watch(() => s.config, (config, old) => {
-  if (config && !old && props.target && s.ready && !s.me) void openTarget(props.target)
-})
 watch(() => s.foreground, on => { if (on) void reload() })
 onMounted(async () => {
   s.active = true
@@ -194,21 +187,20 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
       <button v-if="c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
       <button class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
       <div v-if="view !== 'auth' || !s.busy" class="of-actions">
-        <button v-if="s.config" class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
+        <button class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
         <button v-if="me || s.returning" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
         <button v-if="me || s.cachedLibrary" class="of-icon" :aria-pressed="view === 'collection'" aria-label="Tu música" title="Tu música" @click="go('collection')"><ListMusic :size="21"/></button>
         <button v-if="me" class="of-account" aria-label="Mi perfil" @click="go('mine')"><Portrait :client="c" :owner="me.id" :name="me.name" :media="me.avatar" :mood="me.mood"/></button>
-        <button v-else-if="s.config && !s.returning" class="of-chip" @click="go('auth')">Entrar</button>
+        <button v-else-if="!s.returning && view !== 'auth'" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
     </header>
     <div v-if="s.activityPaused" role="status" class="of-message">Se alcanzó el límite diario de actividad. Tus escuchas siguen en este equipo. La publicación se reanudará mañana a las 00:00 UTC.</div>
     <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
     <div v-if="s.notice" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
     <div v-if="s.busy" class="of-progress" role="status" aria-label="Actualizando"/>
-    <label v-if="manual">Copia esta referencia en Amigos<input readonly :value="manual" @click="($event.target as HTMLInputElement).select()"></label>
     <div v-if="!s.ready" class="of-loading">Abriendo Amigos…</div>
-    <div v-else-if="view === 'auth' || view === 'setup'">
-      <AuthPanel :client="c" :setup="view === 'setup'" @done="loginDone" @back="go('friends')"/>
+    <div v-else-if="view === 'auth'">
+      <AuthPanel :client="c" @done="loginDone" @back="go('friends')"/>
     </div>
     <template v-else-if="view === 'friends' || view === 'search'">
       <div v-if="!me && s.returning && view === 'friends'" class="of-form">
@@ -239,8 +231,8 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
           <h2>La música<br>de tu gente</h2>
           <p>Encuentra a tus amigos, escucha sus recomendaciones y comparte tus playlists a tu manera.</p>
           <div class="of-actions">
-            <button class="of-white" @click="go('auth')">{{ s.config ? 'Iniciar sesión' : 'Conectar Openfy' }} <ChevronRight :size="16"/></button>
-            <button v-if="s.config" class="of-link" @click="go('search')">Explorar perfiles</button>
+            <button class="of-white" @click="go('auth')">Iniciar sesión <ChevronRight :size="16"/></button>
+            <button class="of-link" @click="go('search')">Explorar perfiles</button>
           </div>
         </div>
       </div>
@@ -250,7 +242,6 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
           <div><Shield/><h3>Tú eliges quién ve qué</h3><p>Tu actividad comienza oculta. Comparte cada playlist por separado.</p></div>
           <div><Cloud/><h3>Tu colección viaja contigo</h3><p>Recupera tu catálogo en otro equipo. Los archivos y las descargas se quedan aquí.</p></div>
         </div>
-        <button v-if="s.config" class="of-link of-hint" @click="go('setup')">Cambiar servidor</button>
       </template>
       <template v-if="view === 'search'">
         <form class="of-search" @submit.prevent="c.run(searchPeople)">
@@ -305,7 +296,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
           <div class="of-actions">
             <button v-if="profile.rel.self" class="of-chip" @click="go('edit')"><Pencil :size="16"/> Editar perfil</button>
             <button v-else :class="profile.rel.follower || profile.rel.requested ? 'of-chip' : 'of-primary'" @click="followAction(profile)">{{ followLabel(profile) }}</button>
-            <button class="of-icon" aria-label="Compartir perfil" @click="share(profile)"><Link2 :size="18"/></button>
+            <ShareLink :client="c" kind="profile" :item="profile" />
             <button v-if="!profile.rel.self" class="of-icon" aria-label="Opciones de perfil" @click="menu = !menu"><Ellipsis :size="20"/></button>
           </div>
         </div>
@@ -334,12 +325,15 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
         <button v-if="profile.last && profile.last.song.videoId !== profile.now?.videoId" class="of-row" @click="listen(profile, true)"><Headphones :size="22"/><span class="of-grow"><small>Última canción escuchada</small><strong>{{ profile.last.song.title }} · {{ profile.last.song.artists.join(', ') }}</strong></span><Play :size="17"/></button>
         <div class="of-line"><h3>Playlists compartidas</h3><button v-if="profile.rel.self" class="of-link" @click="go('collection')">Compartir playlist</button></div>
         <p v-if="!profile.lists?.length" class="of-hint">Todavía no hay playlists para mostrar.</p>
-        <button v-for="p in profile.lists" :key="p.id" class="of-row" @click="openList(p.id)"><ListMusic :size="22"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.count }} canciones</small></span><ChevronRight :size="18"/></button>
+        <div v-for="p in profile.lists" :key="p.id" class="of-list-entry">
+          <button class="of-row" @click="openList(p.id)"><PlaylistArt :id="p.source || p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.count }} {{ p.count === 1 ? 'canción' : 'canciones' }}</small></span><ChevronRight :size="18"/></button>
+          <ShareLink :client="c" :item="p" kind="playlist" quick compact/>
+        </div>
       </template>
     </template>
     <SettingsPanel v-else-if="me && (view === 'edit' || view === 'privacy' || view === 'account' || view === 'backup')"
-      :key="view" :client="c" :start="view" @back="go('mine')" @signout="go('friends')" @saved="go('mine')"/>
-    <CollectionPanel v-else-if="view === 'playlist' || view === 'collection'" :key="list + view" :client="c" :list="list" :source="source"
+      :key="view" :client="c" :start="view" @back="go('mine')" @signout="go('friends')" @saved="go('mine', false)"/>
+    <CollectionPanel v-else-if="view === 'playlist' || view === 'collection'" :key="list + view + collectionKey" :client="c" :list="list" :source="source"
       @back="go(previous === 'profile' && detail ? 'profile' : me ? 'mine' : 'friends')" @open="openList" @report="playlistReport" @auth="go('auth')"/>
     <NearPanel v-else-if="view === 'near' && (me || s.returning)" :client="c" @open="openProfile" @back="go('friends')"/>
     <ModerationPanel v-else-if="view === 'moderation' && me?.moderator" :client="c" @back="go('mine')"/>

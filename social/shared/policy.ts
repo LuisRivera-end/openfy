@@ -81,15 +81,20 @@ export function liveProfile(p: VisibleProfile, now: number): VisibleProfile {
 export type PublicationSummary = {
   id: string, name: string, owner: string, version: number, count: number,
   following: boolean, canCopy: boolean, canFollow: boolean, source?: string, fingerprint?: string, rule?: ListPolicy
+  compact?: boolean
 }
 export type Publication = PublicationSummary & { songs: YouTubeSong[], rule?: ListPolicy, source?: string }
+export type PlaylistResponse = PublicationSummary & { songs?: YouTubeSong[], unchanged?: boolean, order?: string[] }
+export const PLAYLIST_CHECK_MS = 20_000
+export const PLAYLIST_CACHE_ENTRIES = 6
+export const PLAYLIST_CACHE_TRACKS = 10_000
 export type PrivateSession = { origin: string, boot: string, until: number }
 export type SelfProfile = VisibleProfile & {
   privacy: Privacy, search: SearchMode, home: boolean, discover: boolean, moderator: boolean,
   incoming: string[], following: string[], followers: string[], blocked: { id: string, handle: string }[],
   subscriptions: string[], privateUntil: number, device: string, activityEnabled: boolean,
   pendingMedia: MediaKind[], mode: Protection, libraryRev: number, epoch: number,
-  audienceNames?: Record<string, string>
+  audienceNames?: Record<string, string>, googleLinked?: boolean
 }
 export type Protection = 'automatic'|'advanced'
 export type MediaBudget = {

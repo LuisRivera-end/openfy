@@ -1,4 +1,4 @@
-import type { ListMetadata } from './model'
+import type { ListMetadata, SharedList } from './model'
 
 export type Arg = string | number | null
 export type Query = [string, ...Arg[]]
@@ -18,6 +18,7 @@ type Row = { id: string, rev: number, data: string }
 type Options = { expires?: number, owner?: string, search?: string }
 type Change = Options & { value: unknown, dataOnly?: boolean }
 const CHUNK = 75
+const listFields = "json_set(json_remove(data,'$.songs','$.tracks','$.changed'),'$.count',COALESCE(json_array_length(data,'$.tracks'),json_array_length(data,'$.songs')))"
 export const MAX_PAYLOAD_BYTES = 350_000_000
 const payload = "substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:')"
 
@@ -39,14 +40,22 @@ export class Transaction {
   async load(ids: string[]) {
     const missing = [...new Set(ids)].filter(id => !this.versions.has(id))
     while (missing.length) {
-      const batch = missing.splice(0, CHUNK)
-      const rows = await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id IN (' + batch.map(() => '?').join(',') + ')', ...batch)
+      const batch = missing.splice(0, 10000)
+      const rows = batch.length > CHUNK
+        ? await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(batch))
+        : await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id IN (' + batch.map(() => '?').join(',') + ')', ...batch)
       rows.forEach(row => this.remember(row))
       for (const id of batch) if (!this.versions.has(id)) this.versions.set(id, 0)
     }
   }
   async get<T>(id: string): Promise<T | undefined> {
     await this.load([id])
+    return this.loaded<T>(id)
+  }
+  // Batch consumers may visit thousands of tracks. Avoid a new promise and
+  // a one-element Set for each row that was already loaded in one statement.
+  loaded<T>(id: string): T | undefined {
+    if (!this.versions.has(id)) throw new Error('Expected a loaded row')
     return this.values.get(id) as T | undefined
   }
   async many<T>(ids: string[]): Promise<T[]> {
@@ -55,11 +64,23 @@ export class Transaction {
   }
   // An account may own hundreds of playlists. Keep their track arrays in SQLite while
   // listing profiles, subscriptions or reviewing a transition to a public account.
+  async publication(id: string, since: number): Promise<ListMetadata | SharedList | undefined> {
+    const key = 'list:' + id
+    if (!since) return this.get<SharedList>(key)
+    const [row] = await this.db.query<Row>(
+      `SELECT id,rev,CASE WHEN ? BETWEEN COALESCE(json_extract(data,'$.contentVersion'),json_extract(data,'$.version'))
+        AND json_extract(data,'$.version') THEN ${listFields} ELSE data END AS data FROM social_docs WHERE id=?`,
+      since, key)
+    if (!row) return
+    if (this.versions.has(key) && this.versions.get(key) !== row.rev) throw conflict()
+    this.versions.set(key, row.rev)
+    return JSON.parse(row.data) as ListMetadata | SharedList
+  }
   async listMetadata(ids: string[]) {
     const missing = [...new Set(ids)].filter(id => !this.metadata.has(id))
     while (missing.length) {
       const batch = missing.splice(0, CHUNK).map(id => 'list:' + id)
-      const sql = "SELECT id,rev,json_set(json_remove(data,'$.songs'),'$.count',json_array_length(data,'$.songs')) AS data FROM social_docs WHERE id IN (SELECT value FROM json_each(?))"
+      const sql = `SELECT id,rev,${listFields} AS data FROM social_docs WHERE id IN (SELECT value FROM json_each(?))`
       for (const row of await this.db.query<Row>(sql, JSON.stringify(batch))) {
         if (this.versions.has(row.id) && this.versions.get(row.id) !== row.rev) throw conflict()
         this.versions.set(row.id, row.rev)
@@ -160,7 +181,10 @@ export class Transaction {
     }
     // Leave headroom under the physical database ceiling for indexes, consent and account removal.
     // The final check and the upload are atomic, including simultaneous uploads from different devices.
-    const bulky = [...this.changes].filter(([id, row]) => row.value !== undefined && /^(?:part|list|media|evidence):/.test(id))
+    // Catalog growth always includes a list publication. A withdrawal that
+    // only shrinks pages must still work after a reduction of the budget.
+    const bulky = [...this.changes].filter(([id, row]) => row.value !== undefined &&
+      /^(?:part|list|media|evidence):/.test(id) && !/^part:(?:directory|catalog):/.test(id))
     if (bulky.length) {
       const available = Math.min(MAX_PAYLOAD_BYTES, Math.max(0, this.capacity))
       const limit = bulky.some(([id]) => id.startsWith('media:')) ? available * .8 :

@@ -84,6 +84,14 @@ public class SocialTests
     {
         var sample = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "social-contract.json")));
         Assert.True(SocialContract.Invite(sample.GetProperty("invite").GetString()!));
+        var sharing = sample.GetProperty("sharing");
+        foreach (var pair in sharing.GetProperty("examples").EnumerateArray()) {
+            var reference = pair.GetProperty("reference").GetString()!;
+            var native = pair.GetProperty("native").GetString()!;
+            Assert.True(SocialContract.Link(native));
+            Assert.Equal(reference, native.Replace("openfy-social://", "openfy-").Replace("/", ":v1:"));
+            Assert.False(SocialContract.Link(sharing.GetProperty("origin").GetString() + "/open#" + reference));
+        }
         foreach (var value in sample.GetProperty("links").EnumerateArray()) Assert.True(SocialContract.Link(value.GetString()));
         foreach (var value in sample.GetProperty("invalidLinks").EnumerateArray()) Assert.False(SocialContract.Link(value.GetString()));
         foreach (var value in sample.GetProperty("reject").EnumerateArray()) Assert.False(SocialContract.Invite(value.GetString()!));
@@ -96,6 +104,10 @@ public class SocialTests
             source.GetString() == "youtube").Select(s => s.Deserialize<YouTubeSong>(Contracts.Json)!).ToArray();
         var filtered = SocialContract.Filter(backup with { Songs = songs });
         Assert.Equal(sample.GetProperty("expectedTrackIds").EnumerateArray().Select(x => x.GetString()), Assert.Single(filtered.Playlists).TrackIds);
+        var cache = sample.GetProperty("playlistCache");
+        Assert.Equal(cache.GetProperty("order").EnumerateArray().Select(x => "youtube:" + x.GetString()),
+            Assert.Single(filtered.Playlists).TrackIds);
+        Assert.Equal(20000, cache.GetProperty("accessCheckMs").GetInt32());
         Assert.Single(filtered.Favorites);
         Assert.Null(SocialContract.Playback(new PlaybackEntry("local", "PERSONAL", songs[0])));
         Assert.Equal(songs[0], SocialContract.Playback(new PlaybackEntry("youtube", Song: songs[0])));

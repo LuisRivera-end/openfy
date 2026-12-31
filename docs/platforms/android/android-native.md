@@ -1,6 +1,6 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 pre-release con el estudio de Escenas y Amigos | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 pre-release con Escenas, editor de perfil y playlists por versión | **Código:** `android/`, `scripts/package-android.ps1`
 
 Gradle lee `versionName`, `BuildConfig.OPENFY_STAGE` y `BuildConfig.OPENFY_CHANNEL` de `package.json`. El APK usa como `versionCode` el número de compilación de la etiqueta (`-PopenfyBuild`), con mínimo 1798313556 y máximo 2100000000. El empaquetador usa segundos Unix por defecto y añade el canal a ambos manifiestos. Elige un número superior al último distribuido, también para la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -10,7 +10,7 @@ Abrir `android/` en Android Studio. Producción usa `app.openfy.android` y debug
 
 [Openfy Social](../../system/social.md) usa `SocialPanel.kt` para la vista local, `SocialWire.kt` para comunicar referencias de catálogo y reproducción, y `SocialBluetooth.kt` para intercambiar identificadores temporales al abrir Conectar cerca. La cámara y Bluetooth se solicitan al usar esas funciones. La aplicación admite invitaciones manuales y enlaces a perfiles y listas. Ni el QR social ni los enlaces de Amigos pueden iniciar el emparejamiento LAN.
 
-Gradle ejecuta `:app:buildSocial` antes de compilar y empaqueta los recursos generados. `OPENFY_SOCIAL_ORIGIN` permite configurar el servicio HTTPS. Las pruebas `SocialTest` y `SocialDeviceTest` comprueban el contrato y el flujo de sesión en un entorno aislado. Para el recorrido con cuentas ficticias se pasa `socialPort` en depuración y se conecta el servidor mediante `adb reverse`. En API 29 y 37 se comprueban el contraste y la altura de los campos del registro. Las capturas del registro, el perfil y la sesión privada esperan al dibujo de la vista mediante `postVisualStateCallback` antes de usar `PixelCopy`. Las pruebas con emuladores no validan la radio BLE.
+Gradle ejecuta `:app:buildSocial` antes de compilar y empaqueta los recursos generados. `OPENFY_SOCIAL_ORIGIN` permite al distribuidor fijar el servicio HTTPS sin exponer su configuración en Amigos. El WebView reutiliza el editor y la caché por sesión. Volver a primer plano exige revalidar la playlist. Las pruebas `SocialTest` y `SocialDeviceTest` comprueban el contrato y el flujo de sesión en un entorno aislado. Para el recorrido con cuentas ficticias se pasa `socialPort` en depuración y se conecta el servidor mediante `adb reverse`. En API 29 y 37 se comprueban el contraste y la altura de los campos del registro, el enlace de perfil y el menú de la cámara. Las capturas del registro, el perfil, el editor, el cuadro de compartir y la sesión privada esperan al dibujo de la vista mediante `postVisualStateCallback` antes de usar `PixelCopy`. Las pruebas con emuladores no validan la radio BLE.
 
 ## Compilar y verificar
 

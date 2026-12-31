@@ -1,6 +1,6 @@
 # Plataforma · Web y PWA (iPhone / Navegador)
 
-> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 pre-release. Estudio de Escenas y Amigos compartidos con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
+> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 pre-release. Estudio de Escenas, editor social y caché de playlists compartidos con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
 
 Nuxt expone `runtimeConfig.public.release.channel` y la etapa visual `runtimeConfig.public.release.stage` junto a la versión y compilación del servidor. La PWA sigue ese canal al actualizar su service worker. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -10,7 +10,7 @@ Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (v�
 
 ## Amigos
 
-La ruta `/friends` monta [Openfy Social](../../system/social.md) mediante `app/composables/useSocial.ts`. La integración observa el estado del reproductor y las ediciones de biblioteca. El resumen de Inicio se activa en la cuenta. `NUXT_PUBLIC_SOCIAL_ORIGIN` establece la dirección del servicio social al iniciar Nitro. En su ausencia se puede conectar desde Amigos. El cliente usa una sesión independiente de la vinculación LAN y protege el almacén en un contexto seguro. El contrato se cubre en `tests/unit/social-*.test.ts` y el recorrido en `tests/e2e/social.spec.ts`.
+La ruta `/friends` monta [Openfy Social](../../system/social.md) mediante `app/composables/useSocial.ts`. La integración observa el estado del reproductor y las ediciones de biblioteca. El resumen de Inicio se activa en la cuenta. `NUXT_PUBLIC_SOCIAL_ORIGIN` establece la dirección del servicio social al iniciar Nitro. Si falta, se conserva la dirección instalada o se usa la oficial. No se solicita al visitante. El editor de foto y banner admite arrastre, rueda, teclado y gestos. Al volver a la pestaña se vuelven a comprobar los permisos antes de presentar una playlist compartida. El cliente usa una sesión independiente de la vinculación LAN y protege el almacén en un contexto seguro. El contrato se cubre en `tests/unit/social-*.test.ts` y el recorrido en `tests/e2e/social.spec.ts`.
 
 ## Elementos principales en el código
 

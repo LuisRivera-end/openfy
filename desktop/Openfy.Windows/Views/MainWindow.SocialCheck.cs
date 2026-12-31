@@ -26,13 +26,12 @@ public sealed partial class MainWindow
         var reader = false;
         if (pos >= 0 && pos + 1 < args.Length && int.TryParse(args[pos + 1], out int port) && port is >= 1024 and <= 65535) {
             await WaitFor("document.querySelector('.of-welcome .of-white')", "Falta el botón de conexión.");
-            await socialCore.ExecuteScriptAsync("document.querySelector('.of-welcome .of-white').click()");
-            await WaitFor("document.querySelector('.of-login input[type=url]')", "No se abrió la conexión de prueba.");
             await socialCore.ExecuteScriptAsync("""
                 window.fill = (selector,value) => { const field=document.querySelector(selector); field.value=value;field.dispatchEvent(new Event('input',{bubbles:true})) };
                 window.button = label => [...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
-                """ + $"fill('.of-login input[type=url]','http://127.0.0.1:{port}');document.querySelector('.of-login form button.of-primary').click()");
+                """ + $"localStorage.setItem('openfy-social-origin','http://127.0.0.1:{port}');button('Iniciar sesión').click()");
             await WaitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", "El servidor no es de ensayo.");
+            await WaitFor("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')", "Se mostró una dirección técnica.");
             await socialCore.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
             await WaitFor("document.querySelector('.of-login input[autocomplete=username]')", "No se abrió el registro.");
             await socialCore.ExecuteScriptAsync("""
@@ -44,6 +43,18 @@ public sealed partial class MainWindow
                 """);
             await socialCore.ExecuteScriptAsync("button('Crear perfil').click()");
             await WaitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", "No se registró el perfil de ensayo.");
+            await socialCore.ExecuteScriptAsync("button('Compartir perfil').click()");
+            await WaitFor("document.querySelector('.of-dialog input')?.value.startsWith('openfy-profile:v1:') && !document.querySelector('.of-progress')", "No se generó el enlace del perfil.");
+            await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
+            await WaitFor("!document.querySelector('.of-dialog') && !document.querySelector('.of-progress')", "Compartir dejó ocupado el panel.");
+            await socialCore.ExecuteScriptAsync("button('Editar perfil').click()");
+            await WaitFor("document.querySelector('.of-edit-banner') && !button('Elegir banner')", "Se repitieron los controles de imagen.");
+            await socialCore.ExecuteScriptAsync("document.querySelector('.of-edit-banner').click()");
+            await WaitFor("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled", "No se abrió el menú de banner.");
+            await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
+            await WaitFor("!document.querySelector('.of-dialog') && button('Volver')", "No se cerró el menú de banner.");
+            await socialCore.ExecuteScriptAsync("button('Volver').click()");
+            await WaitFor("button('Privacidad')", "No se volvió al perfil.");
             // Keep the local UI check independent of the user's camera and the surrounding BLE devices.
             await socialCore.ExecuteScriptAsync("button('Privacidad').click()");
             await WaitFor("button('Guardar privacidad')", "No se abrió Privacidad.");

@@ -95,7 +95,7 @@ class SocialDeviceTest {
                 window.fits = () => [...document.querySelectorAll('.of-head button,.of-banner,.of-id,.of-message')].every(el =>
                     el.getBoundingClientRect().right <= window.innerWidth + 1 && el.getBoundingClientRect().left >= -1);
             """.trimIndent())
-            waitForSocial("button('Conectar Openfy') || button('Iniciar sesión') || button('Mi perfil')")
+            waitForSocial("button('Iniciar sesión') || button('Mi perfil')")
             if (script("!!button('Mi perfil')") == "true") {
                 assertEquals("\"http://127.0.0.1:$port\"", script("localStorage.getItem('openfy-social-origin')"))
                 script("button('Mi perfil').click()")
@@ -105,12 +105,9 @@ class SocialDeviceTest {
                 script("button('Cerrar sesión').click()")
                 waitForSocial("button('Iniciar sesión')")
             }
-            if (script("!!button('Conectar Openfy')") == "true") {
-                script("button('Conectar Openfy').click()")
-                waitForSocial("document.querySelector('.of-login input[type=url]')")
-                script("fill('.of-login input[type=url]','http://127.0.0.1:$port'); button('Conectar').click()")
-            } else script("button('Iniciar sesión').click()")
+            script("localStorage.setItem('openfy-social-origin','http://127.0.0.1:$port'); button('Iniciar sesión').click()")
             waitForSocial("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')")
+            waitForSocial("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')")
             assertEquals("\"http://127.0.0.1:$port\"", script("localStorage.getItem('openfy-social-origin')"))
             script("button('Crear cuenta de Openfy').click()")
             waitForSocial("document.querySelector('.of-login input[autocomplete=username]')")
@@ -141,6 +138,18 @@ class SocialDeviceTest {
             waitForSocial("button('Editar perfil') && !document.querySelector('[role=alert]')")
             waitForSocial("fits()")
             snapshot("social-profile")
+            script("button('Compartir perfil').click()")
+            waitForSocial("document.querySelector('.of-dialog input') && document.querySelector('.of-dialog input').value.startsWith('openfy-profile:v1:') && !document.querySelector('.of-progress')")
+            snapshot("social-share")
+            script("button('Cerrar').click()")
+            waitForSocial("!document.querySelector('.of-dialog')")
+            script("button('Editar perfil').click()")
+            waitForSocial("button('Cambiar banner') && !button('Elegir banner')")
+            script("button('Cambiar banner').click()")
+            waitForSocial("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled")
+            snapshot("social-editor")
+            script("button('Cerrar').click()")
+            waitForSocial("!document.querySelector('.of-dialog')")
             assertEquals("true", script("document.documentElement.scrollWidth <= window.innerWidth + 1"))
             script("document.querySelector('.of-title').click()")
             waitForSocial("button('Sesión privada')")

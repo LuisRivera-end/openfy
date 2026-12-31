@@ -127,14 +127,14 @@
 .of-social .of-id h2 {font-size:clamp(23px,3vw,36px)}
 .of-social .of-id .of-grow p {color:var(--of-muted);margin:3px 0 0}
 .of-social .of-id .of-grow p svg {display:inline}
-.of-social .of-art {width:100%;aspect-ratio:3/1;min-height:148px;max-height:332px;border-radius:19px;overflow:hidden;position:relative;isolation:isolate;background:linear-gradient(120deg,#0b1825 6%,transparent 90%),var(--of-color)}
+.of-social .of-art {width:100%;border-radius:19px;overflow:hidden;position:relative;isolation:isolate;background:linear-gradient(120deg,#0b1825 6%,transparent 90%),var(--of-color)}
+.of-social .of-art::before {content:"";display:block;padding-top:33.333333%}
 .of-social .of-art-light {position:absolute;inset:-35%;background:radial-gradient(ellipse at 65% 48%,var(--of-color),transparent 53%),radial-gradient(ellipse at 42% 94%,#e4ccb4aa,transparent 39%);opacity:var(--of-intensity);pointer-events:none}
-.of-social .of-art img+.of-art-light {opacity:calc(var(--of-intensity)*.35)}
-.of-social .of-still img+.of-art-light{opacity:0}
 .of-social .of-orbits {position:absolute;inset:0;width:100%;height:100%;stroke:#fff5;fill:none;stroke-width:1.2}
-.of-social .of-waves .of-orbits,.of-social .of-aurora .of-art-light {animation:of-glide var(--of-speed) ease-in-out infinite alternate}
+.of-social .of-aurora .of-art-light {animation:of-glide var(--of-speed) ease-in-out infinite alternate}
+.of-social .of-waves .of-orbits {animation:of-orbit var(--of-speed) ease-in-out infinite alternate;opacity:calc(.25 + var(--of-intensity) * .75)}
 .of-social .of-pulse .of-art-light {animation:of-glow var(--of-speed) ease-in-out infinite alternate}
-.of-social .of-drift :is(.of-orbits,img) {animation:of-drift var(--of-speed) ease-in-out infinite alternate}
+.of-social .of-drift .of-orbits {animation:of-drift var(--of-speed) ease-in-out infinite alternate;opacity:calc(.25 + var(--of-intensity) * .75)}
 .of-social .of-paused * {animation-play-state:paused!important}
 .of-social .of-motion {position:absolute;right:12px;bottom:12px;background:#0008;color:white;width:34px;height:34px;min-height:34px}
 .of-social .of-bio {margin:18px 0 10px;line-height:1.55}
@@ -150,6 +150,16 @@
 .of-social .of-picker input {flex:1}
 .of-social .of-shade {position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0009;z-index:100;padding:18px}
 .of-social .of-modal {width:min(420px,100%);max-height:90%;overflow:auto;border-radius:20px;background:var(--of-surface);padding:24px;box-shadow:0 15px 55px #0004}
+.of-social .of-dialog[open] {display:flex;align-items:center;justify-content:center;position:fixed;margin:0;z-index:120;top:0;left:0;right:0;bottom:0;border:0;width:100%;height:100%;max-width:none;max-height:none;padding:clamp(12px,3vw,32px);background:#030306b8;color:inherit}
+.of-social .of-dialog::backdrop {background:transparent}
+.of-social .of-sheet {width:100%;max-width:420px;max-height:100%;padding:clamp(17px,3vw,26px);border:1px solid var(--of-hair);overscroll-behavior:contain;scrollbar-width:thin}
+.of-social .of-sheet-wide,.of-social .of-sheet-crop {max-width:680px}
+.of-social .of-dialog-head {display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.of-social .of-dialog-head h3 {font-size:21px;font-weight:730;margin:0}
+.of-social .of-share-content {gap:12px;overflow-wrap:anywhere}
+.of-social .of-share-content input {user-select:all;-webkit-user-select:all}
+.of-social .of-link-confirm {position:absolute;bottom:105%;right:0;padding:5px 10px;border-radius:8px;font-size:12px;z-index:2;background:var(--of-accent);color:var(--of-ink)}
+.of-social .of-success {color:var(--of-accent)}
 .of-social .of-qr {display:grid;justify-items:center;gap:12px}
 .of-social .of-qr img {border-radius:15px}
 .of-social .of-camera {padding:16px;background:var(--of-surface);border:1px solid var(--of-hair);border-radius:18px}
@@ -158,9 +168,10 @@
 .of-social .of-code {display:block;padding:14px;border:1px solid var(--of-hair);border-radius:14px;font:14px/1.7 monospace;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .of-social .of-radar {width:140px;height:140px;align-self:center;border-radius:50%;display:grid;place-items:center;color:var(--of-accent);background:repeating-radial-gradient(circle at center,transparent 0,transparent 16px,var(--of-hair) 17px,var(--of-hair) 19px)}
 .of-social .of-radar-on svg {animation:of-glow 1.75s ease-in-out infinite alternate}
-@keyframes of-glide{from{transform:translate(-7%,-3%) scale(1.2) rotate(-4deg)}to{transform:translate(7%,4%) scale(1.3) rotate(7deg)}}
-@keyframes of-glow{from{filter:brightness(.72)}to{filter:brightness(1.32)}}
-@keyframes of-drift{from{transform:scale(1.04)}to{transform:scale(1.23) translateX(-5%)}}
+@keyframes of-glide{from{transform:translate(-24%,6%) scale(1.2) rotate(-18deg)}to{transform:translate(13%,-9%) scale(1.35) rotate(15deg)}}
+@keyframes of-glow{from{transform:scale(.61);opacity:calc(var(--of-intensity)*.24)}to{transform:scale(1.22);opacity:var(--of-intensity)}}
+@keyframes of-drift{from{transform:scale(1.12) translateX(-29%)}to{transform:scale(1.1) translateX(5%)}}
+@keyframes of-orbit{from{transform:scale(1.22) rotate(-22deg)}to{transform:scale(1.26) rotate(23deg)}}
 @media (hover:hover){.of-social button:not(:disabled):hover{filter:brightness(1.15)}.of-social button.of-link:hover{text-decoration:underline}.of-social button.of-row:hover,.of-social button.of-person:hover{color:var(--of-accent)}}
 @media(max-width:760px){
   .of-social .of-welcome {min-height:360px;align-items:flex-end;padding:25px}
