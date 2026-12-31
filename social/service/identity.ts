@@ -4,7 +4,10 @@ import { ApiError, requireThat, conflict, type Transaction } from './storage'
 import { checkName, clearActivity, digest, handleOf, mayReview, save, saveDevice, strictId, token, validSessionError,
   type Body, type Settings, type Context, type Device, type Account, type Identified } from './model'
 
-interface Grant { proof: string, expires: number, idToken?: string, used?: boolean, failure?: 'cancelled'|'provider'|'link' }
+interface Grant {
+  proof: string, expires: number, providerSession?: string, idToken?: string, used?: boolean,
+  failure?: 'cancelled'|'provider'|'link'
+}
 async function firebase(settings: Settings, method: string, data: Body) {
   requireThat(settings.firebaseKey, 'configuration', 'El servicio de cuentas aún no está configurado.', 503)
   const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:' + method + '?key=' +
@@ -13,51 +16,99 @@ async function firebase(settings: Settings, method: string, data: Body) {
   if (!res.ok) throw new ApiError(403, 'credentials', 'No se pudo verificar la identidad. Vuelve a iniciar sesión.')
   return record(await res.json())
 }
+export function googleAvailable(settings: Settings) {
+  return !!(settings.firebaseKey && (settings.googleManaged || settings.googleId && settings.googleSecret))
+}
+const googleCallback = '/v1/google/return'
+const googleAuthorize = 'https://accounts.google.com/o/oauth2/v2/auth'
+const managedState = (value: string) => digest('google.firebase:' + value)
+const validProviderState = (value: string) => value.length >= 16 && value.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(value)
+async function beginManagedGoogle(settings: Settings) {
+  const continueUri = settings.origin + googleCallback
+  try {
+    const data = await firebase(settings, 'createAuthUri', {
+      continueUri, providerId: 'google.com', authFlowType: 'CODE_FLOW', oauthScope: 'openid email',
+      customParameter: { prompt: 'select_account' },
+    })
+    requireThat(data.providerId === 'google.com' && typeof data.authUri === 'string' &&
+      typeof data.sessionId === 'string' && data.sessionId.length > 0 && data.sessionId.length <= 4096)
+    const url = new URL(data.authUri)
+    const query = url.searchParams
+    const raw = query.get('state') || ''
+    requireThat(url.origin === 'https://accounts.google.com' && !url.username && !url.password && !url.hash &&
+      ['/o/oauth2/auth', '/o/oauth2/v2/auth'].includes(url.pathname) &&
+      ['state','redirect_uri','client_id','response_type'].every(k => query.getAll(k).length === 1) &&
+      query.get('redirect_uri') === continueUri && query.get('client_id') && query.get('response_type') === 'code' &&
+      validProviderState(raw))
+    // The clients allow only Google's v2 authorization endpoint. Keep the provider's state
+    // and any PKCE parameters intact. A different, fixed-length handle is used for polling.
+    query.set('scope', 'openid email')
+    query.set('prompt', 'select_account')
+    return { state: await managedState(raw), url: googleAuthorize + '?' + query, providerSession: data.sessionId }
+  } catch {
+    throw new ApiError(503, 'provider', 'No se pudo iniciar el acceso con Google. Inténtalo de nuevo o usa tu correo.')
+  }
+}
 export async function googleStart(ctx: Context) {
   const { settings, body, now, tx } = ctx
-  requireThat(settings.googleId && settings.googleSecret && settings.firebaseKey, 'provider', 'Google no está disponible en este servidor.', 503)
+  requireThat(googleAvailable(settings), 'provider', 'Google no está disponible en este servidor.', 503)
   requireThat(typeof body.proof === 'string' && /^[a-f0-9]{64}$/.test(body.proof))
-  const state = token(32)
   const expires = now + 300_000
+  if (settings.googleManaged) {
+    const { state, url, providerSession } = await beginManagedGoogle(settings)
+    const key = 'google:' + state
+    requireThat(!await tx.get(key), 'provider', 'Repite el acceso con Google.', 503)
+    tx.put(key, { proof: body.proof, expires, providerSession }, { expires })
+    return { state, url }
+  }
+  requireThat(settings.googleId && settings.googleSecret)
+  const state = token(32)
   tx.put('google:' + state, { proof: body.proof, expires }, { expires })
   const params = new URLSearchParams({ client_id: settings.googleId, response_type: 'code',
-    redirect_uri: settings.origin + '/v1/google/return', scope: 'openid email', prompt: 'select_account', state })
-  return { state, url: 'https://accounts.google.com/o/oauth2/v2/auth?' + params }
+    redirect_uri: settings.origin + googleCallback, scope: 'openid email', prompt: 'select_account', state })
+  return { state, url: googleAuthorize + '?' + params }
 }
 export async function googleReturn(tx: Transaction, settings: Settings, params: URLSearchParams) {
   const state = params.get('state') || '', code = params.get('code')
-  requireThat(settings.googleId && settings.googleSecret && /^[\da-f]{64}$/.test(state))
-  const key = 'google:' + state
+  requireThat(googleAvailable(settings) && params.getAll('state').length === 1 &&
+    (settings.googleManaged ? validProviderState(state) : /^[\da-f]{64}$/.test(state)))
+  const key = 'google:' + (settings.googleManaged ? await managedState(state) : state)
   const grant = await tx.get<Grant>(key)
-  requireThat(grant && !grant.used && grant.expires > tx.now)
+  requireThat(grant && !grant.used && grant.expires > tx.now && !!grant.providerSession === !!settings.googleManaged)
+  const { providerSession, proof, expires } = grant
   const fail = (failure: NonNullable<Grant['failure']>) => {
-    tx.put(key, { ...grant, used: true, failure }, { expires: grant.expires })
+    tx.put(key, { proof, expires, used: true, failure }, { expires })
     return false
   }
   const error = params.get('error')
   if (error) return fail(error === 'access_denied' ? 'cancelled' : 'provider')
-  requireThat(code && code.length < 4096)
+  requireThat(code && code.length < 4096 && params.getAll('code').length === 1)
   try {
-    const result = await exchangeGoogle(settings, settings.googleId, settings.googleSecret, code)
+    const result = providerSession
+      ? await firebase(settings, 'signInWithIdp', {
+        requestUri: settings.origin + googleCallback + '?' + new URLSearchParams({ state, code }),
+        sessionId: providerSession, returnSecureToken: true,
+      })
+      : await exchangeGoogle(settings, code)
     if (result.needConfirmation) return fail('link')
-    if (typeof result.idToken !== 'string') return fail('provider')
-    grant.idToken = result.idToken
+    if (typeof result.idToken !== 'string' || !result.idToken ||
+        providerSession && result.providerId !== 'google.com') return fail('provider')
+    tx.put(key, { proof, expires, used: true, idToken: result.idToken }, { expires })
   } catch {
     // Complete the handoff without returning a provider error or callback parameters to the browser.
     return fail('provider')
   }
-  grant.used = true
-  tx.put(key, grant, { expires: grant.expires })
   return true
 }
-async function exchangeGoogle(settings: Settings, client: string, secret: string, code: string) {
+async function exchangeGoogle(settings: Settings, code: string) {
+  requireThat(settings.googleId && settings.googleSecret)
   const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', redirect: 'manual',
-    body: new URLSearchParams({ client_id: client, client_secret: secret, code,
-      redirect_uri: settings.origin + '/v1/google/return', grant_type: 'authorization_code' }) })
+    body: new URLSearchParams({ client_id: settings.googleId, client_secret: settings.googleSecret, code,
+      redirect_uri: settings.origin + googleCallback, grant_type: 'authorization_code' }) })
   requireThat(response.ok)
   const google = record(await response.json())
   requireThat(typeof google.id_token === 'string')
-  return firebase(settings, 'signInWithIdp', { requestUri: settings.origin + '/v1/google/return',
+  return firebase(settings, 'signInWithIdp', { requestUri: settings.origin + googleCallback,
     postBody: new URLSearchParams({ id_token: google.id_token, providerId: 'google.com' }).toString(), returnSecureToken: true })
 }
 export async function googlePoll(ctx: Context) {

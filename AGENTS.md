@@ -35,7 +35,7 @@ Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). 
 
 # Openfy Social
 
-En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--verify` consulta una instancia ya configurada. La variante de prueba `scripts/test-social-d1.mjs <miniflare> --browser` simula a los proveedores de identidad.
+En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--verify` consulta una instancia ya configurada. La variante de prueba `scripts/test-social-d1.mjs <miniflare> --browser` simula a los proveedores de identidad. Prueba también con `--firebase-google --browser` para el modo gestionado del piloto (`GOOGLE_AUTH_MODE = "firebase"`). Conserva el correo público de asistencia separado del UID verificado de moderación. No uses el servicio público en las pruebas locales.
 
 Después de compilar la web, `node scripts/preview-social.mjs --test --check` comprueba dos bibliotecas temporales y la actualización de una lista seguida. Sin `--check` abre el recorrido interactivo con dos cuentas ficticias.
 

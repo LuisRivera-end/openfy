@@ -23,8 +23,11 @@ const fixture = JSON.parse(await readFile('tests/fixtures/social-contract.json',
 const hex = () => randomBytes(16).toString('hex')
 const digest = x => createHash('sha256').update(x).digest('hex')
 const tokens = new Map()
+const managed = process.argv.includes('--firebase-google')
+const pendingGoogle = new Map()
 let failRemoval = false
-let googleAccount = 'guest1'
+const operatorUid = 'fixture-private-operator-id'
+let googleAccount = operatorUid
 function provider(user, age = 0, project = 'fixture') {
   const claim = Buffer.from(JSON.stringify({ sub: user, aud: project, iss: 'https://securetoken.google.com/' + project,
     auth_time: Math.floor((simulation.time || Date.now())/1000) - age })).toString('base64url')
@@ -37,13 +40,14 @@ const service = new Miniflare(convertV4MiniflareOptions({
   script: script.outputFiles[0].text,
   modules: true, compatibilityDate: '2026-06-01',
   d1Databases: ['SOCIAL'], bindings: {
-    SOCIAL_ORIGIN: origin, FIREBASE_API_KEY: 'fixture', FIREBASE_PROJECT_ID: 'fixture', GOOGLE_CLIENT_ID: 'mock-client',
-    GOOGLE_CLIENT_SECRET: 'mock-value', MODERATOR_FIREBASE_UID: 'owner',
+    SOCIAL_ORIGIN: origin, FIREBASE_API_KEY: 'fixture', FIREBASE_PROJECT_ID: 'fixture', MODERATOR_FIREBASE_UID: operatorUid,
+    ...(managed ? { GOOGLE_AUTH_MODE: 'firebase' } : { GOOGLE_CLIENT_ID: 'mock-client', GOOGLE_CLIENT_SECRET: 'mock-value' }),
   },
   outboundService: async request => {
     const url = new URL(request.url)
     assert.equal(request.method, 'POST')
     if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
+      assert.equal(managed, false)
       const body = new URLSearchParams(await request.text())
       assert.equal(body.get('code'), 'synthetic')
       assert.equal(body.get('redirect_uri'), origin + '/v1/google/return')
@@ -51,14 +55,39 @@ const service = new Miniflare(convertV4MiniflareOptions({
     }
     assert.equal(url.hostname, 'identitytoolkit.googleapis.com')
     const input = await request.json()
+    if (url.pathname.endsWith('createAuthUri')) {
+      assert.equal(managed, true)
+      assert.equal(input.providerId, 'google.com')
+      assert.equal(input.authFlowType, 'CODE_FLOW')
+      assert.equal(input.continueUri, origin + '/v1/google/return')
+      const sessionId = 'session-' + hex()
+      const state = 'provider/' + hex() + '+='
+      pendingGoogle.set(state, sessionId)
+      const params = new URLSearchParams({ state, client_id: 'mock-client', redirect_uri: input.continueUri,
+        response_type: 'code', scope: input.oauthScope, prompt: input.customParameter.prompt })
+      return WorkerResponse.json({ providerId: 'google.com', sessionId,
+        authUri: 'https://accounts.google.com/o/oauth2/auth?' + params })
+    }
     if (url.pathname.endsWith('signInWithIdp')) {
+      if (managed) {
+        const requestUri = new URL(input.requestUri)
+        assert.equal(requestUri.origin + requestUri.pathname, origin + '/v1/google/return')
+        assert.equal(requestUri.searchParams.get('code'), 'synthetic')
+        const state = requestUri.searchParams.get('state')
+        assert.ok(pendingGoogle.has(state))
+        assert.equal(input.sessionId, pendingGoogle.get(state))
+        assert.equal(input.returnSecureToken, true)
+        assert.equal(input.postBody, undefined)
+        pendingGoogle.delete(state)
+        return WorkerResponse.json({ providerId: 'google.com', idToken: provider(googleAccount) })
+      }
       assert.equal(new URLSearchParams(input.postBody).get('id_token'), 'fixture-google')
       return WorkerResponse.json({ idToken: provider(googleAccount) })
     }
     const uid = tokens.get(input.idToken)
     if (!uid) return WorkerResponse.json({}, { status: 403 })
     if (url.pathname.endsWith('lookup'))
-      return WorkerResponse.json({ users: [{ localId: uid, emailVerified: uid !== 'unverified' }] })
+      return WorkerResponse.json({ users: [{ localId: uid, email: uid + '@example.test', emailVerified: uid !== 'unverified' }] })
     if (url.pathname.endsWith('delete')) {
       if (failRemoval) return WorkerResponse.json({}, { status: 503 })
       tokens.delete(input.idToken)
@@ -101,9 +130,20 @@ try {
   const login = await call('google/start', null, { proof: digest(secret) })
   const url = new URL(login.url)
   assert.equal(url.hostname, 'accounts.google.com')
-  assert.equal(url.searchParams.get('state'), login.state)
+  const oauthState = url.searchParams.get('state')
+  assert.match(login.state, /^[a-f0-9]{64}$/)
+  assert.equal(managed ? digest('google.firebase:' + oauthState) : oauthState, login.state)
+  assert.ok(!JSON.stringify(login).includes('session-'))
   assert.equal((await call('google/poll', null, { state: login.state, secret })).waiting, true)
-  const callback = origin + '/v1/google/return?code=synthetic&state=' + login.state
+  const callbackFor = attempt => origin + '/v1/google/return?' + new URLSearchParams({
+    code: 'synthetic', state: new URL(attempt.url).searchParams.get('state'),
+  })
+  const callback = callbackFor(login)
+  if (managed) {
+    assert.equal((await service.dispatchFetch(callback + '&state=other')).status, 400)
+    assert.equal((await service.dispatchFetch(callback + '&code=other')).status, 400)
+    assert.equal((await service.dispatchFetch(origin + '/v1/google/return?code=synthetic&state=' + login.state)).status, 400)
+  }
   const landing = await service.dispatchFetch(callback)
   assert.equal(landing.status, 200)
   assert.equal(landing.headers.get('referrer-policy'), 'no-referrer')
@@ -118,14 +158,16 @@ try {
   await call('google/poll', null, { state: aborted.state, secret: hex(), cancel: true }, 401)
   const stop = await call('google/poll', null, { state: aborted.state, secret, cancel: true })
   assert.equal(stop.failure, 'cancelled')
-  const late = callback.replace(login.state, aborted.state)
+  const late = callbackFor(aborted)
   assert.equal((await service.dispatchFetch(late)).status, 400)
   await call('google/poll', null, { state: aborted.state, secret }, 401)
   const boot = hex()
   const fields = { handle: 'owner', name: 'Río', visibility: 'private', terms: true, boot }
-  const ownerToken = provider('owner')
+  const ownerToken = grant.idToken
+  assert.deepEqual(await call('login', null, { idToken: ownerToken, boot }), { needsProfile: true })
+  assert.equal(await db.prepare("SELECT COUNT(*) AS total FROM social_docs WHERE id LIKE 'user:%'").first('total'), 0)
   const a = await call('login', null, { ...fields, idToken: ownerToken })
-  const b = await call('login', null, { ...fields, handle: 'viewer', idToken: grant.idToken })
+  const b = await call('login', null, { ...fields, handle: 'viewer', idToken: provider('guest1') })
   const invite = await call('invite/create', a)
   await call('invite/cancel', a, { type: 'invitation', id: invite.id })
   await call('invite/redeem', b, { id: invite.id }, 404)
@@ -137,6 +179,9 @@ try {
   await call('invite/mutual', a, left, 404)
   assert.equal((await call('invite/mutual', b, right)).pending, true)
   assert.equal((await call('me', a)).moderator, true)
+  assert.deepEqual(await call('moderation', a), [])
+  assert.equal((await call('me', b)).moderator, false)
+  await call('moderation', null, {}, 401)
   // The queue is intentionally indistinguishable from a missing page for non-moderators.
   await call('moderation', b, {}, 404)
   await call('relationship', b, { change: 'follow', id: a.owner })
@@ -144,6 +189,12 @@ try {
   const me = await call('me', a)
   await call('profile/update', a, { visibility: 'public', version: me.version }, 409)
   await call('profile/update', a, { visibility: 'public', version: me.version, reviewed: true, requests: { [b.owner]: 'accept' } })
+  for (const visitor of [null, b]) {
+    const profile = await call('profile', visitor, { id: a.owner })
+    assert.equal(profile.handle, 'owner')
+    assert.equal('moderator' in profile || 'identities' in profile || 'email' in profile, false)
+    assert.ok(!JSON.stringify(profile).includes(operatorUid))
+  }
   const rule = { audience: 'followers', selected: [], listed: true, copy: 'members', follow: true }
   const op = hex()
   const publication = { source: fixture.library.playlists[0].id, rule, name: 'Día', songs: fixture.library.songs.slice(0, 2) }

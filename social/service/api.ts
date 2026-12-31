@@ -3,7 +3,7 @@ import { DAY } from '../shared/policy'
 import { googleResult, landing } from './landing'
 import { activity, changePrivate, status } from './activity'
 import { encounter } from './encounters'
-import { completeRemoval, deviceAction, devices, googlePoll, googleReturn, googleStart, link, openSession, readSession, reauthenticate, removeIdentity } from './identity'
+import { completeRemoval, deviceAction, devices, googleAvailable, googlePoll, googleReturn, googleStart, link, openSession, readSession, reauthenticate, removeIdentity } from './identity'
 import { library } from './library'
 import { getMedia, moderation, report, upload } from './media'
 import { digest, getAccount, signed, strictId, type Context, type Settings } from './model'
@@ -16,7 +16,7 @@ async function execute(c: Context): Promise<unknown> {
   if (settings.disable?.includes(action.split('/')[0]!) && !['logout','delete','report','playlist/withdraw','media/remove','private','relationship','near/stop','invite/cancel'].includes(action))
     throw new ApiError(503, 'paused', 'Esta función está en pausa. Tu biblioteca sigue en el dispositivo.')
   switch (action) {
-    case 'config': return { local: !!settings.local, firebase: settings.firebaseKey, google: !!(settings.googleSecret && settings.googleId), version: 1 }
+    case 'config': return { local: !!settings.local, firebase: settings.firebaseKey, google: googleAvailable(settings), version: 1 }
     case 'google/start': return googleStart(c)
     case 'google/poll': return googlePoll(c)
     case 'login': return openSession(c)

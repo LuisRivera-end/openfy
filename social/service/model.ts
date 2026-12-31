@@ -38,7 +38,7 @@ export interface Provider {
 }
 export interface Settings {
   operator?: string, origin: string, local?: Provider,
-  firebaseKey?: string, firebaseProject?: string, googleId?: string, googleSecret?: string,
+  firebaseKey?: string, firebaseProject?: string, googleId?: string, googleSecret?: string, googleManaged?: boolean,
   transferBytes?: number, storageBytes?: number, disable?: string[], ip?: string, now?: number
 }
 export type Body = Record<string, unknown>
