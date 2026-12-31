@@ -37,7 +37,7 @@ watch(track, (next, previous) => {
   endHandover()
   if (!mac || !next || next.lines || !previous?.lines) return
   handover.value = true
-  handoverTimer = window.setTimeout(endHandover, 450)
+  handoverTimer = window.setTimeout(endHandover, 250)
 })
 watch(visible, endHandover)
 let observer: ResizeObserver | undefined

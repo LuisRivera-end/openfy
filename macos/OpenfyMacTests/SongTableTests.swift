@@ -63,12 +63,13 @@ final class SongTableTests: XCTestCase {
     }
 
     func testPriorityHidingAtNarrowAndCompactWidths() {
-        let compact860 = SongTableLayout.visibleColumns(forWidth: 580, mode: .standard)
-        XCTAssertEqual(compact860, [.number, .title, .artist, .duration, .favorite, .plays, .more])
-        XCTAssertFalse(compact860.contains(.genre))
-        XCTAssertFalse(compact860.contains(.album))
-        XCTAssertFalse(compact860.contains(.minutes))
-        XCTAssertFalse(SongTableLayout.showsInlineArtistSubtitle(forWidth: 580, mode: .standard))
+        // The smallest window leaves 605 pt: the artist goes under the title, which keeps room for a few words.
+        let smallest = SongTableLayout.visibleColumns(forWidth: 605, mode: .standard)
+        XCTAssertEqual(smallest, [.number, .title, .duration, .favorite, .plays, .more])
+        XCTAssertTrue(SongTableLayout.showsInlineArtistSubtitle(forWidth: 605, mode: .standard))
+        XCTAssertGreaterThan(SongRowColumns.resolved(smallest, available: 605 - SongTableLayout.rowPadding * 2)[1], 240)
+        XCTAssertFalse(SongTableLayout.showsInlineArtistSubtitle(forWidth: 660, mode: .standard))
+        XCTAssertFalse(SongTableLayout.showsInlineArtistSubtitle(forWidth: 580, mode: .album))
 
         let veryNarrow = SongTableLayout.visibleColumns(forWidth: 380, mode: .standard)
         XCTAssertEqual(veryNarrow, [.number, .title, .more])

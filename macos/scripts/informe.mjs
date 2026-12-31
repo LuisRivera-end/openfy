@@ -25,6 +25,11 @@ export function cutWindows(dir) {
     .map(sample => `«${sample.title}» se dibuja a ${sample.server.join('×')} y mide ${sample.window.join('×')} (pantalla ${sample.screen.join('×')}).`)
 }
 
+// The main thread went five seconds or more without attending the app: never acceptable, whatever the machine.
+export const longBlocks = dir => jsonLines(dir, 'hangs.jsonl')
+  .filter(hang => hang.level === 'block' && hang.ms >= 5_000)
+  .map(hang => `La app no respondió durante ${(hang.ms / 1_000).toFixed(1)} s en ${hang.screen} (vueltas del bucle: ${hang.turns ?? 'sin dato'}).`)
+
 export function publish(dir, name, title, lines, failures, data) {
   const verdict = failures.length ? `**Falla** (${failures.length})` : '**Pasa**'
   const text = [`### ${title}: ${verdict}`, '', ...failures.map(item => `- ❌ ${item}`), ...lines, ''].join('\n')

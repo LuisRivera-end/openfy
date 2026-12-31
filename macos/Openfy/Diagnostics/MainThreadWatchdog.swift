@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One block of the main thread, as seen from another thread.
 struct HangRecord: Codable, Equatable, Sendable {
@@ -12,6 +13,9 @@ struct HangRecord: Codable, Equatable, Sendable {
     var mode: String?
     /// Measurement runs only: the main thread at each of `MainThreadWatchdog.stackMs`, as addresses.
     var stacks: [String]?
+    /// Measurement runs only: turns of the main run loop during the block. With many, the main thread was alive and only
+    /// the main queue went unattended.
+    var turns: Int?
 }
 
 /// Pure bookkeeping of one outstanding ping. No clock and no threads, so it is tested directly.
@@ -87,6 +91,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var mode: String?
     private var mainThread: thread_t?
     private var stacks: [String] = []
+    private let turns = OSAllocatedUnfairLock(initialState: 0)
+    private var turnsAtPing = 0
+    private var observer: CFRunLoopObserver?
     /// Discards the answer of a ping that was posted before a stop.
     private var generation = 0
 
@@ -98,11 +105,21 @@ final class MainThreadWatchdog: @unchecked Sendable {
         self.sink = sink
     }
 
-    deinit { timer?.cancel() }
+    deinit {
+        timer?.cancel()
+        if let observer { CFRunLoopObserverInvalidate(observer) }
+    }
 
     func start() {
         queue.async { [weak self] in
             guard let self, self.timer == nil else { return }
+            if self.readsStacks, self.observer == nil {
+                let turns = self.turns
+                self.observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeTimers.rawValue, true, 0) { _, _ in
+                    turns.withLock { $0 += 1 }
+                }
+                CFRunLoopAddObserver(CFRunLoopGetMain(), self.observer, .commonModes)
+            }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + self.interval, repeating: self.interval, leeway: .milliseconds(10))
             timer.setEventHandler { [weak self] in self?.tick() }
@@ -131,11 +148,16 @@ final class MainThreadWatchdog: @unchecked Sendable {
             stacks.append(MainThreadStack.capture(mainThread).map { String($0, radix: 16) }.joined(separator: " "))
         }
         switch detector.tick(nowNs: now) {
-        case .ping: ping(generation)
+        case .ping:
+            turnsAtPing = turns.withLock { $0 }
+            ping(generation)
         case .waiting: break
-        case .stuck(let ms): sink(HangRecord(at: Self.epochMs, ms: ms, screen: lastScreen, level: "stuck", mode: mode))
+        case .stuck(let ms): sink(HangRecord(at: Self.epochMs, ms: ms, screen: lastScreen, level: "stuck", mode: mode,
+                                              turns: turnsSincePing))
         }
     }
+
+    private var turnsSincePing: Int? { readsStacks ? turns.withLock { $0 } - turnsAtPing : nil }
 
     private func ping(_ current: Int) {
         let screen = self.screen
@@ -161,7 +183,8 @@ final class MainThreadWatchdog: @unchecked Sendable {
         if let hang = detector.answer(nowNs: now) {
             sink(HangRecord(at: Self.epochMs, ms: hang.ms, screen: lastScreen, level: hang.level,
                             cpu: cpuNs > lastCpuNs ? Int((cpuNs - lastCpuNs) / 1_000_000) : 0, mode: mode,
-                            stacks: hang.ms >= HangDetector.blockMs && !stacks.isEmpty ? stacks : nil))
+                            stacks: hang.ms >= HangDetector.blockMs && !stacks.isEmpty ? stacks : nil,
+                            turns: turnsSincePing))
         }
         lastScreen = screen
     }

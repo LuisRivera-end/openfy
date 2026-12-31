@@ -87,7 +87,10 @@ enum SongTableMode: Equatable, Hashable, Sendable {
 /// columns need with the shortest title; below it the last ones would be cut off. The album, the minutes and the genre
 /// wait until the title keeps room for a few words.
 enum SongTableLayout {
-    static let standardArtistThreshold: CGFloat = 440
+    /// Below it the artist goes under the title, which would otherwise have room for only 14 letters.
+    static let standardArtistThreshold: CGFloat = 660
+    static let albumArtistThreshold: CGFloat = 440
+    static let favoriteThreshold: CGFloat = 440
     static let standardPlaysThreshold: CGFloat = 520
     static let standardDurationThreshold: CGFloat = 580
     static let standardAlbumThreshold: CGFloat = 810
@@ -104,7 +107,7 @@ enum SongTableLayout {
     static func visibleColumns(forWidth width: CGFloat, mode: SongTableMode) -> [SongTableColumn] {
         var columns: [SongTableColumn] = [.number, .title]
 
-        if width >= standardArtistThreshold {
+        if !showsInlineArtistSubtitle(forWidth: width, mode: mode) {
             columns.append(.artist)
         }
 
@@ -122,7 +125,7 @@ enum SongTableLayout {
             columns.append(.duration)
         }
 
-        if width >= standardArtistThreshold {
+        if width >= favoriteThreshold {
             columns.append(.favorite)
         }
 
@@ -141,14 +144,14 @@ enum SongTableLayout {
 
     /// When the `Artista` column is hidden by width, the artist name folds directly under `Título`.
     static func showsInlineArtistSubtitle(forWidth width: CGFloat, mode: SongTableMode) -> Bool {
-        width < standardArtistThreshold
+        width < (mode == .album ? albumArtistThreshold : standardArtistThreshold)
     }
 
     /// Snaps any table width to a canonical value within its breakpoint bucket so continuous
     /// window resizing only rebuilds the table when visible columns actually change.
     static func representativeWidth(for width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return 960 }
-        if width < standardArtistThreshold { return 380 }
+        if width < favoriteThreshold { return 380 }
         if width < albumDurationThreshold { return 445 }
         if width < standardPlaysThreshold { return 480 }
         if width < standardDurationThreshold { return 540 }

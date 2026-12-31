@@ -44,7 +44,14 @@ private final class MixVisualClock {
         let estimate = now - snapshot.hostStart
         let delta = now - (lastHost ?? now)
         // Reopening the player or resuming the app can skip the whole entrance.
-        if (lastHost == nil && estimate > 0.1) || delta > 0.25 { elapsed = estimate }
+        #if os(macOS)
+        // `stepClock` advances 0.05 s per frame at most. With slower frames it falls behind, and the scene would end
+        // before the cover reaches its place.
+        let longestFrame = 0.1
+        #else
+        let longestFrame = 0.25
+        #endif
+        if (lastHost == nil && estimate > 0.1) || delta > longestFrame { elapsed = estimate }
         let t = MixScene.stepClock(elapsed, estimate, snapshot.duration, delta)
         lastHost = now
         elapsed = t
