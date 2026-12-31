@@ -139,7 +139,7 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
     requireThat(request.headers.get('content-type')?.split(';')[0] === 'application/json')
     const raw = await readBody(request, maxBytes(action))
     const body = record(JSON.parse(raw))
-    const c: Context = { tx, now, body, action, settings, admin: false }
+    let c: Context = { tx, now, body, action, settings, admin: false }
     await readSession(c, request.headers.get('Authorization'))
     if (Object.hasOwn(limited, action) && !(c.account && action === 'people' && body.group)) {
       const minute = Math.floor(now / 60_000)
@@ -151,18 +151,33 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
     const idempotent = !!op && c.account && ['relationship','playlist/publish','playlist/withdraw','library/commit','private','playlist/subscribe'].includes(action)
     const opKey = idempotent ? 'op:' + c.device!.id + ':' + strictId(op) : ''
     const hash = opKey ? await digest(action + '\n' + raw) : ''
-    if (opKey) {
-      const previous = await tx.get<{hash: string, result: unknown, expires?: number}>(opKey)
-      if (previous && (previous.expires ?? Infinity) > now) {
-        requireThat(previous.hash === hash, 'reused', 'La operación ya se utilizó.', 409)
-        if (action === 'private') { signed(c); return result(status(c)) }
-        return result(previous.result)
+    // Two independent authors can publish the same video concurrently. Retry
+    // only a failed optimistic commit, never a stale client version, quota
+    // charge, credential exchange or account deletion. Each attempt validates
+    // the session, source, list version and idempotency record again.
+    for (let attempt = 0; ; attempt++) {
+      if (attempt) {
+        c = { tx: new Transaction(db, now, settings.storageBytes), now, body, action, settings, admin: false }
+        await readSession(c, request.headers.get('Authorization'))
       }
+      if (opKey) {
+        const previous = await c.tx.get<{hash: string, result: unknown, expires?: number}>(opKey)
+        if (previous && (previous.expires ?? Infinity) > now) {
+          requireThat(previous.hash === hash, 'reused', 'La operación ya se utilizó.', 409)
+          if (action === 'private') { signed(c); return result(status(c)) }
+          return result(previous.result)
+        }
+      }
+      const data = await execute(c)
+      if (opKey) c.tx.put(opKey, { hash, result: data, expires: now + DAY }, { owner: c.account!.id, expires: now + DAY })
+      try { await c.tx.commit() }
+      catch (error) {
+        if (attempt < 4 && (action === 'playlist/publish' || action === 'playlist/withdraw') &&
+            error instanceof ApiError && error.code === 'conflict') continue
+        throw error
+      }
+      return result(c.afterCommit ? await c.afterCommit() : data)
     }
-    const data = await execute(c)
-    if (opKey) tx.put(opKey, { hash, result: data, expires: now + DAY }, { owner: c.account!.id, expires: now + DAY })
-    await tx.commit()
-    return result(c.afterCommit ? await c.afterCommit() : data)
   } catch (error) {
     if (error instanceof ApiError) return result({ error: error.code, message: error.message }, error.status)
     if (error instanceof SyntaxError || error instanceof DOMException && error.name === 'InvalidCharacterError')

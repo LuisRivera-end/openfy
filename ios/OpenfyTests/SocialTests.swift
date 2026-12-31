@@ -43,6 +43,10 @@ final class SocialTests: XCTestCase {
         let lists = try XCTUnwrap(contents["playlists"] as? [[String: Any]])
         XCTAssertEqual(lists.count, 1)
         XCTAssertEqual(lists.first?["trackIds"] as? [String], contract["expectedTrackIds"] as? [String])
+        let cache = try XCTUnwrap(contract["playlistCache"] as? [String: Any])
+        let order = try XCTUnwrap(cache["order"] as? [String])
+        XCTAssertEqual(lists.first?["trackIds"] as? [String], order.map { "youtube:" + $0 })
+        XCTAssertEqual(cache["accessCheckMs"] as? Int, 20000)
         let local = Track(videoId: "cat11111111", title: "PERSONAL", artists: [], album: nil, artwork: nil,
                           duration: 8, source: "local", localPath: "PERSONAL")
         XCTAssertNil(SocialWire.song(local))

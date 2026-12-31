@@ -37,6 +37,14 @@
     "savedAlbums": []
   },
   "expectedTrackIds": ["youtube:cat22222222","youtube:cat11111111"],
+  "playlistCache": {
+    "order": ["cat22222222","cat11111111"],
+    "maxEntries": 6,
+    "maxTracks": 10000,
+    "accessCheckMs": 20000,
+    "visibility": "foreground",
+    "revalidate": ["open","resume","play","copy"]
+  },
   "invite": "openfy-social:v1:0123456789abcdef0123456789abcdef",
   "links": [
     "openfy-social://profile/0123456789abcdef0123456789abcdef",

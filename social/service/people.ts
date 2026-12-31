@@ -3,6 +3,7 @@ import { activePrivate, changeEdge, DAY, permits, relationship, sever, signals, 
 import { checkName, getAccount, handleOf, listPolicy, policy, save, strictId, type Account, type Activity, type Context, type Identified, type ListMetadata } from './model'
 import { conflict, requireThat, unavailable } from './storage'
 import { forgetSubscriptions, summary } from './playlists'
+import { releaseAccountTracks } from './track-catalog'
 
 export async function visibleProfile(ctx: Context, a: Account, full = false): Promise<VisibleProfile> {
   const viewer = ctx.account?.id
@@ -210,6 +211,7 @@ export async function removeAccountData(ctx: Identified) {
     for (const signal of signals) b.privacy[signal].selected = b.privacy[signal].selected.filter(x => x !== a.id)
     save(tx, b)
   }
+  if (a.publications.length) releaseAccountTracks(tx, a.id)
   tx.sql('DELETE FROM social_docs WHERE owner=?', a.id)
   forgetSubscriptions(ctx, a.publications)
   tx.clearSelection(undefined, a.id)

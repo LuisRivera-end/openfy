@@ -18,9 +18,15 @@ export interface Activity {
   owner: string, device: string, onlineUntil: number, now?: YouTubeSong, last?: { at: number, song: YouTubeSong }, event?: string
 }
 export interface SharedList {
-  owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, songs: YouTubeSong[], fingerprint: string
+  owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, fingerprint: string
+  // Legacy documents keep inline songs until their next owner-authorized publication.
+  songs?: YouTubeSong[]
+  tracks?: (string | YouTubeSong)[]
+  changed?: Record<string, number>
+  contentVersion?: number
+  compactSince?: number
 }
-export type ListMetadata = Omit<SharedList, 'songs'> & { count: number }
+export type ListMetadata = Omit<SharedList, 'songs'|'tracks'|'changed'> & { count: number }
 export interface Invitation {
   owner: string, id: string, type: 'near'|'invite', expires: number, opened: number, redeemed?: boolean
 }

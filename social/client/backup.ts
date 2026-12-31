@@ -6,7 +6,7 @@ import type { Host } from './host'
 import { erase, readSecure, writeSecure } from './storage'
 import { accountScope, type Transport } from './transport'
 
-type Pending = Record<string, { id: string, version: number, target: string }>
+type Pending = Record<string, { id: string, version: number, target: string, reuse?: string[] }>
 interface Index { rev: number, mode: Protection, last: Catalog, cloud: Catalog, pending: Pending }
 interface Changes {
   code?: string, mode?: Protection, force?: boolean, edited?: string[], resolve?: Record<string, ConflictChoice>,
@@ -142,9 +142,18 @@ export class Backup {
     const before = await fingerprint(find(from, source))
     const target = await fingerprint(find(to, source))
     if (before === target) return
-    if (before === link.fingerprint || pending[source]?.target === before && pending[source]?.version === link.version)
-      pending[source] = { id: link.id, version: link.version, target }
-    else delete pending[source]
+    if (before === link.fingerprint || pending[source]?.target === before && pending[source]?.version === link.version) {
+      const original = find(from, source)
+      const updated = find(to, source)
+      // Intersect with the last confirmed revision across a chain of offline
+      // edits. A new ID must be accompanied by its own portable metadata.
+      const base = before === link.fingerprint ? original?.trackIds.map(key => key.slice(8)) : pending[source]?.reuse
+      const eligible = new Set(base)
+      const prior = new Map(from.songs.map(t => [t.videoId, t]))
+      const reuse = link.compact && updated ? playlistTracks(to, updated)
+        .filter(t => eligible.has(t.videoId) && same(t, prior.get(t.videoId))).map(t => t.videoId) : undefined
+      pending[source] = { id: link.id, version: link.version, target, reuse }
+    } else delete pending[source]
   }
   private async updatePublications(me: SelfProfile, index: Index, key: string, generation: number) {
     for (const [source, link] of Object.entries(index.pending)) {
@@ -157,8 +166,10 @@ export class Backup {
         await this.transport.send('playlist/withdraw', { id: link.id, version: link.version }, randomId())
         me.lists = me.lists?.filter(item => item.id !== link.id)
       } else {
+        const reuse = new Set(current.compact ? link.reuse : [])
+        const songs = playlistTracks(index.cloud, p).map(t => reuse.has(t.videoId) ? t.videoId : t)
         const published = await this.transport.send<Publication>('playlist/publish', { id: link.id, source, version: link.version,
-          automatic: true, name: p.name, songs: playlistTracks(index.cloud, p) }, randomId())
+          automatic: true, name: p.name, songs }, randomId())
         Object.assign(current, published)
       }
       delete index.pending[source]

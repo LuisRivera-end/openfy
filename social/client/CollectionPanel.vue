@@ -2,8 +2,8 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, Music2, Play, Copy, Flag, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X, SlidersHorizontal, ChevronDown, ChevronRight, LockKeyhole } from '@lucide/vue'
 import { catalog, listSnapshot, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
-import { playlistId, randomId } from '../shared/vault'
-import type { Publication, PublicationSummary, ListPolicy } from '../shared/policy'
+import { checksum, playlistId, randomId } from '../shared/vault'
+import { PLAYLIST_CHECK_MS, type Publication, type PublicationSummary, type ListPolicy } from '../shared/policy'
 import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
 import { errorMessage } from './host'
@@ -33,6 +33,11 @@ function audience(p?: PublicationSummary) {
 }
 const rule = ref<ListPolicy>({ audience: 'onlyMe', selected: [], copy: 'none', listed: true, follow: true })
 const subscriptions = ref<PublicationSummary[]>([])
+let indexTag: string | undefined
+function clearSubscriptions() {
+  indexTag = undefined
+  subscriptions.value = []
+}
 const confirm = ref<'copy'|'remove'|'deletePrivate'>()
 const tab = ref<'lists'|'favorites'|'albums'>('lists')
 const unavailable = ref(false)
@@ -56,7 +61,7 @@ const elsewhere = computed(() => {
 const name = ref('')
 const privateItems = ref<string[]>([])
 const editing = ref(false)
-let timer: ReturnType<typeof setInterval>
+let timer: ReturnType<typeof setTimeout>
 let revision = 0
 function clearPublication() {
   selected.value = undefined
@@ -70,42 +75,83 @@ function showPublication(p: Publication) {
   lastFailure.value = ''
   unavailable.value = false
 }
-async function refresh() {
-  const current = ++revision
+function schedule(started: number) {
+  clearTimeout(timer)
+  if (!s.foreground || source.value || unavailable.value) return
+  if (!props.list && (tab.value !== 'lists' || !s.me?.subscriptions.length)) return
+  // A play, copy, foreground event or successful reopen replaces the pending
+  // check. Do not extend the revocation window by the duration of a request.
+  const idle = lastFailure.value || !props.list && !subscriptions.value.length
+  const interval = idle ? PLAYLIST_CHECK_MS * 3 : PLAYLIST_CHECK_MS
+  timer = setTimeout(() => void refresh(), Math.max(1000, started + interval - Date.now()))
+}
+function failed(e: unknown) {
+  clearPublication()
+  clearSubscriptions()
+  unavailable.value = !!props.list && e instanceof SocialError && [403, 404].includes(e.status)
+  s.error = lastFailure.value = errorMessage(e)
+}
+async function live(copyVersion?: number) {
+  if (!props.list || !s.foreground) return
+  clearTimeout(timer)
+  const current = ++revision, started = Date.now()
   try {
-    if (props.list) {
-      const p = await c.request<Publication>('playlist', { id: props.list })
-      if (current === revision && s.foreground) showPublication(p)
-    } else if (!offline.value) {
-      if (props.source && !source.value && !s.locked) {
-        const p = localSource.value
-        if (p) configure(p, true)
-      }
-      if (source.value || !s.me?.subscriptions.length) { subscriptions.value = []; return }
-      const rows = await c.request<PublicationSummary[]>('subscriptions')
-      if (current === revision && s.foreground) subscriptions.value = rows
+    const p = await c.readPlaylist(props.list, copyVersion)
+    if (current !== revision || !s.foreground) return
+    showPublication(p)
+    return p
+  } catch (e) {
+    if (current === revision) failed(e)
+  } finally {
+    if (current === revision) schedule(started)
+  }
+}
+async function refresh() {
+  if (props.list) { await live(); return }
+  const current = ++revision, started = Date.now()
+  clearTimeout(timer)
+  try {
+    if (props.source && !source.value && !s.locked) {
+      const p = localSource.value
+      if (p) configure(p, true)
+    }
+    if (source.value || tab.value !== 'lists' || !s.me?.subscriptions.length || !s.foreground) {
+      clearSubscriptions()
+      return
+    }
+    const result = await c.readSubscriptions(indexTag)
+    if (current === revision && s.foreground) {
+      if (result.items) subscriptions.value = result.items
+      indexTag = result.tag
+      if (lastFailure.value && s.error === lastFailure.value) s.error = ''
+      lastFailure.value = ''
     }
   } catch (e) {
-    if (current !== revision) return
-    clearPublication()
-    subscriptions.value = []
-    unavailable.value = !!props.list && e instanceof SocialError && [403, 404].includes(e.status)
-    s.error = lastFailure.value = errorMessage(e)
+    if (current === revision) failed(e)
+  } finally {
+    if (current === revision) schedule(started)
   }
+}
+function suspend() {
+  clearTimeout(timer)
+  revision++
+  clearPublication()
+  clearSubscriptions()
 }
 watch(() => s.foreground, foreground => {
   if (source.value) return
-  if (!foreground) { revision++; clearPublication(); subscriptions.value = [] }
+  if (!foreground) suspend()
   else void refresh()
 })
-onMounted(() => {
-  if (s.foreground) void refresh()
-  timer = setInterval(() => {
-    if (s.foreground && !unavailable.value && !s.busy && !source.value) void refresh()
-  }, 20000)
+watch([tab, () => s.me?.subscriptions.join(',')], () => {
+  if (!props.list && !source.value && s.foreground) void refresh()
 })
-onBeforeUnmount(() => { clearInterval(timer); revision++ })
+onMounted(() => { if (s.foreground) void refresh() })
+onBeforeUnmount(suspend)
 function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
+  clearTimeout(timer)
+  clearSubscriptions()
+  revision++
   linked.value = known || publication(p.id)
   permissions.value = !linked.value || !!known
   showTracks.value = false
@@ -133,8 +179,9 @@ function submit() {
       else s.notice = 'Esta lista ya es privada.'
       return
     }
+    const reuse = linked.value?.compact && linked.value.fingerprint === await checksum(listSnapshot(list))
     const p = await c.request<PublicationSummary>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
-      rule: rule.value, songs: tracks.value }, randomId())
+      rule: rule.value, songs: reuse ? tracks.value.map(t => t.videoId) : tracks.value }, randomId())
     await c.refresh()
     s.notice = linked.value ? 'Permisos guardados.' : 'Playlist compartida. Ya puedes copiar el enlace.'
     linked.value = p
@@ -159,9 +206,10 @@ function subscribe(p: Publication) {
 }
 function copy(p: Publication) {
   void c.run(async () => {
-    const live = await c.request<Publication>('playlist/copy', { id: p.id, version: p.version })
+    const authorized = await live(p.version)
+    if (!authorized) return
     const uuid = playlistId()
-    const value = catalog({ songs: live.songs, playlists: [{ id: uuid, name: live.name, trackIds: live.songs.map(trackKey) }] })
+    const value = catalog({ songs: authorized.songs, playlists: [{ id: uuid, name: authorized.name, trackIds: authorized.songs.map(trackKey) }] })
     if (s.me && s.otherLibrary) await c.synchronize({ edit: current => catalog({
       ...current, songs: [...current.songs, ...value.songs], playlists: [...current.playlists, ...value.playlists],
     }) })
@@ -173,9 +221,9 @@ function copy(p: Publication) {
 function play(items: YouTubeSong[], index = 0) {
   if (!props.list || source.value) { c.host.play(items, index); return }
   void c.run(async () => {
-    const p = await c.request<Publication>('playlist', { id: props.list })
+    const p = await live()
+    if (!p) return
     const n = p.songs.findIndex(x => x.videoId === items[index]?.videoId)
-    showPublication(p)
     if (n < 0) throw new Error('Esta canción ya no está en la lista.')
     c.host.play(p.songs, n)
   })
@@ -189,7 +237,7 @@ function back() {
   } else if (source.value && !props.source) {
     source.value = undefined
     linked.value = undefined
-    if (!props.list) void refresh()
+    void refresh()
   }
   else emit('back')
   confirm.value = undefined

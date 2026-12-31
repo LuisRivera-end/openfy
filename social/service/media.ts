@@ -4,7 +4,7 @@ import { decode } from '../shared/vault'
 import { inspectJpeg } from '../shared/jpeg'
 import { digest, getAccount, save, strictId, token, type Account, type Context, type Identified, type Report, type SharedList } from './model'
 import { conflict, quota, requireThat, unavailable } from './storage'
-import { unpublish, playlist } from './playlists'
+import { unpublish, permittedList } from './playlists'
 
 export type Media = MediaRef & { owner: string, kind: MediaKind, parts: string[], poster?: string, created: number }
 const KB = 1000
@@ -113,7 +113,7 @@ export async function report(ctx: Context) {
     version: String(owner.version), text: '@' + owner.handle + ' · ' + owner.name + ' · ' + owner.bio, reason,
     status: 'open', priority: /menor|amenaz|violencia|acoso|abuso/i.test(reason) ? 2 : 1 }
   if (body.kind === 'playlist') {
-    const p = await playlist(ctx)
+    const { info: p } = await permittedList(ctx)
     if (p.owner !== owner.id) throw unavailable()
     Object.assign(r, { kind: 'playlist', target: p.id, version: String(p.version), text: p.name })
   } else if (body.kind === 'avatar' || body.kind === 'banner') {
@@ -174,7 +174,7 @@ export async function moderation(ctx: Identified) {
     if (r.kind === 'playlist') {
       const p = await tx.get<SharedList>('list:' + r.target)
       if (!p || p.owner !== a.id || String(p.version) !== r.version) throw conflict()
-      unpublish(ctx, a, p)
+      await unpublish(ctx, a, p)
     } else if (r.kind === 'profile') {
       if (r.text !== '@' + a.handle + ' · ' + a.name + ' · ' + a.bio) throw conflict()
       a.bio = ''

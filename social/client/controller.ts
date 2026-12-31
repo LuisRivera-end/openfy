@@ -1,6 +1,7 @@
 import { shallowReactive } from 'vue'
 import { catalog, emptyCatalog, isUuid, portableSong, type ListConflict } from '../shared/catalog'
-import { DAY, FRIENDS_MS, HEARTBEAT_MS, REFRESH_MS, liveProfile, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
+import { DAY, FRIENDS_MS, HEARTBEAT_MS, PLAYLIST_CHECK_MS, REFRESH_MS, liveProfile, type PlaylistResponse, type PublicationSummary, type SelfProfile, type VisibleProfile, type Protection } from '../shared/policy'
+import { PlaylistCache } from './playlist-cache'
 import { randomId } from '../shared/vault'
 import { Backup } from './backup'
 import { BrowserRun } from './browser-run'
@@ -27,6 +28,7 @@ export class SocialController {
     cachedLibrary: false, otherLibrary: false,
   })
   transport = new Transport('')
+  private playlists = new PlaylistCache()
   backup: Backup
   private lastBoot = ''
   private boot = ''
@@ -96,6 +98,7 @@ export class SocialController {
   async request<T>(action: string, body: object = {}, op?: string): Promise<T> {
     try {
       const r = await this.transport.send<T>(action, body, op)
+      if (action === 'relationship' || action === 'playlist/withdraw' || action === 'delete') this.playlists.clear()
       this.state.online = true
       return r
     } catch (e) {
@@ -103,6 +106,41 @@ export class SocialController {
       if (e instanceof SocialError && e.code === 'offline') this.state.online = false
       throw e
     }
+  }
+  private needsListStatus() {
+    return !!this.transport.auth && Date.now() - this.lastPoll >= REFRESH_MS - PLAYLIST_CHECK_MS
+  }
+  private receiveListStatus(actor?: Login, current?: Status) {
+    if (!current || !actor || actor !== this.transport.auth || current.now < this.lastStatus) return
+    this.applyStatus(current)
+    if (current.version === this.state.me?.version && !this.state.sync) this.lastPoll = Date.now()
+    else void this.pulse(true)
+  }
+  async readSubscriptions(tag?: string) {
+    const actor = this.transport.auth
+    const result = await this.request<PublicationSummary[] | { tag: string, items?: PublicationSummary[], status?: Status }>(
+      'subscriptions', { conditional: true, tag, withStatus: this.needsListStatus() || undefined })
+    if (Array.isArray(result)) return { items: result, tag: undefined }
+    this.receiveListStatus(actor, result.status)
+    if (result.tag !== tag && !result.items) throw new SocialError('catalog', 'No se pudieron actualizar las playlists.')
+    return result
+  }
+  async readPlaylist(id: string, copyVersion?: number) {
+    const actor = this.transport.auth
+    const scope = this.transport.origin + '/' + (actor?.device ?? 'guest')
+    // Reuse the authenticated read for the next account check. Never reuse the
+    // result of an earlier permission check for a new play or copy action.
+    const withStatus = !copyVersion && this.needsListStatus()
+    let current: Status | undefined
+    const publication = await this.playlists.read(scope, id, async ifVersion => {
+      const { status, ...row } = await this.request<PlaylistResponse & { status?: Status }>(
+        copyVersion ? 'playlist/copy' : 'playlist', { id, version: copyVersion, ifVersion, withStatus: withStatus || undefined })
+      current = status
+      if (copyVersion && (row.version !== copyVersion || !row.canCopy)) throw new SocialError('conflict', 'La playlist cambió. Revisa los permisos.', 409)
+      return row
+    })
+    this.receiveListStatus(actor, current)
+    return publication
   }
   private service() {
     return serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || officialOrigin)
@@ -400,7 +438,9 @@ export class SocialController {
       if (!s.me) { await this.start(); return }
       const reconnect = !s.online
       const now = Date.now()
-      const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500
+      const renew = this.heartbeatMs > 0 && now - this.lastBeat >= this.heartbeatMs - 1500 &&
+        s.deviceEnabled && Math.max(this.pausedUntil, s.privateUntil) <= now + this.clockOffset &&
+        Object.values(s.me.privacy).some(p => p.audience !== 'onlyMe')
       const needsFriends = (s.home || s.active) && s.foreground && (force || reconnect || now - this.lastFriends >= this.friendsMs - 1500)
       const withFriends = needsFriends && s.me.followers.some(id => s.me!.following.includes(id))
       const revision = this.friendsRequest
@@ -437,6 +477,7 @@ export class SocialController {
     const device = this.transport.auth?.device
     const owner = this.transport.auth?.owner
     this.transport.auth = undefined
+    this.playlists.clear()
     this.backup.reset()
     this.epoch = this.seq = 0
     this.lastBoot = ''
