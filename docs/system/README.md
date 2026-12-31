@@ -1,6 +1,6 @@
 # Sistema general de Openfy
 
-> **Categoría:** Índice del sistema general | **Plataformas:** Web/PWA, Windows, Android, iOS | **Estado:** Vigente con eventos sociales opcionales y catálogo de playlists por versión | **Código:** `server/`, `shared/`, `tests/fixtures/`, `app/lib/local.ts`
+> **Categoría:** Índice del sistema general | **Plataformas:** Web/PWA, Windows, Android, iOS | **Estado:** Vigente con eventos sociales activos en el piloto y catálogo de playlists por versión | **Código:** `server/`, `shared/`, `tests/fixtures/`, `app/lib/local.ts`
 
 Documentación de la arquitectura compartida, el servidor central Node/Nitro, las bases de datos y los subsistemas funcionales transversales (arranque, diagnóstico, YouTube Music, descargas, letras, portadas animadas y telemetría).
 

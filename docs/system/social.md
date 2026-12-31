@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos en prueba aislada, Firebase Spark, Workers Free y D1 | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1 | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Acceso al piloto
 
@@ -314,6 +314,14 @@ La dirección del piloto es pública. El repositorio no incluye los identificado
 4. Revisar `node $wrangler deploy --dry-run --config social/wrangler.toml`. Una vez autorizado el despliegue, publicar con `node $wrangler deploy --config social/wrangler.toml`. Ejecutar `node scripts/configure-social.mjs --verify` con los mismos tres identificadores públicos. El comando comprueba el archivo local, CORS, el protocolo de producción y la página de enlaces. Consulta solo `OPTIONS /v1/config`, `POST /v1/config` con JSON `{}` y `GET /open` sin credenciales ni redirecciones. No confirma el plan del proveedor, los permisos de D1 ni la entrega de correos. El Worker rechaza orígenes distintos del configurado. Comprobar el cron de limpieza y los límites del plan.
 5. Pasar el mismo origen HTTPS a `NUXT_PUBLIC_SOCIAL_ORIGIN` al iniciar Nitro y a `OPENFY_SOCIAL_ORIGIN` al empaquetar las vistas nativas. En la compilación de distribución de iOS se usa la variable del repositorio `OPENFY_SOCIAL_ORIGIN`. El cliente no necesita la clave secreta de Google ni credenciales administrativas.
 6. Probar dos cuentas y un visitante. Revisar correo y Google, vinculación y revocación, recuperación tras reinstalar, bloqueo, ocultación de archivos locales, modo privado entre equipos, permisos de playlists, eliminación y cola de moderación. Comprobar los presupuestos con tráfico de prueba autorizado antes de abrir el registro general. Verificar que la reproducción sin red sigue disponible.
+
+### Canal del piloto verificado el 31 de diciembre de 2026
+
+El Worker `openfy-social` sirve la versión `59fb9185-28c4-40f6-9e66-ddfc20d34471` al 100 % del tráfico en el momento de la comprobación. La migración `social-live-v1` creó el objeto `SocialLive` con SQLite y enlace `LIVE`. Se conservaron D1, los dos secretos, las variables existentes y la limpieza cada 15 minutos. El panel de facturación confirmó Workers Free como única suscripción y la ausencia de método de pago antes y después del despliegue. Se comprobó que el código publicado coincide byte a byte con el paquete local de Wrangler.
+
+En el piloto, `config.events` devolvió 1 y `/v1/events` aceptó WSS con HTTP 101. Con permisos de invitado se comprobó la lectura de un perfil público, la respuesta condicional de una playlist, un aviso espontáneo durante la suscripción, la continuidad de la secuencia, el ping tras 51 segundos, la recuperación tras un corte y la detección de una versión desactualizada. El acceso a datos de cuenta sin sesión devolvió 401 y una sesión inválida cerró el canal con 4001. El cierre ordinario devolvió 1000. En los [sockets con hibernación](https://developers.cloudflare.com/workers/runtime-apis/websockets/#close-events), el objeto debe contestar a la trama de cierre incluso en estado `CLOSING`. Un corte sin trama, identificado por 1006, no se confirma.
+
+La actualización del servidor admite las aplicaciones anteriores. Para dejar de hacer consultas periódicas hace falta una compilación de cliente con eventos. Las pruebas de presencia entre dos cuentas, sesión privada, bloqueo y revocación se ejecutaron con identidades ficticias en Miniflare. La comprobación pública no modificó perfiles ni playlists ni inició una sesión de usuario.
 
 ### Contención y reversión
 

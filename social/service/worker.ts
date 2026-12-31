@@ -117,8 +117,10 @@ export class SocialLive {
     const value = ws.deserializeAttachment()
     try { await this.hub.disconnect(this.channel(ws)) }
     finally {
+      // Hibernatable sockets still need an explicit reply in CLOSING.
+      // An abnormal disconnect (1006) has no incoming close frame.
+      if (code !== 1006 && ws.readyState !== 3) ws.close(1000)
       if (!('seq' in value)) await this.ctx.storage.delete(value.key)
-      if (ws.readyState < 2) ws.close(code === 1000 ? code : 1000)
     }
   }
   webSocketError(ws: Socket) { return this.webSocketClose(ws, 1011) }

@@ -1,6 +1,6 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 pre-release (eventos sociales en prueba) con Escenas, editor de perfil y playlists por versión | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, editor de perfil y playlists por versión | **Código:** `android/`, `scripts/package-android.ps1`
 
 Gradle lee `versionName`, `BuildConfig.OPENFY_STAGE` y `BuildConfig.OPENFY_CHANNEL` de `package.json`. El APK usa como `versionCode` el número de compilación de la etiqueta (`-PopenfyBuild`), con mínimo 1798313556 y máximo 2100000000. El empaquetador usa segundos Unix por defecto y añade el canal a ambos manifiestos. Elige un número superior al último distribuido, también para la final. Consulta los [canales de actualización](../../system/release-channels.md).
 

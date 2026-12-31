@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest'
+import { SocialLive } from '../../social/service/worker'
+import { fresh } from '../../social/service/live'
 import { LIVE, presenceWindow } from '../../social/shared/policy'
 import { Events, acceptSequence, patchPresence, retryMs } from '../../social/client/live'
 import type { VisibleProfile } from '../../social/shared/policy'
@@ -83,4 +85,18 @@ test('an unanswered ping drops access, ignores late events and revalidates the s
     vi.unstubAllGlobals()
     vi.useRealTimers()
   }
+})
+
+test('the hibernating object acknowledges an incoming close even in CLOSING state', async () => {
+  const hub = Object.create(SocialLive.prototype) as SocialLive
+  const disconnect = vi.fn().mockResolvedValue(undefined)
+  Object.assign(hub, { ctx: { storage: {} }, hub: { disconnect } })
+  const close = vi.fn()
+  const ws = { close, readyState: 2, deserializeAttachment: fresh } as unknown as Parameters<SocialLive['webSocketClose']>[0]
+  await hub.webSocketClose(ws, 1000)
+  expect(close.mock.calls).toEqual([[1000]])
+  await hub.webSocketClose(ws, 1006)
+  await hub.webSocketClose({ ...ws, readyState: 3 } as typeof ws, 1000)
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(disconnect).toHaveBeenCalledTimes(3)
 })

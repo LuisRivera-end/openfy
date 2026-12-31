@@ -1,6 +1,6 @@
 # Openfy nativo para Windows 11
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente para 1.0.0 pre-release (eventos sociales en prueba) con Escenas, Motion UI, editor social y playlists por versión | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, Motion UI, editor social y playlists por versión | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
 
 El canal de GitHub procede de `package.json` por medio de `Directory.Build.props` y `ReleaseInfo`. La etapa visible procede de `OpenfyStage`. El feed local admite la actualización estable desde 0.19.5. Las solicitudes antiguas identifican el paquete por versión y compilación. Consulta los [canales de actualización](../../system/release-channels.md).
 
