@@ -89,7 +89,7 @@ Google se abre en el navegador del sistema y utiliza [OAuth para aplicaciones we
 
 En el piloto, `GOOGLE_AUTH_MODE = "firebase"` usa [createAuthUri](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/createAuthUri) con `CODE_FLOW`. El Worker comprueba el destino, el proveedor y el retorno. Conserva el identificador temporal de Firebase en D1 y devuelve un identificador distinto al cliente para consultar el resultado. Al recibir el código, [signInWithIdp](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp) comprueba la sesión original. Después se retira ese identificador de Firebase y el resultado queda disponible una sola vez. Este modo evita guardar un secreto OAuth de Google en el Worker. Sigue disponible el intercambio directo para instalaciones que ya tienen su propio cliente web y sus dos secretos.
 
-El [correo de asistencia de Google](https://support.google.com/cloud/answer/15544987) puede ser visible en el consentimiento. No identifica al moderador. Para revisar denuncias se usa el UID de la identidad de Firebase verificada del operador. La dirección de correo personal y ese UID no forman parte del perfil público.
+El [correo de asistencia de Google](https://support.google.com/cloud/answer/15544987) puede ser visible en el consentimiento. En el piloto se comprobó desde el selector de cuentas que, al pulsar **openfy.workers.dev**, la ficha **Información para el desarrollador** mostraba como único contacto el buzón de asistencia. Google puede mostrar el dominio hasta verificar la marca. Revisar esa ficha después de cambiar de cliente OAuth o de dominio. Para revisar denuncias se usa el UID de la identidad de Firebase verificada del operador. La dirección de correo personal y ese UID no forman parte del perfil público.
 
 El botón **Cancelar acceso con Google** descarta el intento. Si el proveedor devuelve una denegación, el cliente puede reintentar sin esperar al vencimiento. La respuesta del navegador no incluye datos de la cuenta y retira los parámetros de la dirección. La propia página de retorno [intenta cerrar la ventana](https://developer.mozilla.org/en-US/docs/Web/API/Window/close) que abrió la web. En el navegador del sistema puede ser necesario volver manualmente a Openfy. La confirmación la obtiene siempre la aplicación de origen mediante la prueba de posesión.
 
@@ -108,6 +108,8 @@ Las cifras siguientes son referencias para revisar antes de abrir el servicio. E
 
 ### Ensayo reproducible con 100 personas
 
+El simulador y el Worker de prueba reciben el mismo UID ficticio de moderación, independiente del nombre público del perfil. El 31 de diciembre de 2026 se repitieron las tres mediciones de la tabla con `--firebase-google --day --media`. En ese modo también se prueba el intercambio gestionado de Google antes de los ensayos. La carga posterior utiliza identidades simuladas y D1 local. El conteo de la jornada empieza después de las comprobaciones iniciales de acceso.
+
 Se ejecutó `scripts/test-social-d1.mjs` con `--day --media`, Miniflare 5.20261217.1 y el Worker real con proveedores de identidad simulados. Se usaron 100 cuentas ficticias, una cuenta de moderación, diez amistades por persona, 100 listas y dos versiones del catálogo por persona. Se compararon una, dos y cuatro horas de escucha en un día UTC. Al principio de cada ensayo se consultaba Amigos cada 30 segundos y se comprobaba la sesión al actualizar la lista o al pasar 45 segundos desde la última consulta. Se renovaba la actividad cada 90 segundos, se cambiaba de canción cada 180 y se hacían diez visitas por persona y hora a un perfil y una lista. Cada visita de la simulación lee el perfil y la playlist una vez. Cada banner de ensayo tenía 30 fotogramas de 480 × 160 y 452 058 bytes. Se aprobaron los 100.
 
 | Medición local | Una hora | Dos horas | Cuatro horas |
@@ -115,7 +117,7 @@ Se ejecutó `scripts/test-social-d1.mjs` con `--day --media`, Miniflare 5.202612
 | Solicitudes POST | 17 302 | 32 302 | 60 245 |
 | Solicitudes con OPTIONS estimado, caché de 2 h | 18 805 | 33 805 | 62 248 |
 | Solicitudes con OPTIONS estimado, caché de 10 min | 21 305 | 39 005 | 72 115 |
-| Filas leídas / escritas | 701 070 / 36 213 | 1 290 085 / 52 213 | 2 001 081 / 78 210 |
+| Filas leídas / escritas | 701 134 / 36 213 | 1 290 067 / 52 213 | 2 001 090 / 78 210 |
 | Tamaño de la base | 48,8 MB | 48,8 MB | 48,8 MB |
 | Máximo de consultas a D1 por petición | 7 | 7 | 7 |
 | Peticiones de medios / revalidaciones desde caché | 1 000 / 500 | 2 000 / 1 500 | 4 000 / 3 500 |

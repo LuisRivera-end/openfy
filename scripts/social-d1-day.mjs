@@ -36,7 +36,7 @@ function preflightCache(maxSeconds) {
 
 // Each row is measured by local D1. No multiplication from a single sample.
 // All listeners are simulated under the same UTC clock to model a daily peak.
-export async function runDay({ simulation, db, provider, fixture, call, hex }) {
+export async function runDay({ simulation, db, provider, operatorUid, fixture, call, hex }) {
   const n = 100
   const people = []
   const started = Date.now()
@@ -128,7 +128,7 @@ export async function runDay({ simulation, db, provider, fixture, call, hex }) {
     await call('invite/create', a)
   })
   if (withMedia) {
-    const operator = await call('login', null, { handle: 'moderador', boot: hex(), terms: true, idToken: provider('owner') })
+    const operator = await call('login', null, { handle: 'moderador', boot: hex(), terms: true, idToken: provider(operatorUid) })
     const resource = await banner()
     console.log('Banner de ensayo', { frames: resource.parts.length, bytes: Buffer.byteLength(JSON.stringify(resource)) })
     await everyone(async a => {

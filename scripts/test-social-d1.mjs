@@ -241,7 +241,7 @@ try {
       await verifyBrowserIdentity({ service, origin, provider, mobile })
     }
   }
-  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, fixture, call, hex })
+  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex })
 } finally {
   await service.dispose()
 }
