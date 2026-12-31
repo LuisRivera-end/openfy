@@ -52,8 +52,8 @@ try {
       }
       window[cancel] = id => { ids.delete(id); clear(id) }
     }
-    window.visibility = expanded => window.receiveScene({
-      type: 'options', expanded, theme: {}, effects: true, idle: false, force24: false,
+    window.visibility = (expanded, covered = false) => window.receiveScene({
+      type: 'options', expanded, covered, theme: {}, effects: true, idle: false, force24: false,
       locale: 'es-MX', motion: true, transparency: 'default',
     })
     window.wasPainted = () => messages.includes('painted')
@@ -145,7 +145,7 @@ try {
         }))
       })
       assert.equal(hud, 'Song')
-      // The capsule names the next song at once, and leaves only when the app has had time to draw its cover.
+      // The capsule names the next song at once, and leaves as soon as the app says that its cover is there.
       const next = await page.evaluate(() => {
         window.receiveScene({ type: 'track', track: {
           id: 'next', title: 'Next', artist: 'Artist', favorite: false, artwork: null, palette: [], lines: null,
@@ -154,18 +154,15 @@ try {
       })
       assert.equal(next, 'Next')
       assert.equal(await page.evaluate(() => window.hudLost), false)
-      const fade = await page.evaluate(() => new Promise((resolve) => {
-        const seen = []
-        const read = () => {
-          const hud = document.querySelector('.native-hud')
-          if (!hud) return resolve(seen)
-          seen.push(Number(getComputedStyle(hud).opacity))
-          requestAnimationFrame(read)
-        }
-        read()
-      }))
-      assert.ok(fade[0] > 0.5 && fade.at(-1) < 0.1, `The capsule did not fade out: ${fade[0]} → ${fade.at(-1)}`)
-      await page.locator('.native-hud').waitFor({ state: 'detached', timeout: 2000 })
+      const handover = await page.evaluate(async () => {
+        await new Promise(resolve => setTimeout(resolve, 200))
+        const waiting = !!document.querySelector('.native-hud')
+        window.visibility(true, true)
+        await new Promise(resolve => requestAnimationFrame(() => resolve()))
+        return [waiting, !!document.querySelector('.native-hud')]
+      })
+      assert.deepEqual(handover, [true, false], 'The capsule must wait for the cover and leave with it')
+      await page.evaluate(() => window.visibility(true))
       await page.evaluate(() => {
         window.receiveScene({ type: 'track', track: {
           id: 'fixture', title: 'Song', artist: 'Artist', favorite: false, artwork: null, palette: [],

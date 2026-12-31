@@ -204,6 +204,7 @@ struct ScenesHost: View {
                                 onFavorite: { mac.intent.perform(.favorite(!mac.intent.state.favorite)) },
                                 onReady: { ready = true },
                                 onShown: { pageHasLyrics = $0 },
+                                covered: showsCover && !session.editing,
                                 onFailure: {
                                     ready = false
                                     pageHasLyrics = nil

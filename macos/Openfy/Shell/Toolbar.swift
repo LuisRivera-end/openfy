@@ -30,7 +30,13 @@ final class ShellSearchDropdownState {
         }
     }
 
-    func entries(for search: SearchModel) -> [Entry] {
+    /// The Search page already lists the recent searches while nothing is typed.
+    static func repeatsPage(section: SidebarItem, query: String) -> Bool {
+        section == .search && query.isEmpty
+    }
+
+    func entries(for search: SearchModel, section: SidebarItem) -> [Entry] {
+        guard !Self.repeatsPage(section: section, query: search.trimmedQuery) else { return [] }
         let suggestionEntries = Array(search.visibleSuggestions.prefix(SearchSuggestions.maxVisible))
             .map(Entry.suggestion)
         let recentEntries = Array(search.recentSearches.items.prefix(5))
@@ -245,13 +251,13 @@ private struct ToolbarSearchField: View {
                 submitHighlightedOrQuery()
             }
             .onKeyPress(.downArrow) {
-                let entries = dropdown.entries(for: search)
+                let entries = dropdown.entries(for: search, section: navigation.section)
                 guard !entries.isEmpty else { return .ignored }
                 dropdown.moveSelection(delta: 1, total: entries.count)
                 return .handled
             }
             .onKeyPress(.upArrow) {
-                let entries = dropdown.entries(for: search)
+                let entries = dropdown.entries(for: search, section: navigation.section)
                 guard !entries.isEmpty else { return .ignored }
                 dropdown.moveSelection(delta: -1, total: entries.count)
                 return .handled
@@ -318,7 +324,7 @@ private struct ToolbarSearchField: View {
         .onChange(of: navigation.searchFocus) { _, _ in
             searchRequested = !isSearchFocused
             isSearchFocused = true
-            let hasItems = !dropdown.entries(for: search).isEmpty
+            let hasItems = !dropdown.entries(for: search, section: navigation.section).isEmpty
             dropdown.isOpen = hasItems
             dropdown.resetHighlight()
         }
@@ -330,7 +336,7 @@ private struct ToolbarSearchField: View {
                     isSearchFocused = false
                     return
                 }
-                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
+                dropdown.isOpen = !dropdown.entries(for: search, section: navigation.section).isEmpty
             } else {
                 dropdown.close()
             }
@@ -338,11 +344,11 @@ private struct ToolbarSearchField: View {
         .onChange(of: search.query) { _, _ in
             dropdown.resetHighlight()
             if isSearchFocused {
-                dropdown.isOpen = !dropdown.entries(for: search).isEmpty
+                dropdown.isOpen = !dropdown.entries(for: search, section: navigation.section).isEmpty
             }
         }
         .onChange(of: search.suggestions) { _, _ in
-            if isSearchFocused && !dropdown.entries(for: search).isEmpty {
+            if isSearchFocused && !dropdown.entries(for: search, section: navigation.section).isEmpty {
                 dropdown.isOpen = true
             }
         }
@@ -373,7 +379,7 @@ private struct ToolbarSearchField: View {
     }
 
     private func submitHighlightedOrQuery() {
-        let entries = dropdown.entries(for: search)
+        let entries = dropdown.entries(for: search, section: navigation.section)
         if dropdown.isOpen,
            let index = dropdown.highlightedIndex,
            entries.indices.contains(index) {

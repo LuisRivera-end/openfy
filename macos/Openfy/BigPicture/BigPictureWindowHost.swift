@@ -42,6 +42,8 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     private var screenID: NSNumber?
     private var relocate = false
     private var windowedFrame: NSRect?
+    /// The size for leaving full screen while the window that opened as large as the screen has not entered yet.
+    private var pendingFrame: NSRect?
     private var closing = false
     private(set) var terminating = false
     private var deadline: Task<Void, Never>?
@@ -94,6 +96,11 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         center.addObserver(self, selector: #selector(screensChanged),
                            name: NSApplication.didChangeScreenParametersNotification, object: nil)
         guard show else { return }
+        // It opens as large as the screen: a small one would float over black until the Space is ready.
+        if fullScreen, let target {
+            pendingFrame = frame
+            panel.setFrame(target.frame, display: false)
+        }
         panel.makeKeyAndOrderFront(nil)
         if fullScreen, panel.screen != nil {
             Self.whenSpacesSettle { [weak self, weak panel] in
@@ -243,7 +250,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
-        windowedFrame = window?.frame
+        windowedFrame = pendingFrame ?? window?.frame
         transition.phase = .entering
     }
     func windowWillExitFullScreen(_ notification: Notification) { transition.phase = .exiting }
@@ -257,6 +264,8 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
 
     private func settle(full: Bool) {
         let action = transition.settled(full: full)
+        if !full, !closing, let pendingFrame { window?.setFrame(pendingFrame, display: true) }
+        pendingFrame = nil
         if !closing { repairIfCut() }
         if closing {
             if full, show {
@@ -368,6 +377,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         transition = PresentationTransition()
         screenID = nil
         windowedFrame = nil
+        pendingFrame = nil
         relocate = false
         closing = false
     }

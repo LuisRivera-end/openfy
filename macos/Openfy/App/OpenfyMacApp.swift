@@ -45,6 +45,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         MacServices.shared.start()
         if NSClassFromString("XCTestCase") == nil {
             menuBar.start()
+            AmbientBackground.prepare()
             DispatchQueue.main.async { [weak self] in self?.coordinator?.ensureMain() }
         }
         DiscordPresence.shared.start(services: .shared)

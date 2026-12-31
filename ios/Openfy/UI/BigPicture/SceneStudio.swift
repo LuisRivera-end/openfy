@@ -74,6 +74,8 @@ struct SceneStudio: PlatformViewRepresentable {
     #if os(macOS)
     /// The page has drawn a song, with or without lyrics. Until then it still shows the previous one.
     var onShown: (_ hasLyrics: Bool) -> Void = { _ in }
+    /// The app is drawing the cover over the page.
+    var covered = false
     #endif
     var onFailure: () -> Void
 
@@ -423,13 +425,15 @@ struct SceneStudio: PlatformViewRepresentable {
             let effects = host.effects && !host.reduced
             #if os(macOS)
             let expanded = host.phase == .active
+            let covered = host.covered
             #else
             let expanded = host.phase != .active
+            let covered = false
             #endif
             let options: [String: AnyHashable] = [
                 "type": "options", "locale": locale.language.languageCode?.identifier == "en" ? "en-US" : "es-MX",
                 "idle": host.idle, "effects": effects, "motion": host.motion && !host.reduced,
-                "transparency": host.opaque ? "off" : "default", "expanded": expanded, "force24": false,
+                "transparency": host.opaque ? "off" : "default", "expanded": expanded, "covered": covered, "force24": false,
                 "insets": [Double(host.insets.top), Double(host.insets.trailing), Double(host.insets.bottom), Double(host.insets.leading)]
             ]
             #if os(macOS)

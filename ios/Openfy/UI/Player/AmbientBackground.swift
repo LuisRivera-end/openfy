@@ -14,6 +14,11 @@ struct AmbientBackground: View {
     @State private var cover: AmbientCover?
     @State private var loadedSource: String?
 
+    #if os(macOS)
+    /// Compiling waits for the system's shader service. Doing it at launch leaves the picture ready for the first player.
+    static func prepare() { AmbientCanvas.prepare() }
+    #endif
+
     private var palette: [String] {
         [colors.seed, colors.rawHex["accent"] ?? colors.seed, colors.rawHex["artworkFallback"] ?? colors.seed]
     }
@@ -170,7 +175,9 @@ private final class AmbientCanvas: MTKView {
         guard let device else { return }
         #if os(macOS)
         queue = device.makeCommandQueue()
-        preparePipeline(device)
+        // Nothing shows until the first picture: the flat color behind it would jump to the blurred cover.
+        alphaValue = 0
+        waitForPipeline()
         #else
         pipeline = Self.makePipeline(device, format: colorPixelFormat)
         queue = device.makeCommandQueue()
@@ -194,21 +201,35 @@ private final class AmbientCanvas: MTKView {
 
     private struct Pipeline: @unchecked Sendable { let state: MTLRenderPipelineState? }
 
-    /// Compiling waits for the system's shader service, and the first player to open used to wait with it.
-    private func preparePipeline(_ device: MTLDevice) {
-        struct Source: @unchecked Sendable { let device: MTLDevice }
-        let source = Source(device: device)
-        let format = colorPixelFormat
+    /// One for every canvas, out of the main thread.
+    private static let compiled = Task.detached(priority: .userInitiated) {
+        Pipeline(state: MTLCreateSystemDefaultDevice().flatMap { AmbientCanvas.makePipeline($0, format: .bgra8Unorm) })
+    }
+
+    static func prepare() { _ = compiled }
+
+    private func waitForPipeline() {
+        colorPixelFormat = .bgra8Unorm
         Task { [weak self] in
-            let ready = await Task.detached(priority: .userInitiated) {
-                Pipeline(state: Self.makePipeline(source.device, format: format))
-            }.value
+            let ready = await Self.compiled.value
             guard let self else { return }
             self.pipeline = ready.state
+            // Without a pipeline the flat color is all there is.
+            if ready.state == nil { self.alphaValue = 1 }
             guard self.active else { return }
             self.update(cover: self.cover, animate: self.animate, active: true, lyrics: self.lyrics)
             if self.isPaused { self.setNeedsDisplay() }
         }
+    }
+
+    private func appear() {
+        alphaValue = 1
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.35
+        layer?.add(fade, forKey: "appear")
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -238,6 +259,7 @@ private final class AmbientCanvas: MTKView {
         previousScrim = 0
         // The layer still holds the last frame. Nothing shows until the next one.
         alphaValue = 0
+        layer?.removeAnimation(forKey: "appear")
         Self.idle = self
     }
     #else
@@ -366,7 +388,7 @@ private final class AmbientCanvas: MTKView {
         command.present(drawable)
         command.commit()
         #if os(macOS)
-        if alphaValue == 0 { alphaValue = 1 }
+        if alphaValue == 0 { appear() }
         #endif
         if fade >= 1 { previous = nil }
     }

@@ -341,6 +341,12 @@ final class MacNavigationTests: XCTestCase {
         XCTAssertTrue(ShellSearchDropdownState.acceptsFocus(requested: false, event: .keyDown))
     }
 
+    func testTheDropdownDoesNotRepeatTheRecentSearchesOfItsPage() {
+        XCTAssertTrue(ShellSearchDropdownState.repeatsPage(section: .search, query: ""))
+        XCTAssertFalse(ShellSearchDropdownState.repeatsPage(section: .search, query: "bad"))
+        XCTAssertFalse(ShellSearchDropdownState.repeatsPage(section: .home, query: ""))
+    }
+
     func testSearchDropdownSelectionWrapsAndResetsOnClose() {
         let dropdown = ShellSearchDropdownState()
         XCTAssertFalse(dropdown.isOpen)

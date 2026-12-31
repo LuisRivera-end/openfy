@@ -23,9 +23,9 @@ const label = computed(() => {
 })
 const progress = computed(() => Math.min(1, player.position / (player.duration || 1)))
 const idle = computed(() => options.idle && !menu.value)
-// On the Mac the app draws the cover of a song without lyrics, some frames after this page draws the song. Until
-// then the capsule names the new song while it fades out: closing it at once would leave a moment with no song on
-// screen. The fade has no cover, which would still be loading when it ends.
+// On the Mac the app draws the cover of a song without lyrics, some frames after this page draws the song. Until it
+// says that the cover is there, the capsule names the new song: no moment without a song, and none with two copies.
+// It has no cover of its own, which would still be loading. The timer is only for a cover that never comes.
 const handover = ref(false)
 let handoverTimer = 0
 function endHandover() {
@@ -37,9 +37,10 @@ watch(track, (next, previous) => {
   endHandover()
   if (!mac || !next || next.lines || !previous?.lines) return
   handover.value = true
-  handoverTimer = window.setTimeout(endHandover, 400)
+  handoverTimer = window.setTimeout(endHandover, 1000)
 })
 watch(visible, endHandover)
+watch(() => options.covered, covered => { if (covered) endHandover() })
 let observer: ResizeObserver | undefined
 let lastActivity = 0
 function activity() {
@@ -90,7 +91,7 @@ onBeforeUnmount(() => {
       :color-grade="appearance.scenesColorGrade" :layout="appearance.scenesLayout" :typography="appearance.scenesTypography"
       :motion-style="appearance.scenesMotionStyle" :motion-speed="appearance.scenesMotionSpeed"
       :show-context-line="appearance.scenesContextLine" @scene-change="active = $event" />
-    <div v-if="track && (track.lines || handover)" class="native-hud immersive-content is-scenes-lyrics" :class="{ 'is-handover': handover }" :style="stage?.paletteStyle">
+    <div v-if="track && (track.lines || handover)" class="native-hud immersive-content is-scenes-lyrics" :style="stage?.paletteStyle">
       <header>
         <div class="scenes-header-track" :data-hud-style="appearance.scenesHudStyle"
           :class="['is-hud-' + appearance.scenesHudStyle, { 'is-hide-idle': !appearance.scenesHudInIdle }]"

@@ -17,7 +17,7 @@ type HostMessage =
   | { type: 'track'; track: Track }
   | { type: 'cover'; id: string; artwork: string | null }
   | { type: 'clock'; position: number; duration: number; playing: boolean; bass: number; mid: number; high: number }
-  | { type: 'options'; insets?: [number, number, number, number]; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
+  | { type: 'options'; insets?: [number, number, number, number]; locale: LocaleId; effects: boolean; idle: boolean; expanded: boolean; covered?: boolean; motion: boolean; force24: boolean; theme: Record<string, string>; transparency: 'default' | 'on' | 'off' }
   | { type: 'dismiss' | 'open' | 'dispose' }
   | { type: 'setup' | 'preferences'; preferences: string }
 
@@ -106,7 +106,7 @@ function installStorage(value: string) {
 }
 export const menu = ref(false)
 export const options = reactive({
-  locale: 'es-MX' as LocaleId, effects: true, force24: false, idle: false, motion: true, transparency: 'default' as 'default' | 'on' | 'off',
+  locale: 'es-MX' as LocaleId, effects: true, force24: false, idle: false, covered: false, motion: true, transparency: 'default' as 'default' | 'on' | 'off',
 })
 export const turnedPlayerKey: InjectionKey<Ref<boolean>> = Symbol('turned')
 export const useI18n = () => ({ t: (key: string, args?: TranslationParams) => translate(options.locale, key, args) })
@@ -196,6 +196,7 @@ export function connect(mount?: () => void, unmount?: () => void, reload?: () =>
         document.documentElement.lang = data.locale
         options.idle = data.idle
         options.effects = data.effects
+        options.covered = data.covered === true
         if (mobile && !settings && data.insets) {
           const edges = ['top', 'right', 'bottom', 'left']
           data.insets.forEach((value, i) => document.documentElement.style.setProperty('--native-' + edges[i], value + 'px'))
