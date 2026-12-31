@@ -154,7 +154,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
         let key = (song?.videoId ?? "") + ":" + entry + ":" + String(playback.status == .playing)
         if !manual, key == lastPlay { return }
         lastPlay = key
-        var body: [String: Any] = ["playing": playback.status == .playing, "manual": manual, "event": entry]
+        var body: [String: Any] = ["playing": playback.status == .playing, "manual": manual, "position": playback.position, "event": entry]
         if let song, let data = try? JSONEncoder().encode(song) { body["song"] = try? SocialWire.object(data) }
         send("playback", body)
     }

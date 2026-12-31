@@ -39,6 +39,8 @@ En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--ve
 
 Después de compilar la web, `node scripts/preview-social.mjs --test --check` comprueba dos bibliotecas temporales y la actualización de una lista seguida. Sin `--check` abre el recorrido interactivo con dos cuentas ficticias.
 
+El canal de eventos comparte `social/client/live.ts`, `social/service/live.ts` y el contrato `events`. No añadas sondeo HTTP de respaldo. Verifica `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` y `--events --day --media --hours=1` con D1 y SocialLive SQLite locales. Conserva la migración SQLite y el enlace LIVE de Wrangler. No expongas credenciales en URLs ni en mensajes entre pestañas.
+
 `node scripts/bench-social.mjs --test` mide el recorrido de alta, edición y publicación con datos ficticios. `node scripts/test-social-d1.mjs <miniflare> --playlists` mide las solicitudes, los cuerpos JSON, el espacio y las filas D1 de las playlists. Conserva `sharing` y `playlistCache` en el contrato de las cuatro plataformas. Revalida el acceso al abrir, volver, reproducir y copiar. La caché solo contiene metadatos y el catálogo común solo admite canciones de listas publicadas.
 
 Consulta [Amigos](docs/system/social.md) y `tests/fixtures/social-contract.json`. Las cuatro plataformas usan `social/client/` y `social/shared/`. El Worker de `social/service/` y su D1 son independientes de la biblioteca de reproducción. Preserva el modo local sin cuenta, el filtrado de archivos importados, las comprobaciones de audiencia en servidor y los planes gratuitos sin facturación. Usa solo identidades ficticias en `node scripts/social-local.mjs --test --memory`.

@@ -53,9 +53,9 @@ export async function runPlaylists({ simulation, db, provider, call, hex, legacy
   let last = 0, status = 0
   for (let second = 1; second <= 600; second++) {
     if (legacy && second % 45 === 0) await call('status', viewer)
-    const due = legacy ? second % 20 === 0 : second - last >= 20
+    const due = legacy ? second % 20 === 0 : process.argv.includes('--poll') && second - last >= 20
     if (!due && !actions.includes(second)) continue
-    const withStatus = !legacy && second - status >= 25
+    const withStatus = !legacy && process.argv.includes('--poll') && second - status >= 25
     const row = await read(list.version, withStatus)
     if (!legacy) {
       assert.equal(row.unchanged, true)

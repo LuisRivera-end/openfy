@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** Piloto de 1.0.0 pre-release con caché por versión, Firebase Spark, Workers Free y D1 | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos en prueba aislada, Firebase Spark, Workers Free y D1 | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Acceso al piloto
 
@@ -45,9 +45,9 @@ Los enlaces se forman en el dispositivo. En HTTPS, la referencia va en el fragme
 
 ### Escucha y sesión privada
 
-Predomina el último dispositivo que el usuario utilizó para reproducir. Una renovación antigua no toma el control. La presencia caduca a los 125 segundos sin renovación. La última canción se conserva visible hasta 24 horas para la audiencia elegida. El servicio no publica un historial de escuchas. El lector comprueba también los vencimientos con su reloj ajustado por el servicio. Una precarga o una selección pausada no cuenta como reproducción. Las renovaciones de una misma reproducción no prolongan el plazo de 24 horas.
+Predomina el último dispositivo con una acción manual de reproducción. Reproducir, cambiar de pista, pausar, reanudar, buscar otra posición y finalizar generan eventos. Se agrupan los cambios de los últimos 300 ms. La caducidad de «Escuchando ahora» se calcula en el servicio a partir de los segundos restantes, con un mínimo de un segundo, un máximo de una hora y cinco minutos si falta duración. No hay renovación periódica. Una pista que supera el máximo deja de aparecer hasta otra acción. La desconexión observada del último canal del dispositivo retira la presencia si aún era la prioritaria. Una red silenciosa puede demorar la detección. En ausencia de eventos o ante una pausa, el plazo corto de conexión es de 125 s. Se conserva la última escucha hasta 24 h desde su comienzo, incluso al reanudar o mover la posición. El reproductor descarta las rutas y las canciones locales antes del envío. Una sesión privada mantiene el historial personal en el dispositivo.
 
-Una sesión privada detiene la difusión de actividad de toda la cuenta, también en la integración con Discord en Windows. Su duración se basa en la [sesión privada de Spotify](https://support.spotify.com/es/article/private-listening/). Dura seis horas, salvo desactivación manual o reinicio de la instancia que la inició. El reinicio de otra instancia no la cancela. Las escuchas personales se conservan. No se publica retroactivamente una pista que empezó en privado al pausar, reanudar o salir del modo privado. Cuando hay una sesión privada completa entre dos consultas, el cambio de versión impide volver a mostrar la selección actual en Openfy y Discord. Ante pérdida de red, la interfaz distingue un cambio local todavía pendiente de uno confirmado. Los demás dispositivos necesitan recibirlo. Windows deja de confiar en una autorización sin renovar al cabo de 65 segundos. El servicio tampoco puede borrar publicaciones copiadas por un tercero.
+Una sesión privada detiene la difusión de actividad de toda la cuenta, también en la integración con Discord en Windows. Su duración se basa en la [sesión privada de Spotify](https://support.spotify.com/es/article/private-listening/). Dura seis horas, salvo desactivación manual o reinicio de la instancia que la inició. El reinicio de otra instancia no la cancela. Las escuchas personales se conservan. No se publica retroactivamente una pista que empezó en privado al pausar, reanudar o salir del modo privado. Cuando hay una sesión privada completa entre dos consultas, el cambio de versión impide volver a mostrar la selección actual en Openfy y Discord. Ante pérdida de red, la interfaz distingue un cambio local todavía pendiente de uno confirmado. Los demás dispositivos necesitan recibirlo. Windows desactiva la publicación cuando el canal pierde autorización o vence el plazo local. La última autorización HTTP caduca a los 65 s y el canal usa un plazo de 62 s. El servicio tampoco puede borrar publicaciones copiadas por un tercero.
 
 ### Biblioteca privada y recuperación
 
@@ -87,7 +87,15 @@ Los medios nuevos pasan por la cola de moderación. El operador designado puede 
 
 `social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa JSON por `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
 
-Cuando el resumen de Inicio o Amigos están visibles, la consulta de estado o la renovación de actividad pueden solicitar la primera página de amistades con `withFriends`. El servicio aplica el mismo filtro de permisos que en `people` y entrega hasta 100 resultados después de confirmar la escritura. Una actualización ajena no impide renovar la propia sesión. Si el servidor devuelve solo el estado, el cliente recupera la lista por separado. Las páginas siguientes se leen con su desplazamiento habitual. Las respuestas antiguas se descartan al cambiar de sesión o al recibir una revisión más reciente.
+### Eventos y presencia
+
+`GET /v1/events` actualiza la conexión a WebSocket cuando `config.events` vale 1. El Worker remite la conexión a una instancia de `SocialLive` con SQLite y [WebSocket Hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/). La sesión viaja en el primer mensaje sobre WSS, nunca en la dirección. El invitado solo recibe la proyección pública. Los adjuntos de hibernación contienen los identificadores, las suscripciones y la secuencia, sin credenciales. Para intereses grandes se guarda el estado temporal en el objeto y se elimina al desconectar. D1 sigue siendo la autoridad de datos y permisos.
+
+El controlador comparte el canal entre vistas. Con Web Locks y BroadcastChannel las pestañas de una instalación web eligen un líder por dispositivo. Sin esas API cada contexto administra su conexión. En segundo plano el cliente cierra el canal salvo si continúa la reproducción remota. El sistema móvil puede suspender la vista web incluso en ese caso. Las acciones de privacidad y actividad se confirman mediante HTTP. Después del commit, el Worker envía al objeto los identificadores afectados. El objeto verifica las sesiones interesadas, aplica la audiencia campo por campo y envía los cambios de presencia o invalida los recursos que deben volver a leerse. Una retirada borra la lista de la pantalla y cancela copias pendientes. Las ediciones cosméticas se aplican al propietario y los terceros las recuperan al reabrir o actualizar el perfil. El cliente compara hasta veinte perfiles en memoria mediante etiquetas por campo. Las respuestas nunca reutilizan permisos, actividad ni listas de la versión previa.
+
+`hello` y `watch` recuperan el estado actual y las versiones, aunque se hayan perdido eventos. Los avisos se procesan por secuencia dentro de la conexión. Se descartan duplicados y se reinicia el canal ante huecos. Al perder la conexión se oculta el contenido compartido y se deshabilita Discord. La reconexión espera entre la mitad y la totalidad de un retraso exponencial de 1 a 60 s. Una comprobación de transporte cada 50 s usa la respuesta automática del objeto y admite 12 s de margen. No despierta el objeto ni consulta datos. No se sustituye el canal por sondeo HTTP. La recuperación puede incluir la primera página de amistades con `withFriends`. El resto se lee por páginas de 100. El reloj de la interfaz aplica las caducidades localmente.
+
+La entrega de eventos y el commit de D1 son operaciones distintas. Una interrupción entre ambos puede retrasar la invalidación hasta la siguiente validación o reconexión. No se promete borrado remoto de información previamente entregada. Si un cliente anterior consulta la API se mantienen los campos de compatibilidad de frecuencia. Se debe desplegar el servicio compatible antes de distribuir un cliente de eventos.
 
 El esquema inicial `social/service/schema.sql` crea `social_docs` (revisiones, propietario, búsqueda y expiración), `social_limits` (contadores), `social_guard` (control de concurrencia) y `social_capacity` (límite de carga). Es idempotente y se aplica **solo a la base social**. Se mantiene el esquema de la biblioteca local. El lote D1 verifica las revisiones consultadas antes de confirmar las escrituras relacionadas. Las operaciones mutables que admiten reintento usan `X-Openfy-Operation`, acotado al dispositivo y con caducidad. No se memorizan respuestas de permisos ni credenciales como resultados de reintentos. El cron limpia elementos temporales cada 15 minutos. El permiso se comprueba aunque no haya pasado el cron.
 
@@ -99,7 +107,7 @@ El protocolo 1 admite clientes que solicitan la lista completa y lectores condic
 
 `social/client/playlist-cache.ts` guarda los metadatos de hasta seis listas y 10 000 canciones en total en memoria, separados por origen y sesión. Expulsa la lista menos reciente al superar el límite. La caché se vacía al cerrar sesión o cambiar de identidad. Los errores invalidan la entrada. Ni una respuesta antigua ni una copia en memoria autorizan reproducir sin red. Las copias privadas confirmadas tienen su propio ciclo de vida.
 
-La vista verifica al abrir, regresar al primer plano, reproducir y copiar. Cada acción válida sustituye la próxima comprobación periódica. Solo cuando se ve contenido compartido se mantiene el intervalo de 20 s para detectar cambios y revocaciones sin interacción. La latencia de red o la suspensión del dispositivo pueden retrasar el resultado. Si el estado de cuenta se va a necesitar antes del siguiente control, `withStatus` lo incluye en la misma respuesta. Una lista retirada deja de consultarse. Sin vista activa, en el editor local, en otras pestañas o sin suscripciones no hay sondeo de listas. Un error temporal o un índice sin títulos visibles espacia el reintento a 60 s. El índice de suscripciones compara una etiqueta de la proyección autorizada antes de volver a transferir los títulos.
+La vista comprueba la versión y el acceso al abrir, volver al primer plano, reproducir y copiar. Una publicación o retirada relevante invalida la ficha, el índice de seguidas o ambos. La respuesta condicional de suscripciones se calcula sobre la proyección autorizada. No hay comprobaciones cada 20 o 60 segundos ni renovación de presencia cada 90 segundos.
 
 El catálogo común solo reúne datos de canciones publicadas. Cada referencia corta enviada por un editor debe existir en la versión anterior de **su propia lista**. Las altas exigen metadatos completos validados con `portableSong`. No existe una ruta de consulta por identificador de vídeo. Si dos cuentas aportan metadatos distintos para el mismo `videoId`, la variante distinta se conserva dentro de su lista. La biblioteca privada, incluidas las copias con protección avanzada, sigue separada del catálogo social.
 
@@ -131,14 +139,15 @@ Las cifras siguientes son referencias para revisar antes de abrir el servicio. E
 
 | Recurso | Adaptación de Openfy |
 |---|---|
-| Actividad | Objetivo de 58 000 unidades estimadas de escritura al día UTC. Renovación cada 90 s y Amigos cada 30 s. Al 70 % se pasa a 105 s y 60 s. Al 90 % se publica solo al cambiar y se consulta cada 120 s. Al agotarse se pausa la publicación hasta el siguiente día UTC. El estado se comprueba como máximo cada 45 s durante el uso normal con conexión. También se recibe al renovar la actividad o actualizar Amigos |
+| Actividad | Presupuesto interno de 58 000 unidades estimadas de escritura por día UTC. Solo se publican cambios. Al agotarlo se permite retirar la presencia previa y se suspende la publicación hasta el día siguiente. |
+| Canal de eventos | Un objeto SQLite, hasta 500 conexiones, 120 mensajes de aplicación por conexión y minuto, hasta 500 perfiles y 500 listas por suscripción. Errores y sobrecarga cierran el canal y activan reconexión con espera aleatoria. |
 | Imágenes | Presupuesto interno mensual de 20 000 000 000 bytes con reserva del 5 % hasta 1 GB. Según el margen por visita se usa animación completa, ligera, a petición, imagen estática o ningún recurso. No es una tarifa del proveedor |
 | Capacidad | Límite interno de 350 000 000 bytes para documentos grandes. Se rechazan antes los medios al alcanzar el 80 % y las publicaciones al 90 %. Se deja margen para bibliotecas y operaciones de control. Hay que vigilar por separado el tamaño físico de índices, páginas libres y otras tablas |
 | Protección del servicio | Límites por minuto para operaciones sensibles y reintentos acotados. Si el proveedor interrumpe la API, una acción remota no se da por confirmada. La reproducción local continúa |
 
 ### Qué ahorra la caché y cuándo cuesta más
 
-El 31 de diciembre de 2026 se comparó esta versión con `e6c902ea` en instalaciones aisladas. Las cifras de este apartado proceden de cuentas e imágenes ficticias. Los bytes suman los cuerpos JSON de ida y vuelta antes de la compresión de transporte. Se excluyen cabeceras, OPTIONS, TLS y tráfico del reproductor.
+El 31 de diciembre de 2026 se comparó la revisión con caché y sondeo `62031534` con `e6c902ea` en instalaciones aisladas. Las cifras de este apartado proceden de cuentas e imágenes ficticias. Los bytes suman los cuerpos JSON de ida y vuelta antes de la compresión de transporte. Se excluyen cabeceras, OPTIONS, TLS y tráfico del reproductor.
 
 En Chromium, `node scripts/bench-social.mjs --test` recorre el alta, la foto y el banner, la apertura del perfil, la publicación de 80 canciones y la reapertura de la ficha. Las tres repeticiones de cada versión coincidieron. Se pasó de 37 a 19 POST y de 252 460 a 130 465 bytes. La lectura de `me` pasó de 11 a 6. En este recorrido del propietario se evitaron nueve lecturas de medios y dos lecturas de cada una de las rutas `subscriptions` y `playlist`. No se presupone el mismo ahorro para la primera visita de otra persona.
 
@@ -155,11 +164,11 @@ Con `--playlists`, Miniflare ejecuta el Worker y cuenta las filas que devuelve D
 
 Se midió también la suma de las claves y los cuerpos de `list:`, `part:catalog:` y `part:directory:`, sin índices ni páginas libres. Una lista aislada creció de 17 014 a 24 710 bytes por el directorio y los contadores. Diez listas con las mismas 80 canciones pasaron de 170 140 a 50 026 bytes. Una lista adicional con 40 canciones coincidentes y 40 nuevas añadió 13 821 bytes frente a 17 061. La repetición de canciones determina el ahorro. La retirada de la última lista devolvió los bytes al punto de partida.
 
-Al dejar visible una lista sin ninguna acción se mantienen hasta 180 controles periódicos por hora en condiciones normales. Ocultar la vista detiene estos controles. Un lector con permisos puede perderlos sin tocar el dispositivo, por eso se conserva la comprobación periódica mientras se muestran los datos. Cien personas que mantuvieran una lista abierta cuatro horas sumarían hasta 72 000 comprobaciones periódicas antes de descontar las consultas agrupadas. Esta carga adicional podría agotar el plan gratuito. El ensayo de jornadas siguiente simula visitas breves.
+En la revisión con sondeo, cada hora con una playlist abierta y sin interacción añadía hasta 180 consultas. Con el canal de eventos esa vista no envía consultas de actualización por tiempo transcurrido. Las comprobaciones de transporte se comparten entre las vistas activas.
 
 Para repetir la comparación, usar la web de cada revisión con su servicio. En una copia aislada de la revisión anterior, añadir únicamente los dos scripts de medición y la instrumentación de `test-social-d1.mjs`. Ejecutar los mismos comandos con `--legacy` solo en esa copia. La opción cambia las acciones del cliente de prueba, no restaura el modelo de datos anterior.
 
-### Ensayo reproducible con 100 personas
+### Referencia anterior con sondeo y 100 personas
 
 El simulador y el Worker de prueba reciben el mismo UID ficticio de moderación, independiente del nombre público del perfil. El 31 de diciembre de 2026 se repitieron las tres mediciones de la tabla con `--firebase-google --day --media`. En ese modo también se prueba el intercambio gestionado de Google antes de los ensayos. La carga posterior utiliza identidades simuladas y D1 local. El conteo de la jornada empieza después de las comprobaciones iniciales de acceso.
 
@@ -185,9 +194,33 @@ En la revisión anterior al catálogo común se ensayaron dos variantes del trá
 
 En la segunda variante de esa revisión, también de cuatro horas, cada cambio de canción se publicó de forma independiente antes de la consulta periódica. Se registraron 67 823 POST, 2 031 459 lecturas y 78 210 escrituras. Al sumar las solicitudes OPTIONS estimadas, el total llegó a 69 826 con dos horas de caché y a 79 726 con diez minutos. En este último escenario quedaron 20 274 solicitudes de la referencia diaria para el resto de operaciones. Este margen se comparte con cualquier otra aplicación de la cuenta.
 
-El ensayo sirve para comparar implementaciones con una carga definida. No representa 24 horas de escucha continua, latencia de Internet, el consumo de CPU medido por Cloudflare, correo real, abuso ni una garantía de capacidad. Tampoco simula una persona que deja abierto un perfil o una lista durante horas. Esas vistas comprueban las revocaciones periódicamente y pueden aumentar el tráfico. En la prueba de producción se deben contrastar [las métricas de D1](https://developers.cloudflare.com/d1/worker-api/return-object/) y del Worker, en especial CPU de carga de imágenes, preparación de catálogos grandes y latencia p95. Suspender primero cargas de medios y actividad si se superan los presupuestos. No activar gasto para resolver un exceso.
+La medición anterior corresponde al cliente con sondeo. Los ensayos son locales y no miden la latencia de Internet, el correo real, las interrupciones del sistema móvil ni el uso de CPU de un Worker publicado. Antes de ampliar el piloto, contrastar la duración, CPU, latencia y las [métricas de D1](https://developers.cloudflare.com/d1/worker-api/return-object/) con los datos de Cloudflare. Suspender cargas de medios o actividad si se superan los presupuestos. Mantener siempre desactivada la facturación.
 
 El ensayo de cuatro horas comprueba los cambios de frecuencia con el presupuesto real del servicio. Los 100 clientes entraron en actualización lenta entre los minutos 151 y 153, publicaron solo al cambiar la canción a partir de los minutos 195 a 197 y pausaron la publicación entre los minutos 228 y 231. Se comprobó que al agotar este presupuesto aún se podía ocultar toda la actividad, que otra cuenta dejaba de verla y que la frecuencia se restablecía al día siguiente. El tiempo de escucha por sí solo no fija estos umbrales. Las comprobaciones posteriores al agotamiento se hacen fuera de los totales de la tabla. Los identificadores de prueba y el orden de las peticiones simultáneas pueden producir pequeñas variaciones en las lecturas y el número de páginas de la base.
+
+### Comparación con WebSocket y 100 cuentas
+
+El 31 de diciembre de 2026 se ejecutaron los dos protocolos en Miniflare y D1 locales. Cada persona tiene diez amistades, cambia de canción cada tres minutos y visita diez perfiles, banners y playlists por hora. Se usa una sola instancia de `SocialLive`. La variante con eventos abre 100 conexiones y reconecta 20 de ellas después de 15 minutos simulados. Las visitas breves cambian la suscripción en ese canal. La prueba mantiene las diez amistades suscritas durante las visitas para medir la distribución simultánea. Incluye los accesos de cada reconexión y los cambios de biblioteca, además de las altas y las cargas iniciales. Los HTTP medidos excluyen OPTIONS. Las lecturas y escrituras incluyen el trabajo adicional del objeto sobre D1.
+
+| Métrica | Una hora | Dos horas | Cuatro horas |
+|---|---:|---:|---:|
+| HTTP con sondeo → eventos, incluidas aperturas | 17 302 → 7 542 | 32 302 → 12 542 | 60 245 → 22 542 |
+| HTTP con OPTIONS estimados a 10 min | 21 305 → 10 965 | 39 005 → 17 965 | 72 115 → 31 965 |
+| Filas leídas antes → ahora | 703 652 → 272 785 | 1 293 684 → 421 835 | 2 006 621 → 718 020 |
+| Filas escritas antes → ahora | 36 318 → 30 338 | 52 318 → 40 338 | 78 315 → 60 339 |
+| Mensajes entrantes de aplicación | 2 240 | 4 240 | 8 240 |
+| Mensajes salientes incluidos acuerdos y respuestas | 22 275 | 44 275 | 88 275 |
+| Avisos de cambio entregados | 20 035 | 40 035 | 80 035 |
+| Bytes de mensajes, ambos sentidos | 9 581 885 | 18 997 885 | 37 829 885 |
+| Comprobaciones de transporte estimadas | 7 200 | 14 400 | 28 800 |
+| Solicitudes al objeto estimadas para cuota | 4 304 | 6 764 | 11 684 |
+| Suma de tiempos de manejadores locales, s | 19,709 | 37,776 | 73,435 |
+
+Los mensajes de aplicación y los tiempos se midieron en el ensayo acelerado. Las comprobaciones de transporte se calculan aparte con 100 conexiones a intervalos de 50 s. La estimación para la cuota del objeto suma llamadas al objeto y una solicitud por cada veinte mensajes entrantes, incluidas esas comprobaciones como margen. Las respuestas salientes no se cuentan en esa cuota. Las cifras de HTTP con OPTIONS usan la caché de diez minutos de la comparación anterior y suman las aperturas. No incluyen el audio ni otras aplicaciones de la cuenta.
+
+Según [los precios de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/), Free admite SQLite, 100 000 solicitudes diarias y 13 000 GB·s diarios. Un solo objeto con 128 MiB activo durante cuatro horas completas representa 1 800 GB·s. Si permaneciera activo las 24 horas serían 10 800 GB·s. Son escenarios conservadores para una instancia. La suma de tiempos locales puede solaparse y omite los intervalos hasta hibernar. Solo las métricas del proveedor permiten conocer la duración facturable. No se creó un producto de pago para medirla.
+
+En diez minutos con una playlist abierta, cinco reproducciones y una copia, los POST de lectura pasaron de 35 a 7, los bytes JSON de 28 346 a 18 378 y las filas D1 de esas rutas de 222 a 54, con cero escrituras en ambas revisiones. El canal de eventos se mide por separado en la tabla. Los perfiles cosméticos no disparan mensajes a los visitantes. Las fotos y banners conservan su identificador de caché hasta que cambian.
 
 ## Desarrollo y verificación
 
@@ -247,7 +280,11 @@ $miniflare = Join-Path $tools 'node_modules/miniflare'
 node scripts/test-social-d1.mjs $miniflare
 node scripts/test-social-d1.mjs $miniflare --browser
 node scripts/test-social-d1.mjs $miniflare --firebase-google --browser
-node scripts/test-social-d1.mjs $miniflare --playlists
+node scripts/test-social-d1.mjs $miniflare --playlists --poll
+node scripts/test-social-d1.mjs $miniflare --firebase-google --events --playlists
+foreach ($hours in 1,2,4) {
+  node scripts/test-social-d1.mjs $miniflare --firebase-google --events --day --media "--hours=$hours"
+}
 node scripts/test-social-d1.mjs $miniflare --day --media
 node scripts/test-social-d1.mjs $miniflare --day --media --hours=2
 node scripts/test-social-d1.mjs $miniflare --day --media --hours=4
@@ -265,7 +302,7 @@ En ambos modos, la prueba de D1 verifica que el primer acceso con Google no crea
 
 ## Activación del servicio público
 
-La dirección del piloto es pública. El repositorio no incluye los identificadores privados ni los secretos de la instancia. Los pasos siguientes describen una nueva instalación. Para actualizar el piloto existente, conservar el proyecto, la base de datos y los secretos actuales. Verificar la cuenta seleccionada y la versión publicada antes de sustituir el Worker. Desplegar primero el servicio que entiende tanto `songs` como `tracks`. Las aplicaciones anteriores pueden seguir solicitando listas completas.
+La dirección del piloto es pública. El repositorio no incluye los identificadores privados ni los secretos de la instancia. Los pasos siguientes describen una nueva instalación. Para actualizar el piloto existente, conservar el proyecto, la base de datos y los secretos actuales. Verificar la cuenta seleccionada y la versión publicada antes de sustituir el Worker. La configuración de Wrangler debe incluir `LIVE` asociado a `SocialLive` y la migración `social-live-v1` con `new_sqlite_classes`. Conservar cualquier migración anterior. Comprobar el resultado de `wrangler deploy --dry-run`, la audiencia del canal y el cron antes de abrir el registro. La implementación por eventos solo debe distribuirse una vez que `config.events` devuelva 1 y el primer intercambio WSS funcione. Desplegar primero el servicio que entiende tanto `songs` como `tracks`. Las aplicaciones anteriores pueden seguir solicitando listas completas.
 
 1. Confirmar Spark sin facturación y Workers Free sin plan de pago. Crear un proyecto de Firebase independiente con aplicación web. Habilitar correo y contraseña y configurar la verificación y recuperación. Al activar Google, elegir el correo público de asistencia y registrar el retorno exacto. En el piloto es `https://openfy-social.openfy.workers.dev/v1/google/return`. Mantener también el controlador de autenticación de Firebase. Comprobar que el proveedor devuelve el retorno previsto antes de anunciar Google en el cliente.
 2. Preparar una [base D1 vacía](https://developers.cloudflare.com/d1/get-started/) llamada `openfy-social` en la cuenta gratuita. Comprobar el subdominio `workers.dev` asignado. La plantilla admite `https://openfy-social.<subdominio>.workers.dev`, sin ruta ni barra final. Definir localmente `OPENFY_SOCIAL_ORIGIN`, `OPENFY_SOCIAL_D1_ID` y `FIREBASE_PROJECT_ID`. Ejecutar `node scripts/configure-social.mjs --check` y luego `node scripts/configure-social.mjs --write`. La validación es de formato. El archivo ignorado `social/wrangler.toml` se crea solo si no existe.

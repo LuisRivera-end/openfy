@@ -830,11 +830,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         bool playing = Playing;
         if (Current == null) return;
         double target = Math.Clamp(seconds, 0, Duration);
-        if (await SeekWithinTrackAsync(playing, target)) return;
+        if (await SeekWithinTrackAsync(playing, target)) { ManualControl(); return; }
         // Reopen on the decoder worker so network seeks never block the output thread.
         if (await LoadCurrentAsync(playing, target, true))
         {
-            Position = target; await PersistAsync();
+            Position = target; ManualControl(); await PersistAsync();
         }
     }
     /// <summary>

@@ -85,7 +85,13 @@ export type PublicationSummary = {
 }
 export type Publication = PublicationSummary & { songs: YouTubeSong[], rule?: ListPolicy, source?: string }
 export type PlaylistResponse = PublicationSummary & { songs?: YouTubeSong[], unchanged?: boolean, order?: string[] }
-export const PLAYLIST_CHECK_MS = 20_000
+export const PLAYLIST_CHECK_MS = 0
+export const LIVE = { protocol: 1, pingMs: 50_000, graceMs: 12_000, maxRetryMs: 60_000, maxTrackMs: 3_600_000, unknownMs: 300_000 } as const
+export function presenceWindow(duration: unknown, position: unknown) {
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return LIVE.unknownMs
+  const start = typeof position === 'number' && Number.isFinite(position) ? Math.max(0, position) : 0
+  return Math.min(LIVE.maxTrackMs, Math.max(1000, Math.ceil((duration - start) * 1000)))
+}
 export const PLAYLIST_CACHE_ENTRIES = 6
 export const PLAYLIST_CACHE_TRACKS = 10_000
 export type PrivateSession = { origin: string, boot: string, until: number }

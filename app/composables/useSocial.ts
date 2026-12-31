@@ -40,7 +40,7 @@ export function useSocial() {
     function playback() {
       const item = player.queue[player.index]
       social.value?.updatePlayback({ song: item?.source === 'youtube' ? item.song : null, playing: player.playing,
-        manual, event: item?.queueId })
+        manual, position: player.position, event: item?.queueId })
       manual = false
     }
     function control() {

@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release con Escenas, editor de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release (eventos sociales en prueba) con Escenas, editor de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -11,6 +11,8 @@ El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-andr
 El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; compilado y probado en CI, con la validación en iPhone físico pendiente; ver [Tu resumen](../../system/recap.md)).
 
 ## Amigos
+
+El reproductor comunica la posición y los saltos manuales por el puente de WKWebView. La suspensión de iOS puede interrumpir una conexión incluso con audio en segundo plano. Al volver se comprueban las versiones y la audiencia. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 
 [Openfy Social](../../system/social.md) utiliza una vista local `WKWebView` con su propio puente de mensajes y una sesión ligada al reproductor. Admite enlaces de perfil y playlist, lectura de invitaciones QR y encuentros BLE en primer plano. Al abandonar Conectar cerca se detienen el anuncio y la exploración. El catálogo compartido excluye archivos importados.
 

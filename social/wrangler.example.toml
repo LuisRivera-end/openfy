@@ -22,3 +22,11 @@ database_id = "REPLACE_WITH_D1_ID"
 
 [triggers]
 crons = ["*/15 * * * *"]
+
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "SocialLive"
+
+[[migrations]]
+tag = "social-live-v1"
+new_sqlite_classes = ["SocialLive"]

@@ -1,3 +1,4 @@
+import { delta } from '../shared/profile-delta'
 import { record } from '../shared/catalog'
 import { DAY } from '../shared/policy'
 import { googleResult, landing } from './landing'
@@ -16,13 +17,13 @@ async function execute(c: Context): Promise<unknown> {
   if (settings.disable?.includes(action.split('/')[0]!) && !['logout','delete','report','playlist/withdraw','media/remove','private','relationship','near/stop','invite/cancel'].includes(action))
     throw new ApiError(503, 'paused', 'Esta función está en pausa. Tu biblioteca sigue en el dispositivo.')
   switch (action) {
-    case 'config': return { local: !!settings.local, firebase: settings.firebaseKey, google: googleAvailable(settings), version: 1 }
+    case 'config': return { ...(settings.notify && { events: 1 }), local: !!settings.local, firebase: settings.firebaseKey, google: googleAvailable(settings), version: 1 }
     case 'google/start': return googleStart(c)
     case 'google/poll': return googlePoll(c)
     case 'login': return openSession(c)
     case 'identity/cleanup': return completeRemoval(c)
     case 'people': return people(c)
-    case 'profile': return visibleProfile(c, await getAccount(tx, body.id), true)
+    case 'profile': return delta(await visibleProfile(c, await getAccount(tx, body.id), true), body.base, body.tags)
     case 'playlist':
     case 'playlist/copy': return playlist(c)
     case 'media': return getMedia(c)
@@ -175,6 +176,19 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
         if (attempt < 4 && (action === 'playlist/publish' || action === 'playlist/withdraw') &&
             error instanceof ApiError && error.code === 'conflict') continue
         throw error
+      }
+      if (settings.notify) {
+        const users = c.tx.changed('user:')
+        const lists = c.tx.changed('list:')
+        const active = c.tx.changed('activity:')
+        if (action === 'delete' && c.account) users.push(c.account.id)
+        const sensitive = ['relationship','private','delete','device/activity','device/revoke','logout','moderation/resolve','start'].includes(action)
+          || action === 'profile/update' && ('visibility' in body || 'privacy' in body || 'search' in body)
+        if (users.length || active.length || lists.length) {
+          // A committed mutation must never be replayed because notification failed.
+          await settings.notify({ kind: sensitive ? 'access' : lists.length ? 'list' : users.length ? 'account' : 'activity',
+            users: [...new Set([...users, ...active])], lists, actor: c.device?.id, privacy: ['private', 'device/activity', 'start'].includes(action) }).catch(() => undefined)
+        }
       }
       return result(c.afterCommit ? await c.afterCommit() : data)
     }

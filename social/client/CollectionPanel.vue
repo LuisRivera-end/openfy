@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, Music2, Play, Copy, Flag, Eye, EyeOff, Bookmark, Check, Cloud, Share2, Pencil, Heart, ListMusic, ArrowUp, ArrowDown, X, SlidersHorizontal, ChevronDown, ChevronRight, LockKeyhole } from '@lucide/vue'
 import { catalog, listSnapshot, playlistTracks, trackKey, type CatalogList } from '../shared/catalog'
 import { checksum, playlistId, randomId } from '../shared/vault'
-import { PLAYLIST_CHECK_MS, type Publication, type PublicationSummary, type ListPolicy } from '../shared/policy'
+import { type Publication, type PublicationSummary, type ListPolicy } from '../shared/policy'
 import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
 import { errorMessage } from './host'
@@ -61,7 +61,6 @@ const elsewhere = computed(() => {
 const name = ref('')
 const privateItems = ref<string[]>([])
 const editing = ref(false)
-let timer: ReturnType<typeof setTimeout>
 let revision = 0
 function clearPublication() {
   selected.value = undefined
@@ -75,16 +74,6 @@ function showPublication(p: Publication) {
   lastFailure.value = ''
   unavailable.value = false
 }
-function schedule(started: number) {
-  clearTimeout(timer)
-  if (!s.foreground || source.value || unavailable.value) return
-  if (!props.list && (tab.value !== 'lists' || !s.me?.subscriptions.length)) return
-  // A play, copy, foreground event or successful reopen replaces the pending
-  // check. Do not extend the revocation window by the duration of a request.
-  const idle = lastFailure.value || !props.list && !subscriptions.value.length
-  const interval = idle ? PLAYLIST_CHECK_MS * 3 : PLAYLIST_CHECK_MS
-  timer = setTimeout(() => void refresh(), Math.max(1000, started + interval - Date.now()))
-}
 function failed(e: unknown) {
   clearPublication()
   clearSubscriptions()
@@ -93,23 +82,19 @@ function failed(e: unknown) {
 }
 async function live(copyVersion?: number) {
   if (!props.list || !s.foreground) return
-  clearTimeout(timer)
-  const current = ++revision, started = Date.now()
+  const current = ++revision
   try {
     const p = await c.readPlaylist(props.list, copyVersion)
-    if (current !== revision || !s.foreground) return
+    if (current !== revision || !s.foreground || s.lost) return
     showPublication(p)
     return p
   } catch (e) {
     if (current === revision) failed(e)
-  } finally {
-    if (current === revision) schedule(started)
   }
 }
 async function refresh() {
   if (props.list) { await live(); return }
-  const current = ++revision, started = Date.now()
-  clearTimeout(timer)
+  const current = ++revision
   try {
     if (props.source && !source.value && !s.locked) {
       const p = localSource.value
@@ -120,7 +105,7 @@ async function refresh() {
       return
     }
     const result = await c.readSubscriptions(indexTag)
-    if (current === revision && s.foreground) {
+    if (current === revision && s.foreground && !s.lost) {
       if (result.items) subscriptions.value = result.items
       indexTag = result.tag
       if (lastFailure.value && s.error === lastFailure.value) s.error = ''
@@ -128,16 +113,25 @@ async function refresh() {
     }
   } catch (e) {
     if (current === revision) failed(e)
-  } finally {
-    if (current === revision) schedule(started)
   }
 }
 function suspend() {
-  clearTimeout(timer)
   revision++
   clearPublication()
   clearSubscriptions()
 }
+watch([selected, subscriptions], () => {
+  s.watchedLists = selected.value ? [selected.value] : subscriptions.value
+})
+watch(() => s.lost, lost => { if (lost && !source.value) suspend() })
+watch(() => s.resumed, () => { if (!source.value && s.foreground) void refresh() })
+watch(() => s.frame, frame => {
+  if (!frame?.changes?.length || source.value || !s.foreground) return
+  if (props.list ? frame.changes.includes(props.list) : subscriptions.value.some(row => frame.changes!.includes(row.id))) {
+    suspend()
+    void refresh()
+  }
+})
 watch(() => s.foreground, foreground => {
   if (source.value) return
   if (!foreground) suspend()
@@ -147,9 +141,8 @@ watch([tab, () => s.me?.subscriptions.join(',')], () => {
   if (!props.list && !source.value && s.foreground) void refresh()
 })
 onMounted(() => { if (s.foreground) void refresh() })
-onBeforeUnmount(suspend)
+onBeforeUnmount(() => { suspend(); s.watchedLists = [] })
 function configure(p: CatalogList, fromLocal: boolean, known?: Publication) {
-  clearTimeout(timer)
   clearSubscriptions()
   revision++
   linked.value = known || publication(p.id)

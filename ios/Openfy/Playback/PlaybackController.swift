@@ -1474,6 +1474,7 @@ final class PlaybackController: ObservableObject {
         listeningClock.rebase()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         position = target
+        manualControl()
         if needsItem || activeDeck.currentItem == nil {
             save(force: true)
             refreshNowPlaying()

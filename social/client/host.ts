@@ -1,7 +1,7 @@
 import type { YouTubeSong } from '../../shared/types/music'
 import type { Catalog } from '../shared/catalog'
 
-export type Playback = { song?: YouTubeSong | null, playing: boolean, manual?: boolean, event?: string }
+export type Playback = { position?: number, song?: YouTubeSong | null, playing: boolean, manual?: boolean, event?: string }
 export type NativeStatus = { private: boolean, epoch: number, enabled: boolean, ready: boolean, expires: number, summary: string[], signed: boolean }
 export interface Host {
   platform: 'Android'|'iPhone'|'Windows'|'Web'

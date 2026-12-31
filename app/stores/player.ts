@@ -1953,6 +1953,7 @@ ext) or at the end of the queue. Per device. */
       else audio.currentTime = target
     } else pendingRestorePosition = target
     position.value = target
+    manualControl.value++
     updateMediaPosition()
     log('seek')
     void persist()

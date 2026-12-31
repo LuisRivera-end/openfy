@@ -377,6 +377,17 @@ test('guest references preserve privacy in a neutral preview and access is check
 })
 test('the reader validates each play, reuses metadata by version, stops when hidden and discards a revoked list', async ({ page }) => {
   await page.clock.install()
+  let pongs = 0
+  page.on('websocket', ws => ws.on('framereceived', e => { if (e.payload === 'pong') pongs++ }))
+  // Deliver transport replies between virtual time jumps. A single jump
+  // past the silent-disconnect deadline deliberately expires the session.
+  const advance = async (ms: number) => {
+    while (ms > 0) {
+      const step = Math.min(10_000, ms)
+      await page.clock.fastForward(step)
+      ms -= step
+    }
+  }
   const person = await account(page, username())
   const rule = { audience: 'everyone', selected: [], listed: true, copy: 'readers', follow: true }
   const list = await service(page, 'playlist/publish', { source: sample.library.playlists[0]!.id, name: 'Control de lectura',
@@ -398,7 +409,8 @@ test('the reader validates each play, reuses metadata by version, stops when hid
   expect((await first.json()).songs).toHaveLength(2)
   await expect(page.locator('.of-track')).toHaveCount(2)
   await button(page, 'Tu música').click()
-  await page.clock.fastForward(65_000)
+  await advance(65_000)
+  await expect.poll(() => pongs).toBeGreaterThan(0)
   expect(payloads).toHaveLength(1)
   const [reopened] = await Promise.all([response(), open()])
   expect(payloads[1]).toMatchObject({ ifVersion: list.version })
@@ -415,19 +427,23 @@ test('the reader validates each play, reuses metadata by version, stops when hid
   const [restored] = await Promise.all([response(), hidden(false)])
   expect((await restored.json()).songs).toBeUndefined()
   await expect(page.locator('.of-track')).toHaveCount(2)
+  await page.clock.fastForward(22_000)
+  expect(payloads).toHaveLength(3)
+  const changed = response()
   const newer = await service(page, 'playlist/publish', { ...list, name: 'Orden nuevo',
     songs: [sample.library.songs[1]!.videoId, sample.library.songs[0]!.videoId] }, person.session)
-  const [update] = await Promise.all([response(), page.clock.fastForward(sample.playlistCache.accessCheckMs + 500)])
+  const update = await changed
   expect(await update.json()).toMatchObject({ order: sample.playlistCache.order, songs: [] })
   await expect(page.locator('.of-track').first()).toContainText('Sur')
+  const denial = response()
   await service(page, 'playlist/withdraw', { id: list.id, version: newer.version }, person.session)
-  const [denied] = await Promise.all([response(), button(page, 'Reproducir').click()])
+  const denied = await denial
   expect(denied.status()).toBe(404)
   expect(denied.request().postDataJSON()).toMatchObject({ ifVersion: newer.version })
   await expect(page.locator('.of-track')).toHaveCount(0)
   await expect(page.locator('.of-social')).not.toContainText('Orden nuevo')
   await expect(button(page, 'Volver a comprobar')).toBeVisible()
-  await page.clock.fastForward(90_000)
+  await advance(90_000)
   expect(payloads).toHaveLength(5)
 })
 test('an open playlist refreshes without reusing a pending copy approval after a change or withdrawal', async ({ page }) => {
@@ -443,14 +459,12 @@ test('an open playlist refreshes without reusing a pending copy approval after a
   await expect(button(page, 'Confirmar')).toBeVisible()
   const updated = await service(page, 'playlist/publish', { ...list, name: 'Vuelta a casa',
     songs: sample.library.songs.slice(1, 2), rule }, person.session)
-  await page.clock.fastForward(21_000)
   await expect(page.locator('.of-social h2')).toHaveText('Vuelta a casa')
   await expect(button(page, 'Confirmar')).toHaveCount(0)
   await expect(page.locator('.of-track')).toHaveCount(1)
   await button(page, 'Guardar copia').click()
   await expect(button(page, 'Confirmar')).toBeVisible()
   await service(page, 'playlist/withdraw', { id: list.id, version: updated.version }, person.session)
-  await page.clock.fastForward(21_000)
   await expect(button(page, 'Volver a comprobar')).toBeVisible()
   await expect(button(page, 'Confirmar')).toHaveCount(0)
   await expect(page.locator('.of-track')).toHaveCount(0)
@@ -757,12 +771,7 @@ test('home shows up to four authorized friends only after opt-in, expires hidden
   await inspect(page, 'amistades')
   const first = await summary.locator('strong').first().innerText()
   await service(page, 'private', { enabled: true, epoch: 1 }, rows.get(first))
-  const refreshed = page.waitForResponse(r => (r.url() === address + '/v1/status' || r.url() === address + '/v1/activity')
-    && r.request().method() === 'POST' && r.request().postDataJSON()?.withFriends === true)
-  await page.clock.fastForward(32_000)
-  const response = await refreshed
-  expect(response.ok()).toBe(true)
-  expect((await response.json()).friends).toHaveLength(5)
+  // An authorized notification hides the old song without advancing the clock.
   await expect(summary).not.toContainText(first)
   await expect(summary).not.toContainText('Luces de junio')
   await expect(summary).toContainText('Brisa del valle')
@@ -772,4 +781,40 @@ test('home shows up to four authorized friends only after opt-in, expires hidden
   await expect(page.locator('.of-person')).toHaveCount(5)
   await expect(page.locator('.of-social [aria-label="Escuchar canción"]')).toHaveCount(4)
   await inspect(page, 'actividad')
+})
+
+test('a shared socket survives navigation, skips cosmetic pushes and drops withdrawn content after a connection loss', async ({ page }) => {
+  const actor = await account(page, username())
+  const rule = { audience: 'everyone', selected: [], listed: true, copy: 'readers', follow: true }
+  const list = await service(page, 'playlist/publish', { source: sample.library.playlists[0]!.id, name: 'Cerca de ti',
+    songs: sample.library.songs.slice(0, 2), rule }, actor.session)
+  await page.addInitScript(() => {
+    const sockets: WebSocket[] = []
+    Object.assign(window, { sockets })
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (String(url).endsWith('/v1/events')) sockets.push(this)
+      }
+    }
+  })
+  await register(page, username())
+  const openCount = () => page.evaluate(() => (window as any).sockets.filter((s: WebSocket) => s.readyState === 1).length)
+  await expect.poll(openCount).toBe(1)
+  const me = await service(page, 'me', {}, actor.session)
+  await lookup(page, me.handle)
+  await expect(page.locator('.of-hero h2')).toHaveText(me.name)
+  await service(page, 'profile/update', { version: me.version, name: 'Novedad' }, actor.session)
+  await expect(page.locator('.of-hero h2')).toHaveText(me.name)
+  await button(page, 'Actualizar perfil').click()
+  await expect(page.locator('.of-hero h2')).toHaveText('Novedad')
+  await page.locator('.of-social').getByText('Cerca de ti', { exact: true }).first().click()
+  await expect(page.locator('.of-track')).toHaveCount(2)
+  expect(await page.evaluate(() => (window as any).sockets.length)).toBe(1)
+  await page.evaluate(() => (window as any).sockets[0].close())
+  await expect(page.locator('.of-track')).toHaveCount(0)
+  await service(page, 'playlist/withdraw', { id: list.id, version: list.version }, actor.session)
+  await expect.poll(openCount).toBe(1)
+  await expect(button(page, 'Volver a comprobar')).toBeVisible()
+  await expect(page.locator('.of-track')).toHaveCount(0)
 })

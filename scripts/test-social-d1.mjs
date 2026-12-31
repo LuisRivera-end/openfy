@@ -35,10 +35,12 @@ function provider(user, age = 0, project = 'fixture') {
   tokens.set(key, user)
   return key
 }
+const events = process.argv.includes('--events')
 const service = new Miniflare(convertV4MiniflareOptions({
   name: 'openfy-social',
   script: script.outputFiles[0].text,
   modules: true, compatibilityDate: '2026-06-01',
+  ...(events && { durableObjects: { LIVE: { className: 'SocialLive', useSQLite: true } } }),
   d1Databases: ['SOCIAL'], bindings: {
     SOCIAL_ORIGIN: origin, FIREBASE_API_KEY: 'fixture', FIREBASE_PROJECT_ID: 'fixture', MODERATOR_FIREBASE_UID: operatorUid,
     ...(managed ? { GOOGLE_AUTH_MODE: 'firebase' } : { GOOGLE_CLIENT_ID: 'mock-client', GOOGLE_CLIENT_SECRET: 'mock-value' }),
@@ -246,7 +248,9 @@ try {
       await verifyBrowserIdentity({ service, origin, provider, mobile })
     }
   }
-  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex })
+  const live = events && (await import('./social-d1-events.mjs')).createProbe(service, origin)
+  if (events && !process.argv.includes('--day')) await live.verify({ simulation, db, provider, fixture, call, hex })
+  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex, live })
   if (process.argv.includes('--playlists')) {
     const { runPlaylists } = await import('./social-d1-playlists.mjs')
     await runPlaylists({ simulation, db, provider, call, hex, legacy: process.argv.includes('--legacy') })

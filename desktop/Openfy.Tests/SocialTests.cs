@@ -107,7 +107,9 @@ public class SocialTests
         var cache = sample.GetProperty("playlistCache");
         Assert.Equal(cache.GetProperty("order").EnumerateArray().Select(x => "youtube:" + x.GetString()),
             Assert.Single(filtered.Playlists).TrackIds);
-        Assert.Equal(20000, cache.GetProperty("accessCheckMs").GetInt32());
+        Assert.Equal(0, cache.GetProperty("accessCheckMs").GetInt32());
+        Assert.Equal(1, sample.GetProperty("events").GetProperty("protocol").GetInt32());
+        Assert.Equal(3600000, sample.GetProperty("events").GetProperty("maxTrackMs").GetInt32());
         Assert.Single(filtered.Favorites);
         Assert.Null(SocialContract.Playback(new PlaybackEntry("local", "PERSONAL", songs[0])));
         Assert.Equal(songs[0], SocialContract.Playback(new PlaybackEntry("youtube", Song: songs[0])));

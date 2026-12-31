@@ -229,7 +229,7 @@ public sealed partial class MainWindow
         if (key == socialLastPlayback && !manual) return;
         socialLastPlayback = key;
         socialControl = model.SocialManual;
-        PostSocial(new { v = 1, action = "playback", song, playing = model.Playing, manual, @event = entry?.QueueId });
+        PostSocial(new { v = 1, action = "playback", song, playing = model.Playing, position = model.Position, manual, @event = entry?.QueueId });
     }
 
     private void SetSocialSummary(string[] summary)

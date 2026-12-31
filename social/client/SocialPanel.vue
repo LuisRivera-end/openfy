@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, Circ
   Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines } from '@lucide/vue'
 import type { SocialController } from './controller'
 import { liveProfile, type VisibleProfile, type Publication, type MediaKind } from '../shared/policy'
+import { patchPresence } from './live'
 import { randomId } from '../shared/vault'
 import { errorMessage, parseInvite } from './host'
 import { parseReference, type SocialTarget } from '../shared/links'
@@ -41,7 +42,8 @@ const displayed = computed(() => (view.value === 'friends' && group.value === 'f
   .map(row => liveProfile(row, s.now)))
 const locked = computed(() => s.pending || s.privateUntil > s.now)
 const timeLeft = computed(() => Math.max(0, Math.ceil((s.privateUntil - s.now) / 60000)))
-let serial = 0, timer: ReturnType<typeof setInterval>
+let serial = 0
+let lastProfile = ''
 function go(next: View, refresh = true) {
   serial++
   if (view.value !== next) previous.value = view.value
@@ -60,8 +62,10 @@ async function openProfile(id: string) {
   if (id === me.value?.id) { go('mine'); return }
   const version = ++serial
   try {
-    const p = await c.request<VisibleProfile>('profile', { id })
+    const p = await c.profile(id)
     if (version !== serial) return
+    if (s.lost) return
+    lastProfile = p.id
     detail.value = p
     go('profile')
   } catch (e) { detail.value = undefined; s.error = errorMessage(e) }
@@ -88,7 +92,7 @@ async function searchPeople() {
   if (!q) return
   const before = ++serial
   const rows = await c.request<VisibleProfile[]>('people', { query: q })
-  if (before === serial) { people.value = rows; searched.value = true }
+  if (before === serial && !s.lost) { people.value = rows; searched.value = true }
 }
 async function loadGroup(k: Group) {
   const version = ++serial
@@ -96,7 +100,7 @@ async function loadGroup(k: Group) {
   people.value = []
   if (k === 'friends') { await c.refreshFriends(); return }
   const rows = await c.group(k)
-  if (version === serial) people.value = rows
+  if (version === serial && !s.lost) people.value = rows
 }
 function change(p: VisibleProfile, action: string) {
   void c.run(async () => {
@@ -134,7 +138,7 @@ function sendReport() {
 }
 function listen(p: VisibleProfile, last = false) {
   void c.run(async () => {
-    const fresh = await c.request<VisibleProfile>('profile', { id: p.id })
+    const fresh = await c.profile(p.id)
     const song = last ? fresh.last?.song : fresh.now
     if (!song) throw new Error('Esta escucha ya no está disponible.')
     c.host.play([song], 0)
@@ -156,19 +160,44 @@ function privateAction() {
 }
 async function reload() {
   if (!s.foreground) return
-  if (view.value === 'profile' && detail.value) {
+  if (view.value === 'profile' && lastProfile) {
     const key = serial
     try {
-      const p = await c.request<VisibleProfile>('profile', { id: detail.value.id })
-      if (key === serial) detail.value = p
+      const p = await c.profile(lastProfile)
+      if (key === serial && !s.lost) detail.value = p
     } catch { if (key === serial) { detail.value = undefined; go('friends'); s.error = 'Este perfil ya no está disponible.' } }
   } else if (view.value === 'friends' && me.value && group.value !== 'friends') await loadGroup(group.value).catch(() => { people.value = [] })
   else if (view.value === 'search' && searched.value && query.value) await searchPeople().catch(() => { people.value = [] })
 }
 watch(() => s.generation, () => { detail.value = undefined; people.value = []; query.value = ''; go('friends') })
-watch(() => s.foreground, on => { if (on) void reload() })
+watch([view, detail, people, group], () => {
+  s.showFriends = view.value === 'friends' && group.value === 'friends'
+  s.watched = view.value === 'profile' && detail.value ? [detail.value] :
+    view.value === 'search' || view.value === 'friends' && group.value !== 'friends' ? people.value : []
+})
+function hideProtected() {
+  serial++
+  detail.value = undefined
+  people.value = []
+  menu.value = false
+  report.value = block.value = undefined
+}
+watch(() => s.foreground, on => { if (on) void reload(); else hideProtected() })
+watch(() => s.lost, lost => { if (lost) hideProtected() })
+watch(() => s.resumed, () => void reload())
+watch(() => s.frame, frame => {
+  if (!frame || !s.foreground) return
+  if (s.watched.some(p => frame.reset?.includes(p.id)) || frame.self && view.value === 'friends' && group.value !== 'friends') {
+    hideProtected()
+    void reload()
+  } else if (frame.patches) {
+    if (detail.value) detail.value = patchPresence(detail.value, frame)
+    people.value = people.value.map(p => patchPresence(p, frame))
+  }
+})
 onMounted(async () => {
   s.active = true
+  s.showFriends = true
   await c.init()
   if (!s.active) return
   if (me.value) {
@@ -176,9 +205,8 @@ onMounted(async () => {
     if (props.source) { go('collection'); source.value = props.source }
   }
   if (props.target) await openTarget(props.target)
-  timer = setInterval(() => { if (!s.busy) void reload() }, 15000)
 })
-onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
+onBeforeUnmount(() => { s.active = false; serial++; s.watched = [] })
 </script>
 
 <template>
@@ -194,6 +222,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
         <button v-else-if="!s.returning && view !== 'auth'" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
     </header>
+    <div v-if="s.lost" role="status" class="of-message">Reconectando con Amigos… El contenido compartido volverá cuando se confirme el acceso.</div>
     <div v-if="s.activityPaused" role="status" class="of-message">Se alcanzó el límite diario de actividad. Tus escuchas siguen en este equipo. La publicación se reanudará mañana a las 00:00 UTC.</div>
     <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
     <div v-if="s.notice" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
@@ -296,6 +325,7 @@ onBeforeUnmount(() => { s.active = false; serial++; clearInterval(timer) })
           <div class="of-actions">
             <button v-if="profile.rel.self" class="of-chip" @click="go('edit')"><Pencil :size="16"/> Editar perfil</button>
             <button v-else :class="profile.rel.follower || profile.rel.requested ? 'of-chip' : 'of-primary'" @click="followAction(profile)">{{ followLabel(profile) }}</button>
+            <button v-if="view === 'profile'" class="of-icon" aria-label="Actualizar perfil" @click="reload"><RefreshCw :size="17"/></button>
             <ShareLink :client="c" kind="profile" :item="profile" />
             <button v-if="!profile.rel.self" class="of-icon" aria-label="Opciones de perfil" @click="menu = !menu"><Ellipsis :size="20"/></button>
           </div>

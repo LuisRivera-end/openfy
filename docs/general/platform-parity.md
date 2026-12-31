@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con el editor y la caché de Amigos del 31 de diciembre de 2026 | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con eventos, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -14,6 +14,8 @@ La presentación con controles nativos no cuenta como diferencia si las reglas y
 ## Amigos
 
 [Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. La cuenta es opcional y el servicio se resuelve automáticamente. `sharing` fija el origen oficial, la audiencia inicial, los límites de espera y el encuadre. `playlistCache` fija el orden de las referencias, los límites de memoria y la revalidación en primer plano. Una respuesta sin cambios solo reutiliza canciones después de verificar la audiencia. Los archivos importados se excluyen antes de elaborar la lista.
+
+El contrato `events` fija el protocolo de WebSocket, las caducidades por duración y el margen de reconexión. `playlistCache.accessCheckMs` vale cero. Web/PWA, Windows, Android e iOS comunican la posición en segundos al cargar, reproducir, pausar, reanudar, saltar de posición y terminar. Los cuatro clientes comparten invalidación, reconexión y recuperación sin sondeo social. La vista móvil puede quedar suspendida por el sistema, por lo que una desconexión silenciosa se detecta al vencer el plazo o al volver. La integración con Discord corresponde a Windows. En la web hay una conexión por dispositivo entre pestañas con Web Locks y BroadcastChannel. Los entornos sin esas API mantienen una por contexto. La entrega remota del canal sigue pendiente de activación.
 
 El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
 

@@ -36,14 +36,14 @@ function preflightCache(maxSeconds) {
 
 // Each row is measured by local D1. No multiplication from a single sample.
 // All listeners are simulated under the same UTC clock to model a daily peak.
-export async function runDay({ simulation, db, provider, operatorUid, fixture, call, hex }) {
+export async function runDay({ simulation, db, provider, operatorUid, fixture, call, hex, live }) {
   const n = 100
   const people = []
   const started = Date.now()
-  const before = Date.UTC(2026, 5, 1, 10)
+  const before = live ? Date.now() : Date.UTC(2026, 5, 1, 10)
   const hours = Number(process.argv.find(arg => arg.startsWith('--hours='))?.slice(8) ?? '1')
   assert.ok([1, 2, 4].includes(hours), 'Use --hours=1, --hours=2 or --hours=4')
-  const stress = hours === 4
+  const stress = hours === 4 && !live
   const separate = process.argv.includes('--separate')
   const independent = process.argv.includes('--independent')
   assert.ok(!(separate && independent))
@@ -143,10 +143,30 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
     console.log('100 banners aprobados.', { requests, reads, writes, size })
   }
   console.log('100 cuentas, diez amistades por persona y una publicación por cuenta.', { requests, reads, writes, size })
+  const connect = async a => {
+    a.socket = await live.open(a)
+    const state = await call('status', a, { withFriends: true })
+    assert.equal(state.friends.length, 10)
+    a.watch = Object.fromEntries(state.friends.map(p => [p.id, p.version]))
+    const snapshot = await a.socket.watch(a.watch)
+    assert.equal(snapshot.reset.length, 0)
+  }
+  if (live) await everyone(connect)
   for (let seconds = 0; seconds < hours * 3600; seconds += 15) {
+    if (live && seconds % 180 !== 0) continue
     simulation.time = before + seconds * 1000
+    if (live && seconds === 900) {
+      for (const a of people.slice(0, 20)) a.socket.ws.close(1000)
+      await new Promise(resolve => setTimeout(resolve, 200))
+      await everyone(async (a, i) => { if (i < 20) await connect(a) })
+    }
     await everyone(async (a, i) => {
       const b = people[(i + 1 + Math.floor(seconds / 360) % 5) % n]
+      if (live) {
+        const reply = await call('activity', a, { boot: a.boot, epoch: 1, sequence: ++a.sequence, online: true, manual: true,
+          playing: true, events: 1, position: 0, event: hex(), song: tracks[++a.change % tracks.length] })
+        assert.equal(reply.ignored, undefined)
+      } else {
       const friendsDue = a.lastFriends === undefined || seconds - a.lastFriends >= a.friends
       const withFriends = !separate && friendsDue
       let reply, manualOnly = false
@@ -180,6 +200,7 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
           if (!transitions.has('changes')) assert.ok(friends.every(f => f.now))
         }
       }
+      }
       if (seconds % 360 === 0) {
         const profile = await call('profile', a, { id: b.owner })
         if (withMedia) {
@@ -198,11 +219,28 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
           }
           media.bytes += Buffer.byteLength(JSON.stringify(item))
         }
-        await call('playlist', a, { id: b.list.id })
+        if (live) {
+          a.cached ??= new Set()
+          const current = await call('playlist', a, { id: b.list.id, ifVersion: a.cached.has(b.list.id) ? b.list.version : undefined })
+          if (a.cached.has(b.list.id)) assert.equal(current.unchanged, true)
+          a.cached.add(b.list.id)
+          await a.socket.watch(a.watch, { [b.list.id]: current.version })
+          await a.socket.watch(a.watch)
+        } else await call('playlist', a, { id: b.list.id })
       }
       if (seconds === 1800) await backup(a, 1)
     })
     if ((seconds + 15) % 900 === 0) console.log((seconds + 15) / 60 + ' min', { requests, reads, writes })
+  }
+  if (live) {
+    const events = await live.report()
+    assert.equal(events.upgrades, 120)
+    assert.ok(events.changes >= 100 * 10 * hours * 20)
+    const transportChecks = n * Math.floor(hours * 3600 / 50)
+    console.log('TOTAL ' + JSON.stringify({ hours, http: requests + events.upgrades, estimatedWithOptions: requests + events.upgrades + short.requests,
+      reads: reads + events.reads, writes: writes + events.writes, transportChecks,
+      estimatedDO: events.requests + Math.ceil((events.messages + transportChecks) / 20) }))
+    live.close()
   }
   simulation.collect = null
   simulation.time = 0
@@ -219,7 +257,7 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
   console.log('D1 local', { hours, requests, withPreflight, shortCache, reads, writes, size, maxQueries, elapsedMs: Date.now() - started })
   if (shortCache >= 100000) console.warn('Con caché de 10 minutos se superaría el cupo diario de solicitudes.')
   console.table(Object.fromEntries(transitions))
-  assert.deepEqual([...transitions.keys()], stress ? ['normal', 'slow', 'changes', 'paused'] : ['normal'])
+  assert.deepEqual([...transitions.keys()], live ? [] : stress ? ['normal', 'slow', 'changes', 'paused'] : ['normal'])
   for (const transition of transitions.values()) assert.equal(transition.clients, n)
   if (stress) {
     // Keep these checks outside the timed simulation and its request totals.

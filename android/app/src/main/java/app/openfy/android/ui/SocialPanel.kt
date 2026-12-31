@@ -269,6 +269,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         }
         page?.send("playback") {
             put("playing", player.playing)
+            put("position", vm.position.value / 1000.0)
             put("event", player.index.toString())
             put("manual", manual != lastManual)
             if (song != null) put("song", song)

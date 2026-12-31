@@ -7,7 +7,7 @@ export class SocialError extends Error {
 }
 export type Login = { owner: string, device: string, session: string, mode: Protection }
 export type Credential = { email?: string, password?: string, idToken?: string }
-export type Configuration = { local: boolean, firebase?: string, google: boolean, version: number }
+export type Configuration = { events?: number, local: boolean, firebase?: string, google: boolean, version: number }
 export function accountScope(origin: string, owner: string) {
   if (!/^[\da-f]{32}$/.test(owner)) throw new Error('Cuenta de Openfy no válida.')
   return serviceOrigin(origin) + '/' + owner

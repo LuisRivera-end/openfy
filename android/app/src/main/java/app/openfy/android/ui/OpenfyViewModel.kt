@@ -1032,7 +1032,12 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun next() { socialManual.value++; controller?.seekToNextMediaItem() }
     fun previous() { socialManual.value++; controller?.let { if(it.currentPosition>3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
-    fun seek(position: Long) { controller?.seekTo(position.coerceAtLeast(0)) }
+    fun seek(position: Long) {
+        val player = controller ?: return
+        player.seekTo(position.coerceAtLeast(0))
+        positionClock.value = player.currentPosition
+        socialManual.value++
+    }
     fun jump(index: Int) { socialManual.value++; controller?.let { it.seekTo(index,0); it.play() } }
     /** Repeat-all preview of the following round, published by PlaybackService (empty without the in-process bridge). */
     val nextRound: StateFlow<List<app.openfy.android.NextRoundSong>> get() = app.nextRound

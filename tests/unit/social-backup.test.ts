@@ -140,7 +140,7 @@ test('a local key failure revokes the new session and prevents an accidental bac
   } finally { brokenKey.mockRestore(); c.destroy() }
 })
 
-test('friend refreshes reuse status and heartbeat calls, then fall back to paging if the response is missing', async () => {
+test('idle clients send no requests, explicit refresh combines state and falls back to paging', async () => {
   const other = new Transport(origin)
   other.auth = await other.send<Login>('login', { handle: 'elena', visibility: 'public', email: 'elena@example.test',
     password: 'testing123', register: true, terms: true, boot: randomId() })
@@ -156,23 +156,21 @@ test('friend refreshes reuse status and heartbeat calls, then fall back to pagin
     vi.useFakeTimers()
     await c.pulse(true)
     const send = vi.spyOn(c.transport, 'send')
-    for (const path of ['status','status','activity']) {
-      send.mockClear()
-      await vi.advanceTimersByTimeAsync(30_000)
-      await c.pulse()
-      expect(send.mock.calls.map(call => call[0])).toEqual([path])
-      expect(send.mock.calls[0]?.[1]).toMatchObject({ withFriends: true })
-      expect(c.state.friends.map(friend => friend.id)).toEqual([other.auth.owner])
-    }
+    await vi.advanceTimersByTimeAsync(360_000)
+    await c.pulse()
+    expect(send).not.toHaveBeenCalled()
+    await c.pulse(true)
+    expect(send.mock.calls.map(call => call[0])).toEqual(['status'])
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ withFriends: true })
     send.mockClear()
     send.mockResolvedValueOnce(await client.send('status'))
     await vi.advanceTimersByTimeAsync(30_000)
-    await c.pulse()
+    await c.pulse(true)
     expect(send.mock.calls.map(call => call[0])).toEqual(['status', 'people'])
     expect(c.state.friends.map(friend => friend.id)).toEqual([other.auth.owner])
     await other.send('relationship', { change: 'block', id: me.id })
     await vi.advanceTimersByTimeAsync(30_000)
-    await c.pulse()
+    await c.pulse(true)
     expect(c.state.friends).toEqual([])
   } finally { c.destroy(); vi.useRealTimers() }
 })
