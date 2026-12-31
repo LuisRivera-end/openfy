@@ -177,6 +177,8 @@ struct ScenesHost: View {
     @State private var ready = false
     /// What the page has on screen. It arrives later than the song: the cover and the capsule never show two songs.
     @State private var pageHasLyrics: Bool?
+    /// The capsule of the page still names the song under a cover that just came in: its own title waits.
+    @State private var capsuleLeaving = false
     private let mac = MacServices.shared
 
     private var lines: [LyricsLine]? {
@@ -203,11 +205,16 @@ struct ScenesHost: View {
                                 onActivity: { session.activity() },
                                 onFavorite: { mac.intent.perform(.favorite(!mac.intent.state.favorite)) },
                                 onReady: { ready = true },
-                                onShown: { pageHasLyrics = $0 },
+                                onShown: { hasLyrics in
+                                    capsuleLeaving = !hasLyrics && (pageHasLyrics == true || capsuleLeaving)
+                                    pageHasLyrics = hasLyrics
+                                },
                                 covered: showsCover && !session.editing,
+                                onCleared: { capsuleLeaving = false },
                                 onFailure: {
                                     ready = false
                                     pageHasLyrics = nil
+                                    capsuleLeaving = false
                                     session.menu(false)
                                     session.studioFailed = true
                                 })
@@ -215,7 +222,7 @@ struct ScenesHost: View {
                         .opacity(ready ? 1 : 0)
                 }
                 if showsCover && !session.editing {
-                    SceneCover(track: track, mac: mac)
+                    SceneCover(track: track, mac: mac, showsInfo: !capsuleLeaving)
                 }
             }
             if session.studioFailed && !resting && !session.editing {
@@ -229,7 +236,13 @@ struct ScenesHost: View {
         .onDisappear {
             ready = false
             pageHasLyrics = nil
+            capsuleLeaving = false
             session.menu(false)
+        }
+        .task(id: capsuleLeaving) {
+            // The page may never answer. The title cannot wait for it forever.
+            guard capsuleLeaving, (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+            capsuleLeaving = false
         }
         .accessibilityIdentifier("openfy.bigPicture.scenes")
     }
@@ -238,6 +251,7 @@ struct ScenesHost: View {
 private struct SceneCover: View {
     let track: Track
     let mac: MacServices
+    let showsInfo: Bool
     @Environment(\.openfyColors) private var colors
     @Environment(\.bigPictureResting) private var resting
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -260,6 +274,8 @@ private struct SceneCover: View {
                     .accessibilityHidden(true)
                 SceneInfo(track: track, mac: mac)
                     .frame(width: max(320, side))
+                    .opacity(showsInfo ? 1 : 0)
+                    .accessibilityHidden(!showsInfo)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

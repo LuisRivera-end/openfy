@@ -76,6 +76,8 @@ struct SceneStudio: PlatformViewRepresentable {
     var onShown: (_ hasLyrics: Bool) -> Void = { _ in }
     /// The app is drawing the cover over the page.
     var covered = false
+    /// The page has drawn itself without the song of its capsule, after the app covered it.
+    var onCleared: () -> Void = {}
     #endif
     var onFailure: () -> Void
 
@@ -373,24 +375,36 @@ struct SceneStudio: PlatformViewRepresentable {
                 if let song = batch.last(where: { $0["type"] as? String == "track" })?["track"] as? [String: Any] {
                     self.waitUntilDrawn(song, in: web)
                 }
+                if batch.contains(where: { $0["type"] as? String == "options" && $0["covered"] as? Bool == true }) {
+                    self.afterDrawing(in: web) { [weak self] in
+                        guard let self, self.host.covered else { return }
+                        self.host.onCleared()
+                    }
+                }
                 if let next { self.deliver(next, to: web) }
             }
         }
 
         private func waitUntilDrawn(_ song: [String: Any], in web: WKWebView) {
-            guard !host.settings else { return }
-            let token = revision
             let id = song["id"] as? String
             let hasLyrics = song["lines"] != nil && !(song["lines"] is NSNull)
+            afterDrawing(in: web) { [weak self] in
+                guard let self, self.lastTrack?.track?.songId == id else { return }
+                self.host.onShown(hasLyrics)
+            }
+        }
+
+        private func afterDrawing(in web: WKWebView, _ action: @escaping @MainActor () -> Void) {
+            guard !host.settings else { return }
+            let token = revision
             // An occluded page receives no animation frames.
             web.callAsyncJavaScript(
                 "await new Promise(done => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250) })",
                 in: nil, in: .page
             ) { [weak self, weak web] _ in
                 let shown: @MainActor () -> Void = { [weak self, weak web] in
-                    guard let self, let web, self.web === web, self.revision == token,
-                          self.lastTrack?.track?.songId == id else { return }
-                    self.host.onShown(hasLyrics)
+                    guard let self, let web, self.web === web, self.revision == token else { return }
+                    action()
                 }
                 // The page draws in another process: its frame reaches the window some frames later. A snapshot, here
                 // of one point, waits for that. It may never answer for an occluded window; reporting twice is harmless.
