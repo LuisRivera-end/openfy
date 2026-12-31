@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { json, publish, read } from './informe.mjs'
+import { cutWindows, json, publish, read } from './informe.mjs'
 
 const encode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart']
 const probe = (path, entries) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries,
@@ -21,7 +21,7 @@ if (process.argv[2] === '--lado-a-lado') {
 
 const dir = resolve(process.argv[2])
 const video = process.argv[3]
-const failures = []
+const failures = cutWindows(dir)
 const lines = []
 const report = json(dir, 'pasos.json')
 const raw = join(dir, 'raw.mov')
@@ -30,7 +30,7 @@ let duration = null
 
 if (!report?.steps?.length) failures.push('No hay marcas de paso.')
 if (!existsSync(raw)) failures.push('No se grabó el vídeo.')
-if (!failures.length) {
+if (report?.steps?.length && existsSync(raw)) {
   const recordStart = Number(read(dir, 'record-start'))
   if (!report.endedAtMs) failures.push('El recorrido no llegó al final.')
   const endMs = report.endedAtMs ?? report.startedAtMs + (report.steps.at(-1).seconds + 3) * 1_000

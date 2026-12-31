@@ -84,9 +84,6 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         panel.acceptsMouseMovedEvents = true
         panel.setFrame(frame, display: false)
         panel.contentView = content
-        // The system's opening animation starts at 90 % of the size. Entering full screen stops it halfway, and the
-        // screen could keep that smaller surface: the page was drawn whole but cut to it.
-        if fullScreen { panel.animationBehavior = .none }
         panel.delegate = self
         panel.handle = handle
         self.cleanup = cleanup
@@ -205,19 +202,43 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
-    /// AppKit's own entry hides this window for a moment and shows the library behind it.
+    /// AppKit's own entry hides this window for a moment and shows the library behind it. The size changes in one step:
+    /// when it was animated, the window server sometimes stayed on an intermediate size and cut the picture.
     func customWindowsToEnterFullScreen(for window: NSWindow) -> [NSWindow]? { [window] }
 
     func window(_ window: NSWindow, startCustomAnimationToEnterFullScreenWithDuration duration: TimeInterval) {
         guard let frame = (window.screen ?? NSScreen.main)?.frame else { return }
         window.styleMask.insert(.fullScreen)
-        guard !closing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            window.setFrame(frame, display: !closing)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            window.animator().setFrame(frame, display: true)
+        window.setFrame(frame, display: !closing)
+    }
+
+    /// The size that the window server draws, which can differ from `window.frame`.
+    static func drawnSize(_ window: NSWindow) -> NSSize? {
+        guard window.windowNumber > 0,
+              let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber)) as? [[String: Any]],
+              let bounds = list.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGRect(dictionaryRepresentation: bounds)?.size
+    }
+
+    static func isCut(_ frame: NSSize, drawn: NSSize?) -> Bool {
+        guard let drawn else { return false }
+        return abs(frame.width - drawn.width) > 1 || abs(frame.height - drawn.height) > 1
+    }
+
+    private(set) static var repairs = 0
+
+    /// Setting the same frame again does nothing: the server only takes a size that changes.
+    private func repairIfCut() {
+        guard show else { return }
+        Task { @MainActor [weak self, weak window] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, let window, self.window === window, !self.closing, window.isVisible, !window.inLiveResize,
+                  self.transition.phase == .full || self.transition.phase == .windowed,
+                  Self.isCut(window.frame.size, drawn: Self.drawnSize(window)) else { return }
+            Self.repairs += 1
+            let frame = window.frame
+            window.setFrame(frame.insetBy(dx: 0.5, dy: 0.5), display: true)
+            window.setFrame(frame, display: true)
         }
     }
 
@@ -236,6 +257,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
 
     private func settle(full: Bool) {
         let action = transition.settled(full: full)
+        if !closing { repairIfCut() }
         if closing {
             if full, show {
                 leaveBeforeClosing(settling: true)

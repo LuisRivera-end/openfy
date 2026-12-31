@@ -96,6 +96,15 @@ final class BigPictureWindowTests: XCTestCase {
         XCTAssertTrue(next.closed)
     }
 
+    func testWindowDrawnSmallerThanItsFrameIsCut() {
+        let screen = NSSize(width: 1600, height: 1200)
+        XCTAssertTrue(PlaybackWindowHost.isCut(screen, drawn: NSSize(width: 1284, height: 844)))
+        XCTAssertTrue(PlaybackWindowHost.isCut(screen, drawn: NSSize(width: 1600, height: 1168)))
+        XCTAssertFalse(PlaybackWindowHost.isCut(screen, drawn: screen))
+        XCTAssertFalse(PlaybackWindowHost.isCut(NSSize(width: 1180.5, height: 760), drawn: NSSize(width: 1181, height: 760)))
+        XCTAssertFalse(PlaybackWindowHost.isCut(screen, drawn: nil))
+    }
+
     func testEscapeDuringEntranceExitsThenClosesAndDoesNotDoubleToggle() {
         var transition = PresentationTransition()
         transition.phase = .entering

@@ -15,6 +15,16 @@ export const jsonLines = (dir, name) => (read(dir, name) ?? '')
     try { return [JSON.parse(line)] } catch { return [] }
   })
 
+// Windows that macOS still drew cut a second after entering or leaving full screen. A run can start the app several times.
+export function cutWindows(dir) {
+  const same = (a, b) => a.every((value, index) => Math.abs(value - b[index]) <= 1)
+  const samples = jsonLines(dir, 'fullscreen.jsonl')
+  return samples
+    .filter((sample, index) => samples[index + 1]?.entry !== sample.entry || samples[index + 1].at - sample.at > 3_000)
+    .filter(sample => !same(sample.window, sample.server) || (sample.full && !same(sample.window, sample.screen)))
+    .map(sample => `«${sample.title}» se dibuja a ${sample.server.join('×')} y mide ${sample.window.join('×')} (pantalla ${sample.screen.join('×')}).`)
+}
+
 export function publish(dir, name, title, lines, failures, data) {
   const verdict = failures.length ? `**Falla** (${failures.length})` : '**Pasa**'
   const text = [`### ${title}: ${verdict}`, '', ...failures.map(item => `- ❌ ${item}`), ...lines, ''].join('\n')

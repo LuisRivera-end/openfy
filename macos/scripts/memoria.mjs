@@ -4,11 +4,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { json, jsonLines, publish, read } from './informe.mjs'
+import { cutWindows, json, jsonLines, publish, read } from './informe.mjs'
 
 const dir = resolve(process.argv[2] ?? '.')
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const failures = []
+const failures = cutWindows(dir)
 const lines = []
 const MB = 1024 * 1024
 const mb = bytes => `${(bytes / MB).toFixed(1)} MB`
