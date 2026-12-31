@@ -14,6 +14,7 @@ export type Status = { version: number, libraryRev: number, epoch: number, priva
   heartbeatMs?: number, friendsMs?: number, pausedUntil?: number, friends?: VisibleProfile[] }
 export interface DeviceItem { id: string, name: string, enabled: boolean, created: number }
 const sessionKey = 'active-session'
+export const officialOrigin = 'https://openfy-social.openfy.workers.dev'
 type Saved = { origin: string, login: Login, boot: string, pending?: boolean, discovery?: boolean }
 export class SocialController {
   state = shallowReactive({
@@ -103,13 +104,15 @@ export class SocialController {
       throw e
     }
   }
-  async configure(address: string) {
-    if (this.transport.auth) throw new Error('Cierra sesión antes de cambiar de servidor.')
-    const origin = serviceOrigin(address)
-    const candidate = new Transport(origin)
-    const cfg = await candidate.configuration()
+  private service() {
+    return serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || officialOrigin)
+  }
+  async connect() {
+    if (this.state.config || this.transport.auth) return
+    // Only a build setting or an existing installation can override this, never an incoming link.
+    const origin = this.service()
     this.transport.origin = this.state.origin = origin
-    this.state.config = cfg
+    this.state.config = await this.transport.configuration()
     localStorage.setItem('openfy-social-origin', origin)
     this.state.online = true
   }
@@ -119,7 +122,7 @@ export class SocialController {
   private async initialize() {
     if (this.state.ready || this.tick) return
     try {
-      const origin = serviceOrigin(this.defaultOrigin || localStorage.getItem('openfy-social-origin') || '')
+      const origin = this.service()
       this.state.origin = this.transport.origin = origin
       if (!origin) return
       const saved = await readSecure<Saved>(sessionKey)
@@ -138,7 +141,7 @@ export class SocialController {
         }
         if (!navigator.onLine) { this.state.online = false; return }
         await this.start()
-      } else this.state.config = await this.transport.configuration()
+      }
     } catch (e) { await this.handle(e) }
     finally {
       this.state.ready = true
@@ -172,7 +175,8 @@ export class SocialController {
     return true
   }
   private async persist() {
-    if (this.transport.auth) await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
+    if (!this.transport.auth) return
+    await writeSecure(sessionKey, { origin: this.transport.origin, login: this.transport.auth,
       boot: this.lastBoot, pending: this.state.pending, discovery: this.state.offlineDiscovery } satisfies Saved)
   }
   private async start() {
@@ -190,10 +194,10 @@ export class SocialController {
     await updateInvites(this).catch(() => undefined)
     await this.publishPlayback().catch(() => undefined)
   }
-  async refresh() {
+  async refresh(confirmed?: SelfProfile) {
     const s = this.state
     if (!this.transport.auth) return
-    const me = await this.request<SelfProfile>('me')
+    const me = confirmed ?? await this.request<SelfProfile>('me')
     if (me.id !== this.transport.auth?.owner || me.device !== this.transport.auth.device)
       throw new SocialError('session', 'La cuenta no coincide con este dispositivo.', 401)
     if (me.epoch < this.epoch || s.me && me.version < s.me.version) return

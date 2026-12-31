@@ -8,7 +8,7 @@ export interface Account extends Owner {
   search: SearchMode, discover: boolean, home: boolean, privacy: Privacy, mood: Mood,
   avatar?: MediaRef, banner?: MediaRef, pending: Partial<Record<MediaKind, string>>,
   privateSession?: PrivateSession, mode: Protection, libraryRev: number, subscriptions: string[],
-  identities: string[], devices: string[], publications: string[], created: number
+  identities: string[], googleLinked?: boolean, devices: string[], publications: string[], created: number
 }
 export interface Device {
   owner: string, id: string, secret: string, name: string, expires: number,
@@ -30,7 +30,7 @@ export interface Report {
   automatic?: boolean
 }
 export interface Identity {
-  uid: string, verified: boolean
+  uid: string, verified: boolean, googleLinked?: boolean
 }
 export interface Provider {
   authenticate(body: Body, tx: Transaction): Promise<Identity>

@@ -18,13 +18,35 @@ export interface Host {
 }
 export const parseInvite = (text: string) => /^openfy-social:v1:([a-f0-9]{32})$/.exec(text.trim())?.[1]
 export const formatInvite = (id: string) => 'openfy-social:v1:' + id
+export const copyTimeoutMs = 1500
+export const shareTimeoutMs = 5000
+// These platform prompts can stay pending for the entire lifetime of a WebView.
+// Bound only the local UI, and never queue a second OS action after a timeout.
+async function promptResult(action: () => Promise<void>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      action().then(() => 'ok' as const),
+      new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), ms) }),
+    ])
+  } catch (err) {
+    return err instanceof DOMException && err.name === 'AbortError' ? 'cancelled' : 'failed'
+  } finally { clearTimeout(timer) }
+}
+export async function copyText(text: string) {
+  return await promptResult(() => navigator.clipboard.writeText(text), copyTimeoutMs) === 'ok'
+}
+export async function systemShare(text: string, title = 'Openfy') {
+  const result = await promptResult(() => navigator.share({ title, text }), shareTimeoutMs)
+  return result === 'ok' ? 'shared' : result
+}
 export async function shareOrCopy(text: string, title = 'Openfy'): Promise<'shared'|'copied'|'manual'> {
-  if (navigator.share) {
-    try { await navigator.share({ title, text }); return 'shared' }
-    catch (e) { if (e instanceof DOMException && e.name === 'AbortError') return 'shared' }
+  if (typeof navigator.share === 'function') {
+    const result = await systemShare(text, title)
+    if (result === 'shared' || result === 'cancelled') return 'shared'
+    if (result === 'timeout') return 'manual'
   }
-  try { await navigator.clipboard.writeText(text); return 'copied' }
-  catch { return 'manual' }
+  return await copyText(text) ? 'copied' : 'manual'
 }
 export const errorMessage = (err: unknown) => err instanceof Error ? err.message : 'No se pudo completar la acción.'
 export function saveFile(c: Catalog) {

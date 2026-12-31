@@ -142,7 +142,16 @@ async function identify(ctx: Context) {
       Number.isSafeInteger(claim.auth_time)) authTime = claim.auth_time * 1000
   } catch { /* Invalid tokens cannot create a session. */ }
   requireThat(authTime > ctx.now - 300_000 && authTime <= ctx.now + 60_000, 'reauth', 'Vuelve a confirmar tu identidad.', 403)
-  return { uid: 'firebase:' + user.localId, verified: true }
+  const googleLinked = Array.isArray(user.providerUserInfo)
+    ? user.providerUserInfo.some(provider => record(provider).providerId === 'google.com') : undefined
+  return { uid: 'firebase:' + user.localId, verified: true, googleLinked }
+}
+// An Openfy account may have two Firebase identities. An email login on one
+// cannot rule out Google access through the other one.
+function markProvider(a: Account, googleLinked?: boolean) {
+  const previous = a.googleLinked
+  if (googleLinked === true || a.identities.length === 1 && googleLinked === false) a.googleLinked = googleLinked
+  return previous !== a.googleLinked
 }
 export async function openSession(ctx: Context) {
   const { body, tx, now } = ctx
@@ -175,6 +184,7 @@ export async function openSession(ctx: Context) {
     requireThat(found && !found.suspended, 'suspended', 'La cuenta no está disponible.', 403)
     a = found
   }
+  markProvider(a, identity.googleLinked)
   const secret = token(32)
   const d: Device = { id: token(), owner: a.id, name: cleanText(body.device, 48) || 'Openfy', secret: await digest(secret),
     enabled: true, created: now, verified: now, expires: now + DAY * 30, boot: strictId(body.boot), sequence: 0 }
@@ -207,6 +217,7 @@ export async function readSession(ctx: Context, authorization: string | null) {
 export async function reauthenticate(ctx: Identified) {
   const id = await identify(ctx)
   requireThat(id.verified && ctx.account.identities.includes(id.uid), 'credentials', 'Usa la misma cuenta para confirmar.', 403)
+  if (markProvider(ctx.account, id.googleLinked)) save(ctx.tx, ctx.account)
   ctx.device.verified = ctx.now
   saveDevice(ctx.tx, ctx.device)
   return { ok: true }
@@ -226,9 +237,10 @@ export async function link(ctx: Identified) {
     requireThat(ctx.account.identities.length < 2)
     ctx.account.identities.push(id.uid)
     ctx.tx.put(key, ctx.account.id, { owner: ctx.account.id })
-    save(ctx.tx, ctx.account)
   }
-  return { ok: true }
+  const changed = markProvider(ctx.account, id.googleLinked)
+  if (changed || !owner) save(ctx.tx, ctx.account)
+  return { ok: true, googleLinked: ctx.account.googleLinked }
 }
 export async function devices(ctx: Identified) {
   const rows = await ctx.tx.many<Device>(ctx.account.devices.map(id => 'device:' + id))

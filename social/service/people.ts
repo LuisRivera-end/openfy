@@ -38,7 +38,7 @@ export async function self(ctx: Identified): Promise<SelfProfile> {
   const people = await tx.many<Account>(ids.slice(0, 500).map(id => 'user:' + id))
   const audienceNames = Object.fromEntries(people.filter(p => relationship(p, a.id).available).map(p => [p.id, p.handle]))
   return { ...profile, audienceNames, privacy: a.privacy, search: a.search, home: a.home, discover: a.discover,
-    moderator: ctx.admin, blocked: blocked.map(u => ({ id: u.id, handle: u.handle })),
+    moderator: ctx.admin, googleLinked: a.googleLinked, blocked: blocked.map(u => ({ id: u.id, handle: u.handle })),
     subscriptions: a.subscriptions, incoming: a.incoming, followers: a.followers, following: a.following,
     privateUntil: activePrivate(a.privateSession, now) ? a.privateSession!.until : 0, epoch: a.epoch,
     device: d.id, activityEnabled: d.enabled, pendingMedia: Object.keys(a.pending) as SelfProfile['pendingMedia'],

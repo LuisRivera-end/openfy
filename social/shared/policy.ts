@@ -89,7 +89,7 @@ export type SelfProfile = VisibleProfile & {
   incoming: string[], following: string[], followers: string[], blocked: { id: string, handle: string }[],
   subscriptions: string[], privateUntil: number, device: string, activityEnabled: boolean,
   pendingMedia: MediaKind[], mode: Protection, libraryRev: number, epoch: number,
-  audienceNames?: Record<string, string>
+  audienceNames?: Record<string, string>, googleLinked?: boolean
 }
 export type Protection = 'automatic'|'advanced'
 export type MediaBudget = {

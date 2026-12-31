@@ -21,6 +21,15 @@ final class SocialTests: XCTestCase {
         let contract = try XCTUnwrap(try SocialWire.object(data) as? [String: Any])
         let qr = try XCTUnwrap(contract["invite"] as? String)
         XCTAssertTrue(SocialWire.invitation(qr))
+        let sharing = try XCTUnwrap(contract["sharing"] as? [String: Any])
+        let origin = try XCTUnwrap(sharing["origin"] as? String)
+        for item in try XCTUnwrap(sharing["examples"] as? [[String: String]]) {
+            let reference = try XCTUnwrap(item["reference"])
+            let native = try XCTUnwrap(item["native"])
+            XCTAssertTrue(SocialWire.socialLink(native))
+            XCTAssertEqual(reference, native.replacingOccurrences(of: "openfy-social://", with: "openfy-").replacingOccurrences(of: "/", with: ":v1:"))
+            XCTAssertFalse(SocialWire.socialLink(origin + "/open#" + reference))
+        }
         for link in try XCTUnwrap(contract["links"] as? [String]) { XCTAssertTrue(SocialWire.socialLink(link)) }
         for link in try XCTUnwrap(contract["invalidLinks"] as? [String]) { XCTAssertFalse(SocialWire.socialLink(link)) }
         for bad in try XCTUnwrap(contract["reject"] as? [String]) { XCTAssertFalse(SocialWire.invitation(bad)) }
@@ -151,12 +160,10 @@ final class SocialTests: XCTestCase {
             };
             window.button = label => [...document.querySelectorAll('.of-social button')]
                 .find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
-            button('Conectar Openfy').click(); true
+            localStorage.setItem('openfy-social-origin', 'http://127.0.0.1:4188');
+            button('Iniciar sesión').click(); true
             """)
-        try await waitFor("document.querySelector('.of-login input[type=url]')", in: web)
-        _ = try await web.evaluateJavaScript("field('.of-login input[type=url]', 'http://127.0.0.1:4188');true")
-        try await waitFor("button('Conectar') && !button('Conectar').disabled && document.querySelector('.of-login form').checkValidity()", in: web)
-        _ = try await web.evaluateJavaScript("button('Conectar').click();true")
+        try await waitFor("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')", in: web)
         try await waitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", in: web)
         _ = try await web.evaluateJavaScript("button('Crear cuenta de Openfy').click();true")
         try await waitFor("document.querySelector('input[autocomplete=username]')", in: web)
@@ -171,6 +178,18 @@ final class SocialTests: XCTestCase {
         _ = try await web.evaluateJavaScript("button('Crear perfil').click();true")
         try await waitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", in: web)
         try await capture(web, name: "Amigos-iOS-perfil")
+        _ = try await web.evaluateJavaScript("button('Compartir perfil').click();true")
+        try await waitFor("document.querySelector('.of-dialog input')?.value.startsWith('openfy-profile:v1:') && !document.querySelector('.of-progress')", in: web)
+        try await capture(web, name: "Amigos-iOS-enlace")
+        _ = try await web.evaluateJavaScript("button('Cerrar').click();true")
+        try await waitFor("!document.querySelector('.of-dialog')", in: web)
+        _ = try await web.evaluateJavaScript("button('Editar perfil').click();true")
+        try await waitFor("button('Cambiar banner') && !button('Elegir banner')", in: web)
+        _ = try await web.evaluateJavaScript("button('Cambiar banner').click();true")
+        try await waitFor("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled", in: web)
+        try await capture(web, name: "Amigos-iOS-editor")
+        _ = try await web.evaluateJavaScript("button('Cerrar').click();true")
+        try await waitFor("!document.querySelector('.of-dialog')", in: web)
         _ = try await web.evaluateJavaScript("button('Amigos').click();true")
         try await waitFor("button('Sesión privada')", in: web)
         _ = try await web.evaluateJavaScript("button('Sesión privada').click();true")

@@ -1,5 +1,17 @@
 {
   "version": 1,
+  "sharing": {
+    "origin": "https://openfy-social.openfy.workers.dev",
+    "copyTimeoutMs": 1500,
+    "shareTimeoutMs": 5000,
+    "defaultAudience": "onlyMe",
+    "maxZoom": 3,
+    "bannerRatio": 3,
+    "examples": [
+      { "reference": "openfy-profile:v1:0123456789abcdef0123456789abcdef", "native": "openfy-social://profile/0123456789abcdef0123456789abcdef" },
+      { "reference": "openfy-playlist:v1:fedcba9876543210fedcba9876543210", "native": "openfy-social://playlist/fedcba9876543210fedcba9876543210" }
+    ]
+  },
   "privacy": {
     "viewers": ["guest", "member", "follower", "friend", "selected", "blocked", "self"],
     "everyone": [true, true, true, true, true, false, true],
