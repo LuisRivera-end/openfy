@@ -61,7 +61,7 @@ La huella que se compara descuenta «Performance tool data» (`vmmap`): son los 
 
 **Ventana de control (decisión del dueño, 28/12/2026).** macOS conserva algo de memoria por cada campo, botón o lista que crea, aunque la vista desaparezca. En `paginas`, `expandido` y `bigpicture`, el mismo trabajo ejecuta antes `gemelo-<grupo>`: recorre el grupo real, cuenta los controles de Apple y las páginas web que aparecen en cada paso (`controles.json`) y repite esa cantidad en una ventana sin nada de Openfy. De la subida entre tramos (mitad, final y adicional) se descuenta la del control, y solo la constante: la menor de sus dos tramos. El tope del 5 % sobre el calentamiento no descuenta nada. Si el control no termina, el grupo falla.
 
-Un salto único que no continúa en el tramo adicional se avisa y no falla.
+**Salto único (decisión del dueño, 31/12/2026).** Un salto de hasta 3 MB en la segunda mitad que luego queda plano se avisa y no falla. «Plano» es que el tramo adicional suba 0,5 MB como mucho, o que la subida completa siga dentro del ruido admitido (1 % por tramo y 2 % en total). Si sigue creciendo, o el salto pasa de 3 MB, falla. Un salto que aparece en el propio tramo adicional no se perdona, porque no hay medida posterior que muestre que se detuvo.
 
 ### Bloqueos
 

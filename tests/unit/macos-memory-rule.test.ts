@@ -65,6 +65,21 @@ describe('memory rule of the Mac stability groups', () => {
     expect(judge([160, 162.5, 165, 167.5], [60, 60, 60, 60], [], [8, 8, 8, 8], web).failures).toHaveLength(1)
   })
 
+  it('warns about a single jump of up to 3 MB that then stays flat', () => {
+    // 2.4 MB over 115 MB is more than 2 %, but nothing grows afterwards.
+    expect(judge([114, 115, 117.4, 117.5]).failures).toEqual([])
+    expect(judge([160, 160, 163, 163]).failures).toEqual([])
+  })
+
+  it('fails on a single jump of more than 3 MB', () => {
+    expect(judge([160, 160, 163.1, 163.1]).failures).toEqual([expect.stringContaining('más de 3 MB')])
+  })
+
+  it('fails when the memory keeps growing after the jump', () => {
+    expect(judge([114, 115, 117.4, 118.2]).failures).toEqual([expect.stringContaining('sigue subiendo')])
+    expect(judge([160.8, 160.8, 163.5, 167.3]).failures).toEqual([expect.stringContaining('sigue subiendo')])
+  })
+
   it('fails when the control did not finish', () => {
     expect(judge([165, 165, 165, 165], 'missing').failures).toHaveLength(1)
     expect(judge([165, 165, 165, 165], [60, 60, 60, 60], ['the twin found no controls']).failures).toHaveLength(1)

@@ -142,6 +142,8 @@ const samples = jsonLines(dir, 'memory.jsonl')
 // WebKit sometimes keeps one idle process after its page closes. Whether it was there when the reference was taken is
 // chance, so a reference without it gets what that process took when it first settled: only its later growth counts.
 const IDLE_PROCESS = 16 * MB
+const SINGLE_JUMP = 3 * MB
+const FLAT = 0.5 * MB
 for (const [before, after] of [[mid, end], [end, extra], [warm, end], [warm, extra]]) {
   if (!before || !after || before.webKitProcesses !== 0 || after.webKitProcesses !== 1) continue
   const alone = samples.filter(item => item.at > before.at && item.at <= after.at)
@@ -173,14 +175,19 @@ if (warm && end) {
   } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto' && group !== 'control') {
     if (total(end) > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
     if (extra && total(extra) > total(warm) * 1.05) failures.push(`La memoria del tramo adicional supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(extra))}).`)
-    // 1 % of noise allowed. A pool of the system that grows once is not a trend: the memory of a trend also rises in
-    // the additional stretch, which runs as many repetitions as the second half.
+    // 1 % of noise allowed. A single jump of up to 3 MB that then stays flat is a warning, not a trend: the memory of a
+    // trend also rises in the additional stretch, which runs as many repetitions as the second half. Measured jumps moved
+    // 0.1 MB there at most, and real growth 2.8 MB at least.
     const second = discount(mid, end)
     const third = discount(end, extra)
     if (mid && group !== 'acelerada' && total(end) - second > total(mid) * 1.01) {
       const change = `${mb(total(mid))} → ${mb(total(end))}`
+      const jump = total(end) - second - total(mid)
+      const after = extra ? total(extra) - third - total(end) : 0
+      const settled = after <= FLAT || (after <= total(end) * 0.01 && jump + after <= total(mid) * 0.02)
       if (!extra) failures.push(`La memoria sigue subiendo en la segunda mitad (${change}).`)
-      else if (total(extra) - third > total(end) * 1.01 || total(extra) - second - third > total(mid) * 1.02) failures.push(`La memoria sigue subiendo en la segunda mitad y en el tramo adicional (${change} → ${mb(total(extra))}).`)
+      else if (!settled) failures.push(`La memoria sigue subiendo en la segunda mitad y en el tramo adicional (${change} → ${mb(total(extra))}).`)
+      else if (jump > SINGLE_JUMP) failures.push(`La memoria dio un salto de más de 3 MB en la segunda mitad (${change} → ${mb(total(extra))}).`)
       else lines.push(`- ⚠️ La memoria subió una vez en la segunda mitad (${change}) y no siguió en el tramo adicional (${mb(total(extra))}).`)
     } else if (extra && total(extra) - third > total(end) * 1.01 && total(extra) - second - third > total(mid ?? end) * 1.02) failures.push(`La memoria sube en el tramo adicional (${mb(total(end))} → ${mb(total(extra))}).`)
   }
