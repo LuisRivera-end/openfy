@@ -22,6 +22,7 @@
     "onlyMe": [false, false, false, false, false, false, true],
     "privateEveryone": [false, false, true, true, false, false, true]
   },
+  "events": {"protocol":1,"pingMs":50000,"graceMs":12000,"maxRetryMs":60000,"maxTrackMs":3600000,"unknownMs":300000},
   "timers": {"privateMs": 21600000, "lastMs": 86400000, "presenceMs": 125000, "encounterMs": 90000},
   "library": {
     "favorites": ["youtube:cat11111111", "00000000-0000-4000-9000-000000000001"],
@@ -41,7 +42,7 @@
     "order": ["cat22222222","cat11111111"],
     "maxEntries": 6,
     "maxTracks": 10000,
-    "accessCheckMs": 20000,
+    "accessCheckMs": 0,
     "visibility": "foreground",
     "revalidate": ["open","resume","play","copy"]
   },

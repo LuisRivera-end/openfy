@@ -129,6 +129,9 @@ export class Transaction {
     this.changes.set(id, { value: undefined })
   }
   sql(...q: Query) { this.extra.push(q) }
+  changed(prefix: string) {
+    return [...this.changes.keys()].filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length))
+  }
   async commit() {
     if (!this.changes.size && !this.extra.length && !this.removedSelections.length) return
     const queries: Query[] = [

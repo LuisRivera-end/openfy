@@ -1,5 +1,5 @@
 import { portableSong } from '../shared/catalog'
-import { ACTIVITY_BUDGET, activePrivate, activityPace, DAY, PRESENCE_MS, restartEnds, SIX_HOURS } from '../shared/policy'
+import { ACTIVITY_BUDGET, presenceWindow, activePrivate, activityPace, DAY, PRESENCE_MS, restartEnds, SIX_HOURS } from '../shared/policy'
 import { clearActivity, deviceKey, save, saveDevice, strictId, type Activity, type Identified } from './model'
 import { ApiError, conflict, quota, requireThat } from './storage'
 
@@ -54,12 +54,22 @@ export async function activity(ctx: Identified) {
   const day = Math.floor(now / DAY)
   // A reservation covers the counter, device and activity indexes. Read-only polls
   // stay free of writes. Keep the remaining daily capacity for user-initiated actions.
+  const track = portableSong(body.song)
+  const playing = !!track && body.playing === true
+  const lifetime = body.events === 1 && playing ? presenceWindow(track.duration, body.position) : PRESENCE_MS
   const changesLast = body.playing === true && body.event && body.event !== prev?.event && a.privacy.last.audience !== 'onlyMe'
-  const cost = !changesLast && prev?.last && prev.last.at + DAY > now + PRESENCE_MS ? 3 : 5
+  const cost = !changesLast && prev?.last && prev.last.at + DAY > now + lifetime ? 3 : 5
   let used: number
   try { used = await quota(tx.db, 'activity:' + day, ACTIVITY_BUDGET, cost, (day + 2) * DAY) }
   catch (e) {
     if (!(e instanceof ApiError && e.code === 'quota')) throw e
+    // Reserve the last write for hiding the previous selection, including
+    // a pause or a transition to a local file at the daily cutoff.
+    if (prev?.device === device.id && prev.onlineUntil > now) {
+      prev.onlineUntil = 0
+      delete prev.now
+      tx.rewrite(key, prev)
+    }
     return { ...status(ctx), ignored: true, ...activityPace(ACTIVITY_BUDGET), pausedUntil: (day + 1) * DAY }
   }
   device.sequence = body.sequence
@@ -67,18 +77,16 @@ export async function activity(ctx: Identified) {
   // A heartbeat, an automatic change or a preload must never steal the active player.
   if (prev && prev.onlineUntil > now && prev.device !== device.id && body.manual !== true)
     return { ...status(ctx), ...activityPace(used), ignored: true }
-  const track = portableSong(body.song)
-  const playing = !!track && body.playing === true
   const event = typeof body.event === 'string' ? strictId(body.event) : undefined
   const publishLast = a.privacy.last.audience !== 'onlyMe'
   const last = publishLast && prev?.last && prev.last.at + DAY > now ? prev.last : undefined
-  const record: Activity = { owner: a.id, device: device.id, onlineUntil: body.online === false ? 0 : now + PRESENCE_MS,
+  const record: Activity = { owner: a.id, device: device.id, onlineUntil: body.online === false ? 0 : now + lifetime,
     now: playing && a.privacy.now.audience !== 'onlyMe' ? track : undefined,
     last: publishLast && playing && event && prev?.event !== event ? { at: now, song: track } : last,
     // A preloaded queue entry has not played yet. Preserve the last actual event until audio starts.
     event: playing && event ? event : prev?.event }
   const lastExpiry = (record.last?.at ?? 0) + DAY
-  if (prev?.last && record.last === prev.last && lastExpiry > now + PRESENCE_MS) tx.rewrite(key, record)
-  else tx.put(key, record, { owner: a.id, expires: Math.max(now + PRESENCE_MS, lastExpiry) })
+  if (prev?.last && record.last === prev.last && lastExpiry > now + lifetime) tx.rewrite(key, record)
+  else tx.put(key, record, { owner: a.id, expires: Math.max(now + lifetime, lastExpiry) })
   return { ...status(ctx), ...activityPace(used) }
 }

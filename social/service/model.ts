@@ -42,7 +42,15 @@ export interface Provider {
   authenticate(body: Body, tx: Transaction): Promise<Identity>
   remove?(uid: string, body: Body): Promise<void>
 }
+export interface Notice {
+  kind: 'activity'|'access'|'account'|'list'
+  users: string[]
+  lists: string[]
+  privacy?: boolean
+  actor?: string
+}
 export interface Settings {
+  notify?: (event: Notice) => Promise<void>
   operator?: string, origin: string, local?: Provider,
   firebaseKey?: string, firebaseProject?: string, googleId?: string, googleSecret?: string, googleManaged?: boolean,
   transferBytes?: number, storageBytes?: number, disable?: string[], ip?: string, now?: number
